@@ -70,6 +70,36 @@ class IdeNewFileTest {
         window.close()
     }
 
+    /** A new file has nothing to save until something is put in it; Save still writes it empty where asked. */
+    @Test
+    fun aNewEmptyFileIsNotUnsavedYetSavesEmptyWhenAsked() {
+        val chosen = directory.resolve("empty.txt")
+        val dialogs = object : HostDialogs {
+            override suspend fun openFile(title: String, dir: Path?, patterns: List<String>, description: String): Path? = null
+            override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = chosen
+        }
+        val window = IdeTestWindow(dialogs = dialogs)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
+            scene.frames(5)
+            ctrl(window, java.awt.event.KeyEvent.VK_N)
+            scene.frames(5)
+            val made = assertNotNull(window.front, "Ctrl+N makes a document in front")
+            assertFalse(window.documents.unsaved(window.documents.front!!), "empty: nothing to save")
+            scene.type("x")
+            scene.frames(3)
+            assertTrue(window.documents.unsaved(window.documents.front!!), "something typed in it is unsaved")
+            scene.key(java.awt.event.KeyEvent.VK_BACK_SPACE)
+            scene.frames(3)
+            assertEquals("", made.text)
+            assertFalse(window.documents.unsaved(window.documents.front!!), "empty again: nothing to save")
+            ctrl(window, java.awt.event.KeyEvent.VK_S)
+            scene.renderUntil("saved where asked") { Files.exists(chosen) }
+            assertEquals("", chosen.readText(), "an empty file, as asked")
+            assertFalse(made.untitled)
+        }
+        window.close()
+    }
+
     @Test
     fun theStartPageWithNoDirectoryOffersANewFile() {
         val window = IdeTestWindow()
