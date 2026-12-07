@@ -10,8 +10,8 @@ import java.util.concurrent.Executors
  * Makes TextMate colouring ready off the interface's thread, a language at a time as a code editor first asks for it,
  * so none holds the interface while it is: the grammars found (VS Code's own and its extensions', read from disk, which
  * takes seconds on a cold disk), the language's grammar read, every expression in it compiled, the tokenizer run over a
- * sample of the language, and where joni cannot read one of its expressions, Oniguruma started (once the program's
- * first window has drawn, toolkit.ui.FirstPicture). Until a language is ready, a code editor shows its text plain, as VS Code shows a file's text before its
+ * sample of the language, and where joni cannot read one of its expressions, Oniguruma started; all of it once the
+ * program's first window has drawn (toolkit.ui.FirstPicture). Until a language is ready, a code editor shows its text plain, as VS Code shows a file's text before its
  * colours come.
  */
 object TextMateWarmup {
@@ -38,6 +38,11 @@ object TextMateWarmup {
      */
     fun warm(language: String, grammar: () -> Grammar?, done: () -> Unit) = worker.execute {
         try {
+            // Once the program's first window has drawn (toolkit.ui.FirstPicture): compiling a grammar's expressions
+            // beside it took the cores the window is made and drawn on, the JIT's compiles of joni's loops among them.
+            // Held with the spelling's reading of the project, the IDE's window drew 1324 -> 1120 ms and its file was
+            // analysed 5414 -> 5099 ms (12-07, cloud, medians of 8 starts).
+            toolkit.ui.FirstPicture.await()
             val grammars = Grammars.installed
             val scope = grammars.scopeOf(language)
             if (scope != null) {
@@ -50,12 +55,7 @@ object TextMateWarmup {
                     }
                 }
                 // A grammar that takes in others' (Markdown's code blocks) may meet one Oniguruma reads at any line.
-                // Started once the program's first window has drawn, so it does not take the cores the window is drawn
-                // on: started beside it, the IDE's window drew some 80 ms later (12-07, cloud, medians of 14 starts).
-                if (native || embeds) {
-                    toolkit.ui.FirstPicture.await()
-                    Oniguruma.warm()
-                }
+                if (native || embeds) Oniguruma.warm()
                 val made = grammar()
                 var state: StateStack? = null
                 for (line in SAMPLES[language].orEmpty().lines()) state = made?.tokenizeLine(line, state)?.state
