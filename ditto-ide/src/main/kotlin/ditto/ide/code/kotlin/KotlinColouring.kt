@@ -302,9 +302,13 @@ object KotlinColouring {
                     if (byKeys && lines != null && givenRevision == editor.revision) editor.mark(lines)
                 }
             }
+            // GradleBuilds made, with its state, before the flow takes its first snapshot: made first by the analysis
+            // thread after that snapshot was taken, its state was newer than the snapshot, which then failed to read it
+            // (TEST-27).
+            val gradle = ditto.ide.gradle.GradleBuilds
             snapshotFlow {
                 // A build's model read anew may change what the file is analysed with.
-                editor.revision to (edits to ditto.ide.gradle.GradleBuilds.revision)
+                editor.revision to (edits to gradle.revision)
             }.collectLatest { (revision, _) ->
                 if (revision != seenRevision) {
                     seenRevision = revision

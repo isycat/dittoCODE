@@ -108,7 +108,9 @@ internal fun IdeLayer(place: PanelPlace) {
     val directory = IdeDirectory.of(place.documents) ?: return
     LaunchedEffect(directory) {
         var told: String? = null
-        androidx.compose.runtime.snapshotFlow { ditto.ide.gradle.GradleBuilds.revision }.collect {
+        // GradleBuilds made before the flow's first snapshot, which cannot read state another thread makes after it (TEST-27).
+        val gradle = ditto.ide.gradle.GradleBuilds
+        androidx.compose.runtime.snapshotFlow { gradle.revision }.collect {
             val build = ditto.ide.gradle.GradleBuilds.buildOf(directory.dir)
             // Else what the build could not resolve, read with the rest of it: its code is analysed without it.
             val failure = build?.failure?.let { "Gradle could not read the build, so its files are analysed as it last was: ${it.lineSequence().first()}" }
