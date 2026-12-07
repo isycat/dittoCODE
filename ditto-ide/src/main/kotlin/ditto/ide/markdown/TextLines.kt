@@ -83,11 +83,29 @@ internal fun TextLines(
             constraints = if (softWrap && width != Constraints.Infinity) Constraints(maxWidth = width) else Constraints(),
             density = this,
         )
-        val lines = (0 until whole.lineCount).map { line -> whole.getLineStart(line) to whole.getLineEnd(line, visibleEnd = true) }
+        // Each line keeps the spaces it ends with, as a browser's does: typed at the end, they move the caret on; a
+        // line break the text holds is not the line's.
+        val lines = (0 until whole.lineCount).map { line ->
+            var end = whole.getLineEnd(line, visibleEnd = false)
+            if (end > whole.getLineStart(line) && text[end - 1] == '\n') end--
+            whole.getLineStart(line) to end
+        }
+        val visibleEnds = IntArray(lines.size) { whole.getLineEnd(it, visibleEnd = true).coerceIn(lines[it].first, lines[it].second) }
         hits?.reset(lines.size)
+        val laidOut = arrayOfNulls<TextLayoutResult>(lines.size)
         val placeables = subcompose(Unit) {
-            for ((index, line) in lines.withIndex()) Line(text, line.first, line.second, style, inlineContent, decorate) { hits?.layouts?.set(index, it) }
+            for ((index, line) in lines.withIndex()) Line(text, line.first, line.second, style, inlineContent, decorate) {
+                laidOut[index] = it
+                hits?.layouts?.set(index, it)
+            }
         }.map { it.measure(Constraints()) }
+        // How wide each line's text is without those spaces, which hang past it as a browser's do: what it is aligned by.
+        fun shownWidth(i: Int): Int {
+            val layout = laidOut[i] ?: return placeables[i].width
+            val visible = visibleEnds[i] - lines[i].first
+            if (visible >= layout.layoutInput.text.length) return placeables[i].width
+            return layout.getHorizontalPosition(visible, usePrimaryDirection = true).roundToInt().coerceAtMost(placeables[i].width)
+        }
         val origin = (place.origin + inset * density)
         val step = lineHeight * density
         // A line holding something taller than a line, a picture, is as tall as that; the lines below it follow.
@@ -101,12 +119,12 @@ internal fun TextLines(
             }
         }
         report?.height = placeables.size * lineHeight + taller[placeables.size] / density + extra
-        val layoutWidth = if (width == Constraints.Infinity) placeables.maxOfOrNull { it.width } ?: 0 else width
+        val layoutWidth = if (width == Constraints.Infinity) placeables.indices.maxOfOrNull(::shownWidth) ?: 0 else width
         val height = (origin + placeables.size * step + taller[placeables.size]).roundToInt() - origin.roundToInt()
         val xs = IntArray(placeables.size) { i ->
             when (style.textAlign) {
-                TextAlign.Center -> (layoutWidth - placeables[i].width) / 2
-                TextAlign.End, TextAlign.Right -> layoutWidth - placeables[i].width
+                TextAlign.Center -> (layoutWidth - shownWidth(i)) / 2
+                TextAlign.End, TextAlign.Right -> layoutWidth - shownWidth(i)
                 else -> 0
             }
         }

@@ -813,8 +813,9 @@ private fun inlineContent(built: BuiltInline): Map<String, InlineTextContent> {
         )
     }
     val pictures = built.images.mapValues { (id, image) ->
-        // Each picture takes the room of its own size once it is read, a 1 sp mark until then.
-        val picture by key(id) { produceState<Picture?>(null, image.path, image.url) { value = Pictures.read(image) } }
+        // Each picture takes the room of its own size once it is read, a 1 sp mark until then; one read before takes
+        // its room in the first frame, so a block drawn again (as each edit does) never lays out without it.
+        val picture by key(id) { produceState(Pictures.kept(image), image.path, image.url) { value = Pictures.read(image) } }
         // An animated one shows each frame its time, round and round, for as long as it is on the screen.
         val bitmap by key(id, picture) {
             produceState<ImageBitmap?>(picture?.first, picture) {
@@ -934,6 +935,12 @@ internal object Pictures {
         java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build()
     }
 
+    /** The picture of [ref] where it was read already, null where not. */
+    fun kept(ref: ImageRef): Picture? {
+        val key: Any = ref.path ?: ref.url ?: return null
+        return synchronized(kept) { kept[key] }
+    }
+
     /** The picture of [ref], null where it is not there or not a picture. */
     suspend fun read(ref: ImageRef): Picture? {
         val key: Any = ref.path ?: ref.url ?: return null
@@ -1042,7 +1049,25 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
 
     private fun AnnotatedString.Builder.inline(node: Node) {
         when (node) {
-            is TextNode -> text(node.literal, node)
+            is TextNode -> {
+                // The spaces typed after a block's last word, which the parser leaves out of its text: in the live view,
+                // with the caret in them, they are there, so the caret moves on over each.
+                val live = live
+                val from = startOf(node)
+                val to = endOf(node)
+                var trimmed = to ?: 0
+                if (live != null && node.next == null && from != null && to != null && shows(node) && !node.literal.endsWith(' ')) {
+                    while (trimmed > from && (live.source[trimmed - 1] == ' ' || live.source[trimmed - 1] == '\t')) trimmed--
+                }
+                if (live == null || from == null || to == null || trimmed == to) text(node.literal, node)
+                else {
+                    val start = length
+                    append(node.literal)
+                    map.addText(start, node.literal, live.source, from, trimmed, true)
+                    map.add(length, to - trimmed, trimmed, to - trimmed)
+                    append(live.source.subSequence(trimmed, to))
+                }
+            }
             is SoftLineBreak -> {
                 val start = length
                 append(' ')

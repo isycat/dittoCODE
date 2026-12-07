@@ -335,6 +335,41 @@ class MarkdownLiveTest {
         }
     }
 
+    /** The columns of pixels that differ between [a] and [b], as the first and the last. */
+    private fun differingColumns(a: Image, b: Image): IntRange? {
+        val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(a)
+        val pa = pixels(a)
+        val pb = pixels(b)
+        val columns = pa.indices.filter { pa[it] != pb[it] }.map { it % bitmap.width }
+        return if (columns.isEmpty()) null else columns.min()..columns.max()
+    }
+
+    @Test
+    fun eachSpaceTypedAtALinesEndMovesTheCaretOnASpace() {
+        for (text in listOf("Typed where.\n\nNext one\n", "Typed where.\n", "- a list item.\n- next\n", "# A title.\n\nNext\n")) {
+            val end = text.indexOf('.') + 1
+            val (editor, scene) = live(text, end)
+            scene.use {
+                scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+                val away = scene.render()
+                scene.key(VK_RIGHT)
+                scene.key(VK_LEFT)
+                editor.selectOne(editor.buffer.placeOf(end))
+                // The caret is the rightmost change: a revealed heading's `#` changes pixels left of the text too.
+                var last = differingColumns(away, scene.render())!!.last
+                repeat(3) { typed ->
+                    scene.type(" ")
+                    val at = differingColumns(away, scene.render())
+                    assertTrue(at != null && at.last > last + 1, "space ${typed + 1} moves the caret on (at ${at?.last}, was at $last): $text")
+                    last = at!!.last
+                }
+                scene.type("4")
+                scene.render()
+                assertEquals(text.substring(0, end) + "   4" + text.substring(end), editor.text)
+            }
+        }
+    }
+
     @Test
     fun aSpaceTypedAtALinesEndLeavesTheCaretThere() {
         for (text in listOf("- first\n- second\n", "A paragraph\n\nNext one\n", "# Title\n\nNext one\n", "1. one\n2. two\n", "> quote\n\nNext\n")) {
@@ -514,6 +549,29 @@ class MarkdownLiveTest {
     }
 
     @Test
+    fun aPictureKeepsItsRoomInEveryFrameWhileTextIsTyped() {
+        val folder = folderWithPicture("pile.png", 300, 160)
+        val text = "Before\n\n![a pile](pile.png) and words\n\nAfter\n"
+        warm()
+        for (at in listOf(text.indexOf("and words") + 3, text.length - 1)) {
+            val editor = CodeEditor(text, MarkdownLanguage)
+            editor.selectOne(editor.buffer.placeOf(at))
+            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = folder, focusRequester = focus) })
+            scene.use {
+                pictureRead(scene)
+                scene.frames(10)
+                val full = pixels(scene.render()).count { it == PICTURE }
+                for (letter in "typed") {
+                    scene.type(letter.toString())
+                    // The first frame after the key, where a picture read again would stand at no size.
+                    val shown = pixels(scene.render()).count { it == PICTURE }
+                    assertEquals(full, shown, "the picture's pixels in the frame after typing '$letter' at $at")
+                }
+            }
+        }
+    }
+
+    @Test
     fun anImagesAltTextDoesNotShiftTheLinesAfterIt() {
         val folder = folderWithPicture("pile.png", 300, 100)
         val line = "***[All your favorite (and least favorite) CAD software uses the same two geometric kernels!](https://www.engineering.com/parasolid-d-cubed-and-siemens-the-heart-of-your-cad-software-belongs-to-another/)***"
@@ -529,6 +587,8 @@ class MarkdownLiveTest {
                 pixels(scene.render().also { save(it, "markdown-image-alt-${alt.length}.png") })
             }
         }
+        // Drawn once first, so both are drawn with the picture read before their first frame, as each is after the first.
+        drawn("x")
         val short = drawn("x")
         val long = drawn("alt text")
         assertEquals(0, short.indices.count { short[it] != long[it] }, "pixels that differ with the alt text's length")
