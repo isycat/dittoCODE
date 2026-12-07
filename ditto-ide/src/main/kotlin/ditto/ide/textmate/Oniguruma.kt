@@ -1,6 +1,5 @@
 package ditto.ide.textmate
 
-import com.dylibso.chicory.compiler.MachineFactoryCompiler
 import com.dylibso.chicory.runtime.HostFunction
 import com.dylibso.chicory.runtime.ImportValues
 import com.dylibso.chicory.runtime.Instance
@@ -10,7 +9,7 @@ import com.dylibso.chicory.wasm.types.ValType
 
 /**
  * Oniguruma 6.9 itself, as VS Code runs it: vscode-oniguruma's `onig.wasm` (MIT, with its notices beside it), run in the
- * JVM by Chicory, compiled to bytecode as it first loads. It reads what joni cannot, as Oniguruma has since joni was
+ * JVM by Chicory, compiled to bytecode as the IDE is built (OnigurumaMachine). It reads what joni cannot, as Oniguruma has since joni was
  * ported: lookbehinds of varying length (`(?<=(?>["']|^)[\t ]*+):`), intervals written high to low (`{2,0}`), and code
  * point lists (`\x{FEFF FFFE}`); those expressions alone run here, the rest in joni. One instance serves every scanner,
  * one call at a time.
@@ -46,12 +45,12 @@ internal object Oniguruma {
                 longArrayOf(if (pages <= 0 || memory.grow(pages) >= 0) 1 else 0)
             },
         ).build()
-        self = Instance.builder(module).withImportValues(imports).withMachineFactory(MachineFactoryCompiler.compile(module)).withStart(false).build()
+        self = Instance.builder(module).withImportValues(imports).withMachineFactory(::OnigurumaMachine).withStart(false).build()
         self.export("__wasm_call_ctors").apply()
         self
     }
 
-    /** Starts Oniguruma, which takes a second or more the first time, off the interface's thread before it is needed. */
+    /** Starts Oniguruma (its module read, its memory made) off the interface's thread before it is needed. */
     fun warm() {
         instance
     }

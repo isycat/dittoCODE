@@ -108,6 +108,8 @@ fun runIde(args: Array<String>, product: IdeProduct) {
         }
     }
     javax.swing.SwingUtilities.invokeAndWait(SwingPainting::tiled)
+    // What the first picture does not need waits until the window has drawn (toolkit.ui.FirstPicture).
+    toolkit.ui.FirstPicture.hold()
     // The chosen code theme made ready while the window opens, so the first file shows in it already coloured.
     CodeThemes.ensureLoaded()
     if (timed) startStep("code theme loaded")
@@ -138,6 +140,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
                 androidx.compose.runtime.LaunchedEffect(Unit) {
                     androidx.compose.runtime.withFrameNanos {}
                     card.close()
+                    toolkit.ui.FirstPicture.drawn()
                     if (timed) println("${product.program} window drawn: ${sinceStart()} ms")
                     // Where the file's marks were kept from before ([ditto.ide.code.kotlin.StoredMarks]), when they are drawn.
                     if (timed && kotlinFile != null) {

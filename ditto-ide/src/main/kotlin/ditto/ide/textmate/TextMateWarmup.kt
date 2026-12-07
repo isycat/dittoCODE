@@ -10,8 +10,8 @@ import java.util.concurrent.Executors
  * Makes TextMate colouring ready off the interface's thread, a language at a time as a code editor first asks for it,
  * so none holds the interface while it is: the grammars found (VS Code's own and its extensions', read from disk, which
  * takes seconds on a cold disk), the language's grammar read, every expression in it compiled, the tokenizer run over a
- * sample of the language, and where joni cannot read one of its expressions, Oniguruma started (a second or more the
- * first time). Until a language is ready, a code editor shows its text plain, as VS Code shows a file's text before its
+ * sample of the language, and where joni cannot read one of its expressions, Oniguruma started (once the program's
+ * first window has drawn, toolkit.ui.FirstPicture). Until a language is ready, a code editor shows its text plain, as VS Code shows a file's text before its
  * colours come.
  */
 object TextMateWarmup {
@@ -50,7 +50,12 @@ object TextMateWarmup {
                     }
                 }
                 // A grammar that takes in others' (Markdown's code blocks) may meet one Oniguruma reads at any line.
-                if (native || embeds) Oniguruma.warm()
+                // Started once the program's first window has drawn, so it does not take the cores the window is drawn
+                // on: started beside it, the IDE's window drew some 80 ms later (12-07, cloud, medians of 14 starts).
+                if (native || embeds) {
+                    toolkit.ui.FirstPicture.await()
+                    Oniguruma.warm()
+                }
                 val made = grammar()
                 var state: StateStack? = null
                 for (line in SAMPLES[language].orEmpty().lines()) state = made?.tokenizeLine(line, state)?.state
