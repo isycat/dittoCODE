@@ -1,0 +1,78 @@
+package ditto.ide.app
+
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.CodeScene
+import ditto.ide.code.Language
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeBytes
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Opening a directory never holds the interface: each frame comes while its files, README and pictures are read, and
+ * nothing fails (a failed frame leaves the window as it was, never drawn again).
+ */
+class IdeOpeningTest {
+    private val directory = Files.createTempDirectory("ditto-ide-opening")
+
+    @AfterTest
+    fun cleanUp() {
+        directory.toFile().deleteRecursively()
+    }
+
+    private fun picture(name: String, width: Int, height: Int) {
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+        val paint = org.jetbrains.skia.Paint()
+        // Noise, so the file is as large as a photograph's and as slow to decode.
+        val random = java.util.Random(name.hashCode().toLong())
+        for (y in 0 until height step 8) for (x in 0 until width step 8) {
+            paint.color = random.nextInt() or 0xFF000000.toInt()
+            surface.canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(x.toFloat(), y.toFloat(), 8f, 8f), paint)
+        }
+        directory.resolve(name).writeBytes(surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+    }
+
+    @Test
+    fun aRecentDirectoryWithPicturesInItsReadmeOpensWithoutHoldingTheInterface() {
+        val names = (1..6).map { "plan_$it.png" }
+        for (name in names) picture(name, 2400, 1600)
+        directory.resolve("README.md").writeText("# Planning\n\n" + names.joinToString("\n\n") { "![$it]($it)\n\nText under it." } + "\n")
+        for (i in 0 until 400) directory.resolve("notes/part${i / 50}/note$i.md").also { it.parent.createDirectories() }.writeText("# Note $i\n")
+        // A small directory opened first, so the frames timed are not the first the Markdown view's classes load in.
+        val small = Files.createTempDirectory("ditto-ide-opening-small")
+        small.resolve("README.md").writeText("# Small\n\nText.\n")
+        val failures = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val handler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, failure -> failures += failure }
+        val window = IdeTestWindow()
+        try { CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
+            scene.frames(5)
+            window.documents.openFolder(small)
+            scene.frames(20)
+            window.documents.openFolder(directory.toAbsolutePath().normalize())
+            var slowest = 0L
+            val started = System.nanoTime()
+            var frames = 0
+            while (System.nanoTime() - started < 3_000_000_000L) {
+                val at = System.nanoTime()
+                scene.render().close()
+                val took = System.nanoTime() - at
+                slowest = maxOf(slowest, took)
+                frames++
+            }
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-opened-pictures.png")) }
+            assertEquals(emptyList(), failures.map { it.toString() }, "nothing failed while it opened")
+            assertEquals("README.md", window.front?.file?.fileName?.toString(), "its README shows")
+            assertTrue(slowest < 1_000_000_000L, "the slowest frame while the directory opened took ${slowest / 1_000_000} ms")
+        } } finally {
+            Thread.setDefaultUncaughtExceptionHandler(handler)
+            small.toFile().deleteRecursively()
+        }
+        window.close()
+    }
+}
