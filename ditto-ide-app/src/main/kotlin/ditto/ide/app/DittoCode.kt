@@ -46,3 +46,21 @@ object DittoCode {
         }
     }
 }
+
+/**
+ * Writes dittoCODE's mark for packaging into the folder named by the first argument, as its launcher wears it:
+ * `dittocode.ico` for Windows, `dittocode.icns` for macOS and `dittocode.png` for Linux.
+ */
+object DittoCodeIcons {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val folder = java.nio.file.Path.of(args.firstOrNull() ?: error("name the folder to write the icons into"))
+        java.nio.file.Files.createDirectories(folder)
+        java.nio.file.Files.write(folder.resolve("$NAME.ico"), toolkit.shell.AppIcons.ico(listOf(16, 24, 32, 48, 64, 128, 256).map(DittoCode::logo)))
+        java.nio.file.Files.write(folder.resolve("$NAME.icns"), checkNotNull(toolkit.shell.AppIcons.icns(DittoCode::logo)))
+        javax.imageio.ImageIO.write(DittoCode.logo(512), "png", folder.resolve("$NAME.png").toFile())
+    }
+
+    /** What the icons' files are called. */
+    const val NAME = "dittocode"
+}
