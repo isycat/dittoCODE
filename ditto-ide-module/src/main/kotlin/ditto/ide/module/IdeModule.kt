@@ -1,10 +1,10 @@
 package ditto.ide.module
 
-import ditto.editormodule.extension.DocumentContext
-import ditto.editormodule.extension.EditorDocument
-import ditto.editormodule.extension.EditorExtension
-import ditto.editormodule.extension.EditorExtensionHost
-import ditto.editormodule.extension.FileDocumentType
+import com.isycat.editormodule.extension.DocumentContext
+import com.isycat.editormodule.extension.EditorDocument
+import com.isycat.editormodule.extension.EditorExtension
+import com.isycat.editormodule.extension.EditorExtensionHost
+import com.isycat.editormodule.extension.FileDocumentType
 import toolkit.text.SourceText
 import ditto.ide.CodeThemePage
 import ditto.ide.IdeKeys
@@ -16,7 +16,7 @@ import java.nio.file.Path
  * The IDE as an editor module (editor-module-api): any host that runs editor modules, the standalone IDE, dittoCAD or
  * the moonshine editor, embeds the IDE by having this module on its class path. Every text file no other module takes
  * opens as a code document ([IdeTab]), in its language, with the IDE's keys, analysis and themes; the code theme is a
- * page of the host's Preferences. Found by the host as it starts (`META-INF/services/ditto.editormodule.extension.EditorExtension`).
+ * page of the host's Preferences. Found by the host as it starts (`META-INF/services/com.isycat.editormodule.extension.EditorExtension`).
  */
 class IdeModule : EditorExtension {
     override val id: String = "ditto.ide"

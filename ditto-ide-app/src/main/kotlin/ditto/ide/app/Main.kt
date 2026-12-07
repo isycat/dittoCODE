@@ -3,17 +3,17 @@ package ditto.ide.app
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
-import ditto.editormodule.Command
-import ditto.editormodule.Log
-import ditto.editormodule.extension.EditorExtension
-import ditto.editormodule.host.EditorProgram
-import ditto.editormodule.host.HostDocuments
-import ditto.editormodule.host.HostExtensions
-import ditto.editormodule.chrome.HostScreen
-import ditto.editormodule.host.HostSettings
-import ditto.editormodule.chrome.HostWindows
-import ditto.editormodule.chrome.SystemDialogs
-import ditto.editormodule.chrome.rememberHostWindowState
+import com.isycat.editormodule.Command
+import com.isycat.editormodule.Log
+import com.isycat.editormodule.extension.EditorExtension
+import com.isycat.editormodule.host.EditorProgram
+import com.isycat.editormodule.host.HostDocuments
+import com.isycat.editormodule.host.HostExtensions
+import com.isycat.editormodule.frame.HostScreen
+import com.isycat.editormodule.host.HostSettings
+import com.isycat.editormodule.frame.HostWindows
+import com.isycat.editormodule.frame.SystemDialogs
+import com.isycat.editormodule.frame.rememberHostWindowState
 import ditto.ide.module.IdeDirectory
 import toolkit.files.Preferences
 import ditto.ide.code.CodeThemes
@@ -197,7 +197,7 @@ internal fun ideDocuments(
     scope: kotlinx.coroutines.CoroutineScope,
     preferences: Preferences?,
     parts: IdeParts = IdeParts.of(program),
-    dialogs: ditto.editormodule.host.HostDialogs = SystemDialogs,
+    dialogs: com.isycat.editormodule.host.HostDialogs = SystemDialogs,
     opensOn: kotlin.coroutines.CoroutineContext = HostDocuments.OPENING,
     onQuit: () -> Unit = {},
 ): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, opensOn = opensOn, newMakesDocument = true, worksWhereOpened = true)

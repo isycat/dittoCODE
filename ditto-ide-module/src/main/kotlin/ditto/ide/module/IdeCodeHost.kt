@@ -8,7 +8,7 @@ import java.nio.file.Path
  * What a host tells the IDE's code documents in one of its contexts ([IdeCode]) beyond the directory it works in, as an
  * engine's editor does of its project: where paths show from and the code's sources are, files kept from view or only
  * read, documents of its own that hold their files' code, what Find in Files also searches and opens its own way, and
- * the tab each document shows in. Given as a service of the context ([ditto.editormodule.extension.DocumentContext.service]);
+ * the tab each document shows in. Given as a service of the context ([com.isycat.editormodule.extension.DocumentContext.service]);
  * a host that gives none has every default.
  */
 interface IdeCodeHost {

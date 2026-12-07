@@ -18,9 +18,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
-import ditto.editormodule.extension.EditorPanel
-import ditto.editormodule.extension.PanelPlace
-import ditto.editormodule.extension.PanelSide
+import com.isycat.editormodule.extension.EditorPanel
+import com.isycat.editormodule.extension.PanelPlace
+import com.isycat.editormodule.extension.PanelSide
 import toolkit.text.tr
 import toolkit.ui.Button
 import toolkit.ui.Icons
@@ -98,7 +98,7 @@ internal fun DeletePrompt(path: java.nio.file.Path, unsaved: List<IdeTab>, onDel
 }
 
 /**
- * What the IDE draws over its host's main window ([ditto.editormodule.extension.EditorExtensionHost.layer]), whichever panels
+ * What the IDE draws over its host's main window ([com.isycat.editormodule.extension.EditorExtensionHost.layer]), whichever panels
  * show: Find in Files, which the code's keys and the host's menu open, and, in a directory, a build that Gradle could not
  * read said once for each new failure: its files are analysed as the build last was.
  */

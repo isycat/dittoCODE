@@ -4,9 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
-import ditto.editormodule.extension.DocumentContext
-import ditto.editormodule.extension.EditorDocument
-import ditto.editormodule.extension.TextDocument
+import com.isycat.editormodule.extension.DocumentContext
+import com.isycat.editormodule.extension.EditorDocument
+import com.isycat.editormodule.extension.TextDocument
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocumentPanel
 import ditto.ide.CodeDocuments
@@ -84,7 +84,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     fun untitled(): EditorDocument {
         val taken = documents.documents.filter { it.untitled }.map { it.name }.toSet()
         val name = generateSequence(1) { it + 1 }.map { "Untitled-$it" }.first { it !in taken }
-        val directory = context.workspace ?: ditto.editormodule.documentsDirectory()
+        val directory = context.workspace ?: com.isycat.editormodule.documentsDirectory()
         // Its text takes the keyboard as it shows, so what is typed next goes in it.
         return tabOf(documents.untitled(name, directory.resolve(name)).also { it.takeKeyboard() })
     }
@@ -194,10 +194,10 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     override fun save() = document.save()
 
     /** One never saved is written where Save as asks, and is that file's from then on; one with a file saves itself. */
-    override fun snapshot(): ditto.editormodule.extension.DocumentSnapshot? {
+    override fun snapshot(): com.isycat.editormodule.extension.DocumentSnapshot? {
         if (!document.untitled) return null
         val text = document.text
-        return ditto.editormodule.extension.TextSnapshot(text) { file -> code.documents.savedAs(document, file, text) }
+        return com.isycat.editormodule.extension.TextSnapshot(text) { file -> code.documents.savedAs(document, file, text) }
     }
 
     override fun autoSave() = document.autoSave()

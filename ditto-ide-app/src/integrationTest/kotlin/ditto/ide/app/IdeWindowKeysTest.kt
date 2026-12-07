@@ -2,10 +2,10 @@ package ditto.ide.app
 
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import ditto.editormodule.chrome.HostWindows
-import ditto.editormodule.chrome.rememberHostWindowState
-import ditto.editormodule.host.HostDocuments
-import ditto.editormodule.host.Pane
+import com.isycat.editormodule.frame.HostWindows
+import com.isycat.editormodule.frame.rememberHostWindowState
+import com.isycat.editormodule.host.HostDocuments
+import com.isycat.editormodule.host.Pane
 import ditto.ide.module.IdeTab
 import toolkit.ui.OffScreen
 import java.awt.EventQueue

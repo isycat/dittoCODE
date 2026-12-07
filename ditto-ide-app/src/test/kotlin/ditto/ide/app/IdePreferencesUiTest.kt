@@ -17,7 +17,7 @@ class IdePreferencesUiTest {
     @Test
     fun everyPageDrawsAndTheTabsChooseIt() {
         val window = IdeTestWindow()
-        val pages = ditto.editormodule.chrome.hostPreferencesPages(window.documents, window.program)
+        val pages = com.isycat.editormodule.frame.hostPreferencesPages(window.documents, window.program)
         assertEquals(listOf("General", "Keyboard", "Code"), pages.map { it.title })
         var shown by mutableStateOf(pages.first())
         CodeScene(CodeEditor("", Language.PLAIN), width = 600, height = 530, content = {

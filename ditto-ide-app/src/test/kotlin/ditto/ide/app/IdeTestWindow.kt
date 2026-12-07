@@ -9,11 +9,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.window.WindowState
-import ditto.editormodule.host.HostDialogs
-import ditto.editormodule.host.HostDocuments
-import ditto.editormodule.chrome.HostScreen
-import ditto.editormodule.host.hostKeys
-import ditto.editormodule.host.hostSearchables
+import com.isycat.editormodule.host.HostDialogs
+import com.isycat.editormodule.host.HostDocuments
+import com.isycat.editormodule.frame.HostScreen
+import com.isycat.editormodule.host.hostKeys
+import com.isycat.editormodule.host.hostSearchables
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import ditto.ide.CodeDocument
@@ -51,7 +51,7 @@ internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_
     fun open(file: Path) = documents.open(file)
 
     /** What the window last said went wrong, as its status shows it. */
-    val said: String? get() = documents.log.entries.lastOrNull { it.level != ditto.editormodule.Log.Level.INFO }?.message
+    val said: String? get() = documents.log.entries.lastOrNull { it.level != com.isycat.editormodule.Log.Level.INFO }?.message
 
     /** Whether quick search is open, as Alt+Space opens it. */
     var searching by mutableStateOf(false)

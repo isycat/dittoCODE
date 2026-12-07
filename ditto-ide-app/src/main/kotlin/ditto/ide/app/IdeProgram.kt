@@ -22,8 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import ditto.editormodule.host.EditorProgram
-import ditto.editormodule.host.HostDocuments
+import com.isycat.editormodule.host.EditorProgram
+import com.isycat.editormodule.host.HostDocuments
 import ditto.ide.module.IdeCode
 import toolkit.appshell.PreferencesPage
 import toolkit.text.tr

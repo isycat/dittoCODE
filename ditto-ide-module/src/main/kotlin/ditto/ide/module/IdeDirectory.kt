@@ -1,8 +1,8 @@
 package ditto.ide.module
 
 import androidx.compose.ui.input.key.KeyEvent
-import ditto.editormodule.Command
-import ditto.editormodule.extension.DocumentContext
+import com.isycat.editormodule.Command
+import com.isycat.editormodule.extension.DocumentContext
 import toolkit.appshell.keys.KeyChord
 import toolkit.appshell.keys.KeyContext
 import toolkit.appshell.keys.KeyDeclaration

@@ -197,12 +197,12 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
                 add(MenuItem(tr("New file"), icon = Icons.File) { startNaming(into, directory = false) })
                 add(MenuItem(tr("New directory"), icon = Icons.Directory) { startNaming(into, directory = true) })
                 add(MenuItem.SEPARATOR)
-                if (row != null) add(MenuItem(tr("Copy"), workspace.label(ditto.editormodule.Command.COPY), Icons.Copy) { FileClipboard.copy(listOf(row.path)) })
-                add(MenuItem(tr("Paste"), workspace.label(ditto.editormodule.Command.PASTE), Icons.Paste, enabled = FileClipboard.paths().isNotEmpty()) { pasteInto(into) })
+                if (row != null) add(MenuItem(tr("Copy"), workspace.label(com.isycat.editormodule.Command.COPY), Icons.Copy) { FileClipboard.copy(listOf(row.path)) })
+                add(MenuItem(tr("Paste"), workspace.label(com.isycat.editormodule.Command.PASTE), Icons.Paste, enabled = FileClipboard.paths().isNotEmpty()) { pasteInto(into) })
                 if (row != null) {
                     add(MenuItem.SEPARATOR)
-                    add(MenuItem(tr("Rename…"), workspace.label(ditto.editormodule.Command.RENAME), Icons.Rename) { naming = Naming(row.path.parent, row.directory, renaming = row.path) })
-                    add(MenuItem(tr("Delete"), workspace.label(ditto.editormodule.Command.DELETE), Icons.Trash) { onDelete(row.path) })
+                    add(MenuItem(tr("Rename…"), workspace.label(com.isycat.editormodule.Command.RENAME), Icons.Rename) { naming = Naming(row.path.parent, row.directory, renaming = row.path) })
+                    add(MenuItem(tr("Delete"), workspace.label(com.isycat.editormodule.Command.DELETE), Icons.Trash) { onDelete(row.path) })
                 }
             }
             PopupMenu(items, onDismiss = { menu = null }, at = shown.at)

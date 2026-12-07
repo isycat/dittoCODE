@@ -1,10 +1,10 @@
 package ditto.ide.module
 
-import ditto.editormodule.Log
-import ditto.editormodule.extension.EditorExtension
-import ditto.editormodule.host.HostDialogs
-import ditto.editormodule.host.HostDocuments
-import ditto.editormodule.host.HostExtensions
+import com.isycat.editormodule.Log
+import com.isycat.editormodule.extension.EditorExtension
+import com.isycat.editormodule.host.HostDialogs
+import com.isycat.editormodule.host.HostDocuments
+import com.isycat.editormodule.host.HostExtensions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files

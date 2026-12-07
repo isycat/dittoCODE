@@ -370,11 +370,11 @@ class IdeWindowTest {
             scene.click(700f, 300f)
             scene.frames(3)
             val docks = workspace.documents.docks
-            val shown = docks.paneShown(ditto.editormodule.host.Pane.LEFT)
+            val shown = docks.paneShown(com.isycat.editormodule.host.Pane.LEFT)
             scene.key(java.awt.event.KeyEvent.VK_1, java.awt.event.InputEvent.ALT_DOWN_MASK)
             scene.frames(3)
-            assertEquals(!shown, docks.paneShown(ditto.editormodule.host.Pane.LEFT), "Alt+1 shows or hides the files")
-            docks.showPane(ditto.editormodule.host.Pane.LEFT, shown)
+            assertEquals(!shown, docks.paneShown(com.isycat.editormodule.host.Pane.LEFT), "Alt+1 shows or hides the files")
+            docks.showPane(com.isycat.editormodule.host.Pane.LEFT, shown)
             // Ctrl+W, no longer Close tab's, leaves the tab; Ctrl+Shift+Q closes it.
             scene.click(700f, 300f)
             scene.frames(3)
@@ -403,13 +403,13 @@ class IdeWindowTest {
             scene.frames(5)
             // Alt, then 1 with Alt held, as the keyboard sends them, twice: hidden, then shown again.
             fun altOneTwice(where: String) {
-                assertTrue(docks.paneShown(ditto.editormodule.host.Pane.LEFT), "the files shown before ($where)")
+                assertTrue(docks.paneShown(com.isycat.editormodule.host.Pane.LEFT), "the files shown before ($where)")
                 for (shown in listOf(false, true)) {
                     scene.press(java.awt.event.KeyEvent.VK_ALT, java.awt.event.InputEvent.ALT_DOWN_MASK)
                     scene.key(java.awt.event.KeyEvent.VK_1, java.awt.event.InputEvent.ALT_DOWN_MASK)
                     scene.release(java.awt.event.KeyEvent.VK_ALT)
                     scene.frames(3)
-                    assertEquals(shown, docks.paneShown(ditto.editormodule.host.Pane.LEFT), "Alt+1 with the keyboard $where")
+                    assertEquals(shown, docks.paneShown(com.isycat.editormodule.host.Pane.LEFT), "Alt+1 with the keyboard $where")
                 }
             }
             // In the files: a file clicked there. (With the keyboard nowhere, the window's own hook hears the key,
@@ -462,7 +462,7 @@ class IdeWindowTest {
         val plan = write("Plan.md", "# A game\n")
         val workspace = IdeTestWindow(directory)
         // Rename on Shift+F6, as IntelliJ has it, in place of F2.
-        workspace.documents.settings.keymap.assign(ditto.editormodule.Command.RENAME, toolkit.appshell.keys.KeyChord(java.awt.event.KeyEvent.VK_F6, shift = true))
+        workspace.documents.settings.keymap.assign(com.isycat.editormodule.Command.RENAME, toolkit.appshell.keys.KeyChord(java.awt.event.KeyEvent.VK_F6, shift = true))
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
             pickPlan(scene, workspace)
@@ -561,7 +561,7 @@ class IdeWindowTest {
         CodeActions.type(front.editor, "// changed\n")
         val tabOf = workspace.code::tabOf
         workspace.documents.close(tabOf(front))
-        assertEquals(listOf<ditto.editormodule.extension.EditorDocument>(tabOf(front)), workspace.documents.asking?.documents, "unsaved text: it asks about that file alone")
+        assertEquals(listOf<com.isycat.editormodule.extension.EditorDocument>(tabOf(front)), workspace.documents.asking?.documents, "unsaved text: it asks about that file alone")
         workspace.documents.cancelAsked()
         workspace.documents.close(tabOf(assertNotNull(workspace.tabs.firstOrNull { it.name == "README.md" })))
         assertNull(workspace.documents.asking, "nothing unsaved: it closes at once")
