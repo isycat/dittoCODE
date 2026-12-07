@@ -198,7 +198,7 @@ internal fun ideDocuments(
     dialogs: ditto.editormodule.host.HostDialogs = SystemDialogs,
     opensOn: kotlin.coroutines.CoroutineContext = HostDocuments.OPENING,
     onQuit: () -> Unit = {},
-): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, opensOn = opensOn)
+): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, opensOn = opensOn, newMakesDocument = true, worksWhereOpened = true)
 
 
 /**

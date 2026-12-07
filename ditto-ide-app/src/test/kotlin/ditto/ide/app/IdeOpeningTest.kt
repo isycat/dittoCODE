@@ -75,4 +75,23 @@ class IdeOpeningTest {
         }
         window.close()
     }
+
+    @Test
+    fun aFileOpenedWithNoDirectoryOpenWorksInItsDirectory() {
+        val file = directory.resolve("src/Main.kt").also { it.parent.createDirectories() }
+        file.writeText("fun main() {}\n")
+        val window = IdeTestWindow()
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
+            scene.frames(5)
+            ditto.ide.code.onUi { window.open(file) }
+            scene.renderUntil("the file in front") { window.front?.file == file.toAbsolutePath().normalize() }
+            assertEquals(file.parent.toAbsolutePath().normalize(), window.documents.workspace, "it works in the file's directory")
+            // Another file opened now opens beside it, the directory kept.
+            val other = directory.resolve("other.txt").also { it.writeText("x\n") }
+            ditto.ide.code.onUi { window.open(other) }
+            scene.renderUntil("the other file in front") { window.front?.file == other.toAbsolutePath().normalize() }
+            assertEquals(file.parent.toAbsolutePath().normalize(), window.documents.workspace)
+        }
+        window.close()
+    }
 }

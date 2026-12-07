@@ -43,5 +43,8 @@ class IdeModule : EditorExtension {
         override val extensions: List<String> = emptyList()
 
         override fun open(context: DocumentContext, file: Path): EditorDocument? = IdeCode.of(context).open(file)
+
+        /** An empty text file, never saved, as a text editor's New makes. */
+        override fun new(context: DocumentContext): EditorDocument = IdeCode.of(context).untitled()
     }
 }

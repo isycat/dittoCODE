@@ -71,7 +71,11 @@ private fun StartPage(state: HostDocuments) {
                 }
             }
             Spacer(Modifier.height(24.dp))
-            Button(tr("Open a folder…"), primary = true, icon = Icons.Folder, onClick = state::chooseFolder)
+            Row {
+                Button(tr("Open a folder…"), primary = true, icon = Icons.Folder, onClick = state::chooseFolder)
+                Spacer(Modifier.width(8.dp))
+                Button(tr("New file"), icon = Icons.Plus, onClick = state::newDocument)
+            }
             if (recent.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
                 Label(tr("Opened lately"), style = Theme.type.heading, color = Theme.colors.textSecondary)

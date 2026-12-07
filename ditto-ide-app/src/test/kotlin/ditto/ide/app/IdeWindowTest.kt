@@ -571,7 +571,7 @@ class IdeWindowTest {
 
     private companion object {
         const val EYE_X = 301f
-        const val EYE_Y = 84f
+        const val EYE_Y = 54f
         // Where the status bar's language label lies in the 1400 by 820 window.
         const val STATUS_LANGUAGE_X = 1365f
         const val STATUS_Y = 808f

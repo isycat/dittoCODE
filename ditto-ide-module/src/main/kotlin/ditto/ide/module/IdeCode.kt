@@ -77,6 +77,18 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
         return codeOf(wanted, takeKeys = !quiet)?.let(::documentOf)
     }
 
+    /**
+     * A new document, never saved, in its tab: "Untitled-1", the next number free among those open, offered first to
+     * Save as in the workspace, else the person's documents folder.
+     */
+    fun untitled(): EditorDocument {
+        val taken = documents.documents.filter { it.untitled }.map { it.name }.toSet()
+        val name = generateSequence(1) { it + 1 }.map { "Untitled-$it" }.first { it !in taken }
+        val folder = context.workspace ?: ditto.editormodule.documentsFolder()
+        // Its text takes the keyboard as it shows, so what is typed next goes in it.
+        return tabOf(documents.untitled(name, folder.resolve(name)).also { it.takeKeyboard() })
+    }
+
     /** The document [document] shows in: the one it is the code of ([adopt]), else its tab. */
     fun documentOf(document: CodeDocument): EditorDocument = adopted[document] ?: tabOf(document)
 
@@ -135,6 +147,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 /** A text file open in a host, as one of its documents: the IDE's code document, in its tab; a host's own kind of tab is one ([IdeCodeHost.tab]). */
 open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextDocument {
     override val file: Path get() = document.file
+    override val untitled: Boolean get() = document.untitled
     override val title: String get() = document.name
     override val tip: String get() = document.path
     override val icon: ImageVector? get() = toolkit.ui.Icons.Code
@@ -179,6 +192,13 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     override val keyActions: List<toolkit.appshell.keys.KeyAction> get() = document.keyActions
 
     override fun save() = document.save()
+
+    /** One never saved is written where Save as asks, and is that file's from then on; one with a file saves itself. */
+    override fun snapshot(): ditto.editormodule.extension.DocumentSnapshot? {
+        if (!document.untitled) return null
+        val text = document.text
+        return ditto.editormodule.extension.TextSnapshot(text) { file -> code.documents.savedAs(document, file, text) }
+    }
 
     override fun autoSave() = document.autoSave()
 

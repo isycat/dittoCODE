@@ -26,11 +26,11 @@ import java.nio.file.Path
  * The standalone IDE's window as [runIde] makes it, drawn by a test ([Content]): its documents, keys and interface
  * settings kept in memory alone, its files opened at once and no dialog asked; working in [folder] where one is given.
  */
-internal class IdeTestWindow(folder: Path? = null) : AutoCloseable {
+internal class IdeTestWindow(folder: Path? = null, dialogs: HostDialogs = NO_DIALOGS) : AutoCloseable {
     val program = ideProgram(TestIde)
 
     val documents: HostDocuments = ideDocuments(
-        program, CoroutineScope(Dispatchers.Unconfined), preferences = null, IdeParts.of(program, shared = null), dialogs = NO_DIALOGS, opensOn = Dispatchers.Unconfined,
+        program, CoroutineScope(Dispatchers.Unconfined), preferences = null, IdeParts.of(program, shared = null), dialogs = dialogs, opensOn = Dispatchers.Unconfined,
     ).also { documents -> folder?.let { documents.openFolder(it.toAbsolutePath().normalize()) } }
 
     val code: IdeCode get() = IdeCode.of(documents.documentContext)
@@ -71,7 +71,7 @@ internal class IdeTestWindow(folder: Path? = null) : AutoCloseable {
 
     override fun close() = documents.documentContext.close()
 
-    private companion object {
+    companion object {
         val NO_DIALOGS = object : HostDialogs {
             override suspend fun openFile(title: String, folder: Path?, patterns: List<String>, description: String): Path? = null
             override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = null

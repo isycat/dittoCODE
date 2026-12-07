@@ -74,8 +74,11 @@ class IdeWindowKeysTest {
         key(KeyEvent.KEY_RELEASED, KeyEvent.VK_ALT, 0)
     }
 
-    /** Opens the IDE's window on [folder] as [runIde] does, off the screen, runs [test] with its documents and its surface, and closes it. */
-    private fun withIde(folder: java.nio.file.Path, test: (HostDocuments, java.awt.Canvas) -> Unit) {
+    /**
+     * Opens the IDE's window on [folder] as [runIde] does, off the screen (with none, as a fresh launch opens), runs
+     * [test] with its documents and its surface, and closes it.
+     */
+    private fun withIde(folder: java.nio.file.Path?, test: (HostDocuments, java.awt.Canvas) -> Unit) {
         check(OffScreen.running) { "runs off the screen alone" }
         val made = CompletableFuture<HostDocuments>()
         val program = ideProgram(TestIde)
@@ -85,7 +88,7 @@ class IdeWindowKeysTest {
                 quit = ::exitApplication
                 val scope = rememberCoroutineScope()
                 val state = remember {
-                    ideDocuments(program, scope, preferences = null, IdeParts.of(program, shared = null)).also { it.openFolder(folder.toAbsolutePath().normalize()) }
+                    ideDocuments(program, scope, preferences = null, IdeParts.of(program, shared = null)).also { state -> folder?.let { state.openFolder(it.toAbsolutePath().normalize()) } }
                 }
                 androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides TestIde) {
                     HostWindows(state, program, rememberHostWindowState(null), null) {
@@ -97,13 +100,23 @@ class IdeWindowKeysTest {
         try {
             val state = made.get(HUNG_SECONDS, TimeUnit.SECONDS)
             val canvas = onAwt { java.awt.Window.getWindows().filter { it.isDisplayable }.firstNotNullOf(::canvasOf) }
-            waitFor("the files drawn") { state.docks.paneShown(Pane.LEFT) && canvas.width > 0 }
+            waitFor("the window drawn") { (folder == null || state.docks.paneShown(Pane.LEFT)) && canvas.width > 0 }
             Thread.sleep(500)
             test(state, canvas)
         } finally {
             runCatching { onAwt { quit() } }
             app.join(TimeUnit.SECONDS.toMillis(HUNG_SECONDS))
-            folder.toFile().deleteRecursively()
+            folder?.toFile()?.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun ctrlNOnAFreshLaunchMakesANewFile() {
+        withIde(null) { state, canvas ->
+            assertEquals(null, state.front, "the start shows")
+            onAwt { canvas.press(KeyEvent.VK_N, InputEvent.CTRL_DOWN_MASK) }
+            waitFor("a new file in front") { state.front?.untitled == true }
+            assertEquals("Untitled-1", state.front?.title)
         }
     }
 

@@ -118,6 +118,13 @@ class CodeDocument internal constructor(
     var file: Path by mutableStateOf(file.toAbsolutePath().normalize())
         internal set
 
+    /**
+     * Whether it was never saved, as New makes one: [file] is where Save as offers it first, and nothing writes there
+     * until the person chooses where ([CodeDocuments.savedAs]).
+     */
+    var untitled by mutableStateOf(false)
+        internal set
+
     val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
 
     /** Whether its language was set by hand ([FileLanguages]), not found from its name. */
@@ -342,7 +349,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** Starts [document]'s wait anew after a change, at the end of which it is saved. */
     private fun scheduleAutoSave(document: CodeDocument) {
         idle.remove(document)?.cancel()
-        if (!AutoSave.enabled || !document.dirty || document.readOnly) return
+        if (!AutoSave.enabled || !document.dirty || document.readOnly || document.untitled) return
         idle[document] = work.launch {
             AutoSave.wait(AutoSave.idleSeconds * 1000L)
             idle.remove(document)
@@ -362,6 +369,30 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /** Every open document read again in its language, as the language of a whole extension was chosen. */
     internal fun languagesChanged() = documents.forEach(CodeDocument::relanguage)
+
+    /**
+     * A new document, never saved ([CodeDocument.untitled]), shown as [name]: empty, read as plain text until saved
+     * under a name, [file] where Save as offers it first.
+     */
+    fun untitled(name: String, file: Path): CodeDocument =
+        CodeDocument(this, name, "", "", file, TextEncoding.UTF_8).also { made ->
+            made.untitled = true
+            documents += made
+        }
+
+    /**
+     * [document], never saved, was written to [file] holding [text]: [file]'s from now on, read in the language its name
+     * says, what was written saved and an edit made meanwhile still unsaved.
+     */
+    fun savedAs(document: CodeDocument, file: Path, text: String) {
+        val normal = file.toAbsolutePath().normalize()
+        val root = host.root.toAbsolutePath().normalize()
+        moved(document, if (normal.startsWith(root)) root.relativize(normal).joinToString("/") else normal.toString(), normal)
+        document.untitled = false
+        document.saved = lines(text)
+        watched[document] = Stamp.of(normal)
+        document.relanguage()
+    }
 
     /** [document] moved: shown as [path] from now on, its file [file]. */
     fun moved(document: CodeDocument, path: String, file: Path) {
@@ -542,7 +573,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private fun formatterOnSave(document: CodeDocument) = if (CodeFormat.onSave) CodeFormat.formatterFor(document.editor.language) else null
 
     private fun write(document: CodeDocument) {
-        if (!document.dirty) return
+        // One never saved is written where the person chooses, as its host's Save as asks.
+        if (!document.dirty || document.untitled) return
         val bytes = bytesOf(document)
         try {
             val store = document.store
@@ -792,7 +824,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             // A Markdown tab's formatting keys come first, as the keys page has them.
             if (event.type == KeyEventType.KeyDown && awt != null && documents.host.keys?.press(document, awt) == true) {
                 true
-            } else if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S) {
+            } else if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S && !document.untitled) {
                 documents.saveSoon(document)
                 true
             } else if (event.type == KeyEventType.KeyDown && reformat && event.key == Key.L && CodeFormat.formatterFor(editor.language) != null) {
