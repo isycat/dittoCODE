@@ -1,6 +1,6 @@
 plugins {
     `java-library`
-    id("moonshine.native")
+    id("ditto.native")
 }
 
 /*
@@ -9,7 +9,7 @@ plugins {
  * ditto-ide loads from the class path.
  */
 
-val nativeLibrary by tasks.registering(moonshine.gradle.CargoLibrary::class) {
+val nativeLibrary by tasks.registering(ditto.gradle.CargoLibrary::class) {
     description = "Builds moonshine's native IDE library (Rust, rust-analyzer's parser and folding) for this platform."
     crate.set(layout.projectDirectory.dir("src/native"))
     // The crate, not what Cargo builds of it where it is run there by hand (target/).
@@ -35,8 +35,8 @@ val playerNatives by configurations.creating {
     isCanBeResolved = false
 }
 artifacts.add(playerNatives.name, nativeLibrary.flatMap { it.output })
-if (moonshine.gradle.NativeTargets.allDesktops(project) && !moonshine.gradle.ZigToolchain.platform().startsWith("windows")) {
-    val windowsLibrary by tasks.registering(moonshine.gradle.CargoLibrary::class) {
+if (ditto.gradle.NativeTargets.allDesktops(project) && !ditto.gradle.ZigToolchain.platform().startsWith("windows")) {
+    val windowsLibrary by tasks.registering(ditto.gradle.CargoLibrary::class) {
         description = "Builds moonshine's native IDE library for Windows from this machine (Rust's MinGW target)."
         crate.set(layout.projectDirectory.dir("src/native"))
         sources.from(fileTree("src/native") { exclude("target/**") })
