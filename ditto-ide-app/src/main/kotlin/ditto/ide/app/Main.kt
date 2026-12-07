@@ -71,7 +71,6 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     toolkit.shell.AppUserModel.claim()
     // A person started this: what it opens for them outside itself, as their code editor, it may; a test never does.
     toolkit.shell.Outside.forPerson = true
-    toolkit.ui.host.TaskbarEntry.displayName = product.name
     // Whatever ends the IDE is kept in a report, and shown as it next opens.
     toolkit.crash.Crashes.install("ide")
     if (timed) startStep("crash reports installed")
@@ -257,6 +256,10 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         }
         val open = documents.documents.size
         println("${product.program} smoke: $open open, ${folds?.size ?: 0} folds in ${kotlin?.fileName}, ${rustFolds?.size ?: 0} in ${rust?.fileName}, picture $picture")
+        // The program its windows belong to and the taskbar id it claimed: a single file's own, and none, where it is one.
+        val claimed = toolkit.shell.AppUserModel.claimed()
+        println("${product.program} smoke: program ${ProcessHandle.current().info().command().orElse("unknown")}, single file ${toolkit.shell.Launcher.singleFile ?: "none"}, taskbar id ${claimed ?: "none"}")
+        check(claimed == toolkit.shell.AppUserModel.id) { "the taskbar id is $claimed, not ${toolkit.shell.AppUserModel.id}" }
         check(kotlin == null || open > 0) { "${kotlin?.fileName} did not open" }
         javax.swing.SwingUtilities.invokeAndWait { documents.documentContext.close() }
         0
