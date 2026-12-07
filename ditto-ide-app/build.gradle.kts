@@ -1,0 +1,43 @@
+// The standalone IDE: the code editors (ditto-ide) as an application of their own (runIde), naming no product and
+// carrying no language of a product's. A distribution names it and packages it: moonshine's is moonshine-ide-dist.
+plugins {
+    kotlin("jvm")
+    kotlin("plugin.compose")
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+
+dependencies {
+    implementation(project(":ditto-ide"))
+    // The IDE as an editor module (its code documents, file tree, Find in Files), on the editor-module host, which is
+    // the standalone IDE's window, tabs, menu, Preferences and keys.
+    implementation(project(":ditto-ide-module"))
+    implementation(project(":editor-module-chrome"))
+    // The tabs, the save prompt and the window's title, as every moonshine program with documents has them.
+    implementation(project(":toolkit-app-shell"))
+    implementation(libs.compose.foundation)
+    implementation(libs.kotlinx.coroutines.swing)
+    testImplementation(kotlin("test"))
+    testImplementation(testFixtures(project(":ditto-ide")))
+    testRuntimeOnly(libs.skiko.windows)
+    testRuntimeOnly(libs.skiko.linux)
+}
+
+tasks.withType<Test>().configureEach {
+    // Preferences in a folder of the tests' own, made fresh each run: a test neither reads the person's choices (their
+    // format on save, their code theme) nor changes them.
+    val preferences = temporaryDir.resolve("preferences")
+    doFirst { preferences.deleteRecursively() }
+    systemProperty("moonshine.preferences.home", preferences.absolutePath)
+    // Builds a test opens are never read from Gradle: a test that reads one says so (GradleBuilds.reads).
+    systemProperty("ditto.ide.gradle.read", "false")
+    systemProperty("sun.java2d.d3d", "false")
+    providers.gradleProperty("ditto.ide.captures").orNull?.let { systemProperty("ditto.ide.captures", it) }
+}
+
+tasks.named<Test>("integrationTest") {
+    // Its windows off every screen, taking no one's keyboard (IdeWindowKeysTest).
+    systemProperty("toolkit.offScreen", "true")
+}

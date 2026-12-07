@@ -1,0 +1,50 @@
+package ditto.ide.module
+
+import ditto.editormodule.Log
+import ditto.editormodule.extension.EditorExtension
+import ditto.editormodule.host.HostDialogs
+import ditto.editormodule.host.HostDocuments
+import ditto.editormodule.host.HostExtensions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import ditto.ide.CodeDocument
+import java.nio.file.Path
+import java.util.ServiceLoader
+
+/**
+ * A host working in [folder] with the IDE on it, as the standalone IDE is: its documents opened at once, no dialog
+ * asked, and deleting outright, never into the recycle bin of whoever runs the tests.
+ */
+internal class FolderHost(folder: Path) : AutoCloseable {
+    val documents = HostDocuments(
+        "Test IDE", HostExtensions.of(ServiceLoader.load(EditorExtension::class.java).toList()), Log(), NO_DIALOGS,
+        CoroutineScope(Dispatchers.Unconfined), opensOn = Dispatchers.Unconfined,
+    ).also { it.openFolder(folder) }
+
+    val code: IdeCode get() = IdeCode.of(documents.documentContext)
+
+    val files: IdeFolder = documents.documentContext.shared(IdeFolder::class) { IdeFolder(documents.documentContext, code) { false } }
+
+    /** The code documents open, in their tabs' order. */
+    val tabs: List<CodeDocument> get() = documents.documents.filterIsInstance<IdeTab>().map { it.document }
+
+    /** The code document in front. */
+    val front: CodeDocument? get() = (documents.front as? IdeTab)?.document
+
+    /** Whether [document]'s tab is the host's preview, its name in italics. */
+    fun previews(document: CodeDocument): Boolean = documents.previews(code.tabOf(document))
+
+    /** What the host last said went wrong. */
+    val said: String? get() = documents.log.entries.lastOrNull { it.level != Log.Level.INFO }?.message
+
+    fun open(file: Path) = documents.open(file)
+
+    override fun close() = documents.documentContext.close()
+
+    companion object {
+        val NO_DIALOGS = object : HostDialogs {
+            override suspend fun openFile(title: String, folder: Path?, patterns: List<String>, description: String): Path? = null
+            override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = null
+        }
+    }
+}

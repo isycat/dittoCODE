@@ -1,0 +1,628 @@
+package ditto.ide.code
+
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * A kind of text a theme colours, named as JetBrains IDEs name theirs, so their schemes import as they are: a
+ * language's own (`KOTLIN_KEYWORD`) falls back to a general one (`DEFAULT_KEYWORD`) where a theme says nothing of it.
+ * Keys are made once each ([of]) and compared by identity; each has a small [id] that styles are looked up by.
+ */
+class HighlightKey private constructor(val name: String, val fallback: HighlightKey?, val id: Int, val layers: List<HighlightKey>? = null, val stacked: Boolean = false) {
+    override fun toString(): String = name
+
+    companion object {
+        private val byName = ConcurrentHashMap<String, HighlightKey>()
+        private val byId = java.util.concurrent.CopyOnWriteArrayList<HighlightKey>()
+
+        /** The key [name], made with [fallback] the first time it is asked for. */
+        fun of(name: String, fallback: HighlightKey? = null): HighlightKey = byName[name] ?: synchronized(byName) {
+            byName.getOrPut(name) { HighlightKey(name, fallback, byId.size).also { byId += it } }
+        }
+
+        /**
+         * Text of several kinds at once, as JetBrains layers a KDoc tag over its comment, or what analysis finds over what
+         * the lexer read: each layer's colours over those beneath it.
+         */
+        fun layered(vararg layers: HighlightKey): HighlightKey {
+            val name = layers.joinToString("+") { it.name }
+            return byName[name] ?: synchronized(byName) {
+                byName.getOrPut(name) { HighlightKey(name, null, byId.size, layers.toList()).also { byId += it } }
+            }
+        }
+
+        /**
+         * Highlights painted over each other in the editor, as IntelliJ's IterationState combines them: for each
+         * attribute, the topmost layer that sets it, and the topmost non-plain font style (not combined).
+         */
+        fun stacked(vararg layers: HighlightKey): HighlightKey {
+            val name = layers.joinToString("/") { it.name }
+            return byName[name] ?: synchronized(byName) {
+                byName.getOrPut(name) { HighlightKey(name, null, byId.size, layers.toList(), stacked = true).also { byId += it } }
+            }
+        }
+
+        /** The key named [name], if one was made. */
+        fun named(name: String): HighlightKey? = byName[name]
+
+        /** The key whose [id] is [id]. */
+        fun byId(id: Int): HighlightKey = byId[id]
+
+        /** How many keys there are, so styles can be held in an array by id. */
+        val count: Int get() = byId.size
+    }
+}
+
+/** Where a lexer writes the coloured spans of one line, in order: each from [start] to just before [end], of [key]. */
+class LineTokens {
+    var data = IntArray(48)
+        private set
+    var size = 0
+        private set
+
+    fun add(start: Int, end: Int, key: HighlightKey) = add(start, end, key.id)
+
+    /** A span of [code]: a key's id, or what a [StyledLexer] styles spans by. */
+    fun add(start: Int, end: Int, code: Int) {
+        if (end <= start) return
+        if (size > 0 && data[size - 1] == code && data[size - 2] == start) {
+            data[size - 2] = end
+            return
+        }
+        if (size + 3 > data.size) data = data.copyOf(data.size * 2)
+        data[size] = start
+        data[size + 1] = end
+        data[size + 2] = code
+        size += 3
+    }
+
+    fun clear() {
+        size = 0
+    }
+
+    /** What was written, as `[start, end, key]` triples, kept. */
+    fun toArray(): IntArray = data.copyOf(size)
+}
+
+/**
+ * Reads code line by line, as code editors do so a key typed re-reads one line rather than the file: each line is read
+ * from the state the line before left ([start] for the first), giving its coloured spans and the state the next begins
+ * in. States are compared with `equals`: where a line re-read ends as it did before, the lines after it stand as they
+ * were. A lexer keeps nothing between lines but what its state says.
+ */
+interface Lexer {
+    val start: Any
+
+    /** Whether a change can recolour lines before it (a lexer that reads the whole document): reading restarts at line 0. */
+    val documentWide: Boolean get() = false
+
+    /**
+     * Whether [line] may be called on two threads at once, as a lexer that keeps nothing but its locals and immutable
+     * states may: a very long line is then read on a thread of its own while the view draws on, as VS Code tokenizes
+     * off its interface's thread. A lexer that keeps anything between calls says false, and every line is read where it
+     * is asked for.
+     */
+    val concurrent: Boolean get() = false
+
+    /** Reads [line], begun in [state], writing its spans to [out]; returns the state the next line begins in. */
+    fun line(line: String, state: Any, out: LineTokens): Any
+}
+
+/**
+ * A lexer that styles its spans itself rather than through a theme's kinds of text, as a TextMate grammar read under a
+ * VS Code theme does: each span's code is what [style] takes.
+ */
+interface StyledLexer : Lexer {
+    fun style(code: Int): TokenStyle
+
+    /** Whether a span is a comment's or a string's, where brackets do not pair. */
+    fun quiet(code: Int): Boolean
+
+    /** Whether a span is a string's. */
+    fun string(code: Int): Boolean
+}
+
+/**
+ * The coloured spans of each line of [buffer], as [lexer] reads them, worked out as they are asked for and kept: a change
+ * re-reads only from its line on, and only as far as the states lines begin in come out otherwise than they did; past
+ * there, the lines read before the change stand without being looked at again.
+ */
+class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoCloseable {
+    private var tokens = arrayOfNulls<IntArray>(buffer.lineCount + 16)
+    private var begins = arrayOfNulls<Any>(buffer.lineCount + 16)
+    private var ends = arrayOfNulls<Any>(buffer.lineCount + 16)
+
+    // What changed lines showed before their change, shown until they are read again.
+    private var stale = arrayOfNulls<IntArray>(buffer.lineCount + 16)
+
+    /** Lines before this one stand as their text and the lines before them say. */
+    private var clean = 0
+
+    /**
+     * Lines from [stableFrom] to just before [stableTo] were read, before the last change, from states that followed one
+     * another: once reading reaches the first of them in the state it was read in, all of them stand.
+     */
+    private var stableFrom = 0
+    private var stableTo = 0
+
+    private val scratch = LineTokens()
+
+    /** Counts the lines read, for tests and measures. */
+    var linesRead = 0L
+        private set
+
+    /** What the lexer threw last, where a line would not read; the line then shows plain. */
+    var failure: Throwable? = null
+        private set
+
+    private val subscription = buffer.listen(::changed)
+
+    /**
+     * Line [index]'s spans, as `[start, end, code]` triples, read as far as [budgetNanos] allows: a line not reached in
+     * time shows what it last had, or nothing, and [caughtUp] says reading has more to do, as VS Code colours a huge
+     * file a slice at a time without holding the interface.
+     */
+    fun tokens(index: Int, budgetNanos: Long = DEFAULT_BUDGET): IntArray {
+        val lexed = if (readUpTo(index, System.nanoTime() + budgetNanos)) tokens[index] ?: EMPTY else stale[index] ?: tokens[index] ?: EMPTY
+        val kept = merged[index]
+        if (kept != null && mergedFrom[index] === lexed) return kept
+        val marked = stack(stack(stack(marks.getOrNull(index), overlay[index]), searched[index]), linked?.takeIf { it.first == index }?.second) ?: return lexed
+        return merge(lexed, marked).also {
+            merged[index] = it
+            mergedFrom[index] = lexed
+        }
+    }
+
+    // Marks an analysis puts over the lexer's spans, by line, as `[start, end, key]` triples in the order they stack
+    // (each painted over those before it), and each line's spans merged with them, with the lexed spans they were merged from.
+    private var marks = arrayOfNulls<IntArray>(buffer.lineCount + 16)
+    private var merged = arrayOfNulls<IntArray>(buffer.lineCount + 16)
+    private var mergedFrom = arrayOfNulls<IntArray>(buffer.lineCount + 16)
+
+    /**
+     * Paints [lineMarks] over the lexer's spans, replacing marks given before: for each line, `[start, end, key id]`
+     * triples in columns of the line, each painted over those before it, as IntelliJ's analysis paints over its lexer.
+     * The marks move with the text as it is edited; a line changed across its marks loses those, until marks are
+     * given again.
+     */
+    fun mark(lineMarks: List<IntArray?>) {
+        if (marks.size < buffer.lineCount) grow(buffer.lineCount)
+        java.util.Arrays.fill(marks, null)
+        java.util.Arrays.fill(merged, null)
+        java.util.Arrays.fill(mergedFrom, null)
+        for (line in 0 until minOf(lineMarks.size, buffer.lineCount)) marks[line] = lineMarks[line]?.takeIf { it.isNotEmpty() }
+        marksVersion++
+    }
+
+    // Marks over all the others, by line, as IntelliJ's element-under-caret layer lies over its errors: dropped at any edit.
+    private var overlay = HashMap<Int, IntArray>()
+
+    /**
+     * Paints [lineMarks] (by line, `[start, end, key id]` triples) over every other mark, replacing those given before;
+     * an edit takes them away, as they belong to the text they were found in.
+     */
+    fun overlay(lineMarks: Map<Int, IntArray>) {
+        if (overlay.isEmpty() && lineMarks.isEmpty()) return
+        for (line in overlay.keys + lineMarks.keys) if (line < merged.size) {
+            merged[line] = null
+            mergedFrom[line] = null
+        }
+        overlay = HashMap(lineMarks)
+        marksVersion++
+    }
+
+    // The find bar's matches, by line, over every other mark, as IntelliJ's search results lie over its caret's.
+    private var searched = HashMap<Int, IntArray>()
+
+    /** Paints [lineMarks] (as [overlay]'s) over every other mark: the find bar's matches. An edit takes them away. */
+    fun searched(lineMarks: Map<Int, IntArray>) {
+        if (searched.isEmpty() && lineMarks.isEmpty()) return
+        for (line in searched.keys + lineMarks.keys) if (line < merged.size) {
+            merged[line] = null
+            mergedFrom[line] = null
+        }
+        searched = HashMap(lineMarks)
+        marksVersion++
+    }
+
+    // The name a Ctrl+click goes from, on its line, as `[start, end, key id]`: over every other mark, as IntelliJ's
+    // hyperlink layer lies over its search results.
+    private var linked: Pair<Int, IntArray>? = null
+
+    /** Paints [key] over columns [start] to [end] of [line] alone, over every other mark; null takes it away. An edit takes it away. */
+    fun link(line: Int, start: Int, end: Int, key: HighlightKey?) {
+        val wanted = key?.let { line to intArrayOf(start, end, it.id) }
+        val was = linked
+        if (was?.first == wanted?.first && was?.second.contentEquals(wanted?.second)) return
+        for (changed in listOfNotNull(was?.first, wanted?.first)) if (changed < merged.size) {
+            merged[changed] = null
+            mergedFrom[changed] = null
+        }
+        linked = wanted
+        marksVersion++
+    }
+
+    private fun stack(under: IntArray?, over: IntArray?): IntArray? = if (under == null) over else if (over == null) under else under + over
+
+    /** Counts the times marks were given, so views know to redraw. */
+    var marksVersion = 0
+        private set
+
+    /** The marks over all the others ([overlay]'s) as they stand: for a highlighter that takes this one's place. */
+    fun overlaid(): Map<Int, IntArray> = HashMap(overlay)
+
+    /** The marks as they stand now, moved with the edits since they were given: for a highlighter that takes this one's place. */
+    fun marks(): List<IntArray?> = List(buffer.lineCount) { marks.getOrNull(it) }
+
+    private val stacks = HashMap<List<Int>, HighlightKey>()
+
+    /**
+     * The lexer's spans with the marks over them: each run between edges takes the lexer's key and the marks over it,
+     * stacked. One pass over the edges in order, the lexer's spans (in order, apart) and the marks (by start) taken as
+     * the edges reach them, so a long line's many spans merge in time with their number.
+     */
+    private fun merge(lexed: IntArray, marked: IntArray): IntArray {
+        val marks = marked.size / 3
+        val edges = IntArray(lexed.size / 3 * 2 + marks * 2)
+        var e = 0
+        for (i in lexed.indices step 3) { edges[e++] = lexed[i]; edges[e++] = lexed[i + 1] }
+        for (i in marked.indices step 3) { edges[e++] = marked[i]; edges[e++] = marked[i + 1] }
+        edges.sort()
+        // The marks by where they start, and those over the run being merged, in the order they stack.
+        val byStart = (0 until marks).sortedBy { marked[it * 3] }
+        val over = java.util.TreeSet<Int>()
+        var nextMark = 0
+        var span = 0
+        val out = LineTokens()
+        val ids = ArrayList<Int>(4)
+        var from = -1
+        for (k in 0 until e) {
+            val edge = edges[k]
+            if (edge == from) continue
+            if (from >= 0) {
+                while (span < lexed.size && lexed[span + 1] <= from) span += 3
+                val lexer = if (span < lexed.size && lexed[span] <= from) lexed[span + 2] else -1
+                while (nextMark < marks && marked[byStart[nextMark] * 3] <= from) over += byStart[nextMark++]
+                if (over.isNotEmpty()) over.removeIf { marked[it * 3 + 1] <= from }
+                ids.clear()
+                for (m in over) ids += marked[m * 3 + 2]
+                // The lexer's key first, under the marks: where it gave none, plain text's, as every character of
+                // IntelliJ's has a lexer's token.
+                if (lexer >= 0 || ids.isNotEmpty()) ids.add(0, if (lexer >= 0) lexer else DefaultKeys.TEXT.id)
+                val code = when {
+                    ids.isEmpty() -> -1
+                    ids.size == 1 -> ids[0]
+                    else -> (stacks[ids] ?: HighlightKey.stacked(*Array(ids.size) { HighlightKey.byId(ids[it]) }).also { stacks[ArrayList(ids)] = it }).id
+                }
+                if (code >= 0) out.add(from, edge, code)
+            }
+            from = edge
+        }
+        return out.toArray()
+    }
+
+    /** The state line [index] begins in. */
+    fun stateAt(index: Int): Any {
+        if (index == 0) return lexer.start
+        readUpTo(index - 1)
+        return ends[index - 1]!!
+    }
+
+    /** Whether every line asked for has been read since the last change. */
+    val caughtUp: Boolean get() = wanted < clean
+
+    // The furthest line asked for, which reading goes on towards while it has not caught up.
+    private var wanted = -1
+
+    /** Reads every line up to [index] that needs it, until [deadline] (a [System.nanoTime]); whether it got there. */
+    fun readUpTo(index: Int, deadline: Long = Long.MAX_VALUE): Boolean {
+        val last = minOf(index, buffer.lineCount - 1)
+        if (last > wanted) wanted = last
+        if (last < clean) return true
+        var state: Any = if (clean == 0) lexer.start else ends[clean - 1]!!
+        var i = clean
+        while (i <= last) {
+            val kept = tokens[i]
+            if (kept != null && begins[i] == state) {
+                // Past the change, the lines read before it stand as they were: no need to look at each.
+                if (i >= stableFrom && i < stableTo && stableTo - 1 <= last) {
+                    i = stableTo
+                    state = ends[i - 1]!!
+                    continue
+                }
+                state = ends[i]!!
+                i++
+                continue
+            }
+            // Many lines to read, by a lexer that may read away from the view: read on the long lines' thread, from
+            // the lines as they stand, each taken as it is read; until then they show what they last had.
+            if (deadline != Long.MAX_VALUE && lexer.concurrent && !lexer.documentWide) {
+                val run = run
+                val k = if (run == null) -1 else i - run.first
+                if (run != null && k >= 0 && k < run.lines.size && run.lines[k] === buffer.line(i) && (if (k == 0) run.begin else run.ends[k - 1]) == state) {
+                    if (k >= run.done) {
+                        clean = i
+                        return false
+                    }
+                    run.thrown?.let { failure = it }
+                    tokens[i] = run.tokens[k]
+                    stale[i] = null
+                    begins[i] = state
+                    ends[i] = run.ends[k]
+                    state = run.ends[k]!!
+                    i++
+                    continue
+                }
+                if (last - i >= RUN_LINES) {
+                    run?.stopped = true
+                    this.run = Run(i, Array(minOf(last - i + 1, RUN_MOST)) { buffer.line(i + it) }, state).also { job -> LongLines.reader.execute { job.read(lexer) } }
+                    clean = i
+                    return false
+                }
+            }
+            // A slow lexer stops at its deadline, the lines read so far kept.
+            if ((i - clean) and 7 == 7 && System.nanoTime() > deadline) {
+                clean = i
+                return false
+            }
+            val text = buffer.line(i)
+            // A line too long to read in a frame is read on a thread of its own: until it is, it shows what it last had,
+            // and so do the lines after it, as they begin where it ends. Asked for with no deadline, it is read here,
+            // or waited for where its reading has begun.
+            val long = text.length > LaidLine.LONG_LINE && lexer.concurrent && !lexer.documentWide
+            val read = if (!long) null else reading?.takeIf { it.text === text && it.begin == state }
+                ?: if (deadline == Long.MAX_VALUE) {
+                    // Read here: what the reading thread was given for this line stands no longer.
+                    reading?.future?.cancel(false)
+                    reading = null
+                    null
+                } else LongRead(text, state).also { job ->
+                    reading?.future?.cancel(false)
+                    reading = job
+                    job.future = LongLines.reader.submit { job.read(lexer) }
+                }
+            if (read != null) {
+                if (!read.done && deadline != Long.MAX_VALUE) {
+                    clean = i
+                    return false
+                }
+                read.future?.get()
+                reading = null
+                read.thrown?.let { failure = it }
+            }
+            val end = if (read != null) read.end!! else {
+                scratch.clear()
+                try {
+                    lexer.line(text, state, scratch)
+                } catch (thrown: Exception) {
+                    // A line the lexer cannot read shows plain and leaves the state as it found it, rather than the view failing.
+                    failure = thrown
+                    scratch.clear()
+                    state
+                }
+            }
+            linesRead++
+            tokens[i] = read?.tokens ?: scratch.toArray()
+            stale[i] = null
+            begins[i] = state
+            ends[i] = end
+            state = end
+            i++
+        }
+        clean = last + 1
+        return true
+    }
+
+    /** A long line being read on [LongLines.reader]: its text, the state it begins in and, once [done], what it read. */
+    private class LongRead(val text: String, val begin: Any) {
+        var future: java.util.concurrent.Future<*>? = null
+        var tokens: IntArray? = null
+        var end: Any? = null
+        var thrown: Throwable? = null
+
+        @Volatile
+        var done = false
+
+        fun read(lexer: Lexer) {
+            val out = LineTokens()
+            end = try {
+                lexer.line(text, begin, out)
+            } catch (failed: Throwable) {
+                // As on the view's thread, a line that will not read shows plain; a lexer too deep for a very long
+                // line's stack too.
+                thrown = failed
+                out.clear()
+                begin
+            }
+            tokens = out.toArray()
+            done = true
+        }
+    }
+
+    private var reading: LongRead? = null
+
+    /**
+     * Lines from [first] on, as they stood ([lines]), read on [LongLines.reader] from the state [begin]: each line's
+     * spans and end state, [done] of them so far; [stopped] where an edit or a later run made it of no more use.
+     */
+    private class Run(var first: Int, val lines: Array<String>, val begin: Any) {
+        val tokens = arrayOfNulls<IntArray>(lines.size)
+        val ends = arrayOfNulls<Any>(lines.size)
+        @Volatile var thrown: Throwable? = null
+
+        @Volatile
+        var done = 0
+
+        @Volatile
+        var stopped = false
+
+        fun read(lexer: Lexer) {
+            var state = begin
+            val out = LineTokens()
+            for (k in lines.indices) {
+                if (stopped) return
+                out.clear()
+                val end = try {
+                    lexer.line(lines[k], state, out)
+                } catch (failed: Throwable) {
+                    // As on the view's thread, a line that will not read shows plain and leaves the state as it was.
+                    thrown = failed
+                    out.clear()
+                    state
+                }
+                tokens[k] = out.toArray()
+                ends[k] = end
+                state = end
+                done = k + 1
+            }
+        }
+    }
+
+    private var run: Run? = null
+
+    /** Whether a line too long to read in a frame is being read on a thread of its own. */
+    val readingLongLine: Boolean get() = reading?.done == false
+
+    /** Reads on towards the furthest line asked for, until [deadline]; whether it has caught up. */
+    fun readOn(deadline: Long): Boolean = wanted < 0 || readUpTo(wanted, deadline)
+
+    private fun changed(change: TextChange) {
+        val first = change.start.line
+        val removed = change.oldEnd.line - first + 1
+        val added = change.newEnd.line - first + 1
+        val delta = added - removed
+        val count = buffer.lineCount
+        val oldCount = count - delta
+        if (tokens.size < count) grow(count)
+        moveMarks(change, first, removed, added, oldCount)
+        if (overlay.isNotEmpty() || searched.isNotEmpty() || linked != null) {
+            overlay = HashMap()
+            searched = HashMap()
+            linked = null
+            java.util.Arrays.fill(merged, null)
+            java.util.Arrays.fill(mergedFrom, null)
+            marksVersion++
+        }
+        // The lines changed show what they showed before until they are read again, as near as their lines go.
+        val before = Array(removed) { tokens[first + it] ?: stale[first + it] }
+        if (delta != 0) {
+            for (array in arrayOf(tokens, begins, ends, stale)) {
+                @Suppress("UNCHECKED_CAST")
+                val a = array as Array<Any?>
+                System.arraycopy(a, first + removed, a, first + added, oldCount - first - removed)
+                if (count < oldCount) java.util.Arrays.fill(a, count, oldCount, null)
+            }
+        }
+        for (array in arrayOf(tokens, begins, ends)) java.util.Arrays.fill(array, first, first + added, null)
+        for (j in 0 until added) stale[first + j] = before[minOf(j, removed - 1)]
+        // The lines read before the change and after it stand among themselves, moved with it.
+        val oldClean = clean
+        if (oldClean > change.oldEnd.line + 1) {
+            stableFrom = change.newEnd.line + 1
+            stableTo = oldClean + delta
+        } else if (stableTo > first) {
+            // A change inside or before what stood shrinks or moves it.
+            if (stableFrom > change.oldEnd.line) {
+                stableFrom += delta
+                stableTo += delta
+            } else {
+                stableTo = minOf(stableTo, first)
+            }
+        }
+        clean = if (lexer.documentWide) 0 else minOf(clean, first)
+        wanted = minOf(wanted, count - 1)
+        // A run reading lines the change touched, or after them, reads what no longer stands; one wholly after them
+        // moves with them.
+        run?.let { job ->
+            if (first < job.first + job.lines.size) {
+                if (change.oldEnd.line < job.first) job.first += delta else {
+                    job.stopped = true
+                    run = null
+                }
+            }
+        }
+    }
+
+    private fun grow(count: Int) {
+        val size = count + count / 4 + 16
+        tokens = tokens.copyOf(size)
+        begins = begins.copyOf(size)
+        ends = ends.copyOf(size)
+        stale = stale.copyOf(size)
+        marks = marks.copyOf(size)
+        merged = merged.copyOf(size)
+        mergedFrom = mergedFrom.copyOf(size)
+    }
+
+    /**
+     * Moves the marks with [change], as IntelliJ's range markers move: lines after it move with their lines; a mark
+     * outside the changed text keeps its place, moved along its line by what the change added or took away; a mark the
+     * change falls inside grows or shrinks with it, and text put in at a mark's start or end goes outside the mark; a
+     * mark the change takes away, or splits across lines, is dropped.
+     */
+    private fun moveMarks(change: TextChange, first: Int, removed: Int, added: Int, oldCount: Int) {
+        val delta = added - removed
+        val lastOld = first + removed - 1
+        val lastNew = first + added - 1
+        val firstMarks = marks[first]
+        val lastMarks = if (lastOld != first) marks[lastOld] else null
+        if (delta != 0) {
+            for (array in arrayOf(marks, merged, mergedFrom)) {
+                System.arraycopy(array, first + removed, array, first + added, oldCount - first - removed)
+                if (oldCount + delta < oldCount) java.util.Arrays.fill(array, oldCount + delta, oldCount, null)
+            }
+        }
+        for (array in arrayOf(marks, merged, mergedFrom)) java.util.Arrays.fill(array, first, first + added, null)
+        val from = change.start.column
+        val to = change.oldEnd.column
+        val end = change.newEnd.column
+        val onFirst = LineTokens()
+        val onLast = if (lastNew != first) LineTokens() else onFirst
+        // Each mark's start and end, as a line (first or last) and a column after the change.
+        fun move(line: IntArray?, oldLine: Int) {
+            if (line == null) return
+            for (i in line.indices step 3) {
+                val s = line[i]
+                val e = line[i + 1]
+                val startOnFirst = oldLine == first && s < from
+                val startColumn = when {
+                    startOnFirst -> s
+                    oldLine == lastOld && s >= to -> s - to + end
+                    else -> end
+                }
+                val endColumn = when {
+                    oldLine == first && e <= from -> e
+                    oldLine == lastOld && e > to -> e - to + end
+                    else -> from
+                }
+                val endLine = if (oldLine == first && e <= from) first else if (oldLine == lastOld && e > to) lastNew else first
+                val startLine = if (startOnFirst) first else lastNew
+                if (startLine != endLine || endColumn <= startColumn) continue
+                (if (startLine == first) onFirst else onLast).add(startColumn, endColumn, line[i + 2])
+            }
+        }
+        move(firstMarks, first)
+        move(lastMarks, lastOld)
+        marks[first] = onFirst.toArray().takeIf { it.isNotEmpty() }
+        if (onLast !== onFirst) marks[lastNew] = onLast.toArray().takeIf { it.isNotEmpty() }
+    }
+
+    private companion object {
+        val EMPTY = IntArray(0)
+
+        /** How long asking for a line may spend reading the lines before it, in nanoseconds. */
+        const val DEFAULT_BUDGET = 4_000_000L
+
+        /** The fewest lines left to read that go to the long lines' thread rather than being read in the frame. */
+        const val RUN_LINES = 32
+
+        /** The most lines one run on that thread takes, so the frame that starts it copies only so many. */
+        const val RUN_MOST = 16_384
+    }
+
+    override fun close() {
+        subscription.close()
+        run?.stopped = true
+        reading?.future?.cancel(false)
+        reading = null
+    }
+}

@@ -1,0 +1,6 @@
+# IntelliJ's results that are wrong, and the right ones moonshine is held to instead (<case>.moonshine.after): case: why.
+inlineTypeAlias/functionTypeToFunctionType.kt: IntelliJ writes the receiver `F` as `(A) -> A` without parentheses, which makes `(A) -> A.() -> (A) -> A`, another type.
+anonymousFunction/withComment.kt: IntelliJ writes the body's comment three times, one of them after `val a =`.
+namedFunction/runWithComment.kt: IntelliJ writes the lambda's comment three times, one of them after `val a =`.
+namedFunction/returnAtEnd/UnitReturnWithComments3.kt: IntelliJ puts the body's comments after `val c =` at broken indents, and the last at column 0.
+namedFunction/returnAtEnd/UnitReturnWithComments4.kt: IntelliJ puts the body's comments after `val c =` at broken indents, and the last at column 0.

@@ -1,0 +1,539 @@
+package ditto.ide.markdown
+
+import ditto.ide.code.OffScreenScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import kotlinx.coroutines.Dispatchers
+import toolkit.ui.EditorTheme
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.CodeScene
+import ditto.ide.code.CodeTheme
+import ditto.ide.code.Place
+import ditto.ide.code.VsCodeThemes
+import ditto.ide.code.languages.MarkdownLanguage
+import ditto.ide.textmate.TextMateWarmup
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import java.awt.event.KeyEvent.SHIFT_DOWN_MASK
+import java.awt.event.KeyEvent.VK_BACK_SPACE
+import java.awt.event.KeyEvent.VK_DOWN
+import java.awt.event.KeyEvent.VK_UP
+import java.awt.event.KeyEvent.VK_ENTER
+import java.awt.event.KeyEvent.VK_LEFT
+import java.awt.event.KeyEvent.VK_RIGHT
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.readText
+import kotlin.io.path.writeBytes
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Markdown edited as it reads: drawn as the preview draws it away from the caret, and typed into where it is drawn. */
+class MarkdownLiveTest {
+    private val resources = Path.of(System.getProperty("user.dir")).resolve("src/test/resources")
+    private val sample = resources.resolve("markdown/sample.md").readText()
+    private val green: CodeTheme by lazy { VsCodeThemes.fromSettings(resources.resolve("themes/green.vscode-settings.jsonc").readText(), "green", "test", install = null) }
+
+    /**
+     * Makes ready the grammars the sample's code blocks are coloured by, before any scene is drawn, so every frame is
+     * coloured as the last: one made ready while a scene stands tells it so from the warm-up's own thread, and the
+     * scene takes that up at its next frame ([OffScreenScene]).
+     */
+    private fun warm() {
+        for (file in listOf("x.kt", "x.yaml", "x.md")) {
+            val language = ditto.ide.code.Language.forFile(file)
+            val textMate = green.textMate
+            if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.readyLexer()
+        }
+        TextMateWarmup.settle()
+    }
+
+    /** [scene] drawn once [read] (a preview reads its text off the interface's thread; the live view as it composes), with its code coloured. */
+    private fun settle(scene: OffScreenScene, read: () -> Boolean = { true }): Image {
+        var time = 0L
+        scene.render(time)
+        scene.renderUntil("the sample read", { ++time * 16_666_667L }, done = read)
+        scene.render(++time * 16_666_667L)
+        TextMateWarmup.settle()
+        repeat(10) { scene.render(++time * 16_666_667L) }
+        return scene.render(++time * 16_666_667L)
+    }
+
+    private fun pixels(image: Image): IntArray {
+        val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
+        return IntArray(bitmap.width * bitmap.height) { bitmap.getColor(it % bitmap.width, it / bitmap.width) }
+    }
+
+    private fun save(image: Image, name: String) {
+        val captures = CodeScene.captures ?: return
+        val file = captures.resolve(name)
+        file.parent.createDirectories()
+        file.writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+    }
+
+    @Test
+    fun awayFromTheCaretItIsThePreviewToThePixel() {
+        warm()
+        val editor = CodeEditor(sample, MarkdownLanguage)
+        // The caret in plain text, which has no markup to show.
+        editor.selectOne(editor.buffer.placeOf(sample.indexOf("Text with a footnote") + 2))
+        val read = MarkdownViewState()
+        val preview = OffScreenScene(1000, 1600, 1f) { MarkdownView(sample, green, Modifier, base = resources.resolve("markdown"), state = read) }
+        val live = OffScreenScene(1000, 1600, 1f) { MarkdownLive(editor, green, Modifier, base = resources.resolve("markdown")) }
+        try {
+            val a = settle(preview) { read.readText == sample }
+            val b = settle(live)
+            save(a, "markdown-live-preview.png")
+            save(b, "markdown-live-away.png")
+            val pa = pixels(a)
+            val pb = pixels(b)
+            val differing = pa.indices.count { pa[it] != pb[it] }
+            assertEquals(0, differing, "pixels that differ from the preview")
+        } finally {
+            preview.close()
+            live.close()
+        }
+    }
+
+    /** A live view of [text] in a test scene, the caret put at [caret] (an offset), focused. */
+    private fun live(text: String, caret: Int, width: Int = 900, height: Int = 700, density: Float = 1f): Pair<CodeEditor, CodeScene> {
+        warm()
+        val editor = CodeEditor(text, MarkdownLanguage)
+        editor.clipboard = object : ditto.ide.code.CodeClipboard { override var text: String? = null }
+        val scene = CodeScene(editor, green, width, height, density, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, focusRequester = focus) })
+        editor.selectOne(editor.buffer.placeOf(caret))
+        scene.frames(3)
+        return editor to scene
+    }
+
+    @Test
+    fun escapePutsTheCaretAwayAndEveryLineRendersUntilAKeyBringsItBack() {
+        val text = "# Notes\n\nA **bold** word and a [link](https://example.com).\n"
+        val (editor, scene) = live(text, text.indexOf("**bold**") + 4)
+        val read = MarkdownViewState()
+        val preview = CodeScene(CodeEditor(text, MarkdownLanguage), green, 900, 700, content = { _: FocusRequester -> MarkdownView(text, green, Modifier, state = read) })
+        scene.use {
+            preview.use {
+                preview.renderUntil("the preview read") { read.readText == text }
+                val rendered = pixels(preview.render())
+                val caretIn = pixels(scene.render())
+                assertTrue(rendered.indices.any { rendered[it] != caretIn[it] }, "the caret in the bold shows its markup")
+                scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+                val away = scene.render()
+                save(away, "markdown-live-escaped.png")
+                val escaped = pixels(away)
+                assertEquals(0, rendered.indices.count { rendered[it] != escaped[it] }, "pixels that differ from the preview, the caret put away")
+                // Any key brings it back where it was, and does what it does.
+                scene.key(VK_RIGHT)
+                val back = pixels(scene.render())
+                assertTrue(rendered.indices.any { rendered[it] != back[it] }, "the markup shows again")
+                assertEquals(text.indexOf("**bold**") + 5, editor.buffer.offsetOf(editor.primary.caret))
+            }
+        }
+    }
+
+    @Test
+    fun markupShowsWhereTheCaretStandsAndTypingEditsTheSource() {
+        val (editor, scene) = live(sample, sample.indexOf("**bold**") + 4)
+        scene.use {
+            save(scene.render(), "markdown-live-caret-in-bold.png")
+            scene.type("er")
+            scene.render()
+            assertTrue("A paragraph with **boerld**" in editor.text, editor.text.lineSequence().drop(2).first())
+            // Right from the end of a link's text goes past its hidden address to the next character shown.
+            editor.selectOne(editor.buffer.placeOf(editor.text.indexOf("link](") + 4))
+            scene.render()
+            scene.key(VK_RIGHT)
+            scene.render()
+            save(scene.render(), "markdown-live-caret-in-link.png")
+            val after = editor.buffer.offsetOf(editor.primary.caret)
+            assertEquals(editor.text.indexOf("link](") + 5, after, "into the shown markup: `]` now shows")
+        }
+    }
+
+    @Test
+    fun enterBeginsAParagraphOrTheListsNextItem() {
+        val text = "One two\n\n- first\n- second\n\n1. a\n2. b\n"
+        run {
+            val (editor, scene) = live(text, 3)
+            scene.use {
+                scene.key(VK_ENTER, char = '\n')
+                scene.render()
+                assertEquals("One\n\n two\n\n- first\n- second\n\n1. a\n2. b\n", editor.text)
+            }
+        }
+        run {
+            val (editor, scene) = live(text, text.indexOf("second") + 6)
+            scene.use {
+                scene.key(VK_ENTER, char = '\n')
+                scene.render()
+                scene.type("third")
+                scene.render()
+                assertTrue("- second\n- third\n" in editor.text, editor.text)
+                // Enter on the empty item that follows ends the list.
+                scene.key(VK_ENTER, char = '\n')
+                scene.render()
+                scene.key(VK_ENTER, char = '\n')
+                scene.render()
+                assertTrue("- third\n\n" in editor.text && "- third\n- \n" !in editor.text, editor.text)
+            }
+        }
+        run {
+            val (editor, scene) = live(text, text.indexOf("1. a") + 4)
+            scene.use {
+                scene.key(VK_ENTER, char = '\n')
+                scene.render()
+                assertTrue("1. a\n2. \n3. b" in editor.text, editor.text)
+            }
+        }
+        run {
+            val (editor, scene) = live("Line one\n", 4)
+            scene.use {
+                scene.key(VK_ENTER, SHIFT_DOWN_MASK, char = '\n')
+                scene.render()
+                assertEquals("Line\\\n one\n", editor.text)
+            }
+        }
+    }
+
+    @Test
+    fun removingAnOrderedItemsMarkerRenumbersTheItemsAfterIt() {
+        val text = "1. a\n2. b\n3. c\n4. d\n"
+        val (editor, scene) = live(text, text.indexOf("b"))
+        scene.use {
+            scene.key(VK_BACK_SPACE, char = '\b')
+            scene.render()
+            assertEquals("1. a\nb\n2. c\n3. d\n", editor.text)
+            // One undo brings the marker and the numbers back.
+            editor.undo.undo()
+            assertEquals(text, editor.text)
+        }
+    }
+
+    @Test
+    fun enterAfterAnOpeningCodeFenceAddsTheClosingFenceAndKeepsTheCaretInside() {
+        val text = "Intro\n\n```kotlin"
+        val (editor, scene) = live(text, text.length)
+        scene.use {
+            scene.key(VK_ENTER, char = '\n')
+            scene.render()
+            scene.type("val x = 1")
+            scene.render()
+            assertEquals("Intro\n\n```kotlin\nval x = 1\n```", editor.text)
+        }
+    }
+
+    @Test
+    fun enterOnAMarkerAndShiftEnterOutsideAParagraphKeepTheText() {
+        run {
+            val (editor, scene) = live("- foo\n", 0)
+            scene.use {
+                scene.key(VK_ENTER, char = '\n')
+                scene.render()
+                assertTrue("- foo" in editor.text, editor.text)
+            }
+        }
+        run {
+            val (editor, scene) = live("# Title\n", 4)
+            scene.use {
+                scene.key(VK_ENTER, SHIFT_DOWN_MASK, char = '\n')
+                scene.render()
+                assertTrue('\\' !in editor.text, editor.text)
+            }
+        }
+    }
+
+    @Test
+    fun backspaceAndDeleteOnABlankLineKeepOneBlankLineBetweenParagraphs() {
+        run {
+            val (editor, scene) = live("A\n\nB\n", 2)
+            scene.use {
+                scene.key(VK_BACK_SPACE, char = '\b')
+                scene.render()
+                assertEquals("A\n\nB\n", editor.text)
+                assertEquals(Place(0, 1), editor.primary.caret)
+            }
+        }
+        run {
+            val (editor, scene) = live("A\n\n\n\nB\n", 3)
+            scene.use {
+                scene.key(java.awt.event.KeyEvent.VK_DELETE, char = '\u007f')
+                scene.render()
+                assertEquals("A\n\nB\n", editor.text)
+                assertEquals(Place(2, 0), editor.primary.caret)
+            }
+        }
+    }
+
+    @Test
+    fun backspaceAtAParagraphsStartJoinsItToTheOneBefore() {
+        val text = "First.\n\nSecond.\n"
+        val (editor, scene) = live(text, text.indexOf("Second"))
+        scene.use {
+            scene.key(VK_BACK_SPACE, char = '\b')
+            scene.render()
+            assertEquals("First.Second.\n", editor.text)
+        }
+        val list = "- one\n- two\n"
+        val (other, second) = live(list, list.indexOf("two"))
+        second.use {
+            second.key(VK_BACK_SPACE, char = '\b')
+            second.render()
+            assertEquals("- one\ntwo\n", other.text)
+        }
+    }
+
+    @Test
+    fun downGoesToTheRowDrawnBelowAndATaskTicksWithAClick() {
+        val text = "# Title\n\nA paragraph of text.\n\n- [ ] a task\n"
+        val (editor, scene) = live(text, 3)
+        scene.use {
+            scene.key(VK_DOWN)
+            scene.render()
+            val caret = editor.buffer.offsetOf(editor.primary.caret)
+            assertTrue(caret in text.indexOf("A paragraph")..text.indexOf("text."), "down from the title lands in the paragraph: ${editor.primary.caret}")
+            scene.key(VK_DOWN)
+            scene.render()
+            assertTrue(editor.buffer.offsetOf(editor.primary.caret) >= text.indexOf("a task"), "then in the task's text, past its box: ${editor.primary.caret}")
+            // Where down lands in the task's text follows the font's widths; left starts from the text's first letter.
+            editor.selectOne(editor.buffer.placeOf(text.indexOf("a task")))
+            scene.render()
+            scene.key(VK_LEFT)
+            scene.render()
+            assertEquals(Place(2, 20), editor.primary.caret, "left from the task's start goes to the paragraph's end, past the marker and the empty line")
+        }
+    }
+
+    /** The rows of pixels that differ between [a] and [b], as the first and the last. */
+    private fun differingRows(a: Image, b: Image): IntRange? {
+        val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(a)
+        val pa = pixels(a)
+        val pb = pixels(b)
+        val rows = pa.indices.filter { pa[it] != pb[it] }.map { it / bitmap.width }
+        return if (rows.isEmpty()) null else rows.min()..rows.max()
+    }
+
+    @Test
+    fun aSpaceAtALinesEndKeepsTheCaretOnThatLine() {
+        for (text in listOf("- first \n- second\n", "A paragraph \n\nNext one\n", "# Title \n\nNext one\n", "Failures MUST never be ours \n- **Yours.** Your models\n", "It **MUST** say that \n- **Yours.** Your models\n", "Line one \nline two\n")) {
+            val end = text.indexOf(" \n")
+            // The caret just before the space, which is on the line, and just after it, still at the line's end.
+            val (editor, scene) = live(text, end)
+            scene.use {
+                scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+                val away = scene.render()
+                scene.key(VK_RIGHT)
+                scene.key(VK_LEFT)
+                editor.selectOne(editor.buffer.placeOf(end))
+                val before = differingRows(away, scene.render())
+                editor.selectOne(editor.buffer.placeOf(end + 1))
+                val after = differingRows(away, scene.render())
+                assertTrue(before != null && after != null, "the caret shows: $text")
+                assertTrue(after!!.first >= before!!.first - 2 && after.last <= before.last + 2, "the caret after the space stays on its line ($after, not $before): $text")
+            }
+        }
+    }
+
+    @Test
+    fun aSpaceTypedAtALinesEndLeavesTheCaretThere() {
+        for (text in listOf("- first\n- second\n", "A paragraph\n\nNext one\n", "# Title\n\nNext one\n", "1. one\n2. two\n", "> quote\n\nNext\n")) {
+            val end = text.indexOf('\n')
+            val (editor, scene) = live(text, end)
+            scene.use {
+                scene.type(" ")
+                scene.render()
+                assertEquals(end + 1, editor.buffer.offsetOf(editor.primary.caret), "the caret after the space typed: $text")
+                scene.type("x")
+                scene.render()
+                assertEquals(text.substring(0, end) + " x" + text.substring(end), editor.text, "the next letter goes where it was typed: $text")
+            }
+        }
+    }
+
+    @Test
+    fun anEmptyLineAtTheEndOfTheTextStaysWhereverTheCaretGoes() {
+        val text = "# Title\n\nLast words.\n\n"
+        val (editor, scene) = live(text, text.length)
+        scene.use {
+            scene.render()
+            assertEquals(text, editor.text, "just shown")
+            scene.key(java.awt.event.KeyEvent.VK_UP)
+            scene.render()
+            assertEquals(text, editor.text, "the caret moved up")
+            scene.key(VK_DOWN)
+            scene.render()
+            assertEquals(text, editor.text, "and back down")
+            // Enter at the last paragraph's end, then Backspace, leaves what was there.
+            editor.selectOne(editor.buffer.placeOf(text.indexOf("words.") + 6))
+            scene.render()
+            scene.key(VK_ENTER, char = '\n')
+            scene.render()
+            scene.key(VK_BACK_SPACE, char = '\b')
+            scene.render()
+            assertEquals(text, editor.text, "Enter then Backspace")
+        }
+    }
+
+    @Test
+    fun enterAtTheEndOfTheLastParagraphKeepsTheEmptyLineItMakes() {
+        val text = "Last words.\n"
+        val (editor, scene) = live(text, text.indexOf('.') + 1)
+        scene.use {
+            scene.key(VK_ENTER, char = '\n')
+            scene.render()
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            scene.render()
+            assertTrue(editor.text.endsWith("\n\n"), "an empty line at the end: ${editor.text.replace("\n", "|")}")
+            val after = editor.text
+            scene.key(VK_DOWN)
+            scene.render()
+            assertEquals(after, editor.text, "moving keeps it")
+        }
+    }
+
+    @Test
+    fun theRepositorysOwnMarkdownFilesTakeKeysWhereverTheCaretIs() {
+        // Two of the repository's documents named whole, so an edit to any other document does not make the gate test
+        // this module (AffectedModules reads a folder's name alone as every file in it).
+        val module = Path.of(System.getProperty("user.dir"))
+        val files = listOf("../docs/3d-mice.md", "../docs/animation.md").map { module.resolve(it).normalize() }
+        val random = java.util.Random(7)
+        for (file in files) {
+            val text = file.readText()
+            val (editor, scene) = live(text, 0, 900, 700)
+            scene.use {
+                repeat(3) {
+                    editor.selectOne(editor.buffer.placeOf(random.nextInt(text.length + 1)))
+                    scene.render()
+                    scene.type(" ")
+                    scene.render()
+                    scene.key(VK_ENTER, char = '\n')
+                    scene.render()
+                    scene.key(VK_BACK_SPACE, char = '\b')
+                    scene.render()
+                    scene.key(java.awt.event.KeyEvent.VK_DELETE, char = '\u007f')
+                    scene.render()
+                    scene.key(VK_DOWN)
+                    scene.render()
+                }
+            }
+        }
+    }
+
+    /**
+     * The file that crashed the IDE on open on Windows (project-tenets.md), drawn live and as the preview draws it. To
+     * find what in it a system's fonts fail on, run it with `MOONSHINE_MD_LINES=from-to` (1-based, inclusive) to draw
+     * only those lines, and `MOONSHINE_MD_ASCII=1` to write its ™ as (TM).
+     */
+    @Test
+    fun aFileWithLongLinesOfBoldItalicAndTradeMarksOpensAndTakesKeys() {
+        var text = resources.resolve("markdown/project-tenets.md").readText()
+        System.getenv("MOONSHINE_MD_LINES")?.split('-')?.takeIf { it.size == 2 }?.let { (from, to) ->
+            text = text.lines().subList(from.toInt() - 1, minOf(to.toInt(), text.lines().size)).joinToString("\n")
+        }
+        if (System.getenv("MOONSHINE_MD_ASCII") == "1") text = text.replace("\u2122", "(TM)")
+        val (editor, scene) = live(text, 0, 900, 700)
+        scene.use {
+            scene.frames(5)
+            for (at in listOf(0, text.indexOf("Offshape").coerceAtLeast(0), text.length)) {
+                editor.selectOne(editor.buffer.placeOf(at))
+                scene.render()
+            }
+        }
+        val read = MarkdownViewState()
+        val preview = OffScreenScene(900, 700, 1f) { MarkdownView(text, green, Modifier, state = read) }
+        try {
+            settle(preview) { read.readText == text }
+        } finally {
+            preview.close()
+        }
+    }
+
+    private val kernels = """
+        ***[All your favorite (and least favorite) CAD software uses the same two geometric kernels!](https://www.engineering.com/parasolid-d-cubed-and-siemens-the-heart-of-your-cad-software-belongs-to-another/)***\
+        *(That's the bit that does all the CAD parts of the... CAD software)*\
+        ***[And one of them is dying out!](https://www.engineering.com/parasolid-d-cubed-and-siemens-the-heart-of-your-cad-software-belongs-to-another/)***
+
+        Bad for *building*
+    """.trimIndent()
+
+    @Test
+    fun aLinkLineWrapsOnItsVisibleTextNotItsAddress() {
+        for (density in listOf(1f, 1.25f, 1.5f)) {
+        val (_, live) = live(kernels, 0, width = 1363, height = 600, density = density)
+        var step = 0
+        // Keys as a person presses them, the view drawn after each, one frame only.
+        fun shot(name: String) = save(live.render(), "markdown-link-wrap-$density-${++step}-$name.png")
+        for (key in listOf(VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN)) {
+            live.key(key)
+            shot("down")
+        }
+        live.type("x")
+        shot("typed")
+        for (key in listOf(VK_UP, VK_UP, VK_UP)) {
+            live.key(key)
+            shot("up")
+        }
+        live.close()
+        }
+    }
+
+    /** A picture file in a folder of its own, beside the Markdown that shows it. */
+    /** [scene] drawn until the picture [folderWithPicture] makes shows: it is read off the interface's thread, as late as a busy machine makes it. */
+    private fun pictureRead(scene: CodeScene) =
+        scene.renderUntil("the picture read") { scene.render().use { drawn -> pixels(drawn).any { it == PICTURE } } }
+
+    private fun folderWithPicture(name: String, width: Int, height: Int): Path {
+        val folder = java.nio.file.Files.createTempDirectory("moonshine-md-images")
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+        surface.canvas.clear(PICTURE)
+        surface.canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(10f, 10f, width / 2f, height / 2f), org.jetbrains.skia.Paint().apply { color = 0xFF2F70D0.toInt() })
+        folder.resolve(name).writeBytes(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        return folder
+    }
+
+    @Test
+    fun aPictureShowsInTheLiveViewWhereverTheCaretIs() {
+        val folder = folderWithPicture("pile.png", 300, 160)
+        val text = "Before\n\n![a pile](pile.png)\n\nAfter\n"
+        warm()
+        for ((name, at) in listOf("away" to text.length - 1, "on-picture" to text.indexOf("pile.png"))) {
+            val editor = CodeEditor(text, MarkdownLanguage)
+            editor.selectOne(editor.buffer.placeOf(at))
+            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = folder, focusRequester = focus) })
+            scene.use {
+                pictureRead(scene)
+                scene.frames(10)
+                val drawn = scene.render()
+                save(drawn, "markdown-image-$name.png")
+                val orange = pixels(drawn).count { it == PICTURE }
+                assertTrue(orange > 300 * 160 / 2, "the picture is drawn at its own size, $orange of its pixels showing")
+            }
+        }
+    }
+
+    @Test
+    fun anImagesAltTextDoesNotShiftTheLinesAfterIt() {
+        val folder = folderWithPicture("pile.png", 300, 100)
+        val line = "***[All your favorite (and least favorite) CAD software uses the same two geometric kernels!](https://www.engineering.com/parasolid-d-cubed-and-siemens-the-heart-of-your-cad-software-belongs-to-another/)***"
+        warm()
+        fun drawn(alt: String): IntArray {
+            val text = "![$alt](pile.png)\\\n$line\\\n*(That's the bit that does all the CAD parts of the... CAD software)*\n\nAfter\n"
+            val editor = CodeEditor(text, MarkdownLanguage)
+            editor.selectOne(editor.buffer.placeOf(text.length - 1))
+            val scene = CodeScene(editor, green, 1000, 500, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = folder, focusRequester = focus) })
+            return scene.use {
+                pictureRead(scene)
+                scene.frames(10)
+                pixels(scene.render().also { save(it, "markdown-image-alt-${alt.length}.png") })
+            }
+        }
+        val short = drawn("x")
+        val long = drawn("alt text")
+        assertEquals(0, short.indices.count { short[it] != long[it] }, "pixels that differ with the alt text's length")
+    }
+}
+
+/** The colour the test picture is cleared to, which no text or background here draws. */
+private const val PICTURE = 0xFFD0702F.toInt()

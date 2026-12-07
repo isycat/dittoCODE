@@ -1,0 +1,274 @@
+package ditto.ide.app
+
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.swing.Swing
+import ditto.editormodule.Command
+import ditto.editormodule.Log
+import ditto.editormodule.extension.EditorExtension
+import ditto.editormodule.host.EditorProgram
+import ditto.editormodule.host.HostDocuments
+import ditto.editormodule.host.HostExtensions
+import ditto.editormodule.chrome.HostScreen
+import ditto.editormodule.host.HostSettings
+import ditto.editormodule.chrome.HostWindows
+import ditto.editormodule.chrome.SystemDialogs
+import ditto.editormodule.chrome.rememberHostWindowState
+import ditto.ide.module.IdeFolder
+import toolkit.files.Preferences
+import ditto.ide.code.CodeThemes
+import toolkit.ui.EditorTheme
+import toolkit.ui.InterfaceSetup
+import toolkit.ui.OffScreen
+import toolkit.ui.OpeningCard
+import toolkit.ui.SwingPainting
+import java.nio.file.Files
+import java.nio.file.Path
+
+private const val STARTING = "Starting"
+private const val OPENING = "Opening the window"
+
+/** The file beside the preferences that keeps how long each step of the IDE's last start took, for its opening card. */
+private const val OPENING_TIMINGS = "ide-opening-times.txt"
+
+/**
+ * The standalone IDE: the code editors on their own, as the program [product] names and draws
+ * (`<program> [folder]` opens the folder, a file opens its folder with it in front; with none, the start page). A
+ * distribution's main calls this with its product and its languages on the class path (moonshine's is moonshine-ide-dist).
+ * Its preferences (the code theme, its font, formatting) are the product's, so a choice made in one of its programs holds
+ * in the others.
+ *
+ * `--off-screen` runs it where no screen shows it, as checks do; `--timed` prints how long after the process started
+ * each step of its start ended, its card was asked for and its window first drew (and, given a Kotlin file, its first analysis' colours), and, started by its single-file launcher, how long after the person
+ * started it the launcher's splash showed and its card was asked for, then ends. `--write-splash <folder>` draws the card the
+ * single-file launcher shows as it starts (OpeningCard.writeSplash), as its build does, and ends.
+ * `--check-resolution <folder> [file]` analyses every Kotlin file under the folder as the IDE would open it, with no
+ * window, prints (to the file, where named) each file's errors and their totals ([ditto.ide.code.kotlin.ResolutionCheck]), and ends: 0 where there
+ * are none, 1 where there are.
+ */
+fun runIde(args: Array<String>, product: IdeProduct) {
+    toolkit.files.Product.start(product.id, product.company)
+    /** Prints, for `--timed`, how long after the process started a step of the start ended. */
+    fun startStep(step: String) = println("${product.program} step $step: ${sinceStart()} ms")
+    val timed = "--timed" in args
+    if (timed) startStep("main started")
+    if (args.firstOrNull() == "--check-resolution") {
+        require(args.size in 2..3) { "--check-resolution needs the folder to check, and may name the file to write to" }
+        val folder = Path.of(args[1]).toAbsolutePath().normalize()
+        val out = args.getOrNull(2)?.let { java.io.PrintStream(Files.newOutputStream(Path.of(it)), true, Charsets.UTF_8) } ?: System.out
+        val result = ditto.ide.code.kotlin.ResolutionCheck.check(folder, IdeFolder.sourceDirectoryOf(folder), out)
+        ditto.ide.code.kotlin.ResolutionCheck.report(folder, result, out)
+        out.flush()
+        kotlin.system.exitProcess(if (result.errors == 0 && result.buildFailures.isEmpty()) 0 else 1)
+    }
+    if (args.firstOrNull() == "--write-splash") {
+        require(args.size == 2) { "--write-splash needs the folder to write the card's pictures in" }
+        return OpeningCard.writeSplash(Path.of(args[1]), product.name, product.logo(256), STARTING, OpeningCard.mark(product.accent, product.wordmark), listOf("--smoke"), "--off-screen")
+    }
+    // Off the screen on Windows, a private desktop is where it runs: started on the person's, it runs again there.
+    if ("--off-screen" in args) toolkit.ui.host.PrivateDesktop.startThere(args)?.let { kotlin.system.exitProcess(it) }
+    // First, before any window: the app's taskbar id, so its windows share its pinned icon's button (Windows alone).
+    toolkit.shell.AppUserModel.claim()
+    // A person started this: what it opens for them outside itself, as their code editor, it may; a test never does.
+    toolkit.shell.Outside.forPerson = true
+    toolkit.ui.host.TaskbarEntry.displayName = product.name
+    // Whatever ends the IDE is kept in a report, and shown as it next opens.
+    toolkit.crash.Crashes.install("ide")
+    if (timed) startStep("crash reports installed")
+    if (args.firstOrNull() == "--smoke") return smoke(product, Path.of(args[1]), Path.of(args[2]))
+    if ("--off-screen" in args) System.setProperty("toolkit.offScreen", "true").also { toolkit.ui.OffScreen.install() }
+    if (timed) startStep("main entered")
+    val program = ideProgram(product)
+    // The person's keys read and the modules on the class path installed while the interface is set up and the card
+    // shows: the window's first composition then finds them made.
+    val parts = java.util.concurrent.CompletableFuture.supplyAsync { IdeParts.of(program) }
+    val given = args.firstOrNull { !it.startsWith("--") }?.let { runCatching { Path.of(it).toAbsolutePath().normalize() }.getOrNull() }
+    val folder = given?.let { if (Files.isDirectory(it)) it else it.parent }
+    val file = given?.takeIf { Files.isRegularFile(it) }
+    // A Kotlin file's compiler made ready while the window opens: its first colours come seconds sooner.
+    val kotlinFile = file?.takeIf { ditto.ide.code.kotlin.KotlinColouring.colours(it) }
+    // Gradle read once the start is shown (its window drawn, and the file it opened with analysed), which its daemon
+    // slowed by seconds: until then the build is as it was kept.
+    val startShown = java.util.concurrent.CompletableFuture<Unit>()
+    ditto.ide.gradle.GradleBuilds.readAfter(startShown)
+    kotlinFile?.let { javax.swing.SwingUtilities.invokeLater { ditto.ide.code.kotlin.KotlinColouring.prepare(it, folder?.let(IdeFolder::sourceDirectoryOf)) } }
+    // A Markdown file given read as a document while the window opens: its view's first frame then finds it read.
+    file?.let { ditto.ide.markdown.Markdown.readAhead(it) }
+    // As the editor: popups as windows of their own, the interface through OpenGL, AWT without Direct3D or holes cut
+    // in the interface's window.
+    InterfaceSetup.prepare()
+    if (timed) startStep("interface set up")
+    // Dark from its first moment, and the card the editor and the apps open with, at once, until its window has drawn.
+    javax.swing.SwingUtilities.invokeAndWait(SwingPainting::dark)
+    val card = OpeningCard.show(product.name, { product.logo(256) }, listOf(STARTING, OPENING), Preferences.shared().directory.resolve(OPENING_TIMINGS).takeUnless { OffScreen.running }, OpeningCard.mark(product.accent, product.wordmark))
+    if (timed) {
+        println("${product.program} card asked for: ${sinceStart()} ms")
+        toolkit.shell.LauncherSplash.launched?.let { launched ->
+            val splash = toolkit.shell.LauncherSplash.shown?.let { java.time.Duration.between(launched, it).toMillis() }
+            println("${product.program} after launch: splash shown ${splash ?: "never"} ms, card asked for ${java.time.Duration.between(launched, java.time.Instant.now()).toMillis()} ms")
+        }
+    }
+    javax.swing.SwingUtilities.invokeAndWait(SwingPainting::tiled)
+    // The chosen code theme made ready while the window opens, so the first file shows in it already coloured.
+    CodeThemes.ensureLoaded()
+    if (timed) startStep("code theme loaded")
+    val preferences = if (OffScreen.running) null else Preferences(toolkit.files.Product.home().resolve(program.id))
+    toolkit.ui.host.runApplication {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val state = androidx.compose.runtime.remember {
+            if (timed) startStep("composition started")
+            card.step(OPENING)
+            ideDocuments(program, scope, preferences, parts.join(), onQuit = ::exitApplication).also { s ->
+                folder?.let(s::openFolder)
+                file?.let { s.open(it) }
+                // Started from its own launcher, as it ships, it offers to be listed under Open with; off the screen, nothing.
+                val launcher = toolkit.shell.Launcher.path?.takeUnless { OffScreen.running }?.let { Path.of(it) }
+                s.fileTypes = toolkit.appshell.FileTypesOffer(IdeFileTypesChoice, toolkit.shell.Associations.of(), launcher, IdeFiles(product))
+                if (timed) startStep("folder opened")
+            }
+        }
+        androidx.compose.runtime.LaunchedEffect(state) { state.fileTypes?.look() }
+        // Its windows' title bars show the product's logo where they name no icon of their own: drawn once, for every
+        // window and title bar, as each drawing holds the first window back some 60 ms.
+        val icon = toolkit.ui.drawnIcon(product.logo)
+        androidx.compose.runtime.CompositionLocalProvider(toolkit.ui.LocalAppIcon provides icon, LocalIdeProduct provides product) {
+            HostWindows(state, program, rememberHostWindowState(preferences), icon) {
+                if (timed) androidx.compose.runtime.remember { startStep("window made") }
+                EditorTheme { toolkit.ui.LastCrashNotice(product.name) }
+                // Put away once the window's first frame is drawn.
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    androidx.compose.runtime.withFrameNanos {}
+                    card.close()
+                    if (timed) println("${product.program} window drawn: ${sinceStart()} ms")
+                    // Where the file's marks were kept from before ([ditto.ide.code.kotlin.StoredMarks]), when they are drawn.
+                    if (timed && kotlinFile != null) {
+                        // Given before the first frame, they were drawn in it.
+                        if (ditto.ide.code.kotlin.KotlinColouring.storedGiven > 0) println("${product.program} stored colours: with the window")
+                        else launch {
+                            androidx.compose.runtime.snapshotFlow { ditto.ide.code.kotlin.KotlinColouring.storedGiven }.first { it > 0 }
+                            androidx.compose.runtime.withFrameNanos {}
+                            println("${product.program} stored colours: ${sinceStart()} ms")
+                        }
+                    }
+                    if (kotlinFile != null) androidx.compose.runtime.snapshotFlow { ditto.ide.code.kotlin.KotlinColouring.ended }.first { it > 0 }
+                    // The start shown, the build is read from Gradle; a timed start ends here, so it starts no Gradle.
+                    if (!timed) startShown.complete(Unit)
+                    else {
+                        // A Kotlin file given: once its first analysis' colours are drawn too, as its archive's start
+                        // (packageIde) then holds the compiler's classes as well.
+                        if (kotlinFile != null) {
+                            // However long it takes: what ends a start that never gets there is its runner's limit
+                            // on the work it does (packaging's: moonshine.gradle.WorkLimit), not the time passing,
+                            // which a busy machine stretches.
+                            androidx.compose.runtime.snapshotFlow { ditto.ide.code.kotlin.KotlinColouring.analysed }.first { it > 0 }
+                            androidx.compose.runtime.withFrameNanos {}
+                            println("${product.program} file analysed: ${sinceStart()} ms")
+                        }
+                        exitApplication()
+                    }
+                }
+            }
+        }
+    }
+    // Ended as Compose's own application ends its process, with every window closed: the run ended well.
+    toolkit.crash.Crashes.ended()
+    kotlin.system.exitProcess(0)
+}
+
+/**
+ * What the IDE's documents ([ideDocuments]) are made of that takes a while to make: the person's keys and interface
+ * settings, in the preferences every program of the product shares ([shared]), with Alt+1 for the files docked at the left;
+ * and the IDE module with whatever other modules are on the class path (a distribution's languages), installed.
+ */
+internal class IdeParts(val settings: HostSettings<Command>, val extensions: HostExtensions) {
+    companion object {
+        fun of(program: EditorProgram, shared: Preferences? = if (OffScreen.running) null else Preferences.shared()) = IdeParts(
+            HostSettings(shared, Command.STANDARD + Command.LEFT_PANELS, program.keyScopes, program.mainView),
+            HostExtensions.of(java.util.ServiceLoader.load(EditorExtension::class.java).toList()),
+        )
+    }
+}
+
+/** The IDE's documents on the host, of [parts], keeping what the IDE keeps of its own (the folders and files opened lately, its window) in [preferences]. */
+internal fun ideDocuments(
+    program: EditorProgram,
+    scope: kotlinx.coroutines.CoroutineScope,
+    preferences: Preferences?,
+    parts: IdeParts = IdeParts.of(program),
+    dialogs: ditto.editormodule.host.HostDialogs = SystemDialogs,
+    opensOn: kotlin.coroutines.CoroutineContext = HostDocuments.OPENING,
+    onQuit: () -> Unit = {},
+): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, opensOn = opensOn)
+
+
+/**
+ * `<program> --smoke <folder> <png>`: the window as it would show [folder], its first shader or else Kotlin file in front, drawn
+ * off the screen into [picture] once the Kotlin compiler has analysed it (its colours and problems, shader errors
+ * among them, drawn), and that file's folds found, which reads it with the Kotlin compiler, and its first Rust file's,
+ * which rust-analyzer reads in the native IDE library; exits 1 where any of it fails. A package is checked with it
+ * without opening a window.
+ */
+private fun smoke(product: IdeProduct, folder: Path, picture: Path) {
+    val code = runCatching {
+        CodeThemes.ensureLoaded()
+        val program = ideProgram(product)
+        var state: HostDocuments? = null
+        javax.swing.SwingUtilities.invokeAndWait {
+            state = ideDocuments(program, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Swing), null).also { it.openFolder(folder.toAbsolutePath().normalize()) }
+        }
+        val documents = state!!
+        // A dialect's file of declarations first (a shader), which is analysed with its own compiler's checks as well as Kotlin's.
+        val kotlin = Files.walk(folder).use { files -> files.filter { ditto.ide.code.kotlin.KotlinDialects.isDeclarations(it.fileName.toString()) }.sorted().findFirst().orElse(null) }
+            ?: Files.walk(folder).use { files -> files.filter { it.toString().endsWith(".kt") }.findFirst().orElse(null) }
+        kotlin?.let { javax.swing.SwingUtilities.invokeAndWait { documents.open(it) } }
+        val folds = kotlin?.let { ditto.ide.code.kotlin.KotlinFolding.regions(Files.readString(it)) }
+        // A Rust file's folds, which rust-analyzer finds in the package's native library.
+        val rust = Files.walk(folder).use { files -> files.filter { it.toString().endsWith(".rs") }.findFirst().orElse(null) }
+        val rustFolds = rust?.let { ditto.ide.code.languages.RustLanguage.folding.regions(Files.readString(it).replace("\r\n", "\n")) }
+        // Drawn on the interface's thread, its work dispatched there, as the window draws: state other threads change
+        // (the code theme made ready, the colouring) is then read on one thread only.
+        var scene: androidx.compose.ui.ImageComposeScene? = null
+        javax.swing.SwingUtilities.invokeAndWait {
+            scene = androidx.compose.ui.ImageComposeScene(1400, 900, androidx.compose.ui.unit.Density(1f), kotlinx.coroutines.Dispatchers.Swing) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides product) {
+                    EditorTheme { HostScreen(documents, program, null, androidx.compose.ui.window.WindowState(), onSearch = {}) }
+                }
+            }
+        }
+        try {
+            // Frames as the window draws them, a frame's time apart, until the file has opened and the Kotlin file's
+            // first analysis has given its colours and problems (the interface's thread is free between frames, as that
+            // analysis' results come in on it), then a few more: the picture shows the file as it reads once analysed.
+            val analysedBefore = ditto.ide.code.kotlin.KotlinColouring.analysed
+            val deadline = System.nanoTime() + SMOKE_ANALYSIS_SECONDS * 1_000_000_000L
+            var frame = 0L
+            var image: org.jetbrains.skia.Image? = null
+            fun render() = javax.swing.SwingUtilities.invokeAndWait { image = scene!!.render(frame++ * 16_666_667L) }
+            repeat(30) { render() }
+            while (kotlin != null && (documents.documents.isEmpty() || ditto.ide.code.kotlin.KotlinColouring.analysed == analysedBefore) && System.nanoTime() < deadline) {
+                Thread.sleep(16)
+                render()
+            }
+            repeat(10) { render() }
+            Files.createDirectories(picture.toAbsolutePath().parent)
+            Files.write(picture, image!!.encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+        } finally {
+            javax.swing.SwingUtilities.invokeAndWait { scene?.close() }
+        }
+        val open = documents.documents.size
+        println("${product.program} smoke: $open open, ${folds?.size ?: 0} folds in ${kotlin?.fileName}, ${rustFolds?.size ?: 0} in ${rust?.fileName}, picture $picture")
+        check(kotlin == null || open > 0) { "${kotlin?.fileName} did not open" }
+        javax.swing.SwingUtilities.invokeAndWait { documents.documentContext.close() }
+        0
+    }.getOrElse {
+        it.printStackTrace()
+        1
+    }
+    kotlin.system.exitProcess(code)
+}
+
+/** How long the smoke test waits for its Kotlin file's first analysis, in seconds. */
+private const val SMOKE_ANALYSIS_SECONDS = 60L
+
+/** Milliseconds since the process started, as the system counts them ([toolkit.shell.ProcessAge]). */
+private fun sinceStart(): Long = toolkit.shell.ProcessAge.millis() ?: -1L

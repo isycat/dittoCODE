@@ -1,0 +1,290 @@
+package ditto.ide.gradle
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import org.gradle.tooling.GradleConnector
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.util.Optional
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.isRegularFile
+
+/**
+ * The Gradle builds the IDE's files belong to, and their [GradleModel]s, which say what each file is analysed with.
+ * Asking never waits: a build's model is what it last was, read from where it was kept (the build's `build` folder) the first time the build is
+ * asked for (milliseconds) and from Gradle ([GradleSync]) only where none is kept or the build's files changed since it
+ * was ([BuildFiles]). All of that is done on a thread of its own, and Gradle itself runs in its daemon, out of the IDE's
+ * process; until a model is there, a file is analysed as it was without one. A build's files are looked at every
+ * [CHECK_SECONDS] by their sizes and times, so an edit to a build script, saved, is read in the background, as IntelliJ
+ * reads it only when asked to (Load Gradle Changes). [revision] counts the models given, for what shows them.
+ *
+ * Where the build is found: the nearest folder above a file holding a settings script (`settings.gradle.kts` or
+ * `settings.gradle`), as Gradle finds a build's root.
+ */
+object GradleBuilds {
+    /**
+     * Whether Gradle is asked for models: off (`-Dditto.ide.gradle.read=false`, as the IDE's own tests run), only
+     * the models already kept are used, and no Gradle runs.
+     */
+    @Volatile
+    var reads: Boolean = System.getProperty("ditto.ide.gradle.read") != "false"
+
+    /**
+     * Gradle's reads begin once this is done ([readAfter]); the kept models are read at once. A read is a Gradle daemon
+     * configuring the build, seconds of processor time, which slowed the IDE's start by 1.6 to 3.4 s on 4 cores: the IDE
+     * holds them until its start is shown, which shows the build as it was kept, then as Gradle reads it.
+     */
+    @Volatile
+    private var readsFrom: CompletableFuture<*> = CompletableFuture.completedFuture(Unit)
+
+    /** Holds Gradle's reads until [after] is done. Called before any build is asked for. */
+    fun readAfter(after: CompletableFuture<*>) {
+        readsFrom = after
+    }
+
+    /** Counts the models given (on any thread), which what reads them follows to read them again. */
+    var revision by mutableLongStateOf(0)
+        private set
+
+    /** What is known of one build: its model, whether Gradle is reading it, and why the last read failed. */
+    class Build internal constructor(val root: Path) {
+        // The root as Gradle names it (its real path), which the model's paths are under, and the root it was found
+        // at (a link's, a `subst` drive's) the IDE names files by: a file is looked up with one put for the other.
+        private val real: Path = runCatching { root.toRealPath() }.getOrDefault(root)
+
+        /** [file] as the model names it. */
+        internal fun inModel(file: Path): Path = if (real == root || !file.startsWith(root)) file else real.resolve(root.relativize(file))
+
+        /** A path of the model as the IDE names it. */
+        internal fun inIde(path: Path): Path = if (real == root || !path.startsWith(real)) path else root.resolve(real.relativize(path))
+
+        /** The model's code roots as the IDE names them. */
+        @Volatile internal var codeRoots: Set<Path> = emptySet()
+
+        @Volatile var model: GradleModel? = null
+            internal set
+        @Volatile var syncing = false
+            internal set
+        @Volatile var failure: String? = null
+            internal set
+        // The build files' stamp when last fingerprinted (BuildFiles.stamp); touched on the builds' thread only.
+        internal var stamp = 0L
+        // Open once the kept model has been read (or found missing): milliseconds after the build is first asked for.
+        internal val kept = java.util.concurrent.CountDownLatch(1)
+    }
+
+    /** The build [file] (a file or folder) belongs to, or null outside every Gradle build. Never waits on Gradle. */
+    fun buildOf(file: Path): Build? = rootOf(file)?.let(::build)
+
+    /** The model of the build [file] belongs to, as it is now (null until one is read, or outside a build). */
+    fun modelOf(file: Path): GradleModel? = buildOf(file)?.model
+
+    /**
+     * The model of the build [file] belongs to, once the model kept for it has been read: what an analysis is made with,
+     * so the first one after a start is made with the build's classpath, not made again once it is read. Waits at most
+     * [KEPT_MILLIS] (the read takes milliseconds), never for Gradle. Off the interface's thread.
+     */
+    fun keptModelOf(file: Path): GradleModel? = keptBuildOf(file)?.model
+
+    private fun keptBuildOf(file: Path): Build? {
+        val build = buildOf(file) ?: return null
+        build.kept.await(KEPT_MILLIS, TimeUnit.MILLISECONDS)
+        return build
+    }
+
+    /** The source set [file] is code of, where its build says ([keptModelOf]). */
+    fun sourceSetOf(file: Path): GradleModel.SourceSet? = keptBuildOf(file)?.let { build -> build.model?.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) }
+
+    /** What Gradle compiles the build script [file] with, where it is one ([keptModelOf]). */
+    fun scriptOf(file: Path): GradleModel.Script? =
+        if (!file.fileName.toString().endsWith(".gradle.kts")) null
+        else keptBuildOf(file)?.let { build -> build.model?.scriptOf(build.inModel(file.toAbsolutePath().normalize())) }
+
+    /** Whether [folder] is a code root of the build it is in: one of its source sets' code folders. Never waits. */
+    fun isCodeRoot(folder: Path): Boolean = buildOf(folder)?.codeRoots?.contains(folder.toAbsolutePath().normalize()) == true
+
+    // A folder's build root, found once: what is under a folder belongs to the build its folder does.
+    private val roots = ConcurrentHashMap<Path, Optional<Path>>()
+
+    /** The root of the build [file] is in, as Gradle finds it, without reading the build. */
+    internal fun rootOf(file: Path): Path? {
+        val start = file.toAbsolutePath().normalize().let { if (Files.isDirectory(it)) it else it.parent } ?: return null
+        roots[start]?.let { return it.orElse(null) }
+        // Gradle 9 runs no build without a settings file: a build script alone above is no build.
+        var at: Path? = start
+        var root: Path? = null
+        while (at != null && root == null) {
+            if (SETTINGS.any { at.resolve(it).isRegularFile() }) root = at
+            at = at.parent
+        }
+        roots[start] = Optional.ofNullable(root)
+        return root
+    }
+
+    private val builds = ConcurrentHashMap<Path, Build>()
+
+    private fun build(root: Path): Build = builds[root] ?: builds.computeIfAbsent(root) { made -> Build(made).also { keptReader.execute { load(it) } } }
+
+    /** Reads the models kept on disk, apart from [executor], so a build's kept model never waits on another's Gradle run. */
+    private val keptReader = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "moonshine Gradle models kept").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY
+        }
+    }
+
+    /** The builds' thread: fingerprinting and Gradle's reads run here, one at a time. */
+    private val executor = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "moonshine Gradle builds").apply {
+            isDaemon = true
+            // Normal, as every thread of the IDE's: a thread below it held safepoints up (KotlinColouring.analysisThreads).
+            priority = Thread.NORM_PRIORITY
+        }
+    }
+
+    init {
+        executor.scheduleWithFixedDelay(::checkAll, CHECK_SECONDS, CHECK_SECONDS, TimeUnit.SECONDS)
+    }
+
+    /** The kept model, then Gradle's where the build's files changed since or none is kept. */
+    private fun load(build: Build) {
+        try {
+            readCache(build.root)?.let { publish(build, it) }
+        } finally {
+            build.kept.countDown()
+        }
+        readsFrom.whenComplete { _, _ -> executor.execute { runCatching { check(build, force = true) } } }
+    }
+
+    /** Looks at every build's files, reading a build again whose files changed. */
+    private fun checkAll() {
+        if (!readsFrom.isDone) return
+        for (build in builds.values) runCatching { check(build, force = false) }
+    }
+
+    /**
+     * Reads [build] from Gradle where its files' fingerprint is not the model's. Without [force], only where their stamp
+     * (sizes and times) moved since last looked at, which costs a few file attributes. With [force] (a build first asked
+     * for), also where Gradle could not resolve all of a configuration: what it could not find (a library not yet
+     * published, a repository then out of reach) may be there now, as no build file says.
+     */
+    private fun check(build: Build, force: Boolean) {
+        // A build whose folder is gone (deleted, or moved) is forgotten, never read: a Gradle run of nothing.
+        if (!Files.isDirectory(build.root)) {
+            builds.remove(build.root, build)
+            roots.values.removeIf { it.orElse(null) == build.root }
+            return
+        }
+        val model = build.model
+        val stamp = stampOf(build)
+        if (!force && stamp == build.stamp) return
+        build.stamp = stamp
+        if (model != null && BuildFiles.fingerprint(model.buildFiles, model.buildCode) == model.fingerprint && !(force && model.failures.isNotEmpty())) return
+        sync(build)
+    }
+
+    /** How many times Gradle was asked for a model, for measures. */
+    val syncs = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun sync(build: Build) {
+        if (!reads) return
+        syncs.incrementAndGet()
+        build.syncing = true
+        val cancel = GradleConnector.newCancellationTokenSource()
+        // A Gradle run past its time is stopped, so no build holds the others' reads up for good.
+        val stop = executorTimer.schedule({ cancel.cancel() }, SYNC_MINUTES, TimeUnit.MINUTES)
+        // What the files were as Gradle started: a file changed while it read the build is read again after.
+        val before = build.model?.let { BuildFiles.fingerprint(it.buildFiles, it.buildCode) }
+        val stampBefore = stampOf(build)
+        try {
+            val read = GradleSync.read(build.root, cancel)
+            val model = if (before != null && read.buildFiles == build.model?.buildFiles && read.buildCode == build.model?.buildCode) read.withFingerprint(before) else read
+            build.failure = null
+            writeCache(build.root, model)
+            publish(build, model)
+        } catch (failure: Exception) {
+            // The model before stays: a build broken while edited is analysed as it last built.
+            build.failure = failure.message ?: failure.toString()
+            revision++
+        } finally {
+            stop.cancel(false)
+            build.syncing = false
+            build.stamp = stampBefore
+        }
+    }
+
+    private val executorTimer = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "moonshine Gradle time limit").apply { isDaemon = true } }
+
+    /** The stamp of what [build]'s model depends on: its build files, and the files of its build's own code. */
+    private fun stampOf(build: Build): Long {
+        val model = build.model
+        return BuildFiles.stamp(model?.buildFiles ?: defaultBuildFiles(build.root), model?.buildCode ?: emptyList())
+    }
+
+    private fun publish(build: Build, model: GradleModel) {
+        build.codeRoots = model.codeRoots.mapTo(HashSet(), build::inIde)
+        build.model = model
+        revision++
+    }
+
+    /** The files a build without a model is watched by: its settings and root build scripts. */
+    private fun defaultBuildFiles(root: Path): List<String> = (SETTINGS + BUILDS + listOf("gradle.properties")).map { root.resolve(it).toString() }
+
+    // Kept with what the build makes, in its build folder, which its builds make and ignore: nothing kept in the person's
+    // folders grows with the projects opened, and a build cleaned is read again.
+    private fun cacheFile(root: Path): Path = root.resolve("build").resolve("moonshine").resolve("ide-gradle.model")
+
+    private fun readCache(root: Path): GradleModel? = runCatching {
+        val file = cacheFile(root)
+        if (!file.isRegularFile()) return null
+        DataInputStream(Files.newInputStream(file).buffered()).use(GradleModel::read)?.takeIf { it.root == root.toString() }
+    }.getOrNull()
+
+    private fun writeCache(root: Path, model: GradleModel) {
+        runCatching {
+            val file = cacheFile(root)
+            Files.createDirectories(file.parent)
+            val written = file.resolveSibling(file.fileName.toString() + ".new")
+            DataOutputStream(Files.newOutputStream(written).buffered()).use(model::write)
+            Files.move(written, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        }
+    }
+
+    /** Forgets every build, as when tests start from none. */
+    internal fun forget() {
+        builds.clear()
+        roots.clear()
+    }
+
+    /** Waits until no build is being read, at most [millis], for tests and measures. True where none is. */
+    fun awaitIdle(millis: Long): Boolean {
+        val until = System.currentTimeMillis() + millis
+        runCatching { keptReader.submit {}.get(millis, TimeUnit.MILLISECONDS) }
+        while (System.currentTimeMillis() < until) {
+            val done = java.util.concurrent.CompletableFuture<Unit>()
+            executor.execute { done.complete(Unit) }
+            runCatching { done.get(until - System.currentTimeMillis(), TimeUnit.MILLISECONDS) }
+            if (done.isDone && builds.values.none { it.syncing }) return true
+        }
+        return false
+    }
+
+    /** The longest an analysis waits for a build's kept model to be read, in milliseconds. */
+    private const val KEPT_MILLIS = 2_000L
+
+    /** The longest a Gradle read may take before it is stopped, in minutes. */
+    private const val SYNC_MINUTES = 15L
+
+    /** How often a build's files are looked at for changes, in seconds. */
+    const val CHECK_SECONDS = 3L
+
+    private val SETTINGS = listOf("settings.gradle.kts", "settings.gradle")
+    private val BUILDS = listOf("build.gradle.kts", "build.gradle")
+}

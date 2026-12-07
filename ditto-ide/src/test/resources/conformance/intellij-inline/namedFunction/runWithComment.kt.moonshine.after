@@ -1,0 +1,4 @@
+val a = run {
+    //comment1
+    println("")
+}

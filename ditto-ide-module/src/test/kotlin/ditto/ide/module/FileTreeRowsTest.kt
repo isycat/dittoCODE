@@ -1,0 +1,69 @@
+package ditto.ide.module
+
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * The file tree's rows as IntelliJ IDEA's project view shows them with Compact Middle Packages: below a source root, a
+ * package holding nothing but one package is one row with it (`com.isycat.game.shared`); the root and the folders above
+ * it (`src`, `main`, `kotlin`) stay folders, and so does every folder outside a root (`scripts`, `npc`).
+ */
+class FileTreeRowsTest {
+    private val folder: Path = Files.createTempDirectory("moonshine-file-tree")
+
+    @AfterTest
+    fun cleanUp() {
+        folder.toFile().deleteRecursively()
+    }
+
+    private fun write(path: String) = folder.resolve(path).also { it.parent.createDirectories() }.writeText("")
+
+    @Test
+    fun onlyEmptyMiddlePackagesUnderASourceRootAreJoined() {
+        write("shared/build/out.txt")
+        write("shared/src/main/kotlin/com/isycat/game/shared/events/AffectionUpdate.kt")
+        write("shared/src/main/kotlin/com/isycat/game/shared/Rules.kt")
+        write("scripts/npc/talk.txt")
+        val root = folder.resolve("shared/src/main/kotlin")
+        // Every folder open, as the person opened them.
+        val open = Files.walk(folder).use { it.filter(Files::isDirectory).toList() }
+        val rows = rows(folder, open) { it == root }.map { "  ".repeat(it.depth) + it.label }
+        assertEquals(
+            listOf(
+                "scripts",
+                "  npc",
+                "    talk.txt",
+                "shared",
+                "  build",
+                "    out.txt",
+                "  src",
+                "    main",
+                "      kotlin",
+                "        com.isycat.game.shared",
+                "          events",
+                "            AffectionUpdate.kt",
+                "          Rules.kt",
+            ),
+            rows,
+        )
+    }
+
+    @Test
+    fun aPackageHoldingAFileOrTwoPackagesIsNotJoined() {
+        write("src/main/kotlin/com/game/a/A.kt")
+        write("src/main/kotlin/com/game/b/B.kt")
+        write("src/main/kotlin/com/Top.kt")
+        val root = folder.resolve("src/main/kotlin")
+        val open = Files.walk(folder).use { it.filter(Files::isDirectory).toList() }
+        val rows = rows(folder, open) { it == root }.map { "  ".repeat(it.depth) + it.label }
+        assertEquals(
+            listOf("src", "  main", "    kotlin", "      com", "        game", "          a", "            A.kt", "          b", "            B.kt", "        Top.kt"),
+            rows,
+        )
+    }
+}

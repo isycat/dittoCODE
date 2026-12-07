@@ -1,0 +1,1103 @@
+package ditto.ide
+
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
+import toolkit.text.tr
+import toolkit.ui.model.UndoStack
+import toolkit.ui.DOCUMENT_TOOLBAR_HEIGHT
+import toolkit.ui.Icon
+import toolkit.ui.IconButton
+import toolkit.ui.Icons
+import toolkit.ui.Label
+import toolkit.ui.LabelledIconButton
+import toolkit.ui.Theme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.swing.Swing
+import toolkit.ui.AutoSave
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.CodeMark
+import ditto.ide.code.Place
+import ditto.ide.code.Selection
+import ditto.ide.code.CodeThemes
+import ditto.ide.code.CodeView
+import ditto.ide.code.EditKind
+import ditto.ide.code.FileLanguages
+import ditto.ide.code.Language
+import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.CodeFormat
+import ditto.ide.code.kotlin.KotlinFormat
+import ditto.ide.code.languages.KotlinLanguage
+import ditto.ide.code.languages.MarkdownLanguage
+import ditto.ide.markdown.MarkdownLive
+import ditto.ide.markdown.MarkdownView
+import toolkit.files.AtomicFiles
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.extension
+import kotlin.io.path.name
+import kotlin.io.path.readBytes
+
+/**
+ * A text file open in the code editor, in its language: saved straight to its file, or, where it has a [store], through
+ * that, as a moonshine asset's unsaved text is its asset's edit until saved.
+ */
+class CodeDocument internal constructor(
+    private val documents: CodeDocuments,
+    path: String,
+    text: String,
+    saved: String,
+    file: Path,
+    encoding: TextEncoding,
+    /** Where its text is kept other than its file alone; null for a plain file. */
+    val store: TextStore? = null,
+    /** Whether it is read and not edited, as a library's source is. */
+    val readOnly: Boolean = false,
+) {
+    /** What its menu and keys can do that its views know (go to definition, rename), set by the panel showing it. */
+    var commands: CodeCommands = CodeCommands()
+
+    /** Whether its text, as its analysis last checked it, has errors: false until one has, and for a language with none. */
+    var hasErrors by mutableStateOf(false)
+        internal set
+
+    /** What the Markdown selection bar over its text shows of the keyboard, and the menu it has open. */
+    val bar = ditto.ide.markdown.MarkdownBarState()
+
+    /** Its keys, as every host runs and lists them ([IdeKeys.actionsOf]), made once its language is known. */
+    val keyActions: List<toolkit.appshell.keys.KeyAction> by lazy { IdeKeys.actionsOf(this) }
+
+    /** How its file is written, which its text is saved in again: UTF-8 with or without a byte-order mark, or others. */
+    var encoding: TextEncoding = encoding
+        internal set
+
+    /** Where it lies, as shown: an asset's path, or a file's path from the host's folder. */
+    var path by mutableStateOf(path)
+        internal set
+
+    var file: Path by mutableStateOf(file.toAbsolutePath().normalize())
+        internal set
+
+    val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
+
+    /** Whether its language was set by hand ([FileLanguages]), not found from its name. */
+    var languageChosen by mutableStateOf(FileLanguages.shared.chosen(this.file) != null)
+        private set
+
+    /**
+     * Reads it in [language] from now on, and opens it so again; null for the language it is detected in. For [everyFile],
+     * every file with its extension is read so (this one included, its own choice dropped), open or not; null sets them
+     * back to the language their name says.
+     */
+    fun chooseLanguage(language: Language?, everyFile: Boolean = false) {
+        val languages = FileLanguages.shared
+        val extension = FileLanguages.extensionOf(file.fileName.toString())
+        if (everyFile && extension != null) {
+            languages.choose(file, null)
+            languages.associate(extension, language)
+            documents.languagesChanged()
+        } else {
+            languages.choose(file, language)
+        }
+        languageChosen = languages.chosen(file) != null
+        editor.language = languages.languageOf(file)
+    }
+
+    /** Reads it again in the language [FileLanguages] gives it, as one chosen for its whole extension changes. */
+    internal fun relanguage() {
+        languageChosen = FileLanguages.shared.chosen(file) != null
+        editor.language = FileLanguages.shared.languageOf(file)
+    }
+
+    /** How a Markdown file shows: Live (WYSIWYG) by default, or its source, or rendered. */
+    var markdownMode by mutableStateOf(MarkdownMode.LIVE)
+
+    /** What its file holds. */
+    var saved by mutableStateOf(saved)
+        internal set
+
+    val name: String get() = path.substringAfterLast('/')
+
+    val dirty: Boolean
+        get() {
+            val revision = editor.revision
+            if (revision != dirtyRevision || saved !== dirtySaved) {
+                dirtyNow = editor.text != saved
+                dirtyRevision = revision
+                dirtySaved = saved
+            }
+            return dirtyNow
+        }
+    private var dirtyRevision = -1L
+    private var dirtySaved: String? = null
+    private var dirtyNow = false
+
+    /** Counts the times it was brought forward, so its code takes the keyboard. */
+    var reveals by mutableIntStateOf(0)
+        internal set
+
+    /**
+     * Whether its tab is a preview: opened by a click on a file, replaced by the next such click, and kept (false) once
+     * the code is clicked in or typed in, or its entry double clicked (ux-standards W13). Scrolling does not keep it.
+     */
+    var preview by mutableStateOf(false)
+
+    /** Whether the code takes the keyboard as the document comes forward; not where the file pane opened it and keeps the keys. */
+    var takesKeys = true
+        internal set
+
+    /** Gives its view the keyboard where it shows, as when a panel that had it hides. */
+    fun takeKeyboard() {
+        takesKeys = true
+        reveals++
+    }
+
+    val undo: UndoStack get() = editor.undo
+    val text: String get() = editor.text
+
+    fun save() = documents.save(this)
+
+    /** [save] as saving by itself does it ([AutoSave]): whole, never formatted. */
+    fun autoSave() = documents.autoSave(this)
+
+    /** Lets go of it, dropping any text it has unsaved, as its tab closes. */
+    fun close() {
+        documents.close(this)
+        editor.close()
+    }
+}
+
+/**
+ * Where a document's text is kept besides its file, as a moonshine project keeps an asset's unsaved text as its edit:
+ * told as the text changes, asked to save, told when the document closes.
+ */
+interface TextStore {
+    /** [document]'s text changed: [bytes] as its file would hold it, or null where it is back to what is saved. */
+    fun changed(document: CodeDocument, bytes: ByteArray?)
+
+    /** Saves [document]'s text: whether it was written. */
+    fun save(document: CodeDocument, bytes: ByteArray): Boolean
+
+    /** [document] closed, its unsaved text with it. */
+    fun closed(document: CodeDocument)
+}
+
+/** Where the code documents say what happened: the application's console. */
+interface CodeLog {
+    fun info(message: String)
+    fun warning(message: String)
+    fun error(message: String, failure: Throwable? = null)
+}
+
+/** What the code documents need from the application that holds them. */
+interface CodeHost {
+    /** The folder its files are of: paths show from it, and Find in Files searches it. */
+    val root: Path
+
+    /** Where the Kotlin its files hold is compiled from, the module's sources; null for none. */
+    val sourceDirectory: Path?
+
+    val log: CodeLog
+
+    /** Brings [document] to the front, opening its tab where it has none. */
+    fun show(document: CodeDocument)
+
+    /** Find in Files over [root], which every editor of the application shares. */
+    val projectFind: ProjectFindState
+
+    /**
+     * Why the host keeps [file]'s source from view, where it does (as an engine keeps its own sensitive sources from
+     * those who turned showing them off): said in the log instead of opening it. Null, by default, where it opens.
+     */
+    fun keptFromView(file: Path): String? = null
+
+    /** [document], a preview's, was kept: its code took the keyboard by a click or a key ([CodeDocuments.focused]). */
+    fun kept(document: CodeDocument) {}
+
+    /**
+     * How the host's keymap reaches its documents ([DocumentKeys]): their keys run as the person bound them, and their
+     * menus and selection bar write those keys. Null for a host with no keymap, whose editors answer their own keys.
+     */
+    val keys: DocumentKeys? get() = null
+}
+
+/** How a text file is written: its character set, and whether it begins with a byte-order mark. */
+data class TextEncoding(val charset: Charset, val bom: Boolean) {
+    /** [text] as the file would hold it. */
+    fun encode(text: String): ByteArray {
+        val body = text.toByteArray(charset)
+        if (!bom) return body
+        val mark = when (charset) {
+            Charsets.UTF_16LE -> byteArrayOf(0xFF.toByte(), 0xFE.toByte())
+            Charsets.UTF_16BE -> byteArrayOf(0xFE.toByte(), 0xFF.toByte())
+            else -> byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        }
+        return mark + body
+    }
+
+    /** What the status row calls it, as VS Code does. */
+    val label: String get() = when (charset) {
+        Charsets.UTF_8 -> if (bom) "UTF-8 with BOM" else "UTF-8"
+        Charsets.UTF_16LE -> "UTF-16 LE"
+        Charsets.UTF_16BE -> "UTF-16 BE"
+        else -> charset.displayName()
+    }
+
+    companion object {
+        val UTF_8 = TextEncoding(Charsets.UTF_8, bom = false)
+    }
+}
+
+/** A text file's text as read, and how the file was written. */
+class DecodedText(val text: String, val encoding: TextEncoding)
+
+/**
+ * The text files open in the code editor, for one [host]. A file with a store (a moonshine asset) keeps its unsaved text
+ * there; a plain file saves to its file, refusing to write over a change another program made to it since it was read.
+ * A file is saved as it was written (its character set, its byte-order mark and its line breaks), and written whole or
+ * not at all; one that changes on disk while open reads its new text where nothing here is unsaved.
+ */
+class CodeDocuments(val host: CodeHost) : AutoCloseable {
+    /** Work the documents start that outlives a panel (a save waiting for ktlint), on the interface's thread. */
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Swing)
+    val log: CodeLog get() = host.log
+
+    val documents = mutableStateListOf<CodeDocument>()
+
+    /** The document last brought to the front or given the keyboard, where a jump starts from. */
+    var front: CodeDocument? = null
+        private set
+
+    /** Where jumps left the caret, to go back and forward through. */
+    val navigation = Navigation(this)
+
+    /** Find Usages (Alt+F7), which every code editor here shares. */
+    val usages = FindUsagesState({ host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) }
+
+    /** [document] has the keyboard, as its code is clicked into. */
+    fun focused(document: CodeDocument) {
+        // The keyboard came to its code by a click or a key, not by being opened from the file pane: it is kept.
+        document.preview = false
+        host.kept(document)
+        // Another file coming forward leaves the one before as it is: saved, where saving goes by itself.
+        front?.takeIf { it !== document }?.let(::autoSave)
+        front = document
+    }
+
+    /** Each document's wait for the files to be left alone, which a change starts anew. */
+    private val idle = java.util.IdentityHashMap<CodeDocument, Job>()
+
+    /**
+     * Writes [document] if it has unsaved text and saving goes by itself ([AutoSave]): whole, never formatted, and
+     * with undo as it was; a file another program changed meanwhile is left alone, as any save leaves it.
+     */
+    fun autoSave(document: CodeDocument) {
+        idle.remove(document)?.cancel()
+        if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document)
+    }
+
+    /** [autoSave] of every document open: as the window loses the keyboard, and before a game runs. */
+    fun autoSaveAll() = documents.toList().forEach(::autoSave)
+
+    /** Starts [document]'s wait anew after a change, at the end of which it is saved. */
+    private fun scheduleAutoSave(document: CodeDocument) {
+        idle.remove(document)?.cancel()
+        if (!AutoSave.enabled || !document.dirty || document.readOnly) return
+        idle[document] = work.launch {
+            AutoSave.wait(AutoSave.idleSeconds * 1000L)
+            idle.remove(document)
+            autoSave(document)
+        }
+    }
+
+    /**
+     * A document whose text [store] keeps, open with [text] (its unsaved text, or what is saved), [saved] what its file
+     * holds: shown as [path], read as [file] for its language and its folder.
+     */
+    fun adopt(path: String, text: String, saved: String, file: Path, encoding: TextEncoding, store: TextStore): CodeDocument =
+        CodeDocument(this, path, text, saved, file, encoding, store).also { opened ->
+            documents += opened
+            opened.editor.onChange = { changed(opened) }
+        }
+
+    /** Every open document read again in its language, as the language of a whole extension was chosen. */
+    internal fun languagesChanged() = documents.forEach(CodeDocument::relanguage)
+
+    /** [document] moved: shown as [path] from now on, its file [file]. */
+    fun moved(document: CodeDocument, path: String, file: Path) {
+        document.path = path
+        document.file = file.toAbsolutePath().normalize()
+    }
+
+    /**
+     * [document]'s file now holds [read], as another program or a store changed it: the document reads it, unless it has
+     * unsaved text of its own, which stays.
+     */
+    fun reread(document: CodeDocument, read: DecodedText) {
+        val clean = lines(read.text)
+        if (clean == document.saved) return
+        val keep = document.dirty && clean != document.text
+        document.encoding = read.encoding
+        document.saved = clean
+        if (!keep) document.editor.setText(read.text, EditKind.RELOAD)
+    }
+
+    /** [document]'s file now holds [text], as its host wrote it: that is what is saved, its text as typed kept. */
+    fun wrote(document: CodeDocument, text: String) {
+        document.saved = lines(text)
+    }
+
+    /** [document]'s store put [text] in its place, saved where [isSaved]. */
+    fun restored(document: CodeDocument, text: String, isSaved: Boolean) {
+        if (lines(text) != document.text) document.editor.setText(text, EditKind.RELOAD)
+        if (isSaved) document.saved = document.text
+    }
+
+    /**
+     * [file]'s document, opened and shown in front, or the one open; null where it is not text, or too large. Opened
+     * [readOnly], it is read and not edited: a library's source always is, however it is opened. A file the host keeps
+     * from view ([CodeHost.keptFromView]) does not open.
+     */
+    fun openFile(file: Path, readOnly: Boolean = ditto.ide.code.kotlin.LibrarySources.isLibrarySource(file), takeKeys: Boolean = true): CodeDocument? {
+        val wanted = file.toAbsolutePath().normalize()
+        OpenTrail.step("open requested", wanted.name)
+        val document = documents.firstOrNull { it.file == wanted } ?: run {
+            host.keptFromView(wanted)?.let { why ->
+                log.info(why)
+                return null
+            }
+            tooLarge(wanted)?.let {
+                log.warning("${wanted.name} is $it, so the code editor does not open it")
+                return null
+            }
+            val stamp = Stamp.of(wanted)
+            val read = decode(runCatching { wanted.readBytes() }.getOrNull() ?: return null) ?: return null
+            OpenTrail.step("read and decoded (${read.text.length} characters)", wanted.name)
+            val root = host.root.toAbsolutePath().normalize()
+            val path = if (wanted.startsWith(root)) root.relativize(wanted).joinToString("/") else wanted.toString()
+            CodeDocument(this, path, read.text, lines(read.text), wanted, read.encoding, readOnly = readOnly).also {
+                documents += it
+                watched[it] = stamp
+            }
+        }
+        OpenTrail.step("document made", wanted.name)
+        show(document, takeKeys)
+        OpenTrail.step("shown", wanted.name)
+        return document
+    }
+
+    /**
+     * Changes the file at [file] to what [change] makes of its text (`\n` line ends), named [title], without bringing
+     * it to the front: in its editor where it is open, one step of its history; on disk in its own encoding and line
+     * ends where it is not, an edit to undo with what made it ([toolkit.ui.model.SharedStep]). What was changed, or
+     * null where [change] made nothing, the file is read only or could not be read or written.
+     */
+    fun change(file: Path, title: String, change: (String) -> String?): FileChange? {
+        val wanted = file.toAbsolutePath().normalize()
+        documents.firstOrNull { it.file == wanted }?.let { open ->
+            if (open.readOnly) return null
+            val next = change(open.text)?.takeIf { it != open.text } ?: return null
+            val before = open.editor.undo.nextUndo
+            open.editor.setText(next, title, title)
+            // Its own step, never one it was folded into.
+            return open.editor.undo.nextUndo?.takeIf { it !== before }?.let { FileChange(open.name, open.editor.undo, it) }
+        }
+        val bytes = runCatching { Files.readAllBytes(wanted) }.getOrNull() ?: return null
+        val read = decode(bytes) ?: return null
+        val lineEnd = when {
+            "\r\n" in read.text -> "\r\n"
+            '\r' in read.text -> "\r"
+            else -> "\n"
+        }
+        val text = read.text.replace("\r\n", "\n").replace('\r', '\n')
+        val next = change(text)?.takeIf { it != text } ?: return null
+        val written = ModuleChange.written(this, wanted, bytes, read.encoding, if (lineEnd == "\n") next else next.replace("\n", lineEnd), title) ?: return null
+        return FileChange(wanted.fileName.toString(), null, written)
+    }
+
+    /** A file [change]d: its [document]'s name, the [history] it is a step of where it is open (null where it was written on disk), and the [edit]. */
+    class FileChange(val document: String, val history: toolkit.ui.model.UndoStack?, val edit: toolkit.ui.model.Edit)
+
+    /** Brings [document] to the front, its code taking the keyboard unless [takeKeys] is false: a jump, kept where it moved from another file. */
+    fun show(document: CodeDocument, takeKeys: Boolean = true) = navigation.jump {
+        host.show(document)
+        document.takesKeys = takeKeys
+        front = document
+        document.reveals++
+    }
+
+    /** Where the Kotlin the files hold is compiled from. */
+    val sourceDirectory: Path? get() = host.sourceDirectory
+
+    /** Every file open here, with its text as it stands, unsaved edits included. */
+    fun openTexts(): Map<Path, String> = documents.associate { it.file to it.editor.text }
+
+    /** Find in Files over the host's folder. */
+    val projectFind: ProjectFindState get() = host.projectFind
+
+    /** The Kotlin files and dialects' files of declarations open here, each with its text as it stands, unsaved edits included. */
+    fun openKotlin(): Map<Path, String> = documents.filter { ditto.ide.code.kotlin.KotlinColouring.colours(it.file) }.associate { it.file to it.editor.text }
+
+    private fun changed(document: CodeDocument) {
+        scheduleAutoSave(document)
+        val store = document.store ?: return
+        store.changed(document, if (document.text == document.saved) null else bytesOf(document))
+    }
+
+    /**
+     * [document]'s text as its file will hold it, in its file's encoding; in UTF-8 from now on where that encoding cannot
+     * hold what was typed (a file read as ISO 8859-1 given a `€`), rather than write those characters as `?`.
+     */
+    private fun bytesOf(document: CodeDocument): ByteArray {
+        val text = document.editor.buffer.saved
+        val encoding = document.encoding
+        if (encoding.charset != Charsets.UTF_8 && !encoding.charset.newEncoder().canEncode(text)) {
+            log.warning("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8")
+            document.encoding = TextEncoding.UTF_8
+        }
+        return document.encoding.encode(text)
+    }
+
+    /**
+     * Writes [document]'s text to its file, as the file was written; every other unsaved edit stays so. Its language's
+     * formatter lays it out first where Preferences ▸ Code says so, as one step that undoes on its own (here, waiting
+     * for it, as closing and saving everything need the file written when this returns).
+     */
+    fun save(document: CodeDocument) {
+        if (!document.dirty) return
+        formatterOnSave(document)?.let { formatter ->
+            val text = document.editor.text
+            formatter.format(text, document.file, document.editor.indent)
+                .onSuccess { applyFormatted(document, text, it, CodeFormat.edits(text, it)) }
+                .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
+        }
+        write(document)
+    }
+
+    /**
+     * [save] from the document's own panel (Ctrl+S, its save button): formatted off the interface's thread, so it does
+     * not wait (ktlint takes about half a second over a file it rewrites), then written. The work is the documents'
+     * own, so it finishes when the panel goes (another tab brought forward meanwhile).
+     */
+    fun saveSoon(document: CodeDocument): Job? {
+        if (!document.dirty) return null
+        val formatter = formatterOnSave(document)
+        if (formatter == null) {
+            write(document)
+            return null
+        }
+        val text = document.editor.text
+        val revision = document.editor.revision
+        return work.launch {
+            val formatted = formatter.formatOffThread(text, document.file, document.editor.indent)
+            // Text typed meanwhile is formatted with the rest, as a save made now would.
+            if (document.editor.revision != revision) return@launch save(document)
+            formatted
+                .onSuccess { (after, edits) -> applyFormatted(document, text, after, edits) }
+                .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
+            write(document)
+        }
+    }
+
+    private fun formatterOnSave(document: CodeDocument) = if (CodeFormat.onSave) CodeFormat.formatterFor(document.editor.language) else null
+
+    private fun write(document: CodeDocument) {
+        if (!document.dirty) return
+        val bytes = bytesOf(document)
+        try {
+            val store = document.store
+            if (store != null) {
+                if (!store.save(document, bytes)) return
+            } else {
+                // A file another program changed since it was read is left alone, its text here unsaved.
+                val disk = decode(runCatching { document.file.readBytes() }.getOrNull() ?: ByteArray(0))
+                if (disk != null && lines(disk.text) != document.saved) {
+                    log.warning("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change")
+                    return
+                }
+                writeWhole(document.file, bytes)
+                watched.computeIfPresent(document) { _, _ -> Stamp.of(document.file) }
+            }
+            document.saved = document.text
+            // ktlint keeps what it read of an .editorconfig: one saved here is read again.
+            if (document.name == ".editorconfig") KotlinFormat.reloadEditorConfig(document.file)
+            log.info("Saved ${document.path}")
+        } catch (failure: java.io.IOException) {
+            log.error("Could not save ${document.path}: ${failure.message}", failure)
+        }
+    }
+
+    /** Formats [document] with its language's formatter (Reformat Code), off the interface's thread; text typed meanwhile wins. */
+    fun reformat(document: CodeDocument): Job? {
+        val formatter = CodeFormat.formatterFor(document.editor.language) ?: return null
+        val text = document.editor.text
+        val revision = document.editor.revision
+        return work.launch {
+            formatter.formatOffThread(text, document.file, document.editor.indent)
+                .onSuccess { (after, edits) -> if (document.editor.revision == revision) applyFormatted(document, text, after, edits) }
+                .onFailure { log.warning("${document.name} was not reformatted: ${formatter.reason(it)}") }
+        }
+    }
+
+    /** Puts [formatted] in place of [before] in [document] by [edits] (the lines that differ), the selections kept among the code. */
+    private fun applyFormatted(document: CodeDocument, before: String, formatted: String, edits: List<CodeFormat.Edit>) {
+        if (edits.isEmpty()) return
+        val editor = document.editor
+        val buffer = editor.buffer
+        fun place(offset: Int): Place {
+            val head = formatted.substring(0, offset)
+            return Place(head.count { it == '\n' }, offset - head.lastIndexOf('\n') - 1)
+        }
+        fun moved(at: Place) = place(CodeFormat.map(before, edits, formatted, buffer.offsetOf(at)))
+        val after = editor.selections.map { Selection(moved(it.anchor), moved(it.caret)) }
+        editor.change(EditKind.REFORMAT, edits.map { CodeEditor.Replacement(buffer.placeOf(it.start), buffer.placeOf(it.end), it.text) }, after)
+    }
+
+    /**
+     * Follows a link clicked in [document]'s rendering: a web address opens in the browser, another file of the project
+     * in the code editor, a place within the document is left to scrolling.
+     */
+    fun follow(document: CodeDocument, link: String) {
+        if (link.startsWith("#")) return
+        val web = Regex("""^(https?|mailto):""", RegexOption.IGNORE_CASE)
+        if (web.containsMatchIn(link)) {
+            val opened = runCatching { toolkit.shell.Outside.browse(java.net.URI(link)) }.getOrDefault(false)
+            if (!opened) log.warning("Could not open $link")
+            return
+        }
+        val target = runCatching { document.file.parent.resolve(java.net.URLDecoder.decode(link.substringBefore('#'), Charsets.UTF_8)).normalize() }.getOrNull()
+        if (target == null || !Files.isRegularFile(target)) {
+            log.warning("$link is not a file beside ${document.path}")
+            return
+        }
+        if (openFile(target) == null) log.warning("${target.fileName} is not text, so it did not open in the code editor")
+    }
+
+    /** Lets go of [document], dropping any text it has unsaved, as its tab closes. */
+    fun close(document: CodeDocument) {
+        if (!documents.remove(document)) return
+        idle.remove(document)?.cancel()
+        if (front === document) front = null
+        watched.remove(document)
+        document.store?.closed(document)
+    }
+
+    /** When and how large a file was, as it is looked at for a change another program made. */
+    private data class Stamp(val modified: Long, val size: Long) {
+        companion object {
+            fun of(file: Path): Stamp = runCatching { Stamp(Files.getLastModifiedTime(file).toMillis(), Files.size(file)) }.getOrDefault(Stamp(-1, -1))
+        }
+    }
+
+    /** The files open that are none of the project's assets, which the project does not watch, each as last seen. */
+    private val watched = ConcurrentHashMap<CodeDocument, Stamp>()
+
+    private val poller = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "ditto-ide-file-watch").apply { isDaemon = true } }.also {
+        it.scheduleWithFixedDelay(::poll, POLL_MILLIS, POLL_MILLIS, TimeUnit.MILLISECONDS)
+    }
+
+    /**
+     * Off the interface's thread: each file open that changed on disk is read, and its document told on the interface's.
+     * A file that would not read, or changed again while it was read, is looked at again next time; one grown too large
+     * to open is let be.
+     */
+    private fun poll() {
+        for ((document, stamp) in watched) {
+            try {
+                val file = document.file
+                val now = Stamp.of(file)
+                if (now == stamp) continue
+                if (now.size > MAX_BYTES) {
+                    watched.replace(document, stamp, now)
+                    continue
+                }
+                val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+                if (Stamp.of(file) != now) continue
+                watched.replace(document, stamp, now)
+                val read = decode(bytes) ?: continue
+                java.awt.EventQueue.invokeLater { changedOnDisk(document, read, now) }
+            } catch (failure: Exception) {
+                log.error("Could not look at ${document.path} for changes on disk: ${failure.message}", failure)
+            }
+        }
+    }
+
+    /**
+     * [document]'s file held [read] when it was as [stamp] says: it reads it where nothing here is unsaved; else its text
+     * stays, unsaved. Where it was saved since, what was read is no longer what the file holds, and is let be.
+     */
+    private fun changedOnDisk(document: CodeDocument, read: DecodedText, stamp: Stamp) {
+        if (document !in documents || watched[document] != stamp) return
+        val clean = lines(read.text)
+        if (clean == document.saved) return
+        if (document.dirty && clean != document.text) {
+            log.warning("${document.path} changed on disk while it has unsaved changes here; they stay, and it will not be saved over")
+            return
+        }
+        document.encoding = read.encoding
+        document.saved = clean
+        document.editor.setText(read.text, EditKind.RELOAD)
+    }
+
+    override fun close() {
+        work.cancel()
+        poller.shutdownNow()
+    }
+
+    companion object {
+        /** The largest file the code editor opens, as JetBrains IDEs stop at 20 MB and VS Code warns at 50. */
+        const val MAX_BYTES = 64L shl 20
+
+        /** How often files open that are no assets are looked at for a change on disk. */
+        const val POLL_MILLIS = 1000L
+
+        /** [text] with its line breaks as the code editor holds them, `\n` alone. */
+        fun lines(text: String): String = if ('\r' in text) text.replace("\r\n", "\n").replace('\r', '\n') else text
+
+        /** Why [file] is too large to open (as "120 MB"), or null where it is not. */
+        fun tooLarge(file: Path): String? {
+            val size = runCatching { Files.size(file) }.getOrDefault(0L)
+            return if (size > MAX_BYTES) "${size shr 20} MB, larger than the ${MAX_BYTES shr 20} MB the code editor opens" else null
+        }
+
+        /** [file]'s text, where it is text and can be read. */
+        fun decodeFile(file: Path): String? = runCatching { Files.readAllBytes(file) }.getOrNull()?.let { decode(it)?.text }
+
+        /**
+         * [bytes] as text, and how they were written: UTF-16 where they begin with its byte-order mark, else UTF-8 (a
+         * leading mark noted), else ISO 8859-1, which reads any bytes and writes them back unchanged. Null where they
+         * are not text: a NUL among the first 8 KiB.
+         */
+        fun decode(bytes: ByteArray): DecodedText? {
+            val first = if (bytes.isNotEmpty()) bytes[0].toInt() and 0xFF else -1
+            val second = if (bytes.size > 1) bytes[1].toInt() and 0xFF else -1
+            if (first == 0xFF && second == 0xFE) return DecodedText(String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE), TextEncoding(Charsets.UTF_16LE, bom = true))
+            if (first == 0xFE && second == 0xFF) return DecodedText(String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE), TextEncoding(Charsets.UTF_16BE, bom = true))
+            for (i in 0 until minOf(bytes.size, 8192)) if (bytes[i] == 0.toByte()) return null
+            val bom = bytes.size >= 3 && first == 0xEF && second == 0xBB && (bytes[2].toInt() and 0xFF) == 0xBF
+            val start = if (bom) 3 else 0
+            val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+            return try {
+                DecodedText(decoder.decode(java.nio.ByteBuffer.wrap(bytes, start, bytes.size - start)).toString(), TextEncoding(Charsets.UTF_8, bom))
+            } catch (_: CharacterCodingException) {
+                DecodedText(String(bytes, Charsets.ISO_8859_1), TextEncoding(Charsets.ISO_8859_1, bom = false))
+            }
+        }
+
+        /**
+         * Writes [bytes] to [file] whole or not at all: to a file beside it first, then moved over it in one step
+         * ([AtomicFiles.replace]), which succeeds even while another program reads the file. A link is written through
+         * to the file it names, and stays a link; the file keeps who may read, write and run it, where the system keeps
+         * that as POSIX permissions.
+         */
+        fun writeWhole(file: Path, bytes: ByteArray) {
+            val target = if (Files.isSymbolicLink(file)) file.toRealPath() else file.toAbsolutePath()
+            val temp = Files.createTempFile(target.parent, ".${target.name}.", ".saving")
+            try {
+                Files.write(temp, bytes)
+                if (target.fileSystem.supportedFileAttributeViews().contains("posix") && Files.exists(target)) {
+                    Files.setPosixFilePermissions(temp, Files.getPosixFilePermissions(target))
+                }
+                AtomicFiles.replace(temp, target)
+            } finally {
+                Files.deleteIfExists(temp)
+            }
+        }
+    }
+}
+
+/**
+ * A text file open: its code, and where the caret is. Its tab names it and marks it unsaved, and Ctrl+S saves it, so
+ * no bar above it says so again; Markdown alone has one, for how it shows: as written, live or rendered.
+ */
+@Composable
+fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier: Modifier = Modifier) {
+    val editor = document.editor
+    val focus = remember(document) { FocusRequester() }
+    LaunchedEffect(document) { OpenTrail.step("panel shown as ${document.markdownMode.name.lowercase()}", document.file.name) }
+    // Brought forward to take the keys, its view takes them, once its focus node is made (CodeView, MarkdownLive).
+    // Its count read whether it takes them or not, so a later call to take them ([CodeDocument.takeKeyboard]) is seen.
+    val reveals = document.reveals
+    val takeKeys = if (document.takesKeys) reveals else 0
+    // Saved by itself where it goes so: as the window loses the keyboard, and as the tab goes (another comes forward).
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) { if (!windowFocused) documents.autoSaveAll() }
+    DisposableEffect(document) { onDispose { documents.autoSave(document) } }
+    Column(modifier.background(Theme.colors.panel).onFocusChanged {
+        if (it.hasFocus) documents.focused(document) else {
+            document.bar.altHeld = false
+            documents.autoSave(document)
+        }
+    }) {
+        if (editor.language === MarkdownLanguage) Row(
+            Modifier.fillMaxWidth().height(DOCUMENT_TOOLBAR_HEIGHT).background(Theme.colors.window).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LabelledIconButton(Icons.Code, tr("Source"), tr("Edit the Markdown as it is written"), selected = document.markdownMode == MarkdownMode.SOURCE) { document.markdownMode = MarkdownMode.SOURCE }
+            LabelledIconButton(Icons.Font, tr("Live"), tr("Edit it as it reads: rendered, its markup showing only where the caret is"), selected = document.markdownMode == MarkdownMode.LIVE) { document.markdownMode = MarkdownMode.LIVE }
+            LabelledIconButton(Icons.Eye, tr("Preview"), tr("See it rendered, as VS Code's preview renders it"), selected = document.markdownMode == MarkdownMode.PREVIEW) { document.markdownMode = MarkdownMode.PREVIEW }
+        }
+        CodeThemes.ensureLoaded()
+        // The formatter made ready while the file is read, where saving formats it.
+        if (CodeFormat.onSave) CodeFormat.formatterFor(editor.language)?.let { LaunchedEffect(Unit) { it.warm() } }
+        // Alt held shows the selection bar's keys on its buttons; read from the keys that reach the text, and let go of with the keyboard.
+        if (editor.language === MarkdownLanguage) DisposableEffect(document) { onDispose { document.bar.altHeld = false } }
+        val onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
+            if (editor.language === MarkdownLanguage) document.bar.altHeld = event.isAltPressed
+            val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
+            val awt = awtKeyOf(event)
+            // Reformat Code as IntelliJ binds it: Ctrl+Alt+L, Cmd+Option+L; not AltGr+L, which types on some keyboards.
+            val altGraph = (event.nativeKeyEvent as? java.awt.event.KeyEvent)?.isAltGraphDown == true
+            val reformat = (event.isCtrlPressed || event.isMetaPressed) && event.isAltPressed && !event.isShiftPressed && !altGraph
+            // A Markdown tab's formatting keys come first, as the keys page has them.
+            if (event.type == KeyEventType.KeyDown && awt != null && documents.host.keys?.press(document, awt) == true) {
+                true
+            } else if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S) {
+                documents.saveSoon(document)
+                true
+            } else if (event.type == KeyEventType.KeyDown && reformat && event.key == Key.L && CodeFormat.formatterFor(editor.language) != null) {
+                documents.reformat(document)
+                true
+            } else if (
+                // Find Usages as IntelliJ binds it, Alt+F7 (Option+F7), where no keymap answers it.
+                event.type == KeyEventType.KeyDown && event.key == Key.F7 && event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed && !event.isShiftPressed &&
+                CodeEditor.FIND_USAGES !in editor.keymapCommands && document.commands.findUsages != null
+            ) {
+                document.commands.findUsages?.invoke(editor.primary.caret)
+                true
+            } else {
+                false
+            }
+        }
+        val kotlin = editor.language === KotlinLanguage
+        // The compiler's errors and warnings in Kotlin, from the last analysis.
+        var problems by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<CodeMark>()) }
+        // The parameters' names to draw before arguments, from the last analysis.
+        var hints by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeHint>()) }
+        // How many usages each declaration has, said above it, from the last count.
+        var visions by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeVision>()) }
+        // They move with the text as it is edited, until the next analysis gives them again: those near each edit one
+        // by one, those after it together, so a key costs the same however many there are.
+        if (kotlin) DisposableEffect(editor) {
+            val listening = editor.buffer.listen { change ->
+                problems.edited(change)
+                hints.edited(change)
+                // A declaration whose name went with the edit goes with it.
+                visions.edited(change) { _, _, target -> change.removed.isNotEmpty() && change.start < target && change.oldEnd > target }
+            }
+            onDispose { listening.close() }
+        }
+        // Keyed on the file as well, so a file moved while open is analysed under its new path.
+        if (kotlin) LaunchedEffect(editor, document.file) {
+            var reported: String? = null
+            KotlinColouring.follow(editor, document.file, documents.sourceDirectory, open = documents::openKotlin, problems = { found ->
+                // A library's source is read against the library itself, whose own declarations it then repeats: what
+                // the compiler says of it there is not about the library.
+                if (document.readOnly) return@follow
+                val length = editor.buffer.offsetOf(editor.buffer.end)
+                problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(editor.buffer.placeOf(it.start.coerceIn(0, length)), editor.buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message, key = it.key) })
+                document.hasErrors = found.any { it.error }
+            }, hints = { found ->
+                if (document.readOnly) return@follow
+                val length = editor.buffer.offsetOf(editor.buffer.end)
+                hints = ditto.ide.code.anchoredHints(found.map { ditto.ide.code.CodeHint(editor.buffer.placeOf(it.offset.coerceIn(0, length)), it.text) })
+            }, failed = { failure ->
+                // Logged once per distinct failure message, not at each pause in typing.
+                val said = "${failure::class.simpleName}: ${failure.message}"
+                if (said != reported) documents.log.warning("Kotlin colouring of ${document.name} failed ($said); its colours stay as they were")
+                reported = said
+            })
+        }
+        // The usages of the file's declarations across the module, counted once the text and its colours have settled
+        // ([KotlinColouring.usageCounts]), as IntelliJ's code vision counts them: off the interface's thread, giving way
+        // to colouring, the counts given last kept in place meanwhile.
+        if (kotlin && !document.readOnly) LaunchedEffect(editor, document.file) {
+            snapshotFlow { editor.revision to KotlinColouring.analysed }.collectLatest { (revision, _) ->
+                delay(KotlinColouring.PAUSE_MILLIS)
+                val text = editor.text
+                val counted = try {
+                    KotlinColouring.usageCounts(document.file, text, documents.sourceDirectory, documents.openKotlin())
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    documents.log.warning("Counting the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})")
+                    null
+                } ?: return@collectLatest
+                if (editor.revision != revision) return@collectLatest
+                val length = editor.buffer.offsetOf(editor.buffer.end)
+                visions = ditto.ide.code.anchoredVisions(counted.map { declaration ->
+                    ditto.ide.code.CodeVision(
+                        editor.buffer.placeOf(declaration.start.coerceIn(0, length)), usagesText(declaration.count),
+                        editor.buffer.placeOf(declaration.name.coerceIn(0, length)),
+                    )
+                })
+            }
+        }
+        // Coloured by keys, the highlighter paints them as IntelliJ does where the theme styles their key (a JetBrains
+        // scheme's wave, or an unresolved name's colour); the view adds the gutter, the message and the scrollbar's
+        // tick. Where the theme styles it not at all (a VS Code theme has no diagnostic keys), the view underlines
+        // it, so no problem goes unmarked.
+        // Misspelled words, read away from the interface's thread once typing rests, as the system's checker says.
+        val spelling = remember(document) { ditto.ide.code.SpellMarks(editor) }
+        val spellMenu = remember(document) { EditorMenuState(editor, spelling, { document.commands }) { id -> documents.host.keys?.ofCode(document, id) } }
+        EditorMenu(spellMenu)
+        LaunchedEffect(spelling) { spelling.follow() }
+        // The project's own words (its names, and its libraries' classes) are right in its prose: read once per project, away from the interface's thread.
+        LaunchedEffect(documents.host.root, toolkit.ui.spell.SpellChecking.enabled) {
+            if (toolkit.ui.spell.SpellChecking.enabled) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                toolkit.ui.spell.SpellChecking.learnProject(documents.host.root, runCatching { ditto.ide.code.kotlin.KotlinColouring.classpath() }.getOrDefault(emptyList()))
+            }
+        }
+        // The words misspelled stand only while the text is as it was checked, so the marks with them are made only then.
+        val misspelled = spelling.marks()
+        val marks = remember(problems, misspelled) { if (misspelled.isEmpty()) problems else ditto.ide.code.anchoredMarks(problems.toList() + misspelled) }
+        // The uses of the name at the caret, read and written, from the last analysis of the text as it is, with a tick
+        // for each on the scrollbar.
+        var stripes by remember(document) { mutableStateOf(emptyList<ditto.ide.code.CodeStripe>()) }
+        val scope = rememberCoroutineScope()
+        val completion = if (kotlin) remember(document) { KotlinCompletion(editor, document, documents, scope) } else null
+        if (completion != null) LaunchedEffect(completion) { completion.follow() }
+        val rename = if (kotlin) remember(document) { KotlinRename(editor, document, documents, scope) } else null
+        val introduce = if (kotlin) remember(document) { KotlinIntroduceVariableUi(editor, document, documents, scope) } else null
+        if (introduce != null) {
+            LaunchedEffect(introduce) { introduce.follow() }
+            // The tab going ends it: the name kept as it stands, the carets no longer followed.
+            DisposableEffect(introduce) { onDispose { introduce.finish() } }
+        }
+        val extract = if (kotlin) remember(document) { KotlinExtractFunctionUi(editor, document, documents, scope) } else null
+        if (extract != null) {
+            LaunchedEffect(extract) { extract.follow() }
+            DisposableEffect(extract) { onDispose { extract.finish() } }
+        }
+        val inline = if (kotlin) remember(document) { KotlinInlineUi(editor, document, documents, scope) } else null
+        if (inline != null) {
+            LaunchedEffect(inline) { inline.follow() }
+            DisposableEffect(inline) { onDispose { inline.finish() } }
+        }
+        if (kotlin) LaunchedEffect(editor) {
+            snapshotFlow { Triple(editor.primary, editor.revision, KotlinColouring.analysed) to (CodeThemes.current to editor.colouredByKeys) to (introduce?.choice != null || extract?.choice != null || inline?.choice != null) }.collectLatest { (state, listing) ->
+                val (at, theme) = state
+                val (primary, revision, _) = at
+                // A list of what to introduce marks what its item stands for there meanwhile; its closing marks the uses again.
+                if (listing) return@collectLatest
+                if (!theme.second || !primary.empty) {
+                    editor.markOver(emptyMap())
+                    stripes = emptyList()
+                    return@collectLatest
+                }
+                val text = editor.text
+                val found = try {
+                    KotlinColouring.occurrences(editor, text, editor.buffer.offsetOf(primary.caret))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    null
+                }.orEmpty()
+                if (editor.revision != revision || introduce?.choice != null || extract?.choice != null || inline?.choice != null) return@collectLatest
+                editor.markOver(ditto.ide.code.kotlin.KotlinOccurrences.byLine(found, editor.buffer::placeOf))
+                stripes = found.map { use -> ditto.ide.code.CodeStripe(editor.buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrences.keyOf(use)) }
+            }
+        }
+        val intentions = if (kotlin) remember(document) { KotlinIntentionsUi(editor, document, documents, scope) { completion?.open != null || rename?.renaming != null || introduce?.active == true || extract?.active == true || inline?.active == true } } else null
+        if (intentions != null) LaunchedEffect(intentions) { intentions.follow() }
+        introduce?.busy = { completion?.open != null || rename?.renaming != null || intentions?.open != null || extract?.active == true || inline?.active == true }
+        extract?.busy = { completion?.open != null || rename?.renaming != null || intentions?.open != null || introduce?.active == true || inline?.active == true }
+        inline?.busy = { completion?.open != null || rename?.renaming != null || intentions?.open != null || introduce?.active == true || extract?.active == true }
+        if (rename != null) LaunchedEffect(rename) { rename.follow() }
+        /** Goes to where the Kotlin name at [place] was declared: here, or in the module's file that declares it. */
+        fun goToDefinition(place: Place) {
+            val from = documents.navigation.here()
+            val text = editor.text
+            val offset = editor.buffer.offsetOf(place)
+            val revision = editor.revision
+            scope.launch {
+                val found = runCatching { KotlinColouring.definition(editor, document.file, text, offset, documents.sourceDirectory, documents.openKotlin()) }.getOrNull() ?: return@launch
+                // Text typed meanwhile moved what was found: the place is no longer known.
+                if (editor.revision != revision) return@launch
+                val target = if (found.file == document.file.toAbsolutePath().normalize()) document else documents.openFile(found.file) ?: return@launch
+                val at = target.editor.buffer.placeOf(found.offset.coerceIn(0, target.editor.buffer.offsetOf(target.editor.buffer.end)))
+                target.editor.selectOne(at)
+                target.editor.reveal(centre = true)
+                documents.navigation.jumped(from)
+            }
+        }
+        /**
+         * Lists the uses of the Kotlin name at [place] across the module (Find Usages); a hint says where there are none.
+         * [exact]: of the declaration alone, as its usages are counted, not with its overrides.
+         */
+        fun findUsages(place: Place, exact: Boolean = false) {
+            val text = editor.text
+            val offset = editor.buffer.offsetOf(place)
+            val revision = editor.revision
+            scope.launch {
+                val open = documents.openKotlin()
+                val uses = try {
+                    KotlinColouring.uses(document.file, text, offset, documents.sourceDirectory, open, exact, conventions = true)
+                } catch (failure: kotlinx.coroutines.CancellationException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    documents.log.error("Finding the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                    return@launch
+                }
+                // Text typed meanwhile moved what was found.
+                if (editor.revision != revision) return@launch
+                if (uses == null || !documents.usages.show(uses)) {
+                    editor.hint = if (uses == null) "Nothing here to find the usages of" else "No usages of ${uses.name} found in the project"
+                }
+            }
+        }
+        androidx.compose.runtime.SideEffect {
+            editor.keymapCommands = documents.host.keys?.keymapCommands.orEmpty()
+            document.commands = CodeCommands(
+                goToDefinition = if (kotlin) ::goToDefinition else null, rename = rename?.let { r -> { introduce?.finish(); extract?.finish(); inline?.finish(); r.start() } }, findUsages = if (kotlin) { place -> findUsages(place) } else null,
+                introduceVariable = introduce?.let { i -> { i.start() } }, extractFunction = extract?.let { e -> { e.start() } }, inline = inline?.let { i -> { i.start() } },
+            )
+        }
+        val markdown = if (editor.language === MarkdownLanguage) document.markdownMode else MarkdownMode.SOURCE
+        val find = remember(document) { FindState(editor) }
+        if (markdown == MarkdownMode.SOURCE) FindBar(find, editor) { focus.requestFocus() }
+        ProjectFindPopup(documents.projectFind)
+        FindUsagesPopup(documents.usages)
+        when (markdown) {
+            MarkdownMode.PREVIEW -> {
+                // Read the revision so external changes re-render.
+                editor.revision
+                MarkdownView(editor.text, CodeThemes.current, Modifier.weight(1f), base = document.file.parent) { link -> documents.follow(document, link) }
+            }
+            MarkdownMode.LIVE -> MarkdownLive(
+                editor, CodeThemes.current, Modifier.weight(1f), base = document.file.parent, onLink = { link -> documents.follow(document, link) },
+                focusRequester = focus, takeKeys = takeKeys, onKey = onKey, spelling = spelling, onContextMenu = spellMenu::request,
+                overlay = { layout -> ditto.ide.markdown.MarkdownSelectionBar(editor, layout, focus, document.bar, { documents.host.keys?.ofBar(document, it) }) { documents.host.keys?.of(document, it) } },
+            )
+            MarkdownMode.SOURCE -> CodeView(
+                editor, CodeThemes.current, Modifier.weight(1f), marks = marks, hints = hints, stripes = stripes,
+                visions = if (kotlin) visions else ditto.ide.code.Anchored.none(), onVision = { vision -> findUsages(vision.target, exact = true) },
+                bulb = intentions?.bulb, onBulb = { intentions?.show() }, onBlur = { intentions?.close() }, focusRequester = focus, takeKeys = takeKeys,
+                onKey = { event -> introduce?.key(event) == true || extract?.key(event) == true || inline?.key(event) == true || intentions?.key(event) == true || completion?.key(event) == true || rename?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
+                onTyped = { typed -> intentions?.close(); completion?.typed(typed) },
+                onGoTo = if (kotlin) { place -> completion?.close(); goToDefinition(place) }
+                else if (editor.language === MarkdownLanguage) { place -> ditto.ide.code.MarkdownLinks.destinationAt(editor.buffer.line(place.line), place.column)?.let { documents.follow(document, it) } }
+                else null,
+                documentation = if (kotlin) { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) } else null,
+                linkable = if (kotlin) { place -> KotlinColouring.hasDefinition(editor, document.file, editor.text, editor.buffer.offsetOf(place)) }
+                else if (editor.language === MarkdownLanguage) { place -> ditto.ide.code.MarkdownLinks.destinationAt(editor.buffer.line(place.line), place.column) != null }
+                else null,
+                onContextMenu = spellMenu::request,
+            ) { layout ->
+                completion?.Popup(layout)
+                intentions?.Popup(layout)
+                introduce?.Popup(layout)
+                extract?.Popup(layout)
+                inline?.Popup(layout)
+                if (markdown == MarkdownMode.SOURCE && editor.language === MarkdownLanguage) ditto.ide.markdown.MarkdownSelectionBar(editor, layout, focus, document.bar, { documents.host.keys?.ofBar(document, it) }) { documents.host.keys?.of(document, it) }
+            }
+        }
+        val caret = editor.primary.caret
+        Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(tr("Ln {line}, Col {column}", "line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
+            rename?.renaming?.let { renaming ->
+                Spacer(Modifier.width(10.dp))
+                val others = renaming.elsewhere.size
+                Label(
+                    if (others == 0) tr("Renaming {name}: Enter renames it in this file, Esc here only", "name" to renaming.oldName)
+                    else tr("Renaming {name}: Enter renames it in {count} other file too, Esc here only", "Renaming {name}: Enter renames it in {count} other files too, Esc here only", others, "name" to renaming.oldName),
+                    style = Theme.type.small, color = Theme.colors.textSecondary,
+                )
+            }
+            introduce?.naming?.let { naming ->
+                Spacer(Modifier.width(10.dp))
+                Label(
+                    if (naming.parts > 1) tr("Name each part: Tab goes to the next, Shift+Tab back; Enter past the last or Esc keeps them")
+                    else tr("Name the variable: typed at every use; ↑↓ a name suggested, Enter or Esc keeps it"),
+                    style = Theme.type.small, color = Theme.colors.textSecondary,
+                )
+            }
+            if (extract?.naming != null) {
+                Spacer(Modifier.width(10.dp))
+                Label(tr("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it"), style = Theme.type.small, color = Theme.colors.textSecondary)
+            }
+            if (editor.selections.size > 1) {
+                Spacer(Modifier.width(10.dp))
+                Label(tr("{count} caret", "{count} carets", editor.selections.size), style = Theme.type.small, color = Theme.colors.textSecondary)
+            }
+            Spacer(Modifier.weight(1f))
+            // Whether it is saved its tab's mark says (ux-standards W8).
+            Label(document.encoding.label, style = Theme.type.small, color = Theme.colors.textMuted)
+            Spacer(Modifier.width(12.dp))
+            Label(if (editor.buffer.lineSeparator == "\r\n") "CRLF" else "LF", style = Theme.type.small, color = Theme.colors.textMuted)
+            Spacer(Modifier.width(9.dp))
+            // A dialect's file is named by its own language, which is read as Kotlin.
+            val dialect = ditto.ide.code.kotlin.KotlinDialects.of(document.file.name).takeIf { editor.language === KotlinLanguage }
+            LanguageStatus(dialect?.displayName ?: editor.language.displayName, editor.language, document.languageChosen, document.file, document::chooseLanguage)
+        }
+    }
+}
+
+/** Markdown document mode: source, live (WYSIWYG) or preview. */
+enum class MarkdownMode { SOURCE, LIVE, PREVIEW }
+
+
+private val KEY_SOURCE = object : java.awt.Component() {}
+
+/**
+ * [event] as the AWT key the keymap reads: the one the window gave, or, for a key made without one (automation, a
+ * test), one built from the key and the modifiers held.
+ */
+/** What IntelliJ's code vision says of [count] usages: "no usages", "1 usage", "4 usages". */
+internal fun usagesText(count: Int): String = when (count) {
+    0 -> "no usages"
+    1 -> "1 usage"
+    else -> "$count usages"
+}
+
+internal fun awtKeyOf(event: androidx.compose.ui.input.key.KeyEvent): java.awt.event.KeyEvent? {
+    (event.nativeKeyEvent as? java.awt.event.KeyEvent)?.let { return it }
+    val code = event.key.nativeKeyCode
+    if (code == 0) return null
+    val modifiers = (if (event.isCtrlPressed) java.awt.event.InputEvent.CTRL_DOWN_MASK else 0) or
+        (if (event.isShiftPressed) java.awt.event.InputEvent.SHIFT_DOWN_MASK else 0) or
+        (if (event.isAltPressed) java.awt.event.InputEvent.ALT_DOWN_MASK else 0) or
+        (if (event.isMetaPressed) java.awt.event.InputEvent.META_DOWN_MASK else 0)
+    val id = if (event.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) java.awt.event.KeyEvent.KEY_RELEASED else java.awt.event.KeyEvent.KEY_PRESSED
+    return java.awt.event.KeyEvent(KEY_SOURCE, id, 0L, modifiers, code, java.awt.event.KeyEvent.CHAR_UNDEFINED)
+}

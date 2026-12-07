@@ -1,0 +1,136 @@
+package ditto.ide
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import ditto.ide.code.CodeActions
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.EditKind
+import ditto.ide.code.Place
+import ditto.ide.code.Selection
+import ditto.ide.code.SpellMarks
+import ditto.ide.code.StringFamily
+import ditto.ide.code.StringManipulation
+import toolkit.text.tr
+import toolkit.ui.MenuItem
+import toolkit.ui.PopupMenu
+import toolkit.ui.spell.SpellChecking
+import toolkit.ui.spell.SpellWord
+
+/**
+ * What the editor's menu and keys can do that its views know: a Kotlin name's definition, its usages, and renaming it.
+ * Null where the language has none, so the menu offers only what applies.
+ */
+class CodeCommands(
+    val goToDefinition: ((Place) -> Unit)? = null, val rename: (() -> Unit)? = null, val findUsages: ((Place) -> Unit)? = null,
+    val introduceVariable: (() -> Unit)? = null, val extractFunction: (() -> Unit)? = null, val inline: (() -> Unit)? = null,
+)
+
+/**
+ * The right-click menu of the code editor, as IntelliJ's: a misspelled word's suggestions first (one choice replaces
+ * the word, as one undo step), Add to dictionary (the system's user dictionary) and Ignore; then Cut, Copy, Paste and
+ * Select All, in Kotlin Go to Definition, Find Usages, Rename, Introduce Variable, Extract Function and Inline, and String Manipulation's commands that apply, by family. [keys] gives the keys each command has in the keymap, which
+ * the row shows. A right click outside the selection moves the caret there first, as every editor's does.
+ */
+class EditorMenuState(
+    private val editor: CodeEditor,
+    private val marks: SpellMarks,
+    private val commands: () -> CodeCommands = { CodeCommands() },
+    private val keys: (String) -> String? = { null },
+) {
+    /** What is open: the word under the click (null if none misspelled), where in the window, and its suggestions once asked (null while they are). */
+    class Open(val word: SpellWord?, val at: IntOffset, val suggestions: List<String>?, val place: Place)
+
+    var open: Open? by mutableStateOf(null)
+        private set
+
+    /** A right click at [place], the window point [at]. */
+    fun request(place: Place, at: IntOffset) {
+        if (editor.selections.none { place >= it.start && place <= it.end && !it.empty }) editor.selectOne(place)
+        val word = marks.wordAt(editor.buffer.offsetOf(place))
+        open = Open(word, at, null, place)
+    }
+
+    fun close() {
+        open = null
+    }
+
+    internal suspend fun suggest() {
+        val current = open ?: return
+        val word = current.word ?: return
+        if (current.suggestions != null) return
+        val session = SpellChecking.active ?: return close()
+        val found = withContext(Dispatchers.Default) { session.suggestions(word.text, SUGGESTIONS) }
+        if (open?.word === word) open = Open(word, current.at, found, current.place)
+    }
+
+    /** Replaces the word with [text] as one undo step, the caret after it. */
+    internal fun replace(word: SpellWord, text: String) {
+        val buffer = editor.buffer
+        val from = buffer.placeOf(word.range.first)
+        val to = buffer.placeOf(word.range.last + 1)
+        // The word has moved if the text has: nothing is replaced then.
+        if (editor.text.substring(word.range) != word.text) return
+        editor.change(EditKind.REPLACE, listOf(CodeEditor.Replacement(from, to, text)), listOf(Selection(ditto.ide.code.TextChange.endOf(from, text))))
+    }
+
+    internal fun items(open: Open): List<MenuItem> = buildList {
+        val word = open.word
+        if (word != null) {
+            val suggestions = open.suggestions.orEmpty()
+            if (suggestions.isEmpty()) add(MenuItem(tr("No suggestions"), enabled = false))
+            for (suggestion in suggestions) add(MenuItem(suggestion) { replace(word, suggestion) })
+            add(MenuItem(tr("Add to dictionary")) { SpellChecking.session?.addToDictionary(word.text) })
+            add(MenuItem(tr("Ignore")) { SpellChecking.session?.ignore(word.text) })
+            add(MenuItem.SEPARATOR)
+        }
+        val write = !editor.readOnly
+        add(MenuItem(tr("Cut"), keys("cut"), enabled = write) { CodeActions.cut(editor) })
+        add(MenuItem(tr("Copy"), keys("copy")) { CodeActions.copy(editor) })
+        add(MenuItem(tr("Paste"), keys("paste"), enabled = write && editor.clipboard.text != null) { CodeActions.paste(editor) })
+        add(MenuItem(tr("Select All"), keys("select-all")) { CodeActions.selectAll(editor) })
+        val here = commands()
+        val definition = here.goToDefinition
+        val rename = here.rename
+        val usages = here.findUsages
+        val introduce = here.introduceVariable
+        val extract = here.extractFunction
+        val inline = here.inline
+        if (definition != null || usages != null || rename != null || introduce != null || extract != null || inline != null) add(MenuItem.SEPARATOR)
+        if (definition != null) add(MenuItem(tr("Go to Definition"), keys("go-to-definition")) { definition(open.place) })
+        if (usages != null) add(MenuItem(tr("Find Usages"), keys("find-usages")) { usages(open.place) })
+        if (rename != null) add(MenuItem(tr("Rename…"), keys("rename"), enabled = write) { rename() })
+        if (introduce != null) add(MenuItem(tr("Introduce Variable…"), keys("introduce-variable"), enabled = write) { introduce() })
+        if (extract != null) add(MenuItem(tr("Extract Function…"), keys("extract-function"), enabled = write) { extract() })
+        if (inline != null) add(MenuItem(tr("Inline…"), keys("inline"), enabled = write) { inline() })
+        if (write) {
+            add(MenuItem.SEPARATOR)
+            add(MenuItem(tr("String Manipulation"), children = stringItems()))
+        }
+    }
+
+    /** String manipulation's commands by family, each family a submenu of those that apply here. */
+    private fun stringItems(): List<MenuItem> = StringFamily.entries.mapNotNull { family ->
+        val rows = StringManipulation.commands.filter { it.family == family && it.applies(editor) }
+            .map { command -> MenuItem(tr(command.title), keys(command.id), searchAs = tr(command.title)) { command.run(editor) } }
+        if (rows.isEmpty()) null else MenuItem(tr(family.title), children = rows)
+    }
+
+    private companion object {
+        const val SUGGESTIONS = 6
+    }
+}
+
+/** [state]'s menu, where one is open. */
+@Composable
+fun EditorMenu(state: EditorMenuState) {
+    val open = state.open ?: return
+    LaunchedEffect(open.word) { state.suggest() }
+    if (open.word != null && open.suggestions == null) return
+    PopupMenu(state.items(open), onDismiss = state::close, at = open.at)
+}

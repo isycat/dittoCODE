@@ -1,0 +1,4 @@
+format.json.gz holds, as test inputs and rust-analyzer's formatting of them, rust-analyzer's own sources from its 2026-10-26
+release (crates/ide/src/folding_ranges.rs and the node_ext.rs and folding_ranges.rs ditto-ide-native builds with):
+rust-analyzer is MIT OR Apache-2.0, its licences beside the copy moonshine builds with, in ditto-ide-native/src/native
+(LICENSE-MIT.rust-analyzer, LICENSE-APACHE.rust-analyzer).

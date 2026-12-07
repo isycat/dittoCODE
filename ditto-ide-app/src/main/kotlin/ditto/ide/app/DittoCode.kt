@@ -1,0 +1,48 @@
+package ditto.ide.app
+
+import toolkit.text.tr
+import toolkit.ui.OpeningCard
+import java.awt.Color
+import java.awt.Font
+import java.awt.RenderingHints
+import java.awt.geom.RoundRectangle2D
+import java.awt.image.BufferedImage
+
+/** dittoCODE, the standalone IDE as its own product: settings in `~/.dittocode`, program `ditto-ide`. */
+object DittoCode {
+    /** The colour its name's "CODE" and its mark draw in. */
+    val ACCENT = Color(0x90, 0x85, 0xE9)
+
+    /** Its tile, behind the mark. */
+    private val TILE = Color(0x22, 0x21, 0x2B)
+
+    /** dittoCODE with [tagline] under its name on the start page, as a distribution words what it edits. */
+    fun product(tagline: () -> String = { tr("Kotlin, Rust, JSON, YAML and Markdown, coloured as your IDE colours them") }) = IdeProduct(
+        id = "dittocode",
+        company = "isycat",
+        name = "dittoCODE",
+        program = "ditto-ide",
+        logo = ::logo,
+        accent = ACCENT,
+        tagline = tagline,
+        wordmark = OpeningCard.Wordmark("ditto", "CODE"),
+    )
+
+    /** Its mark at [size] pixels: a bold C in the accent on its round-cornered tile. */
+    fun logo(size: Int): BufferedImage = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { image ->
+        val g = image.createGraphics()
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+            g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
+            g.color = TILE
+            g.fill(RoundRectangle2D.Float(0f, 0f, size.toFloat(), size.toFloat(), size * 0.44f, size * 0.44f))
+            g.font = Font(Font.SANS_SERIF, Font.BOLD, (size * 0.72f).toInt())
+            val metrics = g.fontMetrics
+            g.color = ACCENT
+            g.drawString("C", (size - metrics.stringWidth("C")) / 2f, (size + metrics.ascent - metrics.descent) / 2f)
+        } finally {
+            g.dispose()
+        }
+    }
+}

@@ -1,0 +1,34 @@
+# Three comments
+# in a run
+# fold together
+plain: a plain scalar
+  over two lines
+quoted: "a quoted string
+  over lines with \t escapes"
+single: 'it''s
+  quoted too'
+kept: |+
+  kept lines
+
+stripped: >-
+  folded and
+  stripped
+indented: |2
+    two in
+  from the header
+? explicit key
+: explicit value
+anchor: &base
+  name: shared
+  size: 3
+alias: *base
+long key that goes on and on: |
+  a value much longer than twenty characters, to see it shortened
+nested:
+  - [1, 2,
+     3]
+  - {a: 1,
+     b: 2}
+  -
+    deep:
+      deeper: true

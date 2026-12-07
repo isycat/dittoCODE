@@ -1,0 +1,298 @@
+// The part of a VS Code settings.json that bears on how code looks (a purple theme), as written.
+  "editor.semanticHighlighting.enabled": true,
+  "workbench.colorCustomizations": {
+    // Activity Bar (Sidebar)
+    "activityBar.activeBorder": "#a690da",
+    "activityBar.foreground": "#a690da",
+    "activityBarBadge.background": "#a690da",
+    "activityBarBadge.foreground": "#ffffff",
+    // Tab Bar
+    "tab.activeBorderTop": "#a690da",
+    // Remove focus border globally
+    "focusBorder": "#00000000",
+    // Git decorations (changed/untracked files in Explorer)
+    // "gitDecoration.modifiedResourceForeground": "#a690da",
+    // "gitDecoration.untrackedResourceForeground": "#a690da",
+    // "gitDecoration.renamedResourceForeground": "#a690da",
+    // "gitDecoration.stageModifiedResourceForeground": "#a690da",
+    // "gitDecoration.conflictingResourceForeground": "#a690da"
+  },
+  "editor.bracketPairColorization.enabled": false,
+  "editor.guides.bracketPairs": false,
+  "editor.fontFamily": "Source Code Pro, Fira Code, Menlo, Monaco, 'Courier New', monospace",
+  "editor.fontLigatures": true,
+  "editor.fontSize": 13,
+  "editor.lineHeight": 1.4,
+  "editor.semanticTokenColorCustomizations": {
+    "rules": {
+      "variable.unused": "#ff0000",
+      "parameter.unused": "#ff0000",
+      // Imports/modules/namespaces as base color:
+      "namespace": {
+        "foreground": "#dddddd",
+        "fontStyle": "bold"
+      },
+      "variable.readonly": {
+        "foreground": "#dddddd",
+        "fontStyle": "underline"
+      },
+      // Keep your other rules:
+      "variable.declaration": {
+        "foreground": "#c8b9ea",
+        "fontStyle": "bold"},
+      "variable": "#dddddd",
+      "variable.local": "#c8b9ea",
+      "parameter": "#e5e5e5",
+      "property": "#9876aa",
+      "function": "#dddddd",
+      "function.defaultLibrary": {
+        "foreground": "#dddddd",
+        "fontStyle": "italic"
+      },
+      "class": "#c0a5dc",
+      "keyword": "#ba7acc",
+      "operator": "#dddddd",
+      "number": "#af9bd2",
+      "string": "#9b8dc6",
+      "comment": {
+        "foreground": "#8a87be",
+        "fontStyle": "italic"
+      },
+      "macro": "#a9a0e2",
+      "parameter.label": "#467cda"
+    }
+  },
+  "editor.tokenColorCustomizations": {
+    "textMateRules": [
+      // Comments: italic, gray-violet
+      {
+        "scope": [
+          "comment",
+          "comment.line",
+          "comment.block",
+          "comment.documentation",
+          "punctuation.definition.comment.python"
+        ],
+        "settings": {
+          "foreground": "#8a87be",
+          "fontStyle": "italic"
+        }
+      },
+      // Keywords (including logical and Python constants): pink/purple, not bold
+      {
+        "scope": [
+          "keyword",
+          "storage.type",
+          "storage.modifier",
+          "keyword.control",
+          "keyword.operator",
+          "keyword.other",
+          "keyword.control.import.python",
+          "keyword.control.from.python",
+          "keyword.operator.logical.python",
+          "keyword.operator.word.python",
+          "constant.language",
+          "constant.language.python",
+          "support.constant"
+        ],
+        "settings": {
+          "foreground": "#BA7ACC",
+          "fontStyle": ""
+        }
+      },
+      // Operators (e.g., +, -, ==, =): base color
+      {
+        "scope": [
+          "keyword.operator",
+          "keyword.operator.assignment",
+          "keyword.operator.arithmetic",
+          "keyword.operator.comparison",
+          "keyword.operator.logical",
+          "punctuation.separator",
+          "punctuation.terminator"
+        ],
+        "settings": {
+          "foreground": "#dddddd",
+          "fontStyle": ""
+        }
+      },
+      // Module/package names in imports: base color
+      {
+        "scope": [
+          "meta.import.python variable.other.readwrite",
+          "meta.import variable.other.readwrite",
+          "meta.import.python support.identifier",
+          "meta.import support.identifier",
+          "entity.name.namespace.python",
+          "meta.module-name.python",
+          "meta.import variable"
+        ],
+        "settings": {
+          "foreground": "#dddddd"
+        }
+      },
+      // Brackets, braces, parentheses: base color
+      {
+        "scope": [
+          "punctuation.section.brackets",
+          "punctuation.section.braces",
+          "punctuation.section.parens",
+          "punctuation.definition.parameters.begin.python",
+          "punctuation.definition.parameters.end.python",
+          "punctuation.definition.arguments.begin.python",
+          "punctuation.definition.arguments.end.python",
+          "punctuation.definition.list.begin.python",
+          "punctuation.definition.list.end.python",
+          "meta.brace.round.python",
+          "meta.brace.square.python",
+          "meta.brace.curly.python",
+          "meta.brace",
+          "meta.bracket",
+          "meta.parenthesis",
+          "punctuation",
+          "punctuation.definition"
+        ],
+        "settings": {
+          "foreground": "#dddddd"
+        }
+      },
+      // Named parameters in function calls: blue
+      {
+        "scope": [
+          "variable.parameter.named",
+          "meta.function-call.arguments.python variable.parameter",
+          "meta.function-call.python variable.parameter",
+          "meta.function-call keyword.parameter.name.python",
+          "meta.function-call.arguments.python keyword.parameter.name.python",
+          "meta.function-call.arguments.python variable.parameter.function.python"
+        ],
+        "settings": {
+          "foreground": "#467CDA",
+          "fontStyle": ""
+        }
+      },
+      // Local variables: C8B9EA
+      {
+        "scope": [
+          "variable.other.local",
+          "variable.other.readwrite"
+        ],
+        "settings": {
+          "foreground": "#c8b9ea"
+        }
+      },
+      // ALL other variables: base color
+      {
+        "scope": [
+          "variable.other"
+        ],
+        "settings": {
+          "foreground": "#dddddd"
+        }
+      },
+      // Parameters (arg names): light gray
+      {
+        "scope": [
+          "variable.parameter",
+          "meta.function.parameters.python"
+        ],
+        "settings": {
+          "foreground": "#e5e5e5"
+        }
+      },
+      // Function name in definition: base color (non-italic)
+      {
+        "scope": [
+          "entity.name.function"
+        ],
+        "settings": {
+          "foreground": "#dddddd"
+        }
+      },
+      // Class name in definition: #c0a5dc (non-italic)
+      {
+        "scope": [
+          "entity.name.class"
+        ],
+        "settings": {
+          "foreground": "#c0a5dc"
+        }
+      },
+      // Function calls: italic, base color
+      {
+        "scope": [
+          "meta.function-call.python",
+          "meta.function-call.arguments.python",
+          "variable.function",
+          "variable.annotation"
+        ],
+        "settings": {
+          "foreground": "#dddddd",
+          "fontStyle": "italic"
+        }
+      },
+      // Member variables (attributes): e.g. obj.field
+      {
+        "scope": [
+          "variable.other.property.python",
+          "variable.other.member",
+          "meta.attribute.python"
+        ],
+        "settings": {
+          "foreground": "#9876AA"
+        }
+      },
+      // Static methods, built-ins
+      {
+        "scope": [
+          "support.function",
+          "meta.function.static.python",
+          "support.function.builtin"
+        ],
+        "settings": {
+          "foreground": "#d8caf3"
+        }
+      },
+      // Strings: lavender, NOT italic
+      {
+        "scope": [
+          "string",
+          "string.quoted",
+          "string.quoted.single",
+          "string.quoted.double",
+          "string.interpolated",
+          "punctuation.definition.string.begin.python",
+          "punctuation.definition.string.end.python"
+        ],
+        "settings": {
+          "foreground": "#9b8dc6",
+          "fontStyle": ""
+        }
+      },
+      // Numbers: purple
+      {
+        "scope": [
+          "constant.numeric"
+        ],
+        "settings": {
+          "foreground": "#af9bd2"
+        }
+      },
+      // Decorators/metadata: soft purple
+      {
+        "scope": [
+          "meta.decorator.python"
+        ],
+        "settings": {
+          "foreground": "#a9a0e2"
+        }
+      },
+      // Default Python text: base color (fallback)
+      {
+        "scope": "source.python",
+        "settings": {
+          "foreground": "#dddddd"
+        }
+      }
+    ]
+  }

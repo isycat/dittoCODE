@@ -1,0 +1,24 @@
+{
+  // Groups and rules naming the same scopes, and sections for the theme alone, to check they layer as VS Code layers them.
+  "editor.tokenColorCustomizations": {
+    "comments": "#6A9955",
+    "keywords": { "foreground": "#C586C0", "fontStyle": "bold" },
+    "strings": "#CE9178",
+    "textMateRules": [
+      { "scope": "comment", "settings": { "foreground": "#808080", "fontStyle": "italic" } },
+      { "scope": "storage.type", "settings": { "foreground": "#4FC1FF" } }
+    ],
+    "[Dark 2026]": {
+      "numbers": "#B5CEA8",
+      "textMateRules": [{ "scope": "keyword.control", "settings": { "foreground": "#FF8800" } }]
+    },
+    "[*2026]": {
+      "textMateRules": [{ "scope": "string.quoted", "settings": { "foreground": "#DDDD55" } }]
+    },
+    "[Light*]": { "comments": "#FF0000" }
+  },
+  "workbench.colorCustomizations": {
+    "editor.foreground": "#D0D0D0",
+    "[Dark 2026]": { "editor.background": "#101214" }
+  }
+}

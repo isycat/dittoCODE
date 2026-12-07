@@ -1,0 +1,110 @@
+package ditto.ide.code
+
+import kotlinx.coroutines.runBlocking
+import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.kotlin.KotlinCompletions
+import java.nio.file.Files
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Kotlin completion from the compiler's analysis: what is offered where, in what order, and how long it takes. */
+class KotlinCompletionsTest {
+    private val declared = """
+        package game
+
+        class Bag(val items: List<String>) {
+            private val secret = 1
+            fun count(): Int = items.size
+            fun add(item: String, times: Int) {}
+            fun each(action: (String) -> Unit) = items.forEach(action)
+        }
+
+        object Shelf {
+            val width = 3
+            fun stock(): Int = width
+        }
+    """.trimIndent() + "\n"
+
+    /** The offers at the end of [before], in a file of the module with [declared], completed as the editor asks. */
+    private fun offers(before: String, after: String = "\n}\n"): List<KotlinCompletions.Offer> = runBlocking {
+        val sources = Files.createTempDirectory("moonshine-completion")
+        try {
+            sources.resolve("Bag.kt").toFile().writeText(declared)
+            val text = "package game\n\nfun use(bag: Bag, budget: Int) {\n    val bagged = 2\n    $before$after"
+            val file = sources.resolve("Use.kt")
+            file.toFile().writeText(text)
+            val offset = text.lastIndexOf(before) + before.length
+            var start = offset
+            while (start > 0 && (text[start - 1].isLetterOrDigit() || text[start - 1] == '_')) start--
+            KotlinColouring.complete(file, text, start, offset, sources, emptyMap())
+        } finally {
+            sources.toFile().deleteRecursively()
+        }
+    }
+
+    private fun List<KotlinCompletions.Offer>.texts() = map { it.text }
+
+    @Test
+    fun inALambdaWithAReceiverItsMembersAreInScope() {
+        val applied = offers("bag.apply {\n        cou", "\n    }\n}\n")
+        assertTrue("count" in applied.texts(), "the receiver's members, without its name: ${applied.texts()}")
+        val built = offers("buildString {\n        appe", "\n    }\n}\n")
+        assertTrue("append" in built.texts(), built.texts().toString())
+        // A lambda without a receiver brings nothing of what it is given into scope.
+        val given = offers("bag.let {\n        cou", "\n    }\n}\n")
+        assertFalse("count" in given.texts(), given.texts().toString())
+    }
+
+    @Test
+    fun afterADotTheReceiversMembersAndExtensions() {
+        val members = offers("bag.")
+        assertTrue(members.texts().containsAll(listOf("items", "count", "add", "each")), members.texts().toString())
+        assertFalse("secret" in members.texts(), "a private member of another class is not offered")
+        // Calls are put in with their parentheses, the caret after them, or inside where they take arguments; a lambda's braces.
+        assertEquals("count()" to 7, members.first { it.text == "count" }.let { it.insert to it.caretAt })
+        assertEquals("add()" to 4, members.first { it.text == "add" }.let { it.insert to it.caretAt })
+        assertEquals("each {  }" to 7, members.first { it.text == "each" }.let { it.insert to it.caretAt })
+        val list = offers("bag.items.fi")
+        assertTrue(list.texts().containsAll(listOf("first", "filter", "firstOrNull")), "the standard library's extensions: ${list.texts()}")
+        assertTrue(list.all { KotlinCompletions.matches("fi", it.text) }, list.texts().toString())
+        val humps = offers("bag.items.fON")
+        assertEquals("firstOrNull", humps.first().text, "camel humps: ${humps.texts()}")
+    }
+
+    @Test
+    fun afterAnObjectsNameItsOwnMembers() {
+        val members = offers("Shelf.")
+        assertTrue(members.texts().containsAll(listOf("width", "stock")), members.texts().toString())
+    }
+
+    @Test
+    fun plainNamesNearestFirst() {
+        val near = offers("ba")
+        // The local, then the parameter, before classes and the rest.
+        assertEquals(listOf("bagged", "bag"), near.texts().take(2), near.texts().toString())
+        val types = offers("Ba")
+        assertTrue("Bag" in types.texts(), "the module's class: ${types.texts()}")
+        val keywords = offers("whi")
+        assertTrue("while" in keywords.texts(), keywords.texts().toString())
+    }
+
+    @Test
+    fun completionIsQuickOnceWarm() {
+        repeat(3) { offers("bag.items.fi") }
+        val times = (1..10).map {
+            val started = System.nanoTime()
+            offers("bag.items.fi")
+            (System.nanoTime() - started) / 1_000_000
+        }.sorted()
+        println("completion after a dot: p50 ${times[5]} ms, p90 ${times[9]} ms")
+        val plain = (1..10).map {
+            val started = System.nanoTime()
+            offers("ba")
+            (System.nanoTime() - started) / 1_000_000
+        }.sorted()
+        println("completion of a plain name: p50 ${plain[5]} ms, p90 ${plain[9]} ms")
+        assertTrue(times[5] < 500 && plain[5] < 500, "completion takes under half a second")
+    }
+}

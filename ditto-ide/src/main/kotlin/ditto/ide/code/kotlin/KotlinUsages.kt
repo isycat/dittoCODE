@@ -1,0 +1,306 @@
+@file:OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
+
+package ditto.ide.code.kotlin
+
+import org.jetbrains.kotlin.KtPsiSourceElement
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.com.intellij.psi.PsiRecursiveElementWalkingVisitor
+import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
+import org.jetbrains.kotlin.fir.containingClassLookupTag
+import org.jetbrains.kotlin.fir.originalForSubstitutionOverride
+import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.resolve.toClassSymbol
+import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
+import org.jetbrains.kotlin.psi.KtBlockExpression
+import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtClass
+import org.jetbrains.kotlin.psi.KtEnumEntry
+import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtFunctionLiteral
+import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtObjectDeclaration
+import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
+import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtLabelReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedDeclaration
+import org.jetbrains.kotlin.psi.KtOperationReferenceExpression
+import org.jetbrains.kotlin.psi.KtSimpleNameExpression
+import org.jetbrains.kotlin.psi.KtAnnotatedExpression
+import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtLabeledExpression
+import org.jetbrains.kotlin.psi.KtParameter
+import org.jetbrains.kotlin.psi.KtParenthesizedExpression
+import org.jetbrains.kotlin.psi.KtUnaryExpression
+import org.jetbrains.kotlin.psi.KtVariableDeclaration
+import org.jetbrains.kotlin.psi.psiUtil.getAssignmentByLHS
+import org.jetbrains.kotlin.psi.psiUtil.getQualifiedExpressionForSelectorOrThis
+import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.types.expressions.OperatorConventions
+import org.jetbrains.kotlin.fir.symbols.impl.FirEnumEntrySymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirSyntheticPropertySymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
+import org.jetbrains.kotlin.psi.KtValueArgumentName
+import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
+import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+import org.jetbrains.kotlin.fir.scopes.ProcessorAction
+import org.jetbrains.kotlin.fir.scopes.processOverriddenFunctions
+import org.jetbrains.kotlin.fir.scopes.processOverriddenProperties
+import org.jetbrains.kotlin.fir.scopes.unsubstitutedScope
+import org.jetbrains.kotlin.fir.symbols.impl.FirFunctionSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+
+/**
+ * A declaration's uses across a module, from one analysis of all of it ([KotlinAnalysis.analyseModule]), so a symbol
+ * is one object in every file: the declaration's own name, and every name that refers to it (a class's through its
+ * constructors too; a constructor's `val` parameter's as a parameter and as a property; a member's overrides; a
+ * parameter's named arguments).
+ */
+object KotlinUsages {
+    /**
+     * A use: which file of the module ([file], in the analyses' order), from [start] to just before [end]; a
+     * [convention]'s is an operator's sign, brackets or the like, not the name.
+     */
+    class Usage(val file: Int, val start: Int, val end: Int, val convention: Boolean = false)
+
+    /**
+     * The declarations the name at [offset] of the module's file [file] stands for: the one declared there, or the one it
+     * refers to; empty where it is no such name or refers to nothing in the module's sources.
+     */
+    fun targets(module: List<KotlinAnalysis.Resolved>, file: Int, offset: Int): Set<FirBasedSymbol<*>> = withOverrides(module, symbolsAt(module, file, offset, ownOnly = true))
+
+    /**
+     * What the name at [offset] stands for, original declarations only: with [ownOnly], those the module's sources
+     * declare; else a library's too, and a lambda's implicit `it`.
+     */
+    internal fun symbolsAt(module: List<KotlinAnalysis.Resolved>, file: Int, offset: Int, ownOnly: Boolean): Set<FirBasedSymbol<*>> {
+        val resolved = module[file]
+        val leaf = resolved.file.findElementAt(offset) ?: return emptySet()
+        val declared = generateSequence<PsiElement>(leaf) { it.parent }.take(3).filterIsInstance<KtNamedDeclaration>().firstOrNull { it.nameIdentifier === leaf }
+        val symbols = if (declared != null) {
+            resolved.declarations[declared].orEmpty()
+        } else {
+            val name = generateSequence<PsiElement>(leaf) { it.parent }.take(3).filterIsInstance<KtSimpleNameExpression>().firstOrNull() ?: return emptySet()
+            listOfNotNull((name.parent as? KtValueArgumentName)?.let { namedParameter(resolved, it) } ?: symbolOf(resolved, name))
+        }
+        val out = LinkedHashSet<FirBasedSymbol<*>>()
+        for (symbol in symbols) {
+            val own = original(symbol)
+            // Only what the module's sources declare can be renamed.
+            val source = (own.source as? KtPsiSourceElement)?.psi
+            if (source == null && ownOnly) continue
+            out += own
+            // A constructor's `val` parameter is the parameter and the property both.
+            if (source != null) for (other in module) out += other.declarations[source].orEmpty()
+        }
+        return out
+    }
+
+    /** The parameter a named argument names, of the function its call calls. */
+    internal fun namedParameter(resolved: KotlinAnalysis.Resolved, name: KtValueArgumentName): FirBasedSymbol<*>? {
+        val call = name.getParentOfType<KtCallExpression>(true) ?: return null
+        val function = resolved.calls[call]?.let(::original) as? FirFunctionSymbol<*> ?: return null
+        return function.fir.valueParameters.firstOrNull { it.name == name.asName }?.symbol
+    }
+
+    /**
+     * [targets] with the members of the module's classes that override one of them or that one of them overrides,
+     * transitively, as IntelliJ renames a member together with its overrides.
+     */
+    private fun withOverrides(module: List<KotlinAnalysis.Resolved>, targets: Set<FirBasedSymbol<*>>): Set<FirBasedSymbol<*>> {
+        if (module.isEmpty() || targets.none { it is FirCallableSymbol<*> }) return targets
+        val first = module.first()
+        val members = module.flatMap { it.declarations.values.flatten() }.filterIsInstance<FirCallableSymbol<*>>()
+            .filter { it.callableId?.classId != null && (it is FirNamedFunctionSymbol || it is FirPropertySymbol) }.distinct()
+        val overridden = members.associateWith { member -> overriddenOf(first, member) }
+        val out = LinkedHashSet(targets)
+        do {
+            val before = out.size
+            for ((member, bases) in overridden) {
+                if (member in out || bases.any { it in out }) {
+                    out += member
+                    out += bases.filter { it in overridden }
+                }
+            }
+        } while (out.size != before)
+        return out
+    }
+
+    /** What [member] overrides, transitively, as their own declarations. */
+    @OptIn(org.jetbrains.kotlin.fir.scopes.ScopeFunctionRequiresPrewarm::class)
+    internal fun overriddenOf(resolved: KotlinAnalysis.Resolved, member: FirCallableSymbol<*>): List<FirBasedSymbol<*>> {
+        val owner = member.containingClassLookupTag()?.toClassSymbol(resolved.session) ?: return emptyList()
+        val scope = owner.unsubstitutedScope(resolved.session, resolved.scopeSession, false, FirResolvePhase.STATUS)
+        val out = ArrayList<FirBasedSymbol<*>>()
+        when (member) {
+            // The scope is asked for the name first, which readies what it overrides.
+            is FirNamedFunctionSymbol -> {
+                scope.processFunctionsByName(member.name) {}
+                scope.processOverriddenFunctions(member) { out += original(it); ProcessorAction.NEXT }
+            }
+            is FirPropertySymbol -> {
+                scope.processPropertiesByName(member.name) {}
+                scope.processOverriddenProperties(member) { out += original(it); ProcessorAction.NEXT }
+            }
+            else -> {}
+        }
+        return out
+    }
+
+    /** The own names of [targets]' declarations in [module]'s files: those of [usages] that are not uses. */
+    fun declared(module: List<KotlinAnalysis.Resolved>, targets: Set<FirBasedSymbol<*>>): List<Usage> = targets.mapNotNull { symbol ->
+        val name = ((symbol.source as? KtPsiSourceElement)?.psi as? KtNamedDeclaration)?.nameIdentifier ?: return@mapNotNull null
+        val file = module.indexOfFirst { it.file === name.containingFile }
+        if (file < 0) null else Usage(file, name.textRange.startOffset, name.textRange.endOffset)
+    }
+
+    /**
+     * Every use of [targets] in [module]'s files, the declarations' own names included, in order; with [conventions],
+     * the operators' uses by their conventions too, as Find Usages lists them (a rename leaves them as they are).
+     */
+    fun usages(module: List<KotlinAnalysis.Resolved>, targets: Set<FirBasedSymbol<*>>, conventions: Boolean = false): List<Usage> {
+        val out = ArrayList<Usage>()
+        for ((index, resolved) in module.withIndex()) {
+            val found = sortedSetOf<Pair<Int, Int>>(compareBy({ it.first }, { it.second }))
+            resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
+                override fun visitElement(element: PsiElement) {
+                    if (element is KtNamedDeclaration) {
+                        val name = element.nameIdentifier
+                        if (name != null && resolved.declarations[element].orEmpty().any { original(it) in targets }) found += name.textRange.startOffset to name.textRange.endOffset
+                    }
+                    // A named argument names its function's parameter.
+                    if (element is KtValueArgumentName && namedParameter(resolved, element) in targets) {
+                        found += element.referenceExpression.textRange.let { it.startOffset to it.endOffset }
+                    }
+                    if (named(element)) {
+                        element as KtSimpleNameExpression
+                        val symbol = symbolOf(resolved, element)
+                        if (symbol != null && symbol in targets) {
+                            val name = element.getReferencedNameElement()
+                            found += name.textRange.startOffset to name.textRange.endOffset
+                        }
+                    }
+                    super.visitElement(element)
+                }
+            })
+            // Operators used by their conventions, where the use is written.
+            val signs = HashSet<Pair<Int, Int>>()
+            if (conventions) for ((use, symbols) in resolved.operatorUses) if (symbols.any { original(it) in targets }) {
+                val at = use.textRange.startOffset to use.textRange.endOffset
+                if (at !in found) signs += at
+                found += at
+            }
+            for ((start, end) in found) out += Usage(index, start, end, convention = (start to end) in signs)
+        }
+        return out
+    }
+
+    /**
+     * A declaration whose uses IntelliJ's code vision counts above it: where it begins ([start], its annotations and
+     * modifiers, after its documentation), where its name does ([name]), and how many uses it has across the module
+     * ([count]), as Find Usages of it alone lists them.
+     */
+    class Counted(val start: Int, val name: Int, val count: Int)
+
+    /**
+     * The declarations of [file] that IntelliJ shows its "N usages" above (classes and objects, functions and properties,
+     * none local, no companion, enum entry or anonymous object's member), in order.
+     */
+    fun counted(file: KtFile): List<KtNamedDeclaration> {
+        val out = ArrayList<KtNamedDeclaration>()
+        file.accept(object : PsiRecursiveElementWalkingVisitor() {
+            override fun visitElement(element: PsiElement) {
+                // A local declaration's uses are all in sight, and so are those of what a function's body holds.
+                if (element is KtBlockExpression || element is KtFunctionLiteral || element is KtObjectLiteralExpression) return
+                if (element is KtNamedDeclaration && element.nameIdentifier != null && isCounted(element)) out += element
+                super.visitElement(element)
+            }
+        })
+        return out
+    }
+
+    private fun isCounted(declaration: KtNamedDeclaration): Boolean = when (declaration) {
+        is KtEnumEntry -> false
+        is KtObjectDeclaration -> !declaration.isCompanion() && !declaration.isObjectLiteral()
+        is KtClass -> !declaration.isLocal
+        is KtNamedFunction -> !declaration.isLocal
+        is KtProperty -> !declaration.isLocal
+        else -> false
+    }
+
+    /** The names of what [counted] counts in [file]: a source without one of them as text holds no use of any. */
+    fun countedNames(file: KtFile): Set<String> = counted(file).mapNotNullTo(HashSet()) { it.name }
+
+    /**
+     * Whether one of [counted]'s declarations in [file] may be used by a convention, not its name (an operator, or an
+     * override that may be one): then every file may use it, not only those that hold its name.
+     */
+    fun countsConventions(file: KtFile): Boolean = counted(file).any {
+        it is org.jetbrains.kotlin.psi.KtNamedFunction && (it.hasModifier(KtTokens.OPERATOR_KEYWORD) || it.hasModifier(KtTokens.OVERRIDE_KEYWORD))
+    }
+
+    /**
+     * Each of [counted]'s declarations in the module's file [file], with its uses across [module]: one walk over every
+     * file [within] names, each name resolved once and counted for the declaration it refers to, however many there are.
+     */
+    fun counts(module: List<KotlinAnalysis.Resolved>, file: Int, within: (Int) -> Boolean = { true }): List<Counted> {
+        val resolved = module[file]
+        val declarations = counted(resolved.file)
+        val slots = HashMap<FirBasedSymbol<*>, Int>()
+        for ((index, declaration) in declarations.withIndex()) for (symbol in resolved.declarations[declaration].orEmpty()) slots.putIfAbsent(original(symbol), index)
+        val counts = IntArray(declarations.size)
+        if (slots.isNotEmpty()) for ((at, other) in module.withIndex()) if (within(at)) other.file.accept(object : PsiRecursiveElementWalkingVisitor() {
+            override fun visitElement(element: PsiElement) {
+                if (named(element)) symbolOf(other, element as KtSimpleNameExpression)?.let { symbol -> slots[symbol]?.let { counts[it]++ } }
+                super.visitElement(element)
+            }
+        }).also {
+            // Operators used by their conventions: once each where a use calls several (`a[i] += 1`, `for`).
+            for (uses in other.operatorUses.values) for (symbol in uses.mapTo(HashSet()) { original(it) }) slots[symbol]?.let { counts[it]++ }
+        }
+        return declarations.mapIndexed { index, declaration ->
+            // After its documentation and the comments before it, where its annotations or keywords begin.
+            val start = generateSequence(declaration.firstChild) { it.nextSibling }
+                .firstOrNull { it !is org.jetbrains.kotlin.com.intellij.psi.PsiComment && it !is org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace }
+                ?.textRange?.startOffset ?: declaration.textRange.startOffset
+            Counted(start, declaration.nameIdentifier!!.textRange.startOffset, counts[index])
+        }
+    }
+
+    /**
+     * Whether [element] is a name that refers to a declaration by its name: not a label, nor a named argument's (its
+     * parameter's, counted apart), nor an operator's sign (counted by its convention, [KotlinAnalysis.Resolved.operatorUses]),
+     * but an infix call's name (`a plus b`).
+     */
+    private fun named(element: PsiElement): Boolean = element is KtSimpleNameExpression && element !is KtLabelReferenceExpression &&
+        element.parent !is KtValueArgumentName &&
+        (element !is KtOperationReferenceExpression || element.getReferencedNameElementType() == KtTokens.IDENTIFIER)
+
+    /** What [name] refers to, as its original declaration; a constructor as the class it makes. */
+    internal fun symbolOf(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression): FirBasedSymbol<*>? {
+        val call = name.parent as? KtCallExpression
+        val symbol = resolved.references[name]
+            ?: call?.takeIf { it.calleeExpression === name && it !in resolved.implicitInvokes }?.let { resolved.calls[it] }
+            ?: KotlinColours.classifierAt(resolved, name)
+            ?: return null
+        val own = original(symbol)
+        if (own is FirConstructorSymbol) {
+            val classId = own.containingClassLookupTag()?.classId ?: return own
+            return resolved.session.symbolProvider.getClassLikeSymbolByClassId(classId) as? FirClassSymbol<*> ?: own
+        }
+        return own
+    }
+
+    /** [symbol]'s own declaration, through the copies the compiler makes of inherited and substituted members. */
+    internal fun original(symbol: FirBasedSymbol<*>): FirBasedSymbol<*> {
+        var s = symbol
+        while (true) {
+            val fir = (s as? FirCallableSymbol<*>)?.fir ?: return s
+            if (fir.origin !is FirDeclarationOrigin.SubstitutionOverride) return s
+            s = fir.originalForSubstitutionOverride?.symbol ?: return s
+        }
+    }
+}

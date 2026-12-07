@@ -1,0 +1,254 @@
+package ditto.ide.gradle
+
+import org.junit.jupiter.api.parallel.Execution
+import org.junit.jupiter.api.parallel.ExecutionMode
+import org.junit.jupiter.api.parallel.ResourceLock
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.awaitThat
+import ditto.ide.code.kotlin.KotlinColouring
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/**
+ * A Gradle build of two projects read from Gradle as the IDE reads one: each source set's folders and classpath, a
+ * project's code analysed with the project it depends on and the library it names (an annotation from a jar, as her
+ * `@ReplaceReferencesWithLiteral`), its build scripts analysed as Gradle compiles them, the model kept by its files and
+ * read again from Gradle only once they change. Offline, with the repository's own Gradle (its wrapper's).
+ */
+// Holds no window and shares nothing with another test: it runs beside the rest (junit-platform.properties).
+@Execution(ExecutionMode.CONCURRENT)
+// Its tests one at a time, each a Gradle build of its own.
+@ResourceLock("gradle builds")
+class GradleBuildsTest {
+    private val build: Path = Files.createTempDirectory("moonshine-gradle-build")
+
+    @AfterEach
+    fun cleanUp() {
+        GradleBuilds.reads = false
+        GradleBuilds.readAfter(java.util.concurrent.CompletableFuture.completedFuture(Unit))
+        build.toFile().deleteRecursively()
+    }
+
+    private fun write(path: String, text: String): Path = build.resolve(path).also { it.parent.createDirectories(); it.writeText(text) }
+
+    /**
+     * A jar at [path] holding class [name] of [pkg], compiled from Java, with a `-sources.jar` beside it holding the
+     * class's Kotlin source, as a Kotlin library is published to a Maven repository.
+     */
+    private fun libraryWithSources(path: String, pkg: String, name: String): Path {
+        val jar = build.resolve(path).also { it.parent.createDirectories() }
+        val classes = Files.createTempDirectory(build, "classes")
+        val source = classes.resolve("$name.java").also { it.writeText("package $pkg;\n\npublic class $name {}\n") }
+        val compiler = javax.tools.ToolProvider.getSystemJavaCompiler()
+        assertEquals(0, compiler.run(null, null, null, "-d", classes.toString(), source.toString()), "the library compiles")
+        val entry = pkg.replace('.', '/') + "/$name"
+        java.util.jar.JarOutputStream(Files.newOutputStream(jar)).use { out ->
+            out.putNextEntry(java.util.zip.ZipEntry("$entry.class"))
+            Files.copy(classes.resolve("$entry.class"), out)
+        }
+        java.util.jar.JarOutputStream(Files.newOutputStream(jar.resolveSibling(jar.fileName.toString().removeSuffix(".jar") + "-sources.jar"))).use { out ->
+            out.putNextEntry(java.util.zip.ZipEntry("$entry.kt"))
+            out.write("package $pkg\n\nopen class $name\n".toByteArray())
+        }
+        classes.toFile().deleteRecursively()
+        return jar.toRealPath()
+    }
+
+    /** A jar of the test's classpath, by its name's start. */
+    private fun jar(start: String): String = System.getProperty("java.class.path").split(File.pathSeparator)
+        .first { File(it).name.startsWith(start) && it.endsWith(".jar") }.replace('\\', '/')
+
+    @Test
+    fun aBuildIsReadFromGradleItsCodeAndScriptsAnalysedWithWhatItCompilesAgainstAndItsModelKeptByItsFiles() = runBlocking {
+        GradleBuilds.reads = true
+        // The repository's wrapper: the Gradle already on the machine, which needs nothing downloaded.
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        // Its daemon leaves soon after the test.
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "pluginManagement {\n    repositories { gradlePluginPortal() }\n}\nrootProject.name = \"game\"\ninclude(\"app\", \"lib\")\n")
+        write("lib/build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\n")
+        // A library with its sources beside it, as Maven publishes one (her BaseNPC, from mavenLocal).
+        val npc = libraryWithSources("libs/npc-1.jar", "acme.npc", "BaseNpc")
+        write("app/build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies {\n    implementation(project(\":lib\"))\n" +
+            "    implementation(files(\"${jar("kotlin-stdlib-")}\", \"${jar("annotations-")}\", \"${npc.toString().replace('\\', '/')}\"))\n}\n")
+        write("lib/src/acme/lib/Rules.kt", "package acme.lib\n\nobject Rules {\n    const val NAME = \"rules\"\n}\n\ninternal object Hidden\n")
+        val code = write("app/src/acme/app/Use.kt", "package acme.app\n\nimport acme.lib.Rules\nimport acme.npc.BaseNpc\nimport org.jetbrains.annotations.NotNull\n\n@NotNull\nfun name(): String = Rules.NAME\n\nfun npc(): BaseNpc = BaseNpc()\n")
+        val root = build.toRealPath()
+        val app = root.resolve("app/src/acme/app/Use.kt")
+
+        val read = assertNotNull(GradleBuilds.buildOf(app))
+        assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")
+        val model = assertNotNull(read.model, "the build is read: ${read.failure}")
+        val set = assertNotNull(model.sourceSetOf(app))
+        assertEquals(":app", set.module)
+        assertTrue(set.classpath.any { it.endsWith(File(jar("annotations-")).name) }, "the app compiles against its library: ${set.classpath}")
+        assertEquals(listOf(":lib:main"), set.sees, "the app sees the code of the project it depends on")
+        assertTrue(root.resolve("lib/src").toString() in model.sourceSets.single { it.id == ":lib:main" }.roots)
+        assertTrue(GradleBuilds.isCodeRoot(root.resolve("app/src")), "its source folder is a package root")
+        assertTrue(!GradleBuilds.isCodeRoot(root.resolve("app")), "its project folder is not")
+
+        // The app's code resolves the library's annotation and the other project's object, with no folder named for it.
+        assertEquals(emptyList(), errorsIn(app, code.toFile().readText()))
+        // Going to a definition (Ctrl+click, Ctrl+Enter) from the import and from code reaches the other project's object.
+        val text = code.toFile().readText()
+        val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+        val rules = root.resolve("lib/src/acme/lib/Rules.kt")
+        for (at in listOf(text.indexOf("Rules"), text.indexOf("Rules.NAME") + 1)) {
+            val found = KotlinColouring.definition(editor, app, text, at, null, emptyMap())
+            assertEquals(rules, found?.file, "the definition of Rules at $at")
+            assertEquals(rules.toFile().readText().indexOf("Rules"), found?.offset, "at its name")
+        }
+        // And from the import and from code to the library's class, in the sources beside its jar.
+        for (at in listOf(text.indexOf("BaseNpc"), text.indexOf(": BaseNpc") + 3)) {
+            val found = assertNotNull(KotlinColouring.definition(editor, app, text, at, null, emptyMap()), "the definition of BaseNpc at $at")
+            assertEquals("BaseNpc.kt", found.file.fileName.toString())
+            assertEquals(found.file.toFile().readText().indexOf("BaseNpc"), found.offset)
+        }
+        // The other project is a module of its own, as Gradle compiles it: its internal declarations are not the app's.
+        val internalUse = "package acme.app\n\nfun hidden(): Any = acme.lib.Hidden\n"
+        val hidden = errorsIn(root.resolve("app/src/acme/app/Hidden.kt").also { it.writeText(internalUse) }, internalUse)
+        assertTrue(hidden.singleOrNull()?.contains("internal") == true, "the lib's internal object is not visible to the app: $hidden")
+        // Its scripts resolve as Gradle compiles them: `pluginManagement`, `plugins`, the `implementation` accessor.
+        for (script in listOf("settings.gradle.kts", "app/build.gradle.kts")) {
+            val file = root.resolve(script)
+            assertNotNull(GradleBuilds.scriptOf(file), "Gradle gives $script's classpath")
+            assertEquals(emptyList(), errorsIn(file, file.toFile().readText()), script)
+        }
+
+        // Kept: read again by the IDE, from its cache, with no Gradle run.
+        val syncs = GradleBuilds.syncs.get()
+        GradleBuilds.forget()
+        val again = assertNotNull(GradleBuilds.buildOf(app))
+        assertTrue(GradleBuilds.awaitIdle(60_000))
+        assertNotNull(again.model?.sourceSetOf(app), "the kept model is read")
+        assertEquals(syncs, GradleBuilds.syncs.get(), "nothing asked Gradle while the build's files are as they were")
+
+        // A build file changed is read again from Gradle in the background.
+        write("lib/build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\nsourceSets.test { java.srcDir(\"checks\") }\n")
+        awaitThat("the changed build read again", limitSeconds = 300) { again.model?.sourceSets?.any { set -> set.id == ":lib:test" && set.roots.any { it.endsWith("checks") } } == true }
+        assertEquals(syncs + 1, GradleBuilds.syncs.get())
+
+        // A library Gradle could not find, published after, as no build file says: the kept model is read again from
+        // Gradle when the build is next opened.
+        val repository = root.resolve("repository").toUri()
+        write("lib/build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\nrepositories { maven(\"$repository\") }\ndependencies { implementation(\"acme:later:1\") }\n")
+        awaitThat("the build read with the library missing", limitSeconds = 300) { again.model?.failures?.any { "acme:later:1" in it } == true }
+        write("repository/acme/later/1/later-1.pom", "<project><modelVersion>4.0.0</modelVersion><groupId>acme</groupId><artifactId>later</artifactId><version>1</version></project>\n")
+        java.util.jar.JarOutputStream(Files.newOutputStream(write("repository/acme/later/1/later-1.jar", ""))).close()
+        GradleBuilds.forget()
+        val opened = assertNotNull(GradleBuilds.buildOf(app))
+        assertTrue(GradleBuilds.awaitIdle(300_000))
+        assertEquals(emptyList(), opened.model?.failures, "the library published since is found")
+    }
+
+    @Test
+    fun aBuildGradleCannotReadLeavesEveryFileAnalysed() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        // Not a build Gradle can read: its settings do not compile.
+        val settings = write("settings.gradle.kts", "rootProject.name = \"game\"\nthis is not Kotlin\n")
+        write("build.gradle.kts", "plugins { java }\n")
+        write("src/main/kotlin/acme/Rules.kt", "package acme\n\nobject Rules {\n    const val NAME = \"rules\"\n}\n")
+        val text = "package acme\n\nfun name(): String = Rules.NAME + missing\n"
+        val code = write("src/main/kotlin/acme/Use.kt", text)
+        val root = build.toRealPath()
+        // Held, as the IDE holds them until its start is shown: the build is asked for, and Gradle not run.
+        val shown = java.util.concurrent.CompletableFuture<Unit>()
+        GradleBuilds.readAfter(shown)
+        val syncs = GradleBuilds.syncs.get()
+        val read = assertNotNull(GradleBuilds.buildOf(root.resolve("src/main/kotlin/acme/Use.kt")))
+        Thread.sleep(GradleBuilds.CHECK_SECONDS * 1_000 + 500)
+        assertTrue(GradleBuilds.awaitIdle(1_000))
+        assertEquals(syncs, GradleBuilds.syncs.get(), "no read from Gradle before the start is shown")
+        shown.complete(Unit)
+        assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")
+        assertEquals(syncs + 1, GradleBuilds.syncs.get(), "the build read from Gradle once the start is shown")
+        assertNotNull(read.failure, "Gradle cannot read the build")
+        // The code is analysed as without a build: the other file's object resolves, the name that does not exist is marked.
+        assertEquals(listOf("missing: Unresolved reference 'missing'."), errorsIn(root.resolve(build.relativize(code)), text, root.resolve("src")))
+        // A script too, alone: its own error is marked, and what Kotlin resolves without Gradle resolves.
+        val scriptText = settings.toFile().readText()
+        assertTrue(errorsIn(root.resolve("settings.gradle.kts"), scriptText, root.resolve("src")).isNotEmpty(), "the script is analysed")
+    }
+
+    /**
+     * A build of four projects (`src/test/resources/gradle-builds/multiplatform`), which compiles, has no error the IDE
+     * marks: two multiplatform projects (an `expect class` given by an `actual typealias`, an `expect open class`
+     * subclassed by another project, a source set between `commonMain` and `jvmMain`, `commonTest` helpers used by
+     * `jvmTest`, another project's `internal` code), a JVM library of Kotlin and Java with a `compileOnly` library, and
+     * an app with tests and test fixtures. Every source set's code is analysed with what Gradle compiles it with.
+     */
+    @Test
+    fun aMultiplatformBuildResolvesEveryFile() {
+        GradleBuilds.reads = true
+        val fixture = Path.of(checkNotNull(javaClass.getResource("/gradle-builds/multiplatform/settings.gradle.kts")).toURI()).parent
+        Files.walk(fixture).use { files ->
+            for (file in files.filter(Files::isRegularFile).toList()) {
+                write(fixture.relativize(file).toString().replace('\\', '/'), file.toFile().readText().replace("\"KOTLIN\"", "\"$KOTLIN\""))
+            }
+        }
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        val root = build.toRealPath()
+        val out = java.io.ByteArrayOutputStream()
+        val result = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(out), gradleMinutes = 5)
+        ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
+        assertEquals(emptyMap(), result.buildFailures, out.toString())
+        assertEquals(18, result.files.size, out.toString())
+        assertEquals(0, result.errors, out.toString())
+    }
+
+    /**
+     * A build kept among another's resources (a test's fixture, as `gradle-builds/multiplatform` here) is that build's
+     * data: Gradle never reads it, nothing of it fails the check, and its code is not counted.
+     */
+    @Test
+    fun aBuildAmongAnotherBuildsResourcesIsDataNotRead() {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"outer\"\n")
+        write("build.gradle.kts", "plugins { java }\n")
+        // Not a build Gradle can run alone: its test fills the Kotlin version in.
+        write("src/test/resources/fixture/settings.gradle.kts", "rootProject.name = \"fixture\"\n")
+        write("src/test/resources/fixture/build.gradle.kts", "plugins { kotlin(\"jvm\") version \"KOTLIN\" }\n")
+        val code = write("src/test/resources/fixture/src/main/kotlin/A.kt", "class A\n")
+        val root = build.toRealPath()
+        val out = java.io.ByteArrayOutputStream()
+        val result = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(out), gradleMinutes = 5)
+        assertEquals(emptyMap(), result.buildFailures, out.toString())
+        assertTrue(root.resolve(build.relativize(code)) in result.outside, out.toString())
+        assertTrue("Reading 1 Gradle build(s)" in out.toString() && "Reading 2" !in out.toString(), out.toString())
+    }
+
+    /** The errors the IDE's analysis finds in [file] holding [text]. */
+    private suspend fun errorsIn(file: Path, text: String, sourceDirectory: Path? = null): List<String> = kotlinx.coroutines.coroutineScope {
+        var problems: List<KotlinColouring.Problem>? = null
+        val analysed = KotlinColouring.analysed
+        val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+        val following = launch { KotlinColouring.follow(editor, file, sourceDirectory, { emptyMap() }, failed = { throw it }, problems = { problems = it }) }
+        try {
+            awaitThat("the analysis of $file", step = { Snapshot.sendApplyNotifications() }) { KotlinColouring.analysed != analysed && problems != null }
+            checkNotNull(problems).filter { it.error }.map { "${text.substring(it.start, it.end)}: ${it.message}" }
+        } finally {
+            following.cancel()
+        }
+    }
+
+    private companion object {
+        /** The Kotlin the IDE analyses with, whose Gradle plugin the machine has. */
+        val KOTLIN: String = org.jetbrains.kotlin.config.KotlinCompilerVersion.VERSION
+    }
+}

@@ -1,0 +1,5 @@
+This folder is IntelliJ IDEA's introduce variable test data for Kotlin (intellij-community, tag idea/253.30387.90,
+plugins/kotlin/idea/tests/testData/refactoring/introduceVariable), unchanged, kept as test input and expected output
+for moonshine's introduce variable: each X.kt (the selection or caret marked) with X.kt.after (what IntelliJ makes of it)
+or X.kt.conflicts (why it refuses), the K2 plugin's own where it differs (X.kt.fir.after), and the extra files a case reads (X.*.kt, X.*.java). Copyright JetBrains s.r.o. and
+contributors, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).

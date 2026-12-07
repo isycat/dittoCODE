@@ -1,0 +1,60 @@
+package ditto.ide.module
+
+import ditto.editormodule.Log
+import ditto.editormodule.extension.EditorExtension
+import ditto.editormodule.host.HostDialogs
+import ditto.editormodule.host.HostDocuments
+import ditto.editormodule.host.HostExtensions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.ServiceLoader
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/**
+ * The IDE embedded in a host on the editor-module API alone, as dittoCAD or the standalone IDE embeds it: found on the
+ * class path, a text file opened in it as a code document, typed in, saved and closed, with no class of moonshine's
+ * engine on the class path.
+ */
+class IdeModuleTest {
+    private val scratch: Path = Files.createTempDirectory("ide-module")
+    private val dialogs = object : HostDialogs {
+        override suspend fun openFile(title: String, folder: Path?, patterns: List<String>, description: String): Path? = null
+        override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = null
+    }
+
+    @AfterTest
+    fun cleanUp() {
+        scratch.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun noEngineClassIsOnTheClassPath() {
+        for (engine in listOf("moonshine.project.Project", "moonshine.editor.engine.ProjectContext", "moonshine.shader.dsl.ShaderModule", "moonshine.ide.engine.ShaderLanguage")) {
+            assertFailsWith<ClassNotFoundException>(engine) { Class.forName(engine) }
+        }
+    }
+
+    @Test
+    fun aHostFindsTheIdeAndOpensATextFileAsCode() {
+        val modules = ServiceLoader.load(EditorExtension::class.java).toList()
+        assertTrue(modules.any { it is IdeModule }, "the module is found on the class path: $modules")
+        val host = HostDocuments("Notes", HostExtensions.of(modules), Log(), dialogs, CoroutineScope(Dispatchers.Unconfined), opensOn = Dispatchers.Unconfined)
+        val file = scratch.resolve("Bag.kt").also { Files.writeString(it, "class Bag\n") }
+        host.open(file)
+        val tab = host.front as IdeTab
+        assertEquals("Bag.kt", tab.title)
+        assertEquals("class Bag\n", tab.text)
+        assertTrue(tab.type(tab.text.length, 0, "val x = 1\n"), "typed as a person types")
+        assertTrue(tab.dirty)
+        tab.save()
+        assertEquals("class Bag\nval x = 1\n", Files.readString(file))
+        host.close(tab)
+        assertTrue(host.front == null, "closed")
+    }
+}

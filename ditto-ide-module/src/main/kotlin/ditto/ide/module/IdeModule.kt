@@ -1,0 +1,47 @@
+package ditto.ide.module
+
+import ditto.editormodule.extension.DocumentContext
+import ditto.editormodule.extension.EditorDocument
+import ditto.editormodule.extension.EditorExtension
+import ditto.editormodule.extension.EditorExtensionHost
+import ditto.editormodule.extension.FileDocumentType
+import toolkit.text.SourceText
+import ditto.ide.CodeThemePage
+import ditto.ide.IdeKeys
+import ditto.ide.code.CodeThemes
+import toolkit.ui.Icons
+import java.nio.file.Path
+
+/**
+ * The IDE as an editor module (editor-module-api): any host that runs editor modules, the standalone IDE, dittoCAD or
+ * the moonshine editor, embeds the IDE by having this module on its class path. Every text file no other module takes
+ * opens as a code document ([IdeTab]), in its language, with the IDE's keys, analysis and themes; the code theme is a
+ * page of the host's Preferences. Found by the host as it starts (`META-INF/services/ditto.editormodule.extension.EditorExtension`).
+ */
+class IdeModule : EditorExtension {
+    override val id: String = "ditto.ide"
+
+    override val name: SourceText = "Code"
+
+    override fun install(host: EditorExtensionHost) {
+        // The code theme and its colouring of every language made ready as the host starts, off the interface's thread,
+        // so the first code document shows in it already coloured.
+        CodeThemes.ensureLoaded()
+        host.keys(IdeKeys.all + FileCommand.entries.mapNotNull { it.declaration })
+        host.preferences(toolkit.appshell.PreferencesPage("Code", Icons.Code, "The colour theme of the code editors") { CodeThemePage(it) })
+        host.files(CodeFiles)
+        // The folder's files at the left, in a host that works in a folder.
+        host.panel(FilesPanel)
+        host.layer { place -> IdeLayer(place) }
+    }
+
+    /** Text files: any a host's other modules do not take, as a text editor opens them. */
+    private object CodeFiles : FileDocumentType {
+        override val id: String = "ditto.ide.code"
+        override val name: SourceText = "Text files"
+        override val icon = Icons.Code
+        override val extensions: List<String> = emptyList()
+
+        override fun open(context: DocumentContext, file: Path): EditorDocument? = IdeCode.of(context).open(file)
+    }
+}

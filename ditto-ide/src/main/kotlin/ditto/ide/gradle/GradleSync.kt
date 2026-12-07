@@ -1,0 +1,135 @@
+package ditto.ide.gradle
+
+import org.gradle.tooling.CancellationTokenSource
+import org.gradle.tooling.GradleConnector
+import org.gradle.tooling.model.kotlin.dsl.KotlinDslScriptsModel
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Path
+import kotlin.io.path.isDirectory
+
+/**
+ * Reads a build's [GradleModel] from Gradle through its Tooling API, as IntelliJ IDEA's Gradle import does: the IDE's
+ * own model, given by an init script (each project's source sets, multiplatform ones with what they depend on, and each
+ * compilation's classpath and the projects it uses, every configuration resolved leniently on its own) and the Kotlin DSL's
+ * scripts model (each build script's classpath and imports). Gradle runs in its daemon, out of the IDE's process, with the
+ * build's own Gradle (its wrapper's). Blocking: called on [GradleBuilds]' thread only.
+ */
+internal object GradleSync {
+    /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails. */
+    fun read(root: Path, cancel: CancellationTokenSource): GradleModel {
+        val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
+        connector.connect().use { connection ->
+            val output = ByteArrayOutputStream()
+            val java = terminalJava(root)
+            fun <T> model(type: Class<T>, vararg arguments: String): T = connection.model(type)
+                .withCancellationToken(cancel.token())
+                .apply { if (java != null) setJavaHome(java) }
+                // Gradle runs as from a terminal at the project, with nothing of the IDE's launcher.
+                .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
+                .setStandardOutput(output).setStandardError(output)
+                .withArguments(*arguments)
+                .get()
+            // The IDE's own model, asked of each project: its source sets, multiplatform ones too, each configuration
+            // resolved alone; and the builds the build includes.
+            val ide = runCatching {
+                connection.action(IdeModelAction()).withCancellationToken(cancel.token())
+                    .apply { if (java != null) setJavaHome(java) }
+                    .setStandardOutput(output).setStandardError(output)
+                    .withArguments("--init-script", initScript(root).path)
+                    .run()
+            }.getOrElse { throw GradleFailure(it, output) }
+            // As IntelliJ asks for it: the classpath of every script, without running the scripts' bodies again.
+            val scripts = runCatching { model(KotlinDslScriptsModel::class.java, "-Dorg.gradle.kotlin.dsl.provider.mode=classpath") }.getOrNull()
+            return model(root, IdeModelText.read(ide.lines.joinToString("\n")), ide.included, scripts)
+        }
+    }
+
+    /**
+     * The Java `./gradlew` run in a terminal at [root] runs Gradle on, where Gradle is not told one itself: `JAVA_HOME`,
+     * else the `java` found on `PATH`, as the wrapper's script finds it. Null where the build names its own (a `gradle.properties` Gradle reads, the build's or the Gradle user home's,
+     * names `org.gradle.java.home`, or `gradle/gradle-daemon-jvm.properties` names the daemon's Java), which Gradle then
+     * uses, or where no Java is found. The Tooling API would otherwise run Gradle on the IDE's own runtime, which the build's dependencies may
+     * not accept: a library made for a newer Java fails to resolve on an older one.
+     */
+    internal fun terminalJava(root: Path, environment: Map<String, String> = System.getenv()): File? {
+        val userHome = environment["GRADLE_USER_HOME"]?.let(::File) ?: File(System.getProperty("user.home"), ".gradle")
+        val named = listOf(root.resolve("gradle.properties").toFile(), File(userHome, "gradle.properties")).any { file ->
+            file.isFile && runCatching { java.util.Properties().apply { file.reader().use(::load) }.getProperty("org.gradle.java.home") }.getOrNull() != null
+        }
+        // A build naming the Java its daemon runs on (`gradle/gradle-daemon-jvm.properties`) has Gradle choose it.
+        if (named || root.resolve("gradle").resolve("gradle-daemon-jvm.properties").toFile().isFile) return null
+        environment["JAVA_HOME"]?.takeIf { it.isNotBlank() }?.let { home -> File(home).takeIf { it.isDirectory } }?.let { return it }
+        val executable = if (System.getProperty("os.name").startsWith("Windows")) listOf("java.exe") else listOf("java")
+        val path = environment.entries.firstOrNull { it.key.equals("PATH", ignoreCase = true) }?.value ?: return null
+        for (folder in path.split(File.pathSeparator)) for (name in executable) {
+            val found = File(folder.trim('"'), name)
+            // The home of the Java the command runs: links followed (`/usr/bin/java`), the folder above its `bin`.
+            if (found.isFile) return runCatching { found.toPath().toRealPath().parent.parent.toFile() }.getOrNull()?.takeIf { File(it, "bin").isDirectory }
+        }
+        return null
+    }
+
+    /** A Gradle run that failed: its cause, and the last of what Gradle printed, which says why. */
+    class GradleFailure(cause: Throwable, output: ByteArrayOutputStream) :
+        Exception((cause.cause?.message ?: cause.message ?: "Gradle failed") + "\n" + output.toString().takeLast(4_000), cause)
+
+    /** The model of the IDE's own model ([IdeModelText]), the builds the build includes and its scripts' model (where Gradle gave it). */
+    private fun model(root: Path, ide: IdeModelText.Read, included: List<String>, scripts: KotlinDslScriptsModel?): GradleModel {
+        val scriptModels = scripts?.scriptModels.orEmpty().map { (file, script) ->
+            GradleModel.Script(file.path, script.classPath.map(File::getPath), script.implicitImports)
+        }
+        val rootFile = root.toFile()
+        val buildFiles = (
+            listOf("settings.gradle.kts", "settings.gradle", "gradle.properties", "gradle/wrapper/gradle-wrapper.properties").map { rootFile.resolve(it).path } +
+                (rootFile.resolve("gradle").listFiles { file -> file.name.endsWith(".versions.toml") }?.map(File::getPath) ?: emptyList()) +
+                ide.scripts + scriptModels.map { it.file }
+            ).distinct().sorted()
+        val buildCode = (included + listOfNotNull(root.resolve("buildSrc").takeIf { it.isDirectory() }?.toString())).distinct().sorted()
+        return GradleModel(root.toString(), BuildFiles.fingerprint(buildFiles, buildCode), buildFiles, buildCode, ide.sourceSets, scriptModels, ide.failures)
+    }
+
+    /**
+     * The init script that gives [IdeModel], written beside where the model is kept (the build's `build/moonshine`), as
+     * Gradle runs an init script from a file.
+     */
+    private fun initScript(root: Path): File {
+        val file = root.resolve("build").resolve("moonshine").resolve(INIT_SCRIPT).toFile()
+        val text = checkNotNull(GradleSync::class.java.getResourceAsStream(INIT_SCRIPT)) { "the IDE's Gradle model script is missing" }.use { it.readBytes() }
+        if (!file.isFile || !file.readBytes().contentEquals(text)) {
+            file.parentFile.mkdirs()
+            file.writeBytes(text)
+        }
+        return file
+    }
+
+    private const val INIT_SCRIPT = "ditto-ide-model.gradle"
+}
+
+/** The IDE's own model of a build, as its init script gives it (by this name): [IdeModelText]'s lines. */
+interface IdeModel {
+    val text: String
+}
+
+/**
+ * Asks each project of the build for its [IdeModel], as Gradle lets a model's builder resolve only its own project's
+ * configurations, at once where Gradle can (in parallel, Gradle 6.8 on), and names the builds it includes. Runs in
+ * Gradle's daemon.
+ */
+internal class IdeModelAction : org.gradle.tooling.BuildAction<IdeModelAction.Result> {
+    /** Each project's model's text, and the folders of the builds the build includes. */
+    class Result(val lines: List<String>, val included: List<String>) : java.io.Serializable
+
+    /** One project's model's text. */
+    private class Of(val project: org.gradle.tooling.model.gradle.BasicGradleProject) : org.gradle.tooling.BuildAction<String?> {
+        override fun execute(controller: org.gradle.tooling.BuildController): String? = controller.findModel(project, IdeModel::class.java)?.text
+    }
+
+    override fun execute(controller: org.gradle.tooling.BuildController): Result {
+        val build = controller.buildModel
+        val actions = build.projects.map(::Of)
+        val parallel = runCatching { controller.getCanQueryProjectModelInParallel(IdeModel::class.java) }.getOrDefault(false)
+        val texts = if (parallel) controller.run(actions) else actions.map { it.execute(controller) }
+        return Result(texts.filterNotNull(), build.includedBuilds.map { it.rootProject.projectDirectory.path })
+    }
+}

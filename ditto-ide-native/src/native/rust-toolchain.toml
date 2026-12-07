@@ -1,0 +1,6 @@
+# The Rust moonshine's native IDE library is built with: rustup installs it on first use.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+# Windows' standard library too, which the cloud builds Windows' library with from Linux (moonshine.gradle.CargoLibrary).
+targets = ["x86_64-pc-windows-gnu"]

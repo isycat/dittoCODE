@@ -1,0 +1,250 @@
+package ditto.ide.gradle
+
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.nio.file.Path
+
+/**
+ * What the IDE knows of a Gradle build, read from Gradle itself ([GradleSync]): each source set's folders and the
+ * classpath its code compiles against, and each Kotlin build script's classpath and imports. Kept on disk beside the
+ * fingerprint of the files it was read from ([BuildFiles]), so a build whose files have not changed is never asked again.
+ */
+class GradleModel(
+    /** The build's root folder, where its settings file is. */
+    val root: String,
+    /** [BuildFiles.fingerprint] of [buildFiles] as they were when the model was read. */
+    val fingerprint: String,
+    /** The files the model depends on: settings, build scripts, properties, version catalogues, the wrapper's properties. */
+    val buildFiles: List<String>,
+    /** The folders whose files the fingerprint also covers: included builds and `buildSrc`, whose code builds the scripts' plugins. */
+    val buildCode: List<String>,
+    val sourceSets: List<SourceSet>,
+    val scripts: List<Script>,
+    /** The configurations Gradle could not resolve all of, each with why: the rest of the build is read. */
+    val failures: List<String> = emptyList(),
+) {
+    /**
+     * A source set, by its [id] (`:app:main`, `:shared:jvmMain`) of its project [module]: [roots] are its code's folders
+     * and [resources] its resources'; [classpath] what its code compiles against (in its JVM compilation, for a
+     * [multiplatform] set), and [friendsClasspath] what its friends' is compiled against beyond that (main's `compileOnly`
+     * libraries, for test); [friends], the source sets whose `internal` declarations it sees (main's, for test); [sees],
+     * those of the projects it uses, analysed as modules of their own; [dependsOn], the multiplatform source sets it
+     * gives the `actual`s of (`commonMain`, for `jvmMain`); [filters], the patterns Gradle picks its files of a root by
+     * (a build script's `include` and `exclude`). Source sets are named by their ids.
+     */
+    class SourceSet(
+        val id: String,
+        val module: String,
+        val multiplatform: Boolean,
+        val roots: List<String>,
+        val resources: List<String>,
+        val classpath: List<String>,
+        val friendsClasspath: List<String>,
+        val friends: List<String>,
+        val sees: List<String>,
+        val dependsOn: List<String>,
+        val filters: List<Filter>,
+        /** Its project's folder. */
+        val folder: String,
+        /** The options of the compiler plugins its compilation's Kotlin is compiled with: `<id>:<key>=<value>`. */
+        val compilerPlugins: List<String>,
+        /** What its compilation compiles for: its [classpath] is a JVM classpath, else klibs. */
+        val platform: Platform = Platform.JVM,
+        /** The opt-in requirements its code is compiled with (`languageSettings.optIn`): annotations' qualified names. */
+        val optIns: List<String> = emptyList(),
+    ) {
+        /** Whether [file] is one of this source set's code files: under one of its roots, and taken by its patterns there. */
+        fun holds(file: Path): Boolean = roots.any { root -> file.startsWith(root) && takes(root, file) }
+
+        /**
+         * Whether [root]'s patterns take [file]: those of the source folder set of the file's language that holds the root
+         * (Kotlin's for `.kt`, Java's for `.java`), else those of any set holding it, or every file where none says.
+         */
+        private fun takes(root: String, file: Path): Boolean {
+            val of = filters.filter { it.root == root }
+            if (of.isEmpty()) return true
+            val relative = Path.of(root).relativize(file).joinToString("/")
+            val language = when (file.fileName.toString().substringAfterLast('.')) {
+                "kt" -> Filter.KOTLIN
+                "java" -> Filter.JAVA
+                else -> null
+            }
+            return (of.filter { it.language == language }.ifEmpty { of }).any { it.patterns.takes(relative) }
+        }
+    }
+
+    /**
+     * The patterns on [root] of one source folder set, of [language] ([KOTLIN] or [JAVA]): its own `include` and
+     * `exclude`. Its filter, which picks the files of its language (Java's takes `.java` files), is not kept: a file's
+     * language is its type's.
+     */
+    class Filter(val root: String, val language: String, val patterns: Patterns) {
+        companion object {
+            const val KOTLIN = "kotlin"
+            const val JAVA = "java"
+        }
+    }
+
+    /**
+     * Gradle's pattern set: Ant patterns on a file's path in its source folder, taking a file any include matches and
+     * no exclude does, of it or of a folder it is in (an excluded folder's files are never walked).
+     */
+    class Patterns(val includes: List<String>, val excludes: List<String>) {
+        private val include = includes.map(::regex)
+        private val exclude = excludes.map(::regex)
+
+        fun takes(relative: String): Boolean {
+            if (include.isNotEmpty() && include.none { it.matches(relative) }) return false
+            var folder = relative
+            while (true) {
+                if (exclude.any { it.matches(folder) }) return false
+                folder = folder.substringBeforeLast('/', "").ifEmpty { return true }
+            }
+        }
+
+        private companion object {
+            /**
+             * [pattern] as a regular expression: `**` any folders, `*` any characters of a name, `?` one; a trailing `/` any
+             * folders and files below; `\` a folder's separator too, as Gradle reads it.
+             */
+            fun regex(pattern: String): Regex {
+                val written = pattern.replace('\\', '/')
+                val segments = (if (written.endsWith('/')) "$written**" else written).split('/').filter { it.isNotEmpty() }
+                    // `**/**` is `**`.
+                    .fold(ArrayList<String>()) { kept, segment -> kept.apply { if (segment != "**" || lastOrNull() != "**") add(segment) } }
+                val out = StringBuilder()
+                segments.forEachIndexed { i, segment ->
+                    if (segment == "**") out.append(
+                        when {
+                            i == segments.lastIndex -> if (i == 0) ".*" else "(?:/.*)?"
+                            i == 0 -> "(?:.*/)?"
+                            else -> "/(?:.*/)?"
+                        },
+                    ) else {
+                        if (i > 0 && segments[i - 1] != "**") out.append('/')
+                        for (c in segment) out.append(
+                            when (c) {
+                                '*' -> "[^/]*"
+                                '?' -> "[^/]"
+                                else -> Regex.escape(c.toString())
+                            },
+                        )
+                    }
+                }
+                return Regex(out.toString())
+            }
+        }
+    }
+
+    /** A Kotlin build script (`build.gradle.kts`, `settings.gradle.kts`, an init script) and what Gradle compiles it with. */
+    class Script(val file: String, val classpath: List<String>, val imports: List<String>)
+
+    /**
+     * The source set [file] is code of: the one with the deepest root where roots nest, and where sets share that
+     * root, that of the project whose folder holds it (`moonshine-gpu`'s, of the file `build-logic` compiles too).
+     */
+    fun sourceSetOf(file: Path): SourceSet? = sourceSets.filter { it.holds(file) }.maxWithOrNull(
+        compareBy<SourceSet> { set -> set.roots.filter { file.startsWith(it) }.maxOf { it.length } }
+            .thenBy { set -> if (file.startsWith(set.folder)) set.folder.length else -1 },
+    )
+
+    /** The build script [file] is, where Gradle compiles it. */
+    fun scriptOf(file: Path): Script? = scripts.firstOrNull { Path.of(it.file) == file }
+
+    /** The same model under [fingerprint]. */
+    fun withFingerprint(fingerprint: String) = GradleModel(root, fingerprint, buildFiles, buildCode, sourceSets, scripts, failures)
+
+    /** Every code folder of the build's source sets: their packages' roots. */
+    val codeRoots: Set<Path> by lazy { sourceSets.flatMapTo(HashSet()) { set -> set.roots.map(Path::of) } }
+
+    /** Writes the model as [read] reads it. */
+    fun write(out: DataOutputStream) {
+        out.writeInt(FORMAT)
+        out.writeUTF(root)
+        out.writeUTF(fingerprint)
+        out.strings(buildFiles)
+        out.strings(buildCode)
+        out.writeInt(sourceSets.size)
+        for (set in sourceSets) {
+            out.writeUTF(set.id)
+            out.writeUTF(set.module)
+            out.writeBoolean(set.multiplatform)
+            out.strings(set.roots)
+            out.strings(set.resources)
+            out.strings(set.classpath)
+            out.strings(set.friendsClasspath)
+            out.strings(set.friends)
+            out.strings(set.sees)
+            out.strings(set.dependsOn)
+            out.writeUTF(set.folder)
+            out.strings(set.compilerPlugins)
+            out.writeUTF(set.platform.kind)
+            out.writeUTF(set.platform.target)
+            out.writeUTF(set.platform.home)
+            out.strings(set.optIns)
+            out.writeInt(set.filters.size)
+            for (filter in set.filters) {
+                out.writeUTF(filter.root)
+                out.writeUTF(filter.language)
+                out.strings(filter.patterns.includes)
+                out.strings(filter.patterns.excludes)
+            }
+        }
+        out.writeInt(scripts.size)
+        for (script in scripts) {
+            out.writeUTF(script.file)
+            out.strings(script.classpath)
+            out.strings(script.imports)
+        }
+        out.strings(failures)
+    }
+
+    /**
+     * What a compilation compiles for: the JVM, a Kotlin/Native [target] (`linux_x64`) with the Kotlin/Native
+     * distribution at [home], whose standard library and platform libraries its compiler adds, or WebAssembly ([target]
+     * `js` or `wasi`).
+     */
+    data class Platform(val kind: String, val target: String = "", val home: String = "") {
+        val jvm: Boolean get() = kind == "jvm"
+
+        companion object {
+            val JVM = Platform("jvm")
+            const val NATIVE = "native"
+            const val WASM = "wasm"
+        }
+    }
+
+    companion object {
+        /** The version of [write]'s format: a model written in another is read again from Gradle. */
+        private const val FORMAT = 7
+
+        /** The model [write] wrote, or null where it was written in another format. */
+        fun read(input: DataInputStream): GradleModel? {
+            if (input.readInt() != FORMAT) return null
+            val root = input.readUTF()
+            val fingerprint = input.readUTF()
+            val buildFiles = input.strings()
+            val buildCode = input.strings()
+            val sets = List(input.readInt()) {
+                SourceSet(
+                    input.readUTF(), input.readUTF(), input.readBoolean(),
+                    input.strings(), input.strings(), input.strings(), input.strings(), input.strings(), input.strings(), input.strings(),
+                    folder = input.readUTF(),
+                    compilerPlugins = input.strings(),
+                    platform = Platform(input.readUTF(), input.readUTF(), input.readUTF()),
+                    optIns = input.strings(),
+                    filters = List(input.readInt()) { Filter(input.readUTF(), input.readUTF(), Patterns(input.strings(), input.strings())) },
+                )
+            }
+            val scripts = List(input.readInt()) { Script(input.readUTF(), input.strings(), input.strings()) }
+            return GradleModel(root, fingerprint, buildFiles, buildCode, sets, scripts, input.strings())
+        }
+
+        private fun DataOutputStream.strings(strings: List<String>) {
+            writeInt(strings.size)
+            strings.forEach(::writeUTF)
+        }
+
+        private fun DataInputStream.strings(): List<String> = List(readInt()) { readUTF() }
+    }
+}

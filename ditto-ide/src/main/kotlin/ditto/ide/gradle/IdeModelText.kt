@@ -1,0 +1,129 @@
+package ditto.ide.gradle
+
+import java.io.File
+
+/**
+ * The build's projects as the IDE's own model of them gives them (`ditto-ide-model.gradle`, an init script Gradle
+ * runs with the build's own plugins): their source sets as [GradleModel.SourceSet]s, each with the classpath of the
+ * compilation it is analysed as (a JVM one's, else a Kotlin/Native or wasm one's klibs), what it depends on, the projects' source sets it sees, and what failed to resolve.
+ */
+internal object IdeModelText {
+    private class Project(val path: String) {
+        val sets = LinkedHashMap<String, Set>()
+        val compilations = LinkedHashMap<String, Compilation>()
+        val scripts = ArrayList<String>()
+        var folder = ""
+    }
+
+    private class Set(val name: String, val multiplatform: Boolean, val roots: List<String>, val resources: List<String>) {
+        val dependsOn = ArrayList<String>()
+        val optIns = ArrayList<String>()
+        val filters = ArrayList<GradleModel.Filter>()
+    }
+
+    private class Compilation(val id: String, val platform: String, val sets: List<String>) {
+        val classpath = ArrayList<String>()
+        /** The projects it uses, each with the file of theirs it is compiled against. */
+        val uses = ArrayList<Pair<String, String>>()
+        val makes = ArrayList<String>()
+        val sees = ArrayList<String>()
+        val plugins = ArrayList<String>()
+        /** Its Kotlin/Native or wasm target, as the `target` line gives it. */
+        var target: GradleModel.Platform? = null
+        val jvm: Boolean get() = platform == "jvm" || platform == "androidJvm"
+
+        /** What it compiles for, where the IDE analyses it: the JVM, a Kotlin/Native target, wasm. */
+        val analysed: GradleModel.Platform? get() = if (jvm) GradleModel.Platform.JVM else target
+    }
+
+    /** The source sets [text] names, the build scripts of its projects, and the configurations that failed with why. */
+    class Read(val sourceSets: List<GradleModel.SourceSet>, val scripts: List<String>, val failures: List<String>)
+
+    fun read(text: String): Read {
+        val projects = LinkedHashMap<String, Project>()
+        val failures = ArrayList<String>()
+        fun folders(field: String) = field.split(File.pathSeparator).filter { it.isNotEmpty() }
+        for (line in text.lineSequence()) {
+            val fields = line.split('\t')
+            if (fields.size < 2) continue
+            val project = projects.getOrPut(fields[1]) { Project(fields[1]) }
+            fun compilation() = project.compilations[fields[2]]
+            when (fields[0]) {
+                "project" -> project.folder = fields.getOrElse(2) { "" }
+                "script" -> project.scripts += fields[2]
+                "set" -> project.sets[fields[2]] = Set(fields[2], fields[3] == "multiplatform", folders(fields[4]), folders(fields.getOrElse(5) { "" }))
+                "dependsOn" -> project.sets[fields[2]]?.dependsOn?.add(fields[3])
+                "optIn" -> project.sets[fields[2]]?.optIns?.add(fields[3])
+                "filter" -> project.sets[fields[2]]?.filters?.add(
+                    GradleModel.Filter(fields[3], fields.getOrElse(4) { "" }, patterns(fields, 5, 6)),
+                )
+                "compilation" -> project.compilations[fields[2]] = Compilation(fields[2], fields[3], fields[4].split(',').filter { it.isNotEmpty() })
+                "classpath" -> compilation()?.classpath?.add(fields[3])
+                "uses" -> compilation()?.uses?.add(fields[3] to fields.getOrElse(4) { "" })
+                "makes" -> compilation()?.makes?.add(fields[3])
+                "sees" -> compilation()?.sees?.add(fields[3])
+                "plugin" -> compilation()?.plugins?.add(fields[3])
+                "target" -> compilation()?.target = GradleModel.Platform(fields[3], fields.getOrElse(4) { "" }, fields.getOrElse(5) { "" })
+                "failure" -> failures += "${fields[1]} ${fields[2]}: ${fields.getOrElse(3) { "" }}"
+            }
+        }
+        fun id(project: Project, set: String) = "${project.path.trimEnd(':')}:$set"
+        // The compilation of a used project the user is compiled against: the one that makes the file Gradle chose for
+        // it (its variant), else, where that file names none, its main JVM one.
+        fun producer(used: Project, file: String): Compilation? =
+            used.compilations.values.firstOrNull { file in it.makes }
+                ?: used.compilations.values.firstOrNull { it.jvm && it.id.substringAfter('/') == "main" }
+        val sets = ArrayList<GradleModel.SourceSet>()
+        for (project in projects.values) for (set in project.sets.values) {
+            // The compilation it is analysed as: of those it is compiled in, a JVM one (the JVM target's before Android's),
+            // else a Kotlin/Native one (the host's own target first, which Gradle builds here), else a wasm one; of those,
+            // the one with the fewest source sets, so a set of several targets reads as its own target's.
+            val compilation = project.compilations.values.filter { it.analysed != null && set.name in it.sets }.minWithOrNull(
+                compareBy({ rank(it) }, { it.sets.size }),
+            ) ?: continue
+            val platform = compilation.analysed ?: continue
+            // Whose internals it sees, as Kotlin's associations go: on through those they see (integration tests see test's,
+            // and through it main's).
+            val seen = LinkedHashSet<Compilation>().also { seen ->
+                fun see(of: Compilation) = of.sees.mapNotNull(project.compilations::get).filter { it !== compilation && seen.add(it) }.forEach(::see)
+                see(compilation)
+            }.toList()
+            val friends = seen.flatMap { it.sets }.distinct().map { id(project, it) }
+            val sees = compilation.uses.filter { it.first != project.path }.flatMap { (path, file) ->
+                val used = projects[path] ?: return@flatMap emptyList()
+                producer(used, file)?.sets.orEmpty().map { id(used, it) }
+            }.distinct()
+            sets += GradleModel.SourceSet(
+                id(project, set.name), project.path, set.multiplatform, set.roots, set.resources, compilation.classpath.distinct(),
+                // What its friends are compiled against, which their code is read with where it is read with this set's.
+                seen.flatMap { it.classpath }.distinct() - compilation.classpath.toSet(),
+                friends, sees, set.dependsOn.filter { it in compilation.sets }.map { id(project, it) }, set.filters, project.folder, compilation.plugins.distinct(),
+                platform, set.optIns.distinct(),
+            )
+        }
+        return Read(sets, projects.values.flatMap { it.scripts }, failures)
+    }
+
+    /** Which compilation a source set is analysed as, the lowest first: JVM, Android's JVM, the host's Kotlin/Native target, another's, wasm. */
+    private fun rank(compilation: Compilation): Int = when {
+        compilation.platform == "jvm" -> 0
+        compilation.jvm -> 1
+        compilation.target?.kind == GradleModel.Platform.NATIVE -> if (compilation.target!!.target.startsWith(HOST_FAMILY)) 2 else 3
+        else -> 4
+    }
+
+    /** The prefix of the Kotlin/Native targets of the system the IDE runs on: Gradle builds those here. */
+    private val HOST_FAMILY = System.getProperty("os.name").lowercase().let {
+        when {
+            it.startsWith("windows") -> "mingw_"
+            it.startsWith("mac") -> "macos_"
+            else -> "linux_"
+        }
+    }
+
+    /** The patterns of fields [includes] and [excludes], each joined by U+001F. */
+    private fun patterns(fields: List<String>, includes: Int, excludes: Int): GradleModel.Patterns {
+        fun of(index: Int) = fields.getOrElse(index) { "" }.split('\u001F').filter { it.isNotEmpty() }
+        return GradleModel.Patterns(of(includes), of(excludes))
+    }
+}

@@ -1,0 +1,69 @@
+package ditto.ide.code
+
+import androidx.compose.ui.graphics.Color
+import ditto.ide.code.languages.SlangLanguage
+
+/** The themes moonshine brings itself. */
+object Themes {
+    /**
+     * moonshine's own dark theme: the editor's panels and accent around code coloured as the shader editor first
+     * coloured Slang, keywords lilac, types teal, numbers apricot, strings green, comments grey and slanted.
+     */
+    val MOONSHINE_DARK: CodeTheme = run {
+        val keyword = TokenStyle(Color(0xFFC59BFF))
+        val type = TokenStyle(Color(0xFF6FD0C5))
+        val comment = TokenStyle(Color(0xFF7D8494), italic = true)
+        CodeTheme(
+            name = "moonshine Dark",
+            dark = true,
+            palette = EditorPalette(
+                background = Color(0xFF121317),
+                foreground = Color(0xFFE4E6EC),
+                caret = Color(0xFF8AB4FF),
+                caretRow = Color(0x732A2C35),
+                selection = Color(0xFF2B3B5E),
+                lineNumber = Color(0xFF5A5E6A),
+                lineNumberCaret = Color(0xFFA3A7B3),
+                indentGuide = Color(0xFF22242B),
+                indentGuideActive = Color(0xFF3A3D48),
+                matchedBracket = Color(0xFF2E3A52),
+                matchedBracketBorder = Color(0xFF5B8DEF),
+                searchMatch = Color(0x664F6B2E),
+                searchMatchCurrent = Color(0xAA6B8E3A),
+                wordHighlight = Color(0xFF23283A),
+                error = Color(0xFFEF5B5B),
+                warning = Color(0xFFF2B53D),
+            ),
+            styles = mapOf(
+                DefaultKeys.TEXT.name to TokenStyle(Color(0xFFE4E6EC)),
+                DefaultKeys.KEYWORD.name to keyword,
+                DefaultKeys.NUMBER.name to TokenStyle(Color(0xFFF2B07A)),
+                DefaultKeys.STRING.name to TokenStyle(Color(0xFFA8D88A)),
+                DefaultKeys.VALID_STRING_ESCAPE.name to TokenStyle(Color(0xFFE88AC0)),
+                DefaultKeys.LINE_COMMENT.name to comment,
+                DefaultKeys.BLOCK_COMMENT.name to comment,
+                DefaultKeys.DOC_COMMENT.name to comment,
+                DefaultKeys.DOC_COMMENT_TAG.name to TokenStyle(Color(0xFF9AA2B5), italic = true, bold = true),
+                DefaultKeys.METADATA.name to TokenStyle(Color(0xFFE8C46A)),
+                DefaultKeys.CLASS_NAME.name to type,
+                DefaultKeys.CLASS_REFERENCE.name to type,
+                DefaultKeys.INTERFACE_NAME.name to type,
+                DefaultKeys.FUNCTION_DECLARATION.name to TokenStyle(Color(0xFF8AB4FF)),
+                DefaultKeys.FUNCTION_CALL.name to TokenStyle(Color(0xFFB9CCF2)),
+                DefaultKeys.INSTANCE_FIELD.name to TokenStyle(Color(0xFFE8C46A)),
+                DefaultKeys.STATIC_FIELD.name to TokenStyle(Color(0xFFE8C46A), italic = true),
+                DefaultKeys.CONSTANT.name to TokenStyle(Color(0xFFF2B07A), italic = true),
+                DefaultKeys.PARAMETER.name to TokenStyle(Color(0xFFD4C8F0)),
+                DefaultKeys.LABEL.name to TokenStyle(Color(0xFFE88AC0)),
+                DefaultKeys.MARKUP_TAG.name to keyword,
+                DefaultKeys.MARKUP_ATTRIBUTE.name to TokenStyle(Color(0xFFE8C46A)),
+                DefaultKeys.BAD_CHARACTER.name to TokenStyle(effect = TextEffect.WAVE, effectColor = Color(0xFFEF5B5B)),
+                SlangLanguage.TYPE.name to type,
+                SlangLanguage.PREPROCESSOR.name to TokenStyle(Color(0xFFE88AC0)),
+            ),
+        )
+    }
+
+    /** Every theme moonshine brings, its own first. */
+    val builtIn: List<CodeTheme> = listOf(MOONSHINE_DARK)
+}

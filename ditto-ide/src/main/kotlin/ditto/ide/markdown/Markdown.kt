@@ -1,0 +1,58 @@
+package ditto.ide.markdown
+
+import org.commonmark.Extension
+import org.commonmark.ext.autolink.AutolinkExtension
+import org.commonmark.ext.footnotes.FootnotesExtension
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.ext.task.list.items.TaskListItemsExtension
+import org.commonmark.node.Node
+import org.commonmark.parser.IncludeSourceSpans
+import org.commonmark.parser.Parser
+import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Markdown as moonshine reads it: CommonMark (commonmark-java, which passes all of the CommonMark specification) with
+ * GitHub's tables, strikethrough, task lists and links found in text, and footnotes, each node knowing where in the
+ * source it stands, which the live view edits by.
+ */
+object Markdown {
+    private val extensions: List<Extension> = listOf(
+        TablesExtension.create(),
+        StrikethroughExtension.create(),
+        TaskListItemsExtension.create(),
+        AutolinkExtension.create(),
+        FootnotesExtension.create(),
+    )
+
+    private val parser: Parser = Parser.builder().extensions(extensions).includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
+
+    /** [text] read as a document. Safe from any thread. */
+    fun parse(text: String): Node {
+        val read = ahead.get()
+        if (read != null && read.text == text && ahead.compareAndSet(read, null)) return read.document.join()
+        return parser.parse(text)
+    }
+
+    /**
+     * Reads [file] as a document on a thread of its own, where it is Markdown, as the IDE opens with it: the first
+     * [parse] of its text as the code editor holds it then takes that reading, waiting for it where it is not done, so
+     * the window's first frame does not wait for it on the interface's thread. Any other text is read as ever. Returns
+     * the thread that reads it.
+     */
+    fun readAhead(file: Path): Thread =
+        Thread.ofPlatform().daemon().name("moonshine markdown read ahead").start {
+            if (ditto.ide.code.Language.forFile(file.fileName.toString()) !== ditto.ide.code.languages.MarkdownLanguage) return@start
+            val text = ditto.ide.CodeDocuments.decodeFile(file)?.let(ditto.ide.CodeDocuments::lines) ?: return@start
+            val document = CompletableFuture<Node>()
+            ahead.set(ReadAhead(text, document))
+            document.complete(runCatching { parser.parse(text) }.getOrElse { document.completeExceptionally(it); return@start })
+        }
+
+    /** The document [readAhead] is reading or has read, until a [parse] of its text takes it. */
+    private val ahead = AtomicReference<ReadAhead?>(null)
+
+    private class ReadAhead(val text: String, val document: CompletableFuture<Node>)
+}

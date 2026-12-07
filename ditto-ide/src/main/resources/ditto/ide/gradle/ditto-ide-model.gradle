@@ -1,0 +1,181 @@
+// The moonshine IDE's model of a Gradle project, given to it through the Tooling API (ditto.ide.gradle.GradleSync,
+// which asks each project of the build for it): the project's Kotlin and Java source sets, which compilation each is
+// compiled in, and each JVM, Kotlin/Native and wasm compilation's classpath (a klib compilation's: its klibs), the projects it uses, the compilations it sees the internals of and
+// the files it makes. Multiplatform source sets are named with what they depend on (commonMain for jvmMain), so
+// `expect` and `actual` are read as the compiler reads them. Each configuration is resolved on its own and leniently:
+// what resolves is given, and what does not is named with why, so one library missing leaves the rest of the build read.
+// Lines of tab-separated fields:
+//   project <path> <folder>
+//   script <project> <its build script>
+//   set <project> <name> <multiplatform|single> <source folders> <resource folders>   (folders joined by the path separator)
+//   dependsOn <project> <set> <set it depends on>
+//   filter <project> <set> <source folder> <kotlin|java> <includes> <excludes>
+//       (one source folder set's own patterns on a folder of it, Kotlin's or Java's; patterns joined by U+001F)
+//   compilation <project> <id> <platform> <its source sets, joined by commas>
+//   target <project> <compilation> <native|wasm> <its target: Kotlin/Native's (linux_x64), wasm's (js, wasi)> <the Kotlin/Native distribution>
+//   classpath <project> <compilation> <file>
+//   uses <project> <compilation> <project used> <the used project's file it is compiled against>
+//   makes <project> <compilation> <file it makes: its classes' folders, its jar>
+//   sees <project> <compilation> <compilation whose internals it sees>
+//   plugin <project> <compilation> <a compiler plugin's option: <id>:<key>=<value>>
+//   failure <project> <configuration> <why>
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.tooling.provider.model.ToolingModelBuilder
+import org.gradle.tooling.provider.model.ToolingModelBuilderRegistry
+import javax.inject.Inject
+
+class MoonshineIdeModel implements Serializable {
+    final String text
+    MoonshineIdeModel(String text) { this.text = text }
+    String getText() { text }
+}
+
+class MoonshineIdeModelBuilder implements ToolingModelBuilder {
+    boolean canBuild(String name) { name == 'ditto.ide.gradle.IdeModel' }
+
+    private static String field(Object value) { value.toString().replace('\t', ' ').replace('\n', ' ').replace('\r', ' ') }
+
+    private static String folders(Collection<File> files) { files.collect { it.absolutePath }.join(File.pathSeparator) }
+
+    private static String patterns(Collection<String> patterns) { patterns.join('\u001F') }
+
+    // The patterns [directories] (a SourceDirectorySet) picks its folders' files by: its own, not its filter's, which
+    // picks its language's files (Java's takes `.java` files).
+    private static void filters(Project project, String set, String language, Object directories, Closure line) {
+        directories.srcDirs.each { line('filter', project.path, set, it.absolutePath, language, patterns(directories.includes), patterns(directories.excludes)) }
+    }
+
+    // The project it is asked of alone, as Gradle lets a model builder resolve only its own project's configurations.
+    Object buildAll(String name, Project project) {
+        def lines = []
+        def line = { Object... fields -> lines << fields.collect { field(it) }.join('\t') }
+        def builds = project.rootProject.allprojects.collect { it.layout.buildDirectory.get().asFile.absoluteFile }
+        line('project', project.path, project.projectDir.absolutePath)
+        if (project.buildFile.isFile()) line('script', project.path, project.buildFile.absolutePath)
+        def kotlin = project.extensions.findByName('kotlin')
+        if (kotlin != null && kotlin.hasProperty('targets')) multiplatform(project, kotlin, line, builds)
+        else single(project, kotlin, line, builds)
+        new MoonshineIdeModel(lines.join('\n'))
+    }
+
+    // A project of the Java or Kotlin JVM plugin: each of Java's source sets one compilation; Kotlin's associations
+    // (test with main, test fixtures with main) say whose internals each sees.
+    private void single(Project project, Object kotlin, Closure line, List<File> builds) {
+        def sourceSets = project.extensions.findByName('sourceSets')
+        if (sourceSets == null) return
+        def compilations = kotlin?.hasProperty('target') ? kotlin.target.compilations : null
+        sourceSets.each { set ->
+            def kotlinSet = kotlin?.hasProperty('sourceSets') ? kotlin.sourceSets.findByName(set.name) : null
+            def code = new LinkedHashSet<File>(set.java.srcDirs)
+            if (kotlinSet != null) code.addAll(kotlinSet.kotlin.srcDirs)
+            line('set', project.path, set.name, 'single', folders(code), folders(set.resources.srcDirs))
+            filters(project, set.name, 'java', set.java, line)
+            if (kotlinSet != null) filters(project, set.name, 'kotlin', kotlinSet.kotlin, line)
+            if (kotlinSet != null) kotlinSet.languageSettings.optInAnnotationsInUse.each { line('optIn', project.path, set.name, it) }
+            line('compilation', project.path, set.name, 'jvm', set.name)
+            resolve(project, set.compileClasspathConfigurationName, set.name, line, builds)
+            set.output.classesDirs.each { line('makes', project.path, set.name, it.absolutePath) }
+            def jar = project.tasks.findByName(set.jarTaskName)
+            if (jar != null && jar.hasProperty('archiveFile')) line('makes', project.path, set.name, jar.archiveFile.get().asFile.absolutePath)
+            def compilation = compilations?.findByName(set.name)
+            if (compilation != null) {
+                associated(compilation).each { line('sees', project.path, set.name, it.name) }
+                plugins(project, compilation, set.name, line)
+            }
+        }
+    }
+
+    // A Kotlin Multiplatform project: its source sets, what each depends on, and its JVM, Kotlin/Native and wasm targets'
+    // compilations.
+    private void multiplatform(Project project, Object kotlin, Closure line, List<File> builds) {
+        kotlin.sourceSets.each { set ->
+            line('set', project.path, set.name, 'multiplatform', folders(set.kotlin.srcDirs), folders(set.resources.srcDirs))
+            filters(project, set.name, 'kotlin', set.kotlin, line)
+            set.dependsOn.each { line('dependsOn', project.path, set.name, it.name) }
+            set.languageSettings.optInAnnotationsInUse.each { line('optIn', project.path, set.name, it) }
+        }
+        kotlin.targets.each { target ->
+            def platform = target.platformType.name
+            target.compilations.each { compilation ->
+                def id = "${target.name}/${compilation.name}"
+                line('compilation', project.path, id, platform, compilation.allKotlinSourceSets*.name.join(','))
+                // The IDE analyses JVM, Kotlin/Native and wasm code (not JavaScript's).
+                if (!(platform in ['jvm', 'androidJvm', 'native', 'wasm'])) return
+                def task = compileTask(project, compilation)
+                // Kotlin/Native's compiler adds its distribution's standard library and the target's platform libraries.
+                if (platform == 'native') line('target', project.path, id, 'native', target.konanTarget.name, task?.hasProperty('konanHome') ? task.konanHome.get() : '')
+                if (platform == 'wasm') line('target', project.path, id, 'wasm', target.hasProperty('wasmTargetType') ? target.wasmTargetType.name().toLowerCase() : 'js', '')
+                resolve(project, compilation.compileDependencyConfigurationName, id, line, builds)
+                compilation.output.classesDirs.each { line('makes', project.path, id, it.absolutePath) }
+                // A klib compilation's klib, which the projects using it are compiled against.
+                if (task != null && task.hasProperty('outputFile')) line('makes', project.path, id, task.outputFile.get().absolutePath)
+                if (compilation.name == 'main') {
+                    def jar = project.tasks.findByName(target.artifactsTaskName)
+                    if (jar != null && jar.hasProperty('archiveFile')) line('makes', project.path, id, jar.archiveFile.get().asFile.absolutePath)
+                }
+                associated(compilation).each { line('sees', project.path, id, "${it.target.name}/${it.name}") }
+                plugins(project, compilation, id, line)
+            }
+        }
+    }
+
+    // The task that compiles [compilation]'s Kotlin.
+    private static Object compileTask(Project project, Object compilation) {
+        compilation.hasProperty('compileTaskProvider') ? compilation.compileTaskProvider.get() : project.tasks.findByName(compilation.compileKotlinTaskName)
+    }
+
+    // The compilations whose internals [compilation] sees: those it is associated with (KGP 1.9's name, then 2.x's).
+    private static Collection associated(Object compilation) {
+        compilation.hasProperty('associatedCompilations') ? compilation.associatedCompilations : compilation.associateWith
+    }
+
+    // The options of the compiler plugins [compilation]'s Kotlin is compiled with, as its compile task gives them to the
+    // compiler: those of the Kotlin Gradle plugin's subplugins (kotlin-dsl's SAM-with-receiver and assignment, ...).
+    private static void plugins(Project project, Object compilation, String id, Closure line) {
+        try {
+            def task = compileTask(project, compilation)
+            if (task == null || !task.hasProperty('pluginOptions')) return
+            task.pluginOptions.get().each { config ->
+                config.allOptions().each { plugin, options -> options.each { line('plugin', project.path, id, "${plugin}:${it.key}=${it.value}") } }
+            }
+        } catch (Exception failure) {
+            line('failure', project.path, "${id} compiler plugins", failure.message ?: failure.toString())
+        }
+    }
+
+    private static boolean thisBuild(ProjectComponentIdentifier id) {
+        def build = id.build
+        build.hasProperty('buildPath') ? build.buildPath == ':' : build.isCurrentBuild()
+    }
+
+    // The compilation's classpath, resolved leniently: libraries' files, the projects it uses by name with the file of
+    // theirs it is compiled against, files of no project's build (`files(...)`), and what failed with why.
+    private void resolve(Project project, String configurationName, String compilation, Closure line, List<File> builds) {
+        def configuration = project.configurations.findByName(configurationName)
+        if (configuration == null) return
+        try {
+            def view = configuration.incoming.artifactView { it.lenient(true) }
+            view.artifacts.each { artifact ->
+                def id = artifact.id.componentIdentifier
+                // A project of this build by its path; one of another build (an included one) by its files, as built.
+                if (id instanceof ProjectComponentIdentifier && thisBuild(id)) {
+                    line('uses', project.path, compilation, id.projectPath, artifact.file.absolutePath)
+                } else if (id instanceof ModuleComponentIdentifier || !builds.any { artifact.file.absoluteFile.toPath().startsWith(it.toPath()) }) {
+                    line('classpath', project.path, compilation, artifact.file.absolutePath)
+                }
+            }
+            view.artifacts.failures.each { line('failure', project.path, configurationName, it.message) }
+        } catch (Exception failure) {
+            line('failure', project.path, configurationName, failure.message ?: failure.toString())
+        }
+    }
+}
+
+class MoonshineIdeModelPlugin implements Plugin<Project> {
+    private final ToolingModelBuilderRegistry registry
+    @Inject MoonshineIdeModelPlugin(ToolingModelBuilderRegistry registry) { this.registry = registry }
+    void apply(Project project) { registry.register(new MoonshineIdeModelBuilder()) }
+}
+
+allprojects { apply plugin: MoonshineIdeModelPlugin }

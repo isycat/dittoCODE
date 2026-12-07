@@ -1,0 +1,38 @@
+package ditto.ide.module
+
+import ditto.ide.CodeDocument
+import ditto.ide.code.CodeEditor
+import java.nio.file.Path
+
+/**
+ * What a host tells the IDE's code documents in one of its contexts ([IdeCode]) beyond the folder it works in, as an
+ * engine's editor does of its project: where paths show from and the code's sources are, files kept from view or only
+ * read, documents of its own that hold their files' code, what Find in Files also searches and opens its own way, and
+ * the tab each document shows in. Given as a service of the context ([ditto.editormodule.extension.DocumentContext.service]);
+ * a host that gives none has every default.
+ */
+interface IdeCodeHost {
+    /** The folder paths show from and Find in Files searches; null: the folder the host works in. */
+    val root: Path? get() = null
+
+    /** Where the code's own sources are, analysed as one module where no build says; null: as the folder says ([IdeFolder.sourceDirectoryOf]). */
+    val sourceDirectory: Path? get() = null
+
+    /** Why [file] is kept from view, where it is; null where it shows. */
+    fun keptFromView(file: Path): String? = null
+
+    /** Whether [file] opens to be read and not edited, besides a library's sources, which always are. */
+    fun readOnly(file: Path): Boolean = false
+
+    /** Called as [file] is about to open as code: a host whose own documents hold their files' code opens that document. */
+    fun opening(file: Path) {}
+
+    /** Texts the host has open elsewhere, each with its file, which Find in Files searches with the code documents'. */
+    fun otherTexts(): Map<Path, String> = emptyMap()
+
+    /** Opens a match of Find in Files in [file] the host's own way (a shader in its shader editor): its editor; null to open it as code. */
+    fun openMatch(file: Path, line: Int, column: Int): CodeEditor? = null
+
+    /** The tab [document] shows in, made once for it. */
+    fun tab(code: IdeCode, document: CodeDocument): IdeTab = IdeTab(code, document)
+}

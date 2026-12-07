@@ -1,0 +1,59 @@
+package ditto.ide.code
+
+import kotlinx.coroutines.runBlocking
+import ditto.ide.code.languages.MarkdownLanguage
+import org.junit.jupiter.api.Test
+import toolkit.ui.spell.SpellChecker
+import toolkit.ui.spell.SpellSession
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class SpellMarksTest {
+    private val wrong = setOf("teh", "wrnog", "teext", "fenced", "inlinecode")
+    private val session = SpellSession(object : SpellChecker {
+        override val name = "word list"
+        override fun misspelled(word: String) = word.lowercase() in wrong
+        override fun suggestions(word: String, limit: Int) = listOf("the")
+        override fun addToDictionary(word: String) {}
+    })
+
+    @Test
+    fun markdownProseIsCheckedAndCodeLinksAndTagsAreNot() {
+        val text = "teh prose\n\n```\nfenced wrnog\n```\n\nuse `inlinecode` and [teext](http://wrnog.example/teh) <b class=\"teh\">x</b>\n"
+        val regions = SpellRegions.markdown(text)
+        val read = regions.joinToString("|") { text.substring(it) }
+        assertTrue("fenced" !in read && "inlinecode" !in read && "wrnog" !in read && "class" !in read, read)
+        assertTrue("teh prose" in read && "teext" in read, read)
+    }
+
+    @Test
+    fun anEditorsMisspelledWordsComeBackAsMarksWhereTheyLieAndOnlyWhileTheTextIsTheOneRead() {
+        val editor = CodeEditor("teh cat\nsecond wrnog line\n", MarkdownLanguage)
+        val marks = SpellMarks(editor)
+        runBlocking { marks.read(session, editor.revision) }
+        assertEquals(listOf("teh", "wrnog"), marks.words.map { it.text })
+        val found = marks.marks()
+        assertEquals(listOf(Place(0, 0), Place(1, 7)), found.map { it.start })
+        assertEquals(Place(0, 3), found.first().end)
+        assertTrue(found.all { it.spelling && !it.error })
+        assertEquals("teh", marks.wordAt(2)?.text)
+        assertEquals(null, marks.wordAt(5))
+        editor.selectOne(Place(0, 0))
+        CodeActions.type(editor, "x")
+        assertEquals(emptyList(), marks.marks(), "the text moved on, so what was read is not drawn")
+        session.ignore("wrnog")
+        runBlocking { marks.read(session, editor.revision) }
+        assertEquals(emptyList(), marks.words, "xteh is not on the list, and wrnog is ignored")
+    }
+
+    @Test
+    fun inCodeOnlyCommentsAndStringsAreChecked() {
+        val text = "// teh comment\nval teh = \"wrnog here\"\nval wrnog = 1\n"
+        val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+        // Colouring reads a slice at a time: all of it is read before looking at what is a comment or a string.
+        for (line in 0 until editor.buffer.lineCount) editor.highlighter.tokens(line, budgetNanos = Long.MAX_VALUE / 2)
+        val marks = SpellMarks(editor)
+        runBlocking { marks.read(session, editor.revision) }
+        assertEquals(listOf(3, text.indexOf("\"wrnog") + 1), marks.words.map { it.range.first }, "the comment's and the string's, not the names")
+    }
+}

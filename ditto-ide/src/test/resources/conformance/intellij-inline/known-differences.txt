@@ -1,0 +1,10 @@
+# IntelliJ's inline cases moonshine's result still differs from (build/conformance/intellij-inline.txt says how).
+# The list only shrinks: a case fixed comes off it, and a case that starts to differ fails the test.
+# Needs Java sources in the IDE's analysis (IDE-JAVA-SOURCES): the case reads a Java class from its flexibleType.1.java.
+inlineVariableOrProperty/flexibleType.kt
+# Deliberate: IntelliJ also deletes `import java.util.*`, which nothing in the file reads before or after; moonshine
+# deletes only the imports the inline itself leaves unread.
+namedFunction/fromIntellij/InferredType.kt
+# Deliberate: the case calls `test.pack.one.downParameter`, which nothing in it declares. IntelliJ's result needs
+# GenericTypeArgument.kt, another case's file, left in its shared test project.
+namedFunction/returnAtEnd/GenericTypeArgument2.kt

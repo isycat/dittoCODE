@@ -1,0 +1,71 @@
+package ditto.ide.code
+
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+
+/** The code editor's text: lines, places, offsets, changes and the line breaks a file had. */
+class TextBufferTest {
+    @Test
+    fun linesPlacesAndOffsetsAgree() {
+        val buffer = TextBuffer("one\ntwo\n\nfour")
+        assertEquals(4, buffer.lineCount)
+        assertEquals("two", buffer.line(1))
+        assertEquals(Place(3, 4), buffer.end)
+        assertEquals(13, buffer.length)
+        for (offset in 0..buffer.length) assertEquals(offset, buffer.offsetOf(buffer.placeOf(offset)), "offset $offset")
+        assertEquals(Place(2, 0), buffer.placeOf(8))
+        assertEquals("wo\n\nfo", buffer.text(Place(1, 1), Place(3, 2)))
+    }
+
+    @Test
+    fun aChangeSaysWhatItTookAndPutAndWhereItEnds() {
+        val buffer = TextBuffer("alpha\nbeta\ngamma")
+        val seen = ArrayList<TextChange>()
+        buffer.listen { seen += it }
+        val change = buffer.replace(Place(0, 3), Place(2, 1), "X\nY")
+        assertEquals("ha\nbeta\ng", change.removed)
+        assertEquals(Place(1, 1), change.newEnd)
+        assertEquals("alpX\nYamma", buffer.text)
+        assertEquals(listOf(change), seen)
+        buffer.apply(change.inverse())
+        assertEquals("alpha\nbeta\ngamma", buffer.text)
+        assertEquals(2, buffer.revision)
+    }
+
+    @Test
+    fun placesMoveWithAChange() {
+        val change = TextChange(Place(1, 2), "ab", "xyz\nw")
+        assertEquals(Place(0, 5), change.map(Place(0, 5)))
+        assertEquals(Place(1, 1), change.map(Place(1, 1)))
+        assertEquals(Place(1, 2), change.map(Place(1, 3)), "inside what was taken, a place goes to its start")
+        assertEquals(Place(2, 1), change.map(Place(1, 3), after = true), "or after what was put, for a caret that typed it")
+        assertEquals(Place(2, 4), change.map(Place(1, 7)))
+        assertEquals(Place(3, 0), change.map(Place(2, 0)))
+        val typed = TextChange(Place(0, 2), "", "q")
+        assertEquals(Place(0, 2), typed.map(Place(0, 2)))
+        assertEquals(Place(0, 3), typed.map(Place(0, 2), after = true))
+    }
+
+    @Test
+    fun aFileWrittenWithCrlfIsSavedSo() {
+        val buffer = TextBuffer("a\r\nb\r\nc")
+        assertEquals("a\nb\nc", buffer.text)
+        assertEquals("\r\n", buffer.lineSeparator)
+        buffer.replace(Place(1, 1), Place(1, 1), "\r\nd")
+        assertEquals("a\r\nb\r\nd\r\nc", buffer.saved)
+        assertEquals("\n", TextBuffer("a\nb\r\nc").lineSeparator, "a file breaking most lines with \\n keeps them so")
+    }
+
+    @Test
+    fun manyLinesComeAndGo() {
+        val buffer = TextBuffer((1..1000).joinToString("\n") { "line $it" })
+        buffer.replace(Place(10, 0), Place(990, 0), "")
+        assertEquals(20, buffer.lineCount)
+        assertEquals("line 991", buffer.line(10))
+        buffer.replace(Place(5, 0), Place(5, 0), (1..500).joinToString("") { "new $it\n" })
+        assertEquals(520, buffer.lineCount)
+        assertEquals("new 1", buffer.line(5))
+        assertEquals("line 6", buffer.line(505))
+        assertEquals(buffer.text.length, buffer.length)
+    }
+}

@@ -1,0 +1,47 @@
+# One comment
+# two comments
+# three comments, folded as a run
+name: folding
+nested:
+  first: 1
+  second:
+    deep: true
+list:
+  - one
+  - two
+items:
+- id: 1
+  label: first
+- id: 2
+  children:
+    - a
+    - b
+flow: {a: 1,
+  b: 2}
+array: [1,
+  2, 3]
+literal: |
+  a block
+  of lines
+folded: >
+  folded
+  text
+plain: a plain scalar
+  over two lines
+quoted: "a quoted scalar
+  over two lines"
+tagged: !Stem
+  id: x
+  size: 2
+empty:
+anchor: &base
+  a: 1
+merged:
+  <<: *base
+  b: 2
+long_key_name_for_abbreviation_testing_here:
+  x: 1
+---
+second: document
+more:
+  - x

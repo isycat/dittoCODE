@@ -1,0 +1,30 @@
+# The native IDE library: Rust read as rust-analyzer reads it, with its own parser (ra_ap_syntax) and its
+# folding (src/folding_ranges.rs, rust-analyzer's own), for the code editors on the JVM.
+[package]
+name = "ditto-ide-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "ditto_ide"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# rust-analyzer 2026-10-26, whose release published these crates; its folding_ranges.rs is copied from the same tag.
+syntax = { package = "ra_ap_syntax", version = "=0.0.360" }
+stdx = { package = "ra_ap_stdx", version = "=0.0.360" }
+rustc-hash = "2.1.1"
+jni-sys = "=0.4.1"
+
+[dev-dependencies]
+# rust-analyzer's fixtures, as its own folding tests read them: 0.0.358, the last release of ra_ap_test_utils.
+test_utils = { package = "ra_ap_test_utils", version = "=0.0.358" }
+span = { package = "ra_ap_span", version = "=0.0.360" }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+strip = true

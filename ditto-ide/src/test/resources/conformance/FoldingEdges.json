@@ -1,0 +1,36 @@
+{
+  // A line comment
+  // over two lines
+  "name": "folding",
+  "version": 3,
+  /* a block comment */
+  "nested": {
+    "first": true,
+    "id": 12,
+    "list": [1, 2, 3]
+  },
+  "objects": [
+    {
+      "kind": {
+        "deep": 1
+      },
+      "label": "only a literal after an object"
+    },
+    {
+      "inner": [
+        1,
+        2
+      ]
+    }
+  ],
+  "empty": {
+  },
+  "one": [
+    "a"
+  ],
+  /*
+   * A block comment
+   * over lines.
+   */
+  "last": null
+}

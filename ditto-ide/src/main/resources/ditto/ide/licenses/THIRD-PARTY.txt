@@ -1,0 +1,478 @@
+Third-party software in ditto-ide
+
+What ditto-ide carries in its own resources has its notice beside it:
+  grammars/NOTICES.txt        the TextMate grammars (VS Code's, MIT; Kotlin and Slang, Apache 2.0)
+  vscode-themes/              VS Code's default colour themes (MIT, Copyright (c) Microsoft Corporation; see grammars/NOTICES.txt)
+  vscode-themes/OneDark-Pro*.json  One Dark Pro and its Night Flat variant, 75c80ab (Binaryify/OneDark-Pro, MIT,
+                              Copyright (c) 2013-2022 Binaryify; licence in vscode-themes/OneDark-Pro.LICENSE.txt)
+  vscode-themes/GitHub-dark-default.json  GitHub Dark Default, GitHub Theme 6.3.5 (primer/github-vscode-theme, MIT,
+                              Copyright (c) 2020 Primer; licence in vscode-themes/GitHub.LICENSE.txt)
+  vscode-themes/Dracula.json  Dracula, 2.25.1 (dracula/visual-studio-code, MIT, Copyright (c) 2016 Dracula Theme;
+                              licence in vscode-themes/Dracula.LICENSE.txt)
+  vscode-themes/Ayu-dark.json Ayu Dark, 1.5.0 (ayu-theme/vscode-ayu, MIT, Copyright (c) 2016 Ike Kurghinyan; licence in
+                              vscode-themes/Ayu.LICENSE.txt)
+  schemes/NOTICE.txt          IntelliJ IDEA's colour schemes (Apache 2.0)
+  fonts/SourceCodePro-*.ttf   Source Code Pro 2.042R-u/1.062R-i (adobe-fonts/source-code-pro, SIL Open Font License 1.1,
+                              Copyright 2023 Adobe, Reserved Font Name 'Source'; licence in fonts/SourceCodePro.LICENSE.md)
+  fonts/Monaspace*.otf        Monaspace Neon, Argon, Xenon, Radon and Krypton v1.400 (githubnext/monaspace, SIL Open Font
+                              License 1.1, Copyright 2023 GitHub, Reserved Font Name "Monaspace"; licence in
+                              fonts/Monaspace.LICENSE.txt)
+  icons/*Bulb*.svg            IntelliJ IDEA's light bulbs (Apache 2.0; see below)
+  icons/find/*.svg            IntelliJ IDEA's find bar icons (Apache 2.0; see below)
+  textmate/onig.LICENSE.txt   Oniguruma as vscode-oniguruma builds it (MIT, Copyright (c) Microsoft Corporation;
+                              Oniguruma's own licence in onig.NOTICES.txt)
+
+The libraries it runs on, which ship as their own jars without their licences in them:
+
+---------------------------------------------------------
+joni 2.2.1 (org.jruby.joni:joni), https://github.com/jruby/joni - MIT
+jcodings 1.0.58 (org.jruby.jcodings:jcodings), https://github.com/jruby/jcodings - MIT
+
+Copyright (c) 2017 JRuby Team (joni)
+Copyright (c) JRuby Team (jcodings)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+Chicory 1.7.5 (com.dylibso.chicory:runtime, compiler, wasm), https://github.com/dylibso/chicory - Apache License 2.0
+
+Copyright 2023-present Dylibso, Inc.
+
+Licensed under the Apache License, Version 2.0; its full text is Apache-2.0.txt beside this file.
+
+---------------------------------------------------------
+intellij-markdown 0.7.2 (org.jetbrains:markdown-jvm), https://github.com/JetBrains/markdown - Apache License 2.0
+
+Copyright 2000-2024 JetBrains s.r.o.
+
+Licensed under the Apache License, Version 2.0; its full text is Apache-2.0.txt beside this file.
+
+---------------------------------------------------------
+IntelliJ IDEA's Markdown plugin (intellij-community, tag idea/253.30387.90, plugins/markdown), parts ported to
+ditto.ide.markdown.intellij - Apache License 2.0
+
+Copyright 2000-2024 JetBrains s.r.o. and contributors
+
+Licensed under the Apache License, Version 2.0; its full text is Apache-2.0.txt beside this file. intellij-community's
+NOTICE file, which applies to it and to the colour schemes in schemes/, reads:
+
+    This software includes code from IntelliJ IDEA Community Edition
+    Copyright (C) JetBrains s.r.o.
+    https://www.jetbrains.com/idea/
+
+---------------------------------------------------------
+IntelliJ IDEA's Kotlin plugin and platform (intellij-community, tag idea/253.30387.90), parts ported to
+ditto.ide.code.kotlin (the element under the caret, exits, the Alt+Enter intentions), the platform's light bulb
+icons in icons/ (platform/icons/src/expui/codeInsight) and its find bar's icons in icons/find (platform/icons/src/expui
+inline, general and actions) - Apache License 2.0
+
+Copyright 2000-2025 JetBrains s.r.o. and contributors
+
+Licensed under the Apache License, Version 2.0; its full text is Apache-2.0.txt beside this file. intellij-community's
+NOTICE file applies to them, as above.
+
+---------------------------------------------------------
+commonmark-java 0.32.0 (org.commonmark:commonmark and its extensions commonmark-ext-gfm-tables,
+commonmark-ext-gfm-strikethrough, commonmark-ext-task-list-items, commonmark-ext-autolink, commonmark-ext-footnotes),
+https://github.com/commonmark/commonmark-java - BSD 2-Clause
+
+Copyright (c) 2015, Robin Stocker
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---------------------------------------------------------
+autolink-java 0.12.0 (org.nibor.autolink:autolink), https://github.com/robinst/autolink-java - MIT
+
+Copyright (c) 2015 Robin Stocker
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+ktlint 1.8.0 (com.pinterest.ktlint:ktlint-rule-engine, ktlint-rule-engine-core, ktlint-ruleset-standard,
+ktlint-cli-ruleset-core, ktlint-logger), https://github.com/pinterest/ktlint - MIT
+
+Copyright 2019 Pinterest, Inc.
+Copyright 2016-2019 Stanley Shyiko
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+SLF4J 2.0.17 (org.slf4j:slf4j-api, slf4j-nop), https://www.slf4j.org - MIT
+
+Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+---------------------------------------------------------
+kotlin-logging 7.0.13 (io.github.oshai:kotlin-logging-jvm), https://github.com/oshai/kotlin-logging - Apache License 2.0
+ec4j 1.1.1 (org.ec4j.core:ec4j-core), https://github.com/ec4j/ec4j - Apache License 2.0
+Poko annotations 0.20.1 (dev.drewhamilton.poko:poko-annotations-jvm), https://github.com/drewhamilton/Poko - Apache License 2.0
+
+Copyright 2018 Ohad Shai (kotlin-logging)
+Copyright ec4j contributors (ec4j)
+Copyright 2020 Drew Hamilton (Poko)
+
+Licensed under the Apache License, Version 2.0; its full text is Apache-2.0.txt beside this file.
+
+---------------------------------------------------------
+IntelliJ IDEA's YAML plugin (intellij-community, tag idea/253.30387.90, plugins/yaml): its lexer as JFlex generates it
+(gen/_YAMLLexer.java), carried as ditto.ide.yaml.YamlLexer, changed only in its package and token types; its parser
+(YAMLParser), folding (YAMLFoldingBuilder) and scalars' text values (psi/impl), ported to ditto.ide.yaml; and the
+platform's PsiBuilderImpl, whose markers and edge binding ditto.ide.yaml.YamlBuilder ports - Apache License 2.0
+
+Copyright 2000-2025 JetBrains s.r.o. and contributors
+
+Licensed under the Apache License, Version 2.0; its full text is Apache-2.0.txt beside this file. intellij-community's
+NOTICE file applies to them, as above.
+
+---------------------------------------------------------
+IntelliJ IDEA's JSON plugin and platform folding (intellij-community, tag idea/253.30387.90: json's JsonFoldingBuilder,
+the platform's CustomFoldingBuilder, the Kotlin plugin's KotlinFoldingBuilder, the Markdown plugin's
+MarkdownFoldingBuilder and MarkdownPsiStructureUtil, the platform's TextEditorState and IdeDocumentHistoryImpl), ported to
+ditto.ide.code.languages.JsonFolding, ditto.ide.code.kotlin.KotlinFolding,
+ditto.ide.markdown.intellij.IntelliJMarkdownFolding and ditto.ide.Navigation - Apache License 2.0
+
+Copyright 2000-2025 JetBrains s.r.o. and contributors
+
+Licensed under the Apache License, Version 2.0; its full text is Apache-2.0.txt beside this file. intellij-community's
+NOTICE file applies to them, as above.
+
+---------------------------------------------------------
+Visual Studio Code 1.144 (microsoft/vscode) and vscode-textmate 9.3.2 (microsoft/vscode-textmate): the folding of a
+provider's ranges (syntaxRangeProvider), ported to ditto.ide.code.ProviderFolding, and the TextMate engine, ported
+to ditto.ide.textmate - MIT
+
+Copyright (c) 2015 - present Microsoft Corporation (vscode)
+Copyright (c) Microsoft Corporation (vscode-textmate)
+
+Licensed under the MIT licence, whose text is in ../grammars/NOTICES.txt.
+
+---------------------------------------------------------
+jsonc-parser (microsoft/node-jsonc-parser), as VS Code 1.144's JSON language server formats with it: its formatter and
+scanner (src/impl/format.ts, src/impl/scanner.ts), ported to ditto.ide.code.languages.JsonFormat - MIT
+
+Copyright (c) Microsoft
+
+Licensed under the MIT licence, whose text is in ../grammars/NOTICES.txt.
+
+---------------------------------------------------------
+Markdown All in One 3.6.3 (yzhang-gh/vscode-markdown): its table formatter (src/tableFormatter.ts), ported to
+ditto.ide.markdown.MarkdownFormat - MIT
+
+Copyright (c) 2017 张宇
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+grapheme-splitter 1.0.4 (orling/grapheme-splitter), as Markdown All in One carries it: its grapheme cluster rules and
+property table, ported to ditto.ide.markdown.GraphemeSplitter - MIT
+
+Copyright (c) 2015 Orlin Georgiev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+Prettier 3.9.9 (prettier/prettier): its YAML printer (src/language-yaml), doc printer (src/document) and string width
+(src/utilities/get-string-width.js), ported to ditto.ide.yaml (YamlPrinter, PrettierDoc) - MIT
+
+Copyright © James Long and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+yaml-language-server 2.0.0 (redhat-developer/yaml-language-server), as redhat.vscode-yaml 2.0.0 bundles it: its
+YAMLFormatter's options and whole-document edit, ported to ditto.ide.yaml.format.YamlFormat - MIT
+
+Copyright (c) 2017 Red Hat Inc. and others.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+yaml-unist-parser 3.2.0 (prettier/yaml-unist-parser), as Prettier 3.9.9 bundles it, ported to
+ditto.ide.yaml.YamlAst - MIT
+
+Copyright (c) Ika <ikatyang@gmail.com> (https://github.com/ikatyang)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+yaml 2.9.0 (eemeli/yaml), as Prettier 3.9.9 bundles it: its lexer, parser and composer, ported to
+ditto.ide.yaml (YamlCst, YamlCompose) - ISC
+
+Copyright Eemeli Aro <eemeli@gmail.com>
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+---------------------------------------------------------
+emoji-regex 10.6.0 (mathiasbynens/emoji-regex), as Prettier 3.9.9 bundles it: its pattern, in
+ditto/ide/yaml/emoji-regex.txt - MIT
+
+Copyright Mathias Bynens <https://mathiasbynens.be/>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+get-east-asian-width 1.6.0 (sindresorhus/get-east-asian-width), as Prettier 3.9.9 bundles it: its wide and fullwidth
+ranges, ported to ditto.ide.yaml.PrettierDoc - MIT
+
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+narrow-emojis 0.0.3 (fisker/narrow-emojis), as Prettier 3.9.9 bundles it: its list, ported to
+ditto.ide.yaml.PrettierDoc - MIT
+
+Copyright (c) fisker Cheung <lionkay@gmail.com> (https://www.fiskercheung.com/)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------
+Slang (shader-slang/slang): its language server's formatting (source/slang/slang-language-server-auto-format.cpp:
+findClangFormatTool, extractFormattingExclusionRanges, formatSource), as its VS Code extension 2.0.10 runs it, ported to
+ditto.ide.code.languages.SlangFormat - Apache License 2.0 WITH LLVM-exception
+
+By the Slang authors.
+
+Licensed under the Apache License v2.0 with LLVM Exceptions; its full text is LLVM-Apache-2.0-with-exceptions.txt beside
+this file.
+
+---------------------------------------------------------
+clangd 23.1.0 (llvm/llvm-project, tag llvmorg-23.1.0, clang-tools-extra/clangd: SemanticSelection.cpp's
+getFoldingRanges, support/Lex.cpp, support/DirectiveTree.cpp and support/Bracket.cpp), ported to
+ditto.ide.code.languages.ClangdFolding - Apache License 2.0 with LLVM Exceptions
+
+Copyright (c) LLVM Project contributors
+
+Licensed under the Apache License v2.0 with LLVM Exceptions; its full text is LLVM-Apache-2.0-with-exceptions.txt beside
+this file.
+
+---------------------------------------------------------
+rust-analyzer (rust-lang/rust-analyzer, release 2026-10-26) and the crates it is built from, in the native IDE library
+(ditto-ide-native) - MIT OR Apache License 2.0, and the licences each crate names
+
+Their notices are in ditto/ide/native/THIRD-PARTY.txt, in the library's own jar.

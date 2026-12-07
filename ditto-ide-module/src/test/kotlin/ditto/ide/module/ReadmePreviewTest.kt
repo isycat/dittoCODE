@@ -1,0 +1,97 @@
+package ditto.ide.module
+
+import ditto.ide.code.CodeActions
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** A folder opens with the README.md at its root in a preview tab, which the next file opened takes (IDE-14, ux-standards W13). */
+class ReadmePreviewTest {
+    private val folder = Files.createTempDirectory("ditto-ide-readme")
+    private var host: FolderHost? = null
+
+    @AfterTest
+    fun cleanUp() {
+        host?.close()
+        folder.toFile().deleteRecursively()
+    }
+
+    private fun write(path: String, text: String): Path = folder.resolve(path).also { it.parent.createDirectories() }.also { it.writeText(text) }
+
+    /** The folder opened in a host, its files panel shown, which previews the README. */
+    private fun opened(): FolderHost {
+        host?.close()
+        return FolderHost(folder).also { host = it; it.files.previewReadme() }
+    }
+
+    @Test
+    fun theReadmeOpensAsAPreviewInFront() {
+        write("README.md", "# A game\n")
+        val workspace = opened()
+        val readme = workspace.tabs.single()
+        assertEquals("README.md", readme.name)
+        assertTrue(workspace.previews(readme), "a preview tab, its name in italics")
+        assertEquals(readme, workspace.front)
+        assertTrue(!readme.takesKeys, "the keyboard stays where it was, as a click in the file pane leaves it")
+    }
+
+    @Test
+    fun theNextFileOpenedTakesItsTab() {
+        write("README.md", "# A game\n")
+        val game = write("src/Game.kt", "val a = 1\n")
+        val workspace = opened()
+        workspace.open(game)
+        assertEquals(listOf("Game.kt"), workspace.tabs.map { it.name })
+        // Once gone, it stays gone: a second file opens beside the first.
+        workspace.open(write("src/More.kt", "val b = 2\n"))
+        assertEquals(listOf("Game.kt", "More.kt"), workspace.tabs.map { it.name })
+    }
+
+    @Test
+    fun aClickInTheFilePaneTakesItsTabAsAnyPreviewsIs() {
+        write("README.md", "# A game\n")
+        val game = write("src/Game.kt", "val a = 1\n")
+        val workspace = opened()
+        workspace.files.preview(game)
+        val only = workspace.tabs.single()
+        assertEquals("Game.kt", only.name)
+        assertTrue(workspace.previews(only))
+    }
+
+    @Test
+    fun aKeptOrEditedReadmeStays() {
+        write("README.md", "# A game\n")
+        val workspace = opened()
+        workspace.files.keep(workspace.tabs.single().file)
+        workspace.open(write("src/Game.kt", "val a = 1\n"))
+        assertEquals(listOf("README.md", "Game.kt"), workspace.tabs.map { it.name }, "kept, as a click in it or a double click keeps it")
+
+        val again = opened()
+        CodeActions.type(again.tabs.single().editor, "Notes. ")
+        again.open(folder.resolve("src/Game.kt"))
+        assertEquals(listOf("README.md", "Game.kt"), again.tabs.map { it.name }, "edited, so not closed with its changes")
+    }
+
+    @Test
+    fun aReadmeInAnotherCaseOpensAndOneDeeperDoesNot() {
+        write("docs/README.md", "# Docs\n")
+        assertTrue(opened().tabs.isEmpty(), "only the folder's own README opens")
+        write("Readme.md", "# A game\n")
+        assertEquals("Readme.md", opened().tabs.single().name)
+    }
+
+    @Test
+    fun aFileGivenAtStartOpensAlone() {
+        write("README.md", "# A game\n")
+        val game = write("src/Game.kt", "val a = 1\n")
+        val workspace = FolderHost(folder).also { host = it }
+        workspace.open(game)
+        workspace.files.previewReadme()
+        assertEquals(listOf("Game.kt"), workspace.tabs.map { it.name })
+    }
+}

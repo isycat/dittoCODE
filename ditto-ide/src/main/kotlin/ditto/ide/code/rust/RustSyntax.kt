@@ -1,0 +1,25 @@
+package ditto.ide.code.rust
+
+import toolkit.libraries.NativeLibraries
+
+/**
+ * Rust as rust-analyzer reads it: its own parser and folding, in moonshine's native IDE library (ditto-ide-native),
+ * loaded once, where moonshine's native libraries load from (NativeLibraries).
+ */
+object RustSyntax {
+    init {
+        val library = NativeLibraries.file(RustSyntax::class.java, "ditto/ide/native", "ditto-ide")
+            ?: throw IllegalStateException("this build carries no native IDE library for ${NativeLibraries.platform()}")
+        System.load(library.toAbsolutePath().toString())
+    }
+
+    /**
+     * The first and last line (counted from 0) of each fold rust-analyzer's language server gives VS Code for the
+     * UTF-8 text [utf8], one after another; null where the text is not UTF-8 or the folding failed.
+     */
+    @JvmStatic
+    external fun lineFolds(utf8: ByteArray): IntArray?
+
+    /** The folds of [text], as [lineFolds] gives them. */
+    fun lineFolds(text: String): IntArray = lineFolds(text.encodeToByteArray()) ?: error("rust-analyzer could not fold this text")
+}

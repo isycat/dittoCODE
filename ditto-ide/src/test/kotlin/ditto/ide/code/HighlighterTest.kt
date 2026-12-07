@@ -1,0 +1,223 @@
+package ditto.ide.code
+
+import ditto.ide.code.languages.JsonLanguage
+import ditto.ide.code.languages.SlangLanguage
+import org.junit.jupiter.api.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Highlighting worked out line by line as asked, and read again after a change only as far as it has to be. */
+class HighlighterTest {
+    private val spanA = HighlightKey.of("SPAN_A")
+    private val spanB = HighlightKey.of("SPAN_B")
+
+    private fun keys(highlighter: Highlighter, buffer: TextBuffer, line: Int): List<Pair<String, String>> {
+        val tokens = highlighter.tokens(line)
+        return (tokens.indices step 3).map { buffer.line(line).substring(tokens[it], tokens[it + 1]) to HighlightKey.byId(tokens[it + 2]).name }
+    }
+
+    @Test
+    fun slangIsColouredAsItWasBefore() {
+        val buffer = TextBuffer("#include \"x.slang\"\n[shader(\"vertex\")]\nfloat4 main(uint id : SV_VertexID) { return 1.5f; } // done\n/* open\nstill */ int x;")
+        val highlighter = Highlighter(buffer, SlangLanguage.lexer())
+        assertEquals(listOf("#include \"x.slang\"" to "SLANG_PREPROCESSOR"), keys(highlighter, buffer, 0))
+        assertEquals(listOf("shader" to "SLANG_ATTRIBUTE", "\"vertex\"" to "SLANG_STRING"), keys(highlighter, buffer, 1))
+        assertEquals(
+            listOf("float4" to "SLANG_BUILTIN_TYPE", "uint" to "SLANG_BUILTIN_TYPE", "return" to "SLANG_KEYWORD", "1.5f" to "SLANG_NUMBER", "// done" to "SLANG_LINE_COMMENT"),
+            keys(highlighter, buffer, 2),
+        )
+        assertEquals(listOf("/* open" to "SLANG_BLOCK_COMMENT"), keys(highlighter, buffer, 3))
+        assertEquals(listOf("still */" to "SLANG_BLOCK_COMMENT", "int" to "SLANG_BUILTIN_TYPE"), keys(highlighter, buffer, 4))
+    }
+
+    @Test
+    fun aChangeReadsOnlyTheLinesItTouchesUnlessItOpensOrClosesSomething() {
+        val buffer = TextBuffer((1..2000).joinToString("\n") { "float a$it = $it.0;" })
+        val highlighter = Highlighter(buffer, SlangLanguage.lexer())
+        highlighter.readUpTo(1999)
+        val read = highlighter.linesRead
+        buffer.replace(Place(500, 0), Place(500, 0), "int ")
+        highlighter.readUpTo(1999)
+        assertEquals(read + 1, highlighter.linesRead, "a word typed re-reads its own line alone")
+
+        // Opening a block comment re-reads to the end, closing it again too, and lines then stand as they were.
+        buffer.replace(Place(100, 0), Place(100, 0), "/*")
+        highlighter.readUpTo(1999)
+        assertEquals(listOf("float a102 = 102.0;" to "SLANG_BLOCK_COMMENT"), keys(highlighter, buffer, 101))
+        buffer.replace(Place(100, 0), Place(100, 2), "")
+        highlighter.readUpTo(1999)
+        assertTrue(keys(highlighter, buffer, 101).first() == "float" to "SLANG_BUILTIN_TYPE")
+
+        // Lines put in and taken out keep what follows them in step.
+        buffer.replace(Place(10, 0), Place(10, 0), "/* a\nb\nc */\n")
+        assertEquals(listOf("c */" to "SLANG_BLOCK_COMMENT"), keys(highlighter, buffer, 12))
+        assertEquals("a11", buffer.line(13).substring(6, 9))
+        assertEquals(listOf("float" to "SLANG_BUILTIN_TYPE", "11.0" to "SLANG_NUMBER"), keys(highlighter, buffer, 13))
+        buffer.replace(Place(10, 0), Place(13, 0), "")
+        assertEquals(listOf("float" to "SLANG_BUILTIN_TYPE", "11.0" to "SLANG_NUMBER"), keys(highlighter, buffer, 10))
+    }
+
+    /** Marks over text no lexer colours, read back as each mark's text and key. */
+    private fun marked(lines: List<IntArray?>, text: String, edit: (TextBuffer) -> Unit): List<List<Pair<String, String>>> {
+        val buffer = TextBuffer(text)
+        val highlighter = Highlighter(buffer, object : Lexer {
+            override val start: Any = Unit
+            override fun line(line: String, state: Any, out: LineTokens): Any = state
+        })
+        highlighter.mark(lines)
+        edit(buffer)
+        // No lexer coloured the text, so plain text lies under each mark, as IntelliJ's lexer gives every character a token.
+        return (0 until buffer.lineCount).map { line -> keys(highlighter, buffer, line).map { (text, key) -> text to key.removePrefix("TEXT/") } }
+    }
+
+    @Test
+    fun marksMoveWithEditsAsIntelliJsRangeMarkersDo() {
+        val a = HighlightKey.of("MARK_A")
+        val b = HighlightKey.of("MARK_B")
+        // `count + total`: count marked A, total marked B.
+        val lines = listOf(intArrayOf(0, 5, a.id, 8, 13, b.id))
+        val text = "count + total"
+        // Typing inside a mark grows it; typing at its start or end leaves the new text outside it.
+        assertEquals(listOf(listOf("couXnt" to "MARK_A", "total" to "MARK_B")), marked(lines, text) { it.replace(Place(0, 3), Place(0, 3), "X") })
+        assertEquals(listOf(listOf("count" to "MARK_A", "total" to "MARK_B")), marked(lines, text) { it.replace(Place(0, 0), Place(0, 0), "X") })
+        assertEquals(listOf(listOf("count" to "MARK_A", "total" to "MARK_B")), marked(lines, text) { it.replace(Place(0, 5), Place(0, 5), "X") })
+        // Deleting inside a mark shrinks it; deleting across one mark's end and another's start trims both.
+        assertEquals(listOf(listOf("cnt" to "MARK_A", "total" to "MARK_B")), marked(lines, text) { it.replace(Place(0, 1), Place(0, 3), "") })
+        assertEquals(listOf(listOf("cou" to "MARK_A", "tal" to "MARK_B")), marked(lines, text) { it.replace(Place(0, 3), Place(0, 10), "") })
+        // Enter between the marks: each stays with its text, the second on the new line.
+        assertEquals(listOf(listOf("count" to "MARK_A"), listOf("total" to "MARK_B")), marked(lines, text) { it.replace(Place(0, 6), Place(0, 6), "\n  ") })
+        // Enter inside a mark splits its text, which is no longer the name it marked: it is dropped.
+        assertEquals(listOf(listOf(), listOf("total" to "MARK_B")), marked(lines, text) { it.replace(Place(0, 2), Place(0, 2), "\n") })
+        // Joining two lines keeps both lines' marks, the second's moved along.
+        val two = listOf(intArrayOf(0, 5, a.id), intArrayOf(2, 7, b.id))
+        assertEquals(listOf(listOf("count" to "MARK_A", "total" to "MARK_B")), marked(two, "count\n  total") { it.replace(Place(0, 5), Place(1, 2), " + ") })
+    }
+
+    /** Reads on as the view does, a slice a frame, until every line asked for is read. */
+    private fun readAll(highlighter: Highlighter) {
+        val until = System.nanoTime() + 60_000_000_000L
+        while (!highlighter.readOn(System.nanoTime() + 4_000_000L)) {
+            assertTrue(System.nanoTime() < until, "read within a minute")
+            Thread.sleep(2)
+        }
+    }
+
+    @Test
+    fun aVeryLongLineIsReadOnAThreadOfItsOwnTheLinesBeforeItShowingAsTheyRead() {
+        val long = "{\"speed\":4.5,\"name\":\"a value\"} ".repeat(20_000)
+        val text = "[\n$long\n\"end\"]"
+        val buffer = TextBuffer(text)
+        val highlighter = Highlighter(buffer, JsonLanguage.lexer())
+        holdingLongLines(LongLines.reader) {
+            highlighter.tokens(2)
+            assertEquals(1L, highlighter.linesRead, "the line before the long one is read where it was asked for, the long one not")
+            assertTrue(highlighter.readingLongLine && !highlighter.caughtUp, "the long line is being read on a thread of its own")
+            assertEquals(0, highlighter.tokens(1).size, "until it is read, it shows what it had: nothing yet")
+            assertEquals(0, highlighter.tokens(2).size, "the line after it, which begins where it ends, waits for it")
+            assertTrue(highlighter.tokens(0).isNotEmpty())
+        }
+        readAll(highlighter)
+        // As the lines read one after another where they are asked for, the long one too.
+        val alone = Highlighter(TextBuffer(text), JsonLanguage.lexer())
+        alone.readUpTo(2)
+        assertEquals(3L, alone.linesRead)
+        for (line in 0..2) assertContentEquals(alone.tokens(line), highlighter.tokens(line), "line $line")
+        assertTrue(highlighter.tokens(1).size > 100_000)
+    }
+
+    @Test
+    fun manyShortLinesAreReadOnTheLongLinesThreadAndEditsWhileTheyAreReadStand() {
+        val text = (0 until 40_000).joinToString("\n") { if (it % 7 == 0) "\"a \\\"$it\\\"\"," else "{\"k$it\": [$it, true, null]}," }
+        val buffer = TextBuffer(text)
+        val highlighter = Highlighter(buffer, JsonLanguage.lexer())
+        holdingLongLines(LongLines.reader) {
+            highlighter.tokens(30_000)
+            assertEquals(0L, highlighter.linesRead, "the view's thread read none of them")
+            assertTrue(!highlighter.caughtUp)
+            // While they are read: a change after them, one before, one among them, and a string opened that runs on.
+            buffer.replace(Place(35_000, 0), Place(35_000, 0), "1, ")
+            buffer.replace(Place(10, 2), Place(10, 2), "\n")
+            highlighter.tokens(30_000)
+            buffer.replace(Place(20_000, 0), Place(20_001, 0), "\"open")
+            highlighter.tokens(39_999)
+        }
+        readAll(highlighter)
+        val alone = Highlighter(TextBuffer(buffer.text), JsonLanguage.lexer())
+        alone.readUpTo(buffer.lineCount - 1)
+        for (line in 0 until buffer.lineCount) assertContentEquals(alone.tokens(line), highlighter.tokens(line), "line $line")
+    }
+
+    @Test
+    fun aLongLineChangedWhileItIsReadIsReadAgainAsItNowStands() {
+        val long = "{\"speed\":4.5,\"name\":\"a value\"} ".repeat(20_000)
+        val buffer = TextBuffer("[\n$long\n1]")
+        val highlighter = Highlighter(buffer, JsonLanguage.lexer())
+        holdingLongLines(LongLines.reader) {
+            highlighter.tokens(2)
+            // A string opened at the long line's start: what was being read for it before stands no longer.
+            buffer.replace(Place(1, 0), Place(1, 0), "\"")
+            highlighter.tokens(2)
+        }
+        readAll(highlighter)
+        val alone = Highlighter(TextBuffer(buffer.text), JsonLanguage.lexer())
+        alone.readUpTo(2)
+        for (line in 0..2) assertContentEquals(alone.tokens(line), highlighter.tokens(line), "line $line")
+        assertTrue(HighlightKey.byId(highlighter.tokens(1)[2]).name.contains("STRING"), "the long line reads as a string now")
+    }
+
+    @Test
+    fun aLexerThatKeepsSomethingBetweenLinesReadsALongLineWhereItIsAskedFor() {
+        val buffer = TextBuffer("x".repeat(LaidLine.LONG_LINE * 2))
+        val highlighter = Highlighter(buffer, object : Lexer {
+            override val start: Any = Unit
+            override fun line(line: String, state: Any, out: LineTokens): Any = state.also { out.add(0, 1, spanA) }
+        })
+        holdingLongLines(LongLines.reader) {
+            assertEquals(3, highlighter.tokens(0).size, "read here, the reading thread held")
+        }
+    }
+
+    @Test
+    fun marksMergeOverALongLinesManySpansAsEachAloneWouldAndInTimeWithTheirNumber() {
+        // A span every two characters, as a minified file's punctuation and names give, and marks over them, some over others.
+        val length = 300_000
+        val lexer = object : Lexer {
+            override val start: Any = Unit
+            override fun line(line: String, state: Any, out: LineTokens): Any {
+                for (at in 0 until line.length - 1 step 2) out.add(at, at + 1, if (at % 4 == 0) spanA else spanB)
+                return state
+            }
+        }
+        val random = java.util.Random(7)
+        val marks = IntArray(3 * 3_000).also { m ->
+            for (i in 0 until 3_000) {
+                val start = random.nextInt(length - 50)
+                m[i * 3] = start
+                m[i * 3 + 1] = start + 1 + random.nextInt(40)
+                m[i * 3 + 2] = (if (i % 2 == 0) spanB else spanA).id
+            }
+        }
+        val highlighter = Highlighter(TextBuffer("y".repeat(length)), lexer)
+        highlighter.mark(listOf(marks))
+        // Merged spans by spans, each edge looked up among them all, it took minutes.
+        var merged = IntArray(0)
+        val started = System.nanoTime()
+        val merging = Thread { merged = highlighter.tokens(0, Long.MAX_VALUE) }.apply { isDaemon = true; start(); join(10_000) }
+        assertTrue(!merging.isAlive, "merged in time with the spans' number, not their square")
+        println("300,000 characters, 150,000 spans and 3,000 marks merge in ${(System.nanoTime() - started) / 1e6} ms")
+        // Each character's key is the lexer's with every mark over it stacked, in the order given.
+        val keyAt = IntArray(length) { -1 }
+        for (i in merged.indices step 3) for (c in merged[i] until merged[i + 1]) keyAt[c] = merged[i + 2]
+        for (c in (0 until length).shuffled(random).take(20_000)) {
+            val lexed = if (c % 2 == 0) (if (c % 4 == 0) spanA else spanB) else null
+            val over = (0 until 3_000).filter { marks[it * 3] <= c && c < marks[it * 3 + 1] }.map { HighlightKey.byId(marks[it * 3 + 2]) }
+            val expected = when {
+                lexed == null && over.isEmpty() -> -1
+                over.isEmpty() -> lexed!!.id
+                else -> HighlightKey.stacked(*(listOf(lexed ?: DefaultKeys.TEXT) + over).toTypedArray()).id
+            }
+            assertEquals(expected, keyAt[c], "character $c")
+        }
+    }
+}
