@@ -5,18 +5,18 @@ import java.io.DataOutputStream
 import java.nio.file.Path
 
 /**
- * What the IDE knows of a Gradle build, read from Gradle itself ([GradleSync]): each source set's folders and the
+ * What the IDE knows of a Gradle build, read from Gradle itself ([GradleSync]): each source set's directories and the
  * classpath its code compiles against, and each Kotlin build script's classpath and imports. Kept on disk beside the
  * fingerprint of the files it was read from ([BuildFiles]), so a build whose files have not changed is never asked again.
  */
 class GradleModel(
-    /** The build's root folder, where its settings file is. */
+    /** The build's root directory, where its settings file is. */
     val root: String,
     /** [BuildFiles.fingerprint] of [buildFiles] as they were when the model was read. */
     val fingerprint: String,
     /** The files the model depends on: settings, build scripts, properties, version catalogues, the wrapper's properties. */
     val buildFiles: List<String>,
-    /** The folders whose files the fingerprint also covers: included builds and `buildSrc`, whose code builds the scripts' plugins. */
+    /** The directories whose files the fingerprint also covers: included builds and `buildSrc`, whose code builds the scripts' plugins. */
     val buildCode: List<String>,
     val sourceSets: List<SourceSet>,
     val scripts: List<Script>,
@@ -24,7 +24,7 @@ class GradleModel(
     val failures: List<String> = emptyList(),
 ) {
     /**
-     * A source set, by its [id] (`:app:main`, `:shared:jvmMain`) of its project [module]: [roots] are its code's folders
+     * A source set, by its [id] (`:app:main`, `:shared:jvmMain`) of its project [module]: [roots] are its code's directories
      * and [resources] its resources'; [classpath] what its code compiles against (in its JVM compilation, for a
      * [multiplatform] set), and [friendsClasspath] what its friends' is compiled against beyond that (main's `compileOnly`
      * libraries, for test); [friends], the source sets whose `internal` declarations it sees (main's, for test); [sees],
@@ -44,8 +44,8 @@ class GradleModel(
         val sees: List<String>,
         val dependsOn: List<String>,
         val filters: List<Filter>,
-        /** Its project's folder. */
-        val folder: String,
+        /** Its project's directory. */
+        val directory: String,
         /** The options of the compiler plugins its compilation's Kotlin is compiled with: `<id>:<key>=<value>`. */
         val compilerPlugins: List<String>,
         /** What its compilation compiles for: its [classpath] is a JVM classpath, else klibs. */
@@ -57,7 +57,7 @@ class GradleModel(
         fun holds(file: Path): Boolean = roots.any { root -> file.startsWith(root) && takes(root, file) }
 
         /**
-         * Whether [root]'s patterns take [file]: those of the source folder set of the file's language that holds the root
+         * Whether [root]'s patterns take [file]: those of the source directory set of the file's language that holds the root
          * (Kotlin's for `.kt`, Java's for `.java`), else those of any set holding it, or every file where none says.
          */
         private fun takes(root: String, file: Path): Boolean {
@@ -74,7 +74,7 @@ class GradleModel(
     }
 
     /**
-     * The patterns on [root] of one source folder set, of [language] ([KOTLIN] or [JAVA]): its own `include` and
+     * The patterns on [root] of one source directory set, of [language] ([KOTLIN] or [JAVA]): its own `include` and
      * `exclude`. Its filter, which picks the files of its language (Java's takes `.java` files), is not kept: a file's
      * language is its type's.
      */
@@ -86,8 +86,8 @@ class GradleModel(
     }
 
     /**
-     * Gradle's pattern set: Ant patterns on a file's path in its source folder, taking a file any include matches and
-     * no exclude does, of it or of a folder it is in (an excluded folder's files are never walked).
+     * Gradle's pattern set: Ant patterns on a file's path in its source directory, taking a file any include matches and
+     * no exclude does, of it or of a directory it is in (an excluded directory's files are never walked).
      */
     class Patterns(val includes: List<String>, val excludes: List<String>) {
         private val include = includes.map(::regex)
@@ -95,17 +95,17 @@ class GradleModel(
 
         fun takes(relative: String): Boolean {
             if (include.isNotEmpty() && include.none { it.matches(relative) }) return false
-            var folder = relative
+            var directory = relative
             while (true) {
-                if (exclude.any { it.matches(folder) }) return false
-                folder = folder.substringBeforeLast('/', "").ifEmpty { return true }
+                if (exclude.any { it.matches(directory) }) return false
+                directory = directory.substringBeforeLast('/', "").ifEmpty { return true }
             }
         }
 
         private companion object {
             /**
-             * [pattern] as a regular expression: `**` any folders, `*` any characters of a name, `?` one; a trailing `/` any
-             * folders and files below; `\` a folder's separator too, as Gradle reads it.
+             * [pattern] as a regular expression: `**` any directories, `*` any characters of a name, `?` one; a trailing `/` any
+             * directories and files below; `\` a directory's separator too, as Gradle reads it.
              */
             fun regex(pattern: String): Regex {
                 val written = pattern.replace('\\', '/')
@@ -141,11 +141,11 @@ class GradleModel(
 
     /**
      * The source set [file] is code of: the one with the deepest root where roots nest, and where sets share that
-     * root, that of the project whose folder holds it (`moonshine-gpu`'s, of the file `build-logic` compiles too).
+     * root, that of the project whose directory holds it (`moonshine-gpu`'s, of the file `build-logic` compiles too).
      */
     fun sourceSetOf(file: Path): SourceSet? = sourceSets.filter { it.holds(file) }.maxWithOrNull(
         compareBy<SourceSet> { set -> set.roots.filter { file.startsWith(it) }.maxOf { it.length } }
-            .thenBy { set -> if (file.startsWith(set.folder)) set.folder.length else -1 },
+            .thenBy { set -> if (file.startsWith(set.directory)) set.directory.length else -1 },
     )
 
     /** The build script [file] is, where Gradle compiles it. */
@@ -154,7 +154,7 @@ class GradleModel(
     /** The same model under [fingerprint]. */
     fun withFingerprint(fingerprint: String) = GradleModel(root, fingerprint, buildFiles, buildCode, sourceSets, scripts, failures)
 
-    /** Every code folder of the build's source sets: their packages' roots. */
+    /** Every code directory of the build's source sets: their packages' roots. */
     val codeRoots: Set<Path> by lazy { sourceSets.flatMapTo(HashSet()) { set -> set.roots.map(Path::of) } }
 
     /** Writes the model as [read] reads it. */
@@ -176,7 +176,7 @@ class GradleModel(
             out.strings(set.friends)
             out.strings(set.sees)
             out.strings(set.dependsOn)
-            out.writeUTF(set.folder)
+            out.writeUTF(set.directory)
             out.strings(set.compilerPlugins)
             out.writeUTF(set.platform.kind)
             out.writeUTF(set.platform.target)
@@ -229,7 +229,7 @@ class GradleModel(
                 SourceSet(
                     input.readUTF(), input.readUTF(), input.readBoolean(),
                     input.strings(), input.strings(), input.strings(), input.strings(), input.strings(), input.strings(), input.strings(),
-                    folder = input.readUTF(),
+                    directory = input.readUTF(),
                     compilerPlugins = input.strings(),
                     platform = Platform(input.readUTF(), input.readUTF(), input.readUTF()),
                     optIns = input.strings(),

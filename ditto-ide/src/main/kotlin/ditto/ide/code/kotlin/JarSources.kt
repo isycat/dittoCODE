@@ -22,7 +22,7 @@ import kotlin.io.path.isRegularFile
 /**
  * The sources of the jars Kotlin is analysed against, found as IntelliJ attaches a library's sources: the jar's
  * `-sources.jar` beside it (a Maven repository's layout), else in the Gradle cache the jar came from (each artifact's
- * files in folders of their own under its version), else downloaded once from the repositories the build reads (Google's
+ * files in directories of their own under its version), else downloaded once from the repositories the build reads (Google's
  * mirror of Maven Central, then Central), by the coordinates the jar's place in either names. Each is unpacked once,
  * read-only, into moonshine's cache; a jar whose sources are nowhere has none.
  */
@@ -32,7 +32,7 @@ internal class JarSources(private val classpath: List<File>, private val reposit
     private val jarOfEntry = HashMap<String, File?>()
 
     /**
-     * The folder [symbol]'s library's sources are unpacked in, or null where it has none to be found: fetched from the
+     * The directory [symbol]'s library's sources are unpacked in, or null where it has none to be found: fetched from the
      * repositories only where [fetch], else null until they are on the machine.
      */
     @Synchronized
@@ -73,13 +73,13 @@ internal class JarSources(private val classpath: List<File>, private val reposit
     private fun classFile(id: ClassId): String =
         id.packageFqName.asString().replace('.', '/').let { if (it.isEmpty()) "" else "$it/" } + id.relativeClassName.asString().replace('.', '$') + ".class"
 
-    /** [jar]'s sources, unpacked into the cache (once: a folder named for the sources jar's name and size). */
+    /** [jar]'s sources, unpacked into the cache (once: a directory named for the sources jar's name and size). */
     private fun unpacked(jar: File, fetch: Boolean): Path? {
         val sources = sourcesJar(jar, fetch) ?: return null
-        val folder = LibrarySources.sourcesCache().resolve(sources.fileName.toString().removeSuffix(".jar") + "-" + Files.size(sources))
-        if (folder.isDirectory()) return folder
-        Files.createDirectories(folder.parent)
-        val making = Files.createTempDirectory(folder.parent, ".unpacking-")
+        val directory = LibrarySources.sourcesCache().resolve(sources.fileName.toString().removeSuffix(".jar") + "-" + Files.size(sources))
+        if (directory.isDirectory()) return directory
+        Files.createDirectories(directory.parent)
+        val making = Files.createTempDirectory(directory.parent, ".unpacking-")
         try {
             ZipFile(sources.toFile()).use { zip ->
                 for (entry in zip.entries()) {
@@ -92,11 +92,11 @@ internal class JarSources(private val classpath: List<File>, private val reposit
                     target.toFile().setReadOnly()
                 }
             }
-            runCatching { Files.move(making, folder, StandardCopyOption.ATOMIC_MOVE) }.onFailure { if (!folder.isDirectory()) throw it }
+            runCatching { Files.move(making, directory, StandardCopyOption.ATOMIC_MOVE) }.onFailure { if (!directory.isDirectory()) throw it }
         } finally {
             if (Files.exists(making)) making.toFile().walkBottomUp().forEach { it.setWritable(true); it.delete() }
         }
-        return folder
+        return directory
     }
 
     /** [jar]'s sources jar: beside it, in the Gradle cache beside it, else downloaded by its coordinates where [fetch]. */
@@ -105,10 +105,10 @@ internal class JarSources(private val classpath: List<File>, private val reposit
         val beside = jar.toPath().resolveSibling("$name-sources.jar")
         if (beside.isRegularFile()) return beside
         val coordinates = coordinates(jar.toPath()) ?: return null
-        // Gradle's cache: `<group>/<artifact>/<version>/<hash>/<file>`, each file of a version in its own hash's folder.
+        // Gradle's cache: `<group>/<artifact>/<version>/<hash>/<file>`, each file of a version in its own hash's directory.
         if (coordinates.gradle) {
             val version = jar.toPath().parent.parent
-            Files.list(version).use { folders -> folders.map { it.resolve("$name-sources.jar") }.filter { it.isRegularFile() }.findFirst().orElse(null) }?.let { return it }
+            Files.list(version).use { directories -> directories.map { it.resolve("$name-sources.jar") }.filter { it.isRegularFile() }.findFirst().orElse(null) }?.let { return it }
         }
         val downloaded = LibrarySources.sourcesCache().resolve("downloads").resolve("$name-sources.jar")
         if (downloaded.isRegularFile()) return downloaded

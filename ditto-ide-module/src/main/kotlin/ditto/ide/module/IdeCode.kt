@@ -19,7 +19,7 @@ import java.util.IdentityHashMap
 
 /**
  * The IDE's code documents in one host's [context]: every text file opened there, one [CodeDocuments] over the host's
- * workspace (the folder it works in; the person's home where it names none), its Find in Files, and each document's
+ * workspace (the directory it works in; the person's home where it names none), its Find in Files, and each document's
  * tab ([IdeTab]), as the host's [IdeCodeHost] says where it gives one. Made once for a context ([of]) and closed with it.
  */
 class IdeCode private constructor(private val context: DocumentContext) : AutoCloseable {
@@ -34,7 +34,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     /** The code documents open, each in its tab. */
     val tabs: List<IdeTab> get() = tabsOf.values.toList()
 
-    /** The folder the documents are of: paths show from it, and Find in Files searches it. */
+    /** The directory the documents are of: paths show from it, and Find in Files searches it. */
     val root: Path get() = (hosting?.root ?: context.workspace ?: Path.of(System.getProperty("user.home"))).toAbsolutePath().normalize()
 
     private val log = object : CodeLog {
@@ -54,9 +54,9 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 
     val documents: CodeDocuments = CodeDocuments(object : CodeHost {
         override val root: Path get() = this@IdeCode.root
-        // A file's module comes from its build (Gradle); else, in a folder, its sources (`src`, or the folder itself),
-        // else the folder the file is in.
-        override val sourceDirectory: Path? get() = hosting?.sourceDirectory ?: context.workspace?.let(IdeFolder::sourceDirectoryOf)
+        // A file's module comes from its build (Gradle); else, in a directory, its sources (`src`, or the directory itself),
+        // else the directory the file is in.
+        override val sourceDirectory: Path? get() = hosting?.sourceDirectory ?: context.workspace?.let(IdeDirectory::sourceDirectoryOf)
         override val log: CodeLog get() = this@IdeCode.log
         override fun show(document: CodeDocument) = context.show(documentOf(document))
         override fun keptFromView(file: Path): String? = hosting?.keptFromView(file)
@@ -79,14 +79,14 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 
     /**
      * A new document, never saved, in its tab: "Untitled-1", the next number free among those open, offered first to
-     * Save as in the workspace, else the person's documents folder.
+     * Save as in the workspace, else the person's documents directory.
      */
     fun untitled(): EditorDocument {
         val taken = documents.documents.filter { it.untitled }.map { it.name }.toSet()
         val name = generateSequence(1) { it + 1 }.map { "Untitled-$it" }.first { it !in taken }
-        val folder = context.workspace ?: ditto.editormodule.documentsFolder()
+        val directory = context.workspace ?: ditto.editormodule.documentsDirectory()
         // Its text takes the keyboard as it shows, so what is typed next goes in it.
-        return tabOf(documents.untitled(name, folder.resolve(name)).also { it.takeKeyboard() })
+        return tabOf(documents.untitled(name, directory.resolve(name)).also { it.takeKeyboard() })
     }
 
     /** The document [document] shows in: the one it is the code of ([adopt]), else its tab. */

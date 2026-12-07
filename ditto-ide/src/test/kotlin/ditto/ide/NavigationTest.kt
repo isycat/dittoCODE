@@ -14,10 +14,10 @@ import kotlin.test.assertTrue
 
 /** Back and forward through where jumps left the caret, as IntelliJ IDEA keeps them. */
 class NavigationTest {
-    private val folder = Files.createTempDirectory("moonshine-navigation")
+    private val directory = Files.createTempDirectory("moonshine-navigation")
     private var front: CodeDocument? = null
     private val documents = CodeDocuments(object : CodeHost {
-        override val root: Path get() = folder
+        override val root: Path get() = directory
         override val sourceDirectory: Path? get() = null
         override val log: CodeLog = object : CodeLog {
             override fun info(message: String) = Unit
@@ -27,16 +27,16 @@ class NavigationTest {
         override fun show(document: CodeDocument) {
             front = document
         }
-        override val projectFind: ProjectFindState = ProjectFindState({ folder }, { emptyMap() }, { null })
+        override val projectFind: ProjectFindState = ProjectFindState({ directory }, { emptyMap() }, { null })
     })
 
     @AfterEach
     fun cleanUp() {
         documents.close()
-        folder.toFile().deleteRecursively()
+        directory.toFile().deleteRecursively()
     }
 
-    private fun file(name: String): Path = folder.resolve(name).also { it.writeText((1..60).joinToString("\n") { "line $it" }) }
+    private fun file(name: String): Path = directory.resolve(name).also { it.writeText((1..60).joinToString("\n") { "line $it" }) }
 
     private fun caretOf(document: CodeDocument) = document.editor.primary.caret
 

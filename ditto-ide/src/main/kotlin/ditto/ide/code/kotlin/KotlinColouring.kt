@@ -872,17 +872,17 @@ object KotlinColouring {
         val dialect = KotlinDialects.of(target.fileName.toString())?.takeIf { !it.script }
         val alone = dialect != null && !withKotlin
         // A Gradle source set's code, with the code compiled with it as its own (main's, for test) and, as modules of
-        // their own, the projects it depends on; else the folder the host names.
+        // their own, the projects it depends on; else the directory the host names.
         // A Gradle build script is compiled alone, as Gradle compiles each: no other file is its module's.
         if (target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
         val set = ditto.ide.gradle.GradleBuilds.sourceSetOf(target)
         val roots = if (set != null) gradleModules(set, ditto.ide.gradle.GradleBuilds.modelOf(target))
-        else listOfNotNull(folderOf(target, sourceDirectory)?.let { Triple(it, null, null) })
+        else listOfNotNull(directoryOf(target, sourceDirectory)?.let { Triple(it, null, null) })
         if (roots.isNotEmpty()) {
             val seen = HashSet<Path>()
             for ((root, of, module) in roots) for (path in sourceFiles(root)) {
                 val normal = path.toAbsolutePath().normalize()
-                // Kotlin the set's patterns leave out is not its code (one file of another project's folder, compiled with it).
+                // Kotlin the set's patterns leave out is not its code (one file of another project's directory, compiled with it).
                 if (of != null && normal.extension == "kt" && !of.holds(normal)) continue
                 if (!seen.add(normal)) continue
                 if (normal == target || (alone && KotlinDialects.of(normal.fileName.toString()) !== dialect)) continue
@@ -906,7 +906,7 @@ object KotlinColouring {
     /**
      * The problems the IDE shows in each of [files] (Kotlin and build scripts, as on disk), without an editor: each file
      * analysed with what [colour] analyses it with (its module's sources and libraries, a Gradle source set's or a build
-     * script's, else those of the folder [sourceDirectory] names), a module's files checked together, as the compiler
+     * script's, else those of the directory [sourceDirectory] names), a module's files checked together, as the compiler
      * does. [checked] is told of each module as it is done, with its files and how long it took. For checks of a whole
      * project; on the analysis' thread, which it holds until done.
      */
@@ -915,7 +915,7 @@ object KotlinColouring {
         fun problems(diagnostics: List<KotlinAnalysis.Diagnostic>) = diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
             diagnostic.ranges.ifEmpty { listOf(org.jetbrains.kotlin.com.intellij.openapi.util.TextRange(0, 0)) }.map { Problem(it.startOffset, it.endOffset, diagnostic.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR, diagnostic.message, KotlinColours.diagnosticKey(diagnostic), diagnostic.name) }
         }
-        // A build script alone; a source set's code by its source set; else by the folder its module is read from.
+        // A build script alone; a source set's code by its source set; else by the directory its module is read from.
         val modules = files.map { it.toAbsolutePath().normalize() }.distinct().groupBy { file ->
             if (file.fileName.toString().endsWith(".gradle.kts")) return@groupBy file
             ditto.ide.gradle.GradleBuilds.sourceSetOf(file) ?: sourceDirectory?.takeIf { file.startsWith(it.toAbsolutePath().normalize()) } ?: file
@@ -953,8 +953,8 @@ object KotlinColouring {
     }.get()
 
     /**
-     * The code folders [set]'s code is analysed with, each with the module it is code of (null: the set's own), as the
-     * compiler compiles the set: its own folders; those of the source sets it depends on (a multiplatform `commonMain`,
+     * The code directories [set]'s code is analysed with, each with the module it is code of (null: the set's own), as the
+     * compiler compiles the set: its own directories; those of the source sets it depends on (a multiplatform `commonMain`,
      * for `jvmMain`), each a module of its own whose `expect`s its `actual`s match; its friends' (main's, for a test),
      * whose `internal` declarations it sees, compiled with it where no set involved is multiplatform, else each a
      * module of its own; and the source sets of the projects it uses, together where none is multiplatform, else each a
@@ -1007,20 +1007,20 @@ object KotlinColouring {
     }
 
     /**
-     * The folder whose code [target]'s is analysed with where no source set says: [sourceDirectory], the host's, but a
-     * Gradle build's within it whose files Gradle could not read (a sample build in the folder opened), whose code is
-     * not the outer folder's.
+     * The directory whose code [target]'s is analysed with where no source set says: [sourceDirectory], the host's, but a
+     * Gradle build's within it whose files Gradle could not read (a sample build in the directory opened), whose code is
+     * not the outer directory's.
      */
-    private fun folderOf(target: Path, sourceDirectory: Path?): Path? {
-        val folder = sourceDirectory?.toAbsolutePath()?.normalize()?.takeIf(target::startsWith) ?: return null
+    private fun directoryOf(target: Path, sourceDirectory: Path?): Path? {
+        val directory = sourceDirectory?.toAbsolutePath()?.normalize()?.takeIf(target::startsWith) ?: return null
         val build = ditto.ide.gradle.GradleBuilds.buildOf(target)?.root?.toAbsolutePath()?.normalize()
-        return if (build != null && build != folder && build.startsWith(folder)) build else folder
+        return if (build != null && build != directory && build.startsWith(directory)) build else directory
     }
 
     /**
-     * The folders of Java code [set]'s Kotlin is compiled with: its own and its friends' (in a Gradle build, Kotlin and
+     * The directories of Java code [set]'s Kotlin is compiled with: its own and its friends' (in a Gradle build, Kotlin and
      * Java of one source set are compiled together), and the projects' it uses, whose classes it compiles against: the
-     * code folders of each that exist, of which the compiler reads the Java alone.
+     * code directories of each that exist, of which the compiler reads the Java alone.
      */
     private fun javaSources(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<java.io.File> {
         val sets = listOf(set) + (set.friends + set.sees).mapNotNull { id -> model?.sourceSets?.firstOrNull { it.id == id } }
@@ -1036,7 +1036,7 @@ object KotlinColouring {
         set.multiplatform || model?.sourceSets.orEmpty().any { it.multiplatform && (it.id in set.sees || it.id in set.friends) }
 
     /**
-     * The module's sources under [root]: its Kotlin and dialects' files, but those in folders under it that tools make (`build`,
+     * The module's sources under [root]: its Kotlin and dialects' files, but those in directories under it that tools make (`build`,
      * `.gradle`, ...), which hold copies and outputs, not the module's code; a source set's root may itself be one
      * (generated sources).
      */
@@ -1113,7 +1113,7 @@ object KotlinColouring {
 
     /**
      * Where [target]'s marks are kept, in its project ([keptIn]), and their key for [text] with [sources] over
-     * [environment], whose libraries and Java have [stamped]; null for a file of no project, which gets no folder
+     * [environment], whose libraries and Java have [stamped]; null for a file of no project, which gets no directory
      * made beside it, or a carried library's source.
      */
     private fun storeOf(target: Path, text: String, sources: List<KotlinAnalysis.Source>, environment: Environment, stamped: ByteArray): Pair<Path, ByteArray>? {
@@ -1126,12 +1126,12 @@ object KotlinColouring {
         return StoredMarks.fileOf(root, target) to StoredMarks.key(target, text, sources, ::describe, environment.toString(), stamped)
     }
 
-    /** The stamps of what an analysis over [environment] reads: its libraries, and the Java in its Java folders. */
+    /** The stamps of what an analysis over [environment] reads: its libraries, and the Java in its Java directories. */
     private fun stampsOf(environment: Environment): ByteArray = StoredMarks.stamps(environment.classpath, environment.javaSources)
 
     /**
-     * The folder of the project a file is in, beside which its marks are kept ([StoredMarks]): its Gradle build's root.
-     * Null for a file of none (one opened alone, from a downloads folder), whose marks are not kept.
+     * The directory of the project a file is in, beside which its marks are kept ([StoredMarks]): its Gradle build's root.
+     * Null for a file of none (one opened alone, from a downloads directory), whose marks are not kept.
      */
     @Volatile
     internal var keptIn: (Path) -> Path? = { ditto.ide.gradle.GradleBuilds.rootOf(it) }

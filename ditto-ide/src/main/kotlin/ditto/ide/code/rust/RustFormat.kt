@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Rust's formatter: rustfmt, the toolchain's own, run as rust-analyzer runs it for VS Code's Format Document
  * (`run_rustfmt`): found as rust-analyzer finds it (the `RUSTFMT` variable, then `PATH`, then Cargo's own `bin`), started
- * in the file's folder so its `rustfmt.toml` holds, with `--edition` the highest edition of the crates the file is in
+ * in the file's directory so its `rustfmt.toml` holds, with `--edition` the highest edition of the crates the file is in
  * (as Cargo's metadata gives them) and the text on its standard input; its output is the formatted text. Where the
  * text does not parse, rustfmt leaves it as it is.
  */
@@ -32,11 +32,11 @@ object RustFormat : CodeFormat.Formatter {
     class Failure(message: String) : Exception(message)
 
     override fun format(text: String, path: Path?, indent: String): Result<String> = runCatching {
-        val folder = path?.toAbsolutePath()?.parent?.takeIf { Files.isDirectory(it) }?.toFile() ?: File(System.getProperty("user.dir"))
+        val dir = path?.toAbsolutePath()?.parent?.takeIf { Files.isDirectory(it) }?.toFile() ?: File(System.getProperty("user.dir"))
         val command = ArrayList<String>()
         command += tool("rustfmt")
         path?.let { edition(it.toAbsolutePath()) }?.let { command += listOf("--edition", it) }
-        val process = start(command, folder)
+        val process = start(command, dir)
         // Written while its output is read, so neither waits on the other's full pipe.
         val writer = Thread({ process.outputStream.use { it.write(text.toByteArray()) } }, "ditto-ide-rustfmt-input").apply { isDaemon = true; start() }
         val errors = StringBuilder()
@@ -72,14 +72,14 @@ object RustFormat : CodeFormat.Formatter {
         else -> "rustfmt failed (${failure.message ?: failure::class.simpleName})"
     }
 
-    /** [command] started in [folder], as rust-analyzer starts the toolchain's tools: never asking rustup to install one. */
-    private fun start(command: List<String>, folder: File): Process =
-        ProcessBuilder(command).directory(folder).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
+    /** [command] started in [dir], as rust-analyzer starts the toolchain's tools: never asking rustup to install one. */
+    private fun start(command: List<String>, dir: File): Process =
+        ProcessBuilder(command).directory(dir).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
 
     /**
      * Where the toolchain's [name] is, found as rust-analyzer's `toolchain::Tool::path` finds it: the variable named as
-     * it is in capitals, then each folder on `PATH`, then Cargo's own `bin` (`CARGO_HOME`, or `.cargo` in the home
-     * folder); its bare name where none has it.
+     * it is in capitals, then each directory on `PATH`, then Cargo's own `bin` (`CARGO_HOME`, or `.cargo` in the home
+     * directory); its bare name where none has it.
      */
     fun tool(name: String): String {
         System.getenv(name.uppercase())?.let { return it }
@@ -102,16 +102,16 @@ object RustFormat : CodeFormat.Formatter {
 
     /**
      * The edition rust-analyzer gives rustfmt for the file at [file]: the highest of the crates it is in, as Cargo's
-     * metadata names them (each target whose root's folder holds it, else its package's); null outside a Cargo
+     * metadata names them (each target whose root's directory holds it, else its package's); null outside a Cargo
      * package, where rust-analyzer gives none.
      */
     fun edition(file: Path): String? {
         val manifest = generateSequence(file.parent) { it.parent }.map { it.resolve("Cargo.toml") }.firstOrNull { Files.isRegularFile(it) } ?: return null
         val known = crates[manifest]?.takeIf { kept -> kept.stamps.all { (path, stamp) -> stampOf(path) == stamp } }
             ?: metadata(manifest)?.also { crates[manifest] = it } ?: return null
-        val inTargets = known.targets.filter { (folder, _) -> file.startsWith(folder) }.map { it.second }
+        val inTargets = known.targets.filter { (dir, _) -> file.startsWith(dir) }.map { it.second }
         if (inTargets.isNotEmpty()) return inTargets.maxBy { it.toIntOrNull() ?: 0 }
-        return known.packages.filter { (folder, _) -> file.startsWith(folder) }.maxByOrNull { it.first.nameCount }?.second
+        return known.packages.filter { (dir, _) -> file.startsWith(dir) }.maxByOrNull { it.first.nameCount }?.second
     }
 
     private fun stampOf(path: Path): Long = runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrDefault(-1L)

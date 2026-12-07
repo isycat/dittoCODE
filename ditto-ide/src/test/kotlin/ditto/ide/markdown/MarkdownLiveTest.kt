@@ -430,7 +430,7 @@ class MarkdownLiveTest {
     @Test
     fun theRepositorysOwnMarkdownFilesTakeKeysWhereverTheCaretIs() {
         // Two of the repository's documents named whole, so an edit to any other document does not make the gate test
-        // this module (AffectedModules reads a folder's name alone as every file in it).
+        // this module (AffectedModules reads a directory's name alone as every file in it).
         val module = Path.of(System.getProperty("user.dir"))
         val files = listOf("../docs/3d-mice.md", "../docs/animation.md").map { module.resolve(it).normalize() }
         val random = java.util.Random(7)
@@ -514,29 +514,29 @@ class MarkdownLiveTest {
         }
     }
 
-    /** A picture file in a folder of its own, beside the Markdown that shows it. */
-    /** [scene] drawn until the picture [folderWithPicture] makes shows: it is read off the interface's thread, as late as a busy machine makes it. */
+    /** A picture file in a directory of its own, beside the Markdown that shows it. */
+    /** [scene] drawn until the picture [directoryWithPicture] makes shows: it is read off the interface's thread, as late as a busy machine makes it. */
     private fun pictureRead(scene: CodeScene) =
         scene.renderUntil("the picture read") { scene.render().use { drawn -> pixels(drawn).any { it == PICTURE } } }
 
-    private fun folderWithPicture(name: String, width: Int, height: Int): Path {
-        val folder = java.nio.file.Files.createTempDirectory("moonshine-md-images")
+    private fun directoryWithPicture(name: String, width: Int, height: Int): Path {
+        val directory = java.nio.file.Files.createTempDirectory("moonshine-md-images")
         val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
         surface.canvas.clear(PICTURE)
         surface.canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(10f, 10f, width / 2f, height / 2f), org.jetbrains.skia.Paint().apply { color = 0xFF2F70D0.toInt() })
-        folder.resolve(name).writeBytes(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)!!.bytes)
-        return folder
+        directory.resolve(name).writeBytes(surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        return directory
     }
 
     @Test
     fun aPictureShowsInTheLiveViewWhereverTheCaretIs() {
-        val folder = folderWithPicture("pile.png", 300, 160)
+        val directory = directoryWithPicture("pile.png", 300, 160)
         val text = "Before\n\n![a pile](pile.png)\n\nAfter\n"
         warm()
         for ((name, at) in listOf("away" to text.length - 1, "on-picture" to text.indexOf("pile.png"))) {
             val editor = CodeEditor(text, MarkdownLanguage)
             editor.selectOne(editor.buffer.placeOf(at))
-            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = folder, focusRequester = focus) })
+            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = directory, focusRequester = focus) })
             scene.use {
                 pictureRead(scene)
                 scene.frames(10)
@@ -550,13 +550,13 @@ class MarkdownLiveTest {
 
     @Test
     fun aPictureKeepsItsRoomInEveryFrameWhileTextIsTyped() {
-        val folder = folderWithPicture("pile.png", 300, 160)
+        val directory = directoryWithPicture("pile.png", 300, 160)
         val text = "Before\n\n![a pile](pile.png) and words\n\nAfter\n"
         warm()
         for (at in listOf(text.indexOf("and words") + 3, text.length - 1)) {
             val editor = CodeEditor(text, MarkdownLanguage)
             editor.selectOne(editor.buffer.placeOf(at))
-            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = folder, focusRequester = focus) })
+            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = directory, focusRequester = focus) })
             scene.use {
                 pictureRead(scene)
                 scene.frames(10)
@@ -573,14 +573,14 @@ class MarkdownLiveTest {
 
     @Test
     fun anImagesAltTextDoesNotShiftTheLinesAfterIt() {
-        val folder = folderWithPicture("pile.png", 300, 100)
+        val directory = directoryWithPicture("pile.png", 300, 100)
         val line = "***[All your favorite (and least favorite) CAD software uses the same two geometric kernels!](https://www.engineering.com/parasolid-d-cubed-and-siemens-the-heart-of-your-cad-software-belongs-to-another/)***"
         warm()
         fun drawn(alt: String): IntArray {
             val text = "![$alt](pile.png)\\\n$line\\\n*(That's the bit that does all the CAD parts of the... CAD software)*\n\nAfter\n"
             val editor = CodeEditor(text, MarkdownLanguage)
             editor.selectOne(editor.buffer.placeOf(text.length - 1))
-            val scene = CodeScene(editor, green, 1000, 500, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = folder, focusRequester = focus) })
+            val scene = CodeScene(editor, green, 1000, 500, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = directory, focusRequester = focus) })
             return scene.use {
                 pictureRead(scene)
                 scene.frames(10)

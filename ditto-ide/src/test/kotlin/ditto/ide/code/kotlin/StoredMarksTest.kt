@@ -18,9 +18,9 @@ class StoredMarksTest {
         // first does (the 12-03 installs: id 152 read in a process with 106 keys).
         val written = mapOf(HighlightKey.count + 152 to plain, HighlightKey.count + 153 to layered, HighlightKey.count + 154 to stacked)
         val ids = written.keys.toList()
-        val folder = Files.createTempDirectory("stored-marks")
+        val directory = Files.createTempDirectory("stored-marks")
         try {
-            val file = folder.resolve("marks")
+            val file = directory.resolve("marks")
             val key = ByteArray(32) { it.toByte() }
             StoredMarks.write(file, key, listOf(intArrayOf(0, 4, ids[0], 5, 9, ids[1]), null, intArrayOf(2, 3, ids[2])), written::getValue)
             val read = assertNotNull(StoredMarks.read(file, key))
@@ -33,7 +33,7 @@ class StoredMarksTest {
             assertTrue(HighlightKey.byId(assertNotNull(read[2])[2]) === stacked, "stacked key")
             assertEquals(null, StoredMarks.read(file, ByteArray(32)), "other inputs")
         } finally {
-            folder.toFile().deleteRecursively()
+            directory.toFile().deleteRecursively()
         }
     }
 }

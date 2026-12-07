@@ -18,14 +18,14 @@ import kotlin.io.path.isRegularFile
 
 /**
  * The Gradle builds the IDE's files belong to, and their [GradleModel]s, which say what each file is analysed with.
- * Asking never waits: a build's model is what it last was, read from where it was kept (the build's `build` folder) the first time the build is
+ * Asking never waits: a build's model is what it last was, read from where it was kept (the build's `build` directory) the first time the build is
  * asked for (milliseconds) and from Gradle ([GradleSync]) only where none is kept or the build's files changed since it
  * was ([BuildFiles]). All of that is done on a thread of its own, and Gradle itself runs in its daemon, out of the IDE's
  * process; until a model is there, a file is analysed as it was without one. A build's files are looked at every
  * [CHECK_SECONDS] by their sizes and times, so an edit to a build script, saved, is read in the background, as IntelliJ
  * reads it only when asked to (Load Gradle Changes). [revision] counts the models given, for what shows them.
  *
- * Where the build is found: the nearest folder above a file holding a settings script (`settings.gradle.kts` or
+ * Where the build is found: the nearest directory above a file holding a settings script (`settings.gradle.kts` or
  * `settings.gradle`), as Gradle finds a build's root.
  */
 object GradleBuilds {
@@ -80,7 +80,7 @@ object GradleBuilds {
         internal val kept = java.util.concurrent.CountDownLatch(1)
     }
 
-    /** The build [file] (a file or folder) belongs to, or null outside every Gradle build. Never waits on Gradle. */
+    /** The build [file] (a file or directory) belongs to, or null outside every Gradle build. Never waits on Gradle. */
     fun buildOf(file: Path): Build? = rootOf(file)?.let(::build)
 
     /** The model of the build [file] belongs to, as it is now (null until one is read, or outside a build). */
@@ -107,10 +107,10 @@ object GradleBuilds {
         if (!file.fileName.toString().endsWith(".gradle.kts")) null
         else keptBuildOf(file)?.let { build -> build.model?.scriptOf(build.inModel(file.toAbsolutePath().normalize())) }
 
-    /** Whether [folder] is a code root of the build it is in: one of its source sets' code folders. Never waits. */
-    fun isCodeRoot(folder: Path): Boolean = buildOf(folder)?.codeRoots?.contains(folder.toAbsolutePath().normalize()) == true
+    /** Whether [directory] is a code root of the build it is in: one of its source sets' code directories. Never waits. */
+    fun isCodeRoot(directory: Path): Boolean = buildOf(directory)?.codeRoots?.contains(directory.toAbsolutePath().normalize()) == true
 
-    // A folder's build root, found once: what is under a folder belongs to the build its folder does.
+    // A directory's build root, found once: what is under a directory belongs to the build its directory does.
     private val roots = ConcurrentHashMap<Path, Optional<Path>>()
 
     /** The root of the build [file] is in, as Gradle finds it, without reading the build. */
@@ -176,7 +176,7 @@ object GradleBuilds {
      * published, a repository then out of reach) may be there now, as no build file says.
      */
     private fun check(build: Build, force: Boolean) {
-        // A build whose folder is gone (deleted, or moved) is forgotten, never read: a Gradle run of nothing.
+        // A build whose directory is gone (deleted, or moved) is forgotten, never read: a Gradle run of nothing.
         if (!Files.isDirectory(build.root)) {
             builds.remove(build.root, build)
             roots.values.removeIf { it.orElse(null) == build.root }
@@ -237,8 +237,8 @@ object GradleBuilds {
     /** The files a build without a model is watched by: its settings and root build scripts. */
     private fun defaultBuildFiles(root: Path): List<String> = (SETTINGS + BUILDS + listOf("gradle.properties")).map { root.resolve(it).toString() }
 
-    // Kept with what the build makes, in its build folder, which its builds make and ignore: nothing kept in the person's
-    // folders grows with the projects opened, and a build cleaned is read again.
+    // Kept with what the build makes, in its build directory, which its builds make and ignore: nothing kept in the person's
+    // directories grows with the projects opened, and a build cleaned is read again.
     private fun cacheFile(root: Path): Path = root.resolve("build").resolve("moonshine").resolve("ide-gradle.model")
 
     private fun readCache(root: Path): GradleModel? = runCatching {

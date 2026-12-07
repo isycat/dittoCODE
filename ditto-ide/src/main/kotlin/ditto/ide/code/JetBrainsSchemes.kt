@@ -192,7 +192,7 @@ object JetBrainsSchemes {
     /** A scheme one of the person's JetBrains IDEs has, whether it is the one in use, and the IDE's editor font. */
     class Installed(val product: String, val file: Path, val name: String, val current: Boolean, val font: CodeFont?)
 
-    /** The schemes the person's JetBrains IDEs keep, each IDE's own folder under its config folder, newest first. */
+    /** The schemes the person's JetBrains IDEs keep, each IDE's own directory under its config directory, newest first. */
     fun installed(): List<Installed> {
         val config = System.getenv("APPDATA")?.let { Path.of(it, "JetBrains") }
             ?: Path.of(System.getProperty("user.home"), if (System.getProperty("os.name").startsWith("Mac")) "Library/Application Support/JetBrains" else ".config/JetBrains")
@@ -214,7 +214,7 @@ object JetBrainsSchemes {
         return out
     }
 
-    /** The editor font of the IDE whose `colors` folder holds [scheme], where it keeps one. */
+    /** The editor font of the IDE whose `colors` directory holds [scheme], where it keeps one. */
     fun fontOf(scheme: Path): CodeFont? = runCatching { editorFont(scheme.toAbsolutePath().parent.parent.resolve("options/editor-font.xml")) }.getOrNull()
 
     /** An IDE's editor font from its `editor-font.xml`: family, size and line spacing, with IntelliJ's defaults. */

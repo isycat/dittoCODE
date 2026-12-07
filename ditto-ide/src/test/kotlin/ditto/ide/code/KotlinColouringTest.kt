@@ -107,7 +107,7 @@ class KotlinColouringTest {
     @Test
     fun keptMarksAreAFreshAnalysisMarksAndOnlyForTheSameInputs() = runBlocking {
         val sources = Files.createTempDirectory("moonshine-kept-marks")
-        // A class folder among the libraries, which a build may write while the IDE runs.
+        // A class directory among the libraries, which a build may write while the IDE runs.
         val classes = Files.createTempDirectory("moonshine-kept-classes").also { it.resolve("Built.class").toFile().writeBytes(byteArrayOf(1)) }
         val keptIn = KotlinColouring.keptIn
         val classpath = KotlinColouring.classpath
@@ -175,11 +175,11 @@ class KotlinColouringTest {
                 assertEquals(missing to missing + "missing".length, problems[0].start to problems[0].end)
                 assertTrue(problems[0].error && "missing" in problems[0].message, problems[0].message)
                 // As the document shows them: under a JetBrains scheme the highlighter paints the error, the view says it.
-                CodeScene.captures?.let { folder ->
+                CodeScene.captures?.let { directory ->
                     for ((name, theme) in listOf("isycat" to JetBrainsSchemes.load(themes.resolve("isycat.icls")), "github-dark" to VsCodeThemes.theme(VsCodeThemes.githubDark()))) {
                         editor.colourFor(theme)
                         val marks = problems.map { CodeMark(editor.buffer.placeOf(it.start), editor.buffer.placeOf(it.end), it.error, it.message, underlined = !editor.colouredByKeys) }
-                        CodeScene(editor, theme, width = 900, height = 120, marks = marks).use { scene -> scene.save(scene.render(), folder.resolve("kotlin-problem-$name.png")) }
+                        CodeScene(editor, theme, width = 900, height = 120, marks = marks).use { scene -> scene.save(scene.render(), directory.resolve("kotlin-problem-$name.png")) }
                     }
                     editor.colourFor(JetBrainsSchemes.load(themes.resolve("isycat.icls")))
                 }

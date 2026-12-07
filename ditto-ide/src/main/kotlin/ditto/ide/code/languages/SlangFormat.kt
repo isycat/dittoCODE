@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Slang's formatter: clang-format, run as Slang's own language server (slangd) runs it for VS Code's Format Document,
  * with the Slang extension's default settings: the file taken as C# (`--assume-filename <file>.cs`), its
- * `.clang-format` where one is in its folder or above (style `file`), else the extension's fallback style
+ * `.clang-format` where one is in its directory or above (style `file`), else the extension's fallback style
  * ([FALLBACK_STYLE]); clang-format's replacements applied except inside `spirv_asm` blocks and except one putting a
  * `;` after a `}` on a line of its own. clang-format is found as slangd finds it ([tool]).
  */
@@ -84,8 +84,8 @@ object SlangFormat : CodeFormat.Formatter {
 
     /**
      * Where slangd finds clang-format (`findClangFormatTool`): on `PATH`; beside Slang (here, the compiler moonshine
-     * carries, `moonshine.slangc`); else, as the Slang extension's slangd finds it from VS Code's extensions folder, the
-     * clang-format of VS Code's C/C++ extension (the last `ms-vscode.cpptools-*` folder by name). Null where none is.
+     * carries, `moonshine.slangc`); else, as the Slang extension's slangd finds it from VS Code's extensions directory, the
+     * clang-format of VS Code's C/C++ extension (the last `ms-vscode.cpptools-*` directory by name). Null where none is.
      */
     fun tool(): String? {
         val windows = System.getProperty("os.name").startsWith("Windows")
@@ -99,7 +99,7 @@ object SlangFormat : CodeFormat.Formatter {
             .map { File(it, "LLVM/bin/$name") }.lastOrNull { it.isFile }?.path
     }
 
-    /** Whether no `.clang-format` (or `_clang_format`) is in the folder of [file] or any above it (`shouldUseFallbackStyle`). */
+    /** Whether no `.clang-format` (or `_clang_format`) is in the directory of [file] or any above it (`shouldUseFallbackStyle`). */
     private fun useFallbackStyle(file: Path): Boolean =
         generateSequence(file.parent) { it.parent }.none { Files.exists(it.resolve(".clang-format")) || Files.exists(it.resolve("_clang_format")) }
 

@@ -74,7 +74,7 @@ import kotlin.io.path.name
  * one shown in its file below; Up and Down choose, Enter opens it there, Escape closes.
  */
 class ProjectFindState(
-    private val folder: () -> Path,
+    private val directory: () -> Path,
     /** The files open, each with its text as it stands, unsaved edits included. */
     private val openTexts: () -> Map<Path, String>,
     /** Opens a file at a match: its editor, where it opened. */
@@ -109,8 +109,8 @@ class ProjectFindState(
     /** [file]'s text as the last search read it. */
     fun textOf(file: Path): String? = texts[file.toAbsolutePath().normalize()] ?: CodeDocuments.decodeFile(file)
 
-    /** The project's folder, all of whose text files are searched. */
-    val root: Path get() = folder()
+    /** The project's directory, all of whose text files are searched. */
+    val root: Path get() = directory()
 
     /** Opens it, [selected] text (on one line) as what to look for. */
     fun open(selected: String?) {

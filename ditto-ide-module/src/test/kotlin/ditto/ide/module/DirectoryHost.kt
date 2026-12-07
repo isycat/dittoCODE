@@ -12,18 +12,18 @@ import java.nio.file.Path
 import java.util.ServiceLoader
 
 /**
- * A host working in [folder] with the IDE on it, as the standalone IDE is: its documents opened at once, no dialog
+ * A host working in [directory] with the IDE on it, as the standalone IDE is: its documents opened at once, no dialog
  * asked, and deleting outright, never into the recycle bin of whoever runs the tests.
  */
-internal class FolderHost(folder: Path) : AutoCloseable {
+internal class DirectoryHost(directory: Path) : AutoCloseable {
     val documents = HostDocuments(
         "Test IDE", HostExtensions.of(ServiceLoader.load(EditorExtension::class.java).toList()), Log(), NO_DIALOGS,
         CoroutineScope(Dispatchers.Unconfined), opensOn = Dispatchers.Unconfined,
-    ).also { it.openFolder(folder) }
+    ).also { it.openDirectory(directory) }
 
     val code: IdeCode get() = IdeCode.of(documents.documentContext)
 
-    val files: IdeFolder = documents.documentContext.shared(IdeFolder::class) { IdeFolder(documents.documentContext, code) { false } }
+    val files: IdeDirectory = documents.documentContext.shared(IdeDirectory::class) { IdeDirectory(documents.documentContext, code) { false } }
 
     /** The code documents open, in their tabs' order. */
     val tabs: List<CodeDocument> get() = documents.documents.filterIsInstance<IdeTab>().map { it.document }
@@ -43,7 +43,7 @@ internal class FolderHost(folder: Path) : AutoCloseable {
 
     companion object {
         val NO_DIALOGS = object : HostDialogs {
-            override suspend fun openFile(title: String, folder: Path?, patterns: List<String>, description: String): Path? = null
+            override suspend fun openFile(title: String, directory: Path?, patterns: List<String>, description: String): Path? = null
             override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = null
         }
     }

@@ -99,7 +99,7 @@ object VsCodeThemes {
         val nls = VsCodeThemes::class.java.getResourceAsStream(BUNDLED + "package.nls.json")?.use { it.readAllBytes().decodeToString() }
         val entry = themeEntries(manifest, nls).firstOrNull { it.matches(name) } ?: return null
         val scratch = Files.createTempDirectory("moonshine-vscode-theme")
-        // Themes include each other by relative path; they are read from a copy of the folder.
+        // Themes include each other by relative path; they are read from a copy of the directory.
         for (file in listOf("2026-dark.json", "2026-light.json", "dark_modern.json", "dark_plus.json", "dark_vs.json", "light_modern.json", "light_plus.json", "light_vs.json", "hc_black.json", "hc_light.json")) {
             VsCodeThemes::class.java.getResourceAsStream(BUNDLED + file)?.use { Files.copy(it, scratch.resolve(file)) }
         }
@@ -139,32 +139,32 @@ object VsCodeThemes {
 
     /** An installed theme of the person's VS Code, built in or from an extension, by its id or label. */
     fun findInstalled(name: String, install: VsCodeInstall? = VsCodeInstall.find()): VsCodeTheme? {
-        for (folder in themeFolders(install)) {
-            val manifest = folder.resolve("package.json").takeIf { it.exists() }?.readText() ?: continue
-            val entry = themeEntries(manifest, nlsOf(folder)).firstOrNull { it.matches(name) } ?: continue
-            val file = folder.resolve(entry.path).normalize()
+        for (directory in themeDirectories(install)) {
+            val manifest = directory.resolve("package.json").takeIf { it.exists() }?.readText() ?: continue
+            val entry = themeEntries(manifest, nlsOf(directory)).firstOrNull { it.matches(name) } ?: continue
+            val file = directory.resolve(entry.path).normalize()
             if (file.exists()) return VsCodeTheme.load(file).asContributed(entry)
         }
         return null
     }
 
     /** Every colour theme the person's VS Code has, by label. */
-    fun installedNames(install: VsCodeInstall? = VsCodeInstall.find()): List<String> = themeFolders(install).flatMap { folder ->
-        folder.resolve("package.json").takeIf { it.exists() }?.let { runCatching { themeEntries(it.readText(), nlsOf(folder)).map { e -> e.label } }.getOrNull() }.orEmpty()
+    fun installedNames(install: VsCodeInstall? = VsCodeInstall.find()): List<String> = themeDirectories(install).flatMap { directory ->
+        directory.resolve("package.json").takeIf { it.exists() }?.let { runCatching { themeEntries(it.readText(), nlsOf(directory)).map { e -> e.label } }.getOrNull() }.orEmpty()
     }.distinct()
 
-    private fun themeFolders(install: VsCodeInstall?): List<Path> {
-        val folders = ArrayList<Path>()
-        install?.extensions?.takeIf { it.isDirectory() }?.let { folders += it.listDirectoryEntries().filter { dir -> dir.isDirectory() } }
-        Path.of(System.getProperty("user.home"), ".vscode", "extensions").takeIf { it.isDirectory() }?.let { folders += it.listDirectoryEntries().filter { dir -> dir.isDirectory() } }
-        return folders
+    private fun themeDirectories(install: VsCodeInstall?): List<Path> {
+        val directories = ArrayList<Path>()
+        install?.extensions?.takeIf { it.isDirectory() }?.let { directories += it.listDirectoryEntries().filter { dir -> dir.isDirectory() } }
+        Path.of(System.getProperty("user.home"), ".vscode", "extensions").takeIf { it.isDirectory() }?.let { directories += it.listDirectoryEntries().filter { dir -> dir.isDirectory() } }
+        return directories
     }
 
     private class ThemeEntry(val id: String?, val label: String, val uiTheme: String, val path: String) {
         fun matches(name: String) = name.equals(label, ignoreCase = true) || name.equals(id, ignoreCase = true)
     }
 
-    private fun nlsOf(folder: Path): String? = folder.resolve("package.nls.json").takeIf { it.exists() }?.readText()
+    private fun nlsOf(directory: Path): String? = directory.resolve("package.nls.json").takeIf { it.exists() }?.readText()
 
     /** The themes an extension's [manifest] brings, their `%key%` labels read from its [nls] strings. */
     @Suppress("UNCHECKED_CAST")

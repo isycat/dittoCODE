@@ -178,17 +178,17 @@ class LibrarySources(
         internal fun sourcesCache(): Path = cache()
 
         /**
-         * Where [library]'s sources are on disk: unpacked once from [dialect]'s resources into the cache, in a folder
+         * Where [library]'s sources are on disk: unpacked once from [dialect]'s resources into the cache, in a directory
          * named for their content, so a new build's sources never mix with an old one's. Null where it carries none.
          */
         @Synchronized
         fun root(library: String, dialect: KotlinDialect): Path? {
             val bytes = dialect.javaClass.getResourceAsStream("/ditto/ide/library-sources/$library.zip")?.use { it.readBytes() } ?: return null
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).take(8).joinToString("") { "%02x".format(it) }
-            val folder = cache().resolve("$library-$digest")
-            if (folder.isDirectory()) return folder
-            Files.createDirectories(folder.parent)
-            val making = Files.createTempDirectory(folder.parent, ".$library-")
+            val directory = cache().resolve("$library-$digest")
+            if (directory.isDirectory()) return directory
+            Files.createDirectories(directory.parent)
+            val making = Files.createTempDirectory(directory.parent, ".$library-")
             try {
                 ZipInputStream(bytes.inputStream()).use { zip ->
                     generateSequence { zip.nextEntry }.filter { !it.isDirectory }.forEach { entry ->
@@ -200,16 +200,16 @@ class LibrarySources(
                         target.toFile().setReadOnly()
                     }
                 }
-                runCatching { Files.move(making, folder, StandardCopyOption.ATOMIC_MOVE) }
-                    .onFailure { if (!folder.isDirectory()) throw it }
+                runCatching { Files.move(making, directory, StandardCopyOption.ATOMIC_MOVE) }
+                    .onFailure { if (!directory.isDirectory()) throw it }
                 // An earlier build's sources of the library are no longer read.
-                Files.list(folder.parent).use { entries ->
-                    entries.filter { it != folder && it.fileName.toString().matches(Regex("""${Regex.escape(library)}-[0-9a-f]{16}""")) }.toList()
+                Files.list(directory.parent).use { entries ->
+                    entries.filter { it != directory && it.fileName.toString().matches(Regex("""${Regex.escape(library)}-[0-9a-f]{16}""")) }.toList()
                 }.forEach { old -> runCatching { old.toFile().walkBottomUp().forEach { it.setWritable(true); it.delete() } } }
             } finally {
                 if (Files.exists(making)) making.toFile().walkBottomUp().forEach { it.setWritable(true); it.delete() }
             }
-            return folder
+            return directory
         }
 
         /** `library-sources` in moonshine's cache, with the install ([toolkit.files.Install.cache]). */

@@ -10,23 +10,23 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** A folder opens with the README.md at its root in a preview tab, which the next file opened takes (IDE-14, ux-standards W13). */
+/** A directory opens with the README.md at its root in a preview tab, which the next file opened takes (IDE-14, ux-standards W13). */
 class ReadmePreviewTest {
-    private val folder = Files.createTempDirectory("ditto-ide-readme")
-    private var host: FolderHost? = null
+    private val directory = Files.createTempDirectory("ditto-ide-readme")
+    private var host: DirectoryHost? = null
 
     @AfterTest
     fun cleanUp() {
         host?.close()
-        folder.toFile().deleteRecursively()
+        directory.toFile().deleteRecursively()
     }
 
-    private fun write(path: String, text: String): Path = folder.resolve(path).also { it.parent.createDirectories() }.also { it.writeText(text) }
+    private fun write(path: String, text: String): Path = directory.resolve(path).also { it.parent.createDirectories() }.also { it.writeText(text) }
 
-    /** The folder opened in a host, its files panel shown, which previews the README. */
-    private fun opened(): FolderHost {
+    /** The directory opened in a host, its files panel shown, which previews the README. */
+    private fun opened(): DirectoryHost {
         host?.close()
-        return FolderHost(folder).also { host = it; it.files.previewReadme() }
+        return DirectoryHost(directory).also { host = it; it.files.previewReadme() }
     }
 
     @Test
@@ -73,14 +73,14 @@ class ReadmePreviewTest {
 
         val again = opened()
         CodeActions.type(again.tabs.single().editor, "Notes. ")
-        again.open(folder.resolve("src/Game.kt"))
+        again.open(directory.resolve("src/Game.kt"))
         assertEquals(listOf("README.md", "Game.kt"), again.tabs.map { it.name }, "edited, so not closed with its changes")
     }
 
     @Test
     fun aReadmeInAnotherCaseOpensAndOneDeeperDoesNot() {
         write("docs/README.md", "# Docs\n")
-        assertTrue(opened().tabs.isEmpty(), "only the folder's own README opens")
+        assertTrue(opened().tabs.isEmpty(), "only the directory's own README opens")
         write("Readme.md", "# A game\n")
         assertEquals("Readme.md", opened().tabs.single().name)
     }
@@ -89,7 +89,7 @@ class ReadmePreviewTest {
     fun aFileGivenAtStartOpensAlone() {
         write("README.md", "# A game\n")
         val game = write("src/Game.kt", "val a = 1\n")
-        val workspace = FolderHost(folder).also { host = it }
+        val workspace = DirectoryHost(directory).also { host = it }
         workspace.open(game)
         workspace.files.previewReadme()
         assertEquals(listOf("Game.kt"), workspace.tabs.map { it.name })

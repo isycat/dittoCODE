@@ -132,7 +132,7 @@ dependencies { stdlibSources("org.jetbrains.kotlin:kotlin-stdlib:${libs.versions
 tasks.withType<Test>().configureEach {
     // Resolved before the tests run, so they find the sources in the cache rather than download them.
     inputs.files(stdlibSources).withPropertyName("stdlibSources").withNormalizer(ClasspathNormalizer::class.java)
-    // Preferences in a folder of the tests' own, made fresh each run: a test neither reads the person's choices (their
+    // Preferences in a directory of the tests' own, made fresh each run: a test neither reads the person's choices (their
     // format on save, their code theme) nor changes them.
     val preferences = temporaryDir.resolve("preferences")
     doFirst { preferences.deleteRecursively() }
@@ -144,7 +144,7 @@ tasks.withType<Test>().configureEach {
     jvmArgumentProviders += slangProperties
     // As the editor runs: AWT without Java2D's Direct3D pipeline.
     systemProperty("sun.java2d.d3d", "false")
-    // Where tests write what they drew, to look at: none unless asked (-Pditto.ide.captures=<folder>).
+    // Where tests write what they drew, to look at: none unless asked (-Pditto.ide.captures=<directory>).
     providers.gradleProperty("ditto.ide.captures").orNull?.let { systemProperty("ditto.ide.captures", it) }
     // A flight recording of the tests, for finding where measures spend their time (-Pditto.ide.jfr=<file>).
     providers.gradleProperty("ditto.ide.jfr").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }

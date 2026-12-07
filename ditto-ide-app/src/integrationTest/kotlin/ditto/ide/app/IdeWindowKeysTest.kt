@@ -75,10 +75,10 @@ class IdeWindowKeysTest {
     }
 
     /**
-     * Opens the IDE's window on [folder] as [runIde] does, off the screen (with none, as a fresh launch opens), runs
+     * Opens the IDE's window on [directory] as [runIde] does, off the screen (with none, as a fresh launch opens), runs
      * [test] with its documents and its surface, and closes it.
      */
-    private fun withIde(folder: java.nio.file.Path?, test: (HostDocuments, java.awt.Canvas) -> Unit) {
+    private fun withIde(directory: java.nio.file.Path?, test: (HostDocuments, java.awt.Canvas) -> Unit) {
         check(OffScreen.running) { "runs off the screen alone" }
         val made = CompletableFuture<HostDocuments>()
         val program = ideProgram(TestIde)
@@ -88,7 +88,7 @@ class IdeWindowKeysTest {
                 quit = ::exitApplication
                 val scope = rememberCoroutineScope()
                 val state = remember {
-                    ideDocuments(program, scope, preferences = null, IdeParts.of(program, shared = null)).also { state -> folder?.let { state.openFolder(it.toAbsolutePath().normalize()) } }
+                    ideDocuments(program, scope, preferences = null, IdeParts.of(program, shared = null)).also { state -> directory?.let { state.openDirectory(it.toAbsolutePath().normalize()) } }
                 }
                 androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides TestIde) {
                     HostWindows(state, program, rememberHostWindowState(null), null) {
@@ -100,13 +100,13 @@ class IdeWindowKeysTest {
         try {
             val state = made.get(HUNG_SECONDS, TimeUnit.SECONDS)
             val canvas = onAwt { java.awt.Window.getWindows().filter { it.isDisplayable }.firstNotNullOf(::canvasOf) }
-            waitFor("the window drawn") { (folder == null || state.docks.paneShown(Pane.LEFT)) && canvas.width > 0 }
+            waitFor("the window drawn") { (directory == null || state.docks.paneShown(Pane.LEFT)) && canvas.width > 0 }
             Thread.sleep(500)
             test(state, canvas)
         } finally {
             runCatching { onAwt { quit() } }
             app.join(TimeUnit.SECONDS.toMillis(HUNG_SECONDS))
-            folder?.toFile()?.deleteRecursively()
+            directory?.toFile()?.deleteRecursively()
         }
     }
 
@@ -122,9 +122,9 @@ class IdeWindowKeysTest {
 
     @Test
     fun altOneHidesAndShowsTheFilesInTheRealWindowWithTheKeyboardInTheFilesOrInTheCode() {
-        val folder = Files.createTempDirectory("ide-window-keys")
-        Files.writeString(folder.resolve("Plan.md"), "# A game\n")
-        withIde(folder) { state, canvas ->
+        val directory = Files.createTempDirectory("ide-window-keys")
+        Files.writeString(directory.resolve("Plan.md"), "# A game\n")
+        withIde(directory) { state, canvas ->
             val front = { (state.front as? IdeTab)?.document?.name }
             fun altOneTwice(where: String) {
                 for (shown in listOf(false, true)) {
@@ -151,10 +151,10 @@ class IdeWindowKeysTest {
 
     @Test
     fun aKeyTypedIntoQuickSearchNeverRunsTheDocumentsCommand() {
-        val folder = Files.createTempDirectory("ide-window-search-keys")
-        val plan = folder.resolve("Plan.md")
+        val directory = Files.createTempDirectory("ide-window-search-keys")
+        val plan = directory.resolve("Plan.md")
         Files.writeString(plan, "A game\nSnow\n")
-        withIde(folder) { state, canvas ->
+        withIde(directory) { state, canvas ->
             onAwt { state.open(plan) }
             waitFor("the file in front") { (state.front as? IdeTab)?.document?.name == "Plan.md" }
             val document = onAwt { (state.front as IdeTab).document }

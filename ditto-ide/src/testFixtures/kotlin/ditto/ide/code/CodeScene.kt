@@ -165,7 +165,7 @@ class CodeScene(
     override fun close() = onUi { scene.close() }
 
     companion object {
-        /** Where captures go when `ditto.ide.captures` names a folder; null otherwise, and none are written. */
+        /** Where captures go when `ditto.ide.captures` names a directory; null otherwise, and none are written. */
         val captures: Path? = System.getProperty("ditto.ide.captures")?.let { Path.of(it) }
 
         fun scratch(): Path = Files.createTempDirectory("moonshine-code")

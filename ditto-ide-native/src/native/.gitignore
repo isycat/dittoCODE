@@ -1,2 +1,2 @@
-# What Cargo builds here when run by hand; Gradle builds into the module's build folder.
+# What Cargo builds here when run by hand; Gradle builds into the module's build directory.
 target/

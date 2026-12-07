@@ -61,41 +61,41 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.name
 
 /**
- * A folder's files as a tree, as IDEs show a project's: folders first, each opening and closing with a click, a file
+ * A directory's files as a tree, as IDEs show a project's: directories first, each opening and closing with a click, a file
  * opening in its tab with a click; under a source root (`src/main/kotlin`, or where the build puts one), a package
  * holding nothing but one package shown as one row with it, their names joined by dots (`com.isycat.game`), as IntelliJ
- * IDEA compacts middle packages: the source root and the folders above it, and every folder outside one, stay folders;
- * what tools keep (`.git`, `build`, `.gradle`) dimmed. Read as folders open, so a large folder costs only what shows.
+ * IDEA compacts middle packages: the source root and the directories above it, and every directory outside one, stay directories;
+ * what tools keep (`.git`, `build`, `.gradle`) dimmed. Read as directories open, so a large directory costs only what shows.
  *
- * A right-click offers a new file or folder in the folder clicked (or the one the file clicked is in, or the top folder
+ * A right-click offers a new file or directory in the directory clicked (or the one the file clicked is in, or the top directory
  * clicked beside the rows), and renaming or deleting what was clicked; a name is typed in a row where it will go, Enter
  * making it, Escape leaving it. Deleting asks first, through [onDelete].
  */
 @Composable
-fun FileTree(workspace: IdeFolder, modifier: Modifier = Modifier, onDelete: (Path) -> Unit) {
-    val folder = workspace.folder
+fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (Path) -> Unit) {
+    val dir = workspace.dir
     val front = workspace.front
-    val open = remember(folder) { androidx.compose.runtime.mutableStateListOf(folder) }
+    val open = remember(dir) { androidx.compose.runtime.mutableStateListOf(dir) }
     var refresh by remember { mutableStateOf(0) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     var menu by remember { mutableStateOf<TreeMenu?>(null) }
     // What a click picked, which F2 renames, Enter opens and Delete deletes (ux-standards K13) while the tree has the keys; the file in front, till one is clicked.
-    var selected by remember(folder) { mutableStateOf<Path?>(null) }
+    var selected by remember(dir) { mutableStateOf<Path?>(null) }
     val keys = remember { FocusRequester() }
     var lastClick by remember { mutableStateOf<Pair<Path, Long>?>(null) }
     val place = remember { WindowPlace() }
     // Read again now and then, so files other programs make or delete show.
-    LaunchedEffect(folder) {
+    LaunchedEffect(dir) {
         while (true) {
             kotlinx.coroutines.delay(2_000)
             refresh++
         }
     }
     LaunchedEffect(front) { if (front != null) selected = front }
-    // The file in front shows: the folders it lies in open, as VS Code's explorer reveals it.
+    // The file in front shows: the directories it lies in open, as VS Code's explorer reveals it.
     LaunchedEffect(front) {
         var at = front?.parent
-        while (at != null && at != folder && at.startsWith(folder)) {
+        while (at != null && at != dir && at.startsWith(dir)) {
             if (at !in open) open.add(at)
             at = at.parent
         }
@@ -104,19 +104,19 @@ fun FileTree(workspace: IdeFolder, modifier: Modifier = Modifier, onDelete: (Pat
     val build = ditto.ide.gradle.GradleBuilds.revision
     // What shows: dotfiles and what git ignores hidden, each until the eye's menu shows it (FileVisibility).
     val visibility = toolkit.ui.FileVisibility.shared
-    val ignore = remember(folder) { toolkit.files.GitIgnore.of(folder) }
+    val ignore = remember(dir) { toolkit.files.GitIgnore.of(dir) }
     val shown = visibility.filter(ignore)
-    val rows = remember(folder, open.toList(), refresh, build, visibility.dotfiles, visibility.ignored) { rows(folder, open, shown, workspace::isSourceRoot) }
+    val rows = remember(dir, open.toList(), refresh, build, visibility.dotfiles, visibility.ignored) { rows(dir, open, shown, workspace::isSourceRoot) }
     val list = rememberLazyListState()
     fun startNaming(into: Path, directory: Boolean) {
-        if (into != folder && into !in open) open.add(into)
+        if (into != dir && into !in open) open.add(into)
         naming = Naming(into, directory)
         refresh++
     }
     fun pasteInto(into: Path) {
         val copied = FileClipboard.paths().mapNotNull { workspace.copy(it, into) }
         if (copied.isNotEmpty()) {
-            if (into != folder && into !in open) open.add(into)
+            if (into != dir && into !in open) open.add(into)
             selected = copied.last()
             refresh++
         }
@@ -131,17 +131,17 @@ fun FileTree(workspace: IdeFolder, modifier: Modifier = Modifier, onDelete: (Pat
                 val command = workspace.commandOf(event) ?: return@onKeyEvent false
                 val path = selected
                 when (command) {
-                    FileCommand.PASTE -> pasteInto(path?.let { if (Files.isDirectory(it)) it else it.parent } ?: folder)
+                    FileCommand.PASTE -> pasteInto(path?.let { if (Files.isDirectory(it)) it else it.parent } ?: dir)
                     FileCommand.COPY -> FileClipboard.copy(listOf(path ?: return@onKeyEvent false))
                     FileCommand.RENAME -> {
-                        if (path == null || path == folder) return@onKeyEvent false
+                        if (path == null || path == dir) return@onKeyEvent false
                         naming = Naming(path.parent, Files.isDirectory(path), renaming = path)
                         refresh++
                     }
-                    FileCommand.DELETE -> if (path != null && path != folder) onDelete(path) else return@onKeyEvent false
+                    FileCommand.DELETE -> if (path != null && path != dir) onDelete(path) else return@onKeyEvent false
                     FileCommand.OPEN_CHOSEN -> {
                         if (path == null) return@onKeyEvent false
-                        // A file in its own tab (kept), a folder open or closed (K13b).
+                        // A file in its own tab (kept), a directory open or closed (K13b).
                         if (Files.isDirectory(path)) {
                             if (!open.remove(path)) open.add(path)
                             refresh++
@@ -150,18 +150,18 @@ fun FileTree(workspace: IdeFolder, modifier: Modifier = Modifier, onDelete: (Pat
                 }
                 true
             }
-            .pointerInput(folder) {
+            .pointerInput(dir) {
             awaitEachGesture {
                 val (event, down) = awaitPress()
-                // Beside the rows: the top folder's.
+                // Beside the rows: the top directory's.
                 if (event.buttons.isSecondaryPressed) menu = TreeMenu(null, place.at(down.position))
             }
         },
     ) {
         LazyColumn(Modifier.fillMaxSize(), state = list) {
             val pending = naming
-            // A new name's row goes first in its folder, as IntelliJ's and VS Code's do.
-            if (pending != null && pending.renaming == null && pending.folder == folder) item(key = "naming") { NameRow(pending, 0, workspace) { naming = null; refresh++ } }
+            // A new name's row goes first in its directory, as IntelliJ's and VS Code's do.
+            if (pending != null && pending.renaming == null && pending.dir == dir) item(key = "naming") { NameRow(pending, 0, workspace) { naming = null; refresh++ } }
             items(rows, key = { it.path.toString() }) { row ->
                 if (pending?.renaming == row.path) {
                     NameRow(pending, row.depth, workspace) { naming = null; refresh++ }
@@ -181,7 +181,7 @@ fun FileTree(workspace: IdeFolder, modifier: Modifier = Modifier, onDelete: (Pat
                         }
                     }
                 }
-                if (pending != null && pending.renaming == null && row.directory && pending.folder == row.path) NameRow(pending, row.depth + 1, workspace) { naming = null; refresh++ }
+                if (pending != null && pending.renaming == null && row.directory && pending.dir == row.path) NameRow(pending, row.depth + 1, workspace) { naming = null; refresh++ }
             }
         }
         // Over the rows' top right, as VS Code's explorer has its actions.
@@ -189,13 +189,13 @@ fun FileTree(workspace: IdeFolder, modifier: Modifier = Modifier, onDelete: (Pat
         menu?.let { shown ->
             val row = shown.row
             val into = when {
-                row == null -> folder
+                row == null -> dir
                 row.directory -> row.path
                 else -> row.path.parent
             }
             val items = buildList {
                 add(MenuItem(tr("New file"), icon = Icons.File) { startNaming(into, directory = false) })
-                add(MenuItem(tr("New folder"), icon = Icons.Folder) { startNaming(into, directory = true) })
+                add(MenuItem(tr("New directory"), icon = Icons.Directory) { startNaming(into, directory = true) })
                 add(MenuItem.SEPARATOR)
                 if (row != null) add(MenuItem(tr("Copy"), workspace.label(ditto.editormodule.Command.COPY), Icons.Copy) { FileClipboard.copy(listOf(row.path)) })
                 add(MenuItem(tr("Paste"), workspace.label(ditto.editormodule.Command.PASTE), Icons.Paste, enabled = FileClipboard.paths().isNotEmpty()) { pasteInto(into) })
@@ -213,15 +213,15 @@ fun FileTree(workspace: IdeFolder, modifier: Modifier = Modifier, onDelete: (Pat
 /** The most time between two clicks that make a double click. */
 private const val DOUBLE_CLICK_MS = 400L
 
-/** A name being typed: of a new file or folder in [folder], or, where [renaming], the new name of that. */
-private class Naming(val folder: Path, val directory: Boolean, val renaming: Path? = null)
+/** A name being typed: of a new file or directory in [dir], or, where [renaming], the new name of that. */
+private class Naming(val dir: Path, val directory: Boolean, val renaming: Path? = null)
 
 /** A right-click's menu: on [row], or beside the rows where null, at [at] in the window. */
 private class TreeMenu(val row: TreeRow?, val at: IntOffset)
 
 /** The row a name is typed in, where what it names will show: Enter makes it, Escape or a click elsewhere leaves it. */
 @Composable
-private fun NameRow(naming: Naming, depth: Int, workspace: IdeFolder, onDone: () -> Unit) {
+private fun NameRow(naming: Naming, depth: Int, workspace: IdeDirectory, onDone: () -> Unit) {
     val focus = remember { FocusRequester() }
     val start = naming.renaming?.name ?: ""
     // Renaming, the name before its extension is picked, to type over, as IntelliJ picks it.
@@ -235,7 +235,7 @@ private fun NameRow(naming: Naming, depth: Int, workspace: IdeFolder, onDone: ()
             .onFocusChanged { if (focused && !it.hasFocus) onDone(); focused = it.hasFocus },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (naming.directory) Icons.Folder else Icons.File, size = 14.dp, tint = Theme.colors.textSecondary)
+        Icon(if (naming.directory) Icons.Directory else Icons.File, size = 14.dp, tint = Theme.colors.textSecondary)
         Spacer(Modifier.width(6.dp))
         TextInput(
             start,
@@ -245,13 +245,13 @@ private fun NameRow(naming: Naming, depth: Int, workspace: IdeFolder, onDone: ()
                     made -> return@TextInput
                     typed.isBlank() -> {}
                     renamed != null -> workspace.rename(renamed, typed)
-                    else -> workspace.create(naming.folder, typed, naming.directory)
+                    else -> workspace.create(naming.dir, typed, naming.directory)
                 }
                 made = true
                 onDone()
             },
             Modifier.weight(1f),
-            placeholder = if (naming.directory) tr("Folder name") else tr("File name (a/b.kt makes folder a too)"),
+            placeholder = if (naming.directory) tr("Directory name") else tr("File name (a/b.kt makes directory a too)"),
             focusRequester = focus,
             onEscape = onDone,
             selection = picked,
@@ -261,27 +261,27 @@ private fun NameRow(naming: Naming, depth: Int, workspace: IdeFolder, onDone: ()
 }
 
 /**
- * A row of the tree: a file or folder, how deep it lies, and what it shows as: its name, or for a package holding nothing
- * but one package, the names down to the last such, joined by dots, [path] being that last folder.
+ * A row of the tree: a file or directory, how deep it lies, and what it shows as: its name, or for a package holding nothing
+ * but one package, the names down to the last such, joined by dots, [path] being that last directory.
  */
 class TreeRow(val path: Path, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name)
 
 private val TOOLING = setOf(".git", ".gradle", ".idea", ".kotlin", ".moonshine", "build", "out", "node_modules")
 
 /**
- * The rows showing: [folder]'s contents that [filter] shows, and the contents of each folder in [open], beneath it. A
- * folder within a source root ([sourceRoot] says which folders are roots) is a package, and a package holding nothing
- * but one package is joined with it, as IntelliJ's Compact Middle Packages does; no other folder is joined.
+ * The rows showing: [dir]'s contents that [filter] shows, and the contents of each directory in [open], beneath it. A
+ * directory within a source root ([sourceRoot] says which directories are roots) is a package, and a package holding nothing
+ * but one package is joined with it, as IntelliJ's Compact Middle Packages does; no other directory is joined.
  */
 fun rows(
-    folder: Path,
+    dir: Path,
     open: List<Path>,
     filter: toolkit.ui.FileVisibility.Filter = toolkit.ui.FileVisibility.Filter.ALL,
     sourceRoot: (Path) -> Boolean = { false },
 ): List<TreeRow> {
     val out = ArrayList<TreeRow>()
     // Each entry's kind asked of the file system once (a stat each), not at every comparison of the sort, and git's
-    // rules read once a folder (GitIgnore.within).
+    // rules read once a directory (GitIgnore.within).
     class Entry(val path: Path, val directory: Boolean)
     fun listed(dir: Path, most: Long = Long.MAX_VALUE): List<Entry> = runCatching {
         val shows = filter.within(dir)
@@ -311,7 +311,7 @@ fun rows(
             if (last in open) walk(last, depth + 1, dim, packaged || sourceRoot(child))
         }
     }
-    walk(folder, 0, false, sourceRoot(folder))
+    walk(dir, 0, false, sourceRoot(dir))
     return out
 }
 
@@ -344,7 +344,7 @@ private fun TreeRow(row: TreeRow, chosen: Boolean, expanded: Boolean, onSecondar
             if (row.directory) Icon(if (expanded) Icons.ChevronDown else Icons.ChevronRight, size = 12.dp, tint = colors.textMuted)
         }
         val icon = when {
-            row.directory -> Icons.Folder
+            row.directory -> Icons.Directory
             ditto.ide.code.FileLanguages.shared.languageOf(row.path) !== Language.PLAIN -> Icons.Code
             else -> Icons.File
         }

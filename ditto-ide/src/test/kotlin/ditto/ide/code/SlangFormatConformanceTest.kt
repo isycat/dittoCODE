@@ -17,7 +17,7 @@ import kotlin.test.assertEquals
  * Slang formatted as the Slang extension for VS Code (2.0.10) formats it, its language server slangd running
  * clang-format with the extension's defaults (`slang-format.py`, kept in `conformance/slang/format.json.gz`, or the dump
  * named by `ditto.ide.slang.format`): engine shaders, each also with its indents taken away, and edge cases
- * (`spirv_asm`, `};`, text beyond ASCII), in a folder without a `.clang-format` and one with. Run where the clang-format
+ * (`spirv_asm`, `};`, text beyond ASCII), in a directory without a `.clang-format` and one with. Run where the clang-format
  * it was recorded with is the one found.
  */
 class SlangFormatConformanceTest {

@@ -30,28 +30,28 @@ import toolkit.ui.Theme
 import toolkit.ui.TitleBar
 
 /**
- * The IDE's file tree as a panel of any host that works in a folder ([IdeFolder]): docked at the left, its files and
- * folders, the README previewed as the folder opens, and deleting asked first. With no folder open, it says so.
+ * The IDE's file tree as a panel of any host that works in a directory ([IdeDirectory]): docked at the left, its files and
+ * directories, the README previewed as the directory opens, and deleting asked first. With no directory open, it says so.
  */
 object FilesPanel : EditorPanel<PanelPlace> {
     override val id = "FILES"
     override val title = "Files"
-    override val icon = Icons.Folder
+    override val icon = Icons.Directory
     override val side = PanelSide.LEFT
 
     @Composable
     override fun Content(place: PanelPlace, modifier: Modifier) {
-        val folder = IdeFolder.of(place.documents)
-        if (folder == null) {
+        val directory = IdeDirectory.of(place.documents)
+        if (directory == null) {
             Box(modifier.fillMaxSize().background(Theme.colors.panel).padding(12.dp)) {
-                Label(tr("No folder open"), style = Theme.type.small, color = Theme.colors.textMuted)
+                Label(tr("No directory open"), style = Theme.type.small, color = Theme.colors.textMuted)
             }
             return
         }
-        LaunchedEffect(folder) { folder.previewReadme() }
-        FileTree(folder, modifier) { folder.deleting = it }
-        folder.deleting?.let { path ->
-            DeletePrompt(path, folder.unsavedUnder(path), onDelete = { folder.deleting = null; folder.delete(path) }, onCancel = { folder.deleting = null })
+        LaunchedEffect(directory) { directory.previewReadme() }
+        FileTree(directory, modifier) { directory.deleting = it }
+        directory.deleting?.let { path ->
+            DeletePrompt(path, directory.unsavedUnder(path), onDelete = { directory.deleting = null; directory.delete(path) }, onCancel = { directory.deleting = null })
         }
     }
 }
@@ -76,12 +76,12 @@ internal fun DeletePrompt(path: java.nio.file.Path, unsaved: List<IdeTab>, onDel
             Column(Modifier.fillMaxSize().background(Theme.colors.panel).padding(18.dp)) {
                 Label(tr("Delete {file}?", "file" to path.fileName), style = Theme.type.heading)
                 Spacer(Modifier.height(8.dp))
-                val folder = java.nio.file.Files.isDirectory(path)
+                val directory = java.nio.file.Files.isDirectory(path)
                 val names = unsaved.joinToString { it.title }
                 val said = when {
-                    unsaved.isEmpty() && folder -> tr("The folder and everything in it go to the recycle bin.")
+                    unsaved.isEmpty() && directory -> tr("The directory and everything in it go to the recycle bin.")
                     unsaved.isEmpty() -> tr("It goes to the recycle bin.")
-                    folder -> tr("The folder and everything in it go to the recycle bin, and the unsaved changes to {files} are lost.", "files" to names)
+                    directory -> tr("The directory and everything in it go to the recycle bin, and the unsaved changes to {files} are lost.", "files" to names)
                     else -> tr("It goes to the recycle bin, and the unsaved changes to {files} are lost.", "files" to names)
                 }
                 Label(said, style = Theme.type.body, color = Theme.colors.textSecondary, maxLines = 3)
@@ -99,17 +99,17 @@ internal fun DeletePrompt(path: java.nio.file.Path, unsaved: List<IdeTab>, onDel
 
 /**
  * What the IDE draws over its host's main window ([ditto.editormodule.extension.EditorExtensionHost.layer]), whichever panels
- * show: Find in Files, which the code's keys and the host's menu open, and, in a folder, a build that Gradle could not
+ * show: Find in Files, which the code's keys and the host's menu open, and, in a directory, a build that Gradle could not
  * read said once for each new failure: its files are analysed as the build last was.
  */
 @Composable
 internal fun IdeLayer(place: PanelPlace) {
     ditto.ide.ProjectFindPopup(IdeCode.of(place.documents).projectFind)
-    val folder = IdeFolder.of(place.documents) ?: return
-    LaunchedEffect(folder) {
+    val directory = IdeDirectory.of(place.documents) ?: return
+    LaunchedEffect(directory) {
         var told: String? = null
         androidx.compose.runtime.snapshotFlow { ditto.ide.gradle.GradleBuilds.revision }.collect {
-            val build = ditto.ide.gradle.GradleBuilds.buildOf(folder.folder)
+            val build = ditto.ide.gradle.GradleBuilds.buildOf(directory.dir)
             // Else what the build could not resolve, read with the rest of it: its code is analysed without it.
             val failure = build?.failure?.let { "Gradle could not read the build, so its files are analysed as it last was: ${it.lineSequence().first()}" }
                 ?: build?.model?.failures?.firstOrNull()?.let { "Gradle could not resolve all of ${it.lineSequence().first()}" }

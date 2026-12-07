@@ -16,7 +16,7 @@ class GradleModelTest {
         assertFalse(takes(listOf("moonshine/gradle/**"), path = "moonshine/gpu/Y.kt"))
         assertTrue(takes(listOf("moonshine/gpu/SpirvReads.kt"), path = "moonshine/gpu/SpirvReads.kt"))
         assertFalse(takes(listOf("moonshine/gpu/SpirvReads.kt"), path = "moonshine/gpu/Spirv.kt"))
-        assertTrue(takes(listOf("**/*.java"), path = "A.java"), "** is also no folder")
+        assertTrue(takes(listOf("**/*.java"), path = "A.java"), "** is also no directory")
         assertTrue(takes(listOf("**/*.java"), path = "a/b/A.java"))
         assertFalse(takes(listOf("**/*.java"), path = "a/b/A.kt"))
         assertTrue(takes(listOf("a/**/b/*.kt"), path = "a/b/X.kt"))
@@ -26,17 +26,17 @@ class GradleModelTest {
         assertTrue(takes(listOf("generated/"), path = "generated/a/X.kt"), "a trailing / is everything below")
         assertFalse(takes(emptyList(), listOf("**/internal/**"), "a/internal/X.kt"))
         assertTrue(takes(listOf("a+b/(c).kt"), path = "a+b/(c).kt"), "other characters are themselves")
-        assertFalse(takes(emptyList(), listOf("generated"), "generated/a/X.kt"), "an excluded folder's files are left out")
+        assertFalse(takes(emptyList(), listOf("generated"), "generated/a/X.kt"), "an excluded directory's files are left out")
         assertFalse(takes(emptyList(), listOf("**/legacy"), "a/legacy/X.kt"))
         assertTrue(takes(listOf("a/**/"), path = "a/b/c.kt"), "**/** is **")
-        assertTrue(takes(listOf("a\\*.kt"), path = "a/X.kt"), "\\ separates folders too")
+        assertTrue(takes(listOf("a\\*.kt"), path = "a/X.kt"), "\\ separates directories too")
     }
 
     @Test
-    fun aFileIsTheSetsWhosePatternsTakeItAndOfTheProjectHoldingItWhereSetsShareAFolder() {
+    fun aFileIsTheSetsWhosePatternsTakeItAndOfTheProjectHoldingItWhereSetsShareADirectory() {
         val gpu = "/b/gpu/src/commonMain/kotlin"
-        fun set(id: String, folder: String, roots: List<String>, filters: List<GradleModel.Filter>) =
-            GradleModel.SourceSet(id, id.substringBeforeLast(':'), false, roots, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), filters, folder, emptyList())
+        fun set(id: String, directory: String, roots: List<String>, filters: List<GradleModel.Filter>) =
+            GradleModel.SourceSet(id, id.substringBeforeLast(':'), false, roots, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), filters, directory, emptyList())
         val none = GradleModel.Patterns(emptyList(), emptyList())
         val logic = set(
             ":logic:main", "/b/logic", listOf("/b/logic/src/main/kotlin", "/b/logic/src/main/java", gpu),
@@ -53,7 +53,7 @@ class GradleModelTest {
         assertFalse(logic.holds(Path.of("/b/logic/src/main/java/a/J.java")), "Java by Java's")
         assertTrue(logic.holds(Path.of("/b/logic/src/main/java/acme/J.java")))
         assertTrue(logic.holds(Path.of("$gpu/moonshine/gpu/SpirvReads.kt")))
-        assertFalse(logic.holds(Path.of("$gpu/moonshine/gpu/Device.kt")), "its include leaves the rest of the folder out")
+        assertFalse(logic.holds(Path.of("$gpu/moonshine/gpu/Device.kt")), "its include leaves the rest of the directory out")
         assertEquals(":gpu:commonMain", model.sourceSetOf(Path.of("$gpu/moonshine/gpu/Device.kt"))?.id)
         assertEquals(":gpu:commonMain", model.sourceSetOf(Path.of("$gpu/moonshine/gpu/SpirvReads.kt"))?.id, "the project holding the file")
         assertEquals(":logic:main", model.sourceSetOf(Path.of("/b/logic/src/main/kotlin/L.kt"))?.id)

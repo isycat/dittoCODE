@@ -25,7 +25,7 @@ import kotlin.test.assertEquals
  * The TextMate engine against VS Code's own: the same files, grammars, theme and settings read by VS Code's tokenizer
  * (vscode-textmate and Oniguruma, taken from a VS Code install, run by node) and by ours as the editor runs it, through
  * the grammars and theme it carries, every character's colour and font style compared. Where `ditto.ide.vscode`
- * names the folder holding that reference (the script, VS Code's modules and grammars), VS Code is asked; elsewhere, as
+ * names the directory holding that reference (the script, VS Code's modules and grammars), VS Code is asked; elsewhere, as
  * in CI, what it answered last is read from `conformance/vscode`, which `ditto.ide.record` writes anew.
  */
 class VsCodeConformanceTest {
@@ -181,8 +181,8 @@ class VsCodeConformanceTest {
             }
         }
         // The grammars the editor carries, and where the reference is here, those it was taken from too.
-        val folders = listOfNotNull(bundledGrammars, reference?.resolve("ext"))
-        for (folder in folders) for (extension in folder.listDirectoryEntries().filter { it.isDirectory() }) {
+        val directories = listOfNotNull(bundledGrammars, reference?.resolve("ext"))
+        for (directory in directories) for (extension in directory.listDirectoryEntries().filter { it.isDirectory() }) {
             val syntaxes = extension.resolve("syntaxes").takeIf { it.isDirectory() } ?: continue
             for (file in syntaxes.listDirectoryEntries().filter { it.name.endsWith(".json") || it.name.endsWith(".tmLanguage") }) {
                 walk(RawData.parse(file.readText(), file.fileName.toString()), file)

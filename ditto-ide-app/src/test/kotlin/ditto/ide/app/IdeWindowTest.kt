@@ -18,21 +18,21 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The standalone IDE's window, off the screen: a folder's files, tabs, the file in front, the save prompt. */
+/** The standalone IDE's window, off the screen: a directory's files, tabs, the file in front, the save prompt. */
 class IdeWindowTest {
-    private val folder = Files.createTempDirectory("ditto-ide-app")
+    private val directory = Files.createTempDirectory("ditto-ide-app")
 
     @AfterTest
     fun cleanUp() {
-        folder.toFile().deleteRecursively()
+        directory.toFile().deleteRecursively()
     }
 
-    private fun write(path: String, text: String): Path = folder.resolve(path).also { it.parent.createDirectories() }.also { it.writeText(text) }
+    private fun write(path: String, text: String): Path = directory.resolve(path).also { it.parent.createDirectories() }.also { it.writeText(text) }
 
     @Test
     fun findInFilesOpensOnceAndTakesWhatIsTyped() {
         val game = write("src/Game.kt", "val count = 1\nval total = count + 1\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         workspace.open(game)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
@@ -53,7 +53,7 @@ class IdeWindowTest {
     @Test
     fun theStatusBarsLanguageSetsTheFilesLanguageWhichItOpensInAgain() {
         val config = write("deploy/settings.conf", "name: moonshine\nversion: 3\nplatforms:\n  - windows\n  - linux\n  - macos\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         workspace.open(config)
         val document = assertNotNull(workspace.front)
         assertEquals(Language.PLAIN, document.editor.language, "read by its name at first")
@@ -76,19 +76,19 @@ class IdeWindowTest {
         assertTrue(document.languageChosen)
         workspace.close()
         // Opened again, as after a restart: in the language it was set to.
-        val reopened = IdeTestWindow(folder)
+        val reopened = IdeTestWindow(directory)
         reopened.open(config)
         assertEquals(ditto.ide.code.languages.YamlLanguage, reopened.front?.editor?.language, "opens as it was set")
-        // Renamed in the files, its folder too, it keeps the language it was set to.
-        val renamed = assertNotNull(reopened.files.rename(folder.resolve("deploy"), "release"))
-        assertEquals(ditto.ide.code.languages.YamlLanguage, reopened.front?.editor?.language, "follows its folder's rename")
+        // Renamed in the files, its directory too, it keeps the language it was set to.
+        val renamed = assertNotNull(reopened.files.rename(directory.resolve("deploy"), "release"))
+        assertEquals(ditto.ide.code.languages.YamlLanguage, reopened.front?.editor?.language, "follows its directory's rename")
         assertEquals(renamed.resolve("settings.conf"), reopened.front?.file)
         // Auto detect sets it back to what its name says, and it opens so again.
         reopened.front!!.chooseLanguage(null)
         assertEquals(Language.PLAIN, reopened.front?.editor?.language)
         reopened.close()
-        val third = IdeTestWindow(folder)
-        third.open(folder.resolve("release/settings.conf"))
+        val third = IdeTestWindow(directory)
+        third.open(directory.resolve("release/settings.conf"))
         assertEquals(Language.PLAIN, third.front?.editor?.language)
         third.close()
     }
@@ -97,7 +97,7 @@ class IdeWindowTest {
     fun thePickersEveryFileSetsTheLanguageOfEachFileWithTheExtension() {
         val first = write("deploy/first.conf", "name: first\n")
         val second = write("deploy/second.conf", "name: second\nlist:\n  - a\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         workspace.open(first)
         val behind = assertNotNull(workspace.front)
         workspace.open(second)
@@ -118,7 +118,7 @@ class IdeWindowTest {
         assertTrue(!front.languageChosen, "set for the extension, not the file alone")
         workspace.close()
         val made = write("deploy/third.conf", "a: 1\n")
-        val again = IdeTestWindow(folder)
+        val again = IdeTestWindow(directory)
         again.open(made)
         assertEquals(ditto.ide.code.languages.YamlLanguage, again.front?.editor?.language, "a new file with it opens so")
         again.front!!.chooseLanguage(null, everyFile = true)
@@ -129,10 +129,10 @@ class IdeWindowTest {
     @Test
     fun aRightClickInTheFilesMakesANewFileThatOpens() {
         write("src/Game.kt", "val count = 1\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
-            // Beside the rows, low in the file pane: the top folder's menu, opening where the click was.
+            // Beside the rows, low in the file pane: the top directory's menu, opening where the click was.
             scene.rightClick(60f, 600f)
             scene.frames(5)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-tree-menu.png")) }
@@ -143,7 +143,7 @@ class IdeWindowTest {
             scene.key(java.awt.event.KeyEvent.VK_ENTER, char = '\n')
             scene.frames(5)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-new-file.png")) }
-            val made = folder.resolve("notes/Plan.md")
+            val made = directory.resolve("notes/Plan.md")
             assertTrue(Files.exists(made), "the file is made")
             assertEquals(made, workspace.front?.file, "and opens in front")
             assertNull(workspace.said, "made once, nothing said")
@@ -157,7 +157,7 @@ class IdeWindowTest {
         val b = write("b.txt", "b\n")
         val c = write("c.txt", "c\n")
         val d = write("d.txt", "d\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         fun names() = workspace.tabs.map { it.name }
         workspace.files.preview(a)
         assertEquals(listOf("a.txt"), names())
@@ -192,7 +192,7 @@ class IdeWindowTest {
         val long = "Moonshine™ " + "a long line of prose that keeps going, with a second mark™ and a third™ ".repeat(13)
         val tenets = write("project-tenets.md", "# Tenets\n\n**Bold** and *italic* words.\n\n$long\n\n- one\n- two\n")
         val other = write("other.txt", "other\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         workspace.files.preview(other)
         workspace.files.preview(tenets)
         assertEquals(listOf("project-tenets.md"), workspace.tabs.map { it.name }, "the preview replaced the first")
@@ -205,14 +205,14 @@ class IdeWindowTest {
     }
 
     /**
-     * The file that ended the IDE on open on 11-25 (project-tenets.md, as Isabella has it): opened from the folder as she
+     * The file that ended the IDE on open on 11-25 (project-tenets.md, as Isabella has it): opened from the directory as she
      * opened it and drawn in each of its views, the caret taken through it, each view drawn in seconds.
      */
     @Test
     fun theMarkdownFileThatEndedTheIdeOnOpenOpensAndDrawsInEveryView() {
         val text = assertNotNull(IdeWindowTest::class.java.getResource("/markdown/project-tenets.md")).readText()
         val tenets = write("project-tenets.md", text)
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             workspace.open(tenets)
             val document = assertNotNull(workspace.front)
@@ -235,12 +235,12 @@ class IdeWindowTest {
     fun altSpaceOpensQuickSearchWhichOpensAFileAndCtrlKRunsACodeCommand() {
         val game = write("src/Game.kt", "val a = 1\n")
         write("src/Other.kt", "val b = 2\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         workspace.open(game)
         val front = assertNotNull(workspace.front)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
-            scene.renderUntil("the folder's files read") { workspace.documents.folderFiles.size == 2 }
+            scene.renderUntil("the directory's files read") { workspace.documents.directoryFiles.size == 2 }
             // The keyboard in the code, as a click there puts it.
             scene.click(700f, 300f)
             scene.frames(5)
@@ -276,7 +276,7 @@ class IdeWindowTest {
         write(".editorconfig", "root = true\n")
         write("README.md", "# A game\n")
         val visibility = toolkit.ui.FileVisibility.shared
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         try {
             CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
                 scene.frames(5)
@@ -301,7 +301,7 @@ class IdeWindowTest {
         val first = write("src/First.kt", "val a = 1\n")
         val second = write("src/Second.kt", "val b = 2\n")
         write("src/Third.kt", "val c = 3\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             workspace.open(first)
             scene.frames(5)
@@ -320,7 +320,7 @@ class IdeWindowTest {
             // Its caret is where it was left, after the x.
             assertEquals("xyval a = 1\n", workspace.front?.editor?.text, "Ctrl+Tab's tab takes the keyboard")
             // Closed, the tab after it comes forward with the keys.
-            workspace.open(folder.resolve("src/Third.kt"))
+            workspace.open(directory.resolve("src/Third.kt"))
             scene.frames(5)
             scene.key(java.awt.event.KeyEvent.VK_W, java.awt.event.InputEvent.CTRL_DOWN_MASK)
             scene.frames(5)
@@ -339,9 +339,9 @@ class IdeWindowTest {
         val game = write("src/Game.kt", "val a = 1\n")
         write("src/Other.kt", "val b = 2\n")
         // The person's keymap, kept in memory alone, as the editor's tests keep theirs.
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         workspace.open(game)
-        workspace.open(folder.resolve("src/Other.kt"))
+        workspace.open(directory.resolve("src/Other.kt"))
         val front = assertNotNull(workspace.front)
         val keymap = workspace.documents.settings.keymap
         val ctrl = java.awt.event.InputEvent.CTRL_DOWN_MASK
@@ -397,7 +397,7 @@ class IdeWindowTest {
     @Test
     fun altOneHidesAndShowsTheFilesWithTheKeyboardInTheFilesOrInTheCode() {
         write("Plan.md", "# A game\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         val docks = workspace.documents.docks
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
@@ -433,7 +433,7 @@ class IdeWindowTest {
     @Test
     fun f2RenamesTheFileClickedInTheFilePane() {
         val plan = write("Plan.md", "# A game\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
             // Click down the file pane's left edge till the one file is picked (it opens in front).
@@ -451,7 +451,7 @@ class IdeWindowTest {
             scene.key(java.awt.event.KeyEvent.VK_ENTER, char = '\n')
             scene.frames(5)
             java.awt.EventQueue.invokeAndWait {}
-            assertTrue(Files.exists(folder.resolve("Notes.md")), "F2 renamed the file clicked")
+            assertTrue(Files.exists(directory.resolve("Notes.md")), "F2 renamed the file clicked")
             assertTrue(!Files.exists(plan), "and it is no longer named as it was")
         }
         workspace.close()
@@ -460,7 +460,7 @@ class IdeWindowTest {
     @Test
     fun theFilePanesKeysAreTheKeymapsAndRenameReboundToShiftF6Renames() {
         val plan = write("Plan.md", "# A game\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         // Rename on Shift+F6, as IntelliJ has it, in place of F2.
         workspace.documents.settings.keymap.assign(ditto.editormodule.Command.RENAME, toolkit.appshell.keys.KeyChord(java.awt.event.KeyEvent.VK_F6, shift = true))
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
@@ -479,9 +479,9 @@ class IdeWindowTest {
             scene.key(java.awt.event.KeyEvent.VK_ENTER, char = '\n')
             scene.frames(5)
             java.awt.EventQueue.invokeAndWait {}
-            assertTrue(Files.exists(folder.resolve("Notes.md")), "Shift+F6 renamed the file chosen")
+            assertTrue(Files.exists(directory.resolve("Notes.md")), "Shift+F6 renamed the file chosen")
             assertTrue(!Files.exists(plan))
-            assertTrue(!Files.exists(folder.resolve("Wrong.md")), "F2, no longer Rename's, renamed nothing")
+            assertTrue(!Files.exists(directory.resolve("Wrong.md")), "F2, no longer Rename's, renamed nothing")
         }
         workspace.close()
     }
@@ -499,7 +499,7 @@ class IdeWindowTest {
     @Test
     fun ctrlCAndCtrlVCopyTheFileChosenInTheFilePane() {
         write("Plan.md", "# A game\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
             pickPlan(scene, workspace)
@@ -507,7 +507,7 @@ class IdeWindowTest {
             scene.key(java.awt.event.KeyEvent.VK_V, java.awt.event.InputEvent.CTRL_DOWN_MASK)
             scene.frames(5)
             java.awt.EventQueue.invokeAndWait {}
-            assertTrue(Files.exists(folder.resolve("Plan copy.md")), "Ctrl+V pasted the copy beside it")
+            assertTrue(Files.exists(directory.resolve("Plan copy.md")), "Ctrl+V pasted the copy beside it")
         }
         workspace.close()
     }
@@ -515,7 +515,7 @@ class IdeWindowTest {
     @Test
     fun enterKeepsTheFileChosenInTheFilePaneAndDeleteAsksToDeleteIt() {
         write("Plan.md", "# A game\n")
-        val workspace = IdeTestWindow(folder)
+        val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
             pickPlan(scene, workspace)
@@ -525,27 +525,27 @@ class IdeWindowTest {
             assertTrue(!workspace.previews(workspace.tabs.single()), "Enter keeps its tab")
             scene.key(java.awt.event.KeyEvent.VK_DELETE, char = java.awt.event.KeyEvent.CHAR_UNDEFINED)
             scene.frames(5)
-            assertEquals(folder.resolve("Plan.md").toAbsolutePath().normalize(), workspace.files.deleting?.toAbsolutePath()?.normalize(), "Delete asks about the file chosen")
+            assertEquals(directory.resolve("Plan.md").toAbsolutePath().normalize(), workspace.files.deleting?.toAbsolutePath()?.normalize(), "Delete asks about the file chosen")
         }
         workspace.close()
     }
 
     @Test
-    fun aFolderOpensWithItsFilesAndAFileOpensInATab() {
+    fun aDirectoryOpensWithItsFilesAndAFileOpensInATab() {
         val source = Path.of(System.getProperty("user.dir")).resolve("../ditto-ide/src/test/resources/conformance/CodeActions.kt").normalize()
         val game = write("src/CodeActions.kt", source.toFile().readText().replace("\r\n", "\n"))
         write("README.md", "# A game\n\nIts notes.\n")
         write("data/levels.json", "{\n  \"levels\": [1, 2, 3]\n}\n")
         write("build/out.txt", "made by a tool\n")
-        val workspace = IdeTestWindow(folder)
-        // The tree: folders first, then files, by name.
-        val names = ditto.ide.module.rows(folder, androidx.compose.runtime.mutableStateListOf(folder)).map { it.path.fileName.toString() }
+        val workspace = IdeTestWindow(directory)
+        // The tree: directories first, then files, by name.
+        val names = ditto.ide.module.rows(directory, androidx.compose.runtime.mutableStateListOf(directory)).map { it.path.fileName.toString() }
         assertEquals(listOf("build", "data", "src", "README.md"), names)
         workspace.open(game)
         assertEquals(1, workspace.tabs.size)
         val front = assertNotNull(workspace.front)
         assertEquals("src/CodeActions.kt", front.path)
-        workspace.open(folder.resolve("README.md"))
+        workspace.open(directory.resolve("README.md"))
         assertEquals(2, workspace.tabs.size)
         assertEquals("README.md", workspace.front?.name)
         workspace.front = front

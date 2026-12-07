@@ -18,7 +18,7 @@ import java.util.zip.ZipFile
 
 /**
  * Where a name the code cannot resolve may be imported from: the project's other files' top-level declarations and
- * the public top-level classes of the classpath's jars and folders and of the JDK, each library read once (by its
+ * the public top-level classes of the classpath's jars and directories and of the JDK, each library read once (by its
  * path, size and time) and kept by short name.
  */
 internal object KotlinImportIndex {

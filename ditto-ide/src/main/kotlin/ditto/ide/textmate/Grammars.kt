@@ -53,9 +53,9 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
 
     companion object {
         /** The bundled grammars, then those of the person's VS Code over them. */
-        val installed: Grammars by lazy { load(listOfNotNull(bundled()) + vsCodeExtensionFolders()) }
+        val installed: Grammars by lazy { load(listOfNotNull(bundled()) + vsCodeExtensionDirectories()) }
 
-        /** Grammars from these extension folders, later ones over earlier ones, as VS Code lets an extension override a built-in. */
+        /** Grammars from these extension directories, later ones over earlier ones, as VS Code lets an extension override a built-in. */
         fun load(sources: List<ExtensionSource>): Grammars {
             val entries = LinkedHashMap<String, Entry>()
             val languages = LinkedHashMap<String, String>()
@@ -85,7 +85,7 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
         /** moonshine's own copies of the grammars it colours its languages with. */
         fun bundled(): ExtensionSource = ResourceSource
 
-        /** Orders folder names by the version at their end, as `kotlin-1.7.1` before `kotlin-1.10.0`. */
+        /** Orders directory names by the version at their end, as `kotlin-1.7.1` before `kotlin-1.10.0`. */
         private val VERSION_ORDER: Comparator<String> = Comparator { a, b ->
             val va = Regex("""(\d+(?:\.\d+)+)""").findAll(a).lastOrNull()?.value?.split('.')?.map { it.toInt() }.orEmpty()
             val vb = Regex("""(\d+(?:\.\d+)+)""").findAll(b).lastOrNull()?.value?.split('.')?.map { it.toInt() }.orEmpty()
@@ -97,11 +97,11 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
         }
 
         /** The person's VS Code: its built-in extensions and those they installed, where VS Code is found. */
-        fun vsCodeExtensionFolders(): List<ExtensionSource> {
+        fun vsCodeExtensionDirectories(): List<ExtensionSource> {
             val out = ArrayList<ExtensionSource>()
-            VsCodeInstall.find()?.let { app -> out += FolderSource("VS Code ${app.version}", app.extensions) }
+            VsCodeInstall.find()?.let { app -> out += DirectorySource("VS Code ${app.version}", app.extensions) }
             val user = Path.of(System.getProperty("user.home"), ".vscode", "extensions")
-            if (user.isDirectory()) out += FolderSource("VS Code extensions", user)
+            if (user.isDirectory()) out += DirectorySource("VS Code extensions", user)
             return out
         }
     }
@@ -123,11 +123,11 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
         fun read(path: String): String
     }
 
-    private class FolderSource(override val name: String, private val folder: Path) : ExtensionSource {
+    private class DirectorySource(override val name: String, private val directory: Path) : ExtensionSource {
         override fun extensions(): List<Extension> {
-            if (!folder.isDirectory()) return emptyList()
+            if (!directory.isDirectory()) return emptyList()
             // Several versions of one extension: the newest, as VS Code runs it.
-            val all = folder.listDirectoryEntries().filter { it.isDirectory() && it.resolve("package.json").exists() }
+            val all = directory.listDirectoryEntries().filter { it.isDirectory() && it.resolve("package.json").exists() }
             val newest = all.groupBy { it.name.substringBeforeLast('-').takeIf { _ -> Regex("""-\d+\.\d+""").containsMatchIn(it.name) } ?: it.name }
                 .values.map { versions -> versions.maxWith(compareBy(VERSION_ORDER) { it.name }) }
             return newest.map { dir ->
@@ -147,11 +147,11 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
 
         override fun extensions(): List<Extension> {
             val index = Grammars::class.java.getResourceAsStream(ROOT + "index.txt")?.bufferedReader()?.readLines().orEmpty().filter { it.isNotBlank() }
-            return index.map { folder ->
+            return index.map { directory ->
                 object : Extension {
-                    override fun manifest() = text("$folder/package.json")!!
-                    override fun has(path: String) = Grammars::class.java.getResource(ROOT + "$folder/" + clean(path)) != null
-                    override fun read(path: String) = text("$folder/" + clean(path))!!
+                    override fun manifest() = text("$directory/package.json")!!
+                    override fun has(path: String) = Grammars::class.java.getResource(ROOT + "$directory/" + clean(path)) != null
+                    override fun read(path: String) = text("$directory/" + clean(path))!!
                 }
             }
         }
@@ -180,7 +180,7 @@ class VsCodeInstall(val app: Path, val version: String) {
             candidates.add(Path.of("/usr/share/code/resources"))
             for (root in candidates) {
                 if (!root.isDirectory()) continue
-                // Newer installs keep each version in a folder of its own; the current is the newest.
+                // Newer installs keep each version in a directory of its own; the current is the newest.
                 val apps = listOf(root.resolve("resources/app"), root.resolve("app")) +
                     root.listDirectoryEntries().filter { it.isDirectory() }.sortedByDescending { Files.getLastModifiedTime(it) }.map { it.resolve("resources/app") }
                 val app = apps.firstOrNull { it.resolve("package.json").exists() && it.resolve("extensions").isDirectory() } ?: continue

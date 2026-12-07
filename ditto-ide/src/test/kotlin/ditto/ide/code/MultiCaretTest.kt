@@ -177,7 +177,7 @@ class MultiCaretTest {
 
     /**
      * The guide's picture of a rectangle of columns typed into: written to `ditto.ide.docShots` where that is given,
-     * else to the build's own folder.
+     * else to the build's own directory.
      */
     @Test
     fun aRectangleOfColumnsTypesOnEveryRow() {
@@ -192,8 +192,8 @@ class MultiCaretTest {
             scene.render()
             assertEquals("val const red = 1\nval const green = 2\nval const blue = 3\nval const alpha = 4\n", editor.text)
             assertEquals(4, editor.selections.size)
-            val folder = System.getProperty("ditto.ide.docShots")?.let { java.nio.file.Path.of(it) } ?: java.nio.file.Path.of("build", "doc-shots")
-            scene.save(scene.render(), folder.resolve("multi-caret.png"))
+            val directory = System.getProperty("ditto.ide.docShots")?.let { java.nio.file.Path.of(it) } ?: java.nio.file.Path.of("build", "doc-shots")
+            scene.save(scene.render(), directory.resolve("multi-caret.png"))
         }
     }
 

@@ -5,17 +5,17 @@ import ditto.ide.code.CodeEditor
 import java.nio.file.Path
 
 /**
- * What a host tells the IDE's code documents in one of its contexts ([IdeCode]) beyond the folder it works in, as an
+ * What a host tells the IDE's code documents in one of its contexts ([IdeCode]) beyond the directory it works in, as an
  * engine's editor does of its project: where paths show from and the code's sources are, files kept from view or only
  * read, documents of its own that hold their files' code, what Find in Files also searches and opens its own way, and
  * the tab each document shows in. Given as a service of the context ([ditto.editormodule.extension.DocumentContext.service]);
  * a host that gives none has every default.
  */
 interface IdeCodeHost {
-    /** The folder paths show from and Find in Files searches; null: the folder the host works in. */
+    /** The directory paths show from and Find in Files searches; null: the directory the host works in. */
     val root: Path? get() = null
 
-    /** Where the code's own sources are, analysed as one module where no build says; null: as the folder says ([IdeFolder.sourceDirectoryOf]). */
+    /** Where the code's own sources are, analysed as one module where no build says; null: as the directory says ([IdeDirectory.sourceDirectoryOf]). */
     val sourceDirectory: Path? get() = null
 
     /** Why [file] is kept from view, where it is; null where it shows. */

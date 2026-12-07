@@ -30,7 +30,7 @@ class IdeModule : EditorExtension {
         host.keys(IdeKeys.all + FileCommand.entries.mapNotNull { it.declaration })
         host.preferences(toolkit.appshell.PreferencesPage("Code", Icons.Code, "The colour theme of the code editors") { CodeThemePage(it) })
         host.files(CodeFiles)
-        // The folder's files at the left, in a host that works in a folder.
+        // The directory's files at the left, in a host that works in a directory.
         host.panel(FilesPanel)
         host.layer { place -> IdeLayer(place) }
     }

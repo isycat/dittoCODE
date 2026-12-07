@@ -13,8 +13,8 @@ import ditto.ide.code.HighlightKey
  * The last analysis' marks of a Kotlin file, kept beside its project (`.moonshine/cache/kotlin-marks`, one small file
  * for each source file), so a file opened again shows its colours at once, before its analysis, which a start with a
  * cold compiler takes seconds over (docs/ide-performance.md). Each is kept under a key of everything its marks are
- * made of: the file's text, its module's other sources, what it is analysed against (each library's and class folder's
- * files and the Java in its Java folders, by path, size and modified time, as its analysis read them) and the IDE's
+ * made of: the file's text, its module's other sources, what it is analysed against (each library's and class directory's
+ * files and the Java in its Java directories, by path, size and modified time, as its analysis read them) and the IDE's
  * own code and Java. A key that does not match gives nothing, so what shows is what an analysis of the same inputs
  * gives; the analysis that follows replaces it either way. One file for each source file, replaced whole each time.
  *
@@ -59,14 +59,14 @@ internal object StoredMarks {
     }
 
     /**
-     * The stamps of what an analysis reads beyond its sources: [classpath]'s files (each of a class folder's), and the
-     * `.java` files in [javaFolders] (their Kotlin is among the sources, by text).
+     * The stamps of what an analysis reads beyond its sources: [classpath]'s files (each of a class directory's), and the
+     * `.java` files in [javaDirectories] (their Kotlin is among the sources, by text).
      */
-    fun stamps(classpath: List<File>, javaFolders: List<File>): ByteArray {
+    fun stamps(classpath: List<File>, javaDirectories: List<File>): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
         val add = { value: String -> digest.update(value.toByteArray()); digest.update(0) }
         for (file in classpath) stamp(file, add) { true }
-        for (folder in javaFolders) stamp(folder, add) { it.fileName.toString().endsWith(".java") }
+        for (directory in javaDirectories) stamp(directory, add) { it.fileName.toString().endsWith(".java") }
         return digest.digest()
     }
 
@@ -170,10 +170,10 @@ internal object StoredMarks {
         digest.digest()
     }
 
-    /** Gives [add] [file]'s path, size and modified time; for a folder, each of the files in it [taken], in order. */
+    /** Gives [add] [file]'s path, size and modified time; for a directory, each of the files in it [taken], in order. */
     private fun stamp(file: File, add: (String) -> Unit, taken: (Path) -> Boolean) {
         if (file.isDirectory) {
-            add("folder ${file.path}")
+            add("directory ${file.path}")
             Files.walk(file.toPath()).use { paths ->
                 paths.filter { Files.isRegularFile(it) && taken(it) }.sorted().forEach { add("$it ${Files.size(it)} ${Files.getLastModifiedTime(it).toMillis()}") }
             }

@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
 class IdeModuleTest {
     private val scratch: Path = Files.createTempDirectory("ide-module")
     private val dialogs = object : HostDialogs {
-        override suspend fun openFile(title: String, folder: Path?, patterns: List<String>, description: String): Path? = null
+        override suspend fun openFile(title: String, directory: Path?, patterns: List<String>, description: String): Path? = null
         override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = null
     }
 

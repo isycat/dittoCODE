@@ -114,7 +114,7 @@ import org.jetbrains.kotlin.wasm.config.wasmTarget
  * compiler is given them: [CompilerPlugins].
  */
 /**
- * [javaSources]: the folders of the Java code compiled with the Kotlin (a Gradle source set's `src/main/java`), whose
+ * [javaSources]: the directories of the Java code compiled with the Kotlin (a Gradle source set's `src/main/java`), whose
  * classes Kotlin code resolves to as the compiler reads them from their sources.
  */
 class KotlinAnalysis(
@@ -166,7 +166,7 @@ class KotlinAnalysis(
     private val environment = KotlinCoreEnvironment.createForProduction(disposable, configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES).also {
         // K1's finder of Kotlin classes as Java, which the environment puts first among the project's finders: it
         // answers only for a K1 module, which K2's analysis never sets, and threw as a library's class read through its
-        // tree (a class folder's, as the Kotlin DSL's accessors are) had its annotations resolved. K2 finds no Kotlin
+        // tree (a class directory's, as the Kotlin DSL's accessors are) had its annotations resolved. K2 finds no Kotlin
         // through it; the finders of libraries' classes after it stay.
         it.project.extensionArea.getExtensionPoint<org.jetbrains.kotlin.com.intellij.psi.PsiElementFinder>(org.jetbrains.kotlin.com.intellij.psi.PsiElementFinder.EP.name)
             .unregisterExtension(org.jetbrains.kotlin.asJava.finder.JavaElementFinder::class.java)
@@ -237,7 +237,7 @@ class KotlinAnalysis(
      */
     private val distribution: List<File> = if (platform.kind == GradleModel.Platform.NATIVE && platform.home.isNotEmpty()) {
         listOf(File(platform.home, "klib/common"), File(platform.home, "klib/platform/${platform.target}"))
-            .flatMap { folder -> folder.listFiles().orEmpty().sortedBy { it.name } }
+            .flatMap { directory -> directory.listFiles().orEmpty().sortedBy { it.name } }
     } else emptyList()
 
     /** The libraries a module's code is resolved with: its own [list] of them, their [scope] (the JVM's) and their [session]. */

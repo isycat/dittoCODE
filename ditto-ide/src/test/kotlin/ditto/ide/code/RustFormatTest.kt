@@ -10,18 +10,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * rustfmt as moonshine runs it, as rust-analyzer runs it for VS Code: the toolchain's own, in the file's folder, told the
+ * rustfmt as moonshine runs it, as rust-analyzer runs it for VS Code: the toolchain's own, in the file's directory, told the
  * edition of the crate the file is in. Needs rustfmt (`rustup component add rustfmt`).
  */
 class RustFormatTest {
     private fun assumeRustfmt() = Assumptions.assumeTrue(File(RustFormat.tool("rustfmt")).isFile, "needs rustfmt")
 
-    private fun withFolder(block: (Path) -> Unit) {
-        val folder = Files.createTempDirectory("rustfmt")
+    private fun withDirectory(block: (Path) -> Unit) {
+        val directory = Files.createTempDirectory("rustfmt")
         try {
-            block(folder)
+            block(directory)
         } finally {
-            folder.toFile().deleteRecursively()
+            directory.toFile().deleteRecursively()
         }
     }
 
@@ -34,18 +34,18 @@ class RustFormatTest {
     @Test
     fun tellsRustfmtTheEditionOfTheCrateTheFileIsIn() {
         assumeRustfmt()
-        withFolder { folder ->
+        withDirectory { directory ->
             // A workspace whose member takes its edition from the workspace, as rust-analyzer reads it from Cargo.
-            Files.writeString(folder.resolve("Cargo.toml"), "[workspace]\nmembers = [\"app\"]\nresolver = \"2\"\n[workspace.package]\nedition = \"2021\"\n")
-            val app = Files.createDirectories(folder.resolve("app/src"))
-            Files.writeString(folder.resolve("app/Cargo.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition.workspace = true\n")
+            Files.writeString(directory.resolve("Cargo.toml"), "[workspace]\nmembers = [\"app\"]\nresolver = \"2\"\n[workspace.package]\nedition = \"2021\"\n")
+            val app = Files.createDirectories(directory.resolve("app/src"))
+            Files.writeString(directory.resolve("app/Cargo.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition.workspace = true\n")
             Files.writeString(app.resolve("main.rs"), "fn main() {}\n")
             val file = app.resolve("main.rs")
             assertEquals("2021", RustFormat.edition(file))
             // async fn reads in 2021, not in rustfmt's own 2015, which a file outside any crate is formatted as.
             val text = "async  fn go( ) {}\n"
             assertEquals("async fn go() {}\n", RustFormat.format(text, file, "    ").getOrThrow())
-            val loose = Files.createDirectories(folder.resolve("../${folder.fileName}-loose")).resolve("go.rs")
+            val loose = Files.createDirectories(directory.resolve("../${directory.fileName}-loose")).resolve("go.rs")
             try {
                 assertEquals(null, RustFormat.edition(loose))
                 val failure = RustFormat.format(text, loose, "    ").exceptionOrNull()
@@ -54,8 +54,8 @@ class RustFormatTest {
                 loose.parent.toFile().deleteRecursively()
             }
             // A change to the manifest is read again.
-            Files.writeString(folder.resolve("Cargo.toml"), "[workspace]\nmembers = [\"app\"]\nresolver = \"2\"\n[workspace.package]\nedition = \"2024\"\n")
-            folder.resolve("Cargo.toml").toFile().setLastModified(System.currentTimeMillis() + 5_000)
+            Files.writeString(directory.resolve("Cargo.toml"), "[workspace]\nmembers = [\"app\"]\nresolver = \"2\"\n[workspace.package]\nedition = \"2024\"\n")
+            directory.resolve("Cargo.toml").toFile().setLastModified(System.currentTimeMillis() + 5_000)
             assertEquals("2024", RustFormat.edition(file))
         }
     }
@@ -63,9 +63,9 @@ class RustFormatTest {
     @Test
     fun readsTheRustfmtTomlBesideTheFile() {
         assumeRustfmt()
-        withFolder { folder ->
-            Files.writeString(folder.resolve("rustfmt.toml"), "tab_spaces = 2\n")
-            assertEquals("fn main() {\n  let x = 1;\n}\n", RustFormat.format("fn main() { let x = 1; }\n", folder.resolve("main.rs"), "    ").getOrThrow())
+        withDirectory { directory ->
+            Files.writeString(directory.resolve("rustfmt.toml"), "tab_spaces = 2\n")
+            assertEquals("fn main() {\n  let x = 1;\n}\n", RustFormat.format("fn main() { let x = 1; }\n", directory.resolve("main.rs"), "    ").getOrThrow())
         }
     }
 

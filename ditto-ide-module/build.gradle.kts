@@ -25,7 +25,7 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
-    // Preferences in a folder of the tests' own, made fresh each run: a test neither reads the person's choices nor changes them.
+    // Preferences in a directory of the tests' own, made fresh each run: a test neither reads the person's choices nor changes them.
     val preferences = temporaryDir.resolve("preferences")
     doFirst { preferences.deleteRecursively() }
     systemProperty("moonshine.preferences.home", preferences.absolutePath)

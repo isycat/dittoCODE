@@ -62,9 +62,9 @@ internal object GradleSync {
         environment["JAVA_HOME"]?.takeIf { it.isNotBlank() }?.let { home -> File(home).takeIf { it.isDirectory } }?.let { return it }
         val executable = if (System.getProperty("os.name").startsWith("Windows")) listOf("java.exe") else listOf("java")
         val path = environment.entries.firstOrNull { it.key.equals("PATH", ignoreCase = true) }?.value ?: return null
-        for (folder in path.split(File.pathSeparator)) for (name in executable) {
-            val found = File(folder.trim('"'), name)
-            // The home of the Java the command runs: links followed (`/usr/bin/java`), the folder above its `bin`.
+        for (directory in path.split(File.pathSeparator)) for (name in executable) {
+            val found = File(directory.trim('"'), name)
+            // The home of the Java the command runs: links followed (`/usr/bin/java`), the directory above its `bin`.
             if (found.isFile) return runCatching { found.toPath().toRealPath().parent.parent.toFile() }.getOrNull()?.takeIf { File(it, "bin").isDirectory }
         }
         return null
@@ -117,7 +117,7 @@ interface IdeModel {
  * Gradle's daemon.
  */
 internal class IdeModelAction : org.gradle.tooling.BuildAction<IdeModelAction.Result> {
-    /** Each project's model's text, and the folders of the builds the build includes. */
+    /** Each project's model's text, and the directories of the builds the build includes. */
     class Result(val lines: List<String>, val included: List<String>) : java.io.Serializable
 
     /** One project's model's text. */

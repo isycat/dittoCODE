@@ -5,17 +5,17 @@
 // `expect` and `actual` are read as the compiler reads them. Each configuration is resolved on its own and leniently:
 // what resolves is given, and what does not is named with why, so one library missing leaves the rest of the build read.
 // Lines of tab-separated fields:
-//   project <path> <folder>
+//   project <path> <directory>
 //   script <project> <its build script>
-//   set <project> <name> <multiplatform|single> <source folders> <resource folders>   (folders joined by the path separator)
+//   set <project> <name> <multiplatform|single> <source directories> <resource directories>   (directories joined by the path separator)
 //   dependsOn <project> <set> <set it depends on>
-//   filter <project> <set> <source folder> <kotlin|java> <includes> <excludes>
-//       (one source folder set's own patterns on a folder of it, Kotlin's or Java's; patterns joined by U+001F)
+//   filter <project> <set> <source directory> <kotlin|java> <includes> <excludes>
+//       (one source directory set's own patterns on a directory of it, Kotlin's or Java's; patterns joined by U+001F)
 //   compilation <project> <id> <platform> <its source sets, joined by commas>
 //   target <project> <compilation> <native|wasm> <its target: Kotlin/Native's (linux_x64), wasm's (js, wasi)> <the Kotlin/Native distribution>
 //   classpath <project> <compilation> <file>
 //   uses <project> <compilation> <project used> <the used project's file it is compiled against>
-//   makes <project> <compilation> <file it makes: its classes' folders, its jar>
+//   makes <project> <compilation> <file it makes: its classes' directories, its jar>
 //   sees <project> <compilation> <compilation whose internals it sees>
 //   plugin <project> <compilation> <a compiler plugin's option: <id>:<key>=<value>>
 //   failure <project> <configuration> <why>
@@ -36,11 +36,11 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
 
     private static String field(Object value) { value.toString().replace('\t', ' ').replace('\n', ' ').replace('\r', ' ') }
 
-    private static String folders(Collection<File> files) { files.collect { it.absolutePath }.join(File.pathSeparator) }
+    private static String directories(Collection<File> files) { files.collect { it.absolutePath }.join(File.pathSeparator) }
 
     private static String patterns(Collection<String> patterns) { patterns.join('\u001F') }
 
-    // The patterns [directories] (a SourceDirectorySet) picks its folders' files by: its own, not its filter's, which
+    // The patterns [directories] (a SourceDirectorySet) picks its directories' files by: its own, not its filter's, which
     // picks its language's files (Java's takes `.java` files).
     private static void filters(Project project, String set, String language, Object directories, Closure line) {
         directories.srcDirs.each { line('filter', project.path, set, it.absolutePath, language, patterns(directories.includes), patterns(directories.excludes)) }
@@ -69,7 +69,7 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
             def kotlinSet = kotlin?.hasProperty('sourceSets') ? kotlin.sourceSets.findByName(set.name) : null
             def code = new LinkedHashSet<File>(set.java.srcDirs)
             if (kotlinSet != null) code.addAll(kotlinSet.kotlin.srcDirs)
-            line('set', project.path, set.name, 'single', folders(code), folders(set.resources.srcDirs))
+            line('set', project.path, set.name, 'single', directories(code), directories(set.resources.srcDirs))
             filters(project, set.name, 'java', set.java, line)
             if (kotlinSet != null) filters(project, set.name, 'kotlin', kotlinSet.kotlin, line)
             if (kotlinSet != null) kotlinSet.languageSettings.optInAnnotationsInUse.each { line('optIn', project.path, set.name, it) }
@@ -90,7 +90,7 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
     // compilations.
     private void multiplatform(Project project, Object kotlin, Closure line, List<File> builds) {
         kotlin.sourceSets.each { set ->
-            line('set', project.path, set.name, 'multiplatform', folders(set.kotlin.srcDirs), folders(set.resources.srcDirs))
+            line('set', project.path, set.name, 'multiplatform', directories(set.kotlin.srcDirs), directories(set.resources.srcDirs))
             filters(project, set.name, 'kotlin', set.kotlin, line)
             set.dependsOn.each { line('dependsOn', project.path, set.name, it.name) }
             set.languageSettings.optInAnnotationsInUse.each { line('optIn', project.path, set.name, it) }

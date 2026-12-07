@@ -51,7 +51,7 @@ import java.nio.file.Path
  * ([KotlinColouring.uses]).
  */
 class FindUsagesState(
-    private val folder: () -> Path,
+    private val directory: () -> Path,
     /** Opens a file: its editor, where it opened. */
     private val opener: (Path) -> CodeEditor?,
     /** Runs a jump to a use, kept for going back from ([Navigation.jump]). */
@@ -78,8 +78,8 @@ class FindUsagesState(
     // The texts the uses were found in, which the preview shows as they were.
     private var texts: Map<Path, String> = emptyMap()
 
-    /** The project's folder, which the files' paths are shown from. */
-    val root: Path get() = folder()
+    /** The project's directory, which the files' paths are shown from. */
+    val root: Path get() = directory()
 
     /** [file]'s text as the uses were found in it. */
     fun textOf(file: Path): String? = texts[file.toAbsolutePath().normalize()]

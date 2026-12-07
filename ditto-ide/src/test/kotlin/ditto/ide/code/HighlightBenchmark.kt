@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test
 
 /**
  * How long colouring a whole file takes, warm (best of eight, as a long session is), for each file the
- * `ditto.ide.bench.corpus` folder holds: through VS Code's grammars (moonshine's port of its tokenizer) and through
+ * `ditto.ide.bench.corpus` directory holds: through VS Code's grammars (moonshine's port of its tokenizer) and through
  * moonshine's own lexers. Runs when asked: `-Pditto.ide.bench=true`.
  */
 class HighlightBenchmark {

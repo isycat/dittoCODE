@@ -275,9 +275,9 @@ object CodeThemes {
     fun import(file: Path, onDone: (Result<CodeTheme>) -> Unit = {}) = later {
         val result = runCatching {
             val theme = load(file)
-            val folder = imported
-            Files.createDirectories(folder)
-            val kept = folder.resolve(file.name)
+            val directory = imported
+            Files.createDirectories(directory)
+            val kept = directory.resolve(file.name)
             if (kept.toAbsolutePath() != file.toAbsolutePath()) Files.copy(file, kept, StandardCopyOption.REPLACE_EXISTING)
             look()
             colourReady(theme)

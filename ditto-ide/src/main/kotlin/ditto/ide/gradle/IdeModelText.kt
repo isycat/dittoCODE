@@ -12,7 +12,7 @@ internal object IdeModelText {
         val sets = LinkedHashMap<String, Set>()
         val compilations = LinkedHashMap<String, Compilation>()
         val scripts = ArrayList<String>()
-        var folder = ""
+        var directory = ""
     }
 
     private class Set(val name: String, val multiplatform: Boolean, val roots: List<String>, val resources: List<String>) {
@@ -42,16 +42,16 @@ internal object IdeModelText {
     fun read(text: String): Read {
         val projects = LinkedHashMap<String, Project>()
         val failures = ArrayList<String>()
-        fun folders(field: String) = field.split(File.pathSeparator).filter { it.isNotEmpty() }
+        fun directories(field: String) = field.split(File.pathSeparator).filter { it.isNotEmpty() }
         for (line in text.lineSequence()) {
             val fields = line.split('\t')
             if (fields.size < 2) continue
             val project = projects.getOrPut(fields[1]) { Project(fields[1]) }
             fun compilation() = project.compilations[fields[2]]
             when (fields[0]) {
-                "project" -> project.folder = fields.getOrElse(2) { "" }
+                "project" -> project.directory = fields.getOrElse(2) { "" }
                 "script" -> project.scripts += fields[2]
-                "set" -> project.sets[fields[2]] = Set(fields[2], fields[3] == "multiplatform", folders(fields[4]), folders(fields.getOrElse(5) { "" }))
+                "set" -> project.sets[fields[2]] = Set(fields[2], fields[3] == "multiplatform", directories(fields[4]), directories(fields.getOrElse(5) { "" }))
                 "dependsOn" -> project.sets[fields[2]]?.dependsOn?.add(fields[3])
                 "optIn" -> project.sets[fields[2]]?.optIns?.add(fields[3])
                 "filter" -> project.sets[fields[2]]?.filters?.add(
@@ -97,7 +97,7 @@ internal object IdeModelText {
                 id(project, set.name), project.path, set.multiplatform, set.roots, set.resources, compilation.classpath.distinct(),
                 // What its friends are compiled against, which their code is read with where it is read with this set's.
                 seen.flatMap { it.classpath }.distinct() - compilation.classpath.toSet(),
-                friends, sees, set.dependsOn.filter { it in compilation.sets }.map { id(project, it) }, set.filters, project.folder, compilation.plugins.distinct(),
+                friends, sees, set.dependsOn.filter { it in compilation.sets }.map { id(project, it) }, set.filters, project.directory, compilation.plugins.distinct(),
                 platform, set.optIns.distinct(),
             )
         }

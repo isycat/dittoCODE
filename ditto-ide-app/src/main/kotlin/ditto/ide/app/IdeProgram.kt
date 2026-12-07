@@ -37,29 +37,29 @@ import toolkit.ui.rememberHover
 import kotlin.io.path.name
 
 /**
- * The standalone IDE as a program on the editor-module host: [product]'s name, working in a folder (its files at the left,
+ * The standalone IDE as a program on the editor-module host: [product]'s name, working in a directory (its files at the left,
  * from the IDE module), Find in Files in its menu, its General page in Preferences, and with no file open its start page.
  */
 fun ideProgram(product: IdeProduct): EditorProgram = EditorProgram(
     id = "ide",
     name = product.name,
-    folders = true,
+    directories = true,
     showsWarnings = true,
     menu = { state -> listOf(MenuItem(tr("Find in files…"), "Ctrl+Shift+F", Icons.Search, enabled = state.workspace != null) { IdeCode.of(state.documentContext).projectFind.open(null) }) },
     pages = { state -> listOf(PreferencesPage("General", Icons.Settings, "The interface, and the files the IDE is listed for") { GeneralPage(state, it) }) },
 ) { state -> if (state.workspace == null) StartPage(state) else Empty() }
 
-/** A folder open with no file in front: the middle stays bare, with no line saying how to open a file (F12); the files are at its left. */
+/** A directory open with no file in front: the middle stays bare, with no line saying how to open a file (F12); the files are at its left. */
 @Composable
 private fun Empty() {
     Box(Modifier.fillMaxSize().background(Theme.colors.panel))
 }
 
-/** With no folder open: open one, or one opened lately. */
+/** With no directory open: open one, or one opened lately. */
 @Composable
 private fun StartPage(state: HostDocuments) {
     val product = LocalIdeProduct.current
-    val recent = state.recentFolders
+    val recent = state.recentDirectories
     Box(Modifier.fillMaxSize().background(Theme.colors.panel), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 520.dp).padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -72,7 +72,7 @@ private fun StartPage(state: HostDocuments) {
             }
             Spacer(Modifier.height(24.dp))
             Row {
-                Button(tr("Open a folder…"), primary = true, icon = Icons.Folder, onClick = state::chooseFolder)
+                Button(tr("Open a directory…"), primary = true, icon = Icons.Directory, onClick = state::chooseDirectory)
                 Spacer(Modifier.width(8.dp))
                 Button(tr("New file"), icon = Icons.Plus, onClick = state::newDocument)
             }
@@ -80,18 +80,18 @@ private fun StartPage(state: HostDocuments) {
                 Spacer(Modifier.height(20.dp))
                 Label(tr("Opened lately"), style = Theme.type.heading, color = Theme.colors.textSecondary)
                 Spacer(Modifier.height(6.dp))
-                for (folder in recent) {
+                for (directory in recent) {
                     val hover = rememberHover()
                     Row(
                         Modifier.fillMaxWidth().height(30.dp).background(if (hover.hovered) Theme.colors.hover else Color.Transparent)
-                            .hoverable(hover.source).clickable(hover.source, indication = null) { state.openFolder(folder) }.padding(horizontal = 8.dp),
+                            .hoverable(hover.source).clickable(hover.source, indication = null) { state.openDirectory(directory) }.padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Folder, size = 14.dp, tint = Theme.colors.textSecondary)
+                        Icon(Icons.Directory, size = 14.dp, tint = Theme.colors.textSecondary)
                         Spacer(Modifier.width(8.dp))
-                        Label(folder.name, style = Theme.type.body)
+                        Label(directory.name, style = Theme.type.body)
                         Spacer(Modifier.width(10.dp))
-                        Label(folder.parent?.toString().orEmpty(), Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted)
+                        Label(directory.parent?.toString().orEmpty(), Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted)
                     }
                 }
             }
@@ -113,7 +113,7 @@ private fun GeneralPage(state: HostDocuments, modifier: Modifier) {
             tr("Puts every preference on this page back as the IDE starts with it; the keyboard's keys stay as they are"),
             enabled = interfaceSettings.changed || !offer, onReset = { interfaceSettings.reset(); chooseOffer(true) },
         ) {
-            Label(tr("How the IDE works for you, in every folder."), Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
+            Label(tr("How the IDE works for you, in every directory."), Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
         }
         toolkit.ui.ScrollColumn(Modifier.weight(1f).fillMaxWidth(), Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             Label(tr("Files"), style = Theme.type.heading)

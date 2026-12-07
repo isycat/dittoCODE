@@ -14,23 +14,23 @@ import kotlin.test.assertTrue
 
 /** The file pane hides dotfiles and what git ignores, each until its eye's menu shows it (IDE-17). */
 class FileVisibilityTest {
-    private val folder = Files.createTempDirectory("ditto-ide-visibility")
+    private val directory = Files.createTempDirectory("ditto-ide-visibility")
 
     @AfterTest
     fun cleanUp() {
-        folder.toFile().deleteRecursively()
+        directory.toFile().deleteRecursively()
     }
 
-    private fun write(path: String, text: String = ""): Path = folder.resolve(path).also { it.parent.createDirectories() }.also { it.writeText(text) }
+    private fun write(path: String, text: String = ""): Path = directory.resolve(path).also { it.parent.createDirectories() }.also { it.writeText(text) }
 
     private fun names(visibility: FileVisibility): List<String> {
-        val open = mutableStateListOf(folder, folder.resolve("src"))
-        return rows(folder, open, filter = visibility.filter(GitIgnore.of(folder))).map { folder.relativize(it.path).joinToString("/") }
+        val open = mutableStateListOf(directory, directory.resolve("src"))
+        return rows(directory, open, filter = visibility.filter(GitIgnore.of(directory))).map { directory.relativize(it.path).joinToString("/") }
     }
 
     @Test
     fun dotfilesAndIgnoredFilesEachHideAndShowOnTheirOwn() {
-        Files.createDirectories(folder.resolve(".git"))
+        Files.createDirectories(directory.resolve(".git"))
         write(".gitignore", "build/\n*.log\n")
         write(".editorconfig")
         write("build/out.txt")
@@ -59,7 +59,7 @@ class FileVisibilityTest {
         write("src/main/kotlin/Game.kt")
         val visibility = FileVisibility(kept = null)
         // In a source root, src holds main alone, and main holds kotlin alone once .keep is hidden: one row, src.main.kotlin.
-        val open = mutableStateListOf(folder)
-        assertEquals(listOf("src.main.kotlin"), rows(folder, open, sourceRoot = { it == folder }, filter = visibility.filter(null)).map { it.label })
+        val open = mutableStateListOf(directory)
+        assertEquals(listOf("src.main.kotlin"), rows(directory, open, sourceRoot = { it == directory }, filter = visibility.filter(null)).map { it.label })
     }
 }

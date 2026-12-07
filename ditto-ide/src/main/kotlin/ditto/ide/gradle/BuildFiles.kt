@@ -11,7 +11,7 @@ import java.security.MessageDigest
  * never asked again; one whose files changed is read again.
  */
 internal object BuildFiles {
-    /** The fingerprint of [files] (by what each holds) and of the folders [code] (by their files' sizes and times). */
+    /** The fingerprint of [files] (by what each holds) and of the directories [code] (by their files' sizes and times). */
     fun fingerprint(files: List<String>, code: List<String>): String {
         val digest = MessageDigest.getInstance("SHA-256")
         for (path in files) {
@@ -19,9 +19,9 @@ internal object BuildFiles {
             val file = File(path)
             if (file.isFile) digest.update(file.readBytes()) else digest.update(MISSING)
         }
-        for (folder in code) {
-            digest.update(folder.toByteArray())
-            walk(Path.of(folder)) { file ->
+        for (directory in code) {
+            digest.update(directory.toByteArray())
+            walk(Path.of(directory)) { file ->
                 digest.update(file.toString().toByteArray())
                 val attributes = runCatching { Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes::class.java) }.getOrNull()
                 digest.update(longBytes(attributes?.size() ?: -1))
@@ -42,7 +42,7 @@ internal object BuildFiles {
             stamp = stamp * 31 + file.length()
             stamp = stamp * 31 + file.lastModified()
         }
-        for (folder in code) walk(Path.of(folder)) { file ->
+        for (directory in code) walk(Path.of(directory)) { file ->
             val at = file.toFile()
             stamp = stamp * 31 + file.hashCode()
             stamp = stamp * 31 + at.length()
@@ -51,12 +51,12 @@ internal object BuildFiles {
         return stamp
     }
 
-    /** Whether a folder named [name] holds what tools make, which is no build's source. */
+    /** Whether a directory named [name] holds what tools make, which is no build's source. */
     fun isMade(name: String): Boolean = name in MADE
 
-    /** [visit] for every file under [folder] but what tools make (`build`, `.gradle`, `.git`, `.kotlin`, `out`), in a set order. */
-    private fun walk(folder: Path, visit: (Path) -> Unit) {
-        val children = runCatching { Files.list(folder).use { it.sorted().toList() } }.getOrDefault(emptyList())
+    /** [visit] for every file under [directory] but what tools make (`build`, `.gradle`, `.git`, `.kotlin`, `out`), in a set order. */
+    private fun walk(directory: Path, visit: (Path) -> Unit) {
+        val children = runCatching { Files.list(directory).use { it.sorted().toList() } }.getOrDefault(emptyList())
         for (child in children) {
             if (Files.isDirectory(child)) {
                 if (!isMade(child.fileName.toString())) walk(child, visit)

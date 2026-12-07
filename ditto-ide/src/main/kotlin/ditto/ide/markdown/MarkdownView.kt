@@ -124,7 +124,7 @@ class MarkdownViewState {
  * (task lists' boxes, footnotes): blocks laid out as the browser lays out the preview's HTML, at fractions of a pixel,
  * their margins collapsing as CSS's do, a block at a time as it scrolls into sight, the text selectable. Code blocks are
  * coloured by the code theme as the code editor colours their language. [text] is read off the interface's thread, and
- * [state] holds what it read; [base] is the folder relative links and images are found from; [onLink] is told of a link
+ * [state] holds what it read; [base] is the directory relative links and images are found from; [onLink] is told of a link
  * clicked.
  */
 @Composable
@@ -229,7 +229,7 @@ internal data class Nest(val bullets: Int = 0, val tight: Boolean = false, val i
 /** A block's margins above and below, once those of its first and last children have collapsed through it. */
 internal data class Margins(val top: Float, val bottom: Float)
 
-/** Shared rendering inputs: look, code theme, link base folder. In the live view, [live] is the block being rendered. */
+/** Shared rendering inputs: look, code theme, link base directory. In the live view, [live] is the block being rendered. */
 @androidx.compose.runtime.Stable
 internal class RenderContext(
     val look: MarkdownLook,

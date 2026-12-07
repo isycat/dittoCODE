@@ -21,7 +21,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * A Gradle build of two projects read from Gradle as the IDE reads one: each source set's folders and classpath, a
+ * A Gradle build of two projects read from Gradle as the IDE reads one: each source set's directories and classpath, a
  * project's code analysed with the project it depends on and the library it names (an annotation from a jar, as her
  * `@ReplaceReferencesWithLiteral`), its build scripts analysed as Gradle compiles them, the model kept by its files and
  * read again from Gradle only once they change. Offline, with the repository's own Gradle (its wrapper's).
@@ -95,10 +95,10 @@ class GradleBuildsTest {
         assertTrue(set.classpath.any { it.endsWith(File(jar("annotations-")).name) }, "the app compiles against its library: ${set.classpath}")
         assertEquals(listOf(":lib:main"), set.sees, "the app sees the code of the project it depends on")
         assertTrue(root.resolve("lib/src").toString() in model.sourceSets.single { it.id == ":lib:main" }.roots)
-        assertTrue(GradleBuilds.isCodeRoot(root.resolve("app/src")), "its source folder is a package root")
-        assertTrue(!GradleBuilds.isCodeRoot(root.resolve("app")), "its project folder is not")
+        assertTrue(GradleBuilds.isCodeRoot(root.resolve("app/src")), "its source directory is a package root")
+        assertTrue(!GradleBuilds.isCodeRoot(root.resolve("app")), "its project directory is not")
 
-        // The app's code resolves the library's annotation and the other project's object, with no folder named for it.
+        // The app's code resolves the library's annotation and the other project's object, with no directory named for it.
         assertEquals(emptyList(), errorsIn(app, code.toFile().readText()))
         // Going to a definition (Ctrl+click, Ctrl+Enter) from the import and from code reaches the other project's object.
         val text = code.toFile().readText()

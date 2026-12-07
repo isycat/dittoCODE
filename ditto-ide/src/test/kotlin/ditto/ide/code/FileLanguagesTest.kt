@@ -15,10 +15,10 @@ import kotlin.test.assertSame
 
 /** A file's language set by hand from the status bar: kept per file, across editors, following the file, and found by search. */
 class FileLanguagesTest {
-    private val folder: Path = Files.createTempDirectory("file-languages")
-    private val preferences = Preferences(folder.resolve("preferences"))
+    private val directory: Path = Files.createTempDirectory("file-languages")
+    private val preferences = Preferences(directory.resolve("preferences"))
 
-    private fun file(name: String, text: String = "a: 1\n"): Path = folder.resolve(name).also { it.writeText(text) }
+    private fun file(name: String, text: String = "a: 1\n"): Path = directory.resolve(name).also { it.writeText(text) }
 
     @Test
     fun aFileReadsInItsNamesLanguageUntilOneIsChosen() {
@@ -55,34 +55,34 @@ class FileLanguagesTest {
     }
 
     @Test
-    fun aMovedFileOrFolderKeepsItsFilesChoices() {
+    fun aMovedFileOrDirectoryKeepsItsFilesChoices() {
         val from = file("old.conf")
-        Files.createDirectories(folder.resolve("deploy"))
-        val inFolder = file("deploy/app.conf")
+        Files.createDirectories(directory.resolve("deploy"))
+        val inDirectory = file("deploy/app.conf")
         val languages = FileLanguages(preferences)
         languages.choose(from, YamlLanguage)
-        languages.choose(inFolder, JsonLanguage)
-        val to = folder.resolve("new.conf")
+        languages.choose(inDirectory, JsonLanguage)
+        val to = directory.resolve("new.conf")
         Files.move(from, to)
         languages.moved(from, to)
-        Files.move(folder.resolve("deploy"), folder.resolve("release"))
-        languages.moved(folder.resolve("deploy"), folder.resolve("release"))
+        Files.move(directory.resolve("deploy"), directory.resolve("release"))
+        languages.moved(directory.resolve("deploy"), directory.resolve("release"))
         val read = FileLanguages(preferences)
         assertSame(YamlLanguage, read.chosen(to))
         assertNull(read.chosen(from))
-        assertSame(JsonLanguage, read.chosen(folder.resolve("release/app.conf")))
-        assertNull(read.chosen(inFolder))
+        assertSame(JsonLanguage, read.chosen(directory.resolve("release/app.conf")))
+        assertNull(read.chosen(inDirectory))
     }
 
     @Test
     fun theNewestChoicesAreKept() {
         val languages = FileLanguages(preferences, limit = 3)
-        val first = folder.resolve("first.conf")
+        val first = directory.resolve("first.conf")
         languages.choose(first, YamlLanguage)
-        for (i in 0 until 3) languages.choose(folder.resolve("f$i.conf"), JsonLanguage)
+        for (i in 0 until 3) languages.choose(directory.resolve("f$i.conf"), JsonLanguage)
         val read = FileLanguages(preferences)
         assertNull(read.chosen(first))
-        assertSame(JsonLanguage, read.chosen(folder.resolve("f0.conf")))
+        assertSame(JsonLanguage, read.chosen(directory.resolve("f0.conf")))
     }
 
     @Test
@@ -98,7 +98,7 @@ class FileLanguagesTest {
     @Test
     fun theSamePathWrittenAnotherWayIsTheSameFile() {
         val config = file("settings.conf")
-        FileLanguages(preferences).choose(folder.resolve("x/../settings.conf"), KotlinLanguage)
+        FileLanguages(preferences).choose(directory.resolve("x/../settings.conf"), KotlinLanguage)
         assertSame(KotlinLanguage, FileLanguages(preferences).chosen(config))
     }
 

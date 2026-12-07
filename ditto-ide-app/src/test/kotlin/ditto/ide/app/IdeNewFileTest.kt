@@ -35,7 +35,7 @@ class IdeNewFileTest {
         val chosen = directory.resolve("notes.md")
         var offered: Path? = null
         val dialogs = object : HostDialogs {
-            override suspend fun openFile(title: String, folder: Path?, patterns: List<String>, description: String): Path? = null
+            override suspend fun openFile(title: String, dir: Path?, patterns: List<String>, description: String): Path? = null
             override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = chosen.also { offered = suggested }
         }
         val window = IdeTestWindow(dialogs = dialogs)

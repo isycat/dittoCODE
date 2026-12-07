@@ -18,24 +18,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import ditto.ide.CodeDocument
 import ditto.ide.module.IdeCode
-import ditto.ide.module.IdeFolder
+import ditto.ide.module.IdeDirectory
 import ditto.ide.module.IdeTab
 import java.nio.file.Path
 
 /**
  * The standalone IDE's window as [runIde] makes it, drawn by a test ([Content]): its documents, keys and interface
- * settings kept in memory alone, its files opened at once and no dialog asked; working in [folder] where one is given.
+ * settings kept in memory alone, its files opened at once and no dialog asked; working in [directory] where one is given.
  */
-internal class IdeTestWindow(folder: Path? = null, dialogs: HostDialogs = NO_DIALOGS) : AutoCloseable {
+internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_DIALOGS) : AutoCloseable {
     val program = ideProgram(TestIde)
 
     val documents: HostDocuments = ideDocuments(
         program, CoroutineScope(Dispatchers.Unconfined), preferences = null, IdeParts.of(program, shared = null), dialogs = dialogs, opensOn = Dispatchers.Unconfined,
-    ).also { documents -> folder?.let { documents.openFolder(it.toAbsolutePath().normalize()) } }
+    ).also { documents -> directory?.let { documents.openDirectory(it.toAbsolutePath().normalize()) } }
 
     val code: IdeCode get() = IdeCode.of(documents.documentContext)
 
-    val files: IdeFolder get() = checkNotNull(IdeFolder.of(documents.documentContext)) { "no folder open" }
+    val files: IdeDirectory get() = checkNotNull(IdeDirectory.of(documents.documentContext)) { "no directory open" }
 
     /** The code documents open, in their tabs' order. */
     val tabs: List<CodeDocument> get() = documents.documents.filterIsInstance<IdeTab>().map { it.document }
@@ -73,7 +73,7 @@ internal class IdeTestWindow(folder: Path? = null, dialogs: HostDialogs = NO_DIA
 
     companion object {
         val NO_DIALOGS = object : HostDialogs {
-            override suspend fun openFile(title: String, folder: Path?, patterns: List<String>, description: String): Path? = null
+            override suspend fun openFile(title: String, directory: Path?, patterns: List<String>, description: String): Path? = null
             override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = null
         }
     }

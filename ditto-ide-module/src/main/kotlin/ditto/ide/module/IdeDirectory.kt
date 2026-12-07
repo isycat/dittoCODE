@@ -13,13 +13,13 @@ import java.nio.file.Path
 import kotlin.io.path.isDirectory
 
 /**
- * The folder a host works in, as the IDE's file tree shows it ([FileTree]): its files made, renamed, copied and deleted,
+ * The directory a host works in, as the IDE's file tree shows it ([FileTree]): its files made, renamed, copied and deleted,
  * the code documents open of them following, through the host's [context]; its source roots, as its build says or
  * `src/main/kotlin` names one; its README, previewed as it opens. One a context ([of]).
  */
-class IdeFolder internal constructor(private val context: DocumentContext, private val code: IdeCode, private val toTrash: (Path) -> Boolean) {
-    /** The folder, as the host works in it. */
-    val folder: Path = checkNotNull(context.workspace) { "the host works in no folder" }.toAbsolutePath().normalize()
+class IdeDirectory internal constructor(private val context: DocumentContext, private val code: IdeCode, private val toTrash: (Path) -> Boolean) {
+    /** The directory, as the host works in it. */
+    val dir: Path = checkNotNull(context.workspace) { "the host works in no directory" }.toAbsolutePath().normalize()
 
     /** The file of the document in front, read as state. */
     val front: Path? get() = context.documentInFront?.file
@@ -33,8 +33,8 @@ class IdeFolder internal constructor(private val context: DocumentContext, priva
     }
 
     /**
-     * Whether [dir] is a source root, whose folders are packages: one its build names ([ditto.ide.gradle.GradleBuilds]),
-     * else `kotlin` or `java` in a source set's folder of `src`.
+     * Whether [dir] is a source root, whose directories are packages: one its build names ([ditto.ide.gradle.GradleBuilds]),
+     * else `kotlin` or `java` in a source set's directory of `src`.
      */
     fun isSourceRoot(dir: Path): Boolean {
         if (ditto.ide.gradle.GradleBuilds.isCodeRoot(dir)) return true
@@ -51,18 +51,18 @@ class IdeFolder internal constructor(private val context: DocumentContext, priva
         context.keep(file)
     }
 
-    /** Opens the README.md at the folder's root as a preview, where it has one and nothing is open, as VS Code and IntelliJ IDEA do. */
+    /** Opens the README.md at the directory's root as a preview, where it has one and nothing is open, as VS Code and IntelliJ IDEA do. */
     fun previewReadme() {
         if (context.documentInFront != null || code.tabs.isNotEmpty()) return
-        readmeOf(folder)?.let(::preview)
+        readmeOf(dir)?.let(::preview)
     }
 
     /**
-     * Makes [name] in [folder]: a file, opened in a tab, or a folder where [directory]; a name with `/` in it (`a/b.kt`)
-     * makes the folders on its way too, as IntelliJ's New File does. Null, and why said, where it cannot.
+     * Makes [name] in [dir]: a file, opened in a tab, or a directory where [directory]; a name with `/` in it (`a/b.kt`)
+     * makes the directories on its way too, as IntelliJ's New File does. Null, and why said, where it cannot.
      */
-    fun create(folder: Path, name: String, directory: Boolean): Path? {
-        val path = checkedName(folder, name) ?: return null
+    fun create(dir: Path, name: String, directory: Boolean): Path? {
+        val path = checkedName(dir, name) ?: return null
         return try {
             if (directory) Files.createDirectories(path) else {
                 Files.createDirectories(path.parent)
@@ -71,7 +71,7 @@ class IdeFolder internal constructor(private val context: DocumentContext, priva
             }
             path
         } catch (failure: java.io.IOException) {
-            context.log.warning("Could not make ${folder.relativize(path)}: ${failure.message ?: failure::class.simpleName}")
+            context.log.warning("Could not make ${dir.relativize(path)}: ${failure.message ?: failure::class.simpleName}")
             null
         }
     }
@@ -101,12 +101,12 @@ class IdeFolder internal constructor(private val context: DocumentContext, priva
     }
 
     /**
-     * Copies [from] (a file, or a folder with all it holds) into [folder], as IntelliJ's paste does: where the name is
+     * Copies [from] (a file, or a directory with all it holds) into [dir], as IntelliJ's paste does: where the name is
      * taken, `name copy.ext`, then `name copy 2.ext`. The copy's path, or null, and why said, where it cannot.
      */
-    fun copy(from: Path, folder: Path): Path? {
+    fun copy(from: Path, dir: Path): Path? {
         if (!Files.exists(from)) return null
-        if (Files.isDirectory(from) && folder.startsWith(from)) {
+        if (Files.isDirectory(from) && dir.startsWith(from)) {
             context.log.warning("${from.fileName} cannot be copied into itself")
             return null
         }
@@ -114,11 +114,11 @@ class IdeFolder internal constructor(private val context: DocumentContext, priva
         val dot = full.lastIndexOf('.').takeIf { it > 0 && !Files.isDirectory(from) } ?: full.length
         val stem = full.substring(0, dot)
         val extension = full.substring(dot)
-        var to = folder.resolve(full)
+        var to = dir.resolve(full)
         var n = 0
         while (Files.exists(to)) {
             n++
-            to = folder.resolve("$stem copy${if (n > 1) " $n" else ""}$extension")
+            to = dir.resolve("$stem copy${if (n > 1) " $n" else ""}$extension")
         }
         return try {
             from.toFile().copyRecursively(to.toFile(), overwrite = false)
@@ -129,7 +129,7 @@ class IdeFolder internal constructor(private val context: DocumentContext, priva
         }
     }
 
-    /** The file or folder the person asked to delete, which the files panel asks about before it goes; null while none is. */
+    /** The file or directory the person asked to delete, which the files panel asks about before it goes; null while none is. */
     var deleting: Path? by androidx.compose.runtime.mutableStateOf(null)
 
     /** The code documents open under [path] with unsaved changes, which deleting it loses. */
@@ -146,35 +146,35 @@ class IdeFolder internal constructor(private val context: DocumentContext, priva
         }
     }
 
-    /** [name] in [folder], where it is a name there that is not taken; null, and why said, where it is not. */
-    private fun checkedName(folder: Path, name: String): Path? {
+    /** [name] in [dir], where it is a name there that is not taken; null, and why said, where it is not. */
+    private fun checkedName(dir: Path, name: String): Path? {
         val trimmed = name.trim().trim('/', '\\')
-        val path = runCatching { folder.resolve(trimmed).normalize() }.getOrNull()
+        val path = runCatching { dir.resolve(trimmed).normalize() }.getOrNull()
         return when {
             trimmed.isEmpty() -> null
-            path == null || !path.startsWith(folder) -> null.also { context.log.warning("$name is not a name for a file there") }
-            Files.exists(path) -> null.also { context.log.warning("${folder.relativize(path)} is there already") }
+            path == null || !path.startsWith(dir) -> null.also { context.log.warning("$name is not a name for a file there") }
+            Files.exists(path) -> null.also { context.log.warning("${dir.relativize(path)} is there already") }
             else -> path
         }
     }
 
     companion object {
-        /** The folder [context] works in, as the file tree shows it; null where it works in none. */
-        fun of(context: DocumentContext): IdeFolder? {
+        /** The directory [context] works in, as the file tree shows it; null where it works in none. */
+        fun of(context: DocumentContext): IdeDirectory? {
             if (context.workspace == null) return null
-            return context.shared(IdeFolder::class) { IdeFolder(context, IdeCode.of(context), ::systemTrash) }
+            return context.shared(IdeDirectory::class) { IdeDirectory(context, IdeCode.of(context), ::systemTrash) }
         }
 
-        /** Where the Kotlin sources of the folder at [folder] are: its `src`, else the folder itself. */
-        fun sourceDirectoryOf(folder: Path): Path = folder.resolve("src").takeIf { it.isDirectory() } ?: folder
+        /** Where the Kotlin sources of the directory at [dir] are: its `src`, else the directory itself. */
+        fun sourceDirectoryOf(dir: Path): Path = dir.resolve("src").takeIf { it.isDirectory() } ?: dir
 
         /**
-         * The README.md at [folder]'s root, that name first, else one named so in another case; null where there is none.
-         * Its name as the folder lists it, which a file system that ignores case (Windows', macOS') keeps as it was made.
+         * The README.md at [dir]'s root, that name first, else one named so in another case; null where there is none.
+         * Its name as the directory lists it, which a file system that ignores case (Windows', macOS') keeps as it was made.
          */
-        fun readmeOf(folder: Path): Path? {
+        fun readmeOf(dir: Path): Path? {
             val named = runCatching {
-                Files.list(folder).use { files -> files.filter { it.fileName.toString().equals(README, ignoreCase = true) && Files.isRegularFile(it) }.toList() }
+                Files.list(dir).use { files -> files.filter { it.fileName.toString().equals(README, ignoreCase = true) && Files.isRegularFile(it) }.toList() }
             }.getOrDefault(emptyList())
             return named.firstOrNull { it.fileName.toString() == README } ?: named.minByOrNull { it.fileName.toString() }
         }
@@ -194,8 +194,8 @@ val FILE_KEYS = KeyContext("files", "Files")
 
 /** What the file tree runs while it has the keyboard, on the file chosen: the host's editing commands, and opening it. */
 enum class FileCommand(val command: Command?, val declaration: KeyDeclaration?) {
-    /** The file chosen in a tab of its own, kept, or the folder chosen opened or closed. */
-    OPEN_CHOSEN(null, KeyDeclaration("open-chosen", "Open the file chosen", "Opens the file chosen in the files in a tab, or opens or closes the folder chosen", FILE_KEYS, listOf(KeyChord(java.awt.event.KeyEvent.VK_ENTER)))),
+    /** The file chosen in a tab of its own, kept, or the directory chosen opened or closed. */
+    OPEN_CHOSEN(null, KeyDeclaration("open-chosen", "Open the file chosen", "Opens the file chosen in the files in a tab, or opens or closes the directory chosen", FILE_KEYS, listOf(KeyChord(java.awt.event.KeyEvent.VK_ENTER)))),
     COPY(Command.COPY, null),
     PASTE(Command.PASTE, null),
     RENAME(Command.RENAME, null),

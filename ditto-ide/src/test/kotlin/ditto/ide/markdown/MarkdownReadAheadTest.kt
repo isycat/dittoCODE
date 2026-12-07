@@ -11,13 +11,13 @@ import kotlin.test.assertNotSame
 
 class MarkdownReadAheadTest {
     @TempDir
-    lateinit var folder: Path
+    lateinit var directory: Path
 
     private val source = "# Read ahead\r\n\r\nSome *text* with a [link][a] and a footnote.[^1]\r\n\r\n- [ ] a task\r\n\r\n| a | b |\r\n|---|---|\r\n| 1 | 2 |\r\n\r\n[a]: https://example.com\r\n[^1]: The note.\r\n"
 
     @Test
     fun aFileReadAheadIsTheDocumentAParseOfItsTextGives() {
-        val file = folder.resolve("notes.md").also { Files.writeString(it, source) }
+        val file = directory.resolve("notes.md").also { Files.writeString(it, source) }
         Markdown.readAhead(file).join()
         val text = CodeDocuments.lines(source)
         val taken = Markdown.parse(text)
@@ -28,7 +28,7 @@ class MarkdownReadAheadTest {
 
     @Test
     fun otherTextIsReadAsEver() {
-        val file = folder.resolve("other.md").also { Files.writeString(it, source) }
+        val file = directory.resolve("other.md").also { Files.writeString(it, source) }
         Markdown.readAhead(file).join()
         assertEquals(dump(Markdown.parse(CodeDocuments.lines(source))), dump(Markdown.parse(CodeDocuments.lines(source))))
         val other = "Just *this*.\n"
@@ -37,7 +37,7 @@ class MarkdownReadAheadTest {
 
     @Test
     fun aFileThatIsNotMarkdownIsNotReadAhead() {
-        val file = folder.resolve("Main.kt").also { Files.writeString(it, "# not a heading\n") }
+        val file = directory.resolve("Main.kt").also { Files.writeString(it, "# not a heading\n") }
         Markdown.readAhead(file).join()
         assertEquals("Document[] Heading[0:0-15] Text[0:2-15]", dump(Markdown.parse("# not a heading\n")))
     }

@@ -11,7 +11,7 @@ import kotlin.io.path.name
 
 /**
  * Searching every text file of a project for a [FindQuery], as IntelliJ's Find in Files searches a project: its own
- * files, not what tools make or keep (build output, Gradle's and Git's folders, moonshine's caches), each file's
+ * files, not what tools make or keep (build output, Gradle's and Git's directories, moonshine's caches), each file's
  * unsaved text where it is open, those a file mask names where one is given.
  */
 object ProjectFind {
@@ -31,7 +31,7 @@ object ProjectFind {
         }
     }
 
-    /** Folders no project search looks in: what build tools, version control and moonshine itself keep. */
+    /** Directories no project search looks in: what build tools, version control and moonshine itself keep. */
     private val SKIPPED = setOf(".git", ".gradle", ".idea", ".kotlin", ".moonshine", "build", "out", "node_modules")
 
     /** [root]'s files to search, in path order. */

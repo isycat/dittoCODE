@@ -26,7 +26,7 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
-    // Preferences in a folder of the tests' own, made fresh each run: a test neither reads the person's choices (their
+    // Preferences in a directory of the tests' own, made fresh each run: a test neither reads the person's choices (their
     // format on save, their code theme) nor changes them.
     val preferences = temporaryDir.resolve("preferences")
     doFirst { preferences.deleteRecursively() }

@@ -11,7 +11,7 @@ import java.nio.file.Path
  * Type keeps one: the file opens in it again until it is set back to auto detect. A file no choice names is read in the
  * language every file with its extension was set to ([associate]), as VS Code's file associations, else in the one its
  * name says ([Language.forFile]). Both are kept among the editor's preferences: a file's by its absolute path, the
- * newest [LIMIT], following a file or folder the IDE renames.
+ * newest [LIMIT], following a file or directory the IDE renames.
  */
 class FileLanguages(private val preferences: Preferences?, private val limit: Int = LIMIT) {
     // The choices as last read or written, oldest first: each file's absolute path, normalized, to its language's id.
@@ -63,7 +63,7 @@ class FileLanguages(private val preferences: Preferences?, private val limit: In
         if (language != null) choices[key(file)] = language.id
     }
 
-    /** [from], a file or a folder, moved to [to]: the choices of it and of every file under it are those of their new places. */
+    /** [from], a file or a directory, moved to [to]: the choices of it and of every file under it are those of their new places. */
     fun moved(from: Path, to: Path) {
         val source = key(from)
         if (chosen.keys.none { it.startsWith(source) }) return

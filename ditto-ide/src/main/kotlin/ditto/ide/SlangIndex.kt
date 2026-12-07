@@ -399,17 +399,17 @@ object SlangDeclarationReader {
 
 /**
  * What a shader sees: its own declarations and those of every module it imports, however deep, found as slangc finds
- * them, beside the shader, in the project's `shaders` folder, in its [assets] folder and in the engine's shader
+ * them, beside the shader, in the project's `shaders` directory, in its [assets] directory and in the engine's shader
  * [modules]. Each module is read once until its file changes; [unsaved] gives the text of a module edited and not yet
  * saved, which is read in its file's place.
  */
 class SlangIndex(private val assets: Path, private val modules: List<Path>, private val unsaved: (Path) -> String? = { null }) {
     private val read = HashMap<Path, Pair<FileTime, SlangDeclarations>>()
 
-    /** The file [reference], as an import names it, is in, imported from [folder]; null where none is found. */
-    fun resolve(reference: String, folder: Path): Path? {
+    /** The file [reference], as an import names it, is in, imported from [directory]; null where none is found. */
+    fun resolve(reference: String, directory: Path): Path? {
         val relative = if (reference.endsWith(".slang")) reference else reference.replace('.', '/') + ".slang"
-        for (base in listOf(folder, assets.resolve("shaders"), assets) + modules) {
+        for (base in listOf(directory, assets.resolve("shaders"), assets) + modules) {
             for (candidate in listOf(relative, relative.replace('_', '-'))) {
                 val path = runCatching { base.resolve(candidate).normalize() }.getOrNull() ?: continue
                 if (path.exists() && path.isRegularFile()) return path
@@ -438,8 +438,8 @@ class SlangIndex(private val assets: Path, private val modules: List<Path>, priv
         val seen = HashSet<Path>().apply { add(file.toAbsolutePath().normalize()) }
         val pending = ArrayDeque(own.imports.map { it to file.parent })
         while (pending.isNotEmpty() && seen.size < MAX_MODULES) {
-            val (reference, folder) = pending.removeFirst()
-            val module = resolve(reference, folder)?.toAbsolutePath()?.normalize() ?: continue
+            val (reference, directory) = pending.removeFirst()
+            val module = resolve(reference, directory)?.toAbsolutePath()?.normalize() ?: continue
             if (!seen.add(module)) continue
             val declarations = declarations(module) ?: continue
             found += declarations.symbols.filter { it.scope == null }
@@ -454,8 +454,8 @@ class SlangIndex(private val assets: Path, private val modules: List<Path>, priv
         val seen = LinkedHashSet<Path>()
         val pending = ArrayDeque((declarations(start)?.imports ?: return seen).map { it to start.parent })
         while (pending.isNotEmpty() && seen.size < MAX_MODULES) {
-            val (reference, folder) = pending.removeFirst()
-            val module = resolve(reference, folder)?.toAbsolutePath()?.normalize() ?: continue
+            val (reference, directory) = pending.removeFirst()
+            val module = resolve(reference, directory)?.toAbsolutePath()?.normalize() ?: continue
             if (module == start || !seen.add(module)) continue
             for (next in declarations(module)?.imports.orEmpty()) pending.addLast(next to module.parent)
         }

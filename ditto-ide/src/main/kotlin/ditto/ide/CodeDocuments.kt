@@ -111,7 +111,7 @@ class CodeDocument internal constructor(
     var encoding: TextEncoding = encoding
         internal set
 
-    /** Where it lies, as shown: an asset's path, or a file's path from the host's folder. */
+    /** Where it lies, as shown: an asset's path, or a file's path from the host's directory. */
     var path by mutableStateOf(path)
         internal set
 
@@ -238,7 +238,7 @@ interface CodeLog {
 
 /** What the code documents need from the application that holds them. */
 interface CodeHost {
-    /** The folder its files are of: paths show from it, and Find in Files searches it. */
+    /** The directory its files are of: paths show from it, and Find in Files searches it. */
     val root: Path
 
     /** Where the Kotlin its files hold is compiled from, the module's sources; null for none. */
@@ -359,7 +359,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /**
      * A document whose text [store] keeps, open with [text] (its unsaved text, or what is saved), [saved] what its file
-     * holds: shown as [path], read as [file] for its language and its folder.
+     * holds: shown as [path], read as [file] for its language and its directory.
      */
     fun adopt(path: String, text: String, saved: String, file: Path, encoding: TextEncoding, store: TextStore): CodeDocument =
         CodeDocument(this, path, text, saved, file, encoding, store).also { opened ->
@@ -503,7 +503,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** Every file open here, with its text as it stands, unsaved edits included. */
     fun openTexts(): Map<Path, String> = documents.associate { it.file to it.editor.text }
 
-    /** Find in Files over the host's folder. */
+    /** Find in Files over the host's directory. */
     val projectFind: ProjectFindState get() = host.projectFind
 
     /** The Kotlin files and dialects' files of declarations open here, each with its text as it stands, unsaved edits included. */

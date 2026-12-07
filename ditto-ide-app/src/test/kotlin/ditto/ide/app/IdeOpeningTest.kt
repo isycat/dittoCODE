@@ -52,9 +52,9 @@ class IdeOpeningTest {
         val window = IdeTestWindow()
         try { CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
             scene.frames(5)
-            window.documents.openFolder(small)
+            window.documents.openDirectory(small)
             scene.frames(20)
-            window.documents.openFolder(directory.toAbsolutePath().normalize())
+            window.documents.openDirectory(directory.toAbsolutePath().normalize())
             var slowest = 0L
             val started = System.nanoTime()
             var frames = 0

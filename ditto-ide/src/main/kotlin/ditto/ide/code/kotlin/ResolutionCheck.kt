@@ -34,7 +34,7 @@ object ResolutionCheck {
 
     /**
      * Checks the Kotlin files (`.kt`) and Gradle scripts (`.gradle.kts`) under [root], whose modules are read from [sourceDirectory] where no
-     * build says (the folder the IDE opened's, `Workspace.sourceDirectoryOf`). Waits for Gradle at most [gradleMinutes].
+     * build says (the directory the IDE opened's, `Workspace.sourceDirectoryOf`). Waits for Gradle at most [gradleMinutes].
      * Tells [out] of each module as it is checked.
      */
     fun check(root: Path, sourceDirectory: Path?, out: PrintStream, gradleMinutes: Long = 15): Result {
@@ -95,18 +95,18 @@ object ResolutionCheck {
             }
         }
         if (result.outside.isNotEmpty()) {
-            val folders = result.outside.groupingBy { root.relativize(it.parent).toString() }.eachCount()
-            out.println("${result.outside.size} Kotlin files are code of no source set or scripts of no project, not checked: " + folders.entries.take(EXAMPLES).joinToString(", ") { "${it.key} (${it.value})" } + if (folders.size > EXAMPLES) ", ..." else "")
+            val directories = result.outside.groupingBy { root.relativize(it.parent).toString() }.eachCount()
+            out.println("${result.outside.size} Kotlin files are code of no source set or scripts of no project, not checked: " + directories.entries.take(EXAMPLES).joinToString(", ") { "${it.key} (${it.value})" } + if (directories.size > EXAMPLES) ", ..." else "")
         }
         val failing = result.files.count { it.errors.isNotEmpty() }
         out.println("${result.files.size} files, $failing with errors: ${result.errors} errors, ${result.unresolved} unresolved")
     }
 
-    /** The Kotlin files under [root], but those in folders tools make. */
+    /** The Kotlin files under [root], but those in directories tools make. */
     private fun kotlinFiles(root: Path): List<Path> {
         val found = ArrayList<Path>()
-        fun walk(folder: Path) {
-            val children = runCatching { Files.list(folder).use { it.sorted().toList() } }.getOrDefault(emptyList())
+        fun walk(directory: Path) {
+            val children = runCatching { Files.list(directory).use { it.sorted().toList() } }.getOrDefault(emptyList())
             for (child in children) {
                 if (child.isDirectory()) {
                     if (!BuildFiles.isMade(child.name)) walk(child)
