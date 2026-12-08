@@ -1,0 +1,13 @@
+Kotlin compiler code under the Netscape Public License 1.1: source code
+
+Two source files of the Kotlin compiler, derived from Rhino (C) 1997-1999 Netscape Communications Corporation by way
+of GWT, are Covered Code under the Netscape Public License 1.1 (rhino_LICENSE.txt):
+
+  js/js.parser/src/org/jetbrains/kotlin/js/parser/ErrorReporter.java
+  js/js.parser/src/org/jetbrains/kotlin/js/parser/parserExceptions.kt
+
+moonshine distributes them unmodified, compiled into kotlin-compiler-embeddable-2.3.20.jar. Their source code is
+available under the terms of the Netscape Public License 1.1 from the Kotlin repository at the version shipped:
+
+  https://github.com/JetBrains/kotlin/tree/v2.3.20/js/js.parser/src/org/jetbrains/kotlin/js/parser
+  and from Maven Central as org.jetbrains.kotlin:kotlin-compiler-embeddable:2.3.20 (its -sources.jar).

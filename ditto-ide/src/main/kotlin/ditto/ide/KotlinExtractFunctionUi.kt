@@ -26,7 +26,7 @@ import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinColouring
 import ditto.ide.code.kotlin.KotlinExtractFunction
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.EditorPopup
 
 /**
@@ -95,13 +95,13 @@ class KotlinExtractFunctionUi(
             }
             val at = editor.primary.caret
             if (candidates.size == 1) chooseTarget(candidates.single(), text, revision, at)
-            else offer(tr("Expressions"), candidates.map { it.label }, candidates.map { listOf(it.range) }, at, revision) { chooseTarget(candidates[it], text, revision, at) }
+            else offer("Expressions".loc, candidates.map { it.label }, candidates.map { listOf(it.range) }, at, revision) { chooseTarget(candidates[it], text, revision, at) }
         }.also { work = it }
     }
 
     private fun chooseTarget(candidate: KotlinColouring.ExtractCandidate, text: String, revision: Long, at: Place) {
         if (candidate.targets.size <= 1) return extract(candidate, 0, text, revision, at)
-        offer(tr("Extract into"), candidate.targets, candidate.targets.map { listOf(candidate.range) }, at, revision) { extract(candidate, it, text, revision, at) }
+        offer("Extract into".loc, candidate.targets, candidate.targets.map { listOf(candidate.range) }, at, revision) { extract(candidate, it, text, revision, at) }
     }
 
     /** Opens a list of [items], the [chosen] one's [previews] marked. */
@@ -133,7 +133,7 @@ class KotlinExtractFunctionUi(
             if (made.conflicts.isEmpty()) return@launch apply(extracted, text)
             // IntelliJ's conflicts dialog: what it breaks, to extract anyway or not.
             offer(
-                tr("Problems found"), listOf(tr("Extract anyway"), tr("Cancel")), listOf(listOf(candidate.range), emptyList()), at, revision, chosen = 1, notes = made.conflicts,
+                "Problems found".loc, listOf("Extract anyway".loc, "Cancel".loc), listOf(listOf(candidate.range), emptyList()), at, revision, chosen = 1, notes = made.conflicts,
             ) { if (it == 0) apply(extracted, text) }
         }
     }
@@ -146,7 +146,7 @@ class KotlinExtractFunctionUi(
             EditKind.INTENTION,
             extracted.change.edits.map { CodeEditor.Replacement(buffer.placeOf(it.start), buffer.placeOf(it.end), it.text) },
             listOf(Selection(editor.primary.caret)),
-            title = tr("Extract function {name}", "name" to extracted.name),
+            title = "Extract function {name}".loc("name" to extracted.name),
         )
         if (!applied) return
         val ranges = listOf(extracted.declared) + extracted.calls

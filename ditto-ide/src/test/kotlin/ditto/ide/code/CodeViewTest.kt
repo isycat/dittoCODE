@@ -272,13 +272,13 @@ class CodeViewTest {
             assertTrue(word.top in 0f..300f, "the problem in sight")
             // On the name the highlighter underlines: its words, under the line, once the pointer has rested there for
             // IntelliJ's tooltip delay, and not before (a tip is laid out only in a frame after it is due).
-            val rested = System.nanoTime()
+            val rested = scene.time
             scene.move(word.left, word.center.y)
             scene.render()
             assertEquals(problem.message, view.problemTip?.text)
             assertEquals(null, view.tipShownAt, "not before IntelliJ's tooltip delay")
             scene.renderUntil("the problem's words under its line") { view.tipShownAt != null }
-            assertTrue(System.nanoTime() - rested >= 500_000_000, "after the delay")
+            assertTrue(scene.time - rested >= 500_000_000, "after the delay")
             val below = assertNotNull(view.tipShownAt)
             assertEquals(word.bottom, below.top)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("problem-tip-code.png")) }

@@ -11,7 +11,7 @@ import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.parser.MarkdownParser
 import toolkit.text.SourceText
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * Markdown's fold regions as IntelliJ IDEA finds them (its Markdown plugin's MarkdownFoldingBuilder, read from 2025.3,
@@ -41,7 +41,7 @@ internal object IntelliJMarkdownFolding : FoldingProvider {
         fun textOf(node: ASTNode) = text.substring(node.startOffset, node.endOffset)
         fun placeholder(node: ASTNode): String {
             val shown = shorten(textOf(node))
-            return NAMES[node.type]?.let { tr("{kind}: {text}", "kind" to tr(it), "text" to shown) } ?: shown
+            return NAMES[node.type]?.let { "{kind}: {text}".loc("kind" to it.loc, "text" to shown) } ?: shown
         }
         // A region of [node] from [start] to [end], where it lies across lines.
         fun add(node: ASTNode, start: Int = node.startOffset, end: Int = node.endOffset) {
@@ -71,7 +71,7 @@ internal object IntelliJMarkdownFolding : FoldingProvider {
         val marks = tree.children.filter { node ->
             node.type == MarkdownElementTypes.HTML_BLOCK && node.children.firstOrNull()?.let { it.type == MarkdownTokenTypes.HTML_BLOCK_CONTENT && textOf(it) == TOC } == true
         }
-        for (i in 0 until marks.size / 2) out += FoldRegion(marks[2 * i].startOffset, marks[2 * i + 1].endOffset, tr("table of contents"), collapsedByDefault = true)
+        for (i in 0 until marks.size / 2) out += FoldRegion(marks[2 * i].startOffset, marks[2 * i + 1].endOffset, "table of contents".loc, collapsedByDefault = true)
         // One region a range, the first made: IntelliJ's folding model takes no second of the same range (a nested list's
         // item, where its list is all of it).
         return out.distinctBy { it.start to it.end }

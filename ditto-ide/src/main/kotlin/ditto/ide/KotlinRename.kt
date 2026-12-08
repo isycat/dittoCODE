@@ -24,7 +24,7 @@ import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinColouring
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.model.Edit
 import toolkit.ui.model.SharedStep
 import java.nio.file.Files
@@ -301,7 +301,7 @@ class KotlinRename(private val editor: CodeEditor, private val document: CodeDoc
             if (still.isEmpty()) return null
             val renamed = StringBuilder(raw)
             for (range in still.sortedByDescending { it.first }) renamed.replace(toRaw[range.first], toRaw[range.last + 1], newName)
-            return ModuleChange.written(documents, path, bytes, read.encoding, renamed.toString(), tr("Rename {old} to {new}", "old" to oldName, "new" to newName))
+            return ModuleChange.written(documents, path, bytes, read.encoding, renamed.toString(), "Rename {old} to {new}".loc("old" to oldName, "new" to newName))
         }
     }
 }

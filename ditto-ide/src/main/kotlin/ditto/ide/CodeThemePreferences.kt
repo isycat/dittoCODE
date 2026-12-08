@@ -15,7 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.Button
 import toolkit.ui.Checkbox
 import toolkit.ui.Dropdown
@@ -54,7 +54,7 @@ fun CodeThemePage(modifier: Modifier) {
     }
     Column(modifier.fillMaxWidth()) {
         PreferencesPageHeader(
-            tr("Back to the default theme, {theme}, on the window's background, and files not formatted on save", "theme" to (default?.label ?: "GitHub Dark Default")),
+            "Back to the default theme, {theme}, on the window's background, and files not formatted on save".loc("theme" to (default?.label ?: "GitHub Dark Default")),
             enabled = CodeThemes.currentId != CodeThemes.DEFAULT_ID || CodeFormat.onSave || CodeThemes.themeBackground || !AutoSave.enabled || !SpellChecking.enabled || AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS,
             onReset = {
                 default?.let(::choose)
@@ -65,80 +65,80 @@ fun CodeThemePage(modifier: Modifier) {
                 AutoSave.chooseIdle(AutoSave.DEFAULT_IDLE_SECONDS)
             },
         ) {
-            Label(tr("How code is coloured in the code and shader editors, and formatted, in every project."), Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
+            Label("How code is coloured in the code and shader editors, and formatted, in every project.".loc, Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
         }
         ScrollColumn(Modifier.weight(1f).fillMaxWidth(), Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-            Label(tr("Colour theme"), style = Theme.type.heading)
+            Label("Colour theme".loc, style = Theme.type.heading)
             Spacer(Modifier.height(6.dp))
             PreferenceRow(
-                tr("Theme"), tr("The bundled themes, your JetBrains IDE's scheme, your VS Code settings, or one imported"),
+                "Theme".loc, "The bundled themes, your JetBrains IDE's scheme, your VS Code settings, or one imported".loc,
                 CodeThemes.currentId != CodeThemes.DEFAULT_ID, default?.label ?: "GitHub Dark Default", { default?.let(::choose) },
             ) {
                 Dropdown(current, options, ::name, ::choose, Modifier.weight(1f))
             }
-            val themeFont = CodeThemes.current.font?.families?.firstOrNull() ?: tr("the editor's")
+            val themeFont = CodeThemes.current.font?.families?.firstOrNull() ?: "the editor's".loc
             val fonts = listOf<String?>(null) + BundledFonts.families
-            PreferenceRow(tr("Font"), tr("The theme's own font, or one carried with the program (Source Code Pro, Monaspace), at the theme's size"), CodeThemes.fontFamily != null, tr("the theme's"), { CodeThemes.chooseFont(null) }) {
-                Dropdown(CodeThemes.fontFamily, fonts, { it ?: tr("The theme's own ({font})", "font" to themeFont) }, CodeThemes::chooseFont, Modifier.weight(1f))
+            PreferenceRow("Font".loc, "The theme's own font, or one carried with the program (Source Code Pro, Monaspace), at the theme's size".loc, CodeThemes.fontFamily != null, "the theme's".loc, { CodeThemes.chooseFont(null) }) {
+                Dropdown(CodeThemes.fontFamily, fonts, { it ?: "The theme's own ({font})".loc("font" to themeFont) }, CodeThemes::chooseFont, Modifier.weight(1f))
             }
             PreferenceRow(
-                tr("Theme background"), tr("Draws code on the theme's own background colours; off, on the window's, so the code sits in the editor as its panels do"),
-                CodeThemes.themeBackground, tr("off"), { CodeThemes.chooseThemeBackground(false) },
+                "Theme background".loc, "Draws code on the theme's own background colours; off, on the window's, so the code sits in the editor as its panels do".loc,
+                CodeThemes.themeBackground, "off".loc, { CodeThemes.chooseThemeBackground(false) },
             ) {
                 Checkbox(CodeThemes.themeBackground, CodeThemes::chooseThemeBackground)
                 Spacer(Modifier.weight(1f))
             }
             val files = toolkit.ui.LocalFileDialogs.current
-            PreferenceRow(tr("Import"), tr("A JetBrains scheme (.icls), a VS Code theme (.json), or VS Code settings (.json, .jsonc)"), false, "", {}) {
-                Button(tr("Import a theme…"), icon = Icons.File) {
+            PreferenceRow("Import".loc, "A JetBrains scheme (.icls), a VS Code theme (.json), or VS Code settings (.json, .jsonc)".loc, false, "", {}) {
+                Button("Import a theme…".loc, icon = Icons.File) {
                     scope.launch {
-                        val file = files.openFile(tr("Import a code theme"), null, listOf("*.icls", "*.json", "*.jsonc"), tr("JetBrains schemes, VS Code themes or settings")) ?: return@launch
+                        val file = files.openFile("Import a code theme".loc, null, listOf("*.icls", "*.json", "*.jsonc"), "JetBrains schemes, VS Code themes or settings".loc) ?: return@launch
                         status = null
                         CodeThemes.import(file) { result ->
-                            status = result.fold({ tr("Imported {theme} from {file}.", "theme" to it.name, "file" to file.fileName) }, { tr("Could not import {file}: {why}", "file" to file.fileName, "why" to it.message) })
+                            status = result.fold({ "Imported {theme} from {file}.".loc("theme" to it.name, "file" to file.fileName) }, { "Could not import {file}: {why}".loc("file" to file.fileName, "why" to it.message) })
                         }
                     }
                 }
                 Spacer(Modifier.weight(1f))
             }
-            if (CodeThemes.busy) Label(tr("Looking for your IDEs' themes…"), style = Theme.type.small, color = Theme.colors.textMuted)
+            if (CodeThemes.busy) Label("Looking for your IDEs' themes…".loc, style = Theme.type.small, color = Theme.colors.textMuted)
             status?.let { Label(it, style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 3) }
             Spacer(Modifier.height(14.dp))
-            Label(tr("Saving"), style = Theme.type.heading)
+            Label("Saving".loc, style = Theme.type.heading)
             Spacer(Modifier.height(6.dp))
             PreferenceRow(
-                tr("Save files automatically"),
-                tr("As IntelliJ IDEA does: unsaved text is written when the window loses the keyboard, when another file or tab comes forward, before a game runs, and once the files have been left alone for the time below. Never formatted (Format on save is for Ctrl+S), and Undo still undoes what was saved"),
-                !AutoSave.enabled, tr("on"), { AutoSave.choose(true) },
+                "Save files automatically".loc,
+                "As IntelliJ IDEA does: unsaved text is written when the window loses the keyboard, when another file or tab comes forward, before a game runs, and once the files have been left alone for the time below. Never formatted (Format on save is for Ctrl+S), and Undo still undoes what was saved".loc,
+                !AutoSave.enabled, "on".loc, { AutoSave.choose(true) },
             ) {
                 Checkbox(AutoSave.enabled, AutoSave::choose)
                 Spacer(Modifier.weight(1f))
             }
             PreferenceRow(
-                tr("Save after"), tr("How long files are left alone before they are saved"),
-                AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS, tr("{count} second", "{count} seconds", AutoSave.DEFAULT_IDLE_SECONDS), { AutoSave.chooseIdle(AutoSave.DEFAULT_IDLE_SECONDS) },
+                "Save after".loc, "How long files are left alone before they are saved".loc,
+                AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS, "{count} second".loc(AutoSave.DEFAULT_IDLE_SECONDS, "{count} seconds"), { AutoSave.chooseIdle(AutoSave.DEFAULT_IDLE_SECONDS) },
             ) {
-                Dropdown(AutoSave.idleSeconds, AutoSave.IDLE_CHOICES, { tr("{count} second", "{count} seconds", it) }, AutoSave::chooseIdle, Modifier.weight(1f))
+                Dropdown(AutoSave.idleSeconds, AutoSave.IDLE_CHOICES, { "{count} second".loc(it, "{count} seconds") }, AutoSave::chooseIdle, Modifier.weight(1f))
             }
             Spacer(Modifier.height(14.dp))
-            Label(tr("Spelling"), style = Theme.type.heading)
+            Label("Spelling".loc, style = Theme.type.heading)
             Spacer(Modifier.height(6.dp))
             PreferenceRow(
-                tr("Check spelling"),
-                tr("Misspelled words are underlined in Markdown and in code comments and strings, and a right click on one offers suggestions, Add to dictionary (your system's own user dictionary) and Ignore. ") +
-                    (SpellChecking.session?.let { tr("Checking with {checker}.", "checker" to it.checkerName) } ?: tr("No spell checker was found on this system, so nothing is underlined.")),
-                !SpellChecking.enabled, tr("on"), { SpellChecking.choose(true) },
+                "Check spelling".loc,
+                "Misspelled words are underlined in Markdown and in code comments and strings, and a right click on one offers suggestions, Add to dictionary (your system's own user dictionary) and Ignore. ".loc +
+                    (SpellChecking.session?.let { "Checking with {checker}.".loc("checker" to it.checkerName) } ?: "No spell checker was found on this system, so nothing is underlined.".loc),
+                !SpellChecking.enabled, "on".loc, { SpellChecking.choose(true) },
             ) {
                 Checkbox(SpellChecking.enabled, SpellChecking::choose)
                 Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(14.dp))
-            Label(tr("Formatting"), style = Theme.type.heading)
+            Label("Formatting".loc, style = Theme.type.heading)
             Spacer(Modifier.height(6.dp))
             PreferenceRow(
-                tr("Format on save"),
-                tr("Each save lays the file out with its language's formatter, as Reformat Code (Ctrl+Alt+L) does, in every language that has one. Kotlin uses ktlint, the Kotlin standard formatter: its own style unless an .editorconfig above the file says otherwise. JSON formats as VS Code formats it, with the file's own indent; Rust with rustfmt, as rust-analyzer runs it (it comes with Rust: rustup component add rustfmt); Slang with clang-format, as the Slang extension for VS Code runs it (its .clang-format, else the extension's style); Markdown's tables as Markdown All in One lays them out. The first save of a file laid out otherwise rewrites its layout"),
-                CodeFormat.onSave, tr("off"), { CodeFormat.chooseOnSave(false) },
+                "Format on save".loc,
+                "Each save lays the file out with its language's formatter, as Reformat Code (Ctrl+Alt+L) does, in every language that has one. Kotlin uses ktlint, the Kotlin standard formatter: its own style unless an .editorconfig above the file says otherwise. JSON formats as VS Code formats it, with the file's own indent; Rust with rustfmt, as rust-analyzer runs it (it comes with Rust: rustup component add rustfmt); Slang with clang-format, as the Slang extension for VS Code runs it (its .clang-format, else the extension's style); Markdown's tables as Markdown All in One lays them out. The first save of a file laid out otherwise rewrites its layout".loc,
+                CodeFormat.onSave, "off".loc, { CodeFormat.chooseOnSave(false) },
             ) {
                 Checkbox(CodeFormat.onSave, CodeFormat::chooseOnSave)
                 Spacer(Modifier.weight(1f))

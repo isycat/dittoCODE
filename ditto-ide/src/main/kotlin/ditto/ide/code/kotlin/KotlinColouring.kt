@@ -20,7 +20,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.extension
 import kotlin.io.path.isDirectory
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * Makes the analysis' thread, at normal priority, as every Java thread must be: a safepoint or handshake waits for each
@@ -656,7 +656,7 @@ object KotlinColouring {
             val found = KotlinExtractFunction.find(before, range.first, range.last + 1, target = target)
             val selection = found.selection ?: return@withContext ExtractedFunction(null, found.why)
             val result = KotlinExtractFunction.extract(before, selection, ::analyse)
-            val extracted = result.extracted ?: return@withContext ExtractedFunction(null, result.why.joinToString("; ").ifEmpty { tr("it could not be worked out") })
+            val extracted = result.extracted ?: return@withContext ExtractedFunction(null, result.why.joinToString("; ").ifEmpty { "it could not be worked out".loc })
             val after = result.made ?: return@withContext ExtractedFunction(null, "the code it makes could not be read")
             ExtractedFunction(extracted, null, extracted.conflicts + listOfNotNull(InterfaceExtract.broken(before, after)?.takeIf { extracted.conflicts.isEmpty() }?.let { "The code made has an error: $it" }))
         }
@@ -673,7 +673,7 @@ object KotlinColouring {
             val sources = InlineModule(file, text, sourceDirectory, open)
             val module = sources.analysed
             val found = KotlinInline.find(module, 0, offset, sources.analysis::librarySource)
-            val target = found.target ?: return@withContext found.why?.let { InlineOffer(tr("Inline"), emptyList(), emptyList(), it) }
+            val target = found.target ?: return@withContext found.why?.let { InlineOffer("Inline".loc, emptyList(), emptyList(), it) }
             val offer = KotlinInline.offer(module, target)
             val here = offer.uses.filter { it.first == 0 }.map { it.second }
             val declared = offer.declared?.takeIf { it.first == 0 }?.second
@@ -695,10 +695,10 @@ object KotlinColouring {
             val sources = InlineModule(file, text, sourceDirectory, open)
             val module = sources.analysed
             val found = KotlinInline.find(module, 0, offset, sources.analysis::librarySource)
-            val target = found.target ?: return@withContext Inlined(tr("Inline"), emptyMap(), found.why ?: tr("nothing here can be inlined"))
+            val target = found.target ?: return@withContext Inlined("Inline".loc, emptyMap(), found.why ?: "nothing here can be inlined".loc)
             val options = KotlinInline.offer(module, target).choices.getOrNull(choice)?.second ?: KotlinInline.Options()
             val result = KotlinInline.inline(module, target, options, sources::analyse)
-            val changes = result.changes ?: return@withContext Inlined(target.title, emptyMap(), result.why ?: tr("it could not be worked out"))
+            val changes = result.changes ?: return@withContext Inlined(target.title, emptyMap(), result.why ?: "it could not be worked out".loc)
             val files = LinkedHashMap<Path, Pair<String, List<KotlinIntentions.Edit>>>()
             for ((i, change) in changes.withIndex()) if (change != null) files[sources.paths[i]] = sources.texts[i] to change.edits
             // Each file changed checked, before and after, as it is checked open.
@@ -881,7 +881,7 @@ object KotlinColouring {
         if (target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
         val set = ditto.ide.gradle.GradleBuilds.sourceSetOf(target)
         val roots = if (set != null) gradleModules(set, ditto.ide.gradle.GradleBuilds.modelOf(target))
-        else listOfNotNull(directoryOf(target, sourceDirectory)?.let { Triple(it, null, null) })
+        else directoriesOf(target, sourceDirectory).map { Triple(it, null, null) }
         if (roots.isNotEmpty()) {
             val seen = HashSet<Path>()
             for ((root, of, module) in roots) for (path in sourceFiles(root)) {
@@ -1011,15 +1011,38 @@ object KotlinColouring {
     }
 
     /**
-     * The directory whose code [target]'s is analysed with where no source set says: [sourceDirectory], the host's, but a
-     * Gradle build's within it whose files Gradle could not read (a sample build in the directory opened), whose code is
-     * not the outer directory's.
+     * The directories whose code [target]'s is analysed with where no source set says. Outside a Gradle build, [sourceDirectory],
+     * the host's. In a Gradle build whose model does not name the file's source set (not read yet, or Gradle could not read
+     * it), the code of the file's own project as Gradle's layout lays it out: each `src/<set>/<language>` directory of the
+     * project holding the file's `src`, else the file's own directory. Never the whole build: a large build's code as one
+     * module does not fit in the IDE's memory, and its first analysis would not end.
      */
-    private fun directoryOf(target: Path, sourceDirectory: Path?): Path? {
-        val directory = sourceDirectory?.toAbsolutePath()?.normalize()?.takeIf(target::startsWith) ?: return null
-        val build = ditto.ide.gradle.GradleBuilds.buildOf(target)?.root?.toAbsolutePath()?.normalize()
-        return if (build != null && build != directory && build.startsWith(directory)) build else directory
+    private fun directoriesOf(target: Path, sourceDirectory: Path?): List<Path> {
+        val directory = sourceDirectory?.toAbsolutePath()?.normalize()?.takeIf(target::startsWith) ?: return emptyList()
+        ditto.ide.gradle.GradleBuilds.buildOf(target) ?: return listOf(directory)
+        return projectSourceRoots(target) ?: listOfNotNull(target.parent)
     }
+
+    /**
+     * The source roots of the Gradle project [file] is in by Gradle's layout: `<project>/src/<set>/<language>` for each set
+     * and language there, where [file] is under one; null where it is under none.
+     */
+    private fun projectSourceRoots(file: Path): List<Path>? {
+        var at: Path? = file.parent
+        while (at != null) {
+            val set = at.parent
+            val src = set?.parent
+            if (src != null && src.fileName?.toString() == "src" && at.fileName.toString() in SOURCE_LANGUAGES) {
+                val sets = runCatching { Files.list(src).use { list -> list.filter { it.isDirectory() }.sorted().toList() } }.getOrDefault(emptyList())
+                return sets.flatMap { each -> SOURCE_LANGUAGES.map(each::resolve).filter { it.isDirectory() } }
+            }
+            at = at.parent
+        }
+        return null
+    }
+
+    /** The language directories of a Gradle source set whose code a Kotlin file is analysed with. */
+    private val SOURCE_LANGUAGES = listOf("kotlin", "java")
 
     /**
      * The directories of Java code [set]'s Kotlin is compiled with: its own and its friends' (in a Gradle build, Kotlin and

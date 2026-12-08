@@ -58,6 +58,18 @@ JDK 21. Rust is installed by rustup on first use, at the version `ditto-ide-nati
 ./gradlew timingBudgets         # the timed tests, which mean something only alone on the machine
 ```
 
+## Packaging
+
+The program as it ships, for the system the build runs on, with its own Java (25, downloaded once into Gradle's home)
+and its class cache:
+
+```
+./gradlew :ditto-ide-app:singleIde   # build/package/ditto-ide.exe on Windows, ditto-ide on Linux, ditto-ide.app on macOS
+./gradlew :ditto-ide-app:smokeIde    # starts the packaged program, opens its sources and checks it drew and analysed them
+```
+
+`:ditto-ide-app:packageIde` alone makes the app directory, `ditto-ide-app/build/image/ditto-ide`.
+
 ## Publishing
 
 The Publish workflow publishes every module to https://repo.isycat.com. Pushing a tag `release-<version>` starts it,

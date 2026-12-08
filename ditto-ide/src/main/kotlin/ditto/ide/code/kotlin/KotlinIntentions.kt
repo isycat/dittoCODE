@@ -40,7 +40,7 @@ import org.jetbrains.kotlin.psi.psiUtil.quoteIfNeeded
 import org.jetbrains.kotlin.psi.unpackFunctionLiteral
 import org.jetbrains.kotlin.renderer.render
 import toolkit.text.SourceText
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * The intentions and quick fixes for the caret in Kotlin (IntelliJ's Alt+Enter), each a port of the K2 Kotlin plugin's
@@ -375,7 +375,7 @@ object KotlinIntentions {
 
         override fun offer(analysis: Analysis, element: KtValueArgument): Action? {
             val name = analysis.stableNameFor(element) ?: return null
-            return action(tr("Add '{name} =' to argument", "name" to name), Priority.LOW) { Change(namedArgument(element, name)) }
+            return action("Add '{name} =' to argument".loc("name" to name), Priority.LOW) { Change(namedArgument(element, name)) }
         }
     }
 
@@ -399,7 +399,7 @@ object KotlinIntentions {
             if (!function.fir.hasStableParameterNames) return null
             val arguments = element.valueArgumentList?.arguments ?: return null
             val names = arguments.associateWith { analysis.nameForNameable(element, it, function) ?: return null }
-            return action(tr(family)) { Change(names.filterKeys { !it.isNamed() }.flatMap { (argument, name) -> namedArgument(argument, name) }) }
+            return action(family.loc) { Change(names.filterKeys { !it.isNamed() }.flatMap { (argument, name) -> namedArgument(argument, name) }) }
         }
     }
 
@@ -422,7 +422,7 @@ object KotlinIntentions {
             if (!function.fir.hasStableParameterNames) return null
             val arguments = call.valueArgumentList?.arguments ?: return null
             val names = arguments.dropWhile { it !== element }.associateWith { analysis.nameForNameable(call, it, function) ?: return null }
-            return action(tr(family), Priority.LOW) { Change(names.filterKeys { !it.isNamed() }.flatMap { (argument, name) -> namedArgument(argument, name) }) }
+            return action(family.loc, Priority.LOW) { Change(names.filterKeys { !it.isNamed() }.flatMap { (argument, name) -> namedArgument(argument, name) }) }
         }
     }
 
@@ -443,7 +443,7 @@ object KotlinIntentions {
             if (!analysis.isUsed(last)) return null
             // Found, but with no label to name it has no presentation.
             val label = labelOf(element)?.takeIf { it != "suspend" }?.quoteIfNeeded() ?: return NONE
-            return action(tr("Add 'return@{label}'", "label" to label), Priority.LOW) {
+            return action("Add 'return@{label}'".loc("label" to label), Priority.LOW) {
                 Change(listOf(Edit(last.textRange.startOffset, last.textRange.startOffset, "return@$label ")))
             }
         }
@@ -476,7 +476,7 @@ object KotlinIntentions {
             val token = element.operationToken
             val operator = element.operationReference.text
             if (token !in SUPPORTED_OPERATIONS && !(token == org.jetbrains.kotlin.lexer.KtTokens.IDENTIFIER && operator in SUPPORTED_OPERATION_NAMES)) return null
-            return action(tr("Flip '{operator}'", "operator" to operator), Priority.LOW) {
+            return action("Flip '{operator}'".loc("operator" to operator), Priority.LOW) {
                 val converted = when (operator) {
                     ">" -> "<"
                     "<" -> ">"
@@ -546,7 +546,7 @@ object KotlinIntentions {
             val token = element.operationToken
             val from = element.operationReference.text
             val to = if (token == KtTokens.ANDAND) "||" else "&&"
-            return action(tr("Replace '{from}' with '{to}'", "from" to from, "to" to to)) {
+            return action("Replace '{from}' with '{to}'".loc("from" to from, "to" to to)) {
                 // The whole chain of this operator, as far up as it goes.
                 var chain = element
                 while (true) {
@@ -623,7 +623,7 @@ object KotlinIntentions {
         override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtBinaryExpression): Action? {
             val whole = topmost(element)
             if (!isString(analysis, whole)) return null
-            return action(tr("Convert concatenation to template")) {
+            return action("Convert concatenation to template".loc) {
                 Change(listOf(Edit(whole.textRange.startOffset, whole.textRange.endOffset, template(whole))))
             }
         }
@@ -719,7 +719,7 @@ object KotlinIntentions {
         override fun byPsi(element: org.jetbrains.kotlin.psi.KtStringTemplateExpression) =
             !element.text.startsWith("\"\"\"") && element.entries.any { it is org.jetbrains.kotlin.psi.KtStringTemplateEntryWithExpression }
 
-        override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtStringTemplateExpression): Action? = action(tr("Convert template to concatenated string")) {
+        override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtStringTemplateExpression): Action? = action("Convert template to concatenated string".loc) {
             val parts = ArrayList<String>()
             var literal = StringBuilder()
             fun flush() {
@@ -770,7 +770,7 @@ object KotlinIntentions {
 
         override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtWhenExpression): Action? {
             if (element.elseExpression == null && analysis.isUsed(element)) return null
-            return action(tr("Replace 'when' with 'if'")) {
+            return action("Replace 'when' with 'if'".loc) {
                 val placed = Placed(element)
                 val indent = placed.indent
                 val subject = element.subjectExpression
@@ -828,7 +828,7 @@ object KotlinIntentions {
 
         override fun byPsi(element: org.jetbrains.kotlin.psi.KtIfExpression) = element.then != null && element.condition != null
 
-        override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtIfExpression): Action? = action(tr("Replace 'if' with 'when'")) {
+        override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtIfExpression): Action? = action("Replace 'if' with 'when'".loc) {
             // From the first `if` of the chain this one is an `else` of.
             var top = element
             while (true) {
@@ -879,7 +879,7 @@ object KotlinIntentions {
 
         override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtDotQualifiedExpression): Action? {
             val root = root(element) ?: return null
-            return action(tr("Convert to {function}", "function" to function)) {
+            return action("Convert to {function}".loc("function" to function)) {
                 // `it`, the lambda's own parameter, stays named in what is inside.
                 val rest = if (root.text == "it") element.text else element.text.substring(root.textLength + 1)
                 val block = element.parent as? KtBlockExpression
@@ -949,7 +949,7 @@ object KotlinIntentions {
             val statements = uses(declaration)
             if (statements.isEmpty()) return null
             val name = declaration.name!!
-            return action(tr("Convert to {function}", "function" to function)) {
+            return action("Convert to {function}".loc("function" to function)) {
                 val initializer = declaration.initializer!!
                 val indent = indentOf(declaration)
                 val lines = statements.joinToString("\n") { statement ->
@@ -981,7 +981,7 @@ object KotlinIntentions {
 
         override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtBinaryExpression): Action? {
             if (!ConcatenationToTemplate.isString(analysis, element) || !ConcatenationToTemplate.worthSuggesting(element)) return null
-            return action(tr("Convert concatenation to template")) {
+            return action("Convert concatenation to template".loc) {
                 Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, ConcatenationToTemplate.template(element))))
             }
         }
@@ -1031,7 +1031,7 @@ object KotlinIntentions {
             if (before.withIndex().any { (i, argument) -> i != arguments.indexOf(argument) }) return null
             if (element === vararg) return null
             val text = unnamed(element) ?: return null
-            return action(tr(family)) { Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, text))) }
+            return action(family.loc) { Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, text))) }
         }
     }
 
@@ -1048,7 +1048,7 @@ object KotlinIntentions {
             val texts = sorted.map { unnamed(it) ?: return null } + rest.map { it.text }
             val open = list.leftParenthesis ?: return null
             val close = list.rightParenthesis ?: return null
-            return action(tr(family)) { Change(listOf(Edit(open.textRange.endOffset, close.textRange.startOffset, texts.joinToString(", ")))) }
+            return action(family.loc) { Change(listOf(Edit(open.textRange.endOffset, close.textRange.startOffset, texts.joinToString(", ")))) }
         }
     }
 
@@ -1433,7 +1433,7 @@ object KotlinIntentions {
             val nothing = returnType.isNothingType() && !returnType.isMarkedNullable
             val bodyUnit = bodyType.isUnitType()
             val bodyNothing = bodyType.isNothingType() && !bodyType.isMarkedNullable
-            return action(tr(family)) {
+            return action(family.loc) {
                 val edits = ArrayList<Edit>()
                 // A return type where none is written (not Unit).
                 var typeText: String? = null
@@ -1531,7 +1531,7 @@ object KotlinIntentions {
             }
             if (!removable) return null
             val typeReference = typeReferenceOf(element) ?: return null
-            return action(tr(family)) {
+            return action(family.loc) {
                 // The type and the colon before it, and the white space between them and the name.
                 var start = typeReference.textRange.startOffset
                 var e: PsiElement? = typeReference.prevSibling
@@ -1902,7 +1902,7 @@ object KotlinIntentions {
             val applicable = owner.hasModifier(org.jetbrains.kotlin.lexer.KtTokens.ENUM_KEYWORD) || ownerModality == org.jetbrains.kotlin.descriptors.Modality.OPEN ||
                 ownerModality == org.jetbrains.kotlin.descriptors.Modality.ABSTRACT || ownerModality == org.jetbrains.kotlin.descriptors.Modality.SEALED
             if (!applicable) return null
-            return action(tr(family), Priority.LOW) { Change(addModifier(element, org.jetbrains.kotlin.lexer.KtTokens.OPEN_KEYWORD)) }
+            return action(family.loc, Priority.LOW) { Change(addModifier(element, org.jetbrains.kotlin.lexer.KtTokens.OPEN_KEYWORD)) }
         }
     }
 
@@ -1922,7 +1922,7 @@ object KotlinIntentions {
             val type = analysis.resolved.expressionTypes[element] as? org.jetbrains.kotlin.fir.types.ConeClassLikeType ?: return null
             // `isBooleanType`: the class alone, `Boolean?` too.
             if (type.lookupTag.classId != org.jetbrains.kotlin.name.StandardClassIds.Boolean) return null
-            return action(tr(family)) {
+            return action(family.loc) {
                 val placed = Placed(element)
                 val indent = placed.indent
                 // The expression, now the condition, one indent further in on its further lines.
@@ -2011,7 +2011,7 @@ object KotlinIntentions {
             // The initializer's type; where the analysis keeps none for it (a `suspend { }`), the property's, which is the same.
             val type = analysis.resolved.expressionTypes[initializer] ?: analysis.declaredType(element) ?: return null
             val name = element.nameIdentifier ?: return null
-            return action(tr(family), Priority.LOW) {
+            return action(family.loc, Priority.LOW) {
                 val text = KotlinTypeText(analysis.resolved)
                 val typeText = if (element.typeReference == null && type !is org.jetbrains.kotlin.fir.types.ConeErrorType) ": " + text.render(text.approximate(type)) else ""
                 // `val x = v` becomes `val x: T` and, on the next line, `x = v`: the initializer stays where it is.

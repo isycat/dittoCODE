@@ -26,7 +26,7 @@ import com.isycat.editormodule.host.EditorProgram
 import com.isycat.editormodule.host.HostDocuments
 import ditto.ide.module.IdeCode
 import toolkit.appshell.PreferencesPage
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.Button
 import toolkit.ui.Icon
 import toolkit.ui.Icons
@@ -45,7 +45,7 @@ fun ideProgram(product: IdeProduct): EditorProgram = EditorProgram(
     name = product.name,
     directories = true,
     showsWarnings = true,
-    menu = { state -> listOf(MenuItem(tr("Find in files…"), "Ctrl+Shift+F", Icons.Search, enabled = state.workspace != null) { IdeCode.of(state.documentContext).projectFind.open(null) }) },
+    menu = { state -> listOf(MenuItem("Find in files…".loc, "Ctrl+Shift+F", Icons.Search, enabled = state.workspace != null) { IdeCode.of(state.documentContext).projectFind.open(null) }) },
     pages = { state -> listOf(PreferencesPage("General", Icons.Settings, "The interface, and the files the IDE is listed for") { GeneralPage(state, it) }) },
 ) { state -> if (state.workspace == null) StartPage(state) else Empty() }
 
@@ -72,13 +72,13 @@ private fun StartPage(state: HostDocuments) {
             }
             Spacer(Modifier.height(24.dp))
             Row {
-                Button(tr("Open a directory…"), primary = true, icon = Icons.Directory, onClick = state::chooseDirectory)
+                Button("Open a directory…".loc, primary = true, icon = Icons.Directory, onClick = state::chooseDirectory)
                 Spacer(Modifier.width(8.dp))
-                Button(tr("New file"), icon = Icons.Plus, onClick = state::newDocument)
+                Button("New file".loc, icon = Icons.Plus, onClick = state::newDocument)
             }
             if (recent.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
-                Label(tr("Opened lately"), style = Theme.type.heading, color = Theme.colors.textSecondary)
+                Label("Opened lately".loc, style = Theme.type.heading, color = Theme.colors.textSecondary)
                 Spacer(Modifier.height(6.dp))
                 for (directory in recent) {
                     val hover = rememberHover()
@@ -110,23 +110,23 @@ private fun GeneralPage(state: HostDocuments, modifier: Modifier) {
     }
     Column(modifier.fillMaxWidth()) {
         toolkit.ui.PreferencesPageHeader(
-            tr("Puts every preference on this page back as the IDE starts with it; the keyboard's keys stay as they are"),
+            "Puts every preference on this page back as the IDE starts with it; the keyboard's keys stay as they are".loc,
             enabled = interfaceSettings.changed || !offer, onReset = { interfaceSettings.reset(); chooseOffer(true) },
         ) {
-            Label(tr("How the IDE works for you, in every directory."), Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
+            Label("How the IDE works for you, in every directory.".loc, Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
         }
         toolkit.ui.ScrollColumn(Modifier.weight(1f).fillMaxWidth(), Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-            Label(tr("Files"), style = Theme.type.heading)
+            Label("Files".loc, style = Theme.type.heading)
             Spacer(Modifier.height(6.dp))
             toolkit.ui.PreferenceRow(
-                tr("Offer to open code files"), tr("As it starts, the IDE offers to be listed under Open with for the code and text files it edits, until it is or you turn this off"),
-                !offer, tr("on"), { chooseOffer(true) },
+                "Offer to open code files".loc, "As it starts, the IDE offers to be listed under Open with for the code and text files it edits, until it is or you turn this off".loc,
+                !offer, "on".loc, { chooseOffer(true) },
             ) {
                 toolkit.ui.Checkbox(offer, ::chooseOffer)
                 Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(14.dp))
-            Label(tr("Interface"), style = Theme.type.heading)
+            Label("Interface".loc, style = Theme.type.heading)
             Spacer(Modifier.height(6.dp))
             toolkit.appshell.InterfaceRows(interfaceSettings)
         }

@@ -35,7 +35,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.EditorPopup
 import toolkit.ui.Icon
 import toolkit.ui.Label
@@ -145,13 +145,13 @@ fun MarkdownSelectionBar(
             state.menu = null
             runCatching { focus.requestFocus() }
         }
-        fun keyed(action: MarkdownAction) = keys(action).let { if (it == null) tr(action.title) else tr("{command} ({keys})", "command" to tr(action.title), "keys" to it) }
+        fun keyed(action: MarkdownAction) = keys(action).let { if (it == null) action.title.loc else "{command} ({keys})".loc("command" to action.title.loc, "keys" to it) }
         fun letter(id: String): String? = barKeys(id)?.substringAfterLast('+')
         // A row of a menu shows the Alt key while Alt is held, as the buttons do, and its usual keys otherwise.
         fun shortcut(action: MarkdownAction) = if (state.altHeld) barKeys(action.id) ?: keys(action) else keys(action)
         @Composable fun divider() = Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(16.dp).background(colors.border))
         Keyed(state, letter("emoji")) {
-            BarMenu(MarkdownIcons.Emoji, tr("Emoji"), open = state.menu == BarMenu.EMOJI, toggle = { state.menu = if (state.menu == BarMenu.EMOJI) null else BarMenu.EMOJI }) {
+            BarMenu(MarkdownIcons.Emoji, "Emoji".loc, open = state.menu == BarMenu.EMOJI, toggle = { state.menu = if (state.menu == BarMenu.EMOJI) null else BarMenu.EMOJI }) {
                 EmojiGrid({ state.menu = null }) { emoji ->
                     MarkdownEdits.insert(editor, emoji)
                     done()
@@ -161,9 +161,9 @@ fun MarkdownSelectionBar(
         divider()
         val level = MarkdownEdits.headingLevel(editor)
         Keyed(state, letter("text-size")) {
-            BarMenu(MarkdownIcons.TextSize, tr("Text size"), open = state.menu == BarMenu.SIZE, toggle = { state.menu = if (state.menu == BarMenu.SIZE) null else BarMenu.SIZE }) {
+            BarMenu(MarkdownIcons.TextSize, "Text size".loc, open = state.menu == BarMenu.SIZE, toggle = { state.menu = if (state.menu == BarMenu.SIZE) null else BarMenu.SIZE }) {
                 PopupMenu(
-                    TEXT_SIZES.map { (action, n) -> MenuItem(tr(action.title), shortcut(action), checked = n == level) { MarkdownEdits.perform(editor, action).also { done() } } },
+                    TEXT_SIZES.map { (action, n) -> MenuItem(action.title.loc, shortcut(action), checked = n == level) { MarkdownEdits.perform(editor, action).also { done() } } },
                     onDismiss = { state.menu = null }, minWidth = 170.dp, below = true,
                 )
             }
@@ -179,11 +179,11 @@ fun MarkdownSelectionBar(
         val list = MarkdownEdits.listKind(editor)
         Keyed(state, letter("list")) {
             BarMenu(
-                LISTS.firstOrNull { it.first == list }?.second ?: MarkdownIcons.Bullets, tr("List"), active = list != null,
+                LISTS.firstOrNull { it.first == list }?.second ?: MarkdownIcons.Bullets, "List".loc, active = list != null,
                 open = state.menu == BarMenu.LIST, toggle = { state.menu = if (state.menu == BarMenu.LIST) null else BarMenu.LIST },
             ) {
                 PopupMenu(
-                    LISTS.map { (action, _) -> MenuItem(tr(action.title), shortcut(action), checked = action == list) { MarkdownEdits.perform(editor, action).also { done() } } },
+                    LISTS.map { (action, _) -> MenuItem(action.title.loc, shortcut(action), checked = action == list) { MarkdownEdits.perform(editor, action).also { done() } } },
                     onDismiss = { state.menu = null }, minWidth = 170.dp, below = true,
                 )
             }

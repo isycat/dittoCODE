@@ -1,7 +1,7 @@
 package ditto.ide.code
 
 import ditto.ide.code.CodeEditor.Replacement
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * What a code editor's keys and commands do to its text and selections, each for every selection at once, as code
@@ -157,7 +157,7 @@ object CodeActions {
         if (editor.language !== ditto.ide.code.languages.MarkdownLanguage) return false
         val lines = touchedLines(editor).sorted()
         val edits = MarkdownLists.shift(editor.buffer, lines.first()..lines.last(), outdent) ?: return false
-        return editor.grouped(if (outdent) tr(EditKind.OUTDENT.title) else tr(EditKind.INDENT.title)) {
+        return editor.grouped(if (outdent) EditKind.OUTDENT.title.loc else EditKind.INDENT.title.loc) {
             val changed = eachLine(editor, if (outdent) EditKind.OUTDENT else EditKind.INDENT, only = edits.keys) { line, _ -> edits.getValue(line) }
             // The list the items left, and the one they joined, are numbered right again.
             if (changed) for (line in edits.keys.sorted().let { listOf(it.first() - 1, it.first(), it.last() + 1) }) MarkdownLists.renumber(editor, line)

@@ -20,6 +20,7 @@ pluginManagement {
         kotlin("jvm") version kotlin
         kotlin("plugin.compose") version kotlin
         id("com.isycat.native") version host
+        id("com.isycat.packaging") version host
     }
 }
 

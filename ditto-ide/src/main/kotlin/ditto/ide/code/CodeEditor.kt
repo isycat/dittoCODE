@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import toolkit.text.SourceText
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.model.Edit
 import toolkit.ui.model.UndoStack
 import ditto.ide.textmate.TextMateWarmup
@@ -626,7 +626,7 @@ private class TextEdit(
 ) : Edit {
     private val changes = ArrayList(changes)
 
-    override val name: String get() = title ?: tr(kind.title)
+    override val name: String get() = title ?: kind.title.loc
 
     override fun apply() = editor.restore(changes, after)
 

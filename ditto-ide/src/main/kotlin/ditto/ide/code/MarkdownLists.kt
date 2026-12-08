@@ -1,6 +1,6 @@
 package ditto.ide.code
 
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * Tab and Shift+Tab on Markdown list items: the item (with the lines under it) moves one level, under the item above or
@@ -181,14 +181,14 @@ object MarkdownLists {
             if (caret.column < marker.value.length) return false
             val (indent, bullet, number, delimiter, spaces, box) = marker.destructured
             if (text.substring(marker.value.length).isBlank()) {
-                return editor.grouped(tr(EditKind.NEW_LINE.title)) {
+                return editor.grouped(EditKind.NEW_LINE.title.loc) {
                     val made = editor.change(EditKind.NEW_LINE, listOf(CodeEditor.Replacement(start, end, "")), listOf(Selection(start)))
                     if (made) renumber(editor, caret.line - 1)
                     made
                 }
             }
             val next = indent + (if (bullet.isNotEmpty()) bullet else (number.toLong() + 1).toString() + delimiter) + spaces + (if (box.isNotEmpty()) "[ ] " else "")
-            return editor.grouped(tr(EditKind.NEW_LINE.title)) {
+            return editor.grouped(EditKind.NEW_LINE.title.loc) {
                 val made = editor.replaceEach(EditKind.NEW_LINE) { CodeEditor.Replacement(it.start, it.end, "\n$next") }
                 if (made) renumber(editor, editor.primary.caret.line)
                 made

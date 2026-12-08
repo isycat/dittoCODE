@@ -33,7 +33,7 @@ import org.jetbrains.kotlin.psi.KtUnaryExpression
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
 import toolkit.text.SourceText
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * The quick fixes for the commonest compiler errors and inspection findings (Alt+Enter on the marked code): an
@@ -76,7 +76,7 @@ internal object KotlinQuickFixes {
 
         override fun offer(analysis: Analysis, element: KtBinaryExpressionWithTypeRHS): Action? {
             analysis.diagnostic("USELESS_CAST").firstOrNull { element.textRange.contains(it) && analysis.within(it) } ?: return null
-            return action(tr(family)) { Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, element.left.text))) }
+            return action(family.loc) { Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, element.left.text))) }
         }
     }
 
@@ -89,7 +89,7 @@ internal object KotlinQuickFixes {
         override fun offer(analysis: Analysis, element: KtPostfixExpression): Action? {
             analysis.diagnostic("UNNECESSARY_NOT_NULL_ASSERTION").firstOrNull { element.operationReference.textRange.contains(it) && analysis.within(it) } ?: return null
             val operation = element.operationReference.textRange
-            return action(tr(family)) { Change(listOf(Edit(operation.startOffset, operation.endOffset, ""))) }
+            return action(family.loc) { Change(listOf(Edit(operation.startOffset, operation.endOffset, ""))) }
         }
     }
 
@@ -142,7 +142,7 @@ internal object KotlinQuickFixes {
             if (!analysis.within(keyword)) return null
             val used = references(analysis, element)
             if (used.isEmpty() || used.any(::assigns)) return null
-            return action(tr(family)) { Change(listOf(Edit(keyword.startOffset, keyword.endOffset, "val"))) }
+            return action(family.loc) { Change(listOf(Edit(keyword.startOffset, keyword.endOffset, "val"))) }
         }
     }
 
@@ -155,7 +155,7 @@ internal object KotlinQuickFixes {
         override fun offer(analysis: Analysis, element: KtCallableDeclaration): Action? {
             val name = element.nameIdentifier?.textRange ?: return null
             analysis.diagnostic("VIRTUAL_MEMBER_HIDDEN").firstOrNull { name.contains(it) && analysis.within(it) } ?: return null
-            return action(tr(family), KotlinIntentions.Priority.TOP) { Change(KotlinIntentions.addModifier(element, KtTokens.OVERRIDE_KEYWORD)) }
+            return action(family.loc, KotlinIntentions.Priority.TOP) { Change(KotlinIntentions.addModifier(element, KtTokens.OVERRIDE_KEYWORD)) }
         }
     }
 
@@ -205,7 +205,7 @@ internal object KotlinQuickFixes {
             if (!org.jetbrains.kotlin.types.AbstractTypeChecker.isSubtypeOf(types, m.expectedType, m.actual)) return null
             val wrapped = element is KtBinaryExpression || element is KtIsExpression || element is KtIfExpression || element is KtWhenExpression || element is KtTryExpression
             val expression = if (wrapped) "(${element.text})" else element.text
-            return action(tr("Cast expression '{expression}' to '{type}'", "expression" to element.text, "type" to m.expected.text)) {
+            return action("Cast expression '{expression}' to '{type}'".loc("expression" to element.text, "type" to m.expected.text)) {
                 Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, "$expression as ${m.expected.text}")))
             }
         }
@@ -246,9 +246,9 @@ internal object KotlinQuickFixes {
             val file = element.containingKtFile
             val found = KotlinImportIndex.candidates(element.getReferencedName(), file, analysis.resolved.others, analysis.resolved.libraries)
             if (found.isEmpty()) return null
-            fun import(fq: org.jetbrains.kotlin.name.FqName) = action(tr("Import '{name}'", "name" to fq.asString()), KotlinIntentions.Priority.TOP) { Change(KotlinIntentions.importEdits(file, listOf(fq))) }
+            fun import(fq: org.jetbrains.kotlin.name.FqName) = action("Import '{name}'".loc("name" to fq.asString()), KotlinIntentions.Priority.TOP) { Change(KotlinIntentions.importEdits(file, listOf(fq))) }
             if (found.size == 1) return import(found.first())
-            return Action(tr("Import…"), family, kind, { error("choose one of its actions") }, KotlinIntentions.Priority.TOP, KotlinIntentions.Choice(tr("Import"), found.map(::import)))
+            return Action("Import…".loc, family, kind, { error("choose one of its actions") }, KotlinIntentions.Priority.TOP, KotlinIntentions.Choice("Import".loc, found.map(::import)))
         }
     }
 }

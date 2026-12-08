@@ -33,15 +33,17 @@ class CodeScene(
     content: (@androidx.compose.runtime.Composable (FocusRequester) -> Unit)? = null,
 ) : AutoCloseable {
     private val focus = FocusRequester()
-    private var time = 0L
+    /** The scene's time, in nanoseconds: its frames' ([render]), which its coroutines wait on ([TimedSceneDispatcher]). */
+    var time = 0L
+        private set
     private val component = java.awt.Canvas()
 
     /** Where the view lays the text out, as its overlay is told: where carets draw and what a point lies at. */
     lateinit var layout: CodeLayoutInfo
         private set
 
-    /** Where the scene's coroutines run: on the thread that draws it, AWT's ([SceneDispatcher]). */
-    val dispatcher = onUi { SceneDispatcher() }
+    /** Where the scene's coroutines run: on the thread that draws it, AWT's, waiting on the frames' time ([TimedSceneDispatcher]). */
+    val dispatcher = onUi { TimedSceneDispatcher() }
 
     private val scene = onUi {
         ImageComposeScene(width, height, Density(density), dispatcher) {
@@ -59,6 +61,7 @@ class CodeScene(
     fun render(stepNanos: Long = 16_666_667L): Image = onUi {
         time += stepNanos
         dispatcher.runQueued()
+        dispatcher.advanceTo(time)
         val image = scene.render(time)
         dispatcher.runQueued()
         image

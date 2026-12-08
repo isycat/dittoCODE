@@ -1,9 +1,15 @@
+import ditto.gradle.fileServices
+import ditto.gradle.linuxFront
+import ditto.gradle.singleFileTask
+
 // dittoCODE: the code editors (ditto-ide) as an application of their own (runIde), run as `./gradlew :ditto-ide-app:run`.
 // A distribution with languages of its own calls runIde with its product and packages it (moonshine's is moonshine-ide-dist).
 plugins {
     kotlin("jvm")
     kotlin("plugin.compose")
     application
+    // Its jars for jpackage with their notices (packageJars), its single program, its class cache.
+    id("com.isycat.packaging")
 }
 
 application {
@@ -48,4 +54,151 @@ tasks.withType<Test>().configureEach {
 tasks.named<Test>("integrationTest") {
     // Its windows off every screen, taking no one's keyboard (IdeWindowKeysTest).
     systemProperty("toolkit.offScreen", "true")
+}
+
+// Packaging dittoCODE as it ships: with its own Java runtime (jpackage, on the pinned Java 25), its class cache made by a
+// first start, and on Windows and Linux as the single program build/package/ditto-ide(.exe), which unpacks itself once
+// into apps beside itself; on macOS as the bundle ditto-ide.app, which shows its card as it starts.
+
+/** The modules of Java dittoCODE runs on: the desktop, and what the Kotlin compiler it analyses with reaches into. */
+val javaModules = listOf("java.se", "jdk.unsupported", "jdk.accessibility", "jdk.zipfs", "jdk.management", "jdk.crypto.ec")
+
+// The JDK's parameter names the IDE shows, which its runtime image has no sources for (ditto-ide's build).
+tasks.named<Sync>("packageJars") {
+    from(project(":ditto-ide").tasks.named("jdkParameterNamesJar"))
+}
+
+/** dittoCODE's mark as its launcher wears it (ditto.ide.app.DittoCodeIcons), into build/icons. */
+val dittoCodeIcons by tasks.registering(JavaExec::class) {
+    description = "Draws dittoCODE's icons for packaging from its mark."
+    val dir = layout.buildDirectory.dir("icons")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("ditto.ide.app.DittoCodeIcons")
+    args(dir.get().asFile.absolutePath)
+    // It draws into images, never onto a screen.
+    jvmArgs("-Djava.awt.headless=true")
+    outputs.dir(dir)
+}
+
+val packageIde by tasks.registering(Exec::class) {
+    description = "Packages dittoCODE with its own runtime into build/image/ditto-ide (jpackage)."
+    group = "distribution"
+    dependsOn("packageJars", dittoCodeIcons)
+    val icons = layout.buildDirectory.dir("icons")
+    val lib = layout.buildDirectory.dir("package-jars")
+    val output = layout.buildDirectory.dir("image")
+    val gradleHome = gradle.gradleUserHomeDir
+    val windows = System.getProperty("os.name").startsWith("Windows")
+    val mac = System.getProperty("os.name").startsWith("Mac")
+    // Its first start opens a window: on Linux, on a display of its own where the machine has none.
+    val display = ditto.gradle.HeadlessDisplay.of(gradle)
+    usesService(display)
+    inputs.dir(lib).withPropertyName("jars")
+    inputs.dir(icons).withPropertyName("icons")
+    inputs.property("modules", javaModules)
+    val imageName = ditto.gradle.Packaging.image("ditto-ide")
+    outputs.dir(output.map { it.dir(imageName) })
+    val files = fileServices
+    val mainJar = "ditto-ide-app-${project.version}.jar"
+    val modules = javaModules
+    doFirst {
+        files.delete(output.get().dir(imageName))
+        executable = ditto.gradle.PinnedJava.command(gradleHome, "jpackage").absolutePath
+        args(
+            "--type", "app-image",
+            "--name", "ditto-ide",
+            *ditto.gradle.Packaging.macIdentity("com.isycat.dittocode").toTypedArray(),
+            // What Windows' taskbar and the file's properties name it by (its version information's description).
+            "--description", "dittoCODE",
+            "--vendor", "isycat",
+            "--input", lib.get().asFile.absolutePath,
+            "--main-jar", mainJar,
+            "--main-class", "ditto.ide.app.DittoCodeKt",
+            "--java-options", "--enable-native-access=ALL-UNNAMED",
+            "--java-options", "-Dsun.awt.noerasebackground=true",
+            "--java-options", "-Dsun.java2d.d3d=false",
+            "--java-options", "-Xmx2g",
+            *ditto.gradle.Packaging.NATIVE_OPTIONS.flatMap { listOf("--java-options", it) }.toTypedArray(),
+            "--add-modules", modules.joinToString(","),
+            // jpackage's own jlink options, less the stripping of the commands, as java makes the class cache below.
+            "--jlink-options", "--strip-debug --no-man-pages --no-header-files --compress=zip-9",
+            "--icon", ditto.gradle.Packaging.icon(icons.get().asFile, "dittocode").absolutePath,
+            "--dest", output.get().asFile.absolutePath,
+        )
+    }
+    val sources = layout.projectDirectory.dir("src")
+    val opens = layout.projectDirectory.file("src/main/resources/ditto/ide/app/opens.tsv")
+    inputs.file(opens).withPropertyName("opens")
+    doLast {
+        val image = output.get().dir(imageName)
+        if (windows) files.delete(files.tree(image.dir("runtime"), ditto.gradle.Packaging.WINDOWS_UCRT))
+        ditto.gradle.Packaging.unpackJna(image.dir(ditto.gradle.Packaging.APP_DIRECTORY).asFile)
+        // None of Java's command-line tools but java, which makes the class cache below.
+        val bin = image.dir(if (windows) "runtime/bin" else if (mac) "Contents/runtime/Contents/Home/bin" else "lib/runtime/bin")
+        files.fs.delete { delete(files.objects.fileTree().from(bin).matching { include(if (windows) "*.exe" else "*"); exclude(if (windows) "java.exe" else "java") }) }
+        // Its class cache (Java 25's AOT cache), from a first start off the screen opening this module's own Main.kt, which
+        // ends once its window has drawn and the file's first analysis is drawn too.
+        ditto.gradle.ClassArchive.train(image.asFile, "ditto-ide", temporaryDir.resolve("class-cache"), display.get().display()) {
+            listOf("--off-screen", "--timed", sources.file("main/kotlin/ditto/ide/app/Main.kt").asFile.absolutePath)
+        }
+        // On macOS, the files it edits declared in its Info.plist, under Open With alone (IdeFiles reads the same table),
+        // and the bundle sealed again over that and the cache its first start wrote into it.
+        ditto.gradle.Packaging.declareOpens(image.asFile, opens.asFile.readText())
+        ditto.gradle.Packaging.resign(image.asFile)
+    }
+    // On Linux, the toolkit's front launcher in place of jpackage's, so dittoCODE names files in every character whatever the locale.
+    linuxFront(output.map { it.dir("ditto-ide") }, "ditto-ide")
+}
+
+/**
+ * The card the single program shows the moment it starts, before Java is up, drawn as dittoCODE's own opening card first
+ * shows (`ditto-ide --write-splash`, OpeningCard.writeSplash), into build/splash.
+ */
+val ideSplash by tasks.registering(JavaExec::class) {
+    description = "Draws dittoCODE's opening card for its single program to show as it starts."
+    group = "distribution"
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("ditto.ide.app.DittoCodeKt")
+    systemProperty("java.awt.headless", "true")
+    val directory = layout.buildDirectory.dir("splash")
+    outputs.dir(directory)
+    argumentProviders += CommandLineArgumentProvider { listOf("--write-splash", directory.get().asFile.absolutePath) }
+    val files = fileServices
+    doFirst { files.delete(directory) }
+}
+
+/** dittoCODE as one program, build/package/ditto-ide (.exe on Windows; ditto-ide.app on macOS). This is what ships. */
+val singleIde = singleFileTask(
+    "singleIde",
+    packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() },
+    ditto.gradle.Packaging.launcher("ditto-ide"),
+    layout.buildDirectory.dir(providers.gradleProperty("ditto.ide.packageDir").orElse("package")).map { it.file(ditto.gradle.Packaging.program("ditto-ide")) },
+    "dittocode",
+    ideSplash.map { layout.buildDirectory.dir("splash").get() },
+)
+
+/**
+ * The packaged dittoCODE's smoke test (`ditto-ide --smoke`): it opens this module's own sources, draws the window off the
+ * screen into build/ide-smoke/smoke.png and reads the first Kotlin file's folds, failing the build where any of it fails.
+ * On Windows it runs the single program as it ships, unpacking beside itself.
+ */
+val smokeIde by tasks.registering(Exec::class) {
+    description = "Runs the packaged dittoCODE's smoke test."
+    group = "verification"
+    dependsOn(packageIde, singleIde)
+    val packageDir = layout.buildDirectory.dir(providers.gradleProperty("ditto.ide.packageDir").orElse("package"))
+    val packaged = layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}")
+    val single = packageDir.map { it.file("ditto-ide.exe") }
+    val picture = layout.buildDirectory.file("ide-smoke/smoke.png")
+    val sources = layout.projectDirectory.dir("src")
+    val windows = System.getProperty("os.name").startsWith("Windows")
+    val display = ditto.gradle.HeadlessDisplay.of(gradle)
+    usesService(display)
+    if (windows) inputs.file(single).withPropertyName("program") else inputs.dir(packaged).withPropertyName("package")
+    outputs.file(picture)
+    doFirst {
+        executable = if (windows) single.get().asFile.absolutePath else packaged.get().file(ditto.gradle.Packaging.launcher("ditto-ide")).asFile.absolutePath
+        args("--smoke", sources.asFile.absolutePath, picture.get().asFile.absolutePath)
+        display.get().display()?.let { environment("DISPLAY", it) }
+    }
 }

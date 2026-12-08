@@ -1,0 +1,10 @@
+JUnit 4.13.2: source code
+
+moonshine distributes JUnit 4.13.2 unmodified, in object code, under the Eclipse Public License 1.0, whose text
+follows in this file's neighbour (junit.txt). Its source code is available from its contributors under that licence:
+
+  https://github.com/junit-team/junit4/tree/r4.13.2
+  and from Maven Central as junit:junit:4.13.2 (junit-4.13.2-sources.jar).
+
+No contributor to JUnit gives any warranty or accepts any liability for it, as the licence says; any terms of
+moonshine's that differ from the licence are offered by moonshine alone, not by JUnit's contributors.

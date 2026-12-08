@@ -33,7 +33,7 @@ private const val OPENING_TIMINGS = "ide-opening-times.txt"
 
 /**
  * The standalone IDE: the code editors on their own, as the program [product] names and draws
- * (`<program> [dir]` opens the directory, a file opens its directory with it in front; with none, the start page). A
+ * (`<program> [dir]` opens the directory, a file opens its build's root (ditto.ide.module.ProjectRoot) or else its directory, with it in front; with none, the start page). A
  * distribution's main calls this with its product and its languages on the class path (moonshine's is moonshine-ide-dist).
  * Its preferences (the code theme, its font, formatting) are the product's, so a choice made in one of its programs holds
  * in the others.
@@ -51,6 +51,8 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     /** Prints, for `--timed`, how long after the process started a step of the start ended. */
     fun startStep(step: String) = println("${product.program} step $step: ${sinceStart()} ms")
     val timed = "--timed" in args
+    // The toolkit's own steps (the first window's surface and first frame) printed with the IDE's.
+    if (timed) toolkit.ui.StartSteps.program = product.program
     if (timed) startStep("main started")
     if (args.firstOrNull() == "--check-resolution") {
         require(args.size in 2..3) { "--check-resolution needs the directory to check, and may name the file to write to" }
@@ -82,7 +84,8 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // shows: the window's first composition then finds them made.
     val parts = java.util.concurrent.CompletableFuture.supplyAsync { IdeParts.of(program) }
     val given = args.firstOrNull { !it.startsWith("--") }?.let { runCatching { Path.of(it).toAbsolutePath().normalize() }.getOrNull() }
-    val dir = given?.let { if (Files.isDirectory(it)) it else it.parent }
+    // A file opens with its build's root where its path shows one (ProjectRoot), else with its own directory.
+    val dir = given?.let { if (Files.isDirectory(it)) it else ditto.ide.module.ProjectRoot.of(it) ?: it.parent }
     val file = given?.takeIf { Files.isRegularFile(it) }
     // A Kotlin file's compiler made ready while the window opens: its first colours come seconds sooner.
     val kotlinFile = file?.takeIf { ditto.ide.code.kotlin.KotlinColouring.colours(it) }
@@ -200,7 +203,8 @@ internal fun ideDocuments(
     dialogs: com.isycat.editormodule.host.HostDialogs = SystemDialogs,
     opensOn: kotlin.coroutines.CoroutineContext = HostDocuments.OPENING,
     onQuit: () -> Unit = {},
-): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, opensOn = opensOn, newMakesDocument = true, worksWhereOpened = true)
+): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, opensOn = opensOn, newMakesDocument = true, worksWhereOpened = true,
+    directoryOf = { file -> ditto.ide.module.ProjectRoot.of(file) ?: file.parent })
 
 
 /**
@@ -262,7 +266,9 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         // The program its windows belong to and the taskbar id it claimed: a single file's own, and none, where it is one.
         val claimed = toolkit.shell.AppUserModel.claimed()
         println("${product.program} smoke: program ${ProcessHandle.current().info().command().orElse("unknown")}, single file ${toolkit.shell.Launcher.singleFile ?: "none"}, taskbar id ${claimed ?: "none"}")
-        check(claimed == toolkit.shell.AppUserModel.id) { "the taskbar id is $claimed, not ${toolkit.shell.AppUserModel.id}" }
+        // Only Windows has a process id to claim; elsewhere each window carries it (toolkit.ui.host.TaskbarEntry).
+        val expected = if (System.getProperty("os.name").startsWith("Windows")) toolkit.shell.AppUserModel.id else null
+        check(claimed == expected) { "the taskbar id is $claimed, not $expected" }
         check(kotlin == null || open > 0) { "${kotlin?.fileName} did not open" }
         javax.swing.SwingUtilities.invokeAndWait { documents.documentContext.close() }
         0
