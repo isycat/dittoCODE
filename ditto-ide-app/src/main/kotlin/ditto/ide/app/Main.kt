@@ -33,7 +33,7 @@ private const val OPENING_TIMINGS = "ide-opening-times.txt"
 
 /**
  * The standalone IDE: the code editors on their own, as the program [product] names and draws
- * (`<program> [dir]` opens the directory, a file opens its directory with it in front; with none, the start page). A
+ * (`<program> [dir]` opens the directory, a file opens its build's root (ditto.ide.module.ProjectRoot) or else its directory, with it in front; with none, the start page). A
  * distribution's main calls this with its product and its languages on the class path (moonshine's is moonshine-ide-dist).
  * Its preferences (the code theme, its font, formatting) are the product's, so a choice made in one of its programs holds
  * in the others.
@@ -82,7 +82,8 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // shows: the window's first composition then finds them made.
     val parts = java.util.concurrent.CompletableFuture.supplyAsync { IdeParts.of(program) }
     val given = args.firstOrNull { !it.startsWith("--") }?.let { runCatching { Path.of(it).toAbsolutePath().normalize() }.getOrNull() }
-    val dir = given?.let { if (Files.isDirectory(it)) it else it.parent }
+    // A file opens with its build's root where its path shows one (ProjectRoot), else with its own directory.
+    val dir = given?.let { if (Files.isDirectory(it)) it else ditto.ide.module.ProjectRoot.of(it) ?: it.parent }
     val file = given?.takeIf { Files.isRegularFile(it) }
     // A Kotlin file's compiler made ready while the window opens: its first colours come seconds sooner.
     val kotlinFile = file?.takeIf { ditto.ide.code.kotlin.KotlinColouring.colours(it) }

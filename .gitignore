@@ -11,3 +11,6 @@ local.properties
 !.gitignore
 !.gitattributes
 !.github/
+
+# The IDE's own cache beside a project it opens (kept marks).
+.dittocode/
