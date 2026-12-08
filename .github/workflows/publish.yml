@@ -85,8 +85,8 @@ jobs:
                   path: natives
                   merge-multiple: true
 
-            - name: Xvfb, which the integration tests open their windows on (ditto.gradle.HeadlessDisplay)
-              run: sudo apt-get update && sudo apt-get install -y xvfb
+            - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
 
             - name: Test
               run: ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" build integrationTest
