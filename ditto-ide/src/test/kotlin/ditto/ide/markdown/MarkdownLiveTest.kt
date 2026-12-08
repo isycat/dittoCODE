@@ -509,6 +509,7 @@ class MarkdownLiveTest {
             }
             // The caret blinks on the clock, every 530 ms however fast the frames ran: a frame each, and two more.
             val blinks = ((System.nanoTime() - resting) / 530_000_000L).toInt()
+            println("rest live: settled after $waited frames; then $asked of 120 frames asked for in $blinks blinks' time")
             assertTrue(asked <= blinks + 2, "frames asked for at rest: $asked of 120 in $blinks blinks' time")
         }
     }
