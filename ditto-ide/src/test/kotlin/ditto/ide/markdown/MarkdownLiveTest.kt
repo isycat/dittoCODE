@@ -490,10 +490,20 @@ class MarkdownLiveTest {
         val text = resources.resolve("markdown/project-tenets.md").readText()
         val (_, scene) = live(text, 0, 900, 700)
         scene.use {
-            scene.frames(60)
+            // Settled first: what it started ends, on a slow machine too; never settling is the freeze.
+            var quiet = 0
+            var waited = 0
+            while (quiet < 30) {
+                Thread.sleep(16)
+                scene.render().close()
+                quiet = if (scene.wantsFrame) 0 else quiet + 1
+                assertTrue(++waited < 1200, "it never came to rest: it asked for frames for 20 s")
+            }
             var asked = 0
             val resting = System.nanoTime()
             repeat(120) {
+                // A refresh's time apart, as a screen shows them.
+                Thread.sleep(16)
                 scene.render().close()
                 if (scene.wantsFrame) asked++
             }

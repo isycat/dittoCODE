@@ -227,16 +227,27 @@ class IdeWindowTest {
                 val seconds = (System.nanoTime() - started) / 1e9
                 assertTrue(seconds < 20, "$mode drawn in $seconds s")
                 // At rest it asks for no frames but its caret's blinks (her IDE froze on it, 12-08, drawing frames of nothing).
-                scene.frames(60)
+                // Settled first: what it started (colouring, pictures loading) ends, on a slow machine too; never
+                // settling is the freeze.
+                var quiet = 0
+                var waited = 0
+                while (quiet < 30) {
+                    Thread.sleep(16)
+                    scene.frames(1)
+                    quiet = if (scene.wantsFrame) 0 else quiet + 1
+                    assertTrue(++waited < 1200, "$mode never came to rest: it asked for frames for 20 s")
+                }
                 var asked = 0
                 val resting = System.nanoTime()
                 repeat(120) {
+                    // A refresh's time apart, as a screen shows them: what runs on the clock gets its time.
+                    Thread.sleep(16)
                     scene.frames(1)
                     if (scene.wantsFrame) asked++
                 }
                 // The caret blinks on the clock, every 530 ms however fast the frames ran: a frame each, and two more.
                 val blinks = ((System.nanoTime() - resting) / 530_000_000L).toInt()
-                println("rest $mode: $asked of 120 frames asked for in ${blinks} blinks' time")
+                println("rest $mode: settled after $waited frames; then $asked of 120 frames asked for in $blinks blinks' time")
                 assertTrue(asked <= blinks + 2, "$mode at rest asked for $asked of 120 frames in $blinks blinks' time")
             }
         }
