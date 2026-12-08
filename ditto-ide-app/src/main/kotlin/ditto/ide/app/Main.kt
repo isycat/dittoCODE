@@ -51,6 +51,8 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     /** Prints, for `--timed`, how long after the process started a step of the start ended. */
     fun startStep(step: String) = println("${product.program} step $step: ${sinceStart()} ms")
     val timed = "--timed" in args
+    // The toolkit's own steps (the first window's surface and first frame) printed with the IDE's.
+    if (timed) toolkit.ui.StartSteps.program = product.program
     if (timed) startStep("main started")
     if (args.firstOrNull() == "--check-resolution") {
         require(args.size in 2..3) { "--check-resolution needs the directory to check, and may name the file to write to" }
