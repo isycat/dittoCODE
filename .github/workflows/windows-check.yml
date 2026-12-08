@@ -17,15 +17,16 @@ jobs:
                   curl -sSL -o anim.gif https://i.pinimg.com/originals/b6/03/87/b60387ca59bbe2c1f6681cfe6cdfb25f.gif
                   ls -l anim.gif
                   pip install --quiet pillow
-                  python3 -c "
-              from PIL import Image
-              im = Image.open('anim.gif')
-              n = getattr(im, 'n_frames', 1)
-              ds = []
-              boxes = 0
-              for i in range(n):
-                  im.seek(i); ds.append(im.info.get('duration', 0))
-                  if im.tile and im.tile[0][1][:2] != (0, 0): boxes += 1
-              print('gif size', im.size, 'frames', n, 'durations ms min', min(ds), 'max', max(ds), 'sum', sum(ds), 'partial frames', boxes)
-              print('gif bytes all frames RGBA', im.size[0]*im.size[1]*4*n)
-              "
+                  cat > gif.py <<'PY'
+                  from PIL import Image
+                  im = Image.open('anim.gif')
+                  n = getattr(im, 'n_frames', 1)
+                  ds = []
+                  for i in range(n):
+                      im.seek(i)
+                      ds.append(im.info.get('duration', 0))
+                  print('gif size', im.size, 'frames', n, 'durations ms min', min(ds), 'max', max(ds), 'sum', sum(ds))
+                  print('gif bytes all frames RGBA', im.size[0] * im.size[1] * 4 * n)
+                  PY
+                  sed -i 's/^                  //' gif.py
+                  python3 gif.py
