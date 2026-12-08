@@ -61,8 +61,10 @@ internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_
     @Composable
     fun Content() {
         val search = { searching = true }
-        CompositionLocalProvider(LocalIdeProduct provides TestIde, toolkit.ui.LocalCommandFailures provides documents.log.failures) {
-            Box(Modifier.onKeyEvent(hostKeys(documents, search))) {
+        // The window's keys, routed with its own text fields' ([com.isycat.editormodule.host.InputRouter]).
+        val keys = androidx.compose.runtime.remember { com.isycat.editormodule.host.InputRouter(documents, toolkit.ui.TextFocus(), search) }
+        CompositionLocalProvider(LocalIdeProduct provides TestIde, toolkit.ui.LocalCommandFailures provides documents.log.failures, toolkit.ui.LocalTextFocus provides keys.text) {
+            Box(Modifier.onKeyEvent(hostKeys(keys))) {
                 HostScreen(documents, program, null, WindowState(), search, searching)
                 if (searching) toolkit.ui.QuickSearchLayer({ hostSearchables(documents, program, search) }, documents.log.failures) { searching = false }
                 toolkit.appshell.SavePrompt(documents.open, null)

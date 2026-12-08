@@ -101,6 +101,27 @@ class KotlinColouringTest {
     }
 
     /**
+     * A model given for a build the file is not in analyses nothing: the IDE's builds count every model given
+     * ([ditto.ide.gradle.GradleBuilds.revision]), and a file is analysed again only for its own build's.
+     */
+    @Test
+    fun anotherBuildsModelAnalysesNothing() = runBlocking {
+        val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+        editor.colourFor(JetBrainsSchemes.load(themes.resolve("isycat.icls")))
+        var analyses = 0
+        val following = launch { KotlinColouring.follow(editor, Path.of("Bag.kt"), null, { emptyMap() }, failed = { throw it }, problems = { analyses++ }) }
+        try {
+            awaitThat("the analysis", step = { Snapshot.sendApplyNotifications() }) { analyses == 1 }
+            // As a model another build was given counts it (GradleBuilds.publish).
+            ditto.ide.gradle.GradleBuilds.revision++
+            repeat(40) { Snapshot.sendApplyNotifications(); kotlinx.coroutines.delay(50) }
+            assertEquals(1, analyses, "another build's model analyses nothing")
+        } finally {
+            following.cancel()
+        }
+    }
+
+    /**
      * An analysed file's marks are kept beside its project (ditto.ide.code.kotlin.StoredMarks), and given for the
      * same text with the same module and libraries only: what is kept is what a fresh analysis of those inputs gives.
      */

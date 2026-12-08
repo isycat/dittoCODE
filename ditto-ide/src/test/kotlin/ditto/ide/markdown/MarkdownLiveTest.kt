@@ -484,6 +484,37 @@ class MarkdownLiveTest {
         }
     }
 
+    /** The file her IDE froze on as it showed it (12-08): at rest, it asks for no frames but its caret's blinks. */
+    @Test
+    fun theFileTheIdeFrozeOnAsksForNoFramesAtRest() {
+        // Its animated picture is on the web, which a check never reads: it stands as a picture not found.
+        val text = resources.resolve("markdown/project-tenets.md").readText().replace(Regex("""(!\[[^\]]*\])\(https?://[^)]*\)"""), "$1(not-here.gif)")
+        val (_, scene) = live(text, 0, 900, 700)
+        scene.use {
+            // Settled first: what it started ends, on a slow machine too; never settling is the freeze.
+            var quiet = 0
+            var waited = 0
+            while (quiet < 30) {
+                Thread.sleep(16)
+                scene.render().close()
+                quiet = if (scene.wantsFrame) 0 else quiet + 1
+                assertTrue(++waited < 1200, "it never came to rest: it asked for frames for 20 s")
+            }
+            var asked = 0
+            val resting = System.nanoTime()
+            repeat(120) {
+                // A refresh's time apart, as a screen shows them.
+                Thread.sleep(16)
+                scene.render().close()
+                if (scene.wantsFrame) asked++
+            }
+            // The caret blinks on the clock, every 530 ms however fast the frames ran: a frame each, and two more.
+            val blinks = ((System.nanoTime() - resting) / 530_000_000L).toInt()
+            println("rest live: settled after $waited frames; then $asked of 120 frames asked for in $blinks blinks' time")
+            assertTrue(asked <= blinks + 2, "frames asked for at rest: $asked of 120 in $blinks blinks' time")
+        }
+    }
+
     private val kernels = """
         ***[All your favorite (and least favorite) CAD software uses the same two geometric kernels!](https://www.engineering.com/parasolid-d-cubed-and-siemens-the-heart-of-your-cad-software-belongs-to-another/)***\
         *(That's the bit that does all the CAD parts of the... CAD software)*\

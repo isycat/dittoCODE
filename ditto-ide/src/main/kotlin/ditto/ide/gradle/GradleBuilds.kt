@@ -51,7 +51,7 @@ object GradleBuilds {
 
     /** Counts the models given (on any thread), which what reads them follows to read them again. */
     var revision by mutableLongStateOf(0)
-        private set
+        internal set
 
     /** What is known of one build: its model, whether Gradle is reading it, and why the last read failed. */
     class Build internal constructor(val root: Path) {
@@ -83,6 +83,9 @@ object GradleBuilds {
     /** The build [file] (a file or directory) belongs to, or null outside every Gradle build. Never waits on Gradle. */
     fun buildOf(file: Path): Build? = rootOf(file)?.let(::build)
 
+    /** What is read of [file]'s build now: its model and why its last read failed; null outside a build. */
+    fun readOf(file: Path): Pair<GradleModel?, String?>? = buildOf(file)?.let { it.model to it.failure }
+
     /** The model of the build [file] belongs to, as it is now (null until one is read, or outside a build). */
     fun modelOf(file: Path): GradleModel? = buildOf(file)?.model
 
@@ -98,6 +101,12 @@ object GradleBuilds {
         build.kept.await(KEPT_MILLIS, TimeUnit.MILLISECONDS)
         return build
     }
+
+    /**
+     * The build [file] is in where it has no model yet ([keptModelOf]): its code's libraries are not known, so what it
+     * names from them cannot be told from what it names wrongly. Null outside a build, or where its model is there.
+     */
+    fun unreadBuildOf(file: Path): Build? = keptBuildOf(file)?.takeIf { it.model == null }
 
     /** The source set [file] is code of, where its build says ([keptModelOf]). */
     fun sourceSetOf(file: Path): GradleModel.SourceSet? = keptBuildOf(file)?.let { build -> build.model?.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) }

@@ -23,6 +23,8 @@ internal object IdeModelText {
 
     private class Compilation(val id: String, val platform: String, val sets: List<String>) {
         val classpath = ArrayList<String>()
+        /** Its classpath as read, in order: each file, and whether it is from no repository (on it unless a project of the build makes it). */
+        val read = ArrayList<Pair<String, Boolean>>()
         /** The projects it uses, each with the file of theirs it is compiled against. */
         val uses = ArrayList<Pair<String, String>>()
         val makes = ArrayList<String>()
@@ -58,7 +60,8 @@ internal object IdeModelText {
                     GradleModel.Filter(fields[3], fields.getOrElse(4) { "" }, patterns(fields, 5, 6)),
                 )
                 "compilation" -> project.compilations[fields[2]] = Compilation(fields[2], fields[3], fields[4].split(',').filter { it.isNotEmpty() })
-                "classpath" -> compilation()?.classpath?.add(fields[3])
+                "classpath" -> compilation()?.read?.add(fields[3] to false)
+                "built" -> compilation()?.read?.add(fields[3] to true)
                 "uses" -> compilation()?.uses?.add(fields[3] to fields.getOrElse(4) { "" })
                 "makes" -> compilation()?.makes?.add(fields[3])
                 "sees" -> compilation()?.sees?.add(fields[3])
@@ -66,6 +69,12 @@ internal object IdeModelText {
                 "target" -> compilation()?.target = GradleModel.Platform(fields[3], fields.getOrElse(4) { "" }, fields.getOrElse(5) { "" })
                 "failure" -> failures += "${fields[1]} ${fields[2]}: ${fields.getOrElse(3) { "" }}"
             }
+        }
+        // A built file a project of the build makes of its sources (its classes, given as `files(task)`) is that project's
+        // own code, which is read from its sources; any other (classes generated from what is not source) is a library.
+        val made = projects.values.flatMap { project -> project.compilations.values.flatMap { it.makes } }.map { File(it).absoluteFile.toPath() }
+        for (project in projects.values) for (compilation in project.compilations.values) {
+            for ((file, built) in compilation.read) if (!built || made.none { File(file).absoluteFile.toPath().startsWith(it) }) compilation.classpath += file
         }
         fun id(project: Project, set: String) = "${project.path.trimEnd(':')}:$set"
         // The compilation of a used project the user is compiled against: the one that makes the file Gradle chose for

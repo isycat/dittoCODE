@@ -210,7 +210,10 @@ class IdeWindowTest {
      */
     @Test
     fun theMarkdownFileThatEndedTheIdeOnOpenOpensAndDrawsInEveryView() {
+        // Its animated picture is on the web, which a check never reads (what it reads would differ by machine): it stands
+        // as a picture not found. On the web it animates as a browser shows it, a frame each 100 ms, by design.
         val text = assertNotNull(IdeWindowTest::class.java.getResource("/markdown/project-tenets.md")).readText()
+            .replace(Regex("""(!\[[^\]]*\])\(https?://[^)]*\)"""), "$1(not-here.gif)")
         val tenets = write("project-tenets.md", text)
         val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
@@ -226,6 +229,36 @@ class IdeWindowTest {
                 }
                 val seconds = (System.nanoTime() - started) / 1e9
                 assertTrue(seconds < 20, "$mode drawn in $seconds s")
+                // At rest it asks for no frames but its caret's blinks (her IDE froze on it, 12-08, drawing frames of nothing).
+                // Settled first: what it started (colouring, pictures loading) ends, on a slow machine too; never
+                // settling is the freeze.
+                var quiet = 0
+                var waited = 0
+                while (quiet < 30) {
+                    Thread.sleep(16)
+                    scene.frames(1)
+                    quiet = if (scene.wantsFrame) 0 else quiet + 1
+                    assertTrue(++waited < 1200, "$mode never came to rest: it asked for frames for 20 s")
+                }
+                var asked = 0
+                val resting = System.nanoTime()
+                // What changes at rest, named, so a frame asked for says what asked.
+                val changed = java.util.concurrent.ConcurrentHashMap<String, Int>()
+                val watching = androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { objects, _ ->
+                    for (o in objects) changed.merge(o.toString().replace(Regex("@[0-9a-f]+"), "").take(120), 1, Int::plus)
+                }
+                repeat(120) {
+                    // A refresh's time apart, as a screen shows them: what runs on the clock gets its time.
+                    Thread.sleep(16)
+                    scene.frames(1)
+                    if (scene.wantsFrame) asked++
+                }
+                watching.dispose()
+                if (asked > 1) println("rest $mode changed: " + changed.entries.sortedByDescending { it.value }.take(12).joinToString { "${it.key} x${it.value}" })
+                // The caret blinks on the clock, every 530 ms however fast the frames ran: a frame each, and two more.
+                val blinks = ((System.nanoTime() - resting) / 530_000_000L).toInt()
+                println("rest $mode: settled after $waited frames; then $asked of 120 frames asked for in $blinks blinks' time")
+                assertTrue(asked <= blinks + 2, "$mode at rest asked for $asked of 120 frames in $blinks blinks' time")
             }
         }
         workspace.close()

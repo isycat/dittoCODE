@@ -198,7 +198,8 @@ object KotlinColours {
     /** The class, object, alias or type parameter [name] stands for, as its colour was found. */
     fun classifierAt(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression): FirBasedSymbol<*>? = Rules(resolved, ArrayList(), lambdaBraces = false).classifierOf(name)
 
-    fun marks(resolved: KotlinAnalysis.Resolved, lambdaBraces: Boolean = true): List<Mark> {
+    /** [problems]: whether the compiler's problems are painted too (not where the file's libraries are still unknown). */
+    fun marks(resolved: KotlinAnalysis.Resolved, lambdaBraces: Boolean = true, problems: Boolean = true): List<Mark> {
         val out = ArrayList<Mark>()
         val rules = Rules(resolved, out, lambdaBraces)
         // Children before their parents, as IntelliJ's highlighting passes visit them: first the before-resolve pass
@@ -206,7 +207,7 @@ object KotlinColours {
         for (pass in listOf(rules::beforeResolvePass, rules::semanticPass)) resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
             override fun elementFinished(element: PsiElement) = pass(element)
         })
-        for (diagnostic in resolved.diagnostics) {
+        if (problems) for (diagnostic in resolved.diagnostics) {
             val key = diagnosticKey(diagnostic)
             for (range in diagnostic.ranges) if (!range.isEmpty) out += Mark(range.startOffset, range.endOffset, key)
         }
