@@ -14,11 +14,15 @@ allprojects {
     tasks.configureEach { if (this is org.gradle.process.ProcessForkOptions) ditto.gradle.Utf8Locale.apply(this) }
 }
 
+/** The standalone program, which ships as its packaged exe (`:ditto-ide-app:singleIde`) and is never published to Maven. */
+val programs = setOf("ditto-ide-app")
+
 subprojects {
-    // Every module publishes to https://repo.isycat.com (or /private) from the publish workflow: a program embeds the
-    // IDE by taking com.isycat:ditto-ide-module.
-    apply(plugin = "maven-publish")
-    extensions.configure<PublishingExtension> {
+    // Every library module publishes to https://repo.isycat.com (or /private) from the publish workflow: a program embeds
+    // the IDE by taking com.isycat:ditto-ide-module.
+    if (name !in programs) apply(plugin = "maven-publish")
+    else plugins.withId("maven-publish") { throw GradleException("$name is a standalone program: it ships packaged, never to Maven") }
+    if (name !in programs) extensions.configure<PublishingExtension> {
         repositories {
             fun isycat(id: String, address: String) = maven {
                 name = id
@@ -42,7 +46,7 @@ subprojects {
             }
         }
     }
-    plugins.withId("java") {
+    if (name !in programs) plugins.withId("java") {
         extensions.configure<JavaPluginExtension> { withSourcesJar() }
         extensions.configure<PublishingExtension> {
             publications.create<MavenPublication>("maven") { from(components["java"]) }

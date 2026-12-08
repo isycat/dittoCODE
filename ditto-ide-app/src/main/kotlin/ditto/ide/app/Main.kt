@@ -201,7 +201,8 @@ internal fun ideDocuments(
     dialogs: com.isycat.editormodule.host.HostDialogs = SystemDialogs,
     opensOn: kotlin.coroutines.CoroutineContext = HostDocuments.OPENING,
     onQuit: () -> Unit = {},
-): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, opensOn = opensOn, newMakesDocument = true, worksWhereOpened = true)
+): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, opensOn = opensOn, newMakesDocument = true, worksWhereOpened = true,
+    directoryOf = { file -> ditto.ide.module.ProjectRoot.of(file) ?: file.parent })
 
 
 /**
@@ -263,7 +264,9 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         // The program its windows belong to and the taskbar id it claimed: a single file's own, and none, where it is one.
         val claimed = toolkit.shell.AppUserModel.claimed()
         println("${product.program} smoke: program ${ProcessHandle.current().info().command().orElse("unknown")}, single file ${toolkit.shell.Launcher.singleFile ?: "none"}, taskbar id ${claimed ?: "none"}")
-        check(claimed == toolkit.shell.AppUserModel.id) { "the taskbar id is $claimed, not ${toolkit.shell.AppUserModel.id}" }
+        // Only Windows has a process id to claim; elsewhere each window carries it (toolkit.ui.host.TaskbarEntry).
+        val expected = if (System.getProperty("os.name").startsWith("Windows")) toolkit.shell.AppUserModel.id else null
+        check(claimed == expected) { "the taskbar id is $claimed, not $expected" }
         check(kotlin == null || open > 0) { "${kotlin?.fileName} did not open" }
         javax.swing.SwingUtilities.invokeAndWait { documents.documentContext.close() }
         0
