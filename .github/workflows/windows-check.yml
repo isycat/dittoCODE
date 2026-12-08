@@ -1,27 +1,31 @@
 name: Windows rest frames
 
-# Scratch check (branch freeze-windows): the Markdown file the IDE froze on, opened on Windows, asks for no frames at rest.
+# Scratch check (branch freeze-windows): the animated picture in the Markdown file the IDE froze on, measured.
 
 on:
     push:
         branches: [ freeze-windows ]
 
 jobs:
-    windows:
-        runs-on: windows-latest
+    picture:
+        runs-on: ubuntu-latest
         permissions:
             contents: read
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-            - uses: gradle/actions/setup-gradle@v4
-            - name: Rest frames
-              shell: bash
-              run: ./gradlew :ditto-ide:test --tests '*MarkdownLiveTest*' :ditto-ide-app:test --tests '*IdeWindowTest*' --continue -i 2>&1 | grep -E "rest |PASSED|FAILED|SKIPPED|BUILD|Exception|expected" | head -300; exit ${PIPESTATUS[0]}
-            - name: Failed tests' output
-              if: failure()
-              shell: bash
-              run: for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<failure/,/<\/failure>/p;/<system-out>/,$p' "$f" | head -300; done
+            - name: The picture
+              run: |
+                  curl -sSL -o anim.gif https://i.pinimg.com/originals/b6/03/87/b60387ca59bbe2c1f6681cfe6cdfb25f.gif
+                  ls -l anim.gif
+                  pip install --quiet pillow
+                  python3 -c "
+              from PIL import Image
+              im = Image.open('anim.gif')
+              n = getattr(im, 'n_frames', 1)
+              ds = []
+              boxes = 0
+              for i in range(n):
+                  im.seek(i); ds.append(im.info.get('duration', 0))
+                  if im.tile and im.tile[0][1][:2] != (0, 0): boxes += 1
+              print('gif size', im.size, 'frames', n, 'durations ms min', min(ds), 'max', max(ds), 'sum', sum(ds), 'partial frames', boxes)
+              print('gif bytes all frames RGBA', im.size[0]*im.size[1]*4*n)
+              "
