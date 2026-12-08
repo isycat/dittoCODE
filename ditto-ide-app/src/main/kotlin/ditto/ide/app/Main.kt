@@ -259,25 +259,20 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
                 Thread.sleep(16)
                 render()
             }
-            // The file's build read by Gradle, which gives the libraries its code names, and the file analysed with them:
-            // the picture shows it resolved as the person sees it once the build is read.
+            // The file's build read by Gradle, which gives the libraries its code names, and the file analysed with what
+            // Gradle read: the picture shows it as the person sees it once the build is read.
             if (kotlin != null) {
-                val gradleDeadline = System.nanoTime() + SMOKE_GRADLE_MINUTES * 60_000_000_000L
-                val analysedThen = ditto.ide.code.kotlin.KotlinColouring.analysed
-                fun unread() = ditto.ide.gradle.GradleBuilds.unreadBuildOf(kotlin)
-                val modelFirst = unread() == null
-                while (unread()?.failure == null && unread() != null && System.nanoTime() < gradleDeadline) {
-                    Thread.sleep(100)
-                    render()
+                check(ditto.ide.gradle.GradleBuilds.awaitIdle(SMOKE_GRADLE_MINUTES * 60_000)) { "Gradle did not read the build in $SMOKE_GRADLE_MINUTES minutes" }
+                ditto.ide.gradle.GradleBuilds.buildOf(kotlin)?.let { build ->
+                    check(build.failure == null) { "Gradle could not read ${build.root}: ${build.failure}" }
+                    checkNotNull(build.model) { "Gradle gave no model of ${build.root}" }
                 }
-                unread()?.let { build ->
-                    error(build.failure?.let { "Gradle could not read ${build.root}: $it" } ?: "Gradle did not read ${build.root} in $SMOKE_GRADLE_MINUTES minutes")
-                }
-                // Analysed again once the model came, where it came after the first analysis.
-                while (!modelFirst && ditto.ide.code.kotlin.KotlinColouring.analysed == analysedThen && System.nanoTime() < gradleDeadline) {
+                val analysedDeadline = System.nanoTime() + SMOKE_ANALYSIS_SECONDS * 1_000_000_000L
+                while (!ditto.ide.code.kotlin.KotlinColouring.givenWithBuildAsRead(kotlin) && System.nanoTime() < analysedDeadline) {
                     Thread.sleep(16)
                     render()
                 }
+                check(ditto.ide.code.kotlin.KotlinColouring.givenWithBuildAsRead(kotlin)) { "${kotlin.fileName} was not analysed with its build's model in $SMOKE_ANALYSIS_SECONDS s" }
             }
             repeat(10) { render() }
             Files.createDirectories(picture.toAbsolutePath().parent)

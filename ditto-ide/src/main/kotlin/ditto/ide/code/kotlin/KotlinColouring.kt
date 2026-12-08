@@ -228,7 +228,23 @@ object KotlinColouring {
     class ParameterHint(val offset: Int, val text: String)
 
     /** What an analysis gives an editor: its marks by line, and its problems. */
-    private class Colouring(val lines: List<IntArray?>, val problems: List<Problem>, val hints: List<KotlinParameterHints.Hint> = emptyList())
+    private class Colouring(
+        val lines: List<IntArray?>, val problems: List<Problem>, val hints: List<KotlinParameterHints.Hint> = emptyList(),
+        /** What was read of the file's build as it was analysed ([ditto.ide.gradle.GradleBuilds.readOf]). */
+        val read: Pair<ditto.ide.gradle.GradleModel?, String?>? = null,
+    )
+
+    /** For each file an editor follows, what was read of its build as its last given analysis was made. */
+    private val givenReads = java.util.concurrent.ConcurrentHashMap<Path, java.util.Optional<Pair<ditto.ide.gradle.GradleModel?, String?>>>()
+
+    /**
+     * Whether the analysis last given to [file]'s editor was made with what is read of its build now: its model, or its
+     * failure. False before any is given. For checks that look at a file once its build is read, as the smoke test does.
+     */
+    fun givenWithBuildAsRead(file: Path): Boolean {
+        val target = file.toAbsolutePath().normalize()
+        return givenReads[target] == java.util.Optional.ofNullable(ditto.ide.gradle.GradleBuilds.readOf(target))
+    }
 
     /** Where a declaration is: its file and its offset there. */
     class Location(val file: Path, val offset: Int)
@@ -345,6 +361,7 @@ object KotlinColouring {
                         editor.mark(colouring.lines)
                         problems(colouring.problems)
                         hints(colouring.hints.map { ParameterHint(it.offset, it.text) })
+                        givenReads[file.toAbsolutePath().normalize()] = java.util.Optional.ofNullable(colouring.read)
                         analysed++
                     }
                 }
@@ -1109,6 +1126,7 @@ object KotlinColouring {
         val started = System.nanoTime()
         release?.cancel(false)
         val target = file.toAbsolutePath().normalize()
+        val read = ditto.ide.gradle.GradleBuilds.readOf(target)
         val (sources, sourcePaths) = moduleSources(target, sourceDirectory, open)
         val environment = libraries(target, sources)
         val analysis = analysisFor(environment)
@@ -1127,7 +1145,7 @@ object KotlinColouring {
         lastMillis = (System.nanoTime() - started) / 1_000_000
         // Read here, off the interface's thread, with the rest of the analysis, so drawing only draws.
         val hints = runCatching { KotlinParameterHints.of(resolved) }.getOrDefault(emptyList())
-        return Colouring(lines, problems, hints)
+        return Colouring(lines, problems, hints, read)
     }
 
     /**
