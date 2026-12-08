@@ -299,6 +299,8 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         0
     }.getOrElse {
         it.printStackTrace()
+        // Last, so a log that keeps a failure's last lines keeps what failed.
+        System.err.println("${product.program} smoke failed: ${it.message}")
         1
     }
     kotlin.system.exitProcess(code)
