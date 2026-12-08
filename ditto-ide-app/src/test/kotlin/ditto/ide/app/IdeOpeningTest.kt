@@ -1,5 +1,7 @@
 package ditto.ide.app
 
+import toolkit.files.filePath
+import toolkit.files.path
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Language
@@ -52,9 +54,9 @@ class IdeOpeningTest {
         val window = IdeTestWindow()
         try { CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
             scene.frames(5)
-            window.documents.openDirectory(small)
+            window.documents.openDirectory(small.filePath)
             scene.frames(20)
-            window.documents.openDirectory(directory.toAbsolutePath().normalize())
+            window.documents.openDirectory(directory.toAbsolutePath().normalize().filePath)
             var slowest = 0L
             val started = System.nanoTime()
             var frames = 0
@@ -85,12 +87,12 @@ class IdeOpeningTest {
             scene.frames(5)
             ditto.ide.code.onUi { window.open(file) }
             scene.renderUntil("the file in front") { window.front?.file == file.toAbsolutePath().normalize() }
-            assertEquals(file.parent.toAbsolutePath().normalize(), window.documents.workspace, "it works in the file's directory")
+            assertEquals(file.parent.toAbsolutePath().normalize().filePath, window.documents.workspace, "it works in the file's directory")
             // Another file opened now opens beside it, the directory kept.
             val other = directory.resolve("other.txt").also { it.writeText("x\n") }
             ditto.ide.code.onUi { window.open(other) }
             scene.renderUntil("the other file in front") { window.front?.file == other.toAbsolutePath().normalize() }
-            assertEquals(file.parent.toAbsolutePath().normalize(), window.documents.workspace)
+            assertEquals(file.parent.toAbsolutePath().normalize().filePath, window.documents.workspace)
         }
         window.close()
     }

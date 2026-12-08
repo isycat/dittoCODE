@@ -1,5 +1,6 @@
 package ditto.ide.app
 
+import toolkit.files.filePath
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.isycat.editormodule.frame.HostWindows
@@ -88,7 +89,7 @@ class IdeWindowKeysTest {
                 quit = ::exitApplication
                 val scope = rememberCoroutineScope()
                 val state = remember {
-                    ideDocuments(program, scope, preferences = null, IdeParts.of(program, shared = null)).also { state -> directory?.let { state.openDirectory(it.toAbsolutePath().normalize()) } }
+                    ideDocuments(program, scope, preferences = null, IdeParts.of(program, shared = null)).also { state -> directory?.let { state.openDirectory(it.toAbsolutePath().normalize().filePath) } }
                 }
                 androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides TestIde) {
                     HostWindows(state, program, rememberHostWindowState(null), null) {
@@ -155,7 +156,7 @@ class IdeWindowKeysTest {
         val plan = directory.resolve("Plan.md")
         Files.writeString(plan, "A game\nSnow\n")
         withIde(directory) { state, canvas ->
-            onAwt { state.open(plan) }
+            onAwt { state.open(plan.filePath) }
             waitFor("the file in front") { (state.front as? IdeTab)?.document?.name == "Plan.md" }
             val document = onAwt { (state.front as IdeTab).document }
             Thread.sleep(300)

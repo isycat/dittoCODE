@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import toolkit.files.filePath
 import com.isycat.editormodule.Log
 import com.isycat.editormodule.extension.EditorExtension
 import com.isycat.editormodule.host.HostDialogs
@@ -24,8 +25,8 @@ import kotlin.test.assertTrue
 class IdeModuleTest {
     private val scratch: Path = Files.createTempDirectory("ide-module")
     private val dialogs = object : HostDialogs {
-        override suspend fun openFile(title: String, directory: Path?, patterns: List<String>, description: String): Path? = null
-        override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = null
+        override suspend fun openFile(title: String, directory: toolkit.files.FilePath?, patterns: List<String>, description: String): toolkit.files.FilePath? = null
+        override suspend fun saveFile(title: String, suggested: toolkit.files.FilePath, patterns: List<String>, description: String): toolkit.files.FilePath? = null
     }
 
     @AfterTest
@@ -44,9 +45,9 @@ class IdeModuleTest {
     fun aHostFindsTheIdeAndOpensATextFileAsCode() {
         val modules = ServiceLoader.load(EditorExtension::class.java).toList()
         assertTrue(modules.any { it is IdeModule }, "the module is found on the class path: $modules")
-        val host = HostDocuments("Notes", HostExtensions.of(modules), Log(), dialogs, CoroutineScope(Dispatchers.Unconfined), opensOn = Dispatchers.Unconfined)
+        val host = HostDocuments("Notes", HostExtensions.of(modules), Log(), dialogs, CoroutineScope(Dispatchers.Unconfined), platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined))
         val file = scratch.resolve("Bag.kt").also { Files.writeString(it, "class Bag\n") }
-        host.open(file)
+        host.open(file.filePath)
         val tab = host.front as IdeTab
         assertEquals("Bag.kt", tab.title)
         assertEquals("class Bag\n", tab.text)

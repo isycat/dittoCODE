@@ -1,5 +1,7 @@
 package ditto.ide.module
 
+import toolkit.files.path
+import toolkit.files.filePath
 import androidx.compose.ui.input.key.KeyEvent
 import com.isycat.editormodule.Command
 import com.isycat.editormodule.extension.DocumentContext
@@ -19,10 +21,10 @@ import kotlin.io.path.isDirectory
  */
 class IdeDirectory internal constructor(private val context: DocumentContext, private val code: IdeCode, private val toTrash: (Path) -> Boolean) {
     /** The directory, as the host works in it. */
-    val dir: Path = checkNotNull(context.workspace) { "the host works in no directory" }.toAbsolutePath().normalize()
+    val dir: Path = checkNotNull(context.workspace?.path) { "the host works in no directory" }.toAbsolutePath().normalize()
 
     /** The file of the document in front, read as state. */
-    val front: Path? get() = context.documentInFront?.file
+    val front: Path? get() = context.documentInFront?.file?.path
 
     /** The keys [command] has in the person's keymap, for a menu to show. */
     fun label(command: Command): String? = context.keys(command)
@@ -47,8 +49,8 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
 
     /** Makes [file]'s tab one of its own (its entry double clicked, or Enter on it), in front. */
     fun keep(file: Path) {
-        context.open(file)
-        context.keep(file)
+        context.open(file.filePath)
+        context.keep(file.filePath)
     }
 
     /** Opens the README.md at the directory's root as a preview, where it has one and nothing is open, as VS Code and IntelliJ IDEA do. */
@@ -67,7 +69,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             if (directory) Files.createDirectories(path) else {
                 Files.createDirectories(path.parent)
                 Files.createFile(path)
-                context.open(path)
+                context.open(path.filePath)
             }
             path
         } catch (failure: java.io.IOException) {
@@ -80,7 +82,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     fun rename(path: Path, name: String): Path? {
         if (name == path.fileName.toString()) return path
         val to = checkedName(path.parent, name) ?: return null
-        val under = code.tabs.filter { it.file.startsWith(path) }
+        val under = code.tabs.filter { it.file.path.startsWith(path) }
         under.firstOrNull { it.dirty }?.let {
             context.log.warning("${it.title} has unsaved changes: save it before renaming ${path.fileName}")
             return null
@@ -90,7 +92,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             // The languages its files were set to follow them.
             ditto.ide.code.FileLanguages.shared.moved(path, to)
             for (tab in under) {
-                val moved = to.resolve(path.relativize(tab.file))
+                val moved = to.resolve(path.relativize(tab.file.path))
                 code.open(moved)?.let { context.replace(tab, it) } ?: context.close(tab)
             }
             to
@@ -133,11 +135,11 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     var deleting: Path? by androidx.compose.runtime.mutableStateOf(null)
 
     /** The code documents open under [path] with unsaved changes, which deleting it loses. */
-    fun unsavedUnder(path: Path): List<IdeTab> = code.tabs.filter { it.dirty && it.file.startsWith(path) }
+    fun unsavedUnder(path: Path): List<IdeTab> = code.tabs.filter { it.dirty && it.file.path.startsWith(path) }
 
     /** Deletes [path], to the system's recycle bin where it has one; its tabs close. */
     fun delete(path: Path) {
-        code.tabs.filter { it.file.startsWith(path) }.forEach(context::close)
+        code.tabs.filter { it.file.path.startsWith(path) }.forEach(context::close)
         if (toTrash(path)) return
         try {
             path.toFile().walkBottomUp().forEach { Files.delete(it.toPath()) }

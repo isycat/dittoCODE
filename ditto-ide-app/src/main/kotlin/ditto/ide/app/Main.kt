@@ -1,5 +1,7 @@
 package ditto.ide.app
 
+import toolkit.files.filePath
+import toolkit.files.path
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
@@ -123,20 +125,22 @@ fun runIde(args: Array<String>, product: IdeProduct) {
             if (timed) startStep("composition started")
             card.step(OPENING)
             ideDocuments(program, scope, preferences, parts.join(), onQuit = ::exitApplication).also { s ->
-                dir?.let(s::openDirectory)
-                file?.let { s.open(it) }
-                // Started from its own launcher, as it ships, it offers to be listed under Open with; off the screen, nothing.
-                val launcher = toolkit.shell.Launcher.path?.takeUnless { OffScreen.running }?.let { Path.of(it) }
-                s.fileTypes = toolkit.appshell.FileTypesOffer(IdeFileTypesChoice, toolkit.shell.Associations.of(), launcher, IdeFiles(product))
+                dir?.let { s.openDirectory(it.filePath) }
+                file?.let { s.open(it.filePath) }
                 if (timed) startStep("directory opened")
             }
         }
-        androidx.compose.runtime.LaunchedEffect(state) { state.fileTypes?.look() }
+        // Started from its own launcher, as it ships, it offers to be listed under Open with; off the screen, nothing.
+        val fileTypes = androidx.compose.runtime.remember {
+            val launcher = toolkit.shell.Launcher.path?.takeUnless { OffScreen.running }?.let { Path.of(it) }
+            toolkit.appshell.FileTypesOffer(IdeFileTypesChoice, toolkit.shell.Associations.of(), launcher, IdeFiles(product))
+        }
+        androidx.compose.runtime.LaunchedEffect(fileTypes) { fileTypes.look() }
         // Its windows' title bars show the product's logo where they name no icon of their own: drawn once, for every
         // window and title bar, as each drawing holds the first window back some 60 ms.
         val icon = toolkit.ui.drawnIcon(product.logo)
         androidx.compose.runtime.CompositionLocalProvider(toolkit.ui.LocalAppIcon provides icon, LocalIdeProduct provides product) {
-            HostWindows(state, program, rememberHostWindowState(preferences), icon) {
+            HostWindows(state, program, rememberHostWindowState(preferences), icon, fileTypes) {
                 if (timed) androidx.compose.runtime.remember { startStep("window made") }
                 EditorTheme { toolkit.ui.LastCrashNotice(product.name) }
                 // Put away once the window's first frame is drawn.
@@ -201,10 +205,10 @@ internal fun ideDocuments(
     preferences: Preferences?,
     parts: IdeParts = IdeParts.of(program),
     dialogs: com.isycat.editormodule.host.HostDialogs = SystemDialogs,
-    opensOn: kotlin.coroutines.CoroutineContext = HostDocuments.OPENING,
+    platform: com.isycat.editormodule.host.HostPlatform = com.isycat.editormodule.host.systemHost,
     onQuit: () -> Unit = {},
-): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, opensOn = opensOn, newMakesDocument = true, worksWhereOpened = true,
-    directoryOf = { file -> ditto.ide.module.ProjectRoot.of(file) ?: file.parent })
+): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, platform = platform, newMakesDocument = true, worksWhereOpened = true,
+    directoryOf = { file -> ditto.ide.module.ProjectRoot.of(file.path)?.filePath ?: file.parent })
 
 
 /**
@@ -220,13 +224,13 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         val program = ideProgram(product)
         var state: HostDocuments? = null
         javax.swing.SwingUtilities.invokeAndWait {
-            state = ideDocuments(program, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Swing), null).also { it.openDirectory(dir.toAbsolutePath().normalize()) }
+            state = ideDocuments(program, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Swing), null).also { it.openDirectory(dir.toAbsolutePath().normalize().filePath) }
         }
         val documents = state!!
         // A dialect's file of declarations first (a shader), which is analysed with its own compiler's checks as well as Kotlin's.
         val kotlin = Files.walk(dir).use { files -> files.filter { ditto.ide.code.kotlin.KotlinDialects.isDeclarations(it.fileName.toString()) }.sorted().findFirst().orElse(null) }
             ?: Files.walk(dir).use { files -> files.filter { it.toString().endsWith(".kt") }.findFirst().orElse(null) }
-        kotlin?.let { javax.swing.SwingUtilities.invokeAndWait { documents.open(it) } }
+        kotlin?.let { javax.swing.SwingUtilities.invokeAndWait { documents.open(it.filePath) } }
         val folds = kotlin?.let { ditto.ide.code.kotlin.KotlinFolding.regions(Files.readString(it)) }
         // A Rust file's folds, which rust-analyzer finds in the package's native library.
         val rust = Files.walk(dir).use { files -> files.filter { it.toString().endsWith(".rs") }.findFirst().orElse(null) }

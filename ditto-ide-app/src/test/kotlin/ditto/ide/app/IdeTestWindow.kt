@@ -1,5 +1,6 @@
 package ditto.ide.app
 
+import toolkit.files.filePath
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,8 +31,8 @@ internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_
     val program = ideProgram(TestIde)
 
     val documents: HostDocuments = ideDocuments(
-        program, CoroutineScope(Dispatchers.Unconfined), preferences = null, IdeParts.of(program, shared = null), dialogs = dialogs, opensOn = Dispatchers.Unconfined,
-    ).also { documents -> directory?.let { documents.openDirectory(it.toAbsolutePath().normalize()) } }
+        program, CoroutineScope(Dispatchers.Unconfined), preferences = null, IdeParts.of(program, shared = null), dialogs = dialogs, platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined),
+    ).also { documents -> directory?.let { documents.openDirectory(it.toAbsolutePath().normalize().filePath) } }
 
     val code: IdeCode get() = IdeCode.of(documents.documentContext)
 
@@ -48,7 +49,7 @@ internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_
     /** Whether [document]'s tab is the preview, its name in italics. */
     fun previews(document: CodeDocument): Boolean = documents.previews(code.tabOf(document))
 
-    fun open(file: Path) = documents.open(file)
+    fun open(file: Path) = documents.open(file.filePath)
 
     /** What the window last said went wrong, as its status shows it. */
     val said: String? get() = documents.log.entries.lastOrNull { it.level != com.isycat.editormodule.Log.Level.INFO }?.message
@@ -73,8 +74,8 @@ internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_
 
     companion object {
         val NO_DIALOGS = object : HostDialogs {
-            override suspend fun openFile(title: String, directory: Path?, patterns: List<String>, description: String): Path? = null
-            override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = null
+            override suspend fun openFile(title: String, directory: toolkit.files.FilePath?, patterns: List<String>, description: String): toolkit.files.FilePath? = null
+            override suspend fun saveFile(title: String, suggested: toolkit.files.FilePath, patterns: List<String>, description: String): toolkit.files.FilePath? = null
         }
     }
 }

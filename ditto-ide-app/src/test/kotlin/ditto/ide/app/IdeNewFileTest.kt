@@ -1,5 +1,7 @@
 package ditto.ide.app
 
+import toolkit.files.path
+import toolkit.files.filePath
 import com.isycat.editormodule.host.HostDialogs
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
@@ -35,8 +37,8 @@ class IdeNewFileTest {
         val chosen = directory.resolve("notes.md")
         var offered: Path? = null
         val dialogs = object : HostDialogs {
-            override suspend fun openFile(title: String, dir: Path?, patterns: List<String>, description: String): Path? = null
-            override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = chosen.also { offered = suggested }
+            override suspend fun openFile(title: String, dir: toolkit.files.FilePath?, patterns: List<String>, description: String): toolkit.files.FilePath? = null
+            override suspend fun saveFile(title: String, suggested: toolkit.files.FilePath, patterns: List<String>, description: String): toolkit.files.FilePath? = chosen.filePath.also { offered = suggested.path }
         }
         val window = IdeTestWindow(dialogs = dialogs)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
@@ -75,8 +77,8 @@ class IdeNewFileTest {
     fun aNewEmptyFileIsNotUnsavedYetSavesEmptyWhenAsked() {
         val chosen = directory.resolve("empty.txt")
         val dialogs = object : HostDialogs {
-            override suspend fun openFile(title: String, dir: Path?, patterns: List<String>, description: String): Path? = null
-            override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = chosen
+            override suspend fun openFile(title: String, dir: toolkit.files.FilePath?, patterns: List<String>, description: String): toolkit.files.FilePath? = null
+            override suspend fun saveFile(title: String, suggested: toolkit.files.FilePath, patterns: List<String>, description: String): toolkit.files.FilePath? = chosen.filePath
         }
         val window = IdeTestWindow(dialogs = dialogs)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->

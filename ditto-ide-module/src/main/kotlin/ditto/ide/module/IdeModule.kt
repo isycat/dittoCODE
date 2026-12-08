@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import toolkit.files.path
 import com.isycat.editormodule.extension.DocumentContext
 import com.isycat.editormodule.extension.EditorDocument
 import com.isycat.editormodule.extension.EditorExtension
@@ -42,7 +43,7 @@ class IdeModule : EditorExtension {
         override val icon = Icons.Code
         override val extensions: List<String> = emptyList()
 
-        override fun open(context: DocumentContext, file: Path): EditorDocument? = IdeCode.of(context).open(file)
+        override suspend fun open(context: DocumentContext, file: toolkit.files.FilePath): EditorDocument? = IdeCode.of(context).open(file.path)
 
         /** An empty text file, never saved, as a text editor's New makes. */
         override fun new(context: DocumentContext): EditorDocument = IdeCode.of(context).untitled()
