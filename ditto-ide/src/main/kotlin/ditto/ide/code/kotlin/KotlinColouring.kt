@@ -881,7 +881,7 @@ object KotlinColouring {
         if (target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
         val set = ditto.ide.gradle.GradleBuilds.sourceSetOf(target)
         val roots = if (set != null) gradleModules(set, ditto.ide.gradle.GradleBuilds.modelOf(target))
-        else listOfNotNull(directoryOf(target, sourceDirectory)?.let { Triple(it, null, null) })
+        else directoriesOf(target, sourceDirectory).map { Triple(it, null, null) }
         if (roots.isNotEmpty()) {
             val seen = HashSet<Path>()
             for ((root, of, module) in roots) for (path in sourceFiles(root)) {
@@ -1011,15 +1011,38 @@ object KotlinColouring {
     }
 
     /**
-     * The directory whose code [target]'s is analysed with where no source set says: [sourceDirectory], the host's, but a
-     * Gradle build's within it whose files Gradle could not read (a sample build in the directory opened), whose code is
-     * not the outer directory's.
+     * The directories whose code [target]'s is analysed with where no source set says. Outside a Gradle build, [sourceDirectory],
+     * the host's. In a Gradle build whose model does not name the file's source set (not read yet, or Gradle could not read
+     * it), the code of the file's own project as Gradle's layout lays it out: each `src/<set>/<language>` directory of the
+     * project holding the file's `src`, else the file's own directory. Never the whole build: a large build's code as one
+     * module does not fit in the IDE's memory, and its first analysis would not end.
      */
-    private fun directoryOf(target: Path, sourceDirectory: Path?): Path? {
-        val directory = sourceDirectory?.toAbsolutePath()?.normalize()?.takeIf(target::startsWith) ?: return null
-        val build = ditto.ide.gradle.GradleBuilds.buildOf(target)?.root?.toAbsolutePath()?.normalize()
-        return if (build != null && build != directory && build.startsWith(directory)) build else directory
+    private fun directoriesOf(target: Path, sourceDirectory: Path?): List<Path> {
+        val directory = sourceDirectory?.toAbsolutePath()?.normalize()?.takeIf(target::startsWith) ?: return emptyList()
+        ditto.ide.gradle.GradleBuilds.buildOf(target) ?: return listOf(directory)
+        return projectSourceRoots(target) ?: listOfNotNull(target.parent)
     }
+
+    /**
+     * The source roots of the Gradle project [file] is in by Gradle's layout: `<project>/src/<set>/<language>` for each set
+     * and language there, where [file] is under one; null where it is under none.
+     */
+    private fun projectSourceRoots(file: Path): List<Path>? {
+        var at: Path? = file.parent
+        while (at != null) {
+            val set = at.parent
+            val src = set?.parent
+            if (src != null && src.fileName?.toString() == "src" && at.fileName.toString() in SOURCE_LANGUAGES) {
+                val sets = runCatching { Files.list(src).use { list -> list.filter { it.isDirectory() }.sorted().toList() } }.getOrDefault(emptyList())
+                return sets.flatMap { each -> SOURCE_LANGUAGES.map(each::resolve).filter { it.isDirectory() } }
+            }
+            at = at.parent
+        }
+        return null
+    }
+
+    /** The language directories of a Gradle source set whose code a Kotlin file is analysed with. */
+    private val SOURCE_LANGUAGES = listOf("kotlin", "java")
 
     /**
      * The directories of Java code [set]'s Kotlin is compiled with: its own and its friends' (in a Gradle build, Kotlin and

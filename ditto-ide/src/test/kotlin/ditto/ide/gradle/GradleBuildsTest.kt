@@ -184,6 +184,23 @@ class GradleBuildsTest {
     }
 
     /**
+     * A file of a build whose model is not read (not yet, or never) is analysed with its own project's code as Gradle lays it
+     * out (`src/<set>/<language>`), never the whole build: a large build's code as one module would not fit in memory.
+     */
+    @Test
+    fun aBuildNotReadAnalysesAFileWithItsOwnProjectsCodeAlone() = runBlocking {
+        write("settings.gradle.kts", "rootProject.name = \"game\"\ninclude(\"app\", \"lib\")\n")
+        write("app/src/main/kotlin/acme/app/Rules.kt", "package acme.app\n\nobject Rules {\n    const val NAME = \"rules\"\n}\n")
+        write("lib/src/main/kotlin/acme/lib/Other.kt", "package acme.lib\n\nobject Other\n")
+        val text = "package acme.app\n\nfun name(): String = Rules.NAME + acme.lib.Other.toString()\n"
+        val code = write("app/src/test/kotlin/acme/app/RulesTest.kt", text)
+        val root = build.toRealPath()
+        assertNotNull(GradleBuilds.buildOf(root.resolve(build.relativize(code))), "the file is in a build")
+        // Its project's main code resolves; another project's is not analysed with it.
+        assertEquals(listOf("lib: Unresolved reference 'lib'."), errorsIn(root.resolve(build.relativize(code)), text, root))
+    }
+
+    /**
      * A build of four projects (`src/test/resources/gradle-builds/multiplatform`), which compiles, has no error the IDE
      * marks: two multiplatform projects (an `expect class` given by an `actual typealias`, an `expect open class`
      * subclassed by another project, a source set between `commonMain` and `jvmMain`, `commonTest` helpers used by
