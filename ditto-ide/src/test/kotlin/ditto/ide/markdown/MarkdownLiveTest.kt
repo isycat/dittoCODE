@@ -487,7 +487,8 @@ class MarkdownLiveTest {
     /** The file her IDE froze on as it showed it (12-08): at rest, it asks for no frames but its caret's blinks. */
     @Test
     fun theFileTheIdeFrozeOnAsksForNoFramesAtRest() {
-        val text = resources.resolve("markdown/project-tenets.md").readText()
+        // Its animated picture is on the web, which a check never reads: it stands as a picture not found.
+        val text = resources.resolve("markdown/project-tenets.md").readText().replace(Regex("""(!\[[^\]]*\])\(https?://[^)]*\)"""), "$1(not-here.gif)")
         val (_, scene) = live(text, 0, 900, 700)
         scene.use {
             // Settled first: what it started ends, on a slow machine too; never settling is the freeze.

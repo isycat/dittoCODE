@@ -210,7 +210,10 @@ class IdeWindowTest {
      */
     @Test
     fun theMarkdownFileThatEndedTheIdeOnOpenOpensAndDrawsInEveryView() {
+        // Its animated picture is on the web, which a check never reads (what it reads would differ by machine): it stands
+        // as a picture not found. On the web it animates as a browser shows it, a frame each 100 ms, by design.
         val text = assertNotNull(IdeWindowTest::class.java.getResource("/markdown/project-tenets.md")).readText()
+            .replace(Regex("""(!\[[^\]]*\])\(https?://[^)]*\)"""), "$1(not-here.gif)")
         val tenets = write("project-tenets.md", text)
         val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
