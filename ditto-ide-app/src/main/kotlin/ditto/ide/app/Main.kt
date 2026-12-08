@@ -259,6 +259,26 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
                 Thread.sleep(16)
                 render()
             }
+            // The file's build read by Gradle, which gives the libraries its code names, and the file analysed with them:
+            // the picture shows it resolved as the person sees it once the build is read.
+            if (kotlin != null) {
+                val gradleDeadline = System.nanoTime() + SMOKE_GRADLE_MINUTES * 60_000_000_000L
+                val analysedThen = ditto.ide.code.kotlin.KotlinColouring.analysed
+                fun unread() = ditto.ide.gradle.GradleBuilds.unreadBuildOf(kotlin)
+                val modelFirst = unread() == null
+                while (unread()?.failure == null && unread() != null && System.nanoTime() < gradleDeadline) {
+                    Thread.sleep(100)
+                    render()
+                }
+                unread()?.let { build ->
+                    error(build.failure?.let { "Gradle could not read ${build.root}: $it" } ?: "Gradle did not read ${build.root} in $SMOKE_GRADLE_MINUTES minutes")
+                }
+                // Analysed again once the model came, where it came after the first analysis.
+                while (!modelFirst && ditto.ide.code.kotlin.KotlinColouring.analysed == analysedThen && System.nanoTime() < gradleDeadline) {
+                    Thread.sleep(16)
+                    render()
+                }
+            }
             repeat(10) { render() }
             Files.createDirectories(picture.toAbsolutePath().parent)
             Files.write(picture, image!!.encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
@@ -274,6 +294,12 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         val expected = if (System.getProperty("os.name").startsWith("Windows")) toolkit.shell.AppUserModel.id else null
         check(claimed == expected) { "the taskbar id is $claimed, not $expected" }
         check(kotlin == null || open > 0) { "${kotlin?.fileName} did not open" }
+        // Its problems as the IDE finds them with its build's libraries: none, as the code compiles.
+        kotlin?.let { file ->
+            val errors = ditto.ide.code.kotlin.KotlinColouring.problemsOf(listOf(file.toAbsolutePath().normalize()), IdeDirectory.sourceDirectoryOf(dir))
+                .values.flatten().filter { it.error }
+            check(errors.isEmpty()) { "${file.fileName} shows ${errors.size} errors, as ${errors.take(5).joinToString("; ") { it.message }}" }
+        }
         javax.swing.SwingUtilities.invokeAndWait { documents.documentContext.close() }
         0
     }.getOrElse {
@@ -285,6 +311,9 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
 
 /** How long the smoke test waits for its Kotlin file's first analysis, in seconds. */
 private const val SMOKE_ANALYSIS_SECONDS = 60L
+
+/** How long the smoke test waits for Gradle to read its Kotlin file's build, in minutes. */
+private const val SMOKE_GRADLE_MINUTES = 5L
 
 /** Milliseconds since the process started, as the system counts them ([toolkit.shell.ProcessAge]). */
 private fun sinceStart(): Long = toolkit.shell.ProcessAge.millis() ?: -1L

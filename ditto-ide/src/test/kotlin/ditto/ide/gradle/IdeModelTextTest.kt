@@ -34,4 +34,27 @@ class IdeModelTextTest {
         assertEquals(listOf("kotlinx.cinterop.ExperimentalForeignApi"), sets.getValue(":a:nativeMain").optIns)
         assertEquals(emptyList(), sets.getValue(":a:commonMain").optIns)
     }
+
+    /**
+     * A file on a classpath from no repository is a library, unless a project of the build makes it of its sources
+     * (another project's classes, given as `files(task)`), whose code is read from its sources: told by that project's
+     * own `makes` lines, as no project's model reads another's compilations.
+     */
+    @Test
+    fun aBuiltFileIsOnTheClasspathUnlessAProjectOfTheBuildMakesIt() {
+        val text = listOf(
+            "project\t:a\t/b/a",
+            "set\t:a\tmain\tsingle\t/b/a/src/main/kotlin\t",
+            "compilation\t:a\tmain\tjvm\tmain",
+            "classpath\t:a\tmain\t/repository/library.jar",
+            "built\t:a\tmain\t/b/c/build/classes/kotlin/jvm/main",
+            "built\t:a\tmain\t/b/a/build/generated/classes",
+            "project\t:c\t/b/c",
+            "set\t:c\tjvmMain\tmultiplatform\t/b/c/src/jvmMain/kotlin\t",
+            "compilation\t:c\tjvm/main\tjvm\tjvmMain",
+            "makes\t:c\tjvm/main\t/b/c/build/classes/kotlin/jvm/main",
+        ).joinToString("\n")
+        val sets = IdeModelText.read(text).sourceSets.associateBy { it.id }
+        assertEquals(listOf("/repository/library.jar", "/b/a/build/generated/classes"), sets.getValue(":a:main").classpath)
+    }
 }

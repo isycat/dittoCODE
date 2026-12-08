@@ -14,6 +14,7 @@
 //   compilation <project> <id> <platform> <its source sets, joined by commas>
 //   target <project> <compilation> <native|wasm> <its target: Kotlin/Native's (linux_x64), wasm's (js, wasi)> <the Kotlin/Native distribution>
 //   classpath <project> <compilation> <file>
+//   built <project> <compilation> <a file on its classpath from no repository: on it unless a project of the build makes it of its sources>
 //   uses <project> <compilation> <project used> <the used project's file it is compiled against>
 //   makes <project> <compilation> <file it makes: its classes' directories, its jar>
 //   sees <project> <compilation> <compilation whose internals it sees>
@@ -50,34 +51,17 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
     Object buildAll(String name, Project project) {
         def lines = []
         def line = { Object... fields -> lines << fields.collect { field(it) }.join('\t') }
-        def made = madeOfSources(project.rootProject)
         line('project', project.path, project.projectDir.absolutePath)
         if (project.buildFile.isFile()) line('script', project.path, project.buildFile.absolutePath)
         def kotlin = project.extensions.findByName('kotlin')
-        if (kotlin != null && kotlin.hasProperty('targets')) multiplatform(project, kotlin, line, made)
-        else single(project, kotlin, line, made)
+        if (kotlin != null && kotlin.hasProperty('targets')) multiplatform(project, kotlin, line)
+        else single(project, kotlin, line)
         new MoonshineIdeModel(lines.join('\n'))
-    }
-
-    // The classes the build's projects compile from their sources: a file of these on a classpath is a project's own
-    // code, which the IDE reads from its sources. Any other file a build makes (classes generated from something that is
-    // not source, given as `files(task)`) is a library like any other. Read from the source sets and compilations alone:
-    // another project's tasks are not made here, as making one while its own model is built leaves it unconfigured.
-    private static List<File> madeOfSources(Project root) {
-        def made = []
-        root.allprojects.each { p ->
-            p.extensions.findByName('sourceSets')?.each { set -> made.addAll(set.output.classesDirs.files) }
-            def kotlin = p.extensions.findByName('kotlin')
-            if (kotlin != null && kotlin.hasProperty('targets')) kotlin.targets.each { target ->
-                target.compilations.each { compilation -> made.addAll(compilation.output.classesDirs.files) }
-            }
-        }
-        made.collect { it.absoluteFile }
     }
 
     // A project of the Java or Kotlin JVM plugin: each of Java's source sets one compilation; Kotlin's associations
     // (test with main, test fixtures with main) say whose internals each sees.
-    private void single(Project project, Object kotlin, Closure line, List<File> made) {
+    private void single(Project project, Object kotlin, Closure line) {
         def sourceSets = project.extensions.findByName('sourceSets')
         if (sourceSets == null) return
         def compilations = kotlin?.hasProperty('target') ? kotlin.target.compilations : null
@@ -90,7 +74,7 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
             if (kotlinSet != null) filters(project, set.name, 'kotlin', kotlinSet.kotlin, line)
             if (kotlinSet != null) kotlinSet.languageSettings.optInAnnotationsInUse.each { line('optIn', project.path, set.name, it) }
             line('compilation', project.path, set.name, 'jvm', set.name)
-            resolve(project, set.compileClasspathConfigurationName, set.name, line, made)
+            resolve(project, set.compileClasspathConfigurationName, set.name, line)
             set.output.classesDirs.each { line('makes', project.path, set.name, it.absolutePath) }
             def jar = project.tasks.findByName(set.jarTaskName)
             if (jar != null && jar.hasProperty('archiveFile')) line('makes', project.path, set.name, jar.archiveFile.get().asFile.absolutePath)
@@ -104,7 +88,7 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
 
     // A Kotlin Multiplatform project: its source sets, what each depends on, and its JVM, Kotlin/Native and wasm targets'
     // compilations.
-    private void multiplatform(Project project, Object kotlin, Closure line, List<File> made) {
+    private void multiplatform(Project project, Object kotlin, Closure line) {
         kotlin.sourceSets.each { set ->
             line('set', project.path, set.name, 'multiplatform', directories(set.kotlin.srcDirs), directories(set.resources.srcDirs))
             filters(project, set.name, 'kotlin', set.kotlin, line)
@@ -122,7 +106,7 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
                 // Kotlin/Native's compiler adds its distribution's standard library and the target's platform libraries.
                 if (platform == 'native') line('target', project.path, id, 'native', target.konanTarget.name, task?.hasProperty('konanHome') ? task.konanHome.get() : '')
                 if (platform == 'wasm') line('target', project.path, id, 'wasm', target.hasProperty('wasmTargetType') ? target.wasmTargetType.name().toLowerCase() : 'js', '')
-                resolve(project, compilation.compileDependencyConfigurationName, id, line, made)
+                resolve(project, compilation.compileDependencyConfigurationName, id, line)
                 compilation.output.classesDirs.each { line('makes', project.path, id, it.absolutePath) }
                 // A klib compilation's klib, which the projects using it are compiled against.
                 if (task != null && task.hasProperty('outputFile')) line('makes', project.path, id, task.outputFile.get().absolutePath)
@@ -166,9 +150,11 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
     }
 
     // The compilation's classpath, resolved leniently: libraries' files, the projects it uses by name with the file of
-    // theirs it is compiled against, files no project makes of its sources (`files(...)`, generated classes among them), and
-    // what failed with why.
-    private void resolve(Project project, String configurationName, String compilation, Closure line, List<File> made) {
+    // theirs it is compiled against, the other files it holds (`files(...)`, generated classes among them), and what
+    // failed with why. Which of those other files a project of the build makes of its sources is told by the projects'
+    // own `makes` lines (IdeModelText): reading another project's compilations here would make its tasks while its own
+    // model is built, which leaves them unconfigured (Gradle: "Cannot query the value of this provider").
+    private void resolve(Project project, String configurationName, String compilation, Closure line) {
         def configuration = project.configurations.findByName(configurationName)
         if (configuration == null) return
         try {
@@ -178,8 +164,10 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
                 // A project of this build by its path; one of another build (an included one) by its files, as built.
                 if (id instanceof ProjectComponentIdentifier && thisBuild(id)) {
                     line('uses', project.path, compilation, id.projectPath, artifact.file.absolutePath)
-                } else if (id instanceof ModuleComponentIdentifier || !made.any { artifact.file.absoluteFile.toPath().startsWith(it.toPath()) }) {
+                } else if (id instanceof ModuleComponentIdentifier) {
                     line('classpath', project.path, compilation, artifact.file.absolutePath)
+                } else {
+                    line('built', project.path, compilation, artifact.file.absolutePath)
                 }
             }
             view.artifacts.failures.each { line('failure', project.path, configurationName, it.message) }

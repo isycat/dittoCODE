@@ -9,6 +9,8 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeEditor
@@ -306,44 +308,46 @@ object KotlinColouring {
             // thread after that snapshot was taken, its state was newer than the snapshot, which then failed to read it
             // (TEST-27).
             val gradle = ditto.ide.gradle.GradleBuilds
-            snapshotFlow {
-                // A build's model read anew may change what the file is analysed with.
-                editor.revision to (edits to gradle.revision)
-            }.collectLatest { (revision, _) ->
-                if (revision != seenRevision) {
-                    seenRevision = revision
-                    edits++
-                }
-                // Analysed under every theme, for its problems; the marks show only where the text is coloured by keys.
-                // After an edit, once typing pauses; a file just opened, at once, as IntelliJ's daemon starts on it.
-                if (edits != openedEdits) delay(PAUSE_MILLIS)
-                val text = editor.text
-                val opened = open()
-                // Usages being counted give way to it ([usageCounts]).
-                colouringWaits.incrementAndGet()
-                var started = false
-                val result = try {
-                    withContext(dispatcher) {
-                        started = true
-                        colouringWaits.decrementAndGet()
-                        runCatching { colour(editor, file, text, sourceDirectory, opened) }
+            snapshotFlow { editor.revision to gradle.revision }
+                // Its own build's model read anew, or its read failing, may change what the file is analysed with;
+                // another build's does not. Found off the interface's thread, as finding a build's root reads directories.
+                .map { (revision, _) -> revision to withContext(kotlinx.coroutines.Dispatchers.IO) { gradle.readOf(file) } }
+                .distinctUntilChanged()
+                .collectLatest { (revision, _) ->
+                    if (revision != seenRevision) {
+                        seenRevision = revision
+                        edits++
                     }
-                } finally {
-                    // Cancelled before it ran, it waits no longer.
-                    if (!started) colouringWaits.decrementAndGet()
+                    // Analysed under every theme, for its problems; the marks show only where the text is coloured by keys.
+                    // After an edit, once typing pauses; a file just opened, at once, as IntelliJ's daemon starts on it.
+                    if (edits != openedEdits) delay(PAUSE_MILLIS)
+                    val text = editor.text
+                    val opened = open()
+                    // Usages being counted give way to it ([usageCounts]).
+                    colouringWaits.incrementAndGet()
+                    var started = false
+                    val result = try {
+                        withContext(dispatcher) {
+                            started = true
+                            colouringWaits.decrementAndGet()
+                            runCatching { colour(editor, file, text, sourceDirectory, opened) }
+                        }
+                    } finally {
+                        // Cancelled before it ran, it waits no longer.
+                        if (!started) colouringWaits.decrementAndGet()
+                    }
+                    ended++
+                    result.onFailure(failed)
+                    val colouring = result.getOrNull() ?: return@collectLatest
+                    if (editor.revision == revision) {
+                        givenLines = colouring.lines
+                        givenRevision = revision
+                        editor.mark(colouring.lines)
+                        problems(colouring.problems)
+                        hints(colouring.hints.map { ParameterHint(it.offset, it.text) })
+                        analysed++
+                    }
                 }
-                ended++
-                result.onFailure(failed)
-                val colouring = result.getOrNull() ?: return@collectLatest
-                if (editor.revision == revision) {
-                    givenLines = colouring.lines
-                    givenRevision = revision
-                    editor.mark(colouring.lines)
-                    problems(colouring.problems)
-                    hints(colouring.hints.map { ParameterHint(it.offset, it.text) })
-                    analysed++
-                }
-            }
         } } finally {
             if (--following == 0) executor.execute {
                 release = executor.schedule(::releaseAll, RELEASE_SECONDS, TimeUnit.SECONDS)
@@ -1088,6 +1092,18 @@ object KotlinColouring {
     /** Whether [file] is one of the sources it colours: a module's Kotlin or a file of a dialect of declarations. */
     fun colours(file: Path): Boolean = file.extension.lowercase().let { it == "kt" || it in KotlinDialects.declarationExtensions }
 
+    /**
+     * Whether [file]'s Gradle build has no model yet and Gradle is to read it: it was analysed without the build's
+     * libraries, so each name it takes from them reads as unresolved, which is no problem of its code. Its problems
+     * wait for the model, with which it is analysed again. Where Gradle could not read the build, the code is analysed
+     * as without one, its problems shown (the build's failure is shown beside them, IdeLayer).
+     */
+    private fun awaitsModel(file: Path): Boolean {
+        if (!ditto.ide.gradle.GradleBuilds.reads) return false
+        val build = ditto.ide.gradle.GradleBuilds.unreadBuildOf(file) ?: return false
+        return build.failure == null
+    }
+
     /** The marks and problems for [file] holding [text]. Runs on the analysis thread. */
     private fun colour(editor: CodeEditor, file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): Colouring {
         val started = System.nanoTime()
@@ -1099,10 +1115,12 @@ object KotlinColouring {
         // A library's source, read only, is none of the module's: its dialects' code is not checked.
         val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target))
             ?: error("the compiler gave no tree for ${target.fileName}")
-        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved))
+        val waits = awaitsModel(target)
+        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = !waits))
         // In the analysis, which a closing IDE may not wait past; its libraries' and Java's stamps were taken as it was made.
-        runCatching { keep(target, text, sources, environment, lines) }
-        val problems = resolved.diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
+        // Not kept while its build's model is awaited: what is kept is an analysis with the build's libraries.
+        if (!waits) runCatching { keep(target, text, sources, environment, lines) }
+        val problems = if (waits) emptyList() else resolved.diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
             diagnostic.ranges.map { Problem(it.startOffset, it.endOffset, diagnostic.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR, diagnostic.message, KotlinColours.diagnosticKey(diagnostic)) }
         }
         kept[editor] = Kept(text, resolved, resolved.others.zip(sourcePaths).toMap(), analysis)
