@@ -6,7 +6,7 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import kotlin.random.Random
 import toolkit.text.SourceText
-import toolkit.text.tr
+import toolkit.text.loc
 
 /** The families string manipulation's commands come in, as the right-click menu's submenus and the keys page name them. */
 enum class StringFamily(val title: SourceText, val explains: SourceText) {
@@ -32,7 +32,7 @@ class StringCommand internal constructor(
 ) {
     fun applies(editor: CodeEditor): Boolean = !editor.readOnly && takes(editor)
 
-    fun run(editor: CodeEditor): Boolean = applies(editor) && make(editor, tr(title))
+    fun run(editor: CodeEditor): Boolean = applies(editor) && make(editor, title.loc)
 }
 
 /**

@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.ProjectFind
 import ditto.ide.code.kotlin.KotlinColouring
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.EditorPopup
 import toolkit.ui.Label
 import toolkit.ui.Separator
@@ -188,10 +188,10 @@ fun FindUsagesContent(state: FindUsagesState) {
             .focusRequester(state.focus).focusable(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Label(tr("Usages of {name}", "name" to state.name), style = Theme.type.heading)
+            Label("Usages of {name}".loc("name" to state.name), style = Theme.type.heading)
             Spacer(Modifier.weight(1f))
             val files = hits.distinctBy { it.file }.size
-            Label(tr("{usages} in {files}", "usages" to tr("{count} usage", "{count} usages", hits.size), "files" to tr("{count} file", "{count} files", files)), style = Theme.type.small, color = colors.textSecondary)
+            Label("{usages} in {files}".loc("usages" to "{count} usage".loc(hits.size, "{count} usages"), "files" to "{count} file".loc(files, "{count} files")), style = Theme.type.small, color = colors.textSecondary)
         }
         Spacer(Modifier.height(8.dp))
         val list = rememberLazyListState()

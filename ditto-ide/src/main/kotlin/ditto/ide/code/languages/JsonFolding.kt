@@ -4,7 +4,7 @@ package ditto.ide.code.languages
 
 import ditto.ide.code.FoldRegion
 import ditto.ide.code.FoldingProvider
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * JSON's fold regions as IntelliJ IDEA finds them, a port of its `JsonFoldingBuilder` (intellij-community, Apache
@@ -153,8 +153,8 @@ object JsonFolding : FoldingProvider {
         }
 
         /** `buildObjectPlaceholder` as IntelliJ's default settings have it (`showKeyCount`): its keys counted. */
-        fun placeholder(properties: List<Pair<String, Value?>>): String = tr("{{ {count} key }}", "{{ {count} keys }}", properties.size)
+        fun placeholder(properties: List<Pair<String, Value?>>): String = "{{ {count} key }}".loc(properties.size, "{{ {count} keys }}")
 
-        fun elements(count: Int) = tr("[ {count} element ]", "[ {count} elements ]", count)
+        fun elements(count: Int) = "[ {count} element ]".loc(count, "[ {count} elements ]")
     }
 }

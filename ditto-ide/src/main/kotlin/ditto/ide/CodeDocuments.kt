@@ -34,7 +34,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.model.UndoStack
 import toolkit.ui.DOCUMENT_TOOLBAR_HEIGHT
 import toolkit.ui.Icon
@@ -805,9 +805,9 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             Modifier.fillMaxWidth().height(DOCUMENT_TOOLBAR_HEIGHT).background(Theme.colors.window).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LabelledIconButton(Icons.Code, tr("Source"), tr("Edit the Markdown as it is written"), selected = document.markdownMode == MarkdownMode.SOURCE) { document.markdownMode = MarkdownMode.SOURCE }
-            LabelledIconButton(Icons.Font, tr("Live"), tr("Edit it as it reads: rendered, its markup showing only where the caret is"), selected = document.markdownMode == MarkdownMode.LIVE) { document.markdownMode = MarkdownMode.LIVE }
-            LabelledIconButton(Icons.Eye, tr("Preview"), tr("See it rendered, as VS Code's preview renders it"), selected = document.markdownMode == MarkdownMode.PREVIEW) { document.markdownMode = MarkdownMode.PREVIEW }
+            LabelledIconButton(Icons.Code, "Source".loc, "Edit the Markdown as it is written".loc, selected = document.markdownMode == MarkdownMode.SOURCE) { document.markdownMode = MarkdownMode.SOURCE }
+            LabelledIconButton(Icons.Font, "Live".loc, "Edit it as it reads: rendered, its markup showing only where the caret is".loc, selected = document.markdownMode == MarkdownMode.LIVE) { document.markdownMode = MarkdownMode.LIVE }
+            LabelledIconButton(Icons.Eye, "Preview".loc, "See it rendered, as VS Code's preview renders it".loc, selected = document.markdownMode == MarkdownMode.PREVIEW) { document.markdownMode = MarkdownMode.PREVIEW }
         }
         CodeThemes.ensureLoaded()
         // The formatter made ready while the file is read, where saving formats it.
@@ -1066,31 +1066,31 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         }
         val caret = editor.primary.caret
         Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(tr("Ln {line}, Col {column}", "line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
+            Label("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
             rename?.renaming?.let { renaming ->
                 Spacer(Modifier.width(10.dp))
                 val others = renaming.elsewhere.size
                 Label(
-                    if (others == 0) tr("Renaming {name}: Enter renames it in this file, Esc here only", "name" to renaming.oldName)
-                    else tr("Renaming {name}: Enter renames it in {count} other file too, Esc here only", "Renaming {name}: Enter renames it in {count} other files too, Esc here only", others, "name" to renaming.oldName),
+                    if (others == 0) "Renaming {name}: Enter renames it in this file, Esc here only".loc("name" to renaming.oldName)
+                    else "Renaming {name}: Enter renames it in {count} other file too, Esc here only".loc(others, "Renaming {name}: Enter renames it in {count} other files too, Esc here only", "name" to renaming.oldName),
                     style = Theme.type.small, color = Theme.colors.textSecondary,
                 )
             }
             introduce?.naming?.let { naming ->
                 Spacer(Modifier.width(10.dp))
                 Label(
-                    if (naming.parts > 1) tr("Name each part: Tab goes to the next, Shift+Tab back; Enter past the last or Esc keeps them")
-                    else tr("Name the variable: typed at every use; ↑↓ a name suggested, Enter or Esc keeps it"),
+                    if (naming.parts > 1) "Name each part: Tab goes to the next, Shift+Tab back; Enter past the last or Esc keeps them".loc
+                    else "Name the variable: typed at every use; ↑↓ a name suggested, Enter or Esc keeps it".loc,
                     style = Theme.type.small, color = Theme.colors.textSecondary,
                 )
             }
             if (extract?.naming != null) {
                 Spacer(Modifier.width(10.dp))
-                Label(tr("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it"), style = Theme.type.small, color = Theme.colors.textSecondary)
+                Label("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it".loc, style = Theme.type.small, color = Theme.colors.textSecondary)
             }
             if (editor.selections.size > 1) {
                 Spacer(Modifier.width(10.dp))
-                Label(tr("{count} caret", "{count} carets", editor.selections.size), style = Theme.type.small, color = Theme.colors.textSecondary)
+                Label("{count} caret".loc(editor.selections.size, "{count} carets"), style = Theme.type.small, color = Theme.colors.textSecondary)
             }
             Spacer(Modifier.weight(1f))
             // Whether it is saved its tab's mark says (ux-standards W8).

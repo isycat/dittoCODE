@@ -20,7 +20,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.extension
 import kotlin.io.path.isDirectory
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * Makes the analysis' thread, at normal priority, as every Java thread must be: a safepoint or handshake waits for each
@@ -656,7 +656,7 @@ object KotlinColouring {
             val found = KotlinExtractFunction.find(before, range.first, range.last + 1, target = target)
             val selection = found.selection ?: return@withContext ExtractedFunction(null, found.why)
             val result = KotlinExtractFunction.extract(before, selection, ::analyse)
-            val extracted = result.extracted ?: return@withContext ExtractedFunction(null, result.why.joinToString("; ").ifEmpty { tr("it could not be worked out") })
+            val extracted = result.extracted ?: return@withContext ExtractedFunction(null, result.why.joinToString("; ").ifEmpty { "it could not be worked out".loc })
             val after = result.made ?: return@withContext ExtractedFunction(null, "the code it makes could not be read")
             ExtractedFunction(extracted, null, extracted.conflicts + listOfNotNull(InterfaceExtract.broken(before, after)?.takeIf { extracted.conflicts.isEmpty() }?.let { "The code made has an error: $it" }))
         }
@@ -673,7 +673,7 @@ object KotlinColouring {
             val sources = InlineModule(file, text, sourceDirectory, open)
             val module = sources.analysed
             val found = KotlinInline.find(module, 0, offset, sources.analysis::librarySource)
-            val target = found.target ?: return@withContext found.why?.let { InlineOffer(tr("Inline"), emptyList(), emptyList(), it) }
+            val target = found.target ?: return@withContext found.why?.let { InlineOffer("Inline".loc, emptyList(), emptyList(), it) }
             val offer = KotlinInline.offer(module, target)
             val here = offer.uses.filter { it.first == 0 }.map { it.second }
             val declared = offer.declared?.takeIf { it.first == 0 }?.second
@@ -695,10 +695,10 @@ object KotlinColouring {
             val sources = InlineModule(file, text, sourceDirectory, open)
             val module = sources.analysed
             val found = KotlinInline.find(module, 0, offset, sources.analysis::librarySource)
-            val target = found.target ?: return@withContext Inlined(tr("Inline"), emptyMap(), found.why ?: tr("nothing here can be inlined"))
+            val target = found.target ?: return@withContext Inlined("Inline".loc, emptyMap(), found.why ?: "nothing here can be inlined".loc)
             val options = KotlinInline.offer(module, target).choices.getOrNull(choice)?.second ?: KotlinInline.Options()
             val result = KotlinInline.inline(module, target, options, sources::analyse)
-            val changes = result.changes ?: return@withContext Inlined(target.title, emptyMap(), result.why ?: tr("it could not be worked out"))
+            val changes = result.changes ?: return@withContext Inlined(target.title, emptyMap(), result.why ?: "it could not be worked out".loc)
             val files = LinkedHashMap<Path, Pair<String, List<KotlinIntentions.Edit>>>()
             for ((i, change) in changes.withIndex()) if (change != null) files[sources.paths[i]] = sources.texts[i] to change.edits
             // Each file changed checked, before and after, as it is checked open.

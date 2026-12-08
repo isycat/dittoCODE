@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.Label
 import toolkit.ui.Metrics
 import toolkit.ui.Theme
@@ -62,7 +62,7 @@ fun CompletionList(items: List<CompletionItem>, chosen: Int, onAccept: (Int) -> 
         }
         if (items.size > COMPLETION_ROWS) {
             Label(
-                tr("{at} of {count}  ·  ↑↓ to choose, Enter or Tab to complete, Esc to close", "at" to chosen + 1, "count" to items.size),
+                "{at} of {count}  ·  ↑↓ to choose, Enter or Tab to complete, Esc to close".loc("at" to chosen + 1, "count" to items.size),
                 Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = Theme.type.small, color = colors.textMuted,
             )
         }

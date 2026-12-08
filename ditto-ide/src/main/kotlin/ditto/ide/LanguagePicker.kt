@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ditto.ide.code.FileLanguages
 import ditto.ide.code.Language
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.AutoFocus
 import toolkit.ui.Checkbox
 import toolkit.ui.EditorPopup
@@ -71,7 +71,7 @@ class LanguageOption(val language: Language?, val title: String, val detail: Str
  * name, by id (`yaml`) or by extension (`yml`), best first, as quick search ranks ([matchScore]).
  */
 fun languageOptions(query: String, detects: String): List<LanguageOption> {
-    val auto = LanguageOption(null, tr("Auto detect"), detects)
+    val auto = LanguageOption(null, "Auto detect".loc, detects)
     val languages = Language.all.sortedBy { it.displayName.lowercase() }.map { language ->
         LanguageOption(language, language.displayName, language.extensions.joinToString(", ") { ".$it" })
     }
@@ -158,7 +158,7 @@ fun LanguagePicker(current: Language, chosen: Boolean, file: Path, onPick: (Lang
                     query = it
                     row.step(0)
                 },
-                Modifier.fillMaxWidth(), placeholder = if (everyFile) tr("Select the language of every .{extension} file", "extension" to extension) else tr("Select the file's language"),
+                Modifier.fillMaxWidth(), placeholder = if (everyFile) "Select the language of every .{extension} file".loc("extension" to extension) else "Select the file's language".loc,
                 focusRequester = focus, onEscape = onDismiss,
             )
             AutoFocus(focus)
@@ -168,7 +168,7 @@ fun LanguagePicker(current: Language, chosen: Boolean, file: Path, onPick: (Lang
                     LanguageRow(option, query, current = isCurrent(option), chosen = index == at, onPoint = { row.point(index) }) { onPick(option.language, everyFile) }
                 }
             }
-            if (shown.isEmpty()) Label(tr("No language matches “{query}”", "query" to query.trim()), Modifier.padding(6.dp), style = Theme.type.small, color = Theme.colors.textMuted)
+            if (shown.isEmpty()) Label("No language matches “{query}”".loc("query" to query.trim()), Modifier.padding(6.dp), style = Theme.type.small, color = Theme.colors.textMuted)
             if (extension != null) {
                 Separator(Modifier.padding(vertical = 4.dp))
                 Row(
@@ -177,7 +177,7 @@ fun LanguagePicker(current: Language, chosen: Boolean, file: Path, onPick: (Lang
                 ) {
                     Checkbox(everyFile, { everyFile = it })
                     Spacer(Modifier.width(8.dp))
-                    Label(tr("Every .{extension} file", "extension" to extension), Modifier.weight(1f))
+                    Label("Every .{extension} file".loc("extension" to extension), Modifier.weight(1f))
                     Label("Alt+E", style = Theme.type.small, color = Theme.colors.textMuted)
                 }
             }

@@ -43,7 +43,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import ditto.ide.code.Language
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.Icon
 import toolkit.ui.Icons
 import toolkit.ui.Label
@@ -194,15 +194,15 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
                 else -> row.path.parent
             }
             val items = buildList {
-                add(MenuItem(tr("New file"), icon = Icons.File) { startNaming(into, directory = false) })
-                add(MenuItem(tr("New directory"), icon = Icons.Directory) { startNaming(into, directory = true) })
+                add(MenuItem("New file".loc, icon = Icons.File) { startNaming(into, directory = false) })
+                add(MenuItem("New directory".loc, icon = Icons.Directory) { startNaming(into, directory = true) })
                 add(MenuItem.SEPARATOR)
-                if (row != null) add(MenuItem(tr("Copy"), workspace.label(com.isycat.editormodule.Command.COPY), Icons.Copy) { FileClipboard.copy(listOf(row.path)) })
-                add(MenuItem(tr("Paste"), workspace.label(com.isycat.editormodule.Command.PASTE), Icons.Paste, enabled = FileClipboard.paths().isNotEmpty()) { pasteInto(into) })
+                if (row != null) add(MenuItem("Copy".loc, workspace.label(com.isycat.editormodule.Command.COPY), Icons.Copy) { FileClipboard.copy(listOf(row.path)) })
+                add(MenuItem("Paste".loc, workspace.label(com.isycat.editormodule.Command.PASTE), Icons.Paste, enabled = FileClipboard.paths().isNotEmpty()) { pasteInto(into) })
                 if (row != null) {
                     add(MenuItem.SEPARATOR)
-                    add(MenuItem(tr("Rename…"), workspace.label(com.isycat.editormodule.Command.RENAME), Icons.Rename) { naming = Naming(row.path.parent, row.directory, renaming = row.path) })
-                    add(MenuItem(tr("Delete"), workspace.label(com.isycat.editormodule.Command.DELETE), Icons.Trash) { onDelete(row.path) })
+                    add(MenuItem("Rename…".loc, workspace.label(com.isycat.editormodule.Command.RENAME), Icons.Rename) { naming = Naming(row.path.parent, row.directory, renaming = row.path) })
+                    add(MenuItem("Delete".loc, workspace.label(com.isycat.editormodule.Command.DELETE), Icons.Trash) { onDelete(row.path) })
                 }
             }
             PopupMenu(items, onDismiss = { menu = null }, at = shown.at)
@@ -251,7 +251,7 @@ private fun NameRow(naming: Naming, depth: Int, workspace: IdeDirectory, onDone:
                 onDone()
             },
             Modifier.weight(1f),
-            placeholder = if (naming.directory) tr("Directory name") else tr("File name (a/b.kt makes directory a too)"),
+            placeholder = if (naming.directory) "Directory name".loc else "File name (a/b.kt makes directory a too)".loc,
             focusRequester = focus,
             onEscape = onDone,
             selection = picked,

@@ -23,7 +23,7 @@ import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinColouring
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * Inline for Kotlin, as IntelliJ's Ctrl+Alt+N ([ditto.ide.code.kotlin.KotlinInline]): the variable, property or
@@ -80,7 +80,7 @@ class KotlinInlineUi(private val editor: CodeEditor, private val document: CodeD
             }
             val conflict = made.conflict ?: return@launch apply(made, text)
             // IntelliJ's conflicts dialog: what it breaks, to inline anyway or not.
-            list.offer(tr("Problems found"), listOf(tr("Inline anyway"), tr("Cancel")), listOf(marks, emptyList()), at, revision, chosen = 1, notes = listOf(conflict)) {
+            list.offer("Problems found".loc, listOf("Inline anyway".loc, "Cancel".loc), listOf(marks, emptyList()), at, revision, chosen = 1, notes = listOf(conflict)) {
                 if (it == 0) scope.launch { apply(made, text) }
             }
         }

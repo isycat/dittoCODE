@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.isycat.editormodule.extension.EditorPanel
 import com.isycat.editormodule.extension.PanelPlace
 import com.isycat.editormodule.extension.PanelSide
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.Button
 import toolkit.ui.Icons
 import toolkit.ui.Label
@@ -44,7 +44,7 @@ object FilesPanel : EditorPanel<PanelPlace> {
         val directory = IdeDirectory.of(place.documents)
         if (directory == null) {
             Box(modifier.fillMaxSize().background(Theme.colors.panel).padding(12.dp)) {
-                Label(tr("No directory open"), style = Theme.type.small, color = Theme.colors.textMuted)
+                Label("No directory open".loc, style = Theme.type.small, color = Theme.colors.textMuted)
             }
             return
         }
@@ -60,7 +60,7 @@ object FilesPanel : EditorPanel<PanelPlace> {
 @Composable
 internal fun DeletePrompt(path: java.nio.file.Path, unsaved: List<IdeTab>, onDelete: () -> Unit, onCancel: () -> Unit) {
     toolkit.ui.host.AppDialog(
-        onCloseRequest = onCancel, title = tr("Delete"), resizable = false,
+        onCloseRequest = onCancel, title = "Delete".loc, resizable = false,
         state = androidx.compose.ui.window.rememberDialogState(position = OffScreen.dialogPosition, size = androidx.compose.ui.unit.DpSize(460.dp, 200.dp)),
         onPreviewKeyEvent = { event ->
             when {
@@ -74,23 +74,23 @@ internal fun DeletePrompt(path: java.nio.file.Path, unsaved: List<IdeTab>, onDel
         toolkit.ui.EditorTheme {
             TitleBar(Theme.colors.panel)
             Column(Modifier.fillMaxSize().background(Theme.colors.panel).padding(18.dp)) {
-                Label(tr("Delete {file}?", "file" to path.fileName), style = Theme.type.heading)
+                Label("Delete {file}?".loc("file" to path.fileName), style = Theme.type.heading)
                 Spacer(Modifier.height(8.dp))
                 val directory = java.nio.file.Files.isDirectory(path)
                 val names = unsaved.joinToString { it.title }
                 val said = when {
-                    unsaved.isEmpty() && directory -> tr("The directory and everything in it go to the recycle bin.")
-                    unsaved.isEmpty() -> tr("It goes to the recycle bin.")
-                    directory -> tr("The directory and everything in it go to the recycle bin, and the unsaved changes to {files} are lost.", "files" to names)
-                    else -> tr("It goes to the recycle bin, and the unsaved changes to {files} are lost.", "files" to names)
+                    unsaved.isEmpty() && directory -> "The directory and everything in it go to the recycle bin.".loc
+                    unsaved.isEmpty() -> "It goes to the recycle bin.".loc
+                    directory -> "The directory and everything in it go to the recycle bin, and the unsaved changes to {files} are lost.".loc("files" to names)
+                    else -> "It goes to the recycle bin, and the unsaved changes to {files} are lost.".loc("files" to names)
                 }
                 Label(said, style = Theme.type.body, color = Theme.colors.textSecondary, maxLines = 3)
                 Spacer(Modifier.weight(1f))
                 Row {
                     Spacer(Modifier.weight(1f))
-                    Button(tr("Cancel"), onClick = onCancel)
+                    Button("Cancel".loc, onClick = onCancel)
                     Spacer(Modifier.width(8.dp))
-                    Button(tr("Delete"), primary = true, onClick = onDelete)
+                    Button("Delete".loc, primary = true, onClick = onDelete)
                 }
             }
         }

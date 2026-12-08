@@ -47,7 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.Button
 import toolkit.ui.Label
 import toolkit.ui.TextInput
@@ -217,7 +217,7 @@ class FindState(private val editor: CodeEditor) {
         }
         val count = found.size
         val newCaret = caret + shift
-        editor.change(EditKind.REPLACE, replacements, listOf(Selection(Place.START)), title = tr("Replace all ({count})", "count" to count))
+        editor.change(EditKind.REPLACE, replacements, listOf(Selection(Place.START)), title = "Replace all ({count})".loc("count" to count))
         editor.selectOne(editor.buffer.placeOf(newCaret.coerceIn(0, editor.buffer.offsetOf(editor.buffer.end))))
         found = CodeFind.search(editor.text, query)
         searchedAt = editor.revision
@@ -315,7 +315,7 @@ fun FindBar(state: FindState, editor: CodeEditor, backToEditor: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(360.dp)) {
                 TextInput(
-                    state.query.text, { state.change(state.query.copy(text = it)) }, placeholder = tr("Search"), live = true,
+                    state.query.text, { state.change(state.query.copy(text = it)) }, placeholder = "Search".loc, live = true,
                     focusRequester = state.searchFocus, selection = androidx.compose.ui.text.TextRange(0, state.query.text.length),
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) { FindToggles(state.query, state::change) }
@@ -333,10 +333,10 @@ fun FindBar(state: FindState, editor: CodeEditor, backToEditor: () -> Unit) {
             }
             Label(count, style = Theme.type.small, color = if (found.error != null || (found.size == 0 && state.query.text.isNotEmpty())) colors.error else colors.textSecondary, maxLines = 1)
             Spacer(Modifier.width(8.dp))
-            IconAction(icons.up, tr("Previous occurrence (Shift+Enter)")) { state.step(forward = false) }
-            IconAction(icons.down, tr("Next occurrence (Enter)")) { state.step(forward = true) }
+            IconAction(icons.up, "Previous occurrence (Shift+Enter)".loc) { state.step(forward = false) }
+            IconAction(icons.down, "Next occurrence (Enter)".loc) { state.step(forward = true) }
             Spacer(Modifier.weight(1f))
-            IconAction(icons.close, tr("Close (Escape)")) {
+            IconAction(icons.close, "Close (Escape)".loc) {
                 state.close()
                 backToEditor()
             }
@@ -346,15 +346,15 @@ fun FindBar(state: FindState, editor: CodeEditor, backToEditor: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(360.dp)) {
-                    TextInput(state.replacement, { state.replacement = it }, placeholder = tr("Replace"), live = true, focusRequester = state.replaceFocus)
+                    TextInput(state.replacement, { state.replacement = it }, placeholder = "Replace".loc, live = true, focusRequester = state.replaceFocus)
                 }
                 Spacer(Modifier.width(10.dp))
-                Tip(tr("Replace the selected match and go to the next (Alt+R)")) {
-                    Button(tr("Replace"), enabled = !editor.readOnly && state.found.size > 0) { state.replaceOne() }
+                Tip("Replace the selected match and go to the next (Alt+R)".loc) {
+                    Button("Replace".loc, enabled = !editor.readOnly && state.found.size > 0) { state.replaceOne() }
                 }
                 Spacer(Modifier.width(6.dp))
-                Tip(tr("Replace every match, as one step to undo (Alt+A)")) {
-                    Button(tr("Replace All"), enabled = !editor.readOnly && state.found.size > 0) { state.replaceAll() }
+                Tip("Replace every match, as one step to undo (Alt+A)".loc) {
+                    Button("Replace All".loc, enabled = !editor.readOnly && state.found.size > 0) { state.replaceAll() }
                 }
             }
         }
@@ -378,9 +378,9 @@ private fun findIcons(): FindIcons {
 @Composable
 internal fun FindToggles(query: FindQuery, onChange: (FindQuery) -> Unit) {
     val icons = findIcons()
-    Toggle(icons.matchCase, tr("Match case (Alt+C)"), query.matchCase) { onChange(query.copy(matchCase = !query.matchCase)) }
-    Toggle(icons.words, tr("Words (Alt+W)"), query.words) { onChange(query.copy(words = !query.words)) }
-    Toggle(icons.regex, tr("Regex (Alt+X)"), query.regex) { onChange(query.copy(regex = !query.regex)) }
+    Toggle(icons.matchCase, "Match case (Alt+C)".loc, query.matchCase) { onChange(query.copy(matchCase = !query.matchCase)) }
+    Toggle(icons.words, "Words (Alt+W)".loc, query.words) { onChange(query.copy(words = !query.words)) }
+    Toggle(icons.regex, "Regex (Alt+X)".loc, query.regex) { onChange(query.copy(regex = !query.regex)) }
 }
 
 /** A toggle in the search field, lit while on, as IntelliJ's are. */

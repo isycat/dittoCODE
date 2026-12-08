@@ -1,6 +1,6 @@
 package ditto.ide.markdown
 
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.wheelLines
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -1141,7 +1141,7 @@ internal object LiveKeys {
             val marker = itemText.take(contentColumn.coerceIn(0, itemText.length))
             val number = ORDERED.findAll(marker).lastOrNull()
             val next = if (number == null) marker else marker.substring(0, number.range.first) + (number.groupValues[1].toLong() + 1) + number.groupValues[2] + marker.substring(number.range.last + 1)
-            return editor.grouped(tr(EditKind.NEW_LINE.title)) {
+            return editor.grouped(EditKind.NEW_LINE.title.loc) {
                 val made = insert(editor, "\n" + next + if (task != null) "[ ] " else "")
                 if (made) ditto.ide.code.MarkdownLists.renumber(editor, editor.primary.caret.line)
                 made
@@ -1195,7 +1195,7 @@ internal object LiveKeys {
         if (parent is ListItem && parent.firstChild?.let { if (it is org.commonmark.ext.task.list.items.TaskListItemMarker) it.next else it } === block) {
             // At an item start: remove the marker.
             val from = buffer.placeOf((startOf(parent) ?: return false) + shift)
-            return editor.grouped(tr(EditKind.DELETE.title)) {
+            return editor.grouped(EditKind.DELETE.title.loc) {
                 val made = editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(from, caret, "")), listOf(Selection(from)))
                 if (made) ditto.ide.code.MarkdownLists.renumber(editor, from.line)
                 made

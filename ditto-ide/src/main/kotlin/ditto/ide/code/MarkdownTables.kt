@@ -1,7 +1,7 @@
 package ditto.ide.code
 
 import ditto.ide.markdown.MarkdownFormat
-import toolkit.text.tr
+import toolkit.text.loc
 
 /**
  * Keys in a Markdown table, as Markdown All in One and Typora have them: Tab goes to the next cell (a new row after the
@@ -82,6 +82,6 @@ object MarkdownTables {
         val to = Place(table.last, buffer.line(table.last).length)
         val select = Selection(Place(table.first + row, range.first), Place(table.first + row, range.last + 1))
         val at = if (range.isEmpty()) Selection(Place(table.first + row, range.first)) else select
-        return editor.change(EditKind.OTHER, listOf(CodeEditor.Replacement(from, to, formatted)), listOf(at), title = tr("Table cell"))
+        return editor.change(EditKind.OTHER, listOf(CodeEditor.Replacement(from, to, formatted)), listOf(at), title = "Table cell".loc)
     }
 }

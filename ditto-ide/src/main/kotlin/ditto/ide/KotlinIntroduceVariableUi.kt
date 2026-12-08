@@ -43,7 +43,7 @@ import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinColouring
 import ditto.ide.code.kotlin.KotlinIntroduceVariable
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.EditorPopup
 import toolkit.ui.Label
 import toolkit.ui.Metrics
@@ -139,21 +139,21 @@ class KotlinIntroduceVariableUi(
             }
             val at = editor.primary.caret
             if (candidates.size == 1) chooseScope(candidates.single(), text, revision, at)
-            else offer(tr("Expressions"), candidates.map { it.label }, candidates.map { listOf(it.range) }, at, revision) { chooseScope(candidates[it], text, revision, at) }
+            else offer("Expressions".loc, candidates.map { it.label }, candidates.map { listOf(it.range) }, at, revision) { chooseScope(candidates[it], text, revision, at) }
         }.also { work = it }
     }
 
     private fun chooseScope(candidate: KotlinColouring.IntroduceCandidate, text: String, revision: Long, at: Place) {
         val scopes = candidate.scopes
         if (scopes.size == 1) return chooseOccurrences(candidate, 0, text, revision, at)
-        offer(tr("Declare it in"), scopes.map { it.label }, scopes.map { listOf(it.ranges) }, at, revision) { chooseOccurrences(candidate, it, text, revision, at) }
+        offer("Declare it in".loc, scopes.map { it.label }, scopes.map { listOf(it.ranges) }, at, revision) { chooseOccurrences(candidate, it, text, revision, at) }
     }
 
     private fun chooseOccurrences(candidate: KotlinColouring.IntroduceCandidate, scopeIndex: Int, text: String, revision: Long, at: Place) {
         val occurrences = candidate.scopes[scopeIndex].occurrences
         if (occurrences.size <= 1) return chooseDestructuring(candidate, scopeIndex, true, text, revision, at)
         offer(
-            tr("Multiple occurrences found"), listOf(tr("Replace this occurrence only"), tr("Replace all {count} occurrence", "Replace all {count} occurrences", occurrences.size)),
+            "Multiple occurrences found".loc, listOf("Replace this occurrence only".loc, "Replace all {count} occurrence".loc(occurrences.size, "Replace all {count} occurrences")),
             listOf(listOf(candidate.range), occurrences), at, revision, chosen = 1,
         ) { chooseDestructuring(candidate, scopeIndex, it == 1, text, revision, at) }
     }
@@ -163,7 +163,7 @@ class KotlinIntroduceVariableUi(
         val names = scope.destructuring?.takeIf { !all || scope.occurrences.size <= 1 }
             ?: return introduce(candidate, scopeIndex, options(all, destructure = false), text, revision)
         offer(
-            tr("Introduce"), listOf(tr("A single variable"), tr("A destructuring declaration ({names})", "names" to names.joinToString(", "))),
+            "Introduce".loc, listOf("A single variable".loc, "A destructuring declaration ({names})".loc("names" to names.joinToString(", "))),
             listOf(listOf(candidate.range), listOf(candidate.range)), at, revision,
         ) { introduce(candidate, scopeIndex, options(all, destructure = it == 1), text, revision) }
     }
@@ -228,7 +228,7 @@ class KotlinIntroduceVariableUi(
                 EditKind.INTENTION,
                 introduced.change.edits.map { CodeEditor.Replacement(buffer.placeOf(it.start), buffer.placeOf(it.end), it.text) },
                 listOf(Selection(made.caret ?: editor.primary.caret)),
-                title = tr("Introduce variable {names}", "names" to introduced.names.joinToString(", ")),
+                title = "Introduce variable {names}".loc("names" to introduced.names.joinToString(", ")),
             )
             if (!applied) return@launch
             if (introduced.names.size == 1) {
@@ -436,7 +436,7 @@ class KotlinIntroduceVariableUi(
         if (currentName() == null || start.column < 4) return
         val from = Place(start.line, start.column - 4)
         if (editor.buffer.text(from, start) != (if (isVar) "var " else "val ")) return
-        editor.change(EditKind.RENAME, listOf(CodeEditor.Replacement(from, Place(start.line, start.column - 1), if (isVar) "val" else "var")), editor.selections, title = tr("Declare with var"))
+        editor.change(EditKind.RENAME, listOf(CodeEditor.Replacement(from, Place(start.line, start.column - 1), if (isVar) "val" else "var")), editor.selections, title = "Declare with var".loc)
         naming = now.copy(isVar = !isVar)
         IntroduceVariableChoices.chooseVar(!isVar)
     }
@@ -458,7 +458,7 @@ class KotlinIntroduceVariableUi(
         val moved = editor.selections.map { selection ->
             Selection(changes.fold(selection.anchor) { at, change -> change.map(at) }, changes.fold(selection.caret) { at, change -> change.map(at) })
         }
-        editor.change(EditKind.RENAME, replacements, moved, title = tr("Specify type explicitly"))
+        editor.change(EditKind.RENAME, replacements, moved, title = "Specify type explicitly".loc)
         typeWays = back to there
         naming = now.copy(typeWritten = back.written)
         IntroduceVariableChoices.chooseType(back.written)

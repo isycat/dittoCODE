@@ -16,7 +16,7 @@ import ditto.ide.code.Selection
 import ditto.ide.code.SpellMarks
 import ditto.ide.code.StringFamily
 import ditto.ide.code.StringManipulation
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.MenuItem
 import toolkit.ui.PopupMenu
 import toolkit.ui.spell.SpellChecking
@@ -83,17 +83,17 @@ class EditorMenuState(
         val word = open.word
         if (word != null) {
             val suggestions = open.suggestions.orEmpty()
-            if (suggestions.isEmpty()) add(MenuItem(tr("No suggestions"), enabled = false))
+            if (suggestions.isEmpty()) add(MenuItem("No suggestions".loc, enabled = false))
             for (suggestion in suggestions) add(MenuItem(suggestion) { replace(word, suggestion) })
-            add(MenuItem(tr("Add to dictionary")) { SpellChecking.session?.addToDictionary(word.text) })
-            add(MenuItem(tr("Ignore")) { SpellChecking.session?.ignore(word.text) })
+            add(MenuItem("Add to dictionary".loc) { SpellChecking.session?.addToDictionary(word.text) })
+            add(MenuItem("Ignore".loc) { SpellChecking.session?.ignore(word.text) })
             add(MenuItem.SEPARATOR)
         }
         val write = !editor.readOnly
-        add(MenuItem(tr("Cut"), keys("cut"), enabled = write) { CodeActions.cut(editor) })
-        add(MenuItem(tr("Copy"), keys("copy")) { CodeActions.copy(editor) })
-        add(MenuItem(tr("Paste"), keys("paste"), enabled = write && editor.clipboard.text != null) { CodeActions.paste(editor) })
-        add(MenuItem(tr("Select All"), keys("select-all")) { CodeActions.selectAll(editor) })
+        add(MenuItem("Cut".loc, keys("cut"), enabled = write) { CodeActions.cut(editor) })
+        add(MenuItem("Copy".loc, keys("copy")) { CodeActions.copy(editor) })
+        add(MenuItem("Paste".loc, keys("paste"), enabled = write && editor.clipboard.text != null) { CodeActions.paste(editor) })
+        add(MenuItem("Select All".loc, keys("select-all")) { CodeActions.selectAll(editor) })
         val here = commands()
         val definition = here.goToDefinition
         val rename = here.rename
@@ -102,23 +102,23 @@ class EditorMenuState(
         val extract = here.extractFunction
         val inline = here.inline
         if (definition != null || usages != null || rename != null || introduce != null || extract != null || inline != null) add(MenuItem.SEPARATOR)
-        if (definition != null) add(MenuItem(tr("Go to Definition"), keys("go-to-definition")) { definition(open.place) })
-        if (usages != null) add(MenuItem(tr("Find Usages"), keys("find-usages")) { usages(open.place) })
-        if (rename != null) add(MenuItem(tr("Rename…"), keys("rename"), enabled = write) { rename() })
-        if (introduce != null) add(MenuItem(tr("Introduce Variable…"), keys("introduce-variable"), enabled = write) { introduce() })
-        if (extract != null) add(MenuItem(tr("Extract Function…"), keys("extract-function"), enabled = write) { extract() })
-        if (inline != null) add(MenuItem(tr("Inline…"), keys("inline"), enabled = write) { inline() })
+        if (definition != null) add(MenuItem("Go to Definition".loc, keys("go-to-definition")) { definition(open.place) })
+        if (usages != null) add(MenuItem("Find Usages".loc, keys("find-usages")) { usages(open.place) })
+        if (rename != null) add(MenuItem("Rename…".loc, keys("rename"), enabled = write) { rename() })
+        if (introduce != null) add(MenuItem("Introduce Variable…".loc, keys("introduce-variable"), enabled = write) { introduce() })
+        if (extract != null) add(MenuItem("Extract Function…".loc, keys("extract-function"), enabled = write) { extract() })
+        if (inline != null) add(MenuItem("Inline…".loc, keys("inline"), enabled = write) { inline() })
         if (write) {
             add(MenuItem.SEPARATOR)
-            add(MenuItem(tr("String Manipulation"), children = stringItems()))
+            add(MenuItem("String Manipulation".loc, children = stringItems()))
         }
     }
 
     /** String manipulation's commands by family, each family a submenu of those that apply here. */
     private fun stringItems(): List<MenuItem> = StringFamily.entries.mapNotNull { family ->
         val rows = StringManipulation.commands.filter { it.family == family && it.applies(editor) }
-            .map { command -> MenuItem(tr(command.title), keys(command.id), searchAs = tr(command.title)) { command.run(editor) } }
-        if (rows.isEmpty()) null else MenuItem(tr(family.title), children = rows)
+            .map { command -> MenuItem(command.title.loc, keys(command.id), searchAs = command.title.loc) { command.run(editor) } }
+        if (rows.isEmpty()) null else MenuItem(family.title.loc, children = rows)
     }
 
     private companion object {

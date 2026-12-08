@@ -53,7 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.EditorPopup
 import toolkit.ui.Label
 import toolkit.ui.Separator
@@ -221,10 +221,10 @@ fun ProjectFindContent(state: ProjectFindState) {
             .border(1.dp, colors.borderStrong, RoundedCornerShape(8.dp)).padding(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Label(tr("Find in Files"), style = Theme.type.heading)
+            Label("Find in Files".loc, style = Theme.type.heading)
             Spacer(Modifier.weight(1f))
             val count = when {
-                result.error != null -> tr("Bad regex: {why}", "why" to result.error)
+                result.error != null -> "Bad regex: {why}".loc("why" to result.error)
                 state.query.text.isEmpty() -> ""
                 state.searching && result.hits.isEmpty() -> "Searching…"
                 else -> "${result.hits.size}${if (result.more) "+" else ""} matches in ${result.files} files"
@@ -235,7 +235,7 @@ fun ProjectFindContent(state: ProjectFindState) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 TextInput(
-                    state.query.text, { state.query = state.query.copy(text = it) }, placeholder = tr("Search in every file of the project"), live = true,
+                    state.query.text, { state.query = state.query.copy(text = it) }, placeholder = "Search in every file of the project".loc, live = true,
                     focusRequester = state.focus, selection = androidx.compose.ui.text.TextRange(0, state.query.text.length),
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -245,7 +245,7 @@ fun ProjectFindContent(state: ProjectFindState) {
                 )
             }
             Spacer(Modifier.width(10.dp))
-            Label(tr("File mask"), style = Theme.type.small, color = colors.textSecondary)
+            Label("File mask".loc, style = Theme.type.small, color = colors.textSecondary)
             Spacer(Modifier.width(6.dp))
             Box(Modifier.width(160.dp)) { TextInput(state.mask, { state.mask = it }, placeholder = "*.kt, !*.md", live = true) }
         }

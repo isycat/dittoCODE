@@ -1,6 +1,6 @@
 package ditto.ide.app
 
-import toolkit.text.tr
+import toolkit.text.loc
 import toolkit.ui.OpeningCard
 import java.awt.Color
 import java.awt.Font
@@ -20,7 +20,7 @@ object DittoCode {
     private val TILE = Color(0x22, 0x21, 0x2B)
 
     /** dittoCODE with [tagline] under its name on the start page, as a distribution words what it edits. */
-    fun product(tagline: () -> String = { tr("Kotlin, Rust, JSON, YAML and Markdown, coloured as your IDE colours them") }) = IdeProduct(
+    fun product(tagline: () -> String = { "Kotlin, Rust, JSON, YAML and Markdown, coloured as your IDE colours them".loc }) = IdeProduct(
         id = "dittocode",
         company = "isycat",
         name = "dittoCODE",
