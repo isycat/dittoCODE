@@ -266,7 +266,7 @@ private fun NameRow(naming: Naming, depth: Int, workspace: IdeDirectory, onDone:
  */
 class TreeRow(val path: Path, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name)
 
-private val TOOLING = setOf(".git", ".gradle", ".idea", ".kotlin", ".moonshine", "build", "out", "node_modules")
+private val TOOLING by lazy { setOf(".git", ".gradle", ".idea", ".kotlin", ".${toolkit.files.Product.id}", "build", "out", "node_modules") }
 
 /**
  * The rows showing: [dir]'s contents that [filter] shows, and the contents of each directory in [open], beneath it. A

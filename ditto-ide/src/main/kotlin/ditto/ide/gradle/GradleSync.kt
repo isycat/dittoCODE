@@ -90,11 +90,11 @@ internal object GradleSync {
     }
 
     /**
-     * The init script that gives [IdeModel], written beside where the model is kept (the build's `build/moonshine`), as
+     * The init script that gives [IdeModel], written beside where the model is kept (the build's `build/ditto`), as
      * Gradle runs an init script from a file.
      */
     private fun initScript(root: Path): File {
-        val file = root.resolve("build").resolve("moonshine").resolve(INIT_SCRIPT).toFile()
+        val file = root.resolve("build").resolve("ditto").resolve(INIT_SCRIPT).toFile()
         val text = checkNotNull(GradleSync::class.java.getResourceAsStream(INIT_SCRIPT)) { "the IDE's Gradle model script is missing" }.use { it.readBytes() }
         if (!file.isFile || !file.readBytes().contentEquals(text)) {
             file.parentFile.mkdirs()

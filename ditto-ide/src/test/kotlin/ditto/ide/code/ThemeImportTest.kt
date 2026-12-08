@@ -97,10 +97,10 @@ class ThemeImportTest {
     @Test
     fun theThemesLookAsTheyShould() {
         val captures = CodeScene.captures ?: return
-        val shader = worktree.resolve("moonshine-environment/src/shaders/modules/foliage_material.slang").readText()
+        val shader = worktree.resolve("ditto-ide/src/test/resources/conformance/foliage_material.slang").readText()
         val kotlin = worktree.resolve("ditto-ide/src/main/kotlin/ditto/ide/code/CodeActions.kt").readText()
         val cases = listOf(
-            "moonshine" to Themes.MOONSHINE_DARK,
+            "ditto" to Themes.DITTO_DARK,
             "one-dark-pro" to VsCodeThemes.theme(VsCodeThemes.oneDarkPro()),
             "one-dark-pro-night-flat" to VsCodeThemes.theme(VsCodeThemes.oneDarkPro(nightFlat = true)),
             "github-dark-default" to VsCodeThemes.theme(VsCodeThemes.githubDark()),
@@ -114,9 +114,9 @@ class ThemeImportTest {
         val samples = listOf(
             Triple("slang", shader, SlangLanguage),
             Triple("kotlin", kotlin, Language.forFile("x.kt")),
-            Triple("yaml", worktree.resolve("examples/feature-tour/assets/plants/Tree.plant").readText(), Language.forFile("x.yaml")),
+            Triple("yaml", worktree.resolve("ditto-ide/src/test/resources/conformance/Tree.yaml").readText(), Language.forFile("x.yaml")),
             Triple("json", themes.resolve("green.vscode-settings.jsonc").readText().let { "{\n$it\n}" }, Language.forFile("x.json")),
-            Triple("markdown", worktree.resolve("docs/editor.md").readText(), Language.forFile("x.md")),
+            Triple("markdown", worktree.resolve("ditto-ide/src/test/resources/conformance/editor.md").readText(), Language.forFile("x.md")),
             Triple("rust", RUST, Language.forFile("x.rs")),
         )
         for ((name, theme) in cases) {

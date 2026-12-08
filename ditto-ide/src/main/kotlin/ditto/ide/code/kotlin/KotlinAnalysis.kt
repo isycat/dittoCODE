@@ -130,7 +130,7 @@ class KotlinAnalysis(
     /** The opt-in requirements the analysed module's code is compiled with (`languageSettings.optIn`), as its compiler is given them. */
     optIns: List<String> = emptyList(),
 ) : AutoCloseable {
-    private val disposable: Disposable = Disposer.newDisposable("moonshine Kotlin analysis")
+    private val disposable: Disposable = Disposer.newDisposable("ditto Kotlin analysis")
     @OptIn(ExperimentalCompilerApi::class)
     @Suppress("DEPRECATION", "DEPRECATION_ERROR")
     private val configuration = CompilerConfiguration().apply {
@@ -893,6 +893,6 @@ class KotlinAnalysis(
         /** The name of the diagnostic a file the compiler failed on is given. */
         const val FAILED = "ANALYSIS_FAILED"
 
-        private const val MODULE = "moonshine-editor"
+        private const val MODULE = "ditto-editor"
     }
 }

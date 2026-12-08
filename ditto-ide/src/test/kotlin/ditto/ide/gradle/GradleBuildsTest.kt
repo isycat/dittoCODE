@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
 // Its tests one at a time, each a Gradle build of its own.
 @ResourceLock("gradle builds")
 class GradleBuildsTest {
-    private val build: Path = Files.createTempDirectory("moonshine-gradle-build")
+    private val build: Path = Files.createTempDirectory("ditto-gradle-build")
 
     @AfterEach
     fun cleanUp() {

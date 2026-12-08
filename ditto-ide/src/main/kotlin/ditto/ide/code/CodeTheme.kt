@@ -139,7 +139,7 @@ class CodeTheme(
     val parent: CodeTheme? = null,
     val font: CodeFont? = null,
     /** Where it came from, as `JetBrains scheme isycat`, said where themes are chosen. */
-    val source: String = "moonshine",
+    val source: String = "ditto",
     /** What an importer keeps of the theme beyond its styles, as a JetBrains scheme's editor colours. */
     val extras: Map<String, Any?> = emptyMap(),
     /**

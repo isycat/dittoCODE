@@ -39,7 +39,7 @@ object CodeThemes {
     private val imported: Path = toolkit.files.Preferences.home().resolve("code-themes")
 
     /** The theme chosen, as it came. */
-    private var chosen: CodeTheme by mutableStateOf(Themes.MOONSHINE_DARK)
+    private var chosen: CodeTheme by mutableStateOf(Themes.DITTO_DARK)
 
     // The chosen theme on moonshine's background, made once for each theme chosen.
     private var onOwnBackground: Pair<CodeTheme, CodeTheme>? = null
@@ -53,7 +53,7 @@ object CodeThemes {
             val theme = chosen
             if (themeBackground) return theme
             onOwnBackground?.takeIf { it.first === theme }?.let { return it.second }
-            return theme.onBackground(Themes.MOONSHINE_DARK.palette.background).also { onOwnBackground = theme to it }
+            return theme.onBackground(Themes.DITTO_DARK.palette.background).also { onOwnBackground = theme to it }
         }
 
     private const val BACKGROUND_KEY = "ide-code-theme-background"
@@ -68,7 +68,7 @@ object CodeThemes {
     }
 
     /** The id of the choice [current] came from. */
-    var currentId: String by mutableStateOf("moonshine:dark")
+    var currentId: String by mutableStateOf("ditto:dark")
         private set
 
     /** Every theme to choose among, as last found: moonshine's own until the first look has been. */
@@ -133,7 +133,7 @@ object CodeThemes {
     private fun themeFor(id: String): CodeTheme? {
         val rest = id.substringAfter(':')
         return when (id.substringBefore(':')) {
-            "moonshine" -> builtInChoices().firstOrNull { it.id == id }?.load?.invoke()
+            "ditto" -> builtInChoices().firstOrNull { it.id == id }?.load?.invoke()
             "jetbrains" -> when (rest) {
                 "Darcula" -> JetBrainsSchemes.darcula
                 "Islands Dark" -> JetBrainsSchemes.islandsDark
@@ -215,7 +215,7 @@ object CodeThemes {
     private const val ISYCAT = "isycat"
 
     /** The default theme's choice id: GitHub Dark Default, the most installed open-source dark theme. */
-    const val DEFAULT_ID = "moonshine:github-dark-default"
+    const val DEFAULT_ID = "ditto:github-dark-default"
 
     /** A VS Code theme moonshine carries, as a choice. */
     private fun packaged(id: String, label: String, detail: String, theme: () -> ditto.ide.textmate.VsCodeTheme) =
@@ -228,22 +228,22 @@ object CodeThemes {
     private fun builtInChoices(): List<Choice> {
         val out = ArrayList<Choice>()
         out += packaged(DEFAULT_ID, "GitHub Dark Default", "default, GitHub Theme") { VsCodeThemes.githubDark() }
-        out += packaged("moonshine:one-dark-pro", "One Dark Pro", "One Dark Pro") { VsCodeThemes.oneDarkPro() }
-        out += packaged("moonshine:dracula", "Dracula", "Dracula Theme") { VsCodeThemes.dracula() }
-        out += packaged("moonshine:ayu-dark", "Ayu Dark", "Ayu") { VsCodeThemes.ayuDark() }
-        out += Choice("moonshine:dark", Themes.MOONSHINE_DARK.name, "moonshine") { Themes.MOONSHINE_DARK }
+        out += packaged("ditto:one-dark-pro", "One Dark Pro", "One Dark Pro") { VsCodeThemes.oneDarkPro() }
+        out += packaged("ditto:dracula", "Dracula", "Dracula Theme") { VsCodeThemes.dracula() }
+        out += packaged("ditto:ayu-dark", "Ayu Dark", "Ayu") { VsCodeThemes.ayuDark() }
+        out += Choice("ditto:dark", Themes.DITTO_DARK.name, "ditto") { Themes.DITTO_DARK }
         out += Choice("jetbrains:Islands Dark", "Islands Dark", "IntelliJ IDEA's default") { JetBrainsSchemes.islandsDark }
         out += Choice("vscode-default:${VsCodeThemes.DEFAULT_THEME}", VsCodeThemes.DEFAULT_THEME, "VS Code's default") {
             VsCodeThemes.theme(VsCodeThemes.bundled(VsCodeThemes.DEFAULT_THEME)!!, name = VsCodeThemes.DEFAULT_THEME, source = "VS Code's ${VsCodeThemes.DEFAULT_THEME} (bundled)")
         }
         // Leaf (VS Code settings over Dark 2026), carried with moonshine, and Matcha, Leaf less vibrant.
-        out += Choice("moonshine:green", "Leaf", "") { VsCodeThemes.fromSettings(resourceText("themes/green.vscode-settings.jsonc"), "Leaf", "Leaf (bundled)") }
-        out += Choice("moonshine:matcha", "Matcha", "") { VsCodeThemes.fromSettings(resourceText("themes/matcha.vscode-settings.jsonc"), "Matcha", "Matcha (bundled)") }
+        out += Choice("ditto:green", "Leaf", "") { VsCodeThemes.fromSettings(resourceText("themes/green.vscode-settings.jsonc"), "Leaf", "Leaf (bundled)") }
+        out += Choice("ditto:matcha", "Matcha", "") { VsCodeThemes.fromSettings(resourceText("themes/matcha.vscode-settings.jsonc"), "Matcha", "Matcha (bundled)") }
         // isycat: a JetBrains scheme in its IDE's editor font; isycat VS Code: VS Code colours and font over Dark 2026.
-        out += Choice("moonshine:isycat", ISYCAT, "") {
+        out += Choice("ditto:isycat", ISYCAT, "") {
             JetBrainsSchemes.load(resourceText("themes/isycat.icls"), "isycat.icls", CodeFont(listOf("Source Code Pro"), JetBrainsSchemes.DEFAULT_SIZE, JetBrainsSchemes.DEFAULT_LINE_SPACING))
         }
-        out += Choice("moonshine:isycat-vscode", "isycat VS Code", "") { VsCodeThemes.fromSettings(resourceText("themes/isycat.vscode-settings.jsonc"), "isycat VS Code", "isycat VS Code (bundled)") }
+        out += Choice("ditto:isycat-vscode", "isycat VS Code", "") { VsCodeThemes.fromSettings(resourceText("themes/isycat.vscode-settings.jsonc"), "isycat VS Code", "isycat VS Code (bundled)") }
         return out
     }
 

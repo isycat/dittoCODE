@@ -103,7 +103,7 @@ internal class KotlinExtraction(
 
     // --- The code copied beside its new place (`createTemporaryCodeBlock`) --------------------------------------------
 
-    private val prefix = "fun __moonshineExtracted__() {\n"
+    private val prefix = "fun __dittoExtracted__() {\n"
     private val insertAt = if (insertBefore) sibling.textRange.startOffset else sibling.textRange.endOffset
     private val inserted = (if (insertBefore) "" else "\n") + prefix + code + "\n}\n"
     private val bodyAt = insertAt + inserted.indexOf(prefix) + prefix.length

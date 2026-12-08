@@ -1,4 +1,4 @@
-// The moonshine IDE's model of a Gradle project, given to it through the Tooling API (ditto.ide.gradle.GradleSync,
+// dittoCODE's model of a Gradle project, given to it through the Tooling API (ditto.ide.gradle.GradleSync,
 // which asks each project of the build for it): the project's Kotlin and Java source sets, which compilation each is
 // compiled in, and each JVM, Kotlin/Native and wasm compilation's classpath (a klib compilation's: its klibs), the projects it uses, the compilations it sees the internals of and
 // the files it makes. Multiplatform source sets are named with what they depend on (commonMain for jvmMain), so

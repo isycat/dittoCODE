@@ -62,7 +62,7 @@ import org.jetbrains.kotlin.psi.KtTypeAlias
  */
 object KotlinCompletions {
     /** The name put at the caret before analysing, so the code reads as complete there. */
-    const val PLACEHOLDER = "moonshineCompletionPlaceholder"
+    const val PLACEHOLDER = "dittoCompletionPlaceholder"
 
     /** What an offer is. */
     enum class Kind { LOCAL, PARAMETER, PROPERTY, FUNCTION, CLASS, INTERFACE, OBJECT, ENUM, ENUM_ENTRY, TYPE_ALIAS, KEYWORD }

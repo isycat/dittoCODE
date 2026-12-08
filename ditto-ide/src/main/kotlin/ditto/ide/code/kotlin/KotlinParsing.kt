@@ -21,12 +21,12 @@ object KotlinParsing {
 
     private val factory: KtPsiFactory by lazy {
         val configuration = CompilerConfiguration().apply {
-            put(CommonConfigurationKeys.MODULE_NAME, "moonshine-parse")
+            put(CommonConfigurationKeys.MODULE_NAME, "ditto-parse")
             put(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
         }
         // The compiler's own environment, which its K2 pipeline makes too, though the class is named part of K1's API.
         @OptIn(K1Deprecation::class)
-        val environment = KotlinCoreEnvironment.createForProduction(Disposer.newDisposable("moonshine Kotlin parsing"), configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES)
+        val environment = KotlinCoreEnvironment.createForProduction(Disposer.newDisposable("ditto Kotlin parsing"), configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES)
         KtPsiFactory(environment.project, markGenerated = false)
     }
 

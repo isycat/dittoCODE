@@ -9,12 +9,12 @@ object Themes {
      * moonshine's own dark theme: the editor's panels and accent around code coloured as the shader editor first
      * coloured Slang, keywords lilac, types teal, numbers apricot, strings green, comments grey and slanted.
      */
-    val MOONSHINE_DARK: CodeTheme = run {
+    val DITTO_DARK: CodeTheme = run {
         val keyword = TokenStyle(Color(0xFFC59BFF))
         val type = TokenStyle(Color(0xFF6FD0C5))
         val comment = TokenStyle(Color(0xFF7D8494), italic = true)
         CodeTheme(
-            name = "moonshine Dark",
+            name = "ditto Dark",
             dark = true,
             palette = EditorPalette(
                 background = Color(0xFF121317),
@@ -65,5 +65,5 @@ object Themes {
     }
 
     /** Every theme moonshine brings, its own first. */
-    val builtIn: List<CodeTheme> = listOf(MOONSHINE_DARK)
+    val builtIn: List<CodeTheme> = listOf(DITTO_DARK)
 }

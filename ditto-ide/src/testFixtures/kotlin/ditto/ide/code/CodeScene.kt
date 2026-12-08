@@ -23,7 +23,7 @@ import kotlin.io.path.writeBytes
  */
 class CodeScene(
     val editor: CodeEditor,
-    val theme: CodeTheme = Themes.MOONSHINE_DARK,
+    val theme: CodeTheme = Themes.DITTO_DARK,
     val width: Int = 1280,
     val height: Int = 800,
     density: Float = 1f,
@@ -168,6 +168,6 @@ class CodeScene(
         /** Where captures go when `ditto.ide.captures` names a directory; null otherwise, and none are written. */
         val captures: Path? = System.getProperty("ditto.ide.captures")?.let { Path.of(it) }
 
-        fun scratch(): Path = Files.createTempDirectory("moonshine-code")
+        fun scratch(): Path = Files.createTempDirectory("ditto-code")
     }
 }

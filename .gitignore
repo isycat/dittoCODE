@@ -1,0 +1,13 @@
+# Build outputs and local state.
+.gradle/
+build/
+.kotlin/
+.idea/
+*.iml
+local.properties
+*-gc-*.log
+
+# Re-include what a global excludes file may hide, so every clone tracks the same files.
+!.gitignore
+!.gitattributes
+!.github/

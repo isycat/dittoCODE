@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
  * it (`src`, `main`, `kotlin`) stay directories, and so does every directory outside a root (`scripts`, `npc`).
  */
 class FileTreeRowsTest {
-    private val directory: Path = Files.createTempDirectory("moonshine-file-tree")
+    private val directory: Path = Files.createTempDirectory("ditto-file-tree")
 
     @AfterTest
     fun cleanUp() {

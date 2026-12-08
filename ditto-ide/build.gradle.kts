@@ -2,8 +2,6 @@
 plugins {
     kotlin("jvm")
     kotlin("plugin.compose")
-    // The pinned Slang toolchain (moonshine.gradle.SlangToolchain), which its tests check shaders with as the editor does.
-    id("moonshine.slang")
     // The off-screen scene code views are tested in, which the editor's IDE module tests with too.
     `java-test-fixtures`
 }
@@ -35,13 +33,12 @@ sourceSets.main { output.dir(mapOf("builtBy" to onigurumaMachine), onigurumaMach
 
 // The editor's IDE module: code edited in the editor, shaders in Slang first. It knows the editor only through its
 // extension API (docs/editor.md, Modules), and the editor knows it not at all; the editor ships it as a bundled module.
-// The code editors, apart from the engine: what the editor's IDE module (moonshine-ide-editor) and the standalone IDE
-// are built on.
+// The code editors: what the IDE as an editor module (ditto-ide-module) and dittoCODE (ditto-ide-app) are built on.
 dependencies {
-    api(project(":toolkit-ui"))
-    api(project(":toolkit-files"))
-    // The keys and keymap every moonshine program shares: the code editors' keys are declared and run through them.
-    api(project(":toolkit-app-shell"))
+    api(libs.toolkit.ui)
+    api(libs.toolkit.files)
+    // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
+    api(libs.toolkit.app.shell)
     implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.swing)
     // VS Code's grammars and themes, read as VS Code reads them: JSON, and Oniguruma's regular expressions (joni, MIT).
@@ -68,10 +65,10 @@ dependencies {
     implementation(libs.gradle.tooling.api)
     implementation(libs.kotlin.sam.with.receiver.compiler)
     implementation(libs.kotlin.assignment.compiler)
-    // Rust read as rust-analyzer reads it (its parser and folding, MIT or Apache 2.0), in moonshine's native IDE library.
+    // Rust read as rust-analyzer reads it (its parser and folding, MIT or Apache 2.0), in dittoCODE's native IDE library.
     runtimeOnly(project(":ditto-ide-native"))
     // Where it loads from.
-    implementation(project(":toolkit-libraries"))
+    implementation(libs.toolkit.libraries)
     // Kotlin formatted by ktlint (MIT), the Kotlin standard formatter: Reformat Code, and on save where chosen.
     implementation(libs.ktlint.rule.engine)
     implementation(libs.ktlint.ruleset.standard)
@@ -104,7 +101,7 @@ val jdkParameterNamesIndex by tasks.registering {
     description = "Makes the index of the JDK's parameter names the packaged IDE carries."
     val launcher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
     val classpath = sourceSets.main.get().runtimeClasspath
-    val kept = gradle.gradleUserHomeDir.resolve("caches/moonshine/jdk-parameter-names/1")
+    val kept = gradle.gradleUserHomeDir.resolve("caches/dittocode/jdk-parameter-names/1")
     val out = layout.buildDirectory.dir("jdk-parameter-names")
     val execs = objects.newInstance<JdkNamesExec>().operations
     // What the index is of: the JDK and the index's format; the code that writes it is not (its format names a change).
@@ -136,14 +133,14 @@ val jdkParameterNamesIndex by tasks.registering {
 val jdkParameterNamesJar by tasks.registering(Jar::class) {
     description = "The jar the packaged IDE carries the JDK's parameter names in."
     from(jdkParameterNamesIndex)
-    archiveFileName.set("moonshine-jdk-parameter-names.jar")
+    archiveFileName.set("ditto-ide-jdk-parameter-names.jar")
     destinationDirectory.set(layout.buildDirectory.dir("jdk-parameter-names-jar"))
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
 
 /** The pinned Slang compiler, which shaders are checked with; the IDE's tests read none of the engine's shader modules. */
-val slangProperties = moonshine.gradle.SlangCompilerProperties(gradle.gradleUserHomeDir)
+val slangProperties = ditto.code.gradle.SlangCompilerProperties(gradle.gradleUserHomeDir)
 
 // The Kotlin standard library's sources, which the IDE goes to and inlines library declarations from: fetched into
 // Gradle's cache, where the IDE finds a library's sources beside its jar, as IntelliJ attaches them (JarSources).
@@ -157,7 +154,7 @@ tasks.withType<Test>().configureEach {
     // format on save, their code theme) nor changes them.
     val preferences = temporaryDir.resolve("preferences")
     doFirst { preferences.deleteRecursively() }
-    systemProperty("moonshine.preferences.home", preferences.absolutePath)
+    systemProperty("dittocode.preferences.home", preferences.absolutePath)
     // Builds a test opens are never read from Gradle: a test that reads one says so (GradleBuilds.reads).
     systemProperty("ditto.ide.gradle.read", "false")
     // The editor's tips and previews open off the screen: a test never shows anything on the screen of whoever uses the machine.
@@ -178,3 +175,26 @@ tasks.withType<Test>().configureEach {
 // window and share nothing with any other test, run beside the tests that draw, which the process otherwise ran on
 // one thread at about one core (12-02: 178 s of processor time in 277 s).
 tasks.test { useJUnitPlatform() }
+
+/*
+ * The timed tests: they measure, so they mean something only alone on the machine, never beside the other tests.
+ * `test` leaves them out; `timingBudgets` runs them by themselves.
+ */
+val TIMED = listOf(
+    // The median completion within half a second once warm.
+    "ditto.ide.code.KotlinCompletionsTest.completionIsQuickOnceWarm",
+    // The IDE's measured targets for Kotlin, warm, on a module of moonshine's own code (IdeBudgetTest).
+    "ditto.ide.IdeBudgetTest",
+    // How long ktlint takes on a file of the IDE's own code, warm.
+    "ditto.ide.code.KotlinFormatTest.timesKtlintOnMoonshinesOwnCode",
+)
+tasks.named<Test>("test") { filter { TIMED.forEach { excludeTestsMatching(it) } } }
+val timingBudgets by tasks.registering(Test::class) {
+    description = "Runs the timed tests alone: how long completion, analysis, Find Usages and formatting take, warm."
+    group = "verification"
+    val test = sourceSets.test.get()
+    testClassesDirs = test.output.classesDirs
+    classpath = test.runtimeClasspath
+    filter { TIMED.forEach { includeTestsMatching(it) } }
+    useJUnitPlatform()
+}

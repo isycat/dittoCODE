@@ -98,7 +98,7 @@ object VsCodeThemes {
         val manifest = VsCodeThemes::class.java.getResourceAsStream(BUNDLED + "package.json")?.use { it.readAllBytes().decodeToString() } ?: return null
         val nls = VsCodeThemes::class.java.getResourceAsStream(BUNDLED + "package.nls.json")?.use { it.readAllBytes().decodeToString() }
         val entry = themeEntries(manifest, nls).firstOrNull { it.matches(name) } ?: return null
-        val scratch = Files.createTempDirectory("moonshine-vscode-theme")
+        val scratch = Files.createTempDirectory("ditto-vscode-theme")
         // Themes include each other by relative path; they are read from a copy of the directory.
         for (file in listOf("2026-dark.json", "2026-light.json", "dark_modern.json", "dark_plus.json", "dark_vs.json", "light_modern.json", "light_plus.json", "light_vs.json", "hc_black.json", "hc_light.json")) {
             VsCodeThemes::class.java.getResourceAsStream(BUNDLED + file)?.use { Files.copy(it, scratch.resolve(file)) }
@@ -127,7 +127,7 @@ object VsCodeThemes {
 
     /** A theme moonshine carries from a VS Code extension, one self-contained file, by its file [name]. */
     private fun packaged(name: String): VsCodeTheme {
-        val scratch = Files.createTempDirectory("moonshine-vscode-theme")
+        val scratch = Files.createTempDirectory("ditto-vscode-theme")
         return try {
             val file = scratch.resolve(name)
             VsCodeThemes::class.java.getResourceAsStream(BUNDLED + name)!!.use { Files.copy(it, file) }

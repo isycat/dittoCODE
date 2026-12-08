@@ -839,16 +839,16 @@ class LaidLine(
 /** The threads long lines are shaped, read and wrapped on, away from the view's. */
 internal object LongLines {
     /** Shapes the pieces of long lines not drawn yet. */
-    val worker: java.util.concurrent.ExecutorService = thread("moonshine long lines")
+    val worker: java.util.concurrent.ExecutorService = thread("ditto long lines")
 
     /** Reads long lines' colours ([Highlighter]), apart from shaping, so a line's colours never wait on another's shaping. */
-    val reader: java.util.concurrent.ExecutorService = thread("moonshine long lines reading")
+    val reader: java.util.concurrent.ExecutorService = thread("ditto long lines reading")
 
     /** Wraps long lines into rows ([WrapRows]). */
-    val wrapper: java.util.concurrent.ExecutorService = thread("moonshine long lines wrapping")
+    val wrapper: java.util.concurrent.ExecutorService = thread("ditto long lines wrapping")
 
     /** Lays long lines out again in their new colours ([LineLayouts]), so their tokens are not gone through on the view's. */
-    val layer: java.util.concurrent.ExecutorService = thread("moonshine long lines laying out")
+    val layer: java.util.concurrent.ExecutorService = thread("ditto long lines laying out")
 
     /**
      * How many views are shaping what they show: the shaping thread waits while any is, so the view takes the shaper

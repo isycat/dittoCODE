@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test
  * down until the frame showing it is drawn. Runs only when asked: `-Pditto.ide.bench=true`.
  */
 class MarkdownBenchmark {
-    private val document = Path.of(System.getProperty("user.dir")).resolve("../docs/editor.md").readText()
+    private val document = Path.of(System.getProperty("user.dir")).resolve("src/test/resources/conformance/editor.md").readText()
 
     private fun timesOf(samples: List<Long>): String {
         val sorted = samples.sorted()
@@ -52,7 +52,7 @@ class MarkdownBenchmark {
                 val focus = FocusRequester()
                 val start = System.nanoTime()
                 val scene = OffScreenScene(1920, 1080, 1.5f) {
-                    EditorTheme { MarkdownLive(editor, Themes.MOONSHINE_DARK, Modifier, focusRequester = focus) }
+                    EditorTheme { MarkdownLive(editor, Themes.DITTO_DARK, Modifier, focusRequester = focus) }
                 }
                 var time = 16_666_667L
                 scene.render(time).close()

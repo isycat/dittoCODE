@@ -84,7 +84,7 @@ object SlangFormat : CodeFormat.Formatter {
 
     /**
      * Where slangd finds clang-format (`findClangFormatTool`): on `PATH`; beside Slang (here, the compiler moonshine
-     * carries, `moonshine.slangc`); else, as the Slang extension's slangd finds it from VS Code's extensions directory, the
+     * carries, `ditto.ide.slangc`); else, as the Slang extension's slangd finds it from VS Code's extensions directory, the
      * clang-format of VS Code's C/C++ extension (the last `ms-vscode.cpptools-*` directory by name). Null where none is.
      */
     fun tool(): String? {
@@ -92,7 +92,7 @@ object SlangFormat : CodeFormat.Formatter {
         val name = if (windows) "clang-format.exe" else "clang-format"
         System.getenv("PATH").orEmpty().split(File.pathSeparatorChar).filter { it.isNotEmpty() }
             .map { File(it, name) }.firstOrNull { it.isFile }?.let { return it.path }
-        System.getProperty("moonshine.slangc")?.let { File(it).parentFile?.resolve(name) }?.takeIf { it.isFile }?.let { return it.path }
+        System.getProperty("ditto.ide.slangc")?.let { File(it).parentFile?.resolve(name) }?.takeIf { it.isFile }?.let { return it.path }
         val extensions = System.getenv("VSCODE_EXTENSIONS")?.let(::File) ?: File(System.getProperty("user.home"), ".vscode/extensions")
         return extensions.listFiles { file -> "ms-vscode.cpptools-" in file.name }.orEmpty()
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })

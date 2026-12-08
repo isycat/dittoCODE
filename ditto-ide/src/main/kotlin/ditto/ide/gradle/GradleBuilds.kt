@@ -134,7 +134,7 @@ object GradleBuilds {
 
     /** Reads the models kept on disk, apart from [executor], so a build's kept model never waits on another's Gradle run. */
     private val keptReader = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "moonshine Gradle models kept").apply {
+        Thread(task, "ditto Gradle models kept").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY
         }
@@ -142,7 +142,7 @@ object GradleBuilds {
 
     /** The builds' thread: fingerprinting and Gradle's reads run here, one at a time. */
     private val executor = Executors.newSingleThreadScheduledExecutor { task ->
-        Thread(task, "moonshine Gradle builds").apply {
+        Thread(task, "ditto Gradle builds").apply {
             isDaemon = true
             // Normal, as every thread of the IDE's: a thread below it held safepoints up (KotlinColouring.analysisThreads).
             priority = Thread.NORM_PRIORITY
@@ -220,7 +220,7 @@ object GradleBuilds {
         }
     }
 
-    private val executorTimer = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "moonshine Gradle time limit").apply { isDaemon = true } }
+    private val executorTimer = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "ditto Gradle time limit").apply { isDaemon = true } }
 
     /** The stamp of what [build]'s model depends on: its build files, and the files of its build's own code. */
     private fun stampOf(build: Build): Long {
@@ -239,7 +239,7 @@ object GradleBuilds {
 
     // Kept with what the build makes, in its build directory, which its builds make and ignore: nothing kept in the person's
     // directories grows with the projects opened, and a build cleaned is read again.
-    private fun cacheFile(root: Path): Path = root.resolve("build").resolve("moonshine").resolve("ide-gradle.model")
+    private fun cacheFile(root: Path): Path = root.resolve("build").resolve("ditto").resolve("ide-gradle.model")
 
     private fun readCache(root: Path): GradleModel? = runCatching {
         val file = cacheFile(root)

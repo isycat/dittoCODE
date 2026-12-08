@@ -428,11 +428,10 @@ class MarkdownLiveTest {
     }
 
     @Test
-    fun theRepositorysOwnMarkdownFilesTakeKeysWhereverTheCaretIs() {
-        // Two of the repository's documents named whole, so an edit to any other document does not make the gate test
-        // this module (AffectedModules reads a directory's name alone as every file in it).
+    fun longRealDocumentsTakeKeysWhereverTheCaretIs() {
+        // Two long real documents (moonshine's docs on 3D mice and animation), kept as test data.
         val module = Path.of(System.getProperty("user.dir"))
-        val files = listOf("../docs/3d-mice.md", "../docs/animation.md").map { module.resolve(it).normalize() }
+        val files = listOf("3d-mice.md", "animation.md").map { module.resolve("src/test/resources/markdown/documents").resolve(it) }
         val random = java.util.Random(7)
         for (file in files) {
             val text = file.readText()
@@ -520,7 +519,7 @@ class MarkdownLiveTest {
         scene.renderUntil("the picture read") { scene.render().use { drawn -> pixels(drawn).any { it == PICTURE } } }
 
     private fun directoryWithPicture(name: String, width: Int, height: Int): Path {
-        val directory = java.nio.file.Files.createTempDirectory("moonshine-md-images")
+        val directory = java.nio.file.Files.createTempDirectory("ditto-md-images")
         val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
         surface.canvas.clear(PICTURE)
         surface.canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(10f, 10f, width / 2f, height / 2f), org.jetbrains.skia.Paint().apply { color = 0xFF2F70D0.toInt() })

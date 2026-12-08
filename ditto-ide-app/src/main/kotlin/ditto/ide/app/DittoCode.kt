@@ -8,6 +8,9 @@ import java.awt.RenderingHints
 import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 
+/** dittoCODE on its own: `ditto-ide [directory or file]` (runIde). A distribution with languages of its own calls runIde with its product. */
+fun main(args: Array<String>) = runIde(args, DittoCode.product())
+
 /** dittoCODE, the standalone IDE as its own product: settings in `~/.dittocode`, program `ditto-ide`. */
 object DittoCode {
     /** The colour its name's "CODE" and its mark draw in. */

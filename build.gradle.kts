@@ -1,0 +1,120 @@
+import ditto.gradle.opensWindows
+
+plugins {
+    // The host's build logic on the root's class path: the display integration tests open windows on (HeadlessDisplay)
+    // and file names in every character (Utf8Locale).
+    id("com.isycat.native") apply false
+}
+
+val HOST_VERSION: String = libs.versions.editor.module.host.get()
+
+allprojects {
+    group = "com.isycat"
+    version = providers.gradleProperty("version").get()
+    tasks.configureEach { if (this is org.gradle.process.ProcessForkOptions) ditto.gradle.Utf8Locale.apply(this) }
+}
+
+subprojects {
+    // Every module publishes to https://repo.isycat.com (or /private) from the publish workflow: a program embeds the
+    // IDE by taking com.isycat:ditto-ide-module.
+    apply(plugin = "maven-publish")
+    extensions.configure<PublishingExtension> {
+        repositories {
+            fun isycat(id: String, address: String) = maven {
+                name = id
+                url = uri(address)
+                credentials(HttpHeaderCredentials::class) {
+                    name = "Authorization"
+                    value = "Bearer " + System.getenv("ISYCAT_REPO_MASTER_TOKEN").orEmpty()
+                }
+                authentication { create<HttpHeaderAuthentication>("header") }
+            }
+            isycat("isycat", "https://repo.isycat.com")
+            isycat("isycatPrivate", "https://repo.isycat.com/private")
+        }
+        publications.withType<MavenPublication>().configureEach {
+            pom {
+                url.set("https://github.com/isycat/dittoCODE")
+                scm {
+                    url.set("https://github.com/isycat/dittoCODE")
+                    connection.set("scm:git:https://github.com/isycat/dittoCODE.git")
+                }
+            }
+        }
+    }
+    plugins.withId("java") {
+        extensions.configure<JavaPluginExtension> { withSourcesJar() }
+        extensions.configure<PublishingExtension> {
+            publications.create<MavenPublication>("maven") { from(components["java"]) }
+        }
+    }
+    tasks.withType<AbstractArchiveTask>().configureEach {
+        isPreserveFileTimestamps = false
+        isReproducibleFileOrder = true
+    }
+
+    // The host's test agent (no test window takes the focus; a hung test is stopped with its stacks) and crash tool.
+    val testAgent = configurations.create("testAgent") { isTransitive = false }
+    val crashTool = configurations.create("crashTool")
+    dependencies {
+        testAgent("com.isycat:toolkit-test-agent:$HOST_VERSION")
+        crashTool("com.isycat:toolkit-crash:$HOST_VERSION")
+    }
+    val crashes = layout.buildDirectory.dir("crashes")
+    tasks.register<JavaExec>("gatherCrashes") {
+        description = "Prints the crash reports the module's test processes left, gathered from build/crashes."
+        group = "verification"
+        classpath = files(crashTool)
+        mainClass.set("toolkit.crash.CrashCliKt")
+        argumentProviders += CommandLineArgumentProvider { listOf("gather", crashes.get().asFile.absolutePath) }
+        onlyIf { crashes.get().asFile.list()?.isNotEmpty() == true }
+    }
+
+    // Unit tests in src/test, headless; integration tests in src/integrationTest, in windows (on Linux on a display of
+    // their own), seeing everything of the module and its unit tests.
+    plugins.withId("org.jetbrains.kotlin.jvm") {
+        val sourceSets = the<SourceSetContainer>()
+        val main = sourceSets["main"]
+        val test = sourceSets["test"]
+        val integration = sourceSets.create("integrationTest") {
+            compileClasspath += main.output + test.output
+            runtimeClasspath += main.output + test.output
+        }
+        configurations[integration.implementationConfigurationName].extendsFrom(configurations[test.implementationConfigurationName])
+        configurations[integration.runtimeOnlyConfigurationName].extendsFrom(configurations[test.runtimeOnlyConfigurationName])
+        the<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension>().target.compilations.run { getByName("integrationTest").associateWith(getByName("test")) }
+        tasks.register<Test>("integrationTest") {
+            description = "Runs the integration tests: in windows, or starting programs."
+            group = "verification"
+            testClassesDirs = integration.output.classesDirs
+            classpath = integration.runtimeClasspath
+            shouldRunAfter("test")
+            opensWindows()
+        }
+    }
+
+    tasks.withType<Test>().configureEach {
+        testLogging {
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            showCauses = true
+            showStackTraces = true
+        }
+        val agent: FileCollection = files(testAgent)
+        inputs.files(agent).withPropertyName("testAgent")
+        jvmArgumentProviders += CommandLineArgumentProvider { listOf("-javaagent:${agent.singleFile.absolutePath}") }
+        systemProperty("toolkit.test.timeoutMinutes", providers.gradleProperty("toolkit.test.timeoutMinutes").getOrElse("25"))
+        // The product the toolkit keeps its directories and properties for (toolkit.files.Product), as dittoCODE names it.
+        systemProperty("toolkit.product", "dittocode")
+        systemProperty("toolkit.company", "isycat")
+        jvmArgs("--enable-native-access=ALL-UNNAMED", "-XX:CICompilerCount=2")
+        environment("MALLOC_ARENA_MAX", "2")
+        maxHeapSize = "2g"
+        val stoppedTests = rootProject.layout.buildDirectory.dir("stopped-tests")
+        doFirst { crashes.get().asFile.mkdirs() }
+        jvmArgumentProviders += CommandLineArgumentProvider {
+            val directory = crashes.get().asFile.absolutePath
+            listOf("-Dtoolkit.crash.directory=$directory", "-XX:ErrorFile=$directory${File.separator}hs_err_pid%p.log", "-Dtoolkit.test.stoppedDirectory=${stoppedTests.get().asFile.absolutePath}")
+        }
+        finalizedBy("gatherCrashes")
+    }
+}

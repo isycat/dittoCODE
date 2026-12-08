@@ -29,7 +29,7 @@ class KotlinCompletionsTest {
 
     /** The offers at the end of [before], in a file of the module with [declared], completed as the editor asks. */
     private fun offers(before: String, after: String = "\n}\n"): List<KotlinCompletions.Offer> = runBlocking {
-        val sources = Files.createTempDirectory("moonshine-completion")
+        val sources = Files.createTempDirectory("ditto-completion")
         try {
             sources.resolve("Bag.kt").toFile().writeText(declared)
             val text = "package game\n\nfun use(bag: Bag, budget: Int) {\n    val bagged = 2\n    $before$after"

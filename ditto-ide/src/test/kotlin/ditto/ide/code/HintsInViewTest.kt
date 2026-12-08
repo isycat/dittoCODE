@@ -10,8 +10,8 @@ class HintsInViewTest {
     private val source = "fun go() {\n    launch(4.5f, true, \"on\")\n}\n"
     private val hints = listOf(CodeHint(Place(1, 11), "speed:"), CodeHint(Place(1, 17), "loop:"), CodeHint(Place(1, 23), "label:"))
 
-    private fun scene(editor: CodeEditor, hints: List<CodeHint>, holder: Array<CodeLayoutInfo?>) = CodeScene(editor, Themes.MOONSHINE_DARK, width = 600, height = 200, content = { focus ->
-        CodeView(editor, Themes.MOONSHINE_DARK, hints = androidx.compose.runtime.remember { anchoredHints(hints) }, focusRequester = focus) { holder[0] = it }
+    private fun scene(editor: CodeEditor, hints: List<CodeHint>, holder: Array<CodeLayoutInfo?>) = CodeScene(editor, Themes.DITTO_DARK, width = 600, height = 200, content = { focus ->
+        CodeView(editor, Themes.DITTO_DARK, hints = androidx.compose.runtime.remember { anchoredHints(hints) }, focusRequester = focus) { holder[0] = it }
     })
 
     @Test fun textAfterHintsIsFurtherAcrossAndCaretsAndClicksGoByColumns() {
@@ -47,8 +47,8 @@ class HintsInViewTest {
         val holder = arrayOfNulls<CodeLayoutInfo>(1)
         val editor = CodeEditor("fun go() {\n    launch(4.5f, true, \"on\")\n}\n", Language.forFile("x.kt"))
         editor.wrap = true
-        CodeScene(editor, Themes.MOONSHINE_DARK, width = 330, height = 200, content = { focus ->
-            CodeView(editor, Themes.MOONSHINE_DARK, hints = androidx.compose.runtime.remember { anchoredHints(hints) }, focusRequester = focus) { holder[0] = it }
+        CodeScene(editor, Themes.DITTO_DARK, width = 330, height = 200, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, hints = androidx.compose.runtime.remember { anchoredHints(hints) }, focusRequester = focus) { holder[0] = it }
         }).use { scene ->
             scene.render()
             val image = scene.render()

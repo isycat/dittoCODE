@@ -12,10 +12,10 @@ kotlin {
 
 dependencies {
     api(project(":ditto-ide"))
-    api(project(":editor-module-api"))
+    api(libs.editor.module.api)
     implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.swing)
-    testImplementation(project(":editor-module-host"))
+    testImplementation(libs.editor.module.host)
     testImplementation(testFixtures(project(":ditto-ide")))
     testImplementation(kotlin("test"))
     testImplementation(libs.compose.ui.test)
@@ -28,7 +28,7 @@ tasks.withType<Test>().configureEach {
     // Preferences in a directory of the tests' own, made fresh each run: a test neither reads the person's choices nor changes them.
     val preferences = temporaryDir.resolve("preferences")
     doFirst { preferences.deleteRecursively() }
-    systemProperty("moonshine.preferences.home", preferences.absolutePath)
+    systemProperty("dittocode.preferences.home", preferences.absolutePath)
     // Builds a test opens are never read from Gradle.
     systemProperty("ditto.ide.gradle.read", "false")
     // Nothing a test opens shows on the screen of whoever uses the machine.

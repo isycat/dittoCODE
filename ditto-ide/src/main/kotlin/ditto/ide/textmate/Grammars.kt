@@ -141,7 +141,7 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
     }
 
     private object ResourceSource : ExtensionSource {
-        override val name = "moonshine"
+        override val name = "ditto"
         override val overrides = false
         private const val ROOT = "/ditto/ide/grammars/"
 

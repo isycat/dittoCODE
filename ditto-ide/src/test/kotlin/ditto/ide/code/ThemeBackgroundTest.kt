@@ -12,7 +12,7 @@ class ThemeBackgroundTest {
     @Test
     fun onMoonshinesBackgroundTheCodeAreaGutterAndPlainTextTakeIt() {
         val isycat = JetBrainsSchemes.load(themes.resolve("isycat.icls"))
-        val moonshine = Themes.MOONSHINE_DARK.palette.background
+        val moonshine = Themes.DITTO_DARK.palette.background
         val on = isycat.onBackground(moonshine)
         assertEquals(moonshine, on.palette.background)
         assertEquals(moonshine, on.palette.gutter)
@@ -59,7 +59,7 @@ class ThemeBackgroundTest {
         val isycat = JetBrainsSchemes.load(themes.resolve("isycat.icls"), CodeFont(listOf("Source Code Pro"), 13f, 1.2f))
         val cases = listOf(
             "leaf" to bundled("green", "Leaf"), "matcha" to bundled("matcha", "Matcha"),
-            "isycat-own-background" to isycat, "isycat-moonshine-background" to isycat.onBackground(Themes.MOONSHINE_DARK.palette.background),
+            "isycat-own-background" to isycat, "isycat-moonshine-background" to isycat.onBackground(Themes.DITTO_DARK.palette.background),
         )
         for ((name, theme) in cases) {
             val editor = CodeEditor(text, Language.forFile("x.kt"))

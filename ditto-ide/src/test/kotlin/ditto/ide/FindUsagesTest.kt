@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 /** Find Usages lists a name's uses across the module's files, each with its line, its declaration left out, and opens one. */
 class FindUsagesTest {
-    private val sources: Path = Files.createTempDirectory("moonshine-usages")
+    private val sources: Path = Files.createTempDirectory("ditto-usages")
     private val bag = "package game\n\nclass Bag(val items: List<String>) {\n    fun count(): Int = items.size\n    fun copy(): Bag = Bag(items)\n}\n"
     private val use = "package game\n\nfun use(bag: Bag): Int {\n    val total = bag.items.size\n    return total\n}\n"
 

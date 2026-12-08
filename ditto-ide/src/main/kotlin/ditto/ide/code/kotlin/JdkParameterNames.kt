@@ -100,7 +100,7 @@ internal class JdkParameterNames private constructor(private val sources: Source
         private const val INDEX = "jdk-parameter-names.gz"
 
         /** What an index's first line starts with; its version is the format's, bumped when what it writes changes. */
-        private const val HEADER = "moonshine JDK parameter names 1"
+        private const val HEADER = "ditto JDK parameter names 1"
 
         /** The sources the JDK at [home] ships, or null where it ships none (a runtime image made by `jlink`). */
         fun sources(home: File): File? = listOf(File(home, "lib/src.zip"), File(home, "src.zip")).firstOrNull { it.isFile }

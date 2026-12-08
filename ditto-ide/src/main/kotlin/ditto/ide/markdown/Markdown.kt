@@ -43,7 +43,7 @@ object Markdown {
      * the thread that reads it.
      */
     fun readAhead(file: Path): Thread =
-        Thread.ofPlatform().daemon().name("moonshine markdown read ahead").start {
+        Thread.ofPlatform().daemon().name("ditto markdown read ahead").start {
             if (ditto.ide.code.Language.forFile(file.fileName.toString()) !== ditto.ide.code.languages.MarkdownLanguage) return@start
             val text = ditto.ide.CodeDocuments.decodeFile(file)?.let(ditto.ide.CodeDocuments::lines) ?: return@start
             val document = CompletableFuture<Node>()

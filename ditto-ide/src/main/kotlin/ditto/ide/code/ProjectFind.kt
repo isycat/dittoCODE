@@ -32,7 +32,7 @@ object ProjectFind {
     }
 
     /** Directories no project search looks in: what build tools, version control and moonshine itself keep. */
-    private val SKIPPED = setOf(".git", ".gradle", ".idea", ".kotlin", ".moonshine", "build", "out", "node_modules")
+    private val SKIPPED by lazy { setOf(".git", ".gradle", ".idea", ".kotlin", ".${toolkit.files.Product.id}", "build", "out", "node_modules") }
 
     /** [root]'s files to search, in path order. */
     fun files(root: Path): List<Path> {

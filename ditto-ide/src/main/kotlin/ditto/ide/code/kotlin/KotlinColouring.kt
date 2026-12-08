@@ -28,7 +28,7 @@ import toolkit.text.tr
  * for 2.5 s as a code view opened. Set, not taken from the thread that starts it.
  */
 internal val analysisThreads = java.util.concurrent.ThreadFactory { task ->
-    Thread(task, "moonshine Kotlin analysis").apply {
+    Thread(task, "ditto Kotlin analysis").apply {
         isDaemon = true
         priority = Thread.NORM_PRIORITY
     }

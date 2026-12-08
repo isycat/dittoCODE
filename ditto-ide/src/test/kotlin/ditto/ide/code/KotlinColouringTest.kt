@@ -106,9 +106,9 @@ class KotlinColouringTest {
      */
     @Test
     fun keptMarksAreAFreshAnalysisMarksAndOnlyForTheSameInputs() = runBlocking {
-        val sources = Files.createTempDirectory("moonshine-kept-marks")
+        val sources = Files.createTempDirectory("ditto-kept-marks")
         // A class directory among the libraries, which a build may write while the IDE runs.
-        val classes = Files.createTempDirectory("moonshine-kept-classes").also { it.resolve("Built.class").toFile().writeBytes(byteArrayOf(1)) }
+        val classes = Files.createTempDirectory("ditto-kept-classes").also { it.resolve("Built.class").toFile().writeBytes(byteArrayOf(1)) }
         val keptIn = KotlinColouring.keptIn
         val classpath = KotlinColouring.classpath
         KotlinColouring.keptIn = { if (it.startsWith(sources)) sources else null }
@@ -132,7 +132,7 @@ class KotlinColouringTest {
             var found: List<IntArray?>? = null
             awaitThat("the marks kept", step = {}) { KotlinColouring.storedMarks(file, text, sources, emptyMap()).also { found = it } != null }
             val kept = found!!
-            assertTrue(Files.list(sources.resolve(".moonshine/cache/kotlin-marks")).use { it.count() } == 1L, "beside the project, one file")
+            assertTrue(Files.list(sources.resolve(".${toolkit.files.Product.id}/cache/kotlin-marks")).use { it.count() } == 1L, "beside the project, one file")
             val fresh = KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
                 KotlinColours.byLine(text, KotlinColours.marks(analysis.analyse(KotlinAnalysis.Source("Use.kt", text), listOf(KotlinAnalysis.Source("Bag.kt", declared)))!!))
             }
@@ -156,7 +156,7 @@ class KotlinColouringTest {
 
     @Test
     fun problemsAreSaidAndNamesGoToWhereTheyWereDeclaredInTheModule() = runBlocking {
-        val sources = java.nio.file.Files.createTempDirectory("moonshine-kotlin-module")
+        val sources = java.nio.file.Files.createTempDirectory("ditto-kotlin-module")
         try {
             val declared = "package game\n\nclass Bag(val items: List<String>)\n"
             sources.resolve("Bag.kt").toFile().writeText(declared)

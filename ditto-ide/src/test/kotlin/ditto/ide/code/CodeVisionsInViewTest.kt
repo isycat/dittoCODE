@@ -27,8 +27,8 @@ class CodeVisionsInViewTest {
         val editor = CodeEditor(source, Language.forFile("x.kt"))
         var shown by mutableStateOf(Anchored.none<CodeVision>())
         val clicked = ArrayList<CodeVision>()
-        CodeScene(editor, Themes.MOONSHINE_DARK, width = 600, height = 200, content = { focus ->
-            CodeView(editor, Themes.MOONSHINE_DARK, visions = shown, onVision = { clicked += it }, focusRequester = focus) { holder[0] = it }
+        CodeScene(editor, Themes.DITTO_DARK, width = 600, height = 200, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, visions = shown, onVision = { clicked += it }, focusRequester = focus) { holder[0] = it }
         }).use { scene ->
             scene.render()
             val layout = holder[0]!!
@@ -65,8 +65,8 @@ class CodeVisionsInViewTest {
         val holder = arrayOfNulls<CodeLayoutInfo>(1)
         val editor = CodeEditor(text, Language.forFile("x.kt"))
         var shown by mutableStateOf(Anchored.none<CodeVision>())
-        CodeScene(editor, Themes.MOONSHINE_DARK, width = 600, height = 200, content = { focus ->
-            CodeView(editor, Themes.MOONSHINE_DARK, visions = shown, focusRequester = focus) { holder[0] = it }
+        CodeScene(editor, Themes.DITTO_DARK, width = 600, height = 200, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, visions = shown, focusRequester = focus) { holder[0] = it }
         }).use { scene ->
             scene.render()
             val layout = holder[0]!!

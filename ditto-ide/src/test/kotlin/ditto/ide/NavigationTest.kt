@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 
 /** Back and forward through where jumps left the caret, as IntelliJ IDEA keeps them. */
 class NavigationTest {
-    private val directory = Files.createTempDirectory("moonshine-navigation")
+    private val directory = Files.createTempDirectory("ditto-navigation")
     private var front: CodeDocument? = null
     private val documents = CodeDocuments(object : CodeHost {
         override val root: Path get() = directory

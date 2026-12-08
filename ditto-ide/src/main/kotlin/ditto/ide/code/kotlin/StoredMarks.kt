@@ -10,8 +10,8 @@ import java.security.MessageDigest
 import ditto.ide.code.HighlightKey
 
 /**
- * The last analysis' marks of a Kotlin file, kept beside its project (`.moonshine/cache/kotlin-marks`, one small file
- * for each source file), so a file opened again shows its colours at once, before its analysis, which a start with a
+ * The last analysis' marks of a Kotlin file, kept beside its project in the running product's directory
+ * (`.dittocode/cache/kotlin-marks`, `.moonshine/...` in moonshine's editor; one small file for each source file), so a file opened again shows its colours at once, before its analysis, which a start with a
  * cold compiler takes seconds over (docs/ide-performance.md). Each is kept under a key of everything its marks are
  * made of: the file's text, its module's other sources, what it is analysed against (each library's and class directory's
  * files and the Java in its Java directories, by path, size and modified time, as its analysis read them) and the IDE's
@@ -31,7 +31,7 @@ internal object StoredMarks {
 
     /** Where the marks of [target], in the project at [root], are kept. */
     fun fileOf(root: Path, target: Path): Path =
-        root.resolve(".moonshine").resolve("cache").resolve("kotlin-marks").resolve(hex(digest(target.toAbsolutePath().normalize().toString().toByteArray())).take(32))
+        root.resolve(".${toolkit.files.Product.id}").resolve("cache").resolve("kotlin-marks").resolve(hex(digest(target.toAbsolutePath().normalize().toString().toByteArray())).take(32))
 
     /**
      * The key of [target]'s marks as [text], analysed with [sources] (described each with its module by

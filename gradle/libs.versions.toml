@@ -1,0 +1,53 @@
+# The libraries dittoCODE builds on, beside the editor module host (com.isycat, https://repo.isycat.com).
+
+[versions]
+chicory = "1.7.5"
+commonmark = "0.32.0"
+compose = "1.12.2"
+embedded-kotlin = "2.3.20"
+gradle-tooling = "9.4.0"
+intellij-markdown = "0.7.2"
+joni = "2.2.1"
+kotlin = "2.3.20"
+kotlinx-coroutines = "1.10.2"
+kotlinx-serialization = "1.9.0"
+ktlint = "1.8.0"
+skiko = "0.150.2"
+slf4j = "2.0.17"
+# The editor module host and its toolkit (https://github.com/isycat/ditto-editor-module-host).
+editor-module-host = "0.1.0"
+
+[libraries]
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "embedded-kotlin" }
+kotlin-scripting-compiler = { module = "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable", version.ref = "embedded-kotlin" }
+kotlin-sam-with-receiver-compiler = { module = "org.jetbrains.kotlin:kotlin-sam-with-receiver-compiler-plugin-embeddable", version.ref = "embedded-kotlin" }
+kotlin-assignment-compiler = { module = "org.jetbrains.kotlin:kotlin-assignment-compiler-plugin-embeddable", version.ref = "embedded-kotlin" }
+gradle-tooling-api = { module = "org.gradle:gradle-tooling-api", version.ref = "gradle-tooling" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation-desktop", version.ref = "compose" }
+compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test-junit4-desktop", version.ref = "compose" }
+skiko-windows = { module = "org.jetbrains.skiko:skiko-awt-runtime-windows-x64", version.ref = "skiko" }
+skiko-linux = { module = "org.jetbrains.skiko:skiko-awt-runtime-linux-x64", version.ref = "skiko" }
+skiko-macos-x64 = { module = "org.jetbrains.skiko:skiko-awt-runtime-macos-x64", version.ref = "skiko" }
+skiko-macos-arm64 = { module = "org.jetbrains.skiko:skiko-awt-runtime-macos-arm64", version.ref = "skiko" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
+joni = { module = "org.jruby.joni:joni", version.ref = "joni" }
+chicory-runtime = { module = "com.dylibso.chicory:runtime", version.ref = "chicory" }
+chicory-compiler = { module = "com.dylibso.chicory:compiler", version.ref = "chicory" }
+commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
+commonmark-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
+commonmark-gfm-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
+commonmark-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
+commonmark-autolink = { module = "org.commonmark:commonmark-ext-autolink", version.ref = "commonmark" }
+commonmark-footnotes = { module = "org.commonmark:commonmark-ext-footnotes", version.ref = "commonmark" }
+intellij-markdown = { module = "org.jetbrains:markdown-jvm", version.ref = "intellij-markdown" }
+ktlint-rule-engine = { module = "com.pinterest.ktlint:ktlint-rule-engine", version.ref = "ktlint" }
+ktlint-ruleset-standard = { module = "com.pinterest.ktlint:ktlint-ruleset-standard", version.ref = "ktlint" }
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
+editor-module-api = { module = "com.isycat:editor-module-api", version.ref = "editor-module-host" }
+editor-module-host = { module = "com.isycat:editor-module-host", version.ref = "editor-module-host" }
+editor-module-frame = { module = "com.isycat:editor-module-frame", version.ref = "editor-module-host" }
+toolkit-ui = { module = "com.isycat:toolkit-ui", version.ref = "editor-module-host" }
+toolkit-files = { module = "com.isycat:toolkit-files", version.ref = "editor-module-host" }
+toolkit-app-shell = { module = "com.isycat:toolkit-app-shell", version.ref = "editor-module-host" }
+toolkit-libraries = { module = "com.isycat:toolkit-libraries", version.ref = "editor-module-host" }

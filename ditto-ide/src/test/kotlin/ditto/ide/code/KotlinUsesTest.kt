@@ -29,7 +29,7 @@ class KotlinUsesTest {
 
     /** Where each use of the name at [at] (a text of Use.kt) lies, as "File.kt:text@offset". */
     private fun uses(at: String, bag: String = this.bag, use: String = this.use): List<String>? = runBlocking {
-        val sources = Files.createTempDirectory("moonshine-uses")
+        val sources = Files.createTempDirectory("ditto-uses")
         try {
             sources.resolve("Bag.kt").toFile().writeText(bag)
             val file = sources.resolve("Use.kt")
@@ -117,7 +117,7 @@ class KotlinUsesTest {
 
     @Test
     fun theDeclarationsOwnNameIsToldFromItsUses() = runBlocking {
-        val sources = Files.createTempDirectory("moonshine-uses")
+        val sources = Files.createTempDirectory("ditto-uses")
         try {
             val bagFile = sources.resolve("Bag.kt")
             bagFile.toFile().writeText(bag)

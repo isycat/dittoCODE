@@ -1,0 +1,37 @@
+name: Build
+
+# Compiles every module, builds the native IDE library and runs the unit and integration tests (the latter in windows on
+# a virtual display), against the editor-module host as published at https://repo.isycat.com.
+
+on:
+    workflow_dispatch:
+    push:
+        branches: [ dev, main ]
+        paths-ignore:
+            - "**.md"
+            - "LICENSE"
+    pull_request:
+        paths-ignore:
+            - "**.md"
+            - "LICENSE"
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+
+            - uses: gradle/actions/setup-gradle@v4
+
+            - name: Xvfb, which the integration tests open their windows on (ditto.gradle.HeadlessDisplay)
+              run: sudo apt-get update && sudo apt-get install -y xvfb
+
+            - name: Build and test
+              run: ./gradlew build integrationTest

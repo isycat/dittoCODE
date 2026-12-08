@@ -99,7 +99,7 @@ class LiveReadingTest {
         val random = kotlin.random.Random(11)
         val pieces = listOf("a", " ", "\n", "\n\n", "```", "- ", "1. ", "# ", "> ", "|", "===", "    ", "*", "`", "[x]", "<div>", "\n---\n", "[link](x)", "\"Quote\"\n")
         val defined = "[a]: http://x\n\n\"Quote\"\n\nSee [a] and [b].\n\n> [b]: http://y\n\nhello\n"
-        for (name in listOf("markdown/sample.md", "../../../../docs/editor.md", "defined")) {
+        for (name in listOf("markdown/sample.md", "conformance/editor.md", "defined")) {
             val choices = if (name == "defined") pieces + listOf("[a]", "]:", ":") else pieces
             val start = if (name == "defined") defined else resources.resolve(name).readText().replace("\r\n", "\n").let { if (name.contains("sample")) it.substringBefore("Text with a footnote") else it }
             val editor = ditto.ide.code.CodeEditor(start, ditto.ide.code.languages.MarkdownLanguage)

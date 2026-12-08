@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 /** What a shader declares and sees, for the shader editor's completion and going to definitions. */
 class SlangIndexTest {
-    private val scratch = Files.createTempDirectory("moonshine-slang-index")
+    private val scratch = Files.createTempDirectory("ditto-slang-index")
     private val assets = scratch.resolve("assets").also { it.resolve("shaders/game").createDirectories() }
     private val engine = scratch.resolve("engine").also { it.resolve("render").createDirectories() }
 

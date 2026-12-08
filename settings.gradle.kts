@@ -1,0 +1,58 @@
+rootProject.name = "dittocode"
+
+pluginManagement {
+    repositories {
+        // The editor module host's build logic (plugin com.isycat.native), beside its modules: from it alone, so no
+        // other repository is asked for it.
+        exclusiveContent {
+            forRepository { maven("https://repo.isycat.com") }
+            filter { includeGroupAndSubgroups("com.isycat") }
+        }
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        gradlePluginPortal()
+        mavenCentral()
+    }
+    val kotlin = Regex("""(?m)^kotlin\s*=\s*"([^"]+)"""").find(file("gradle/libs.versions.toml").readText())?.groupValues?.get(1)
+        ?: throw GradleException("gradle/libs.versions.toml names no kotlin version")
+    val host = Regex("""(?m)^editor-module-host\s*=\s*"([^"]+)"""").find(file("gradle/libs.versions.toml").readText())?.groupValues?.get(1)
+        ?: throw GradleException("gradle/libs.versions.toml names no editor-module-host version")
+    plugins {
+        kotlin("jvm") version kotlin
+        kotlin("plugin.compose") version kotlin
+        id("com.isycat.native") version host
+    }
+}
+
+plugins {
+    kotlin("jvm") apply false
+    kotlin("plugin.compose") apply false
+}
+
+dependencyResolutionManagement {
+    repositories {
+        // The editor module host and its toolkit (README of isycat/ditto-editor-module-host), from it alone.
+        exclusiveContent {
+            forRepository { maven("https://repo.isycat.com") }
+            filter { includeGroupAndSubgroups("com.isycat") }
+        }
+        // Compose's AndroidX libraries are on Google's repository only.
+        exclusiveContent {
+            forRepository { google() }
+            filter { includeGroupByRegex("""androidx\..*""") }
+        }
+        // The Gradle Tooling API, which the IDE reads Gradle builds with, is on Gradle's own repository only.
+        exclusiveContent {
+            forRepository { maven("https://repo.gradle.org/gradle/libs-releases") }
+            filter { includeGroup("org.gradle") }
+        }
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        mavenCentral()
+    }
+}
+
+// The code editors (ditto-ide), their native library (ditto-ide-native), the editor module any host program embeds
+// (ditto-ide-module) and the standalone dittoCODE (ditto-ide-app).
+include(":ditto-ide")
+include(":ditto-ide-native")
+include(":ditto-ide-module")
+include(":ditto-ide-app")

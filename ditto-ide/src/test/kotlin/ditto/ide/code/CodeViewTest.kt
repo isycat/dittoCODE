@@ -292,7 +292,7 @@ class CodeViewTest {
         lateinit var layout: CodeLayoutInfo
         CodeScene(editor, width = 700, height = 200, content = { focus ->
             // Only `name1`, from column 4, goes anywhere.
-            CodeView(editor, Themes.MOONSHINE_DARK, focusRequester = focus, onGoTo = { goneTo += it }, linkable = { it == Place(0, 4) }) { layout = it }
+            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, onGoTo = { goneTo += it }, linkable = { it == Place(0, 4) }) { layout = it }
         }).use { scene ->
             scene.render()
             val view = layout as CodeViewState
@@ -379,7 +379,7 @@ class CodeViewTest {
         // isycat on moonshine's background, as the code editors show it by default: plain text's background is the
         // code area's, which the caret's line lies over (IntelliJ's IterationState: CARET_ROW over SYNTAX).
         val isycat = JetBrainsSchemes.load(Path.of(System.getProperty("user.dir")).resolve("src/test/resources/themes/isycat.icls"))
-        val theme = isycat.onBackground(Themes.MOONSHINE_DARK.palette.background)
+        val theme = isycat.onBackground(Themes.DITTO_DARK.palette.background)
         val editor = CodeEditor("package ditto.ide.code\n\nval answer = 42\n", ditto.ide.code.languages.KotlinLanguage)
         CodeScene(editor, theme, width = 700, height = 200).use { scene ->
             // The caret after the line's words, out of the way of what is measured.
@@ -402,7 +402,7 @@ class CodeViewTest {
     fun aMarkOverSeveralWordsIsOneUnbrokenBackground() {
         // isycat, whose identifier-under-caret colour is a background: a mark over a whole statement, words and spaces.
         val isycat = JetBrainsSchemes.load(Path.of(System.getProperty("user.dir")).resolve("src/test/resources/themes/isycat.icls"))
-        val theme = isycat.onBackground(Themes.MOONSHINE_DARK.palette.background)
+        val theme = isycat.onBackground(Themes.DITTO_DARK.palette.background)
         val text = "package ditto.ide.code\n\nval answer = 42 + 7 * 3\n"
         val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
         CodeScene(editor, theme, width = 700, height = 200).use { scene ->

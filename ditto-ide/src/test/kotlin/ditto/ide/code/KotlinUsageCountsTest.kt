@@ -57,7 +57,7 @@ class KotlinUsageCountsTest {
     }
 
     private fun <T> module(block: (Path) -> T): T {
-        val sources = Files.createTempDirectory("moonshine-counts")
+        val sources = Files.createTempDirectory("ditto-counts")
         try {
             sources.resolve("Shapes.kt").toFile().writeText(shapes)
             sources.resolve("Use.kt").toFile().writeText(use)
@@ -140,7 +140,7 @@ class KotlinUsageCountsTest {
 
     @Test
     fun operatorsCountWhereTheirConventionsUseThem() {
-        val sources = Files.createTempDirectory("moonshine-counts")
+        val sources = Files.createTempDirectory("ditto-counts")
         try {
             sources.resolve("Vec.kt").toFile().writeText(vec)
             sources.resolve("All.kt").toFile().writeText(vecUse)

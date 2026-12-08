@@ -23,19 +23,19 @@ class IsycatThemesTest {
         val ide = System.getenv("APPDATA")?.let { Path.of(it, "JetBrains/IntelliJIdea2025.3") }
         val own = ide?.resolve("colors/isycat.icls")
         Assumptions.assumeTrue(own != null && own.exists(), "needs her IntelliJ IDEA's isycat")
-        assertSameDrawing(JetBrainsSchemes.load(own!!, JetBrainsSchemes.editorFont(ide.resolve("options/editor-font.xml"))), carried("moonshine:isycat"))
+        assertSameDrawing(JetBrainsSchemes.load(own!!, JetBrainsSchemes.editorFont(ide.resolve("options/editor-font.xml"))), carried("ditto:isycat"))
     }
 
     @Test
     fun isycatVsCodeIsHerVsCode() {
         val settings = System.getenv("APPDATA")?.let { Path.of(it, "Code/User/settings.json") }
         Assumptions.assumeTrue(settings != null && settings.exists(), "needs her VS Code settings")
-        assertSameDrawing(VsCodeThemes.fromSettings(settings!!.readText(), "isycat VS Code", "VS Code settings"), carried("moonshine:isycat-vscode"))
+        assertSameDrawing(VsCodeThemes.fromSettings(settings!!.readText(), "isycat VS Code", "VS Code settings"), carried("ditto:isycat-vscode"))
     }
 
     @Test
     fun theyAreListedByTheirNamesAlone() {
-        val listed = CodeThemes.choices().filter { it.id == "moonshine:isycat" || it.id == "moonshine:isycat-vscode" }
+        val listed = CodeThemes.choices().filter { it.id == "ditto:isycat" || it.id == "ditto:isycat-vscode" }
         assertEquals(listOf("isycat" to "", "isycat VS Code" to ""), listed.map { it.label to it.detail })
         // Her installed isycat is the one moonshine carries, so it is not listed twice.
         assertEquals(1, CodeThemes.choices().count { it.label == "isycat" })
