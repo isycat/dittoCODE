@@ -1,5 +1,6 @@
 package ditto.ide
 
+import toolkit.appshell.keys.matches
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeKeyCommands
 import ditto.ide.code.StringManipulation

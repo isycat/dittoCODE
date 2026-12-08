@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import toolkit.files.filePath
 import com.isycat.editormodule.Log
 import com.isycat.editormodule.extension.EditorExtension
 import com.isycat.editormodule.host.HostDialogs
@@ -18,8 +19,8 @@ import java.util.ServiceLoader
 internal class DirectoryHost(directory: Path) : AutoCloseable {
     val documents = HostDocuments(
         "Test IDE", HostExtensions.of(ServiceLoader.load(EditorExtension::class.java).toList()), Log(), NO_DIALOGS,
-        CoroutineScope(Dispatchers.Unconfined), opensOn = Dispatchers.Unconfined,
-    ).also { it.openDirectory(directory) }
+        CoroutineScope(Dispatchers.Unconfined), platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined),
+    ).also { it.openDirectory(directory.filePath) }
 
     val code: IdeCode get() = IdeCode.of(documents.documentContext)
 
@@ -37,14 +38,14 @@ internal class DirectoryHost(directory: Path) : AutoCloseable {
     /** What the host last said went wrong. */
     val said: String? get() = documents.log.entries.lastOrNull { it.level != Log.Level.INFO }?.message
 
-    fun open(file: Path) = documents.open(file)
+    fun open(file: Path) = documents.open(file.filePath)
 
     override fun close() = documents.documentContext.close()
 
     companion object {
         val NO_DIALOGS = object : HostDialogs {
-            override suspend fun openFile(title: String, directory: Path?, patterns: List<String>, description: String): Path? = null
-            override suspend fun saveFile(title: String, suggested: Path, patterns: List<String>, description: String): Path? = null
+            override suspend fun openFile(title: String, directory: toolkit.files.FilePath?, patterns: List<String>, description: String): toolkit.files.FilePath? = null
+            override suspend fun saveFile(title: String, suggested: toolkit.files.FilePath, patterns: List<String>, description: String): toolkit.files.FilePath? = null
         }
     }
 }
