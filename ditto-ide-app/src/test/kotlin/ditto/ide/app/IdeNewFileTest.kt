@@ -29,7 +29,7 @@ class IdeNewFileTest {
     private fun ctrl(window: IdeTestWindow, code: Int) {
         val canvas = java.awt.Canvas()
         val event = java.awt.event.KeyEvent(canvas, java.awt.event.KeyEvent.KEY_PRESSED, System.currentTimeMillis(), java.awt.event.InputEvent.CTRL_DOWN_MASK, code, java.awt.event.KeyEvent.CHAR_UNDEFINED)
-        ditto.ide.code.onUi { assertTrue(com.isycat.editormodule.host.hostKey(window.documents, event, interfaceHasKeys = true) {}, "the window takes Ctrl+${java.awt.event.KeyEvent.getKeyText(code)}") }
+        ditto.ide.code.onUi { assertTrue(com.isycat.editormodule.host.hostKey(com.isycat.editormodule.host.InputRouter(window.documents, toolkit.ui.TextFocus()) {}, event, interfaceHasKeys = true), "the window takes Ctrl+${java.awt.event.KeyEvent.getKeyText(code)}") }
     }
 
     @Test

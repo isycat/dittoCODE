@@ -67,6 +67,9 @@ class CodeScene(
         image
     }
 
+    /** Whether the scene asks for another frame: something it shows changed, or code awaits the next frame. */
+    val wantsFrame: Boolean get() = onUi { scene.hasInvalidations() }
+
     /**
      * Draws [count] frames, each [stepNanos] after the last, keeping none: each frame's picture is native memory, which a
      * dropped one holds until the collector happens to free it.
