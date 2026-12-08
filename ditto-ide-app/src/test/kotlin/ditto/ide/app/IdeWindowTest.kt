@@ -229,12 +229,15 @@ class IdeWindowTest {
                 // At rest it asks for no frames but its caret's blinks (her IDE froze on it, 12-08, drawing frames of nothing).
                 scene.frames(60)
                 var asked = 0
+                val resting = System.nanoTime()
                 repeat(120) {
                     scene.frames(1)
                     if (scene.wantsFrame) asked++
                 }
-                println("rest $mode: $asked of 120 frames asked for")
-                assertTrue(asked <= 6, "$mode at rest asked for $asked of 120 frames")
+                // The caret blinks on the clock, every 530 ms however fast the frames ran: a frame each, and two more.
+                val blinks = ((System.nanoTime() - resting) / 530_000_000L).toInt()
+                println("rest $mode: $asked of 120 frames asked for in ${blinks} blinks' time")
+                assertTrue(asked <= blinks + 2, "$mode at rest asked for $asked of 120 frames in $blinks blinks' time")
             }
         }
         workspace.close()

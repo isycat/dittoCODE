@@ -492,12 +492,14 @@ class MarkdownLiveTest {
         scene.use {
             scene.frames(60)
             var asked = 0
+            val resting = System.nanoTime()
             repeat(120) {
                 scene.render().close()
                 if (scene.wantsFrame) asked++
             }
-            // Two seconds: the caret blinks every 530 ms, a frame each.
-            assertTrue(asked <= 6, "frames asked for in two seconds at rest: $asked of 120")
+            // The caret blinks on the clock, every 530 ms however fast the frames ran: a frame each, and two more.
+            val blinks = ((System.nanoTime() - resting) / 530_000_000L).toInt()
+            assertTrue(asked <= blinks + 2, "frames asked for at rest: $asked of 120 in $blinks blinks' time")
         }
     }
 
