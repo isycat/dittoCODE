@@ -226,6 +226,15 @@ class IdeWindowTest {
                 }
                 val seconds = (System.nanoTime() - started) / 1e9
                 assertTrue(seconds < 20, "$mode drawn in $seconds s")
+                // At rest it asks for no frames but its caret's blinks (her IDE froze on it, 12-08, drawing frames of nothing).
+                scene.frames(60)
+                var asked = 0
+                repeat(120) {
+                    scene.frames(1)
+                    if (scene.wantsFrame) asked++
+                }
+                println("rest $mode: $asked of 120 frames asked for")
+                assertTrue(asked <= 6, "$mode at rest asked for $asked of 120 frames")
             }
         }
         workspace.close()

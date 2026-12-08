@@ -484,6 +484,23 @@ class MarkdownLiveTest {
         }
     }
 
+    /** The file her IDE froze on as it showed it (12-08): at rest, it asks for no frames but its caret's blinks. */
+    @Test
+    fun theFileTheIdeFrozeOnAsksForNoFramesAtRest() {
+        val text = resources.resolve("markdown/project-tenets.md").readText()
+        val (_, scene) = live(text, 0, 900, 700)
+        scene.use {
+            scene.frames(60)
+            var asked = 0
+            repeat(120) {
+                scene.render().close()
+                if (scene.wantsFrame) asked++
+            }
+            // Two seconds: the caret blinks every 530 ms, a frame each.
+            assertTrue(asked <= 6, "frames asked for in two seconds at rest: $asked of 120")
+        }
+    }
+
     private val kernels = """
         ***[All your favorite (and least favorite) CAD software uses the same two geometric kernels!](https://www.engineering.com/parasolid-d-cubed-and-siemens-the-heart-of-your-cad-software-belongs-to-another/)***\
         *(That's the bit that does all the CAD parts of the... CAD software)*\
