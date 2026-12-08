@@ -36,6 +36,10 @@ jobs:
             - name: Build and test
               run: ./gradlew build integrationTest
 
+            - name: Failed tests' output
+              if: failure()
+              run: for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; ls -R */build/crashes 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200
+
             - name: Test reports
               if: failure()
               uses: actions/upload-artifact@v4
