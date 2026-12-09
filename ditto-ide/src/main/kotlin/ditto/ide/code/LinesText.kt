@@ -8,7 +8,7 @@ import kotlinx.coroutines.ensureActive
  * line by search. Not for more than one thread at a time. Where [job] is given, a read made once it is cancelled throws
  * [kotlinx.coroutines.CancellationException], so a pass over a text that has changed since stops where it is.
  */
-class LinesText(private val lines: List<String>, override val length: Int, private val job: kotlinx.coroutines.Job? = null) : CharSequence {
+class LinesText(internal val lines: List<String>, override val length: Int, private val job: kotlinx.coroutines.Job? = null) : CharSequence {
     /** Where each line starts. */
     val starts: IntArray = IntArray(lines.size).also { starts ->
         var at = 0
@@ -56,6 +56,11 @@ class LinesText(private val lines: List<String>, override val length: Int, priva
     }
 
     override fun toString(): String = joined(lines, length)
+
+    /** Throws [kotlinx.coroutines.CancellationException] once [job] is cancelled: for readers of [lines] on other threads. */
+    internal fun ensureActive() {
+        job?.ensureActive()
+    }
 }
 
 /** Where each line of [text] starts: a [LinesText]'s own, else counted. */
