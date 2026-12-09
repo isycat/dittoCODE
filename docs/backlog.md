@@ -107,6 +107,7 @@ starts, blocks and lands.
   title: 'Basic interaction in every file is instant at start; Kotlin and Gradle resolution follow as fast as the compiler allows'
   area: perf
   status: in-progress
+  note: 'Part 1 landed d5ea64f: analyses stop where text or build changed, one Gradle run for both models; warm: model 4.4-5.7 -> 3.7-5.3 s, analysis with model 21.7 -> 13.6-15.6 s (docs/ide-performance.md). Remaining: on-demand analysis (Kotlin Analysis API, IDE-11), parser environment for folds made at start (start thread), first code view frame 600 ms (class archive, start work).'
   owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
   priority: P1
   roadmap: P2 IDE (code editors)
