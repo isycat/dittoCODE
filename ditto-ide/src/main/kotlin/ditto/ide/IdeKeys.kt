@@ -104,6 +104,9 @@ class DocumentKeys(
     /** The keys of [document]'s code command [id] (a code editor or string manipulation command), or null where none. */
     fun ofCode(document: CodeDocument, id: String): String? = labelOf(document, id) { it == CODE_KEYS || it == STRING_KEYS }
 
+    /** Whether [event] presses the keys of the code command [id], where a key reaches a field of the editor's (the find bar's). */
+    fun runsCode(id: String, event: java.awt.event.KeyEvent): Boolean = runs(IdeKeys.of(CODE_KEYS, id), event)
+
     /** The keys of [document]'s selection bar button [id], or null where none. */
     fun ofBar(document: CodeDocument, id: String): String? = labelOf(document, id) { it == MARKDOWN_BAR_KEYS }
 
@@ -141,8 +144,13 @@ private val WINDOW_COMMANDS = setOf(CodeEditor.CUT, CodeEditor.COPY, CodeEditor.
 val CODE_COMMANDS: Set<String> = CodeKeyCommands.ALL.mapTo(LinkedHashSet()) { it.id } + DocumentCommands.ALL.map { it.id }
 
 /** The keys each code command has until the person chooses others, as IntelliJ has them. */
-fun codeChords(id: String): List<KeyChord> =
-    (DocumentCommands.find(id)?.chords ?: CodeKeyCommands[id].chords).map { KeyChord(it.key, control = it.ctrl, shift = it.shift, alt = it.alt) }
+fun codeChords(id: String, mac: Boolean = MAC): List<KeyChord> {
+    DocumentCommands.find(id)?.macChords?.takeIf { mac }?.let { return it }
+    return (DocumentCommands.find(id)?.chords ?: CodeKeyCommands[id].chords).map { KeyChord(it.key, control = it.ctrl, shift = it.shift, alt = it.alt) }
+}
+
+/** Whether this runs on macOS, where a command's own keys may differ ([DocumentCommand.macChords]). */
+private val MAC = System.getProperty("os.name").orEmpty().startsWith("Mac")
 
 /** The formatting actions the bar has a button for. */
 private val BAR_FORMATS = setOf(

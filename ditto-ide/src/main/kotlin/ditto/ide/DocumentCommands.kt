@@ -16,6 +16,8 @@ class DocumentCommand internal constructor(
     val explains: SourceText,
     val chords: List<CodeChord>,
     val writes: Boolean,
+    /** Its keys on macOS where they are not [chords] with Cmd for Ctrl: completion's Control+Space, as Cmd+Space is Spotlight's. */
+    val macChords: List<toolkit.appshell.keys.KeyChord>? = null,
     private val action: (CodeCommands) -> ((CodeDocument) -> Unit)?,
 ) {
     /** Whether it can run on [document] now: its language has it, and it does not write to a read-only document. */
@@ -56,6 +58,35 @@ object DocumentCommands {
             CodeEditor.INLINE, "Inline", "Puts what the variable, property or function at the caret stands for in place of its uses",
             listOf(ctrlAlt(KeyEvent.VK_N)), writes = true,
         ) { c -> c.inline?.let { make -> { _: CodeDocument -> make() } } },
+        DocumentCommand(
+            CodeEditor.FIND, "Find", "Opens the find bar, what is selected on one line as what to look for",
+            listOf(CodeChord(KeyEvent.VK_F, ctrl = true)), writes = false,
+        ) { c -> c.find?.let { find -> { _: CodeDocument -> find(false) } } },
+        DocumentCommand(
+            CodeEditor.REPLACE, "Replace", "Opens the find bar with what to put in place of each match",
+            listOf(CodeChord(KeyEvent.VK_R, ctrl = true)), writes = true,
+        ) { c -> c.find?.let { find -> { _: CodeDocument -> find(true) } } },
+        DocumentCommand(
+            CodeEditor.FIND_NEXT, "Find next", "Selects the next match of what the find bar looks for",
+            listOf(CodeChord(KeyEvent.VK_F3)), writes = false,
+        ) { c -> c.findStep?.takeIf { c.findShown() }?.let { step -> { _: CodeDocument -> step(true) } } },
+        DocumentCommand(
+            CodeEditor.FIND_PREVIOUS, "Find previous", "Selects the match before, of what the find bar looks for",
+            listOf(CodeChord(KeyEvent.VK_F3, shift = true)), writes = false,
+        ) { c -> c.findStep?.takeIf { c.findShown() }?.let { step -> { _: CodeDocument -> step(false) } } },
+        DocumentCommand(
+            CodeEditor.FIND_IN_FILES, "Find in files", "Looks for text in every file of the project, what is selected as what to look for",
+            listOf(CodeChord(KeyEvent.VK_F, ctrl = true, shift = true)), writes = false,
+        ) { c -> c.findInFiles?.let { find -> { _: CodeDocument -> find() } } },
+        DocumentCommand(
+            CodeEditor.COMPLETE, "Complete", "Lists what the word at the caret can be completed to",
+            listOf(CodeChord(KeyEvent.VK_SPACE, ctrl = true)), writes = true,
+            macChords = listOf(toolkit.appshell.keys.KeyChord(KeyEvent.VK_SPACE, macControl = true)),
+        ) { c -> c.complete?.let { complete -> { _: CodeDocument -> complete() } } },
+        DocumentCommand(
+            CodeEditor.SHOW_INTENTIONS, "Show intentions", "Lists the fixes and changes for the code at the caret",
+            listOf(CodeChord(KeyEvent.VK_ENTER, alt = true)), writes = true,
+        ) { c -> c.showIntentions?.takeIf { c.intentionsUsable() }?.let { show -> { _: CodeDocument -> show() } } },
     )
 
     private val byId = ALL.associateBy { it.id }

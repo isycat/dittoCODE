@@ -94,6 +94,12 @@ class FindState(private val editor: CodeEditor) {
     var opened by mutableIntStateOf(0)
         private set
 
+    /**
+     * Whether [event] presses the keys the host's keymap gives the command [id] ([CodeEditor.FIND] and the others), for
+     * the bar's fields, which are not the editor; null where the host has no keymap, and the bar's own keys hold.
+     */
+    var keys: ((id: String, event: KeyEvent) -> Boolean)? = null
+
     /** Opens the bar (with the replace field where [replace]), what is selected on one line as what to look for. */
     fun open(replace: Boolean) {
         val selection = editor.primary
@@ -231,6 +237,8 @@ class FindState(private val editor: CodeEditor) {
      */
     fun editorKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
+        // A host's keymap answers these where it has them ([CodeEditor.keymapCommands]): the keys are the person's.
+        if (CodeEditor.FIND in editor.keymapCommands) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
         return when {
             control && !event.isShiftPressed && event.key == Key.F -> {
@@ -264,23 +272,39 @@ class FindState(private val editor: CodeEditor) {
         if (event.type != KeyEventType.KeyDown) return false
         val alt = event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
+        val bound = keys?.takeIf { CodeEditor.FIND in editor.keymapCommands }
+        if (bound != null) {
+            when {
+                bound(CodeEditor.FIND_NEXT, event) -> step(forward = true)
+                bound(CodeEditor.FIND_PREVIOUS, event) -> step(forward = false)
+                bound(CodeEditor.REPLACE, event) -> {
+                    replacing = true
+                    opened++
+                }
+                bound(CodeEditor.FIND, event) -> {
+                    replacing = false
+                    opened++
+                }
+                else -> null
+            }?.let { return true }
+        }
         when {
             event.key == Key.Escape -> {
                 close()
                 backToEditor()
             }
             (event.key == Key.Enter || event.key == Key.NumPadEnter) && !alt && !control -> step(forward = !event.isShiftPressed)
-            event.key == Key.F3 -> step(forward = !event.isShiftPressed)
+            bound == null && event.key == Key.F3 -> step(forward = !event.isShiftPressed)
             alt && event.key == Key.C -> toggleCase()
             alt && event.key == Key.W -> toggleWords()
             alt && event.key == Key.X -> toggleRegex()
             alt && event.key == Key.R && replacing -> replaceOne()
             alt && event.key == Key.A && replacing -> replaceAll()
-            control && event.key == Key.R && !event.isShiftPressed -> {
+            bound == null && control && event.key == Key.R && !event.isShiftPressed -> {
                 replacing = true
                 opened++
             }
-            control && event.key == Key.F && !event.isShiftPressed -> {
+            bound == null && control && event.key == Key.F && !event.isShiftPressed -> {
                 replacing = false
                 opened++
             }

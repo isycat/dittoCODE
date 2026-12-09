@@ -45,7 +45,9 @@ fun ideProgram(product: IdeProduct): EditorProgram = EditorProgram(
     name = product.name,
     directories = true,
     showsWarnings = true,
-    menu = { state -> listOf(MenuItem("Find in files…".loc, "Ctrl+Shift+F", Icons.Search, enabled = state.workspace != null) { IdeCode.of(state.documentContext).projectFind.open(null) }) },
+    // Its first start asks which keys the person wants: dittoCODE's, or IntelliJ IDEA's or VS Code's as they ship.
+    keyPresets = ditto.ide.keys.KeyPresets.forThisSystem,
+    menu = { state -> listOf(MenuItem("Find in files…".loc, state.settings.keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, ditto.ide.code.CodeEditor.FIND_IN_FILES)), Icons.Search, enabled = state.workspace != null) { IdeCode.of(state.documentContext).projectFind.open(null) }) },
     pages = { state -> listOf(PreferencesPage("General", Icons.Settings, "The interface, and the files the IDE is listed for") { GeneralPage(state, it) }) },
 ) { state -> if (state.workspace == null) StartPage(state) else Empty() }
 

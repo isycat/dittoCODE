@@ -177,7 +177,7 @@ class RustCompletion(private val editor: CodeEditor, private val document: CodeD
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar) {
+        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer(asked = true)
             return true
         }

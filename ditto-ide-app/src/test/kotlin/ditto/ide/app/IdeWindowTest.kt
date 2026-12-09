@@ -12,6 +12,7 @@ import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 import kotlin.test.AfterTest
+import kotlin.test.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -28,6 +29,23 @@ class IdeWindowTest {
     }
 
     private fun write(path: String, text: String): Path = directory.resolve(path).also { it.parent.createDirectories() }.also { it.writeText(text) }
+
+    @Test
+    fun theFirstStartAsksWhichKeysAndTheAnswerBindsThem() {
+        val workspace = IdeTestWindow(directory, firstStart = true)
+        val keymap = workspace.documents.settings.keymap
+        assertEquals(listOf("Standard", "IntelliJ IDEA", "VS Code"), keymap.schemes)
+        assertTrue(keymap.asking, "no keymap file: the first start asks")
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            scene.frames(5)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-first-start-keys.png")) }
+            keymap.startWith("IntelliJ IDEA")
+            scene.frames(5)
+            assertFalse(keymap.asking)
+            assertEquals("Alt+F7", keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, "find-usages")))
+            assertEquals("Double Shift", keymap.label(com.isycat.editormodule.Command.QUICK_SEARCH))
+        }
+    }
 
     @Test
     fun findInFilesOpensOnceAndTakesWhatIsTyped() {

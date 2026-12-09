@@ -1,5 +1,6 @@
 package ditto.ide
 
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -1614,15 +1615,23 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             val uses = KotlinColouring.Uses(alias, mapOf(file to ranges), mapOf(file to setOfNotNull(key?.start)), mapOf(file to editor.text))
             if (!documents.usages.show(uses)) editor.hint = "No usages of $alias found in this catalog"
         }
+        val markdown = if (editor.language === MarkdownLanguage) document.markdownMode else MarkdownMode.SOURCE
+        val find = remember(document) { FindState(editor) }
+        val searchable = markdown == MarkdownMode.SOURCE && !(table != null && document.tableShown)
         androidx.compose.runtime.SideEffect {
             editor.keymapCommands = documents.host.keys?.keymapCommands.orEmpty()
+            find.keys = documents.host.keys?.let { keys -> { id, event -> event.awtEventOrNull?.let { keys.runsCode(id, it) } == true } }
             document.commands = CodeCommands(
                 goToDefinition = if (kotlin) ::goToDefinition else if (rust) ::goToRustDefinition else if (catalog) ::goToCatalogDefinition else if (slang) ::goToSlangDefinition else if (yaml) ::goToYamlAnchor else null, rename = rename?.let { r -> { introduce?.finish(); extract?.finish(); inline?.finish(); r.start() } }, findUsages = if (kotlin) { place -> findUsages(place) } else if (catalog) ::findCatalogUsages else null,
                 introduceVariable = introduce?.let { i -> { i.start() } }, extractFunction = extract?.let { e -> { e.start() } }, inline = inline?.let { i -> { i.start() } },
+                find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
+                findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },
+                complete = completion?.let { c -> { c.offer(asked = true) } } ?: rustCompletion?.let { c -> { c.offer(asked = true) } }
+                    ?: tomlCompletion?.let { c -> { c.offer() } } ?: wordCompletion?.let { c -> { c.offer() } },
+                showIntentions = intentions?.let { i -> { i.show() } }, intentionsUsable = { intentions?.usable == true },
+                findShown = { find.visible },
             )
         }
-        val markdown = if (editor.language === MarkdownLanguage) document.markdownMode else MarkdownMode.SOURCE
-        val find = remember(document) { FindState(editor) }
         val tableShown = table != null && document.tableShown
         if (markdown == MarkdownMode.SOURCE && !tableShown) FindBar(find, editor) { focus.requestFocus() }
         if (tableShown) ditto.ide.table.TableFindBar(table!!) { focus.requestFocus() }
