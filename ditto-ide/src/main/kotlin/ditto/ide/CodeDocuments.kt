@@ -1405,6 +1405,41 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 delay(ditto.ide.code.rust.RustAnalyzer.RETRY_MILLIS)
             }
         }
+        // Slang's problems, as slangd (shipped with dittoCODE) publishes them for the project, as VS Code's Slang extension shows them.
+        if (editor.language === ditto.ide.code.languages.SlangLanguage) LaunchedEffect(editor, document.file) {
+            val file = document.file.toAbsolutePath().normalize()
+            var said: String? = null
+            // A server that stops is started again, and the shader opened on it again, with its text as it is then.
+            while (true) {
+                val server = ditto.ide.code.slang.Slangd.start(documents.host.root) ?: return@LaunchedEffect
+                if (server.started()) {
+                    server.opened(file, editor.text)
+                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
+                    try {
+                        coroutineScope {
+                            val showing = launch {
+                                server.problems(file).collect { found ->
+                                    val buffer = editor.buffer
+                                    problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
+                                    document.hasErrors = found.any { it.error }
+                                }
+                            }
+                            server.ended()
+                            showing.cancel()
+                        }
+                    } finally {
+                        listening.close()
+                        server.closed(file)
+                        problems = ditto.ide.code.Anchored.none()
+                        document.hasErrors = false
+                    }
+                }
+                val why = server.ended()
+                if (why != said) documents.log.warning("Slang checks of ${document.name} are off: $why")
+                said = why
+                delay(ditto.ide.code.slang.Slangd.RETRY_MILLIS)
+            }
+        }
         val catalogCompletion = if (catalog) remember(document) { TomlCompletion(editor) } else null
         if (catalogCompletion != null) LaunchedEffect(catalogCompletion) { catalogCompletion.follow() }
         // Slang: its names and its imported modules', completed and gone to as the shader's own index reads them.

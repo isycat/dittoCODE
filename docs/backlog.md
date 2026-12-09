@@ -167,7 +167,8 @@ starts, blocks and lands.
 - id: IDE-90
   title: 'Slang errors in the editor, from Slang''s own language server (slangd) bundled'
   area: ide
-  status: open
+  status: in-progress
+  owner: 'IDE start thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJwGJ9nsuSYi6ABx3snABhV)'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 3

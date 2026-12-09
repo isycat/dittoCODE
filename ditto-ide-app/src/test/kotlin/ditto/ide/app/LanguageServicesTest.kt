@@ -136,4 +136,23 @@ class LanguageServicesTest {
         }
         workspace.close()
     }
+
+    @Test
+    fun aShadersProblemsAreMarkedAsSlangdGivesThemWithItsModulesFoundInTheProject() {
+        write("shaders/lighting.slang", "module lighting;\n\npublic struct Light {\n    public float3 colour;\n    public float strength;\n}\n")
+        // In another directory than its module: found in the project, as slangd finds it in VS Code's workspace.
+        val shader = write("materials/glow.slang", "import lighting;\n\nfloat4 glow(Light light) {\n    float3 lit = light.colour * light.strength;\n    return float4(lit, 1.0)\n}\n")
+        val workspace = IdeTestWindow(directory)
+        workspace.open(shader)
+        scene(workspace).use { scene ->
+            val document = assertNotNull(workspace.front)
+            scene.renderUntil("the missing semicolon marked") { document.hasErrors }
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-slang-problems.png")) }
+            // Fixed, nothing is left: the module's names are known.
+            document.editor.selectOne(Place(4, 27))
+            scene.type(";")
+            scene.renderUntil("the shader left with no problems") { !document.hasErrors }
+        }
+        workspace.close()
+    }
 }

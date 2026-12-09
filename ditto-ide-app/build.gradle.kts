@@ -119,6 +119,75 @@ val rustAnalyzer by tasks.registering {
 }
 
 /**
+ * slangd, Slang's language server, as dittoCODE ships it for Slang's problems (ditto.ide.code.slang.Slangd), as VS Code's
+ * Slang extension ships it: one Slang release, pinned with each platform's SHA-256, of which
+ * slangd, the compiler library it links and the GLSL module it loads (without which it writes that module's cache
+ * beside itself), into build/slangd/slang for this platform, in the release's own layout (slangd finds its libraries
+ * by it). jpackage takes the directory in with the jars, into the app directory.
+ */
+val slangRelease = "2026.19"
+val slangAssets = mapOf(
+    "windows-x86_64.zip" to "fc922f214b5d115f663932e59e80e0f6b6cc6fae140979cf307da6459b6f8f33",
+    "windows-aarch64.zip" to "6ddc5a56d22690d2077f91edea884f88f8ea35cba4d2f717fc84bf1c2ded766f",
+    "linux-x86_64-glibc-2.28.zip" to "7104ec8c2804a59a8efda4f2e0676a3ff37fe1dc2163c59c51d2681c78557655",
+    "linux-aarch64-glibc-2.28.zip" to "52b1e6b2aad2d9a119308fe8f99d1699d1854e4ac2d7b579cf0f8f25349bcd17",
+    "macos-x86_64.zip" to "c5e18233c0b90cc651c792ec4c4e4a467a9a101ffb6301643aab89c016b48e42",
+    "macos-aarch64.zip" to "f77d89b91ec63698a7a8e5aa4316ce08b70d3211a236640ee4551f55be85d9ed",
+)
+val slangdProgram = if (System.getProperty("os.name").startsWith("Windows")) "slang/bin/slangd.exe" else "slang/bin/slangd"
+
+val slangd by tasks.registering {
+    description = "Fetches the slangd dittoCODE ships, for this platform, into build/slangd."
+    val os = System.getProperty("os.name")
+    val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "aarch64" else "x86_64"
+    val asset = when {
+        os.startsWith("Windows") -> "windows-$arch.zip"
+        os.startsWith("Mac") -> "macos-$arch.zip"
+        else -> "linux-$arch-glibc-2.28.zip"
+    }
+    val sha256 = slangAssets.getValue(asset)
+    val release = slangRelease
+    val url = "https://github.com/shader-slang/slang/releases/download/v$release/slang-$release-$asset"
+    // The files slangd runs with, by their places in the release.
+    val shipped = when {
+        os.startsWith("Windows") -> listOf("bin/slangd.exe", "bin/slang-compiler.dll", "bin/slang-glsl-module.dll")
+        os.startsWith("Mac") -> listOf("bin/slangd", "lib/libslang-compiler.0.$release.dylib", "lib/libslang-glsl-module-$release.dylib")
+        else -> listOf("bin/slangd", "lib/libslang-compiler.so.0.$release", "lib/libslang-glsl-module-$release.so")
+    }
+    inputs.property("url", url)
+    inputs.property("sha256", sha256)
+    inputs.property("shipped", shipped)
+    val dir = layout.buildDirectory.dir("slangd")
+    outputs.dir(dir)
+    doLast {
+        val bytes = URI(url).toURL().openStream().use { it.readAllBytes() }
+        val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        check(got == sha256) { "Slang $release ($asset) has SHA-256 $got, not the pinned $sha256" }
+        val home = dir.get().asFile.apply { deleteRecursively(); mkdirs() }.resolve("slang")
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            for (entry in generateSequence { zip.nextEntry }) {
+                if (entry.name !in shipped) continue
+                val target = home.resolve(entry.name).apply { parentFile.mkdirs() }
+                target.outputStream().use { zip.copyTo(it) }
+                if (entry.name.startsWith("bin/slangd")) target.setExecutable(true, false)
+            }
+        }
+        val missing = shipped.filterNot { home.resolve(it).isFile }
+        check(missing.isEmpty()) { "Slang $release ($asset) has no $missing" }
+    }
+}
+
+// The tests' and `run`'s Slang problems come from the slangd dittoCODE ships, as the packaged IDE's do.
+tasks.withType<Test>().configureEach {
+    inputs.files(slangd).withPropertyName("slangd")
+    systemProperty("ditto.ide.slangd", layout.buildDirectory.file("slangd/$slangdProgram").get().asFile.absolutePath)
+}
+tasks.named<JavaExec>("run") {
+    inputs.files(slangd).withPropertyName("slangd")
+    systemProperty("ditto.ide.slangd", layout.buildDirectory.file("slangd/$slangdProgram").get().asFile.absolutePath)
+}
+
+/**
  * The rust-analyzer dittoCODE ships, as packaging takes it (build/package-jars, which jpackage puts in the app
  * directory), run over a Cargo fixture (`analysis-stats`: it loads the workspace with Cargo and the standard library and
  * analyses every function), failing where it does not run on this system. CI runs it on Windows, Linux and macOS.
@@ -140,14 +209,25 @@ val smokeRustAnalyzer by tasks.registering(Exec::class) {
     }
 }
 
+/** The slangd dittoCODE ships, run on this system (ShippedSlangdTest): CI runs it on Windows, Linux and macOS. */
+val smokeSlangd by tasks.registering(Test::class) {
+    description = "Runs the slangd dittoCODE ships over a shader."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    filter { includeTestsMatching("ditto.ide.app.ShippedSlangdTest") }
+}
+
 tasks.named<ditto.gradle.ThirdPartyNotices>("thirdPartyNotices") {
     programs.from(rustAnalyzer)
+    programs.from(slangd.map { task -> fileTree(task.outputs.files.singleFile) })
 }
 
 // The JDK's parameter names the IDE shows, which its runtime image has no sources for (ditto-ide's build).
 tasks.named<Sync>("packageJars") {
     from(project(":ditto-ide").tasks.named("jdkParameterNamesJar"))
     from(rustAnalyzer)
+    from(slangd)
 }
 
 /** dittoCODE's mark as its launcher wears it (ditto.ide.app.DittoCodeIcons), into build/icons. */
@@ -184,6 +264,7 @@ val packageIde by tasks.registering(Exec::class) {
     val mainJar = "ditto-ide-app-${project.version}.jar"
     val modules = javaModules
     val analyzer = rustAnalyzerProgram
+    val shippedSlangd = slangdProgram
     doFirst {
         files.delete(output.get().dir(imageName))
         executable = ditto.gradle.PinnedJava.command(gradleHome, "jpackage").absolutePath
@@ -209,6 +290,8 @@ val packageIde by tasks.registering(Exec::class) {
             "--java-options", "-XX:MaxHeapFreeRatio=30",
             // The rust-analyzer it ships, for a toolchain without one (ditto.ide.code.rust.RustAnalyzer).
             "--java-options", "-Dditto.ide.rustAnalyzer=\$APPDIR/$analyzer",
+            // The slangd it ships, for Slang's problems (ditto.ide.code.slang.Slangd).
+            "--java-options", "-Dditto.ide.slangd=\$APPDIR/$shippedSlangd",
             *ditto.gradle.Packaging.NATIVE_OPTIONS.flatMap { listOf("--java-options", it) }.toTypedArray(),
             "--add-modules", modules.joinToString(","),
             // jpackage's own jlink options, less the stripping of the commands, as java makes the class cache below.
