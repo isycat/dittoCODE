@@ -895,41 +895,90 @@ internal class ImageRef(val path: Path?, val url: java.net.URI?, val alt: String
 /** Reads the images of Markdown, files and web addresses, keeping the latest ones so a redraw does not read them again. */
 /**
  * A picture read: its first frame, and, for a gif or an animated webp, how long each of its frames shows ([durations],
- * milliseconds, as a browser times them) and the frames themselves, decoded as they are wanted ([frame]) and kept while
- * all of them take no more than [KEPT_BYTES].
+ * milliseconds, as a browser times them) and the frames themselves, decoded as they are wanted ([frame]). Each frame is
+ * decoded over the one before it, as the format draws it, so frame n costs one frame's work, not n. Every frame is kept
+ * where all of them fit the frames' shared budget ([KEPT_BYTES] among all pictures read); else only the last frame a
+ * later one is drawn over, so a picture of any length holds two frames at most.
  */
 internal class Picture(val first: ImageBitmap, private val codec: org.jetbrains.skia.Codec?) {
     /** How many frames: 1 for a still picture. */
     val frames: Int = codec?.frameCount ?: 1
 
-    /** The milliseconds each frame shows; a frame given none (0 or a hundredth) shows as long as a browser shows it, 100. */
-    val durations: IntArray = IntArray(frames) { i -> codec?.getFrameInfo(i)?.duration?.takeIf { it > 10 } ?: 100 }
+    private val infos = codec?.framesInfo
 
-    private val kept = arrayOfNulls<ImageBitmap>(frames)
-    private val keepAll = codec != null && first.width.toLong() * first.height * 4 * frames <= KEPT_BYTES
+    /** The milliseconds each frame shows; a frame given none (0 or a hundredth) shows as long as a browser shows it, 100. */
+    val durations: IntArray = IntArray(frames) { i -> infos?.get(i)?.duration?.takeIf { it > 10 } ?: 100 }
+
+    private val frameBytes = first.width.toLong() * first.height * 4
+    private val kept: Array<ImageBitmap?>? = if (codec != null && frames > 1 && Budget.take(frameBytes * frames)) arrayOfNulls(frames) else null
+
+    /** The pixels of the last frame decoded that a later frame may be drawn over, and which frame that is; none yet. */
+    private var base: ByteArray? = null
+    private var baseIndex = -1
 
     /** Frame [index] (from 0), decoded off the interface's thread. */
     fun frame(index: Int): ImageBitmap {
         if (codec == null || frames == 1 || index == 0) return first
         synchronized(this) {
-            kept[index]?.let { return it }
-            val bitmap = org.jetbrains.skia.Bitmap().apply { allocPixels(codec.imageInfo) }
-            codec.readPixels(bitmap, index)
-            val frame = org.jetbrains.skia.Image.makeFromBitmap(bitmap).toComposeImageBitmap()
-            if (keepAll) kept[index] = frame
-            return frame
+            kept?.get(index)?.let { return it }
+            // The frame it is drawn over: the one held where it may be, else the chain decoded again from the frame
+            // that needs none (only after a jump, as the loop's start; playing on, the held one is the one before).
+            val required = infos!![index].requiredFrame
+            if (required >= 0 && !(baseIndex in required until index)) {
+                var start = required
+                while (infos[start].requiredFrame >= 0) start = infos[start].requiredFrame
+                for (at in start until index) decode(at)
+            }
+            return decode(index)
+        }
+    }
+
+    /** Decodes [index] over the held frame where it needs one, holding it in turn where a later frame may be drawn over it. */
+    private fun decode(index: Int): ImageBitmap {
+        val info = codec!!.imageInfo
+        val rowBytes = info.minRowBytes
+        val bitmap = org.jetbrains.skia.Bitmap()
+        val prior = if (infos!![index].requiredFrame >= 0) baseIndex else -1
+        val held = base
+        if (prior >= 0 && held != null) bitmap.installPixels(info, held.copyOf(), rowBytes) else bitmap.allocPixels(info)
+        if (prior >= 0) codec.readPixels(bitmap, index, prior) else codec.readPixels(bitmap, index)
+        if (infos[index].disposalMethod != org.jetbrains.skia.AnimationDisposalMode.RESTORE_PREVIOUS) {
+            base = bitmap.readPixels(info, rowBytes, 0, 0)
+            baseIndex = index
+        }
+        bitmap.setImmutable()
+        val frame = org.jetbrains.skia.Image.makeFromBitmap(bitmap).toComposeImageBitmap()
+        kept?.set(index, frame)
+        return frame
+    }
+
+    /** Lets its kept frames go, giving their room back to the budget. */
+    fun release() {
+        if (kept != null) Budget.give(frameBytes * frames)
+    }
+
+    /** The bytes all pictures' kept frames may take together. */
+    private object Budget {
+        private var left = KEPT_BYTES
+
+        @Synchronized
+        fun take(bytes: Long): Boolean = (bytes <= left).also { if (it) left -= bytes }
+
+        @Synchronized
+        fun give(bytes: Long) {
+            left += bytes
         }
     }
 
     private companion object {
-        const val KEPT_BYTES = 64L shl 20
+        const val KEPT_BYTES = 128L shl 20
     }
 }
 
 /** The pictures read so far, by where they came from, the last 64 kept. */
 internal object Pictures {
     private val kept = object : LinkedHashMap<Any, Picture>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Picture>) = size > 64
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Picture>) = (size > 64).also { if (it) eldest.value.release() }
     }
     private val web by lazy {
         java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build()
@@ -956,7 +1005,7 @@ internal object Pictures {
                 decode(bytes)
             }.getOrNull()
         }
-        if (picture != null) synchronized(kept) { kept[key] = picture }
+        if (picture != null) synchronized(kept) { kept.put(key, picture)?.takeIf { it !== picture }?.release() }
         return picture
     }
 
