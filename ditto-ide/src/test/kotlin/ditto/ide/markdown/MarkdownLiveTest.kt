@@ -178,6 +178,35 @@ class MarkdownLiveTest {
         }
     }
 
+    @Test
+    fun linesBreakWhereGitHubsDoAndAWrappedTasksLinesStandAtItsIndent() {
+        val text = resources.resolve("markdown/wraps.md").readText()
+        val (editor, scene) = live(text, text.indexOf("End."), width = 520, height = 900)
+        scene.use {
+            scene.frames(5)
+            save(scene.render(), "markdown-live-wraps.png")
+            val view = editor.rows as LiveState
+            fun at(offset: Int) = view.caretRect(editor.buffer.placeOf(offset))
+            // No line ends inside a path, after one of its slashes, nor inside inline code's box.
+            for (word in Regex("/sys/\\S+|`[^`]+`").findAll(text)) {
+                val first = at(word.range.first + 1)
+                val last = at(word.range.last)
+                assertEquals(first.top, last.top, "'${word.value}' broken across lines")
+            }
+            val paths = text.indexOf("Paths:")
+            assertTrue(at(text.indexOf("hidraw13")).top > at(paths).top, "the paths wrap, so their breaks are tested")
+            // A task's first line follows its box (1.4em back, 13 px, 0.2em and a space); the lines after it stand
+            // at the item's indent, the page's 32 px and the list's 2em.
+            val task = text.indexOf("A task")
+            val top = at(task).top
+            val second = (task until text.indexOf("\n", task)).first { at(it).top > top }
+            val look = MarkdownLook.of(green)
+            val space = CssText.metrics(look.bodyFamilyName, look.fontSize).space
+            assertEquals(64f, at(second).left, 0.5f, "the task's second line at the item's indent")
+            assertEquals(64f - 1.4f * 16f + 13f + 0.2f * 16f + space, at(task).left, 0.5f, "the task's first line after its box")
+        }
+    }
+
     /** A live view of [text] in a test scene, the caret put at [caret] (an offset), focused. */
     private fun live(text: String, caret: Int, width: Int = 900, height: Int = 700, density: Float = 1f): Pair<CodeEditor, CodeScene> {
         warm()
