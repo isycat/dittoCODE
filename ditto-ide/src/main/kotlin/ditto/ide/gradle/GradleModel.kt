@@ -60,6 +60,18 @@ class GradleModel(
          */
         val makes: List<String> = emptyList(),
     ) {
+        /**
+         * This set as one of another build's sets is named among the analysed build's: its id and the ids it names
+         * (those it depends on, its friends, the sets it sees) put after its build's [root] and `|`.
+         */
+        fun inBuild(root: String): SourceSet {
+            fun of(id: String) = "$root|$id"
+            return SourceSet(
+                of(id), module, multiplatform, roots, resources, classpath, friendsClasspath, friends.map(::of), sees.map(::of), dependsOn.map(::of),
+                filters, directory, compilerPlugins, platform, optIns, test, makes,
+            )
+        }
+
         /** Whether [file] is one of this source set's code files: under one of its roots, and taken by its patterns there. */
         fun holds(file: Path): Boolean = roots.any { root -> file.startsWith(root) && takes(root, file) }
 

@@ -289,7 +289,10 @@ object GradleBuilds {
     fun producerOf(file: String): Pair<GradleModel, GradleModel.SourceSet>? {
         for (build in builds.values) {
             val model = build.model ?: continue
-            model.sourceSets.firstOrNull { file in it.makes }?.let { return model to it }
+            // Of the sets a compilation is made of (jvmMain and the commonMain it depends on), the one no other depends
+            // on: its module is read over those it depends on.
+            val makers = model.sourceSets.filter { file in it.makes }
+            makers.firstOrNull { set -> makers.none { set.id in it.dependsOn } }?.let { return model to it }
         }
         return null
     }
