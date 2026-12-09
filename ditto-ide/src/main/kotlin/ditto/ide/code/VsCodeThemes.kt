@@ -15,7 +15,7 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readText
 
 /**
- * VS Code colour themes as moonshine's code themes: code coloured through VS Code's TextMate grammars by the theme's
+ * VS Code colour themes as the IDE's code themes: code coloured through VS Code's TextMate grammars by the theme's
  * rules, as VS Code colours it, the editor's colours from the theme's `colors`, and the font from the person's
  * settings. A theme can come from its file (`*-color-theme.json`), from the person's VS Code (an installed theme by
  * name), or from settings.json, its token and colour customisations laid over the theme it names, or over VS Code's
@@ -25,7 +25,7 @@ object VsCodeThemes {
     /** The theme VS Code uses when settings name none: "Dark 2026" since VS Code 1.10x. */
     const val DEFAULT_THEME = "Dark 2026"
 
-    /** VS Code's default themes, as moonshine carries them, for where VS Code is not installed. */
+    /** VS Code's default themes, as the IDE carries them, for where VS Code is not installed. */
     private const val BUNDLED = "/ditto/ide/vscode-themes/"
 
     /** [theme] as a code theme, its code coloured through [grammars], its font [font] or VS Code's default. */
@@ -93,7 +93,7 @@ object VsCodeThemes {
     private const val DEFAULT_FONT_SIZE = 14f
     private val GOLDEN_LINE_HEIGHT_RATIO = if (System.getProperty("os.name").startsWith("Mac")) 1.5f else 1.35f
 
-    /** One of VS Code's default themes as moonshine carries it, by its name or label ("Dark 2026", "Dark Modern"). */
+    /** One of VS Code's default themes as the IDE carries it, by its name or label ("Dark 2026", "Dark Modern"). */
     fun bundled(name: String): VsCodeTheme? {
         val manifest = VsCodeThemes::class.java.getResourceAsStream(BUNDLED + "package.json")?.use { it.readAllBytes().decodeToString() } ?: return null
         val nls = VsCodeThemes::class.java.getResourceAsStream(BUNDLED + "package.nls.json")?.use { it.readAllBytes().decodeToString() }
@@ -112,11 +112,11 @@ object VsCodeThemes {
 
     /**
      * One Dark Pro (Binaryify, MIT), bundled: the most installed open-source dark theme. [nightFlat] gives its Night
-     * Flat variant (background #16191d), moonshine's default code theme.
+     * Flat variant (background #16191d), the IDE's default code theme.
      */
     fun oneDarkPro(nightFlat: Boolean = false): VsCodeTheme = packaged(if (nightFlat) "OneDark-Pro-night-flat.json" else "OneDark-Pro.json")
 
-    /** GitHub Dark Default (GitHub Theme, MIT), bundled: moonshine's default code theme, the most installed open one. */
+    /** GitHub Dark Default (GitHub Theme, MIT), bundled: the IDE's default code theme, the most installed open one. */
     fun githubDark(): VsCodeTheme = packaged("GitHub-dark-default.json")
 
     /** Dracula (Dracula Theme, MIT), bundled. */
@@ -125,7 +125,7 @@ object VsCodeThemes {
     /** Ayu Dark (ayu-theme, MIT), bundled. */
     fun ayuDark(): VsCodeTheme = packaged("Ayu-dark.json")
 
-    /** A theme moonshine carries from a VS Code extension, one self-contained file, by its file [name]. */
+    /** A theme the IDE carries from a VS Code extension, one self-contained file, by its file [name]. */
     private fun packaged(name: String): VsCodeTheme {
         val scratch = Files.createTempDirectory("ditto-vscode-theme")
         return try {

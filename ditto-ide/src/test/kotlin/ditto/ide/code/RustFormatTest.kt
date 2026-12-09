@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * rustfmt as moonshine runs it, as rust-analyzer runs it for VS Code: the toolchain's own, in the file's directory, told the
+ * rustfmt as dittoCODE runs it, as rust-analyzer runs it for VS Code: the toolchain's own, in the file's directory, told the
  * edition of the crate the file is in. Needs rustfmt (`rustup component add rustfmt`).
  */
 class RustFormatTest {

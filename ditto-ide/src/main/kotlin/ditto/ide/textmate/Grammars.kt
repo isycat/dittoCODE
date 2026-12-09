@@ -13,7 +13,7 @@ import kotlin.io.path.readText
  * The TextMate grammars code is coloured with under a VS Code theme, found as VS Code finds its own: each from an
  * extension's `package.json` (`contributes.grammars`: its language, scope, file, injections and embedded languages).
  * The person's own VS Code comes first, its built-in grammars and the extensions they installed, so code looks as it
- * does there; moonshine's bundled grammars (VS Code's own, and the Kotlin and Slang extensions') stand in where there is
+ * does there; The IDE's bundled grammars (VS Code's own, and the Kotlin and Slang extensions') stand in where there is
  * no VS Code.
  */
 class Grammars private constructor(private val entries: Map<String, Entry>, private val languages: Map<String, String>, private val injectionsTo: Map<String, List<String>>) {
@@ -82,7 +82,7 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
             return Grammars(entries, languages, injections)
         }
 
-        /** moonshine's own copies of the grammars it colours its languages with. */
+        /** The IDE's own copies of the grammars it colours its languages with. */
         fun bundled(): ExtensionSource = ResourceSource
 
         /** Orders directory names by the version at their end, as `kotlin-1.7.1` before `kotlin-1.10.0`. */

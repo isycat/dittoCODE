@@ -81,7 +81,7 @@ import kotlin.io.path.readBytes
 
 /**
  * A text file open in the code editor, in its language: saved straight to its file, or, where it has a [store], through
- * that, as a moonshine asset's unsaved text is its asset's edit until saved.
+ * that, as a host program may keep a document's unsaved text apart from its file.
  */
 class CodeDocument internal constructor(
     private val documents: CodeDocuments,
@@ -269,7 +269,7 @@ class CodeDocument internal constructor(
 }
 
 /**
- * Where a document's text is kept besides its file, as a moonshine project keeps an asset's unsaved text as its edit:
+ * Where a document's text is kept besides its file, as a host program may keep a document's unsaved text apart from its file:
  * told as the text changes, asked to save, told when the document closes.
  */
 interface TextStore {
@@ -353,7 +353,7 @@ data class TextEncoding(val charset: Charset, val bom: Boolean) {
 class DecodedText(val text: String, val encoding: TextEncoding)
 
 /**
- * The text files open in the code editor, for one [host]. A file with a store (a moonshine asset) keeps its unsaved text
+ * The text files open in the code editor, for one [host]. A file with a store (as a host program may give it) keeps its unsaved text
  * there; a plain file saves to its file, refusing to write over a change another program made to it since it was read.
  * A file is saved as it was written (its character set, its byte-order mark and its line breaks), and written whole or
  * not at all; one that changes on disk while open reads its new text where nothing here is unsaved.

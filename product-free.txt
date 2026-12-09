@@ -1,0 +1,3 @@
+# Products dittoCODE never names: it holds no product's code, and no product builds it (AGENTS.md).
+# ProductFree (./gradlew productFree, part of check) fails on any file naming one.
+moonshine

@@ -227,7 +227,7 @@ class KotlinColouringTest {
     @Test
     fun analysisTime() {
         Assumptions.assumeTrue(System.getProperty("ditto.ide.bench") == "true")
-        val sources = Path.of(System.getProperty("ditto.ide.bench.corpus") ?: "D:/moonshine-projects/tetris/src")
+        val sources = Path.of(System.getProperty("ditto.ide.bench.corpus") ?: "D:/dittocode-projects/tetris/src")
         Assumptions.assumeTrue(Files.isDirectory(sources))
         val files = Files.walk(sources).use { paths -> paths.filter { it.extension == "kt" }.toList() }
         val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map(::File)

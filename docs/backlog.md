@@ -14,6 +14,18 @@ starts, blocks and lands.
 
 ```yaml
 
+- id: IDE-82
+  title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
+  area: ide
+  status: blocked
+  blocked: Parked by Isabella 12-09 13:34 ("park the separate shader editor stuff for now").
+  priority: P2
+  difficulty: 5
+  model: opus
+  risk: Needs a standalone rendering piece; a GPU hang must not take the IDE down.
+  files: ditto-ide (Slang language support stays reusable), a new shader editor module
+  spec: 'Isabella 12-09: "dittoCODE having a shader editor functionality without touching moonshine directly, depending on some rendering piece at most"; "that includes input values, render preview etc."; "shader development inherently requires preview"; "preview needs to be able to be toggled off and we need to not run into IDE freeze-up situations if we load an impossibly complex shader". So: parameter values edited beside the code; a preview that can be turned off; compile and render off the UI thread, with a time budget, cancellable; a GPU hang or TDR never takes the IDE down. A host program (moonshine) builds its engine-specific shader editor module on these libraries.'
+  accept: A design note names the rendering piece and its home, and how each of the freeze rules is tested (an over-budget shader, a cancelled compile, a lost device) before any code.
 - id: IDE-10
   title: Debugging game code in the IDE
   area: ide

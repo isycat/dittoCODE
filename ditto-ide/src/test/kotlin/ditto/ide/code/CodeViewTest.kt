@@ -422,7 +422,7 @@ class CodeViewTest {
 
     @Test
     fun theCaretsLineIsLitUnderEveryWordAsIntelliJLightsIt() {
-        // isycat on moonshine's background, as the code editors show it by default: plain text's background is the
+        // isycat on dittoCODE's background, as the code editors show it by default: plain text's background is the
         // code area's, which the caret's line lies over (IntelliJ's IterationState: CARET_ROW over SYNTAX).
         val isycat = JetBrainsSchemes.load(Path.of(System.getProperty("user.dir")).resolve("src/test/resources/themes/isycat.icls"))
         val theme = isycat.onBackground(Themes.DITTO_DARK.palette.background)

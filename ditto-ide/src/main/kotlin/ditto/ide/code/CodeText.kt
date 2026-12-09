@@ -93,12 +93,12 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
          */
         private val found = java.util.concurrent.ConcurrentHashMap<List<String>, Found>()
 
-        /** The faces [families] give: the first installed or carried by moonshine, else the fallbacks. Any thread; one finds, the others wait for it. */
+        /** The faces [families] give: the first installed or carried by the IDE, else the fallbacks. Any thread; one finds, the others wait for it. */
         fun find(families: List<String>): Found = found.computeIfAbsent(families.toList(), ::look)
 
         private fun look(families: List<String>): Found {
             val system = FontMgr.default
-            // Each family asked for, installed or else carried by moonshine; then the fallbacks.
+            // Each family asked for, installed or else carried by the IDE; then the fallbacks.
             val (family, face, manager) = families.firstNotNullOfOrNull { name ->
                 system.matchFamilyStyle(name, FontStyle.NORMAL)?.takeIf { it.familyName.equals(name, ignoreCase = true) }?.let { Triple(name, it, system) }
                     ?: BundledFonts.manager(name)?.let { bundled -> bundled.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, bundled) } }
@@ -118,7 +118,7 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
 }
 
 /**
- * The code fonts moonshine carries, used where one is asked for and not installed: Source Code Pro (Adobe) and the five
+ * The code fonts the IDE carries, used where one is asked for and not installed: Source Code Pro (Adobe) and the five
  * Monaspace families (GitHub Next), each regular, italic, bold and bold italic, under the SIL Open Font License 1.1
  * (licences beside them in `fonts/`). A family's files are read the first time it is asked for.
  */
@@ -135,7 +135,7 @@ object BundledFonts {
     private val provider = org.jetbrains.skia.paragraph.TypefaceFontProvider()
     private val read = HashSet<String>()
 
-    /** What finds [family]'s faces, its files read on first use; null where moonshine does not carry it. */
+    /** What finds [family]'s faces, its files read on first use; null where the IDE does not carry it. */
     @Synchronized
     fun manager(family: String): FontMgr? {
         val name = files.keys.firstOrNull { it.equals(family, ignoreCase = true) } ?: return null

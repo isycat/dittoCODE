@@ -141,7 +141,7 @@ class GradleModel(
 
     /**
      * The source set [file] is code of: the one with the deepest root where roots nest, and where sets share that
-     * root, that of the project whose directory holds it (`moonshine-gpu`'s, of the file `build-logic` compiles too).
+     * root, that of the project whose directory holds it (a project's, of a file an included build compiles too).
      */
     fun sourceSetOf(file: Path): SourceSet? = sourceSets.filter { it.holds(file) }.maxWithOrNull(
         compareBy<SourceSet> { set -> set.roots.filter { file.startsWith(it) }.maxOf { it.length } }

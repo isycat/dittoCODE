@@ -6,14 +6,14 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 - dittoCODE: a code editor (Kotlin, Rust, JSON, YAML, Markdown, Gradle builds read as a terminal would) that runs as
   its own program, `ditto-ide`, and as an editor module any program on the
-  [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds (moonshine's editor and its
-  moonshine-ide-dist distribution, dittoCAD).
+  [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds as its module.
 - Modules: `ditto-ide` (the code editors), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
-  editor module), `ditto-ide-program` (`runIde(args, product)`: the IDE as a program a product starts),
-  `ditto-ide-app` (the standalone dittoCODE: its `main` and packaging). Every module but `ditto-ide-app` publishes to
-  https://repo.isycat.com as `com.isycat:<module>`. The standalone app is never published to Maven.
-- Nothing of a product lives here: a distribution's languages and brand (moonshine's shaders and particles) plug in
-  from outside, through `KotlinDialect` (ServiceLoader) and `IdeProduct`.
+  editor module) and `ditto-ide-app` (the standalone dittoCODE: its program, brand, start page, `main` and packaging).
+  `ditto-ide`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
+  The standalone app is never published: there is one IDE program, dittoCODE's `ditto-ide`, built from this repository.
+- No product's code lives here, and no product builds dittoCODE. Another program's languages plug in from outside,
+  through the module API (`KotlinDialect`), never as code in this repository. `./gradlew productFree` (part of `check`)
+  fails on any file here that names another product.
 
 ## Work
 
@@ -35,7 +35,7 @@ These rules apply to every change, by people and agents alike. Read this file be
   SHA (`gh api -X POST repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev
   -f inputs[version]=<x.y.z> -f inputs[commit]=<sha>`). Tag pushes are refused from the cloud. The workflow builds
   `ditto-ide-native` on each system and merges them into one jar.
-- Programs taking dittoCODE (moonshine) raise their catalog to the new version once it is served
+- Host programs embedding the IDE module raise their catalog to the new version once it is served
   (`https://repo.isycat.com/com/isycat/ditto-ide-module/maven-metadata.xml`).
 
 ## The bar

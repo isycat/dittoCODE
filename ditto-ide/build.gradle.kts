@@ -139,7 +139,7 @@ val jdkParameterNamesJar by tasks.registering(Jar::class) {
     isReproducibleFileOrder = true
 }
 
-// Published beside the jar, for a distribution that packages the IDE from repo.isycat.com (moonshine's moonshine-ide-dist).
+// Published beside the jar, for a host program that packages the IDE module from repo.isycat.com with its own Java runtime.
 extensions.configure<PublishingExtension> {
     publications.named<MavenPublication>("maven") { artifact(jdkParameterNamesJar) { classifier = "jdk-parameter-names" } }
 }
@@ -188,10 +188,10 @@ tasks.test { useJUnitPlatform() }
 val TIMED = listOf(
     // The median completion within half a second once warm.
     "ditto.ide.code.KotlinCompletionsTest.completionIsQuickOnceWarm",
-    // The IDE's measured targets for Kotlin, warm, on a module of moonshine's own code (IdeBudgetTest).
+    // The IDE's measured targets for Kotlin, warm, on a module of the IDE's own code (IdeBudgetTest).
     "ditto.ide.IdeBudgetTest",
     // How long ktlint takes on a file of the IDE's own code, warm.
-    "ditto.ide.code.KotlinFormatTest.timesKtlintOnMoonshinesOwnCode",
+    "ditto.ide.code.KotlinFormatTest.timesKtlintOnDittocodesOwnCode",
 )
 tasks.named<Test>("test") { filter { TIMED.forEach { excludeTestsMatching(it) } } }
 val timingBudgets by tasks.registering(Test::class) {

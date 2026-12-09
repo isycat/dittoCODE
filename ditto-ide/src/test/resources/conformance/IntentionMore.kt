@@ -1,4 +1,4 @@
-package moonshine.edges.more
+package dittocode.edges.more
 
 import kotlin.math.max
 

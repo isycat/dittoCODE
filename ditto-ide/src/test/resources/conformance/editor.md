@@ -1,15 +1,15 @@
 # The editor
 
-moonshine's editor ships with the engine and runs on it: its environment view draws through the engine's renderer, so it
-shows exactly what the game renders. This document records how `moonshine-editor` meets the
-[specification](moonshine-specification.md#tooling) and why it is built the way it is.
+dittocode's editor ships with the engine and runs on it: its environment view draws through the engine's renderer, so it
+shows exactly what the game renders. This document records how `dittocode-editor` meets the
+[specification](dittocode-specification.md#tooling) and why it is built the way it is.
 
 ## Running it
 
 ```
-./gradlew :moonshine-editor:run                    the project browser
-./gradlew :moonshine-editor:run --args=<project>   straight into a project
-./gradlew :moonshine-editor:packageApp             build/package/moonshine/moonshine.exe
+./gradlew :dittocode-editor:run                    the project browser
+./gradlew :dittocode-editor:run --args=<project>   straight into a project
+./gradlew :dittocode-editor:packageApp             build/package/dittocode/dittocode.exe
 ```
 
 The packaged editor carries its own Java runtime and never depends on the working directory, so it starts the same
@@ -21,7 +21,7 @@ into a folder of its own in the system's temporary folder, deletes it as it ends
 crashed. It ships only what runs on the platform it was packaged on: no other platform's native libraries, and
 on Windows none of the C runtime files Java carries for Windows 7 and 8, which Windows 10 and later never load. With no arguments it opens the project browser: recent projects to
 reopen with one click, a new project from a name and a location, or any project through the system's file picker.
-Nothing asks for a typed path. A new project is made as `moonshine new` makes one: a first environment with a camera, a sun
+Nothing asks for a typed path. A new project is made as `dittocode new` makes one: a first environment with a camera, a sun
 and a sky, and game code whose example behaviour spins a cube in it, so playing shows the code at work. The browser
 also offers the examples that ship with the editor, the feature tour among them, and opens a copy of the person's own
 in their projects folder, so the shipped one stays as it came.
@@ -33,9 +33,9 @@ thread. A project that will not open says why there, and the browser stays as it
 ## UI technology
 
 The editor's UI is [Compose Multiplatform](https://www.jetbrains.com/compose-multiplatform/) for desktop, as the
-roadmap asks of moonshine's UI: real Compose, styled with moonshine's own theme, icons and controls rather than
+roadmap asks of dittocode's UI: real Compose, styled with dittocode's own theme, icons and controls rather than
 Material's. Engine views (the environment view, the game view) are Vulkan swapchains presenting straight into AWT canvases
-embedded in the Compose layout (`VulkanCanvas` in `moonshine-gpu`), so they cost no copies and draw at the GPU's own
+embedded in the Compose layout (`VulkanCanvas` in `dittocode-gpu`), so they cost no copies and draw at the GPU's own
 pace. One device presents to every view; a view moved into its own window, or back, gets a new swapchain on its new
 native window. Popups and menus are windows of their own, so they show above the views they overlap; Compose draws
 through OpenGL, as Skia crashed through Direct3D making popup windows on Windows. The editor's window opens as it was
@@ -54,14 +54,14 @@ The editor's tools that make whole kinds of work their own (the IDE module for s
 module, and those like them) are Gradle modules of their own, developed apart from the editor and from each other
 (Isabella, 2026-10-26). Each depends on the editor only through a narrow extension API (the document types, panels,
 commands, asset kinds and inspectors it adds), and the editor never depends on any of them, so one can be built,
-tested and shipped without the others, and taken out as an app of its own. The IDE module is `moonshine-ide` (the
-shader editor: `ShaderEditing`, `SlangIndex`, `SlangSyntax` and the shader panel; the code editor in `moonshine.ide.code`; the TextMate engine in `moonshine.ide.textmate`), which the Kotlin
-support joins; the plant module's editor is `moonshine-plant-editor`, and input maps' `moonshine-input-editor`. What stays in the editor is what the engine's
+tested and shipped without the others, and taken out as an app of its own. The IDE module is `dittocode-ide` (the
+shader editor: `ShaderEditing`, `SlangIndex`, `SlangSyntax` and the shader panel; the code editor in `dittocode.ide.code`; the TextMate engine in `dittocode.ide.textmate`), which the Kotlin
+support joins; the plant module's editor is `dittocode-plant-editor`, and input maps' `dittocode-input-editor`. What stays in the editor is what the engine's
 own tools need of a shader: compiling it and drawing it live (`ProjectShaders`), the shader preview beside it, which
 draws a material wearing it, and opening a file in an outside code editor (`CodeEditor`).
 
-The API is `moonshine.editor.extension`. An extension implements `EditorExtension` (an `id`, and `install(host)`) and
-lists its class in `META-INF/services/moonshine.editor.extension.EditorExtension`; the editor finds every one on its
+The API is `dittocode.editor.extension`. An extension implements `EditorExtension` (an `id`, and `install(host)`) and
+lists its class in `META-INF/services/dittocode.editor.extension.EditorExtension`; the editor finds every one on its
 class path as it starts (`java.util.ServiceLoader`) and installs each once, before any project opens. Through the host
 it brings:
 
@@ -74,7 +74,7 @@ it brings:
   `asset<PlantGenerator>()` is picked from that kind's assets and shows its icon while empty; and how its assets stand
   in the environment (`place`, an `AssetPlacement` filling a new entity named after the file), so they are dropped in a
   view or on the hierarchy and placed by clicking, as models are, each one named undo step. The kind itself comes from the module through
-  `moonshine.project.AssetKindProvider`, so the asset database, export and validation know it as a real kind;
+  `dittocode.project.AssetKindProvider`, so the asset database, export and validation know it as a real kind;
 - documents (`DocumentType` → `EditorDocument`): its tab, its title, tip and icon, whether it is unsaved, its own named
   undo (or none, where what it shows undoes as it is typed), which Ctrl+Z, Ctrl+Y and Ctrl+S reach while it is in
   front, and what it shows in the middle; the save prompt asks about it as its tab closes and as the editor or the
@@ -95,13 +95,13 @@ it brings:
   the project's `DocumentContext`, for the console and opening what an item made);
 - commands quick search finds and runs.
 
-The editor ships and runs with its tool modules: `moonshine-editor`'s `bundledModules` names them (today
-`moonshine-ide`, `moonshine-plant-editor` and `moonshine-input-editor`), and they join its class path as it runs (`./gradlew :moonshine-editor:run`) and as it is
+The editor ships and runs with its tool modules: `dittocode-editor`'s `bundledModules` names them (today
+`dittocode-ide`, `dittocode-plant-editor` and `dittocode-input-editor`), and they join its class path as it runs (`./gradlew :dittocode-editor:run`) and as it is
 packaged (`packageApp`), never as it compiles or tests, so the editor's own tests run without any of them and each
 module's tests with it alone.
 
 Component types a module brings to games as well as to the editor, as the plant module's `Plant`, come through
-`moonshine.scene.ComponentModule` on the class path (`META-INF/services`), which the engine's component types
+`dittocode.scene.ComponentModule` on the class path (`META-INF/services`), which the engine's component types
 (`EngineComponents`) take in, so the command line's tools and exported games know them too.
 
 ## Layout
@@ -114,7 +114,7 @@ game code's state, play, pause and step, the players, Export, quick search, undo
 take, and on Windows the window's own buttons. A press on its empty part moves the window, which snaps to the screen's
 edges and halves as the system's own title bar would, a double-click maximises it, and its top edge resizes it; other
 systems keep their own title bar above the tab bar. The window's title marks an environment with unsaved changes with
-an asterisk ("Main* — Feature tour — moonshine").
+an asterisk ("Main* — Feature tour — dittocode").
 
 The document in front fills the middle, its toolbar under its tab, darker and joined to it: the environment's says
 what the view shows, how it sees and draws, the grid and its stats, the environment's live time, brushes and season
@@ -157,7 +157,7 @@ hover. The padlock beside the name holds the inspector to the entity or asset it
 | Shader preview | Beside an open shader: a material drawing with it on a shape or a model, as the [shader editor](#shader-editor) says. |
 | Assets | The project's assets: a tree of their folders beside the folder shown, with breadcrumbs, thumbnails, type icons, names with their extensions dimmed, as their icons say them too, hover previews, search and file operations; an asset's path in the inspector reads as the browser names it, "Assets › characters › Walker.gltf", each folder opening here when clicked; dragging an asset onto a folder, in the tree or among the tiles, moves it there, and an environment open in the editor follows its file. Create makes a folder, an environment or a post-process profile, or imports files, as dropping them from the file manager does. The folder is watched, so the view keeps up with changes made elsewhere; its menu hides the tree, shows the folder in the file manager or rescans it. Images show themselves; models and environments show as the engine draws them, with the project's materials (a model's own defaults included), an environment through its camera as its game would, or framed whole when it has none, as a prefab; each is drawn between frames and cached until it changes. Ctrl and the wheel make the thumbnails larger or smaller. The arrow keys pick the tile beside, above or below, Enter opens it, F2 renames it, Delete deletes it, and Backspace goes up a folder. |
 | Console | The editor's and the game's messages, filtered by level and text; Collapse shows each message once, where it last came, with how many times. Clicking a message shows it whole beneath, with a failure's stack. The status bar shows the latest, and clicking it brings the console forward. A message that points into the game code, a compiler's error or the first frame of a failure in the game's own sources, opens there on a double-click, in the code editor Preferences choose: by default IntelliJ IDEA, or else Visual Studio Code, whichever is found first. |
-| Profiler | Each frame's time: the frame rate and its history in milliseconds against the 60 fps budget, drawn across; the game's update and the environment view's recording; then each system's parts of the frame, the renderer's passes and the environment's stages, under the system's name with its GPU and processor time, each part against its own budget, as `moonshine budget` holds them (the renderer's passes `RenderBudget`'s for the GPU, discrete or integrated, the environment's stages `EnvironmentBudget`'s at its quality), filling to it and red past it, its budget beside it and how far over in its tooltip. A stage the environment draws inside the renderer's passes is shown dimmed and counted once in the GPU's total. The view's size the passes were measured at is said beside the budgets' own, 1920 × 1080. |
+| Profiler | Each frame's time: the frame rate and its history in milliseconds against the 60 fps budget, drawn across; the game's update and the environment view's recording; then each system's parts of the frame, the renderer's passes and the environment's stages, under the system's name with its GPU and processor time, each part against its own budget, as `dittocode budget` holds them (the renderer's passes `RenderBudget`'s for the GPU, discrete or integrated, the environment's stages `EnvironmentBudget`'s at its quality), filling to it and red past it, its budget beside it and how far over in its tooltip. A stage the environment draws inside the renderer's passes is shown dimmed and counted once in the GPU's total. The view's size the passes were measured at is said beside the budgets' own, 1920 × 1080. |
 | History | The environment's undo history: every named step since it opened, each saying what it changed and on which entity ("Set base color of Lantern"), the current one marked, undone ones faded and slanted below it, and Saved where it was last saved. Clicking a step undoes or redoes everything up to it. |
 
 Quick search (Ctrl+Space, or Ctrl+K, or the search box in the tab bar) opens in the middle of the window, a way down it,
@@ -193,7 +193,7 @@ textures streaming alone, shows no card at all.
 | Wheel | Zooms towards the pivot. |
 | Orientation gizmo | The world's axes in the view's top-right corner, as the view sees them. Clicking an end glides round the pivot to look from it: from the right (+X), above (+Y) or the front (+Z), or the other side; clicking the end the view already looks from turns it round. The header says what a click will do. |
 
-Each environment opens where the view was left in it, kept in the project's cache (`.moonshine/viewpoints`); an
+Each environment opens where the view was left in it, kept in the project's cache (`.dittocode/viewpoints`); an
 environment the view never looked at opens from where its game's camera stands, looking as it looks. Opening an
 environment, as a prefab is
 opened from its instance, remembers the one left: the view's header and the File menu offer Back to it by name
@@ -441,8 +441,8 @@ asks whether to save them.
 ## Unsaved work after a crash
 
 Every 30 seconds, or as often as Preferences say, an environment with unsaved changes, with any ground it sculpted and
-foliage it painted, is kept in the project's cache (`.moonshine/recovery`), written again only when it has changed. Saving the changes or dropping them
-forgets it. When moonshine ends without either, as in a crash, it starts again in that environment, untitled or not, and
+foliage it painted, is kept in the project's cache (`.dittocode/recovery`), written again only when it has changed. Saving the changes or dropping them
+forgets it. When dittocode ends without either, as in a crash, it starts again in that environment, untitled or not, and
 asks whether to restore the changes: they come back as unsaved changes with a fresh undo history, and closing the
 question restores them too, since that loses nothing. Work kept by one session is never dropped by another unasked.
 
@@ -531,7 +531,7 @@ their own: an animator's live view while playing names the databases its chooser
 
 ## Shader editor
 
-The shader editor is the IDE module's (`moonshine-ide`, see Modules); without it, a shader opens in the outside code
+The shader editor is the IDE module's (`dittocode-ide`, see Modules); without it, a shader opens in the outside code
 editor. A shader asset (`.slang`) opens as a document, its tab in the tab bar beside the environment's, when it is
 double-clicked or picked and Enter pressed in the asset browser, chosen as Edit shader from its menu, or opened from a
 material's shader button, as Unity's and Godot's shader editors open theirs. An unsaved one wears a dot on its tab where
@@ -588,14 +588,14 @@ indent guides show as IDEs show them. Each typed word, paste or command is a nam
 lines") that the History panel lists and Ctrl+Z and Ctrl+Y take. The editor's shortcuts that act on the environment,
 such as Delete, F or Ctrl+D, do nothing while the code has the keyboard; quick search, play and the like still work.
 
-Code is drawn in the code theme chosen at the toolbar's palette button, which every code editor shares: moonshine's
+Code is drawn in the code theme chosen at the toolbar's palette button, which every code editor shares: dittocode's
 own, every scheme the person's JetBrains IDEs keep (IntelliJ IDEA's, Rider's), their VS Code as their settings.json
 makes it, VS Code's installed themes, or one imported from a file: a JetBrains scheme (`.icls`), a VS Code theme, or VS
 Code settings, whole or a fragment. Each colours code as its own IDE does. A JetBrains scheme is read as IntelliJ IDEA
-2025.3 reads it, building on Darcula or the light Default (which moonshine carries, with what the Kotlin, YAML and
+2025.3 reads it, building on Darcula or the light Default (which dittocode carries, with what the Kotlin, YAML and
 Markdown plugins add), each kind of text falling back as JetBrains' do; code is read as IntelliJ's lexers read it.
 Under a VS Code theme, code is read through the TextMate grammars VS Code uses (the person's own VS Code's where it is
-installed, else moonshine's copies of VS Code's, the Kotlin extension's and the Slang extension's), by a port of VS
+installed, else dittocode's copies of VS Code's, the Kotlin extension's and the Slang extension's), by a port of VS
 Code's own tokenizer whose colours match VS Code's character for character, the theme's rules and the person's
 `editor.tokenColorCustomizations` styling them, and its font, size and line height taken from their settings.
 
@@ -696,7 +696,7 @@ the swap, and the game's components appear in Add component at once. Edits store
 this reason.
 
 While the game plays, a build that changes code only inside methods swaps into the running game at once: the JVM
-redefines those classes in place (the editor runs with its own agent, `moonshine-hotswap.jar`), so the same objects,
+redefines those classes in place (the editor runs with its own agent, `dittocode-hotswap.jar`), so the same objects,
 values and running tasks carry on with the new code from their next call. A build the JVM cannot swap in place, or
 should not, waits, and the console says why: a class gaining or losing a field or a method, or changing what it
 extends; a class's static values set up differently, as they would keep their old ones; a suspend function changing,
@@ -737,7 +737,7 @@ views five times a second rather than every frame, as it does unless turned off;
 its title bar on Windows, stand as far apart as Windows spaces its own or, as they start, closer; the environment
 view's field of view and
 the size of its gizmos; and whether playing brings the game view forward, as Unity's does, stopping bringing back
-what was in front. A preference changed from how moonshine starts says so, with its own way back, as the inspector's
+what was in front. A preference changed from how dittocode starts says so, with its own way back, as the inspector's
 values do, and Reset this page, at the top of each page, puts the whole page back.
 Every window draws at the interface size, its menus and popups too, and windows open as large as their content then
 is; the engine's views keep drawing at the screen's own pixels.
@@ -747,7 +747,7 @@ command's keys takes the next ones pressed in their place, Escape leaving them b
 this one, and the page says which lost them. A command can be left without keys, its menu still running it, or put
 back to its own, offered on the row under the pointer and on a changed row, and Reset this page puts back every one.
 Menus, tooltips, quick search and the shortcuts window (F1) show
-the keys as they are. Only the keys that differ from moonshine's own are kept, in a `keymap` file in the configuration
+the keys as they are. Only the keys that differ from dittocode's own are kept, in a `keymap` file in the configuration
 folder, a line such as `duplicate = Ctrl+Shift+D` for each. Gestures, Escape, the brushes' `[` and `]`, the bookmarks'
 numbers and flying's W A S D keep their keys.
 
@@ -767,7 +767,7 @@ what came out and plays the build, shows its folder or exports again. See [proje
 The editor accepts a project path, so an agent can open one directly, and a few options let it look at the editor:
 
 ```
-moonshine <project> --capture <png> [--capture-delay <ms>] [--capture-frames <count>] [--select <entity>] [--frame <entity>]
+dittocode <project> --capture <png> [--capture-delay <ms>] [--capture-frames <count>] [--select <entity>] [--frame <entity>]
     [--tool <tool>] [--import-heightmap <png>] [--inspect <asset>] [--shader <asset> [--shader-change <text>=><text>] [--shader-complete]] [--material <asset>] [--document <asset>] [--preview-post <material>] [--no-post-materials] [--frame-as-preview <entity>[,...]] [--place <model>]
     [--open <environment>] [--play] [--players <count>] [--latency <ms>] [--show <panels>] [--dock <panel>:<dock>[,...]] [--pop-out <panels>] [--export <folder>] [--command <commands>] [--search <query>]
     [--preferences] [--preferences-page <page>] [--project-settings] [--menu <title>] [--asset-menu <asset>] [--interface-size <percent>]
@@ -836,13 +836,13 @@ such as `RIGHT:3s`, and `--player-keys` taps them into the Players view's game, 
 keyboard is left alone. They stage the mouse too: `POINTER@0.7,0.3` moves the pointer to that share of the view's width
 and height, and `MOUSE_LEFT@0.7,0.3:1.5s` holds the left button there that long (`MOUSE_RIGHT`, `MOUSE_MIDDLE`). The editor ends with status 0 once the
 capture is saved, 1 when it could not be, and 2, before opening anything, for a capture path that cannot be a file.
-Through Gradle the same switches are the system properties `moonshine.editor.capture`,
-`moonshine.editor.captureDelay`, `moonshine.editor.captureFrames`, `moonshine.editor.select`, `moonshine.editor.frame`,
-`moonshine.editor.tool`, `moonshine.editor.importHeightmap`, `moonshine.editor.inspect`, `moonshine.editor.place`, `moonshine.editor.open`,
-`moonshine.editor.play`, `moonshine.editor.players`, `moonshine.editor.latency`,
-`moonshine.editor.show`, `moonshine.editor.command`, `moonshine.editor.search`, `moonshine.editor.preferences`,
-`moonshine.editor.preferencesPage`, `moonshine.editor.menu`, `moonshine.editor.assetMenu`,
-`moonshine.editor.interfaceSize`, `moonshine.editor.draw`, `moonshine.editor.field`, `moonshine.editor.look`,
-`moonshine.editor.drag`, `moonshine.editor.dragAsset`, `moonshine.editor.click`, `moonshine.editor.keys` and
-`moonshine.editor.playerKeys`.
+Through Gradle the same switches are the system properties `dittocode.editor.capture`,
+`dittocode.editor.captureDelay`, `dittocode.editor.captureFrames`, `dittocode.editor.select`, `dittocode.editor.frame`,
+`dittocode.editor.tool`, `dittocode.editor.importHeightmap`, `dittocode.editor.inspect`, `dittocode.editor.place`, `dittocode.editor.open`,
+`dittocode.editor.play`, `dittocode.editor.players`, `dittocode.editor.latency`,
+`dittocode.editor.show`, `dittocode.editor.command`, `dittocode.editor.search`, `dittocode.editor.preferences`,
+`dittocode.editor.preferencesPage`, `dittocode.editor.menu`, `dittocode.editor.assetMenu`,
+`dittocode.editor.interfaceSize`, `dittocode.editor.draw`, `dittocode.editor.field`, `dittocode.editor.look`,
+`dittocode.editor.drag`, `dittocode.editor.dragAsset`, `dittocode.editor.click`, `dittocode.editor.keys` and
+`dittocode.editor.playerKeys`.
 Everything else an agent needs works without the editor, through the command line and the Kotlin API.

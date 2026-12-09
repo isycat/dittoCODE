@@ -1,12 +1,12 @@
 # Animation design
 
-How moonshine animates characters and creatures, and why. The [specification](moonshine-specification.md#animation)
+How dittocode animates characters and creatures, and why. The [specification](dittocode-specification.md#animation)
 asks for parity with Epic's Game Animation Sample (motion-matched locomotion shared through runtime retargeting),
 inertialised blending, retargeting across every creature skeleton, foot IK on deformed ground, spring chains, and
 animation logic as plain Kotlin. What the flagship's reference project does is in
 [reference/game-animation-sample.md](reference/game-animation-sample.md).
 
-Everything below lives in `moonshine-animation` (common code), with the command line in `moonshine-animation-tools`.
+Everything below lives in `dittocode-animation` (common code), with the command line in `dittocode-animation-tools`.
 Per-frame work allocates nothing: poses are flat float arrays, and each system keeps its scratch.
 
 ## Skeletons, poses and clips
@@ -43,7 +43,7 @@ Per-frame work allocates nothing: poses are flat float arrays, and each system k
 - **Skinning:** `SkinBinding.jointMatrices` writes `global · inverseBind` as 3 × 4 rows per joint. Globals are full
   matrix products, so non-uniform scales shear exactly as authored (bone composition elsewhere is the usual
   translation-rotation-scale form, exact for uniform scale).
-- **GPU skinning** (`moonshine-animation-render`): a skinned mesh keeps its bind pose in the renderer's 48-byte vertex
+- **GPU skinning** (`dittocode-animation-render`): a skinned mesh keeps its bind pose in the renderer's 48-byte vertex
   (tangents, colour and three texture coordinate sets included, sections by material slot) beside a 48-byte skin
   record of up to 12 influences, weights quantised to 16 bits that sum to exactly one. A compute pass skins each
   character once a frame into a skin cache of the renderer's deformed geometry stream: 20 bytes a vertex, position,
@@ -77,7 +77,7 @@ Per-frame work allocates nothing: poses are flat float arrays, and each system k
 - **Cooked characters and clips:** with `AnimationCooks` installed in its world (the editor's project cache, a game's
   shipped cooks; `CookedAssets.animationCooks()` makes one), the `AnimationLibrary` reads a character from its cook
   (`CharacterFiles`: skeleton, skins and each skinned mesh's origin, skin and material, a few kilobytes) and a clip
-  from its cook (its first animation as a moonshine clip file, compressed within 0.1 mm), never parsing the model
+  from its cook (its first animation as a dittocode clip file, compressed within 0.1 mm), never parsing the model
   again. A cooked clip says what of each bone its animation moved, so it reads onto any skeleton by bone name
   (`AnimationFiles.readClipOnto`) exactly as the glTF clip would import there: the rest keep that skeleton's rest pose.
   An export ships these cooks and no animating model's file.
@@ -94,12 +94,12 @@ Per-frame work allocates nothing: poses are flat float arrays, and each system k
   the vertices it moves, in bind space), which bound the mesh in any pose without its triangles, as Godot's bone boxes
   do. Welding is a single pass through an open-addressed table: 600,000 vertices weld in about a fifth of a second.
 
-## glTF in, moonshine files out
+## glTF in, dittocode files out
 
-`moonshine-gltf` reads `.gltf` and `.glb` (every accessor layout, sparse included) and writes them. The animation
+`dittocode-gltf` reads `.gltf` and `.glb` (every accessor layout, sparse included) and writes them. The animation
 import builds one skeleton from every skin's joints and all their ancestors, keeps inverse bind matrices, and
 resamples animations at the asset's key rate, evaluating STEP, LINEAR (slerp for rotations) and CUBICSPLINE exactly.
-`AnimationFiles` writes moonshine's own skeleton, clip and pose database files, bit-exact on reading back, so games
+`AnimationFiles` writes dittocode's own skeleton, clip and pose database files, bit-exact on reading back, so games
 load assets without parsing or measuring.
 
 Assets exported from Unreal arrive with the root locked: its glTF exporter drops root motion. The tools fold each
@@ -108,7 +108,7 @@ rotations (−x, −z, −y, w)).
 
 ## FBX in
 
-`moonshine-fbx` reads FBX 7 files (FBX 2011 and newer, binary or ASCII, zlib-compressed arrays included, in plain
+`dittocode-fbx` reads FBX 7 files (FBX 2011 and newer, binary or ASCII, zlib-compressed arrays included, in plain
 Kotlin for every platform) and converts them to glTF documents, so everything that takes glTF takes FBX:
 `ModelFiles.read` tells the formats apart by their contents, and characters, clips and static meshes load from
 either. What comes across:
@@ -132,7 +132,7 @@ either. What comes across:
   (a Bézier solved in time) and TCB.
 
 Blend shapes, cameras, lights, animation layers after the first and textures stay behind, and the conversion names
-what it left out. `FbxSamplesTest` (`-Pmoonshine.fbx.samples=<UE>/Engine/Content/FbxEditorAutomation`) converts
+what it left out. `FbxSamplesTest` (`-Pdittocode.fbx.samples=<UE>/Engine/Content/FbxEditorAutomation`) converts
 Unreal's own importer test files and checks the expectations of Unreal's test plans beside them: section, material,
 triangle and vertex counts, material names, bone counts and positions, and clip lengths, 156 of them, all holding.
 
@@ -176,7 +176,7 @@ triangle and vertex counts, material names, bone counts and positions, and clip 
   pushes the balls and crates it walks into aside (`pushesBodies`), as Unreal's characters shove physics objects, and
   they never stop it; its feet stand on obstacles' tops as on the ground (`FootPlacement` drops a small ball onto
   `Obstacles` beneath each foot). `ThirdPersonCamera` comes in front of obstacles between it and its target.
-  It counts its jumps and landings (`JumpsAndLandings`, in `moonshine.world`), which the environment's `JumpGusts`
+  It counts its jumps and landings (`JumpsAndLandings`, in `dittocode.world`), which the environment's `JumpGusts`
   watches to blow a burst of air down at the feet as it leaves the ground and lands, as the reference's character
   pulses its wind: 40 cm at strength 15 and 80 cm at strength 50, 4 m/s down for 0.2 s.
 - **Choosing databases is plain Kotlin:** `CharacterLocomotion.chooser` returns the databases to search each frame
@@ -213,7 +213,7 @@ changes.
 The tools' `gasp` command rebuilds the sample's 50 databases from its exported schemas, databases and normalisation
 sets and walks a character through idle, start, run, jump, landing, turn and stop with the sample's chooser written as
 Kotlin: in the air it plays the sample's jump take-offs and flights, then its light run landings. With `--into
-<project>` it puts the sample into a moonshine project as assets the editor edits: the character (`--mesh`), every
+<project>` it puts the sample into a dittocode project as assets the editor edits: the character (`--mesh`), every
 clip, and a motion set for each of the sample's normalisation sets (`PSN_Dense_All.motionset`), its schemas and
 databases defined as Unreal's are and named as Unreal names them, so a chooser written for the sample finds them.
 Written again, the assets keep their ids. `unreal-motion --into` does the same straight from an Unreal project.
@@ -244,7 +244,7 @@ Unmapped target chains keep their rest pose; spring chains or game code can driv
 `LimbIk` solves two-segment limbs analytically and longer ones (digitigrade legs, insects) by FABRIK from the
 animated pose, with a bend hint for straight limbs and soft reach that only eases extension beyond the animation's
 own. `FootPlacement` keeps each foot's animated height above the ground beneath it, read from the environment's CPU
-truth through `moonshine.world.Ground` (the snow surface included, never the GPU), locks feet the animation plants
+truth through `dittocode.world.Ground` (the snow surface included, never the GPU), locks feet the animation plants
 until it carries them past an unplant radius, replants once they are back near it (a foot plants when the playing
 clip holds its ball still: `AnimationClip.boneSpeed`, the ball's own speed in the clip's root-motion world, as the
 Game Animation Sample's FootSpeed curves give it, blended through the blend stack as Unreal blends curves, so
@@ -265,7 +265,7 @@ wyvern share settings.
 faster or slower than its animation (beyond what play-rate matching covers), each foot's distance ahead of or behind
 its hip along the direction of travel is scaled by the speed ratio (within half to one and a half, eased), the pelvis
 drops where a longer stride would over-stretch a leg, and IK bends the legs to the warped feet. The sample itself
-leaves it off; moonshine's `Animator.warpStrides` has it on, since retargeted creatures rarely move at their clips'
+leaves it off; dittocode's `Animator.warpStrides` has it on, since retargeted creatures rarely move at their clips'
 speed.
 
 `LookAt` turns the spine, neck and head so the head looks at a target, as Unreal's look-at and the sample's aim
@@ -366,7 +366,7 @@ meshes, and `movingShadows` (on by default): off, its shadow falls as its pose s
 program even where a material moves its vertices, which costs less. A renderer on an entity without an animator of its
 own follows the nearest animator above it, as Unreal's leader pose does for a modular character: a hat, a dress or
 boots on child entities, each skinned to its own copy of the body's skeleton, take the body's pose by bone name
-(`PoseCopy`), their own extra bones keeping their rest pose. `CharacterHost` (in `moonshine-animation-render`) draws a
+(`PoseCopy`), their own extra bones keeping their rest pose. `CharacterHost` (in `dittocode-animation-render`) draws a
 world's skinned mesh renderers the same way in the editor, in play and in an exported game; the runtime and the
 editor's views attach one beside the environment's host. A character's file is read on the animation library's
 loading threads (`AnimationLibrary.characterOrNull`, `loading`), and its meshes read and cooked on the engine's cooking
@@ -428,27 +428,27 @@ creatures did, until their cache was reserved before the level loaded.
 ## Command line
 
 ```
-./gradlew :moonshine-animation-tools:run --args="inspect character.glb"
-./gradlew :moonshine-animation-tools:run --args="import character.glb --out assets --root root --loop _Loop"
-./gradlew :moonshine-animation-tools:run --args="database --skeleton assets/character.skeleton --clips assets --out dbs --set idles=Idle --set runs=Run --mirror Turn"
-./gradlew :moonshine-animation-tools:run --args="retarget mannequin.glb witch.glb"
-./gradlew :moonshine-animation-tools:run --args="sample --out walker"
-./gradlew :moonshine-animation-tools:run --args="convert character.fbx --out character.glb"
+./gradlew :dittocode-animation-tools:run --args="inspect character.glb"
+./gradlew :dittocode-animation-tools:run --args="import character.glb --out assets --root root --loop _Loop"
+./gradlew :dittocode-animation-tools:run --args="database --skeleton assets/character.skeleton --clips assets --out dbs --set idles=Idle --set runs=Run --mirror Turn"
+./gradlew :dittocode-animation-tools:run --args="retarget mannequin.glb witch.glb"
+./gradlew :dittocode-animation-tools:run --args="sample --out walker"
+./gradlew :dittocode-animation-tools:run --args="convert character.fbx --out character.glb"
 ```
 
 What reads Unreal's own data, the Game Animation Sample's T3D and an Unreal project through the bridge, is the optional
-Unreal module's (`moonshine-unreal`), whose command line runs it, and so does `moonshine` with the module present:
+Unreal module's (`dittocode-unreal`), whose command line runs it, and so does `dittocode` with the module present:
 
 ```
-./gradlew :moonshine-unreal:run --args="gasp --t3d t3d --clips glb --roots roots --out gasp"
-./gradlew :moonshine-unreal:run --args="unreal-motion --project game.uproject --mesh /Game/Characters/Hero --out exported"
-./gradlew :moonshine-unreal:run --args="gasp --t3d t3d --clips glb --out gasp --into ../my-game --mesh SKM_UEFN_Mannequin.glb"
+./gradlew :dittocode-unreal:run --args="gasp --t3d t3d --clips glb --roots roots --out gasp"
+./gradlew :dittocode-unreal:run --args="unreal-motion --project game.uproject --mesh /Game/Characters/Hero --out exported"
+./gradlew :dittocode-unreal:run --args="gasp --t3d t3d --clips glb --out gasp --into ../my-game --mesh SKM_UEFN_Mannequin.glb"
 ```
 
 Every command that reads a character or clip takes `.fbx` as well as `.glb` and `.gltf`. The opt-in
-`ReferenceAssetsTest` (`-Pmoonshine.animation.assets=<directory>`) imports every exported reference character and clip,
+`ReferenceAssetsTest` (`-Pdittocode.animation.assets=<directory>`) imports every exported reference character and clip,
 glTF or FBX, checks bind poses are exact, and retargets clips onto every character. With
-`-Pmoonshine.animation.motion` (the sample's rebuilt `motion` directory) and `-Pmoonshine.animation.characters` (a directory
+`-Pdittocode.animation.motion` (the sample's rebuilt `motion` directory) and `-Pdittocode.animation.characters` (a directory
 of character models), it retargets the sample's run onto every character there, each rig found on its own and every
 pose finite: on the flagship project's export, its 102 creature skeletons (bipeds, quadrupeds, birds, fish, dragons
 and automata).

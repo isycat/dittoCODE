@@ -1,4 +1,4 @@
-# IntelliJ's extract function cases moonshine's result still differs from (build/conformance/intellij-extract-function.txt says how).
+# IntelliJ's extract function cases dittocode's result still differs from (build/conformance/intellij-extract-function.txt says how).
 # The list only shrinks: a case fixed comes off it, and a case that starts to differ fails the test.
 basic/callWithPlatformTypeReceiver.kt
 basic/commentPlacement.kt

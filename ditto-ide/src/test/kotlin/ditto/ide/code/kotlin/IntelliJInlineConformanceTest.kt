@@ -66,9 +66,9 @@ class IntelliJInlineConformanceTest {
         if (only == null) assertEquals(emptyList(), fixed.sorted(), "cases known to differ that no longer do: take them off known-differences.txt")
         // Each result corrected has its reason, and each reason its result.
         val corrected = corpus.resolve("corrected.txt").readText().lines().filter { it.isNotBlank() && !it.startsWith("#") }.map { it.substringBefore(':').trim() }.toSet()
-        val correctedFiles = Files.walk(corpus).use { paths -> paths.toList() }.filter { it.name.endsWith(".moonshine.after") }
-            .map { corpus.relativize(it).toString().removeSuffix(".moonshine.after") }.toSet()
-        assertEquals(correctedFiles.sorted(), corrected.sorted(), "each .moonshine.after is listed in corrected.txt with why IntelliJ's result is wrong")
+        val correctedFiles = Files.walk(corpus).use { paths -> paths.toList() }.filter { it.name.endsWith(".dittocode.after") }
+            .map { corpus.relativize(it).toString().removeSuffix(".dittocode.after") }.toSet()
+        assertEquals(correctedFiles.sorted(), corrected.sorted(), "each .dittocode.after is listed in corrected.txt with why IntelliJ's result is wrong")
     }
 
     private fun features(source: String): Set<LanguageFeature> {
@@ -96,8 +96,8 @@ class IntelliJInlineConformanceTest {
         val expected = directives.lines().filter { it.startsWith("// ERROR_K2: ") }.map { it.removePrefix("// ERROR_K2: ") }
             .ifEmpty { directives.lines().filter { it.startsWith("// ERROR: ") }.map { it.removePrefix("// ERROR: ") } }
             .map { it.replace("\\n", "\n") }
-        // Where IntelliJ's result is wrong (corrected.txt says how), the right one, which moonshine is held to instead.
-        fun after(file: Path): Path? = Path.of("$file.moonshine.after").takeIf { it.exists() }
+        // Where IntelliJ's result is wrong (corrected.txt says how), the right one, which dittoCODE is held to instead.
+        fun after(file: Path): Path? = Path.of("$file.dittocode.after").takeIf { it.exists() }
             ?: Path.of("$file.k2.after").takeIf { it.exists() } ?: Path.of("$file.after").takeIf { it.exists() }
         val module = analysis.analyseModule(sources)
         val found = KotlinInline.find(module, withCaret, caret, analysis::librarySource)
@@ -109,7 +109,7 @@ class IntelliJInlineConformanceTest {
         }
         if (why != null) {
             return if (after(case) == null && expected.size == 1 && expected[0] == why) null
-            else "IntelliJ ${if (after(case) != null) "inlines it" else "refuses: ${expected.joinToString(" | ")}"}; moonshine refuses: $why"
+            else "IntelliJ ${if (after(case) != null) "inlines it" else "refuses: ${expected.joinToString(" | ")}"}; dittocode refuses: $why"
         }
         val made = result?.texts ?: return "nothing inlined"
         if (after(case) == null) return "IntelliJ has no result${if (expected.isNotEmpty()) " (refuses: ${expected.joinToString(" | ")})" else ""}"
@@ -122,12 +122,12 @@ class IntelliJInlineConformanceTest {
             val allowed = errors(analysis, files, wants, i) - before
             val added = errors(analysis, files, made, i) - before
             val unexplained = added.filter { it !in allowed }
-            if (unexplained.isNotEmpty()) return "the code made in ${files[i].name} has errors IntelliJ's has not: ${unexplained.joinToString()}\n  IntelliJ:\n${wants[i].prependIndent("    ")}\n  moonshine:\n${made[i].prependIndent("    ")}"
+            if (unexplained.isNotEmpty()) return "the code made in ${files[i].name} has errors IntelliJ's has not: ${unexplained.joinToString()}\n  IntelliJ:\n${wants[i].prependIndent("    ")}\n  dittocode:\n${made[i].prependIndent("    ")}"
         }
         for (i in files.indices) {
             val want = wants[i]
             // As IntelliJ's test compares them (`assertEqualsToFile`): blanks at the ends of lines left out.
-            if (lines(made[i]) != lines(want)) return "text of ${files[i].name}\n  IntelliJ:\n${want.prependIndent("    ")}\n  moonshine:\n${made[i].prependIndent("    ")}"
+            if (lines(made[i]) != lines(want)) return "text of ${files[i].name}\n  IntelliJ:\n${want.prependIndent("    ")}\n  dittocode:\n${made[i].prependIndent("    ")}"
         }
         return null
     }

@@ -122,3 +122,16 @@ subprojects {
         finalizedBy("gatherCrashes")
     }
 }
+
+/** Fails on any file here that names another product (product-free.txt): dittoCODE holds no product's code. */
+val productFree by tasks.registering(ditto.code.gradle.ProductFree::class) {
+    description = "Checks that no file of this repository names another product."
+    group = "verification"
+    names.set(layout.projectDirectory.file("product-free.txt"))
+    root.set(layout.projectDirectory)
+    files.from(fileTree(layout.projectDirectory) {
+        exclude("product-free.txt", "docs/backlog.md", ".git/**", ".gradle/**", ".kotlin/**", "**/build/**", ".dittocode/**", "**/target/**", "**/.idea/**")
+    })
+    passed.set(layout.buildDirectory.file("product-free/passed.txt"))
+}
+tasks.register("check") { dependsOn(productFree) }

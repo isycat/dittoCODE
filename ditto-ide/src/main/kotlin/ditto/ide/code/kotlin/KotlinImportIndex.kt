@@ -37,19 +37,19 @@ internal object KotlinImportIndex {
                 found[other.packageFqName.child(org.jetbrains.kotlin.name.Name.identifier(name)).asString()] = 0
             }
         }
-        val imported = file.importDirectives.mapNotNull { it.importedFqName?.let { fq -> if (it.isAllUnder) fq.asString() else fq.parent().asString() } }.toSet()
-        for (library in classpath) for (pkg in index(library)[name].orEmpty()) found.putIfAbsent("$pkg.$name", rank(pkg, imported))
-        for (pkg in jdk[name].orEmpty()) found.putIfAbsent("$pkg.$name", rank(pkg, imported))
         val own = file.packageFqName.asString()
+        val imported = file.importDirectives.mapNotNull { it.importedFqName?.let { fq -> if (it.isAllUnder) fq.asString() else fq.parent().asString() } }.toSet()
+        for (library in classpath) for (pkg in index(library)[name].orEmpty()) found.putIfAbsent("$pkg.$name", rank(pkg, imported, own))
+        for (pkg in jdk[name].orEmpty()) found.putIfAbsent("$pkg.$name", rank(pkg, imported, own))
         return found.entries.filter { it.key.substringBeforeLast('.', "") != own }
             .sortedWith(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { it.key.count { c -> c == '.' } }.thenBy { it.key })
             .map { FqName(it.key) }
     }
 
-    /** Where a library package stands: those the file already imports from, moonshine's and its toolkit's, Kotlin's, then Java's own, then the rest. */
-    private fun rank(pkg: String, imported: Set<String>): Int = when {
+    /** Where a library package stands: those the file already imports from, its own project's (the same first package name), Kotlin's, then Java's own, then the rest. */
+    private fun rank(pkg: String, imported: Set<String>, own: String): Int = when {
         pkg in imported -> 1
-        pkg.startsWith("moonshine.") || pkg.startsWith("toolkit.") -> 2
+        pkg.substringBefore('.') == own.substringBefore('.') -> 2
         pkg.startsWith("kotlin.") -> 3
         pkg.startsWith("java.util") || pkg.startsWith("java.io") || pkg.startsWith("java.nio") || pkg.startsWith("java.time") -> 4
         else -> 5

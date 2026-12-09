@@ -1,5 +1,5 @@
 // The IDE as an editor module (docs/ide-separation.md): what any host on the editor-module API (the standalone IDE,
-// dittoCAD, the moonshine editor) puts on its class path to embed the IDE. Engine-free: the IDE and the editor-module
+// dittoCAD, a game engine's editor) puts on its class path to embed the IDE. Engine-free: the IDE and the editor-module
 // API alone.
 plugins {
     kotlin("jvm")

@@ -174,7 +174,7 @@ class LibrarySources(
         /** Whether [path] is a carried library's source, which opens read-only. */
         fun isLibrarySource(path: Path): Boolean = path.toAbsolutePath().normalize().startsWith(cache().toAbsolutePath().normalize())
 
-        /** Where a library's sources are unpacked: moonshine's cache, `library-sources` in it. */
+        /** Where a library's sources are unpacked: the IDE's cache, `library-sources` in it. */
         internal fun sourcesCache(): Path = cache()
 
         /**
@@ -212,7 +212,7 @@ class LibrarySources(
             return directory
         }
 
-        /** `library-sources` in moonshine's cache, with the install ([toolkit.files.Install.cache]). */
+        /** `library-sources` in the IDE's cache, with the install ([toolkit.files.Install.cache]). */
         private fun cache(): Path = toolkit.files.Install.cache("library-sources")
 
         /** The ways a declaration may write [type]: as it is, and by the alias it was written as (`Float3`). */

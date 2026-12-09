@@ -5,18 +5,18 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Code on its theme's own background or on moonshine's, and Matcha as Leaf less vibrant. */
+/** Code on its theme's own background or on dittoCODE's, and Matcha as Leaf less vibrant. */
 class ThemeBackgroundTest {
     private val themes = Path.of(System.getProperty("user.dir")).resolve("src/test/resources/themes")
 
     @Test
-    fun onMoonshinesBackgroundTheCodeAreaGutterAndPlainTextTakeIt() {
+    fun onDittocodesBackgroundTheCodeAreaGutterAndPlainTextTakeIt() {
         val isycat = JetBrainsSchemes.load(themes.resolve("isycat.icls"))
-        val moonshine = Themes.DITTO_DARK.palette.background
-        val on = isycat.onBackground(moonshine)
-        assertEquals(moonshine, on.palette.background)
-        assertEquals(moonshine, on.palette.gutter)
-        assertEquals(moonshine, on.style(DefaultKeys.TEXT).background)
+        val dittocode = Themes.DITTO_DARK.palette.background
+        val on = isycat.onBackground(dittocode)
+        assertEquals(dittocode, on.palette.background)
+        assertEquals(dittocode, on.palette.gutter)
+        assertEquals(dittocode, on.style(DefaultKeys.TEXT).background)
         // Everything else stays the theme's.
         assertEquals(isycat.style(DefaultKeys.TEXT).foreground, on.style(DefaultKeys.TEXT).foreground)
         assertEquals(isycat.palette.selection, on.palette.selection)
@@ -59,7 +59,7 @@ class ThemeBackgroundTest {
         val isycat = JetBrainsSchemes.load(themes.resolve("isycat.icls"), CodeFont(listOf("Source Code Pro"), 13f, 1.2f))
         val cases = listOf(
             "leaf" to bundled("green", "Leaf"), "matcha" to bundled("matcha", "Matcha"),
-            "isycat-own-background" to isycat, "isycat-moonshine-background" to isycat.onBackground(Themes.DITTO_DARK.palette.background),
+            "isycat-own-background" to isycat, "isycat-dittocode-background" to isycat.onBackground(Themes.DITTO_DARK.palette.background),
         )
         for ((name, theme) in cases) {
             val editor = CodeEditor(text, Language.forFile("x.kt"))

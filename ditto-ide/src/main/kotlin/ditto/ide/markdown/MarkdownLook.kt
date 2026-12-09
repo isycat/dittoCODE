@@ -48,13 +48,13 @@ class MarkdownLook(
     val codeLineHeight = CssText.unit(14f * 1.357f)
 
     companion object {
-        /** The look of Markdown in [theme]: a VS Code theme's own colours, a JetBrains scheme's or moonshine's editor colours. */
+        /** The look of Markdown in [theme]: a VS Code theme's own colours, a JetBrains scheme's or the IDE's editor colours. */
         fun of(theme: CodeTheme): MarkdownLook {
             val vscode = theme.textMate?.theme
             val dark = theme.dark
             fun colour(id: String): Color? = vscode?.colors?.get(id)?.let(::parse)
             fun registry(id: String): Color = parse(if (dark) DARK_DEFAULTS.getValue(id) else LIGHT_DEFAULTS.getValue(id))
-            // The palette's: a VS Code theme's editor.background, or moonshine's where the theme's own is not used.
+            // The palette's: a VS Code theme's editor.background, or the IDE's where the theme's own is not used.
             val background = theme.palette.background
             val foreground = colour("editor.foreground") ?: theme.style(DefaultKeys.TEXT).foreground ?: theme.palette.foreground
             val codeFamilies = theme.font?.families.orEmpty().ifEmpty { listOf("Consolas", "Courier New") }

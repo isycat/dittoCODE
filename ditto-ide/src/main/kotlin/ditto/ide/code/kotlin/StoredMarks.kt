@@ -11,7 +11,7 @@ import ditto.ide.code.HighlightKey
 
 /**
  * The last analysis' marks of a Kotlin file, kept beside its project in the running product's directory
- * (`.dittocode/cache/kotlin-marks`, `.moonshine/...` in moonshine's editor; one small file for each source file), so a file opened again shows its colours at once, before its analysis, which a start with a
+ * (`.dittocode/cache/kotlin-marks`; one small file for each source file), so a file opened again shows its colours at once, before its analysis, which a start with a
  * cold compiler takes seconds over (docs/ide-performance.md). Each is kept under a key of everything its marks are
  * made of: the file's text, its module's other sources, what it is analysed against (each library's and class directory's
  * files and the Java in its Java directories, by path, size and modified time, as its analysis read them) and the IDE's

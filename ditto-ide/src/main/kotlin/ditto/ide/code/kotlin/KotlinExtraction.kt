@@ -73,7 +73,7 @@ import org.jetbrains.kotlin.util.OperatorNameConventions
 
 /**
  * One extraction of [KotlinExtractFunction]: IntelliJ's `ExtractionData` with its analysis (`ExtractionDataAnalyzer`,
- * `inferParametersInfo`, `ControlFlowBuilder`) and its generator (`ExtractFunctionGenerator`), over moonshine's analysis
+ * `inferParametersInfo`, `ControlFlowBuilder`) and its generator (`ExtractFunctionGenerator`), over the IDE's analysis
  * of the file and of the file with the code copied beside its new place.
  */
 internal class KotlinExtraction(

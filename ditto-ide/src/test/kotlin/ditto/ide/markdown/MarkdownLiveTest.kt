@@ -511,7 +511,7 @@ class MarkdownLiveTest {
 
     @Test
     fun longRealDocumentsTakeKeysWhereverTheCaretIs() {
-        // Two long real documents (moonshine's docs on 3D mice and animation), kept as test data.
+        // Two long real documents (dittoCODE's docs on 3D mice and animation), kept as test data.
         val module = Path.of(System.getProperty("user.dir"))
         val files = listOf("3d-mice.md", "animation.md").map { module.resolve("src/test/resources/markdown/documents").resolve(it) }
         val random = java.util.Random(7)
@@ -539,16 +539,16 @@ class MarkdownLiveTest {
 
     /**
      * The file that crashed the IDE on open on Windows (project-tenets.md), drawn live and as the preview draws it. To
-     * find what in it a system's fonts fail on, run it with `MOONSHINE_MD_LINES=from-to` (1-based, inclusive) to draw
-     * only those lines, and `MOONSHINE_MD_ASCII=1` to write its ™ as (TM).
+     * find what in it a system's fonts fail on, run it with `DITTOCODE_MD_LINES=from-to` (1-based, inclusive) to draw
+     * only those lines, and `DITTOCODE_MD_ASCII=1` to write its ™ as (TM).
      */
     @Test
     fun aFileWithLongLinesOfBoldItalicAndTradeMarksOpensAndTakesKeys() {
         var text = resources.resolve("markdown/project-tenets.md").readText()
-        System.getenv("MOONSHINE_MD_LINES")?.split('-')?.takeIf { it.size == 2 }?.let { (from, to) ->
+        System.getenv("DITTOCODE_MD_LINES")?.split('-')?.takeIf { it.size == 2 }?.let { (from, to) ->
             text = text.lines().subList(from.toInt() - 1, minOf(to.toInt(), text.lines().size)).joinToString("\n")
         }
-        if (System.getenv("MOONSHINE_MD_ASCII") == "1") text = text.replace("\u2122", "(TM)")
+        if (System.getenv("DITTOCODE_MD_ASCII") == "1") text = text.replace("\u2122", "(TM)")
         val (editor, scene) = live(text, 0, 900, 700)
         scene.use {
             scene.frames(5)

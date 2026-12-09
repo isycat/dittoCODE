@@ -1,7 +1,7 @@
 # 3D mice
 
 3D mice (3Dconnexion's SpaceMouse line and other six-axis devices) move the editor's environment view: the view
-itself, or in Four views the planar view under the pointer. Module `moonshine-motion-devices` reads the devices; the
+itself, or in Four views the planar view under the pointer. Module `dittocode-motion-devices` reads the devices; the
 editor's `MotionNavigation` moves the view; Edit ▸ Preferences ▸ 3D mouse sets how.
 
 Status: built and unit-tested without a device. No 3D mouse has been tried with it yet, so which way each axis turns
@@ -10,7 +10,7 @@ on real hardware is unconfirmed; every axis can be reversed on the preferences p
 ## Reading the devices
 
 A 3D mouse is a HID multi-axis controller: a top-level collection on usage page 1 (Generic Desktop), usage 8, with
-up to six values (usages X, Y, Z, Rx, Ry, Rz) and buttons on the button page. moonshine reads any such device the
+up to six values (usages X, Y, Z, Rx, Ry, Rz) and buttons on the button page. dittocode reads any such device the
 generic way on each system, and goes through a vendor's own path only where the generic one cannot read the device.
 
 | System | Generic | Vendor fallback |
@@ -94,7 +94,7 @@ view instead of going to it. Other devices' buttons are numbered: HID button 1, 
 | View 1 to 3; held long | Go to the environment's bookmark 1 to 3; keep the view as it |
 
 Every button can be set to any of these, or to nothing, on the preferences page; pressing a button on the device
-brings it up there. The device's Esc, Alt, Shift and Ctrl do nothing by default: moonshine never sends key presses to
+brings it up there. The device's Esc, Alt, Shift and Ctrl do nothing by default: dittocode never sends key presses to
 the system.
 
 ## Known gaps
@@ -103,4 +103,4 @@ the system.
   has run against other HID devices and Linux's against a simulated device (`LinuxMotionTest`); the macOS readers,
   IOKit's and 3Dconnexion's driver's, have never run.
 - On Windows, 3Dconnexion's driver may also run its own assignments for the editor's window, as it does for programs
-  it does not know; moonshine does not register with it.
+  it does not know; dittocode does not register with it.

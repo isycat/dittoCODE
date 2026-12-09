@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * isycat and isycat VS Code, as moonshine carries them for everyone, draw code exactly as their originals do: the
+ * isycat and isycat VS Code, as dittoCODE carries them for everyone, draw code exactly as their originals do: the
  * JetBrains scheme in its IntelliJ IDEA's editor font, and the VS Code settings, read where they are kept (on one
  * machine only).
  */
@@ -37,7 +37,7 @@ class IsycatThemesTest {
     fun theyAreListedByTheirNamesAlone() {
         val listed = CodeThemes.choices().filter { it.id == "ditto:isycat" || it.id == "ditto:isycat-vscode" }
         assertEquals(listOf("isycat" to "", "isycat VS Code" to ""), listed.map { it.label to it.detail })
-        // Her installed isycat is the one moonshine carries, so it is not listed twice.
+        // Her installed isycat is the one dittoCODE carries, so it is not listed twice.
         assertEquals(1, CodeThemes.choices().count { it.label == "isycat" })
     }
 

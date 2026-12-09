@@ -1,11 +1,11 @@
-//! moonshine's native IDE library: Rust read as rust-analyzer reads it, for the JVM's code editors.
+//! The IDE's native library: Rust read as rust-analyzer reads it, for the JVM's code editors.
 //!
 //! Folding is rust-analyzer's own (`folding_ranges`, over its own parser), given as the lines a client that folds whole
 //! lines folds, as rust-analyzer's language server gives them to VS Code (`to_proto::folding_range` with
 //! `line_folding_only`, and no collapsed text, which VS Code does not ask for).
 
 // rust-analyzer's as it is: the kinds of fold it names (comment, imports, region) serve VS Code's commands that fold
-// one kind at once, which moonshine does not have.
+// one kind at once, which the IDE does not have.
 #[allow(dead_code)]
 mod folding_ranges;
 mod node_ext;

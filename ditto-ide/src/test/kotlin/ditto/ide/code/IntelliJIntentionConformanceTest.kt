@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * The Alt+Enter actions moonshine offers in Kotlin against IntelliJ IDEA's own, for the families moonshine has: which
+ * The Alt+Enter actions dittoCODE offers in Kotlin against IntelliJ IDEA's own, for the families dittoCODE has: which
  * are offered with the caret at the start of every token of the corpus' Kotlin files, and what each makes of the text
  * and where it leaves the caret, applied by IntelliJ to a copy (dumped by its test framework:
  * `ditto.ide.jetbrains.intentions` names the dump; elsewhere, as in CI, the one kept in `conformance`, which
@@ -63,7 +63,7 @@ class IntelliJIntentionConformanceTest {
                         val ourChoices = chooser.choose!!.actions.map { it.text }.sorted()
                         if (theirChoices.isNotEmpty() && theirChoices != ourChoices) {
                             differ++
-                            report.append("$file@$caret '${chooser.text}' choices\n  IntelliJ $theirChoices\n  moonshine $ourChoices\n")
+                            report.append("$file@$caret '${chooser.text}' choices\n  IntelliJ $theirChoices\n  dittocode $ourChoices\n")
                         }
                     }
                     val ours = actions.map { it.text }.sorted()
@@ -72,7 +72,7 @@ class IntelliJIntentionConformanceTest {
                     val where = "$file:${text.substring(0, caret).count { it == '\n' } + 1} ${line(text, caret)}"
                     if (ours != theirs) {
                         differ++
-                        report.append("$where\n  IntelliJ $theirs\n  moonshine $ours\n")
+                        report.append("$where\n  IntelliJ $theirs\n  dittocode $ours\n")
                     }
                     // What each makes of the text, where IntelliJ applied it.
                     for (result in entry.jsonArray.getOrNull(2)?.jsonArray.orEmpty()) {
@@ -83,13 +83,13 @@ class IntelliJIntentionConformanceTest {
                         val listed = actions.firstOrNull { it.text == outer }
                         if (listed != null && (inner != null) != (listed.choose != null)) {
                             differ++
-                            report.append("$where '$name': ${if (inner != null) "IntelliJ asks which to take; moonshine does not" else "moonshine asks which to take; IntelliJ does not"}\n")
+                            report.append("$where '$name': ${if (inner != null) "IntelliJ asks which to take; dittocode does not" else "dittocode asks which to take; IntelliJ does not"}\n")
                             continue
                         }
                         val action = (if (inner != null) listed?.choose?.actions?.firstOrNull { it.text == inner } else listed) ?: run {
                             if (listed != null) {
                                 differ++
-                                report.append("$where '$name' is not among moonshine's ${listed.choose?.actions?.map { it.text }}\n")
+                                report.append("$where '$name' is not among dittocode's ${listed.choose?.actions?.map { it.text }}\n")
                             }
                             null
                         } ?: continue
@@ -105,7 +105,7 @@ class IntelliJIntentionConformanceTest {
                         val gotCaret = KotlinIntentions.caretAfter(text, change, caret)
                         if (after != want || gotCaret != wantCaret) {
                             differ++
-                            report.append("$where '$name'\n  IntelliJ ${diff(text, want)} caret $wantCaret\n  moonshine ${diff(text, after)} caret $gotCaret\n")
+                            report.append("$where '$name'\n  IntelliJ ${diff(text, want)} caret $wantCaret\n  dittocode ${diff(text, after)} caret $gotCaret\n")
                         }
                     }
                 }
@@ -150,11 +150,11 @@ class IntelliJIntentionConformanceTest {
         /**
          * Results where IntelliJ's own is broken, as file, line and action: there "Specify type explicitly" finishes
          * through a type template that writes `Pair<Pattern, Charset>` short and imports neither (the code no longer
-         * compiles); moonshine writes the type as IntelliJ does where it has no template, and imports what it names.
+         * compiles); dittoCODE writes the type as IntelliJ does where it has no template, and imports what it names.
          */
         val EXCUSED = listOf(Triple("IntentionEdges.kt", 122, "Specify type explicitly"))
 
-        /** The families moonshine has, as IntelliJ names them. */
+        /** The families dittoCODE has, as IntelliJ names them. */
         val FAMILIES = setOf(
             "Add name to the argument", "Add names to call arguments", "Remove argument name", "Remove all argument names",
             "Add braces", "Add braces to all branches", "Remove braces", "Specify type explicitly", "Convert to block body",

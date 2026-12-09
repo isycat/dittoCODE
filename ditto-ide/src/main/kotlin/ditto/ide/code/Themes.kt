@@ -3,10 +3,10 @@ package ditto.ide.code
 import androidx.compose.ui.graphics.Color
 import ditto.ide.code.languages.SlangLanguage
 
-/** The themes moonshine brings itself. */
+/** The themes the IDE brings itself. */
 object Themes {
     /**
-     * moonshine's own dark theme: the editor's panels and accent around code coloured as the shader editor first
+     * The IDE's own dark theme: the editor's panels and accent around code coloured as the shader editor first
      * coloured Slang, keywords lilac, types teal, numbers apricot, strings green, comments grey and slanted.
      */
     val DITTO_DARK: CodeTheme = run {
@@ -66,6 +66,6 @@ object Themes {
         )
     }
 
-    /** Every theme moonshine brings, its own first. */
+    /** Every theme the IDE brings, its own first. */
     val builtIn: List<CodeTheme> = listOf(DITTO_DARK)
 }

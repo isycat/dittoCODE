@@ -26,7 +26,7 @@ class AnimatedImageViewTest {
             val deadline = System.nanoTime() + 10_000_000_000L
             while (seen.size < 3 && System.nanoTime() < deadline) {
                 val image = scene.render(++time * 16_666_667L)
-                System.getenv("MOONSHINE_TEST_SHOTS")?.let { java.io.File(it, "anim-${file.substringAfterLast('.')}.png").writeBytes(image.encodeToData()!!.bytes) }
+                System.getenv("DITTOCODE_TEST_SHOTS")?.let { java.io.File(it, "anim-${file.substringAfterLast('.')}.png").writeBytes(image.encodeToData()!!.bytes) }
                 val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
                 val colour = bitmap.getColor(64, 25)
                 val r = org.jetbrains.skia.Color.getR(colour); val g = org.jetbrains.skia.Color.getG(colour); val b = org.jetbrains.skia.Color.getB(colour)

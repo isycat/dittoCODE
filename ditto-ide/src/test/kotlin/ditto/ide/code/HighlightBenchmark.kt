@@ -11,8 +11,8 @@ import org.junit.jupiter.api.Test
 
 /**
  * How long colouring a whole file takes, warm (best of eight, as a long session is), for each file the
- * `ditto.ide.bench.corpus` directory holds: through VS Code's grammars (moonshine's port of its tokenizer) and through
- * moonshine's own lexers. Runs when asked: `-Pditto.ide.bench=true`.
+ * `ditto.ide.bench.corpus` directory holds: through VS Code's grammars (dittoCODE's port of its tokenizer) and through
+ * dittoCODE's own lexers. Runs when asked: `-Pditto.ide.bench=true`.
  */
 class HighlightBenchmark {
     @Test
@@ -35,7 +35,7 @@ class HighlightBenchmark {
             }
             val textMate = best { TextMateLexer(theme.textMate!!.grammar(language)!!) }
             val own = best { language.lexer() }
-            report.append("%s, %d lines: VS Code's grammar %.1f ms, moonshine's own lexer %.1f ms\n".format(name, lines, textMate, own))
+            report.append("%s, %d lines: VS Code's grammar %.1f ms, dittocode's own lexer %.1f ms\n".format(name, lines, textMate, own))
         }
         println(report)
         System.getProperty("ditto.ide.bench.out")?.let { Path.of(it).toFile().writeText(report.toString()) }

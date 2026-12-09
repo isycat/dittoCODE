@@ -1,4 +1,4 @@
-# Markdown in moonshine
+# Markdown in dittocode
 
 A paragraph with **bold**, *italic*, ***both***, ~~struck~~, `inline code`, a [link](https://example.com) and an
 autolinked https://example.com/path. A line
@@ -30,7 +30,7 @@ fun main() {
 ```
 
 ```yaml
-name: moonshine
+name: dittocode
 items:
   - one: 1
 ```

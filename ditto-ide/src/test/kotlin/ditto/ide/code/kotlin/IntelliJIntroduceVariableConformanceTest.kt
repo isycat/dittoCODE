@@ -81,7 +81,7 @@ class IntelliJIntroduceVariableConformanceTest {
             val found = if (range == null) KotlinIntroduceVariable.Found(null, KotlinIntroduceVariable.NO_EXPRESSION) else KotlinIntroduceVariable.find(before, range.first, range.last + 1)
             if (conflictsFile.exists()) {
                 val want = conflictsFile.readText().trim()
-                return if (found.target == null && found.why == want) null else "IntelliJ refuses: $want; moonshine ${found.why ?: "introduces it"}"
+                return if (found.target == null && found.why == want) null else "IntelliJ refuses: $want; dittocode ${found.why ?: "introduces it"}"
             }
             val target = found.target ?: return "refused: ${found.why}"
             val scope = target.scopes.lastOrNull() ?: return "no scope"
@@ -102,7 +102,7 @@ class IntelliJIntroduceVariableConformanceTest {
             }
             if (!afterFile.exists()) return "IntelliJ has no result"
             val want = afterFile.readText().replace("\r\n", "\n").replace("<caret>", "")
-            if (result.trimEnd() != want.trimEnd()) return "text\n  IntelliJ:\n${want.prependIndent("    ")}\n  moonshine:\n${result.prependIndent("    ")}"
+            if (result.trimEnd() != want.trimEnd()) return "text\n  IntelliJ:\n${want.prependIndent("    ")}\n  dittocode:\n${result.prependIndent("    ")}"
             // The same text to the character has IntelliJ's result's errors: nothing to analyse.
             if (result == want) return null
             val ours = errors(analysis, fileName, result, others)
@@ -123,7 +123,7 @@ class IntelliJIntroduceVariableConformanceTest {
         .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }.map { it.toFile() }
 
     private companion object {
-        /** Cases that read what moonshine's analysis does not take: Java source. */
+        /** Cases that read what dittoCODE's analysis does not take: Java source. */
         val UNSUPPORTED = setOf("capturedType.kt")
 
         /** Cases that name a variable by a JDK method's parameter, which the JDK's sources say: left out where it has none. */
