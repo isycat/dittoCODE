@@ -150,7 +150,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 }
 
 /** A text file open in a host, as one of its documents: the IDE's code document, in its tab; a host's own kind of tab is one ([IdeCodeHost.tab]). */
-open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextDocument, ditto.ide.structure.StructuredText {
+open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextDocument {
     override val file: FilePath get() = document.file.filePath
     override val untitled: Boolean get() = document.untitled
     override val title: String get() = document.name
@@ -164,34 +164,6 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     override val caret: Int get() = document.editor.buffer.offsetOf(document.editor.primary.caret)
 
     override fun takeKeyboard() = document.takeKeyboard()
-
-    override val provider: ditto.ide.structure.StructureProvider? get() = document.editor.language.structure
-    override val revision: Long get() = document.editor.revision
-    override val caretOffset: Int get() = caret
-
-    override fun textSnapshot(): CharSequence = document.editor.buffer.let { ditto.ide.code.LinesText(it.snapshot(), it.length) }
-
-    override fun goTo(node: ditto.ide.structure.StructureNode, focus: Boolean) {
-        // The caret before its name, nothing selected, as IntelliJ and VS Code go to a node.
-        select(node.nameStart, 0)
-        if (focus) takeKeyboard()
-    }
-
-    override val name: String get() = document.name
-
-    // The problems as last given to the structure view, kept until the marks or their places change.
-    private var given: Triple<Any, Int, List<ditto.ide.structure.StructureProblem>>? = null
-
-    override val problems: List<ditto.ide.structure.StructureProblem>
-        get() {
-            val marks = document.problems
-            // Read as state, so the view reads them again as an edit moves them.
-            val version = marks.version
-            given?.let { (was, at, list) -> if (was === marks && at == version) return list }
-            val buffer = document.editor.buffer
-            return marks.toList().map { ditto.ide.structure.StructureProblem(buffer.offsetOf(it.start), buffer.offsetOf(it.end), it.error) }
-                .also { given = Triple(marks, version, it) }
-        }
 
     override fun select(offset: Int, length: Int) {
         val editor = document.editor

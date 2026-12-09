@@ -14,8 +14,7 @@ enum class SlangSymbolKind { TYPE, FUNCTION, FIELD, VARIABLE, CONSTANT }
  * A name a shader or module declares: its [kind], its [type] (a variable's or field's, a function's result; empty for
  * a type) and a [detail] to show, as `float4 tint(float3 c)`. It lies at offset [at] of its file's text, on [line] at
  * [column] (both from 1), in [file], or in the shader itself where that is null. A field or method belongs to its
- * [owner] type; a local or parameter is seen only within [scope], offsets of its text. Its declaration runs from
- * [start] to [end] (a type's or function's body included), as an outline covers it.
+ * [owner] type; a local or parameter is seen only within [scope], offsets of its text.
  */
 data class SlangSymbol(
     val name: String,
@@ -28,8 +27,6 @@ data class SlangSymbol(
     val owner: String? = null,
     val scope: IntRange? = null,
     val file: Path? = null,
-    val start: Int = at,
-    val end: Int = at + name.length,
 )
 
 /**
@@ -101,11 +98,10 @@ object SlangDeclarationReader {
             }
             while (open.isNotEmpty()) closes[open.removeLast()] = text.length
         }
-        fun symbol(name: Lexeme, kind: SlangSymbolKind, type: String, detail: String, owner: String?, scope: IntRange?, start: Int = name.at, end: Int = name.at + name.text.length) {
+        fun symbol(name: Lexeme, kind: SlangSymbolKind, type: String, detail: String, owner: String?, scope: IntRange?) {
             val line = lines.binarySearch(name.at).let { if (it >= 0) it else -it - 2 }
-            symbols += SlangSymbol(name.text, kind, type, detail, name.at, line + 1, name.at - lines[line] + 1, owner, scope, file, start, end)
+            symbols += SlangSymbol(name.text, kind, type, detail, name.at, line + 1, name.at - lines[line] + 1, owner, scope, file)
         }
-
         val scopes = ArrayDeque<Scope>()
         // What the next brace opens, as a struct's name or a function's parameters said.
         var opens: Scope? = null
@@ -114,13 +110,6 @@ object SlangDeclarationReader {
         var statementStart = true
         fun at(index: Int) = tokens.getOrNull(index)
         fun isMark(index: Int, mark: String) = at(index)?.let { it.kind == Token.MARK && it.text == mark } == true
-
-        /** Where a declaration that stops at token [stop] ends: past the body that brace opens, or past that `;`. */
-        fun endAt(stop: Int): Int = when {
-            stop >= tokens.size -> text.length
-            isMark(stop, "{") -> (closes[stop] ?: text.length).let { if (it < text.length) it + 1 else it }
-            else -> tokens[stop].at + tokens[stop].text.length
-        }
 
         /** The index past the bracket closing the one at [index], `(`, `[` or `<`, or the end. */
         fun skipBalanced(index: Int): Int {
@@ -275,12 +264,12 @@ object SlangDeclarationReader {
                         continue
                     }
                     val kind = keyword!!
+                    if (kind != "extension" && kind != "namespace" && kind != "cbuffer") {
+                        symbol(name, SlangSymbolKind.TYPE, "", "$kind ${source(j, (typeAt(j) ?: j + 1))}", owner, null)
+                    }
                     // On to its body, past generic arguments and what it inherits.
                     var k = j + 1
                     while (k < tokens.size && !isMark(k, "{") && !isMark(k, ";")) k = if (isMark(k, "<") || isMark(k, "(")) skipBalanced(k) else k + 1
-                    if (kind != "extension" && kind != "namespace" && kind != "cbuffer") {
-                        symbol(name, SlangSymbolKind.TYPE, "", "$kind ${source(j, (typeAt(j) ?: j + 1))}", owner, null, tokens[i].at, endAt(k))
-                    }
                     opens = when (kind) {
                         "enum" -> Scope(Body.ENUM, name.text, 0, 0)
                         "namespace", "cbuffer" -> Scope(Body.DECLARATIONS, owner, 0, 0)
@@ -326,11 +315,11 @@ object SlangDeclarationReader {
             val locals = scope?.takeIf { body == Body.CODE }?.let { name.at..it.end }
             if (isMark(after, "(")) {
                 val close = skipBalanced(after)
+                symbol(name, SlangSymbolKind.FUNCTION, type, source(typeStart, close), owner, locals)
+                pendingParameters = parameters(after)
                 // A body follows, perhaps after a semantic, `throws` or `where`, or a `;` ends a declaration alone.
                 var k = close
                 while (k < tokens.size && !isMark(k, "{") && !isMark(k, ";") && !isMark(k, "}")) k++
-                symbol(name, SlangSymbolKind.FUNCTION, type, source(typeStart, close), owner, locals, tokens[i].at, endAt(k))
-                pendingParameters = parameters(after)
                 if (isMark(k, "{")) opens = Scope(Body.CODE, owner, 0, 0)
                 i = k
                 continue
@@ -346,7 +335,7 @@ object SlangDeclarationReader {
                 constant -> SlangSymbolKind.CONSTANT
                 else -> SlangSymbolKind.VARIABLE
             }
-            symbol(name, kind, type, type, owner, locals, tokens[i].at, endAt(statementEnd(after)))
+            symbol(name, kind, type, type, owner, locals)
             // More names of the type after commas: `float a, b = 1;`.
             var k = after
             while (k < tokens.size && !isMark(k, ";") && !isMark(k, "{") && !isMark(k, "}")) {

@@ -4,16 +4,12 @@
 //! lines folds, as rust-analyzer's language server gives them to VS Code (`to_proto::folding_range` with
 //! `line_folding_only`, and no collapsed text, which VS Code does not ask for).
 //!
-//! The structure view's outline is rust-analyzer's own (`file_structure`), as its language server gives VS Code's
-//! Outline its document symbols, locals left out.
-//!
 //! TOML is formatted by Taplo's formatter, as VS Code's Even Better TOML formats it ([toml_format]).
 
 // rust-analyzer's as it is: the kinds of fold it names (comment, imports, region) serve VS Code's commands that fold
 // one kind at once, which the IDE does not have.
 #[allow(dead_code)]
 mod folding_ranges;
-mod file_structure;
 mod node_ext;
 pub mod toml_format;
 
@@ -63,58 +59,6 @@ pub extern "system" fn Java_ditto_ide_code_rust_RustSyntax_lineFolds(env: *mut J
         let out = (jni.v1_1.NewIntArray)(env, lines.len() as jsize);
         if !out.is_null() {
             (jni.v1_1.SetIntArrayRegion)(env, out, 0, lines.len() as jsize, lines.as_ptr());
-        }
-        out
-    }
-}
-
-/// The outline rust-analyzer's language server gives VS Code for [text] (`file_structure`, locals left out), each node
-/// as little-endian 32-bit numbers: its parent's index (-1 for none), its kind (SymbolKind's order, then 15 for an
-/// extern block and 16 for a region), its name's range and its own (UTF-8 offsets), 1 where deprecated; then its label
-/// and its detail, each as its length in bytes (-1 for no detail) and its UTF-8 bytes. The count of nodes comes first.
-pub fn structure(text: &str) -> Vec<u8> {
-    use file_structure::{FileStructureConfig, StructureNodeKind};
-    let file = SourceFile::parse(text, Edition::CURRENT).tree();
-    let nodes = file_structure::file_structure(&file, &FileStructureConfig { exclude_locals: true });
-    let mut out = Vec::new();
-    let int = |out: &mut Vec<u8>, value: i32| out.extend_from_slice(&value.to_le_bytes());
-    int(&mut out, nodes.len() as i32);
-    for node in nodes {
-        int(&mut out, node.parent.map_or(-1, |it| it as i32));
-        int(&mut out, match node.kind {
-            StructureNodeKind::SymbolKind(kind) => kind as i32,
-            StructureNodeKind::ExternBlock => 15,
-            StructureNodeKind::Region => 16,
-        });
-        for offset in [node.navigation_range.start(), node.navigation_range.end(), node.node_range.start(), node.node_range.end()] {
-            int(&mut out, u32::from(offset) as i32);
-        }
-        int(&mut out, node.deprecated as i32);
-        int(&mut out, node.label.len() as i32);
-        out.extend_from_slice(node.label.as_bytes());
-        match node.detail {
-            Some(detail) => {
-                int(&mut out, detail.len() as i32);
-                out.extend_from_slice(detail.as_bytes());
-            }
-            None => int(&mut out, -1),
-        }
-    }
-    out
-}
-
-/// `RustSyntax.structure`: [structure] of the UTF-8 text given; null where the text is not UTF-8 or reading it failed.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_ditto_ide_code_rust_RustSyntax_structure(env: *mut JNIEnv, _class: jclass, utf8: jbyteArray) -> jbyteArray {
-    unsafe {
-        let Some(Ok(text)) = bytes(env, utf8).map(String::from_utf8) else { return std::ptr::null_mut() };
-        // On a thread of its own with a large stack, as the folding is read.
-        let reading = std::thread::Builder::new().stack_size(PARSE_STACK).spawn(move || structure(&text));
-        let Ok(Ok(found)) = reading.map(|thread| thread.join()) else { return std::ptr::null_mut() };
-        let jni = &**env;
-        let out = (jni.v1_1.NewByteArray)(env, found.len() as jsize);
-        if !out.is_null() {
-            (jni.v1_1.SetByteArrayRegion)(env, out, 0, found.len() as jsize, found.as_ptr() as *const jbyte);
         }
         out
     }

@@ -8,8 +8,8 @@ These rules apply to every change, by people and agents alike. Read this file be
   its own program, `ditto-ide`, and as an editor module any program on the
   [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds as its module.
 - Modules: `ditto-ide` (the code editors), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
-  editor module), `ditto-ide-structure` (the structure view, an editor module of its own) and `ditto-ide-app` (the standalone dittoCODE: its program, brand, start page, `main` and packaging).
-  `ditto-ide`, `ditto-ide-native`, `ditto-ide-module` and `ditto-ide-structure` publish to https://repo.isycat.com as `com.isycat:<module>`.
+  editor module) and `ditto-ide-app` (the standalone dittoCODE: its program, brand, start page, `main` and packaging).
+  `ditto-ide`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
   The standalone app is never published: there is one IDE program, dittoCODE's `ditto-ide`, built from this repository.
 - No product's code lives here, and no product builds dittoCODE. Another program's languages plug in from outside,
   through the module API (`KotlinDialect`), never as code in this repository. `./gradlew productFree` (part of `check`)

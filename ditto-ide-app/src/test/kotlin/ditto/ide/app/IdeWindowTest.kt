@@ -446,6 +446,20 @@ class IdeWindowTest {
     }
 
     @Test
+    fun theLeftPaneIsTheFilesAloneWithNoTitleOrTabBar() {
+        // Isabella (12-07, again 12-09): no "Files" title or tab bar over the files. The host draws a dock's tab strip
+        // only for two panels or more, so the left pane holds the files alone, each of its docks one panel at most;
+        // theFilePanesEyeShowsDotfilesOnlyOnceAskedTo clicks the eye at its place right under the window's bar.
+        val workspace = IdeTestWindow(directory)
+        val docks = workspace.documents.docks
+        for (dock in com.isycat.editormodule.host.Dock.of(com.isycat.editormodule.host.Pane.LEFT)) {
+            assertTrue(docks.tabs.getValue(dock).size <= 1, "a tab strip over the left pane: ${docks.tabs.getValue(dock).map { it.name }}")
+        }
+        assertEquals(listOf("FILES"), com.isycat.editormodule.host.Dock.of(com.isycat.editormodule.host.Pane.LEFT).flatMap { docks.tabs.getValue(it) }.map { it.name })
+        workspace.close()
+    }
+
+    @Test
     fun altOneHidesAndShowsTheFilesWithTheKeyboardInTheFilesOrInTheCode() {
         write("Plan.md", "# A game\n")
         val workspace = IdeTestWindow(directory)
@@ -622,8 +636,7 @@ class IdeWindowTest {
 
     private companion object {
         const val EYE_X = 301f
-        // Below the left pane's tabs (Files, Structure).
-        const val EYE_Y = 84f
+        const val EYE_Y = 54f
         // Where the status bar's language label lies in the 1400 by 820 window.
         const val STATUS_LANGUAGE_X = 1365f
         const val STATUS_Y = 808f

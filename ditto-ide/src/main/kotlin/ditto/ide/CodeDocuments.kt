@@ -109,10 +109,6 @@ class CodeDocument internal constructor(
     var hasErrors by mutableStateOf(false)
         internal set
 
-    /** Its problems as its view marks them, moving with each edit; none while no view shows it. */
-    var problems: ditto.ide.code.Anchored<ditto.ide.code.CodeMark> by mutableStateOf(ditto.ide.code.Anchored.none())
-        internal set
-
     /** What the Markdown selection bar over its text shows of the keyboard, and the menu it has open. */
     val bar = ditto.ide.markdown.MarkdownBarState()
 
@@ -1247,9 +1243,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         // A Gradle version catalog: its references resolve, complete and are found, as IntelliJ's Gradle plugin has them.
         val catalog = toml && ditto.ide.toml.TomlCatalog.isCatalog(document.file.fileName.toString())
         // The compiler's errors and warnings in Kotlin, from the last analysis.
-        // Kept on the document, where its structure view reads them; they go with its view, as they always have.
-        var problems by document::problems
-        DisposableEffect(document) { onDispose { document.problems = ditto.ide.code.Anchored.none() } }
+        var problems by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<CodeMark>()) }
         // The parameters' names to draw before arguments, from the last analysis.
         var hints by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeHint>()) }
         // How many usages each declaration has, said above it, from the last count.
