@@ -65,8 +65,8 @@ object GradleBuilds {
         /** A path of the model as the IDE names it. */
         internal fun inIde(path: Path): Path = if (real == root || !path.startsWith(real)) path else root.resolve(real.relativize(path))
 
-        /** The model's code roots as the IDE names them. */
-        @Volatile internal var codeRoots: Set<Path> = emptySet()
+        /** The model's code roots as the IDE names them, each with whether it holds tests. */
+        @Volatile internal var codeRoots: Map<Path, Boolean> = emptyMap()
 
         @Volatile var model: GradleModel? = null
             internal set
@@ -127,7 +127,14 @@ object GradleBuilds {
         }
 
     /** Whether [directory] is a code root of the build it is in: one of its source sets' code directories. Never waits. */
-    fun isCodeRoot(directory: Path): Boolean = buildOf(directory)?.codeRoots?.contains(directory.toAbsolutePath().normalize()) == true
+    fun isCodeRoot(directory: Path): Boolean = codeRootOf(directory) != null
+
+    /** What [directory] is as a code root of the build it is in: [CodeRoot.SOURCE], [CodeRoot.TEST], or null where it is none. Never waits. */
+    fun codeRootOf(directory: Path): CodeRoot? =
+        buildOf(directory)?.codeRoots?.get(directory.toAbsolutePath().normalize())?.let { if (it) CodeRoot.TEST else CodeRoot.SOURCE }
+
+    /** What a code root holds: a source set's code, or a test set's. */
+    enum class CodeRoot { SOURCE, TEST }
 
     // A directory's build root, found once: what is under a directory belongs to the build its directory does.
     private val roots = ConcurrentHashMap<Path, Optional<Path>>()
@@ -250,7 +257,7 @@ object GradleBuilds {
     }
 
     private fun publish(build: Build, model: GradleModel) {
-        build.codeRoots = model.codeRoots.mapTo(HashSet(), build::inIde)
+        build.codeRoots = model.codeRoots.mapKeys { build.inIde(it.key) }
         build.model = model
         revision++
     }

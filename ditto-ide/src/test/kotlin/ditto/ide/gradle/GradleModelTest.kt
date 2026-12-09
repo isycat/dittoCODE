@@ -4,6 +4,7 @@ import java.nio.file.Path
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class GradleModelTest {
@@ -57,5 +58,24 @@ class GradleModelTest {
         assertEquals(":gpu:commonMain", model.sourceSetOf(Path.of("$gpu/dittocode/gpu/Device.kt"))?.id)
         assertEquals(":gpu:commonMain", model.sourceSetOf(Path.of("$gpu/dittocode/gpu/SpirvReads.kt"))?.id, "the project holding the file")
         assertEquals(":logic:main", model.sourceSetOf(Path.of("/b/logic/src/main/kotlin/L.kt"))?.id)
+    }
+
+    /** A code root holds tests where only test sets hold it, and the model keeps that through its cache. */
+    @Test
+    fun aRootOfTestSetsAloneHoldsTestsAndIsKeptThroughTheCache() {
+        fun set(id: String, roots: List<String>, test: Boolean) =
+            GradleModel.SourceSet(id, ":a", false, roots, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), "/b/a", emptyList(), test = test)
+        val model = GradleModel(
+            "/b", "f", emptyList(), emptyList(),
+            listOf(set(":a:main", listOf("/b/a/src/main/kotlin", "/b/a/shared"), false), set(":a:test", listOf("/b/a/src/test/kotlin", "/b/a/shared"), true)),
+            emptyList(),
+        )
+        val bytes = java.io.ByteArrayOutputStream().also { model.write(java.io.DataOutputStream(it)) }.toByteArray()
+        val read = assertNotNull(GradleModel.read(java.io.DataInputStream(bytes.inputStream())))
+        assertEquals(listOf(false, true), read.sourceSets.map { it.test })
+        assertEquals(
+            mapOf(Path.of("/b/a/src/main/kotlin") to false, Path.of("/b/a/src/test/kotlin") to true, Path.of("/b/a/shared") to false),
+            read.codeRoots,
+        )
     }
 }

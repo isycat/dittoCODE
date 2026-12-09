@@ -52,6 +52,8 @@ class GradleModel(
         val platform: Platform = Platform.JVM,
         /** The opt-in requirements its code is compiled with (`languageSettings.optIn`): annotations' qualified names. */
         val optIns: List<String> = emptyList(),
+        /** Whether its code is tests: compiled in test compilations alone. */
+        val test: Boolean = false,
     ) {
         /** Whether [file] is one of this source set's code files: under one of its roots, and taken by its patterns there. */
         fun holds(file: Path): Boolean = roots.any { root -> file.startsWith(root) && takes(root, file) }
@@ -154,8 +156,15 @@ class GradleModel(
     /** The same model under [fingerprint]. */
     fun withFingerprint(fingerprint: String) = GradleModel(root, fingerprint, buildFiles, buildCode, sourceSets, scripts, failures)
 
-    /** Every code directory of the build's source sets: their packages' roots. */
-    val codeRoots: Set<Path> by lazy { sourceSets.flatMapTo(HashSet()) { set -> set.roots.map(Path::of) } }
+    /**
+     * Every code directory of the build's source sets, their packages' roots, each with whether it holds tests: a
+     * directory of a test set's alone.
+     */
+    val codeRoots: Map<Path, Boolean> by lazy {
+        HashMap<Path, Boolean>().also { roots ->
+            for (set in sourceSets) for (root in set.roots) roots.merge(Path.of(root), set.test, Boolean::and)
+        }
+    }
 
     /** Writes the model as [read] reads it. */
     fun write(out: DataOutputStream) {
@@ -182,6 +191,7 @@ class GradleModel(
             out.writeUTF(set.platform.target)
             out.writeUTF(set.platform.home)
             out.strings(set.optIns)
+            out.writeBoolean(set.test)
             out.writeInt(set.filters.size)
             for (filter in set.filters) {
                 out.writeUTF(filter.root)
@@ -216,7 +226,7 @@ class GradleModel(
 
     companion object {
         /** The version of [write]'s format: a model written in another is read again from Gradle. */
-        private const val FORMAT = 8
+        private const val FORMAT = 9
 
         /** The model [write] wrote, or null where it was written in another format. */
         fun read(input: DataInputStream): GradleModel? {
@@ -233,6 +243,7 @@ class GradleModel(
                     compilerPlugins = input.strings(),
                     platform = Platform(input.readUTF(), input.readUTF(), input.readUTF()),
                     optIns = input.strings(),
+                    test = input.readBoolean(),
                     filters = List(input.readInt()) { Filter(input.readUTF(), input.readUTF(), Patterns(input.strings(), input.strings())) },
                 )
             }

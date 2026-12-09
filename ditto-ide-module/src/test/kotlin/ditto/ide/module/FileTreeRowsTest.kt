@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import ditto.ide.gradle.GradleBuilds.CodeRoot
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
@@ -32,7 +33,7 @@ class FileTreeRowsTest {
         val root = directory.resolve("shared/src/main/kotlin")
         // Every directory open, as the person opened them.
         val open = Files.walk(directory).use { it.filter(Files::isDirectory).toList() }
-        val rows = rows(directory, open) { it == root }.map { "  ".repeat(it.depth) + it.label }
+        val rows = rows(directory, open) { if (it == root) CodeRoot.SOURCE else null }.map { "  ".repeat(it.depth) + it.label }
         assertEquals(
             listOf(
                 "scripts",
@@ -60,9 +61,27 @@ class FileTreeRowsTest {
         write("src/main/kotlin/com/Top.kt")
         val root = directory.resolve("src/main/kotlin")
         val open = Files.walk(directory).use { it.filter(Files::isDirectory).toList() }
-        val rows = rows(directory, open) { it == root }.map { "  ".repeat(it.depth) + it.label }
+        val rows = rows(directory, open) { if (it == root) CodeRoot.SOURCE else null }.map { "  ".repeat(it.depth) + it.label }
         assertEquals(
             listOf("src", "  main", "    kotlin", "      com", "        game", "          a", "            A.kt", "          b", "            B.kt", "        Top.kt"),
+            rows,
+        )
+    }
+
+    /** A source root's and a test root's rows say which they are (their icons), every other row neither, packages included. */
+    @Test
+    fun sourceAndTestRootsAreMarkedOnTheirRows() {
+        write("src/main/kotlin/game/Main.kt")
+        write("src/test/kotlin/game/MainTest.kt")
+        write("src/main/resources/a.txt")
+        val roots = mapOf(directory.resolve("src/main/kotlin") to CodeRoot.SOURCE, directory.resolve("src/test/kotlin") to CodeRoot.TEST)
+        val open = Files.walk(directory).use { it.filter(Files::isDirectory).toList() }
+        val rows = rows(directory, open) { roots[it] }.map { "  ".repeat(it.depth) + it.label + (it.root?.let { root -> " [$root]" } ?: "") }
+        assertEquals(
+            listOf(
+                "src", "  main", "    kotlin [SOURCE]", "      game", "        Main.kt", "    resources", "      a.txt",
+                "  test", "    kotlin [TEST]", "      game", "        MainTest.kt",
+            ),
             rows,
         )
     }

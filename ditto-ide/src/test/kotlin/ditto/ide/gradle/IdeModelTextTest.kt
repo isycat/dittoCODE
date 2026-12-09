@@ -57,4 +57,27 @@ class IdeModelTextTest {
         val sets = IdeModelText.read(text).sourceSets.associateBy { it.id }
         assertEquals(listOf("/repository/library.jar", "/b/a/build/generated/classes"), sets.getValue(":a:main").classpath)
     }
+
+    /** A test set is one compiled in test compilations alone: Java's `test`, and Kotlin's `commonTest` in every target's test. */
+    @Test
+    fun aSetCompiledInTestCompilationsAloneIsATestSet() {
+        val text = listOf(
+            "project\t:a\t/b/a",
+            "set\t:a\tmain\tsingle\t/b/a/src/main/kotlin\t",
+            "set\t:a\ttest\tsingle\t/b/a/src/test/kotlin\t",
+            "compilation\t:a\tmain\tjvm\tmain",
+            "compilation\t:a\ttest\tjvm\ttest",
+            "tests\t:a\ttest",
+            "project\t:k\t/b/k",
+            "set\t:k\tcommonMain\tmultiplatform\t/b/k/src/commonMain/kotlin\t",
+            "set\t:k\tcommonTest\tmultiplatform\t/b/k/src/commonTest/kotlin\t",
+            "compilation\t:k\tjvm/main\tjvm\tcommonMain",
+            "compilation\t:k\tjvm/test\tjvm\tcommonTest,commonMain",
+            "tests\t:k\tjvm/test",
+            "compilation\t:k\tjs/test\tjs\tcommonTest,commonMain",
+            "tests\t:k\tjs/test",
+        ).joinToString("\n")
+        val sets = IdeModelText.read(text).sourceSets.associateBy { it.id }
+        assertEquals(mapOf(":a:main" to false, ":a:test" to true, ":k:commonMain" to false, ":k:commonTest" to true), sets.mapValues { it.value.test })
+    }
 }

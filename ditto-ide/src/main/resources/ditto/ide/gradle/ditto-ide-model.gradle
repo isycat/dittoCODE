@@ -12,6 +12,7 @@
 //   filter <project> <set> <source directory> <kotlin|java> <includes> <excludes>
 //       (one source directory set's own patterns on a directory of it, Kotlin's or Java's; patterns joined by U+001F)
 //   compilation <project> <id> <platform> <its source sets, joined by commas>
+//   tests <project> <compilation>   (a test compilation: a Test task runs its classes, or it is associated with another)
 //   target <project> <compilation> <native|wasm> <its target: Kotlin/Native's (linux_x64), wasm's (js, wasi)> <the Kotlin/Native distribution>
 //   classpath <project> <compilation> <file>
 //   built <project> <compilation> <a file on its classpath from no repository: on it unless a project of the build makes it of its sources>
@@ -65,6 +66,8 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
         def sourceSets = project.extensions.findByName('sourceSets')
         if (sourceSets == null) return
         def compilations = kotlin?.hasProperty('target') ? kotlin.target.compilations : null
+        // The classes' directories the project's Test tasks run.
+        def tested = project.tasks.withType(org.gradle.api.tasks.testing.Test).collectMany { it.testClassesDirs.files } as Set
         sourceSets.each { set ->
             def kotlinSet = kotlin?.hasProperty('sourceSets') ? kotlin.sourceSets.findByName(set.name) : null
             def code = new LinkedHashSet<File>(set.java.srcDirs)
@@ -79,6 +82,7 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
             def jar = project.tasks.findByName(set.jarTaskName)
             if (jar != null && jar.hasProperty('archiveFile')) line('makes', project.path, set.name, jar.archiveFile.get().asFile.absolutePath)
             def compilation = compilations?.findByName(set.name)
+            if (set.output.classesDirs.files.any { it in tested } || (compilation != null && !associated(compilation).isEmpty())) line('tests', project.path, set.name)
             if (compilation != null) {
                 associated(compilation).each { line('sees', project.path, set.name, it.name) }
                 plugins(project, compilation, set.name, line)
@@ -100,6 +104,8 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
             target.compilations.each { compilation ->
                 def id = "${target.name}/${compilation.name}"
                 line('compilation', project.path, id, platform, compilation.allKotlinSourceSets*.name.join(','))
+                // Kotlin's test compilations are named `test` (Android's `<variant>UnitTest`) and see their main's internals.
+                if (compilation.name == 'test' || !associated(compilation).isEmpty()) line('tests', project.path, id)
                 // The IDE analyses JVM, Kotlin/Native and wasm code (not JavaScript's).
                 if (!(platform in ['jvm', 'androidJvm', 'native', 'wasm'])) return
                 def task = compileTask(project, compilation)

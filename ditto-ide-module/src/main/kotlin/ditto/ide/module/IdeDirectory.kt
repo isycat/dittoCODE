@@ -1,5 +1,7 @@
 package ditto.ide.module
 
+import ditto.ide.gradle.GradleBuilds
+import ditto.ide.gradle.GradleBuilds.CodeRoot
 import toolkit.files.path
 import toolkit.files.filePath
 import androidx.compose.ui.input.key.KeyEvent
@@ -35,13 +37,16 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     }
 
     /**
-     * Whether [dir] is a source root, whose directories are packages: one its build names ([ditto.ide.gradle.GradleBuilds]),
-     * else `kotlin` or `java` in a source set's directory of `src`.
+     * What [dir] is as a source root, whose directories are packages: one its build names ([ditto.ide.gradle.GradleBuilds]),
+     * a source set's or a test set's; else, before the build is read, `kotlin` or `java` in a source set's directory of
+     * `src`, a test set's where that set is named as Gradle's are (`test`, `<name>Test`). Null where it is none.
      */
-    fun isSourceRoot(dir: Path): Boolean {
-        if (ditto.ide.gradle.GradleBuilds.isCodeRoot(dir)) return true
+    fun sourceRootOf(dir: Path): CodeRoot? {
+        GradleBuilds.codeRootOf(dir)?.let { return it }
         val name = dir.fileName?.toString()
-        return (name == "kotlin" || name == "java") && dir.parent?.parent?.fileName?.toString() == "src"
+        val set = dir.parent?.takeIf { it.parent?.fileName?.toString() == "src" }?.fileName?.toString() ?: return null
+        if (name != "kotlin" && name != "java") return null
+        return if (set == "test" || set.endsWith("Test")) CodeRoot.TEST else CodeRoot.SOURCE
     }
 
     /** A click on [file]: its tab in front as a preview, the keyboard staying in the tree. */
