@@ -51,4 +51,7 @@ place in a Gradle build.
   offline. Its errors are marked on the value or key they are about; completion of tables, keys (those not there yet)
   and values (`enum`, `const`, booleans, `default`), in an inline table too; hover with the title and description.
   Completion and hover use the schemas the problems pass has read, so they never wait on the web.
-- Next: `libs.` accessors in build scripts going to their catalog entries, structure.
+- Done: a catalog's accessors in build scripts (`libs.acme.core`, `libs.versions.acme`, `libs.plugins.acme.gen`,
+  `libs.bundles.x`) go to their entries in `gradle/<name>.versions.toml` with Ctrl+click and Go to Definition, as
+  IntelliJ's Gradle support takes them; a group's name goes to its first entry.
+- Next: structure.

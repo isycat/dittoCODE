@@ -406,8 +406,9 @@ object KotlinColouring {
             dialect.definition(current.resolved.file, file, offset, declaration, pathOf)?.let { (path, at) -> return Location(path, at) }
         }
         if (declaration == null) {
-            // A library's declaration: in its source.
+            // A library's declaration: in its source; a version catalog's accessor, in its catalog.
             val symbol = KotlinColours.symbolAt(current.resolved, offset) ?: return null
+            KotlinColours.nameAt(current.resolved, offset)?.let { name -> CatalogAccessors.definition(file, name, symbol) }?.let { return it }
             val (path, found) = libraryDeclaration(current, symbol, fetch) ?: return null
             return Location(path, ((found as? org.jetbrains.kotlin.psi.KtNamedDeclaration)?.nameIdentifier ?: found).textRange.startOffset)
         }

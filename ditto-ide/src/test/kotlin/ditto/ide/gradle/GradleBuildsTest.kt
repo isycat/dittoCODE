@@ -210,6 +210,41 @@ class GradleBuildsTest {
     }
 
     /**
+     * A version catalog's accessors in a build script resolve, and each goes to its entry in `gradle/libs.versions.toml`,
+     * as IntelliJ's Gradle support takes them: a library's, a group's (its first entry), a version's, a plugin's.
+     */
+    @Test
+    fun aCatalogsAccessorsGoToTheirEntries() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"game\"\n")
+        val catalogText = "[versions]\nacme = \"1.2\"\n\n[libraries]\nacme-core = { module = \"acme:core\", version.ref = \"acme\" }\nacme-extra = \"acme:extra:1.2\"\n\n" +
+            "[plugins]\nacme-gen = { id = \"acme.gen\", version.ref = \"acme\" }\n"
+        val catalog = write("gradle/libs.versions.toml", catalogText)
+        val scriptText = "plugins {\n    java\n}\n\ndependencies {\n    implementation(libs.acme.core)\n    implementation(libs.acme.extra)\n}\n\n" +
+            "val version: String = libs.versions.acme.get()\nval generator = libs.plugins.acme.gen\n"
+        val root = build.toRealPath()
+        val script = root.resolve(build.relativize(write("build.gradle.kts", scriptText)))
+        assertNotNull(GradleBuilds.buildOf(script))
+        assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")
+        assertEquals(emptyList(), errorsIn(script, scriptText))
+        val editor = CodeEditor(scriptText, ditto.ide.code.languages.KotlinLanguage)
+        val toml = root.resolve(build.relativize(catalog))
+        for ((at, entry) in listOf(
+            scriptText.indexOf("core)") to "acme-core",
+            scriptText.indexOf("extra)") to "acme-extra",
+            scriptText.indexOf("acme.core") to "acme-core",
+            scriptText.indexOf("acme.get") to "acme =",
+            scriptText.indexOf("gen\n") to "acme-gen",
+        )) {
+            val found = assertNotNull(KotlinColouring.definition(editor, script, scriptText, at, null, emptyMap()), "the entry of $entry, from $at")
+            assertEquals(toml, found.file)
+            assertEquals(catalogText.indexOf(entry), found.offset, "at $entry's key")
+        }
+    }
+
+    /**
      * A build's `buildSrc` is a build of its own, read with the Gradle of the build around it: its code is analysed
      * with what Gradle compiles it against (the Gradle API), not as code of no source set.
      */
