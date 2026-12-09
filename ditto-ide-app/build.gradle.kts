@@ -48,6 +48,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("ditto.ide.gradle.read", "false")
     systemProperty("sun.java2d.d3d", "false")
     providers.gradleProperty("ditto.ide.captures").orNull?.let { systemProperty("ditto.ide.captures", it) }
+    // The start measures, run when asked (StartInteractionBenchmark).
+    for (name in listOf("ditto.ide.bench", "ditto.ide.bench.project", "ditto.ide.bench.file", "ditto.ide.bench.keys", "ditto.ide.bench.again", "ditto.ide.bench.second")) providers.gradleProperty(name).orNull?.let { systemProperty(name, it) }
 }
 
 tasks.named<Test>("integrationTest") {

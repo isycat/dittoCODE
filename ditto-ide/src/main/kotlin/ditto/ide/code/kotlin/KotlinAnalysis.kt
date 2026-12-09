@@ -490,14 +490,15 @@ class KotlinAnalysis(
      * Resolves [target] against [others], the module's other sources: every file's declarations, the target's bodies.
      * With [checks], the target is checked as the compiler checks it, its diagnostics (and, with [checkDialects], what
      * the compilers of the [KotlinDialect]s whose code it declares find) given; without, it is only resolved, as completion needs it, which IntelliJ's completion
-     * does without diagnostics too: the checks are a quarter of a warm analysis.
+     * does without diagnostics too: the checks are a quarter of a warm analysis. [stop], asked before each file of each
+     * phase, ends it with a [java.util.concurrent.CancellationException], as when the text or its build changed.
      */
     @Synchronized
-    fun analyse(target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true): Resolved? {
+    fun analyse(target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true, stop: () -> Boolean = { false }): Resolved? {
         val started = System.nanoTime()
         val file = parse(target.name, target.text)
         val parsed = others.mapTo(ArrayList()) { parse(it.name, it.text) }
-        val session = moduleSessions(others, parsed, bodies = { false }).session
+        val session = moduleSessions(others, parsed, bodies = { false }, stop).session
         val files = listOf(file) + parsed
         val sessionFiles = listOf(file) + parsed.filterIndexed { i, _ -> !others[i].dependency }
         val sessionsMade = System.nanoTime()
@@ -505,7 +506,7 @@ class KotlinAnalysis(
         // Every file's declarations are resolved, so the target's references to them resolve, but only the target's
         // bodies (FirTotalResolveProcessor's phases, the body phases given the target alone); only the target is checked,
         // as only its diagnostics show.
-        val firFiles = session.buildFirFromKtFiles(sessionFiles)
+        val firFiles = buildFir(session, sessionFiles, stop)
         val fir = firFiles.firstOrNull { (it.source as? KtPsiSourceElement)?.psi === file } ?: return null
         // Code of a dialect with a compiler of its own is checked by that compiler too, over the module's IR, as
         // compiling it would: every file's body is resolved with the target's (its code may use other files'
@@ -513,12 +514,13 @@ class KotlinAnalysis(
         // code is known once supertypes are, before any body is resolved.
         var dialects = emptyList<KotlinDialect>()
         var checked = emptyList<FirFile>()
-        val scopeSession = resolve(session, firFiles) {
+        val scopeSession = resolve(session, firFiles, stop) {
             if (checks && checkDialects && platform.jvm) dialects = KotlinDialects.all.filter { it.declares(session, fir) }
             if (dialects.isNotEmpty()) checked = listOf(fir) + firFiles.filter { it !== fir }
             checked.ifEmpty { listOf(fir) }
         }
         val resolvedAt = System.nanoTime()
+        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
         if (checks) {
             session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
             // The JVM's own checks, which the compiler runs after the common ones.
@@ -609,7 +611,7 @@ class KotlinAnalysis(
                 lastMade.remove(module.name)
                 val session = sourceSession(dependencies, Name.special("<${module.name} of $MODULE>"), friends, dependsOn, librariesOf(module.classpath))
                 val files = own.map(parsed::get)
-                val firOfFile = session.buildFirFromKtFiles(files).associateBy { (it.source as KtPsiSourceElement).psi }
+                val firOfFile = buildFir(session, files, stop).associateBy { (it.source as KtPsiSourceElement).psi }
                 val firFiles = files.map(firOfFile::getValue)
                 val scope = resolve(session, firFiles, withBodies.sorted().map(firFiles::get), stop)
                 Made(module.use, module.classpath, texts, over, withBodies, files, firFiles, session, scope).also { lastMade[module.name] = it }
@@ -633,6 +635,15 @@ class KotlinAnalysis(
         fun used(use: Module.Use) = byModule.keys.filter { it.use == use }.sortedWith(compareBy({ it in dependedOn }, { byModule.getValue(it).first() })).map(made::getValue)
         val session = sourceSession(used(Module.Use.DEPENDENCY), rootName, used(Module.Use.FRIEND), used(Module.Use.DEPENDS_ON), librariesOf(moduleClasspath))
         return Sessions(session, made, scopes, firOf)
+    }
+
+    /**
+     * [files]' trees, built and recorded in [session] file by file, as `buildFirFromKtFiles` builds them: [stop], asked
+     * before each, ends it with a [java.util.concurrent.CancellationException], as building a module's trees takes a second.
+     */
+    private fun buildFir(session: FirSession, files: List<KtFile>, stop: () -> Boolean): List<FirFile> = files.flatMap { file ->
+        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+        session.buildFirFromKtFiles(listOf(file))
     }
 
     /**
@@ -687,7 +698,7 @@ class KotlinAnalysis(
         val session = sessions.session
         val firOf = sessions.firOf
         val own = files.indices.filter { !sources[it].dependency }
-        val firFiles = session.buildFirFromKtFiles(own.map(files::get))
+        val firFiles = buildFir(session, own.map(files::get), stop)
         for (fir in firFiles) ((fir.source as? KtPsiSourceElement)?.psi as? KtFile)?.let { firOf[it] = fir }
         val scopeSession = resolve(session, firFiles, own.filter(bodies).map { firOf.getValue(files[it]) }, stop)
         return files.mapIndexed { i, file ->

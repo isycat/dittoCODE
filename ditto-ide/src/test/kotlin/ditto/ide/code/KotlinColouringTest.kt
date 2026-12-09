@@ -122,6 +122,33 @@ class KotlinColouringTest {
     }
 
     /**
+     * An analysis whose text or build changed is stopped wherever it is (IDE-31): at each file of each phase, its trees
+     * included, so the next one waits for none; and stopping leaves nothing behind that changes the next one's marks.
+     */
+    @Test
+    fun aStoppedAnalysisEndsWhereItIsAndTheNextGivesWhatAnUnstoppedOneGives() {
+        val declared = "package game\n\nclass Bag(val items: List<String>) {\n    val first get() = items.firstOrNull()?.length\n}\n"
+        val used = "package game\n\nfun use(bag: Bag?): Int = bag?.first ?: bag!!.items.size\n"
+        val others = listOf(KotlinAnalysis.Source("Bag.kt", declared), KotlinAnalysis.Source("Other.kt", "package game\n\nval other = listOf(1).size\n"))
+        val target = KotlinAnalysis.Source("Use.kt", used)
+        KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
+            val unstopped = KotlinColours.marks(analysis.analyse(target, others)!!).map { Triple(it.start, it.end, it.key) }
+            assertTrue(unstopped.isNotEmpty(), "there are marks to compare")
+            // How often a whole analysis asks: each ask is a place it can stop.
+            var asks = 0
+            analysis.analyse(target, others, stop = { asks++; false })
+            assertTrue(asks > others.size + 1, "it asks before each file's tree and each phase, $asks times")
+            for (at in 0 until asks) {
+                var asked = 0
+                val stopped = runCatching { analysis.analyse(target, others, stop = { asked++ == at }) }.exceptionOrNull()
+                assertTrue(stopped is java.util.concurrent.CancellationException, "stopped at ask $at: $stopped")
+                assertEquals(at + 1, asked, "it stops at the ask that said so")
+                assertEquals(unstopped, KotlinColours.marks(analysis.analyse(target, others)!!).map { Triple(it.start, it.end, it.key) }, "the analysis after one stopped at ask $at")
+            }
+        }
+    }
+
+    /**
      * An analysed file's marks are kept beside its project (ditto.ide.code.kotlin.StoredMarks), and given for the
      * same text with the same module and libraries only: what is kept is what a fresh analysis of those inputs gives.
      */

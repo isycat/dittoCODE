@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeEditor
@@ -346,7 +347,8 @@ object KotlinColouring {
                         withContext(dispatcher) {
                             started = true
                             colouringWaits.decrementAndGet()
-                            runCatching { colour(editor, file, text, sourceDirectory, opened) }
+                            // Stopped where its text or build changed meanwhile: the next analysis waits for none.
+                            runCatching { colour(editor, file, text, sourceDirectory, opened, stop = { !isActive }) }
                         }
                     } finally {
                         // Cancelled before it ran, it waits no longer.
@@ -1122,7 +1124,7 @@ object KotlinColouring {
     }
 
     /** The marks and problems for [file] holding [text]. Runs on the analysis thread. */
-    private fun colour(editor: CodeEditor, file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): Colouring {
+    private fun colour(editor: CodeEditor, file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, stop: () -> Boolean = { false }): Colouring {
         val started = System.nanoTime()
         release?.cancel(false)
         val target = file.toAbsolutePath().normalize()
@@ -1131,7 +1133,7 @@ object KotlinColouring {
         val environment = libraries(target, sources)
         val analysis = analysisFor(environment)
         // A library's source, read only, is none of the module's: its dialects' code is not checked.
-        val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target))
+        val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), stop = stop)
             ?: error("the compiler gave no tree for ${target.fileName}")
         val waits = awaitsModel(target)
         val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = !waits))

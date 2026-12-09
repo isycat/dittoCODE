@@ -32,8 +32,9 @@ internal object GradleSync {
                 .setStandardOutput(output).setStandardError(output)
                 .withArguments(*arguments)
                 .get()
-            // The IDE's own model, asked of each project: its source sets, multiplatform ones too, each configuration
-            // resolved alone; and the builds the build includes.
+            // One Gradle run: the IDE's own model, asked of each project (its source sets, multiplatform ones too, each
+            // configuration resolved alone), the builds the build includes, and the classpath of every script, as the
+            // run configured them. Not in classpath mode, which configures a broken build leniently, as if it were whole.
             val ide = runCatching {
                 connection.action(IdeModelAction()).withCancellationToken(cancel.token())
                     .apply { if (java != null) setJavaHome(java) }
@@ -42,11 +43,16 @@ internal object GradleSync {
                     .withArguments("--init-script", initScript(root).path)
                     .run()
             }
-            // As IntelliJ asks for it: the classpath of every script, without running the scripts' bodies again. Gradle
-            // gives it where the build fails to configure too (classpath mode is lenient), each script with what it
-            // compiles against up to the failure: a broken build's scripts still resolve the Gradle API and their plugins.
-            val scripts = runCatching { model(KotlinDslScriptsModel::class.java, "-Dorg.gradle.kotlin.dsl.provider.mode=classpath") }.getOrNull()
-            val read = ide.getOrElse { throw GradleFailure(it, output, scripts?.let(::scriptsOf).orEmpty()) }
+            val read = ide.getOrElse { failure ->
+                // As IntelliJ asks for it, in classpath mode, Gradle gives the scripts' model where the build fails to
+                // configure too, each script with what it compiles against up to the failure: a broken build's scripts
+                // still resolve the Gradle API and their plugins.
+                val scripts = runCatching { model(KotlinDslScriptsModel::class.java, CLASSPATH_MODE) }.getOrNull()
+                throw GradleFailure(failure, output, scripts?.let(::scriptsOf).orEmpty())
+            }
+            // Where the run gave no scripts' model, it is asked for alone, as where the build fails.
+            val scripts = read.scripts?.map { GradleModel.Script(it.file, it.classpath, it.imports) }
+                ?: runCatching { model(KotlinDslScriptsModel::class.java, CLASSPATH_MODE) }.getOrNull()?.let(::scriptsOf)
             return model(root, IdeModelText.read(read.lines.joinToString("\n")), read.included, scripts)
         }
     }
@@ -103,13 +109,16 @@ internal object GradleSync {
     class GradleFailure(cause: Throwable, output: ByteArrayOutputStream, val scripts: List<GradleModel.Script> = emptyList()) :
         Exception((cause.cause?.message ?: cause.message ?: "Gradle failed") + "\n" + output.toString().takeLast(4_000), cause)
 
+    /** Has Gradle give the Kotlin DSL's scripts model leniently, without running the scripts' bodies again, as IntelliJ asks for it. */
+    private const val CLASSPATH_MODE = "-Dorg.gradle.kotlin.dsl.provider.mode=classpath"
+
     private fun scriptsOf(scripts: KotlinDslScriptsModel): List<GradleModel.Script> = scripts.scriptModels.map { (file, script) ->
         GradleModel.Script(file.path, script.classPath.map(File::getPath), script.implicitImports)
     }
 
     /** The model of the IDE's own model ([IdeModelText]), the builds the build includes and its scripts' model (where Gradle gave it). */
-    private fun model(root: Path, ide: IdeModelText.Read, included: List<String>, scripts: KotlinDslScriptsModel?): GradleModel {
-        val scriptModels = scripts?.let(::scriptsOf).orEmpty()
+    private fun model(root: Path, ide: IdeModelText.Read, included: List<String>, scripts: List<GradleModel.Script>?): GradleModel {
+        val scriptModels = scripts.orEmpty()
         val rootFile = root.toFile()
         val buildFiles = (
             listOf("settings.gradle.kts", "settings.gradle", "gradle.properties", "gradle/wrapper/gradle-wrapper.properties").map { rootFile.resolve(it).path } +
@@ -148,8 +157,14 @@ interface IdeModel {
  * Gradle's daemon.
  */
 internal class IdeModelAction : org.gradle.tooling.BuildAction<IdeModelAction.Result> {
-    /** Each project's model's text, and the directories of the builds the build includes. */
-    class Result(val lines: List<String>, val included: List<String>) : java.io.Serializable
+    /**
+     * Each project's model's text, the directories of the builds the build includes, and each Kotlin DSL script's
+     * classpath and imports, null where Gradle gave no scripts' model.
+     */
+    class Result(val lines: List<String>, val included: List<String>, val scripts: List<Script>?) : java.io.Serializable
+
+    /** A Kotlin DSL script's path, the classpath it compiles against, and its implicit imports. */
+    class Script(val file: String, val classpath: List<String>, val imports: List<String>) : java.io.Serializable
 
     /** One project's model's text. */
     private class Of(val project: org.gradle.tooling.model.gradle.BasicGradleProject) : org.gradle.tooling.BuildAction<String?> {
@@ -161,6 +176,9 @@ internal class IdeModelAction : org.gradle.tooling.BuildAction<IdeModelAction.Re
         val actions = build.projects.map(::Of)
         val parallel = runCatching { controller.getCanQueryProjectModelInParallel(IdeModel::class.java) }.getOrDefault(false)
         val texts = if (parallel) controller.run(actions) else actions.map { it.execute(controller) }
-        return Result(texts.filterNotNull(), build.includedBuilds.map { it.rootProject.projectDirectory.path })
+        val scripts = runCatching { controller.findModel(KotlinDslScriptsModel::class.java) }.getOrNull()?.scriptModels?.map { (file, script) ->
+            Script(file.path, script.classPath.map(File::getPath), script.implicitImports.toList())
+        }
+        return Result(texts.filterNotNull(), build.includedBuilds.map { it.rootProject.projectDirectory.path }, scripts)
     }
 }
