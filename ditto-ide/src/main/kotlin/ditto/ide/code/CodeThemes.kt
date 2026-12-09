@@ -105,9 +105,11 @@ object CodeThemes {
     /**
      * At editor start: loads the saved theme choice (GitHub Dark Default if none), finds its font's faces and prepares
      * every language's colouring under it before publishing it, so the first code editor is already coloured, then
-     * lists the available themes. If the theme cannot be loaded, code shows in ditto Dark.
+     * lists the available themes. If the theme cannot be loaded, code shows in ditto Dark. The languages in [first] (those of
+     * the files the program opens with) are made ready before the theme is published and the rest after, so those files
+     * show in it without waiting on every other language's grammar.
      */
-    fun ensureLoaded() {
+    fun ensureLoaded(first: Collection<Language> = emptyList()) {
         if (loaded) return
         loaded = true
         later {
@@ -119,8 +121,9 @@ object CodeThemes {
             // Its font's faces found before the first view asks for them, off AWT's event thread (CodeFaces.find).
             runCatching { CodeFaces.find(withChosenFamily(theme?.font ?: DEFAULT_FONT).families) }
             if (theme != null) {
-                colourReady(theme)
+                if (first.isEmpty()) colourReady(theme) else colourReady(theme, first)
                 publish { chosen = theme; currentId = id }
+                if (first.isNotEmpty()) colourReady(theme, Language.all - first.toSet(), settle = false)
             }
             look()
         }
@@ -150,10 +153,10 @@ object CodeThemes {
      * Makes every language's colouring under [theme] ready, its grammars read and compiled ([TextMateWarmup]), so a code
      * editor shows in it coloured from its first frame, never plain or in the theme before.
      */
-    private fun colourReady(theme: CodeTheme) {
+    private fun colourReady(theme: CodeTheme, languages: Collection<Language> = Language.all, settle: Boolean = true) {
         val textMate = theme.textMate
-        for (language in Language.all) if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.readyLexer()
-        TextMateWarmup.settle()
+        for (language in languages) if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.readyLexer()
+        if (settle) TextMateWarmup.settle()
     }
 
     /** Looks for the themes to choose among again, where the last look was a while ago; [found] changes once it has. */
