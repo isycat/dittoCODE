@@ -161,8 +161,8 @@ class MarkdownLiveTest {
             fun rightOfTheBlock(image: org.jetbrains.skia.Image): Int {
                 val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
                 val page = bitmap.getColor(bitmap.width - 1, 0)
-                // The block ends 52 px before the view's right edge, as the preview's body padding puts it.
-                return (bitmap.width - 50 until bitmap.width).sumOf { x -> (0 until bitmap.height).count { y -> bitmap.getColor(x, y) != page } }
+                // The block ends 32 px before the view's right edge, as the page's padding puts it.
+                return (bitmap.width - 30 until bitmap.width).sumOf { x -> (0 until bitmap.height).count { y -> bitmap.getColor(x, y) != page } }
             }
             val away = scene.render()
             save(away, "markdown-live-code-overflow.png")
@@ -171,7 +171,7 @@ class MarkdownLiveTest {
             editor.selectOne(editor.buffer.placeOf(text.indexOf(long) + long.length))
             scene.frames(5)
             val caret = view.caretRect(editor.primary.caret)
-            assertTrue(caret.left in 52f..448f, "the caret inside the block: ${caret.left}")
+            assertTrue(caret.left in 32f..468f, "the caret inside the block: ${caret.left}")
             val end = scene.render()
             save(end, "markdown-live-code-overflow-caret-at-end.png")
             assertEquals(0, rightOfTheBlock(end), "pixels drawn right of the code block, scrolled")

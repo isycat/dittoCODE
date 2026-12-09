@@ -13,11 +13,14 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeBytes
 import org.junit.jupiter.api.Test
 
-/** Markdown rendered off the screen, as VS Code's preview renders it, for side-by-side comparison with VS Code's own. */
+/**
+ * Markdown rendered off the screen, for side-by-side comparison with GitHub's rendering of the same files (GitHub's HTML
+ * for the file in github-markdown-css 5.9.0, drawn by Chromium at the same width and in the same fonts).
+ */
 class MarkdownViewTest {
     private val resources = Path.of(System.getProperty("user.dir")).resolve("src/test/resources")
 
-    /** [theme]'s rendering of the sample, [width] by [height] CSS pixels at one pixel each, as Edge draws VS Code's. */
+    /** [theme]'s rendering of the sample, [width] by [height] CSS pixels at one pixel each. */
     private fun render(theme: CodeTheme, name: String = "sample", width: Int = 1000, height: Int = 1600): org.jetbrains.skia.Image {
         val text = resources.resolve("markdown/$name.md").readText()
         val state = MarkdownViewState()
@@ -42,10 +45,10 @@ class MarkdownViewTest {
     fun theSampleRendersUnderGreen() {
         val captures = CodeScene.captures ?: return
         val green = VsCodeThemes.fromSettings(resources.resolve("themes/green.vscode-settings.jsonc").readText(), "green", "test", install = null)
-        for (name in listOf("sample", "mini")) {
-            val file = captures.resolve("markdown-$name-green.png")
+        for ((name, height) in listOf("sample" to 1600, "mini" to 1600, "project-tenets" to 2400, "documents/3d-mice" to 3000)) {
+            val file = captures.resolve("markdown-${name.substringAfterLast('/')}-green.png")
             file.parent.createDirectories()
-            file.writeBytes(render(green, name).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            file.writeBytes(render(green, name, height = height).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
     }
 }

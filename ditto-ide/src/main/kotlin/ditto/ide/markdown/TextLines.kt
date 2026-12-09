@@ -33,9 +33,11 @@ private const val INLINE_CONTENT_TAG = "androidx.compose.foundation.text.inlineC
  * Text set line under line as a browser sets it: broken into lines at [maxWidth] as Compose breaks it, then each line
  * drawn so its baseline stands at the pixel Chromium's would, `lineHeight` CSS pixels below the last and [baseline]
  * below its line's top, from where the text stands in the document ([place]'s origin, [inset] below it). Compose's own
- * multi-line text rounds every line to whole pixels, so lines of 22.4 px drift a pixel every few; here they do not. Each
+ * multi-line text rounds every line to whole pixels, so lines of 19.72 px drift a pixel every few; here they do not. Each
  * line is ordinary text, so it is selected, copied and its links followed as any is. Tells [report] its exact height,
- * [extra] pixels added.
+ * [extra] pixels added. A line holding one of [boxes] (inline code in its own font and line height) reaches as high
+ * and as low as the box does where that is beyond the line's own, as a browser's line box does; one holding a picture
+ * taller than the line is as tall as the picture.
  *
  * [decorate] draws behind a line, given the line's layout and its start offset in the whole text. With a [leaf] (live
  * view), line geometry is recorded in [TextHits], and the leaf draws selections behind the text and carets over it.
@@ -52,6 +54,7 @@ internal fun TextLines(
     inset: Float = 0f,
     extra: Float = 0f,
     softWrap: Boolean = true,
+    boxes: List<InlineBox> = emptyList(),
     inlineContent: Map<String, InlineTextContent> = emptyMap(),
     decorate: DrawScope.(layout: TextLayoutResult, start: Int) -> Unit = { _, _ -> },
     leaf: Leaf? = null,
@@ -108,18 +111,35 @@ internal fun TextLines(
             return layout.getHorizontalPosition(visible, usePrimaryDirection = true).roundToInt().coerceAtMost(placeables[i].width)
         }
         val origin = (place.origin + inset * density)
-        val step = lineHeight * density
-        // A line holding something taller than a line, a picture, is as tall as that; the lines below it follow.
-        val taller = FloatArray(placeables.size + 1)
-        for (i in placeables.indices) taller[i + 1] = taller[i] + (placeables[i].height - step).coerceAtLeast(0f)
-        val firsts = IntArray(placeables.size) { i -> placeables[i][FirstBaseline].takeIf { it != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: 0 }
-        val ys = IntArray(placeables.size) { i ->
-            if (taller[i + 1] > taller[i]) (origin + i * step + taller[i]).roundToInt() - origin.roundToInt()
-            else (origin + i * step + taller[i] + baseline * density).roundToInt() - firsts[i] - origin.roundToInt()
+        // Each line's top, its baseline below that and its height, in pixels at fractions of one; the lines below a
+        // taller line follow it.
+        val count = placeables.size
+        val tops = FloatArray(count + 1)
+        val aboves = FloatArray(count)
+        val pictured = BooleanArray(count)
+        for (i in 0 until count) {
+            var above = baseline
+            var below = lineHeight - baseline
+            for (box in boxes) if (box.start < lines[i].second && box.end > lines[i].first) {
+                above = kotlin.math.max(above, box.above)
+                below = kotlin.math.max(below, box.below)
+            }
+            var tall = (above + below) * density
+            if (placeables[i].height > tall) {
+                tall = placeables[i].height.toFloat()
+                pictured[i] = true
+            }
+            aboves[i] = above * density
+            tops[i + 1] = tops[i] + tall
         }
-        report?.height = placeables.size * lineHeight + taller[placeables.size] / density + extra
+        val firsts = IntArray(count) { i -> placeables[i][FirstBaseline].takeIf { it != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: 0 }
+        val ys = IntArray(count) { i ->
+            if (pictured[i]) (origin + tops[i]).roundToInt() - origin.roundToInt()
+            else (origin + tops[i] + aboves[i]).roundToInt() - firsts[i] - origin.roundToInt()
+        }
+        report?.height = tops[count] / density + extra
         val layoutWidth = if (width == Constraints.Infinity) placeables.indices.maxOfOrNull(::shownWidth) ?: 0 else width
-        val height = (origin + placeables.size * step + taller[placeables.size]).roundToInt() - origin.roundToInt()
+        val height = (origin + tops[count]).roundToInt() - origin.roundToInt()
         val xs = IntArray(placeables.size) { i ->
             when (style.textAlign) {
                 TextAlign.Center -> (layoutWidth - shownWidth(i)) / 2
@@ -133,8 +153,8 @@ internal fun TextLines(
                 hits.ends[i] = line.second
                 hits.xs[i] = xs[i]
                 // Line box: from this line's top to the next line's top, as browsers size carets and selections.
-                hits.tops[i] = ((origin + i * step + taller[i]).roundToInt() - origin.roundToInt()).toFloat()
-                hits.bottoms[i] = ((origin + (i + 1) * step + taller[i + 1]).roundToInt() - origin.roundToInt()).toFloat()
+                hits.tops[i] = ((origin + tops[i]).roundToInt() - origin.roundToInt()).toFloat()
+                hits.bottoms[i] = ((origin + tops[i + 1]).roundToInt() - origin.roundToInt()).toFloat()
                 hits.baselines[i] = (ys[i] + firsts[i]).toFloat()
             }
             hits.length = text.length
@@ -144,6 +164,12 @@ internal fun TextLines(
         }
     }
 }
+
+/**
+ * An inline box in a text from [start] to [end], reaching [above] CSS pixels over its baseline and [below] under it,
+ * half its own line's extra height each way as Chromium shares it.
+ */
+internal class InlineBox(val start: Int, val end: Int, val above: Float, val below: Float)
 
 /** [content] no wider than [room] pixels, as tall as that scale leaves it. */
 private fun fitted(content: InlineTextContent, room: Float, density: Float, fontScale: Float): InlineTextContent {

@@ -28,7 +28,8 @@ class AnimatedImageViewTest {
                 val image = scene.render(++time * 16_666_667L)
                 System.getenv("DITTOCODE_TEST_SHOTS")?.let { java.io.File(it, "anim-${file.substringAfterLast('.')}.png").writeBytes(image.encodeToData()!!.bytes) }
                 val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
-                val colour = bitmap.getColor(64, 25)
+                // Inside the picture, which stands at the page padding's 32 px from the top and left.
+                val colour = bitmap.getColor(44, 46)
                 val r = org.jetbrains.skia.Color.getR(colour); val g = org.jetbrains.skia.Color.getG(colour); val b = org.jetbrains.skia.Color.getB(colour)
                 when {
                     r > 150 && g < 80 && b < 80 -> seen += "red"

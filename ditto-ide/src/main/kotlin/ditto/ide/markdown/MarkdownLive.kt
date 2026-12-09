@@ -5,7 +5,6 @@ import toolkit.ui.wheelLines
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -198,13 +197,10 @@ fun MarkdownLive(
             .pointerHoverIcon(state.pointerIcon)
             .pointerInput(state) { state.pointer(this, focusRequester) },
     ) {
-        // Same padding as the preview: html and body 26 px each side, body 1em on top.
-        LazyColumn(Modifier.fillMaxSize(), state = state.list, userScrollEnabled = false, contentPadding = PaddingValues(start = 52.dp, end = 52.dp, top = 14.dp)) {
+        // Laid out as the preview is: its padding, its gaps.
+        LazyColumn(Modifier.fillMaxSize(), state = state.list, userScrollEnabled = false, contentPadding = PAGE_PADDING) {
             itemsIndexed(items, key = { _, entry -> entry.id }) { index, entry ->
-                val margins = context.margins(entry.node, Nest())
-                val above = if (index == 0) margins.top else collapse(context.margins(items[index - 1].node, Nest()).bottom, margins.top)
-                val below = if (index == items.lastIndex) margins.bottom else 0f
-                LiveItem(state, entry, context, index, starts, above, below)
+                LiveItem(state, entry, context, index, starts, context.gapAbove(items.getOrNull(index - 1)?.node, entry.node), 0f)
             }
         }
         val layout = remember(state) {
