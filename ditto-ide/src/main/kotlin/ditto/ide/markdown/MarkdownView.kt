@@ -1,8 +1,8 @@
 package ditto.ide.markdown
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,16 +19,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -37,9 +35,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -59,17 +61,23 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeTheme
 import ditto.ide.code.Language
 import ditto.ide.code.LineTokens
 import ditto.ide.code.StyledLexer
 import ditto.ide.code.TokenStyle
 import ditto.ide.textmate.TextMateWarmup
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.isRegularFile
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.footnotes.FootnoteReference
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
@@ -87,6 +95,7 @@ import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.HtmlInline
+import org.commonmark.node.Image as ImageNode
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Link
 import org.commonmark.node.LinkReferenceDefinition
@@ -97,14 +106,8 @@ import org.commonmark.node.OrderedList
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
-import org.commonmark.node.ThematicBreak
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.io.path.isRegularFile
-import kotlin.math.max
-import kotlin.math.roundToInt
-import org.commonmark.node.Image as ImageNode
 import org.commonmark.node.Text as TextNode
+import org.commonmark.node.ThematicBreak
 
 /** What a [MarkdownView] has read: its [document], and the text it is of ([readText]); null for both until the first is read. */
 class MarkdownViewState {
@@ -816,11 +819,12 @@ private fun inlineContent(built: BuiltInline): Map<String, InlineTextContent> {
         // Each picture takes the room of its own size once it is read, a 1 sp mark until then; one read before takes
         // its room in the first frame, so a block drawn again (as each edit does) never lays out without it.
         val picture by key(id) { produceState(Pictures.kept(image), image.path, image.url) { value = Pictures.read(image) } }
-        // An animated one shows each frame its time, round and round, for as long as it is on the screen.
-        val bitmap by key(id, picture) {
-            produceState<ImageBitmap?>(picture?.first, picture) {
+        // An animated one shows each frame its time, round and round, for as long as it is on the screen. Only the
+        // drawing reads the frame: a new frame is drawn again, the text is not composed or laid out again.
+        val shown = picture?.first
+        val frame = key(id, picture) {
+            produceState<ImageBitmap?>(shown, picture) {
                 val read = picture ?: return@produceState
-                value = read.first
                 if (read.frames < 2) return@produceState
                 var at = 0
                 while (true) {
@@ -830,10 +834,15 @@ private fun inlineContent(built: BuiltInline): Map<String, InlineTextContent> {
                 }
             }
         }
-        val shown = bitmap
         val size = if (shown == null) Placeholder(1.sp, 1.sp, PlaceholderVerticalAlign.TextBottom)
         else with(density) { Placeholder(shown.width.toDp().toSp(), shown.height.toDp().toSp(), PlaceholderVerticalAlign.TextBottom) }
-        InlineTextContent(size) { _ -> shown?.let { Image(it, image.alt, Modifier.fillMaxSize()) } }
+        InlineTextContent(size) { _ ->
+            if (shown != null) Spacer(
+                Modifier.fillMaxSize().semantics { contentDescription = image.alt }.drawBehind {
+                    frame.value?.let { drawImage(it, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())) }
+                },
+            )
+        }
     }
     return padding + pictures
 }
