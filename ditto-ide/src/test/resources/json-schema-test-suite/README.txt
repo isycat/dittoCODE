@@ -1,0 +1,1 @@
+JSON Schema Test Suite (https://github.com/json-schema-org/JSON-Schema-Test-Suite) at e2a68a15cd490750fd6b95e604e4054d7d978d1f (2026-11-16): validation/tests, the required tests. MIT, LICENSE beside this file.
