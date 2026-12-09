@@ -127,6 +127,15 @@ class CodeDocument internal constructor(
 
     val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
 
+    init {
+        editor.buffer.listen { change ->
+            if (!sameAtLines) return@listen
+            val endBefore = change.oldEnd.line
+            changedTo = maxOf(change.newEnd.line, if (changedTo > endBefore) changedTo + change.lineDelta else change.newEnd.line)
+            changedFrom = minOf(changedFrom, change.start.line)
+        }
+    }
+
     /** Whether its language was set by hand ([FileLanguages]), not found from its name. */
     var languageChosen by mutableStateOf(FileLanguages.shared.chosen(this.file) != null)
         private set
@@ -165,11 +174,29 @@ class CodeDocument internal constructor(
 
     val name: String get() = path.substringAfterLast('/')
 
+    /**
+     * Whether its text differs from what is [saved]: told by their lengths where they differ, else by comparing only the
+     * lines changed since the two were last found the same, in place; the whole text is compared only where [saved]
+     * itself changed. A key typed in a huge file costs nothing here.
+     */
     val dirty: Boolean
         get() {
             val revision = editor.revision
+            val saved = saved
             if (revision != dirtyRevision || saved !== dirtySaved) {
-                dirtyNow = editor.text != saved
+                val buffer = editor.buffer
+                dirtyNow = when {
+                    buffer.length != saved.length -> true
+                    saved !== dirtySaved || !sameAtLines -> !buffer.contentEquals(saved)
+                    changedFrom > changedTo -> false
+                    else -> !buffer.regionMatches(changedFrom, changedTo, saved, buffer.offsetOf(Place(changedFrom, 0)))
+                }
+                if (!dirtyNow) {
+                    // The same again: what changes from here on is all that can differ.
+                    sameAtLines = true
+                    changedFrom = Int.MAX_VALUE
+                    changedTo = -1
+                } else if (saved !== dirtySaved) sameAtLines = false
                 dirtyRevision = revision
                 dirtySaved = saved
             }
@@ -178,6 +205,11 @@ class CodeDocument internal constructor(
     private var dirtyRevision = -1L
     private var dirtySaved: String? = null
     private var dirtyNow = false
+
+    // The lines changed since the text was last found to be what is saved ([sameAtLines]), in the text's lines as they stand.
+    private var sameAtLines = false
+    private var changedFrom = Int.MAX_VALUE
+    private var changedTo = -1
 
     /** Counts the times it was brought forward, so its code takes the keyboard. */
     var reveals by mutableIntStateOf(0)

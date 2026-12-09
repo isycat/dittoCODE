@@ -68,4 +68,30 @@ class TextBufferTest {
         assertEquals("line 6", buffer.line(505))
         assertEquals(buffer.text.length, buffer.length)
     }
+
+    @Test
+    fun itsLengthIsKeptThroughEveryChange() {
+        val buffer = TextBuffer("a\nbb\nccc")
+        val random = java.util.Random(40)
+        repeat(500) {
+            val a = buffer.placeOf(random.nextInt(buffer.length + 1))
+            val b = buffer.placeOf(random.nextInt(buffer.length + 1))
+            val put = listOf("", "x", "\n", "yz\nw", "\n\n").random(kotlin.random.Random(random.nextLong()))
+            if (random.nextBoolean()) buffer.replace(a, b, put) else buffer.apply(buffer.replace(a, b, put).inverse())
+            assertEquals(buffer.text.length, buffer.length)
+        }
+        buffer.reset("one\r\ntwo")
+        assertEquals(7, buffer.length)
+    }
+
+    @Test
+    fun linesCompareWithATextInPlace() {
+        val buffer = TextBuffer("one\ntwo\nthree")
+        kotlin.test.assertTrue(buffer.contentEquals("one\ntwo\nthree"))
+        kotlin.test.assertFalse(buffer.contentEquals("one\ntwo\nthreE"))
+        kotlin.test.assertFalse(buffer.contentEquals("one\ntwo\nthree\n"))
+        kotlin.test.assertTrue(buffer.regionMatches(1, 2, "XXXXtwo\nthree", 4))
+        kotlin.test.assertFalse(buffer.regionMatches(1, 2, "XXXXtwo three", 4))
+        kotlin.test.assertFalse(buffer.regionMatches(0, 1, "one\ntw", 0), "a text that ends first is not the same")
+    }
 }

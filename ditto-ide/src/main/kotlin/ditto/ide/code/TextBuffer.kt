@@ -101,8 +101,9 @@ class TextBuffer(text: String = "") {
     /** The last place in the text. */
     val end: Place get() = Place(lineCount - 1, lineLength(lineCount - 1))
 
-    /** How long the whole text is, line breaks counted as one each. */
-    val length: Int get() = offsetOf(end)
+    /** How long the whole text is, line breaks counted as one each; kept as it changes, so asking costs nothing. */
+    var length: Int = 0
+        private set
 
     /** The whole text, lines joined by `\n`. */
     val text: String
@@ -129,6 +130,27 @@ class TextBuffer(text: String = "") {
         out.append('\n').append(line(b.line), 0, b.column)
         return out.toString()
     }
+
+    /**
+     * Whether lines [from] to [to] (both included), joined by `\n`, are what [other] holds from [at]: compared in place,
+     * with nothing made, so a huge text compares at the speed of memory.
+     */
+    fun regionMatches(from: Int, to: Int, other: String, at: Int): Boolean {
+        var o = at
+        for (i in from..to) {
+            val line = lines[i]!!
+            if (i > from) {
+                if (o >= other.length || other[o] != '\n') return false
+                o++
+            }
+            if (!other.regionMatches(o, line, 0, line.length)) return false
+            o += line.length
+        }
+        return true
+    }
+
+    /** Whether the whole text is [other], compared in place ([regionMatches]). */
+    fun contentEquals(other: String): Boolean = other.length == length && regionMatches(0, lineCount - 1, other, 0)
 
     /** The lines as they stand, for another thread to read while this one goes on changing. */
     fun snapshot(): List<String> = Array(lineCount) { lines[it]!! }.asList()
@@ -215,6 +237,7 @@ class TextBuffer(text: String = "") {
             }
         }
         splice(a.line, removedLines, newLines)
+        length += inserted.length - change.removed.length
         startsKnown = minOf(startsKnown, a.line + 1)
         revision++
         for (listener in listeners.toTypedArray()) listener(change)
@@ -229,6 +252,7 @@ class TextBuffer(text: String = "") {
         lines = arrayOfNulls(maxOf(16, parts.size + parts.size / 4))
         for ((i, part) in parts.withIndex()) lines[i] = part
         lineCount = parts.size
+        length = parts.sumOf { it.length } + parts.size - 1
         startsKnown = 0
     }
 
