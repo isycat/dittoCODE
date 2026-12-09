@@ -269,11 +269,12 @@ starts, blocks and lands.
 - id: IDE-80
   title: 'Animated picture test counts frames decoded instead of timing them'
   area: ide
-  status: in-progress
+  status: done
   owner: 'Backlog thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQB1mqjFz3atibB1oFbE16Bd)'
   priority: P2
   difficulty: 2
   model: opus
   spec: 'PictureTest.eachFrameIsTheFrameDecodedAloneAndCostsOneFrame failed once in the full :ditto-ide:test run (31 ms against 5.8 ms per frame) and passed alone: a wall-clock assertion under load. Its gif''s frames were each whole, so none was drawn over the one before it and the chain it meant to check was never run.'
   accept: 'The test counts frames decoded (Picture.decoded): one per frame played, two for frame 1 after the loop jumps back, 150 for frame 149 alone; its gif''s frames each need the one before; it fails when every frame decodes its chain again; no wall time.'
+  landed: 82a9df3
 ```
