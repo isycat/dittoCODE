@@ -203,8 +203,8 @@ starts, blocks and lands.
 - id: IDE-57
   title: 'Markdown spacing at least as good as GitHubs'
   area: ide
-  status: open
-  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  status: queued
+  owner: 'Markdown Ctrl+hover thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3G9hu4TKd1fAPkvbjbN36g), after IDE-79'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 2
@@ -244,4 +244,26 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-08 01:37: ''We need the IDE core, the editor module, to be multiplatform and native BTW. Moonshine and the host etc need to support this. The host and frame need to also be multiplatform. We need editor modules to be native or JVM and/or multiplatform and moonshine and other apps using the host setup need to support that as well. Some of apps (e.g. Dittocad) are multiplatform including webassembly. Moonshine should also consume the editor module via gradle repo.isycat.com. The standalone is obviously a standalone app and that part must not be published to maven''. ditto-ide-module (the code editor: editing, colouring, folds, files, search) in commonMain for JVM, native and wasm. Kotlin analysis uses the Kotlin compiler, which runs only on the JVM: it stays a JVM service the editor talks to through an interface (in-process on JVM, a JVM helper process for native; none on wasm).'
   accept: 'Code editor module builds and its tests pass on JVM, native and wasm; native dittoCODE opens and colours a Kotlin file with resolution through the JVM service.'
+- id: IDE-78
+  title: 'Ctrl held over a Markdown link shows it as a link, with the hand'
+  area: ide
+  status: done
+  owner: 'Markdown Ctrl+hover thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3G9hu4TKd1fAPkvbjbN36g)'
+  priority: P0
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-09 12:04: "markdown: still no cursor change when i hold ctrl over a link, or change to the link visually". Feedback, affordance, consistency: as Ctrl over a name in code (IDE-29).'
+  accept: 'Live and source views: hand pointer and a visible link look while Ctrl is held over a link, gone when let go; the default theme shows names in code the same way. Unit tests with pictures.'
+  landed: aecfd96
+- id: IDE-79
+  title: 'Markdown code block lines stay inside the block: it scrolls sideways'
+  area: ide
+  status: done
+  owner: 'Markdown Ctrl+hover thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3G9hu4TKd1fAPkvbjbN36g)'
+  priority: P0
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-09 12:34: "bad rendering fail, no other markdown renderer does this" / "the text overflow i mean": code block lines ran past the blocks right edge.'
+  accept: 'As GitHub and VS Code: a long line in a code block stays inside the block, which scrolls sideways with a scrollbar; the caret is kept in sight; blocks that fit are pixel-identical. Test with pictures.'
+  landed: f4d3858
 ```
