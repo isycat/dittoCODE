@@ -53,8 +53,12 @@ class RustDocumentTest {
     @Test
     fun problemsShowAndGoAsTheyAreFixed() {
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs")))
+        val file = document.file.toAbsolutePath().normalize()
+        // What passed between rust-analyzer and the editor, said where a wait fails.
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
-            scene.renderUntil("rust-analyzer's problems") { document.hasErrors }
+            // Frames drawn only as answers come from rust-analyzer: nothing is looked at again and again.
+            scene.renderAsWorkComes("rust-analyzer's problems", said = notes) { document.hasErrors }
             // The wrong value made right and saved: rust-analyzer's own problem goes with the change, `cargo check`'s as it
             // runs again on saving, as in VS Code.
             val line = document.editor.buffer.line(5)
@@ -63,7 +67,7 @@ class RustDocumentTest {
                 document.editor.buffer.replace(Place(5, at), Place(5, at + 6), "add_one(1)")
                 document.save()
             }
-            scene.renderUntil("no problems once fixed") { !document.hasErrors }
+            scene.renderAsWorkComes("no problems once fixed", said = notes) { !document.hasErrors }
         }
     }
 

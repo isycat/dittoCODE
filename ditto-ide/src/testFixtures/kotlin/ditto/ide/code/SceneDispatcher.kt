@@ -22,10 +22,25 @@ import kotlin.coroutines.resume
 open class SceneDispatcher : CoroutineDispatcher() {
     private val queued = ConcurrentLinkedQueue<Runnable>()
 
+    // Released as work is queued, so a test can wait for it rather than look again and again.
+    private val arrived = java.util.concurrent.Semaphore(0)
+
     override fun isDispatchNeeded(context: CoroutineContext) = !java.awt.EventQueue.isDispatchThread()
 
     override fun dispatch(context: CoroutineContext, block: Runnable) {
         queued += block
+        arrived.release()
+    }
+
+    /**
+     * Waits, off AWT's event thread, until work was queued since it was last waited for, at most [timeoutNanos]: whether
+     * any was.
+     */
+    fun awaitQueued(timeoutNanos: Long): Boolean {
+        check(!java.awt.EventQueue.isDispatchThread()) { "waiting for a scene's work on its own thread would hold it" }
+        val any = arrived.tryAcquire(timeoutNanos, java.util.concurrent.TimeUnit.NANOSECONDS)
+        arrived.drainPermits()
+        return any
     }
 
     /** Runs what was resumed from other threads, and what that resumes in turn; on AWT's event thread only. */
