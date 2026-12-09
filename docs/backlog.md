@@ -289,5 +289,5 @@ starts, blocks and lands.
   model: opus
   spec: 'SharedCountTest "each add tells what read it" got 3 for 2 once in the full build and passed alone. Snapshot.registerApplyObserver hears every snapshot applied in the process, and a concurrent test class (junit-platform.properties, two threads) applies its own.'
   accept: 'The observer counts only applies whose changes hold a state the composition read (its read observer, as the recomposer does): passes with 200 other applies from another thread beside it (the old test got 202), fails when add() sets the state outside a snapshot (0).'
-  landed: b94b9be
+  landed: 42aef76
 ```
