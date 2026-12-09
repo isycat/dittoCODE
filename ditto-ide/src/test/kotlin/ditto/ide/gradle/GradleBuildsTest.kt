@@ -207,6 +207,30 @@ class GradleBuildsTest {
     }
 
     /**
+     * A build's `buildSrc` is a build of its own, read with the Gradle of the build around it: its code is analysed
+     * with what Gradle compiles it against (the Gradle API), not as code of no source set.
+     */
+    @Test
+    fun aBuildSrcIsABuildOfItsOwnItsCodeResolvedWithTheGradleApi() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"game\"\n")
+        write("build.gradle.kts", "plugins { java }\n")
+        write("buildSrc/build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies {\n    implementation(gradleApi())\n    implementation(files(\"${jar("kotlin-stdlib-")}\"))\n}\n")
+        val text = "package acme\n\nimport org.gradle.api.Plugin\nimport org.gradle.api.Project\n\nclass Rules : Plugin<Project> {\n    override fun apply(target: Project) = Unit\n}\n"
+        val code = write("buildSrc/src/acme/Rules.kt", text)
+        val root = build.toRealPath()
+        val file = root.resolve(build.relativize(code))
+        val read = assertNotNull(GradleBuilds.buildOf(file))
+        assertEquals(root.resolve("buildSrc"), read.root, "buildSrc is a build of its own")
+        assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")
+        assertEquals(null, read.failure)
+        assertNotNull(GradleBuilds.sourceSetOf(file), "its code is its main source set's")
+        assertEquals(emptyList(), errorsIn(file, text, root.resolve("buildSrc/src")))
+    }
+
+    /**
      * A file of a build whose model is not read (not yet, or never) is analysed with its own project's code as Gradle lays it
      * out (`src/<set>/<language>`), never the whole build: a large build's code as one module would not fit in memory.
      */

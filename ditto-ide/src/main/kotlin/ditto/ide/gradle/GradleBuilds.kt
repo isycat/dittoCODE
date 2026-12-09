@@ -26,7 +26,7 @@ import kotlin.io.path.isRegularFile
  * reads it only when asked to (Load Gradle Changes). [revision] counts the models given, for what shows them.
  *
  * Where the build is found: the nearest directory above a file holding a settings script (`settings.gradle.kts` or
- * `settings.gradle`), as Gradle finds a build's root.
+ * `settings.gradle`), as Gradle finds a build's root, or a build's `buildSrc`, a build of its own.
  */
 object GradleBuilds {
     /**
@@ -147,12 +147,19 @@ object GradleBuilds {
         var at: Path? = start
         var root: Path? = null
         while (at != null && root == null) {
-            if (SETTINGS.any { at.resolve(it).isRegularFile() }) root = at
+            if (SETTINGS.any { at.resolve(it).isRegularFile() } || isBuildSrc(at)) root = at
             at = at.parent
         }
         roots[start] = Optional.ofNullable(root)
         return root
     }
+
+    /**
+     * Whether [dir] is a build's `buildSrc`: a build of its own, which Gradle builds before the build around it (with
+     * that build's Gradle), whose code its scripts compile against. It needs no settings script.
+     */
+    internal fun isBuildSrc(dir: Path): Boolean =
+        dir.fileName?.toString() == "buildSrc" && dir.parent?.let { outer -> SETTINGS.any { outer.resolve(it).isRegularFile() } } == true
 
     private val builds = ConcurrentHashMap<Path, Build>()
 
