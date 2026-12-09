@@ -35,13 +35,17 @@ internal object GradleSync {
             val ide = runCatching {
                 connection.action(IdeModelAction()).withCancellationToken(cancel.token())
                     .apply { if (java != null) setJavaHome(java) }
+                    .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
                     .setStandardOutput(output).setStandardError(output)
                     .withArguments("--init-script", initScript(root).path)
                     .run()
-            }.getOrElse { throw GradleFailure(it, output) }
-            // As IntelliJ asks for it: the classpath of every script, without running the scripts' bodies again.
+            }
+            // As IntelliJ asks for it: the classpath of every script, without running the scripts' bodies again. Gradle
+            // gives it where the build fails to configure too (classpath mode is lenient), each script with what it
+            // compiles against up to the failure: a broken build's scripts still resolve the Gradle API and their plugins.
             val scripts = runCatching { model(KotlinDslScriptsModel::class.java, "-Dorg.gradle.kotlin.dsl.provider.mode=classpath") }.getOrNull()
-            return model(root, IdeModelText.read(ide.lines.joinToString("\n")), ide.included, scripts)
+            val read = ide.getOrElse { throw GradleFailure(it, output, scripts?.let(::scriptsOf).orEmpty()) }
+            return model(root, IdeModelText.read(read.lines.joinToString("\n")), read.included, scripts)
         }
     }
 
@@ -70,15 +74,20 @@ internal object GradleSync {
         return null
     }
 
-    /** A Gradle run that failed: its cause, and the last of what Gradle printed, which says why. */
-    class GradleFailure(cause: Throwable, output: ByteArrayOutputStream) :
+    /**
+     * A Gradle run that failed: its cause, the last of what Gradle printed, which says why, and the scripts' classpaths
+     * Gradle gave all the same ([scripts]), empty where it gave none.
+     */
+    class GradleFailure(cause: Throwable, output: ByteArrayOutputStream, val scripts: List<GradleModel.Script> = emptyList()) :
         Exception((cause.cause?.message ?: cause.message ?: "Gradle failed") + "\n" + output.toString().takeLast(4_000), cause)
+
+    private fun scriptsOf(scripts: KotlinDslScriptsModel): List<GradleModel.Script> = scripts.scriptModels.map { (file, script) ->
+        GradleModel.Script(file.path, script.classPath.map(File::getPath), script.implicitImports)
+    }
 
     /** The model of the IDE's own model ([IdeModelText]), the builds the build includes and its scripts' model (where Gradle gave it). */
     private fun model(root: Path, ide: IdeModelText.Read, included: List<String>, scripts: KotlinDslScriptsModel?): GradleModel {
-        val scriptModels = scripts?.scriptModels.orEmpty().map { (file, script) ->
-            GradleModel.Script(file.path, script.classPath.map(File::getPath), script.implicitImports)
-        }
+        val scriptModels = scripts?.let(::scriptsOf).orEmpty()
         val rootFile = root.toFile()
         val buildFiles = (
             listOf("settings.gradle.kts", "settings.gradle", "gradle.properties", "gradle/wrapper/gradle-wrapper.properties").map { rootFile.resolve(it).path } +
