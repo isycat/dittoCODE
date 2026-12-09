@@ -199,7 +199,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-06 18:25: "Support TOML". Lexer, colours, folding, structure, basic interactions; gradle/libs.versions.toml as the first use.'
   accept: 'Lexer conformance tests against the TOML 1.0 spec examples; libs.versions.toml coloured and folded.'
-  notes: 'Bar: docs/toml.md (IntelliJ and Taplo, TOML 1.1). Part 1 d36e6d7 (parser and table rules passing all of toml-test 1.1.0, colours, folding, errors); part 2 d2286d5: Gradle version catalogs (rules checked against Gradle 9.4, go to, usages, completion); part 3 ff97ee9: formatting by Taplo''s own formatter, equal to taplo fmt. Part 4 94f52be: JSON Schema engine (ditto.ide.schema: draft-04 to 2020-12, every required test of the JSON Schema Test Suite); part 5: TOML schemas as Taplo finds them (#:schema, $schema, SchemaStore), marks, completion, hover. Next taplo.toml schema rules, libs. accessors, structure.'
+  notes: 'Bar: docs/toml.md (IntelliJ and Taplo, TOML 1.1). Part 1 d36e6d7 (parser and table rules passing all of toml-test 1.1.0, colours, folding, errors); part 2 d2286d5: Gradle version catalogs (rules checked against Gradle 9.4, go to, usages, completion); part 3 ff97ee9: formatting by Taplo''s own formatter, equal to taplo fmt. Part 4 94f52be: JSON Schema engine (ditto.ide.schema: draft-04 to 2020-12, every required test of the JSON Schema Test Suite); part 5: TOML schemas as Taplo finds them (#:schema, $schema, SchemaStore), marks, completion, hover. part 6: schemas named by taplo.toml. Next libs. accessors, structure.'
 - id: IDE-36
   title: 'CSV and TSV open in a table view with search tools, togglable to the source'
   area: ide

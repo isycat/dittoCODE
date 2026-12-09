@@ -37,6 +37,41 @@ object TomlFormat : CodeFormat.Formatter {
     @JvmStatic
     external fun taplo(text: ByteArray, path: ByteArray?, indent: ByteArray, config: ByteArray?, configDir: ByteArray?): ByteArray?
 
+    /** [path]'s schema by its Taplo configuration (text and directory): `n`, `o`, `u` and a URL, `p` and a path, `e` and why not. */
+    @JvmStatic
+    private external fun schema(path: ByteArray, config: ByteArray, configDir: ByteArray): ByteArray?
+
+    /** What a Taplo configuration says of a file's schema: [off], or the schema it names ([uri]; null where none). */
+    class ConfigSchema(val off: Boolean, val uri: java.net.URI?)
+
+    private class Read(val modified: Long, val answer: ConfigSchema?)
+
+    private val schemas = java.util.concurrent.ConcurrentHashMap<Pair<Path, Path>, Read>()
+
+    /**
+     * What the nearest Taplo configuration says of [file]'s schema, as Taplo reads it (its `[[rule]]`s without `keys`,
+     * then its `[schema]`); null where there is no configuration or it cannot be read. Read again as it changes.
+     */
+    fun configSchema(file: Path): ConfigSchema? {
+        val at = file.toAbsolutePath().normalize()
+        val config = config(at) ?: return null
+        val modified = runCatching { Files.getLastModifiedTime(config).toMillis() }.getOrDefault(-1L)
+        schemas[config to at]?.takeIf { it.modified == modified }?.let { return it.answer }
+        val answer = runCatching { schema(at.toString().encodeToByteArray(), Files.readAllBytes(config), config.parent.toString().encodeToByteArray()) }.getOrNull()
+        val read = answer?.let {
+            val rest = it.decodeToString(1, it.size)
+            when (it[0].toInt().toChar()) {
+                'n' -> ConfigSchema(false, null)
+                'o' -> ConfigSchema(true, null)
+                'u' -> ConfigSchema(false, runCatching { java.net.URI(rest) }.getOrNull())
+                'p' -> ConfigSchema(false, TomlSchema.reference(rest, config))
+                else -> null
+            }
+        }
+        schemas[config to at] = Read(modified, read)
+        return read
+    }
+
     /** Why Taplo left the text as it was. */
     class Failure(message: String) : Exception(message)
 

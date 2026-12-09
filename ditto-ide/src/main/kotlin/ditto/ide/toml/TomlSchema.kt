@@ -33,16 +33,23 @@ object TomlSchema {
         return reference(field.value, file)
     }
 
-    /** [value] as Taplo reads a schema reference: a URL, else a path, absolute or from the file's directory. */
-    private fun reference(value: String, file: Path?): URI? {
+    /** [value] as Taplo reads a schema reference: a URL, else a path, absolute or from [file]'s directory. */
+    internal fun reference(value: String, file: Path?): URI? {
         runCatching { URI(value) }.getOrNull()?.takeIf { it.isAbsolute && it.scheme.length > 1 }?.let { return it }
         val path = runCatching { Path.of(value) }.getOrNull() ?: return null
         return (if (path.isAbsolute) path else file?.toAbsolutePath()?.parent?.resolve(path)?.normalize() ?: return null).toUri()
     }
 
-    /** The schema for [file]: the one it names, else the catalog's for its name; null where there is none. */
-    fun of(syntax: TomlSyntax, tables: TomlTables, file: Path?, source: SchemaSource, fetch: Boolean = true): URI? =
-        named(syntax, tables, file) ?: file?.let { source.forFile(it, fetch = fetch)?.url }
+    /**
+     * The schema for [file], as Taplo's priorities order them: the one it names, else its Taplo configuration's
+     * ([TomlFormat.configSchema]), else the catalog's for its name; null where there is none, or where its configuration
+     * turns schemas off for it (`schema = { enabled = false }`, as `taplo lint` reads it).
+     */
+    fun of(syntax: TomlSyntax, tables: TomlTables, file: Path?, source: SchemaSource, fetch: Boolean = true): URI? {
+        val config = file?.let { runCatching { TomlFormat.configSchema(it) }.getOrNull() }
+        if (config?.off == true) return null
+        return named(syntax, tables, file) ?: config?.uri ?: file?.let { source.forFile(it, fetch = fetch)?.url }
+    }
 
     /** The document's JSON, as Taplo's DOM serializes: tables as objects, arrays, dates and times as their text. */
     fun json(node: TomlTables.Node): JsonElement = when (node) {

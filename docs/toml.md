@@ -43,9 +43,12 @@ place in a Gradle build.
 - Done: JSON Schema (`ditto.ide.schema`): draft-04, -06, -07, 2019-09 and 2020-12, every required test of the JSON
   Schema Test Suite passing (`JsonSchemaConformanceTest`); patterns read as ECMA-262 reads them. A TOML file's schema
   found as Taplo finds it: a `#:schema` directive before the first key, else a root `$schema` string (a URL, or a path
-  from the file's directory), else SchemaStore's catalog by file name (`Cargo.toml`, `pyproject.toml`, ...). Schemas
+  from the file's directory), else its Taplo configuration's (the last `[[rule]]` without `keys` whose globs match,
+  else the top-level `[schema]`, `path` over `url`), else SchemaStore's catalog by file name (`Cargo.toml`,
+  `pyproject.toml`, ...). A `schema = { enabled = false }` that holds for the file turns its schema off, as `taplo
+  lint` reads it (Even Better TOML takes only VS Code's setting). Schemas
   from the web are kept in the project's cache, read again after ten minutes as Taplo's are, and the kept copy is used
   offline. Its errors are marked on the value or key they are about; completion of tables, keys (those not there yet)
   and values (`enum`, `const`, booleans, `default`), in an inline table too; hover with the title and description.
   Completion and hover use the schemas the problems pass has read, so they never wait on the web.
-- Next: schemas from `taplo.toml` rules, `libs.` accessors in build scripts going to their catalog entries, structure.
+- Next: `libs.` accessors in build scripts going to their catalog entries, structure.

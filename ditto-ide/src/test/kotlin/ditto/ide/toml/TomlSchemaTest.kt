@@ -123,4 +123,25 @@ class TomlSchemaTest {
         // Made again as SchemaSource.FRESH passes in the editor; here a new set over the same source's reads.
         assertEquals(emptyList(), marks("#:schema ./s.json\na = \"x\"\n", file, TomlSchemas(schemas.source)))
     }
+
+    @Test fun taploConfigurationNamesTheSchema() {
+        val dir = createTempDirectory("toml-schema-config")
+        dir.resolve("strict.json").writeText("""{"properties":{"a":{"type":"integer"}}}""")
+        dir.resolve("loose.json").writeText("""{"properties":{"a":{"type":"string"}}}""")
+        Files.createDirectories(dir.resolve("sub"))
+        dir.resolve("taplo.toml").writeText(
+            "[schema]\npath = \"strict.json\"\n\n" +
+                "[[rule]]\ninclude = [\"sub/**\"]\nschema = { path = \"loose.json\" }\n\n" +
+                "[[rule]]\ninclude = [\"**/keyed.toml\"]\nkeys = [\"x\"]\nschema = { path = \"loose.json\" }\n\n" +
+                "[[rule]]\ninclude = [\"**/off.toml\"]\nschema = { enabled = false }\n",
+        )
+        val text = "a = \"x\"\n"
+        // The top-level schema; a rule's for the files it includes; none from a rule with keys; none where one turns it off.
+        assertEquals(listOf("\"x\""), marks(text, dir.resolve("top.toml")).map { it.first })
+        assertEquals(emptyList(), marks(text, dir.resolve("sub/deep/a.toml")))
+        assertEquals(listOf("\"x\""), marks(text, dir.resolve("keyed.toml")).map { it.first })
+        assertEquals(emptyList(), marks(text, dir.resolve("off.toml")))
+        // The file's own directive comes first.
+        assertEquals(emptyList(), marks("#:schema ./loose.json\n$text", dir.resolve("top.toml")))
+    }
 }
