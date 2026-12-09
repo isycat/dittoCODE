@@ -25,4 +25,9 @@ place in a Gradle build.
   it. Colours as IntelliJ's TOML plugin under JetBrains schemes (`org.toml.*` keys); Taplo's TextMate grammar under VS
   Code themes, its scopes checked against VS Code's tokenizer (`VsCodeScopesTest`). Folding as IntelliJ's, with
   `# region` comments and comment runs. Errors marked in the editor.
-- Next: structure, formatting, version catalogs, schemas.
+- Done: Gradle version catalogs (`*.versions.toml`): Gradle 9's rules (`TomlCatalogFileParser`,
+  `DefaultVersionCatalogBuilder`) marked where they stand, each checked against Gradle 9.4 itself: aliases (pattern,
+  reserved prefixes and names, two spellings of one alias), notations, a library's and plugin's keys, `version.ref`
+  and bundle references, unknown sections, the format version. Ctrl+click and Go to Definition from a reference to its
+  alias, Find Usages of an alias, completion of references, keys and sections.
+- Next: formatting, schemas, `libs.` accessors in build scripts going to their catalog entries, structure.

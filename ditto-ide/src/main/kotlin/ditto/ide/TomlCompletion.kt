@@ -1,0 +1,132 @@
+package ditto.ide
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.IntOffset
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.CodeLayoutInfo
+import ditto.ide.code.EditKind
+import ditto.ide.code.Place
+import ditto.ide.code.Selection
+import ditto.ide.toml.TomlCatalog
+import toolkit.ui.EditorPopup
+
+/**
+ * Completion in a Gradle version catalog, working as Kotlin's and Rust's do: in a `version.ref` string the versions'
+ * aliases, in a bundle the libraries', in a library's, plugin's or version's table its keys, in a header the sections
+ * not there yet ([TomlCatalog.offers]). It opens as such a word is typed, or with Ctrl+Space; ↑↓ choose, Enter or Tab
+ * completes, Esc closes. The word typed picks out the offers it matches (its letters in order, case ignored).
+ */
+class TomlCompletion(private val editor: CodeEditor) {
+    /** Completion open at the caret: the offers that match, the one chosen, where the word starts, and the text and caret it is for. */
+    class Open(val offers: List<String>, val kind: TomlCatalog.Section?, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+
+    var open by mutableStateOf<Open?>(null)
+        private set
+
+    /** Opens completion for the word at the caret, or closes it where there is nothing to offer. */
+    fun offer() {
+        val primary = editor.primary
+        if (!primary.empty || editor.selections.size > 1) return close()
+        val caret = primary.caret
+        val text = editor.text
+        val offset = editor.buffer.offsetOf(caret)
+        val found = TomlCatalog.offers(text, offset) ?: return close()
+        val typed = text.substring(found.from, offset)
+        val offers = found.words.filter { RustCompletion.matches(it, typed) && it != typed }
+        if (offers.isEmpty()) return close()
+        val chosen = open?.let { old -> offers.indexOf(old.offers.getOrNull(old.chosen)) }?.takeIf { it >= 0 } ?: 0
+        open = Open(offers, found.kind, editor.buffer.placeOf(found.from), editor.revision, caret, chosen)
+    }
+
+    fun close() {
+        open = null
+    }
+
+    /** Puts [offer] in place of the word, up to its end with [wholeWord]. */
+    fun accept(offer: String, wholeWord: Boolean = false) {
+        val now = open ?: return
+        val caret = editor.primary.caret
+        val line = editor.buffer.line(caret.line)
+        var to = caret.column
+        if (wholeWord) while (to < line.length && (line[to].isLetterOrDigit() || line[to] in "_.-")) to++
+        val end = Place(caret.line, now.starts.column + offer.length)
+        editor.change(EditKind.COMPLETE, listOf(CodeEditor.Replacement(now.starts, Place(caret.line, to), offer)), listOf(Selection(end, end)))
+        close()
+    }
+
+    /** Follows the caret while open: closes once it leaves the word, and offers again as the word changes. */
+    suspend fun follow() {
+        snapshotFlow { editor.revision to editor.primary }.collect { (revision, primary) ->
+            val now = open ?: return@collect
+            if (now.revision == revision && now.caret == primary.caret && primary.empty) return@collect
+            val caret = primary.caret
+            if (primary.empty && caret.line == now.starts.line && caret.column >= now.starts.column && revision != now.revision) offer() else close()
+        }
+    }
+
+    /** What text typed does: opens completion on a name's character, a quote, `{`, `,` or `[`; closes it on anything else. */
+    fun typed(text: String) {
+        val c = text.singleOrNull()
+        val opens = c != null && (c.isLetterOrDigit() || c in "_.-\"[{, ")
+        if (open != null && !opens) close() else if (opens) offer()
+    }
+
+    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
+    fun key(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
+        val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
+        val now = open
+        if (now != null) {
+            val step = when (event.key) {
+                Key.DirectionDown -> 1
+                Key.DirectionUp -> -1
+                Key.PageDown -> COMPLETION_ROWS
+                Key.PageUp -> -COMPLETION_ROWS
+                else -> 0
+            }
+            if (step != 0) {
+                open = Open(now.offers, now.kind, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
+                return true
+            }
+            when (event.key) {
+                Key.Enter, Key.NumPadEnter -> { accept(now.offers[now.chosen]); return true }
+                Key.Tab -> { accept(now.offers[now.chosen], wholeWord = true); return true }
+                Key.Escape -> { close(); return true }
+                Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
+            }
+        }
+        if (control && event.key == Key.Spacebar) {
+            offer()
+            return true
+        }
+        return false
+    }
+
+    /** The list under the word it completes. */
+    @Composable
+    fun Popup(layout: CodeLayoutInfo) {
+        val now = open ?: return
+        val under = layout.caretRect(now.starts)
+        val (letter, tint, detail) = when (now.kind) {
+            TomlCatalog.Section.VERSIONS -> Triple("v", Color(0xFF8AB4FF), "version")
+            TomlCatalog.Section.LIBRARIES -> Triple("l", Color(0xFF6FD0C5), "library")
+            else -> Triple("k", Color(0xFFA3A7B3), "")
+        }
+        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
+            CompletionList(now.offers.map { CompletionItem(it, letter, tint, detail) }, now.chosen) { accept(now.offers[it]) }
+        }
+    }
+}
