@@ -25,6 +25,7 @@ lib | skiko-*.jar skiko-*.klib | Skiko (JetBrains s.r.o.), with Skia (Google) an
 lib | lwjgl-*.jar lwjgl-3*.jar | LWJGL (Lightweight Java Game Library), with GLFW, Vulkan Memory Allocator (Advanced Micro Devices), Native File Dialog Extended, tinyfiledialogs and the Khronos API headers its bindings are made from | BSD-3-Clause Zlib MIT Apache-2.0 | https://github.com/LWJGL/lwjgl3 | lwjgl.txt lwjgl/glfw.txt lwjgl/vma.txt lwjgl/nfd.txt lwjgl/tinyfd.txt lwjgl/vulkan-headers.txt Apache-2.0.txt
 lib | libglfw.so libglfw.dylib glfw.dll | GLFW (Marcus Geelnard, Camilla Löwy), as LWJGL builds it | Zlib | https://github.com/glfw/glfw | lwjgl/glfw.txt
 lib | jna-*.jar jna-platform-*.jar | Java Native Access, with libffi (Anthony Green, Red Hat, Inc and others) | Apache-2.0 MIT | https://github.com/java-native-access/jna | jna/jna.txt Apache-2.0.txt jna/libffi.txt
+lib | rust-analyzer rust-analyzer.exe | rust-analyzer (The Rust Project Developers), the release dittoCODE runs where the project's toolchain has none, with the crates it is built from | MIT Apache-2.0 | https://github.com/rust-lang/rust-analyzer | rust-analyzer-MIT.txt Apache-2.0.txt
 lib | asm-*.jar | ASM (INRIA, France Telecom) | BSD-3-Clause | https://asm.ow2.io | asm.txt
 lib | commonmark-*.jar | commonmark-java (Atlassian Pty Ltd) | BSD-2-Clause | https://github.com/commonmark/commonmark-java | commonmark.txt
 lib | autolink-*.jar | autolink-java (Robin Stocker) | MIT | https://github.com/robinst/autolink-java | autolink.txt

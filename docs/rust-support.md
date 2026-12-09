@@ -16,7 +16,7 @@ What VS Code with rust-analyzer and RustRover give, and dittoCODE must give too:
 | Go to definition | yes, also into the standard library | yes | yes (Ctrl+click, F12), across files |
 | Completion | members, paths, keywords, snippets | yes | yes: on 2 letters, after `.` and `::`, Ctrl+Space |
 | A function's parentheses | caret inside when it takes arguments | same | same (rust-analyzer decides) |
-| Setup | the extension ships rust-analyzer | ships its engine | see "Where rust-analyzer comes from" |
+| Setup | the extension ships rust-analyzer | ships its engine | ships rust-analyzer; the toolchain's own is preferred |
 
 Speed: hover, definition and completion are rust-analyzer's own requests, answered in milliseconds once the
 workspace is loaded; dittoCODE adds nothing measurable (one JSON message each way). Edits go to rust-analyzer as
@@ -32,6 +32,15 @@ incremental changes, never as the whole file.
 - Completion takes rust-analyzer's snippets with `completion.callable.snippets = add_parentheses`: the caret goes
   to the first tab stop, its text selected.
 - `RustCompletion.kt` is the completion popup, as Kotlin's.
+
+## Where rust-analyzer comes from
+
+- The project's toolchain's own (`rust-analyzer --version` run in the workspace, so its rust-toolchain file picks it),
+  matched to its compiler.
+- Else the one dittoCODE ships: release 2026-12-07, fetched by `:ditto-ide-app:rustAnalyzer` for the platform it is
+  packaged on, its SHA-256 checked against the pinned one, put in the app directory beside the jars and named by
+  `-Dditto.ide.rustAnalyzer=$APPDIR/rust-analyzer`. Its notice is in THIRD-PARTY-NOTICES.txt. rustup leaves
+  rust-analyzer out of its default profile, so most people have no toolchain copy: with this, nothing but cargo is needed.
 
 ## Tests
 
