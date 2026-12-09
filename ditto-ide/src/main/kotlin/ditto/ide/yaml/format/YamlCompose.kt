@@ -35,14 +35,38 @@ internal class YPair(var key: YNode, var value: YNode? = null) : YItem {
     var srcToken: CstItem? = null
 }
 
-/** A composed document. */
-internal class YDocument(val contents: YNode?, val range: IntArray)
+/** A composed document, and the problems yaml found in it. */
+internal class YDocument(val contents: YNode?, val range: IntArray) {
+    val errors = ArrayList<YamlProblem>()
+    val warnings = ArrayList<YamlProblem>()
+}
+
+/** A problem yaml reports: the text from [start] to [end] (yaml's `pos`), what it says, and whether it is only a warning. */
+internal class YamlProblem(val start: Int, val end: Int, val message: String, val warning: Boolean)
+
+/**
+ * What yaml's Composer is given. The defaults are what yaml-unist-parser passes (Prettier's): `strict`, no `uniqueKeys`, merge
+ * keys, and the composer throws the first error. yaml-language-server passes `strict: false`, yaml's default `uniqueKeys`, no
+ * `merge` and its `!include` tag, and reads every error and warning ([collect]). It runs on Node, where [buffer] is set and `!!binary`
+ * is read by `Buffer.from`, which takes any text; without it (Prettier's bundle) yaml reads it with `atob`, which throws on a bad one.
+ */
+internal class YamlComposeOptions(
+    val strict: Boolean = true,
+    val uniqueKeys: Boolean = false,
+    val merge: Boolean = true,
+    val includeTag: Boolean = false,
+    val collect: Boolean = false,
+    val buffer: Boolean = false,
+)
 
 /** Thrown when the text is not valid YAML; [offset] is where yaml reports the first error. */
 internal class YamlSyntaxError(val offset: Int, message: String) : Exception(message)
 
 /** A JS value with identity only, such as a Symbol, Date or Uint8Array. */
 private class Unique
+
+/** JS `undefined`, which a scalar's value is where a tag's resolve returns nothing. */
+private object Undefined
 
 private const val YAML_TAG = "tag:yaml.org,2002:"
 
@@ -93,6 +117,15 @@ private val BINARY = ScalarTag(YAML_TAG + "binary", default = 0, resolve = { s, 
     atobCheck(s.replace("\n", "").replace("\r", ""))
     Unique()
 })
+
+/** yaml-language-server's `!include` scalar tag (parser/custom-tag-provider.ts, IncludeTag). */
+private val INCLUDE = ScalarTag("!include", default = 0, resolve = { s, onError ->
+    if (s.any { !isJsWhitespace(it) }) s else {
+        onError("!include without value")
+        Undefined
+    }
+})
+private val BINARY_BUFFER = ScalarTag(YAML_TAG + "binary", default = 0, resolve = { _, _ -> Unique() })
 private val TIMESTAMP_TEST = Regex(
     "^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})(?:(?:t|T|[ \\t]+)([0-9]{1,2}):([0-9]{1,2}):([0-9]{1,2}(\\.[0-9]+)?)" +
         "(?:[ \\t]*(Z|[-+][012]?[0-9](?::[0-9]{2})?))?)?$",
@@ -189,6 +222,13 @@ private fun YCollection.hasAllNullValues() = items.all { item ->
     if (item !is YPair) return@all false
     val n = item.value
     n == null || (n is YScalar && n.value == null && n.commentBefore.isEmpty() && n.comment.isEmpty() && n.tag.isNullOrEmpty())
+}
+
+/** JS `===` over the values yaml resolves scalars to. */
+private fun strictEquals(a: Any?, b: Any?): Boolean = when {
+    a is Double && b is Double -> a.toDouble() == b.toDouble()
+    a is Unique || b is Unique -> a === b
+    else -> a == b
 }
 
 /** JS SameValueZero over the values yaml resolves scalars to. */
@@ -300,7 +340,7 @@ private class Directives(var version: String = "1.2", var explicit: Boolean = fa
         return res
     }
 
-    /** Adds a directive line; [onError] takes an offset, a message and whether it is only a warning. */
+    /** Adds a directive line; [onError] takes an offset in it, a message and whether it is only a warning. */
     fun add(line: String, onError: (Int, String, Boolean) -> Unit) {
         if (atNextDocument) {
             explicit = false
@@ -389,64 +429,104 @@ private class Ctx(val directives: Directives, val schema: Schema) {
 
 private class ScalarResult(val value: String, val type: ScalarType?, val comment: String, val range: IntArray)
 
-/** yaml's Composer with the options yaml-unist-parser passes: keepSourceTokens, uniqueKeys false, merge. */
-internal class YamlComposer {
+/** yaml's Composer, with keepSourceTokens, over [options] (yaml-unist-parser's by default). */
+internal class YamlComposer(private val options: YamlComposeOptions = YamlComposeOptions()) {
     private val directives = Directives()
     private var atDirectives = false
     private var doc: YDocument? = null
     private val docs = ArrayList<YDocument>()
     private var firstError: YamlSyntaxError? = null
 
+    // What yaml's Composer has found since the last document it gave one to.
+    private val errors = ArrayList<YamlProblem>()
+    private val warnings = ArrayList<YamlProblem>()
+
+    /** The documents; each one holds its [YDocument.errors] and [YDocument.warnings], as yaml's do. Throws the first error unless [YamlComposeOptions.collect]. */
     fun compose(tokens: List<CstToken>, endOffset: Int): List<YDocument> {
         for (token in tokens) next(token)
         val d = doc
         if (d != null) {
+            decorate(d)
             docs.add(d)
         } else {
             if (atDirectives) error(endOffset, "Missing directives-end indicator line")
-            docs.add(YDocument(null, intArrayOf(0, endOffset, endOffset)))
+            val empty = YDocument(null, intArrayOf(0, endOffset, endOffset))
+            decorate(empty)
+            docs.add(empty)
         }
-        firstError?.let { throw it }
+        if (!options.collect) firstError?.let { throw it }
         return docs
     }
 
-    private fun error(offset: Int, message: String) {
-        if (firstError == null) firstError = YamlSyntaxError(offset, message)
+    /** Gives [doc] the problems found since the last one it was given. */
+    private fun decorate(doc: YDocument) {
+        doc.errors.addAll(errors)
+        doc.warnings.addAll(warnings)
+        errors.clear()
+        warnings.clear()
     }
+
+    private fun problem(start: Int, end: Int, message: String, warning: Boolean): YamlProblem {
+        if (!warning && firstError == null) firstError = YamlSyntaxError(start, message)
+        return YamlProblem(start, end, message, warning)
+    }
+
+    private fun report(start: Int, end: Int, message: String, warning: Boolean) {
+        (if (warning) warnings else errors).add(problem(start, end, message, warning))
+    }
+
+    /** yaml's getErrorPos of a number: the character at [offset]. */
+    private fun error(offset: Int, message: String, warning: Boolean = false) = report(offset, offset + 1, message, warning)
+
+    /** yaml's getErrorPos of a token: its source, or one character where it has none (a document or a collection). */
+    private fun error(token: CstToken, message: String, warning: Boolean = false) =
+        report(token.offset, token.offset + if (token is DocumentToken || token is CollectionToken) 1 else token.source.length, message, warning)
+
+    /** yaml's getErrorPos of a node's range: from its start to its value's end. */
+    private fun error(range: IntArray, message: String) = report(range[0], range[1], message, false)
 
     private fun next(token: CstToken) {
         when {
             token.type == CstType.DIRECTIVE -> {
-                directives.add(token.source) { offset, message, warning -> if (!warning) error(token.offset + offset, message) }
+                directives.add(token.source) { offset, message, warning ->
+                    report(token.offset + offset, token.offset + token.source.length, message, warning)
+                }
                 atDirectives = true
             }
             token is DocumentToken -> {
                 val (d, docStart) = composeDoc(token)
-                if (atDirectives && !docStart) error(token.offset, "Missing directives-end/doc-start indicator line")
+                if (atDirectives && !docStart) error(token, "Missing directives-end/doc-start indicator line")
+                decorate(d)
                 doc?.let { docs.add(it) }
                 doc = d
                 atDirectives = false
             }
             token.type == CstType.BYTE_ORDER_MARK || token.type == CstType.SPACE || token.type == CstType.COMMENT ||
                 token.type == CstType.NEWLINE -> {}
-            token is ErrorToken -> error(token.offset, if (token.source.isNotEmpty()) "${token.message}: ${jsonQuote(token.source)}" else token.message)
+            token is ErrorToken -> {
+                val p = problem(token.offset, token.offset + token.source.length,
+                    if (token.source.isNotEmpty()) "${token.message}: ${jsonQuote(token.source)}" else token.message, false)
+                val d = doc
+                if (atDirectives || d == null) errors.add(p) else d.errors.add(p)
+            }
             token is DocEndToken -> {
                 val d = doc
                 if (d == null) {
-                    error(token.offset, "Unexpected doc-end without preceding document")
+                    error(token, "Unexpected doc-end without preceding document")
                     return
                 }
-                d.range[2] = resolveEnd(token.end, token.offset + token.source.length, true)
+                d.range[2] = resolveEnd(token.end, token.offset + token.source.length, options.strict)
+                decorate(d)
             }
-            else -> error(token.offset, "Unsupported token ${token.type}")
+            else -> error(token, "Unsupported token ${token.type}")
         }
     }
 
     private fun composeDoc(token: DocumentToken): Pair<YDocument, Boolean> {
         val dirs = directives.atDocument()
         val version = if (dirs.explicit) dirs.version else "1.2"
-        val schema = if (version == "1.1") Schema(YAML11_TAGS.toMutableList(), emptyMap())
-        else Schema(CORE_TAGS.toMutableList(), CORE_KNOWN_TAGS)
+        val schema = if (version == "1.1") Schema(withCustomTags(YAML11_TAGS), emptyMap())
+        else Schema(withCustomTags(CORE_TAGS.filter { options.merge || it !== MERGE }), knownTags)
         val ctx = Ctx(dirs, schema)
         val start = token.start
         val value = token.value
@@ -463,6 +543,14 @@ internal class YamlComposer {
         return YDocument(contents, intArrayOf(token.offset, contentEnd, end)) to dirs.docStart
     }
 
+    private val knownTags = if (options.buffer) CORE_KNOWN_TAGS + (BINARY.tag to BINARY_BUFFER) else CORE_KNOWN_TAGS
+
+    private fun withCustomTags(tags: List<TagDef>): MutableList<TagDef> {
+        val all = tags.map { if (options.buffer && it === BINARY) BINARY_BUFFER else it }.toMutableList()
+        if (options.includeTag) all.add(INCLUDE)
+        return all
+    }
+
     private fun resolveEnd(end: List<CstToken>?, offset: Int, reqSpace: Boolean): Int {
         var o = offset
         if (end != null) {
@@ -471,10 +559,10 @@ internal class YamlComposer {
                 when (token.type) {
                     CstType.SPACE -> hasSpace = true
                     CstType.COMMENT -> if (reqSpace && !hasSpace) {
-                        error(token.offset, "Comments must be separated from other tokens by white space characters")
+                        error(token, "Comments must be separated from other tokens by white space characters")
                     }
                     CstType.NEWLINE -> hasSpace = true
-                    else -> error(token.offset, "Unexpected ${token.type} at node end")
+                    else -> error(token, "Unexpected ${token.type} at node end")
                 }
                 o += token.source.length
             }
@@ -530,7 +618,7 @@ internal class YamlComposer {
                 reqSpace = false
             }
             if (tab != null) {
-                if (atNewline && token.type != CstType.COMMENT && token.type != CstType.NEWLINE) error(tab.offset, "Tabs are not allowed as indentation")
+                if (atNewline && token.type != CstType.COMMENT && token.type != CstType.NEWLINE) error(tab, "Tabs are not allowed as indentation")
                 tab = null
             }
             when (token.type) {
@@ -539,7 +627,7 @@ internal class YamlComposer {
                     hasSpace = true
                 }
                 CstType.COMMENT -> {
-                    if (!hasSpace) error(token.offset, "Comments must be separated from other tokens by white space characters")
+                    if (!hasSpace) error(token, "Comments must be separated from other tokens by white space characters")
                     val cb = token.source.substring(1).ifEmpty { " " }
                     comment = if (comment.isEmpty()) cb else comment + commentSep + cb
                     commentSep = ""
@@ -558,7 +646,8 @@ internal class YamlComposer {
                     hasSpace = true
                 }
                 CstType.ANCHOR -> {
-                    if (anchor != null) error(token.offset, "A node can have at most one anchor")
+                    if (anchor != null) error(token, "A node can have at most one anchor")
+                    if (token.source.endsWith(':')) error(token.offset + token.source.length - 1, "Anchor ending in : is ambiguous", true)
                     anchor = token
                     if (start == null) start = token.offset
                     atNewline = false
@@ -566,7 +655,7 @@ internal class YamlComposer {
                     reqSpace = true
                 }
                 CstType.TAG -> {
-                    if (tag != null) error(token.offset, "A node can have at most one tag")
+                    if (tag != null) error(token, "A node can have at most one tag")
                     tag = token
                     if (start == null) start = token.offset
                     atNewline = false
@@ -574,19 +663,19 @@ internal class YamlComposer {
                     reqSpace = true
                 }
                 indicator -> {
-                    if (anchor != null || tag != null) error(token.offset, "Anchors and tags must be after the ${token.source} indicator")
-                    if (found != null) error(token.offset, "Unexpected ${token.source} in ${flow ?: "collection"}")
+                    if (anchor != null || tag != null) error(token, "Anchors and tags must be after the ${token.source} indicator")
+                    if (found != null) error(token, "Unexpected ${token.source} in ${flow ?: "collection"}")
                     found = token
                     atNewline = indicator == CstType.SEQ_ITEM_IND || indicator == CstType.EXPLICIT_KEY_IND
                     hasSpace = false
                 }
                 else -> if (token.type == CstType.COMMA && flow != null) {
-                    if (comma != null) error(token.offset, "Unexpected , in $flow")
+                    if (comma != null) error(token, "Unexpected , in $flow")
                     comma = token
                     atNewline = false
                     hasSpace = false
                 } else {
-                    error(token.offset, "Unexpected ${token.type} token")
+                    error(token, "Unexpected ${token.type} token")
                     atNewline = false
                     hasSpace = false
                 }
@@ -601,7 +690,7 @@ internal class YamlComposer {
         }
         val t = tab
         if (t != null && ((atNewline && t.indent <= parentIndent) || next?.type == CstType.BLOCK_MAP || next?.type == CstType.BLOCK_SEQ)) {
-            error(t.offset, "Tabs are not allowed as indentation")
+            error(t, "Tabs are not allowed as indentation")
         }
         return Props(comma, found, spaceBefore, comment, hasNewline, anchor, tag, newlineAfterProp, end, start ?: end)
     }
@@ -613,7 +702,7 @@ internal class YamlComposer {
         when {
             token.type == CstType.ALIAS -> {
                 node = composeAlias(token)
-                if (anchor != null || props.tag != null) error(token.offset, "An alias node must not specify any properties")
+                if (anchor != null || props.tag != null) error(token, "An alias node must not specify any properties")
             }
             token is FlowScalarToken || token is BlockScalarToken -> {
                 node = composeScalar(ctx, token, props.tag)
@@ -623,17 +712,17 @@ internal class YamlComposer {
                 node = composeCollection(ctx, token, props)
                 if (anchor != null) node.anchor = anchor.source.substring(1)
             } catch (e: RuntimeException) {
-                error(token.offset, e.message ?: e.toString())
+                error(token, e.message ?: e.toString())
             } catch (e: StackOverflowError) {
-                error(token.offset, "Maximum call stack size exceeded")
+                error(token, "Maximum call stack size exceeded")
             }
             else -> {
-                error(token.offset, if (token is ErrorToken) token.message else "Unsupported token (type: ${token.type})")
+                error(token, if (token is ErrorToken) token.message else "Unsupported token (type: ${token.type})")
                 isSrcToken = false
             }
         }
         if (node == null) node = composeEmptyNode(ctx, token.offset, null, null, props)
-        if (anchor != null && node.anchor == "") error(anchor.offset, "Anchor cannot be an empty string")
+        if (anchor != null && node.anchor == "") error(anchor, "Anchor cannot be an empty string")
         if (props.comment.isNotEmpty()) {
             if (token.type == CstType.SCALAR && token.source == "") node.comment = props.comment else node.commentBefore = props.comment
         }
@@ -647,7 +736,7 @@ internal class YamlComposer {
         val anchor = props.anchor
         if (anchor != null) {
             node.anchor = anchor.source.substring(1)
-            if (node.anchor == "") error(anchor.offset, "Anchor cannot be an empty string")
+            if (node.anchor == "") error(anchor, "Anchor cannot be an empty string")
         }
         if (props.comment.isNotEmpty()) {
             node.comment = props.comment
@@ -681,8 +770,9 @@ internal class YamlComposer {
     private fun composeAlias(token: CstToken): YAlias {
         val alias = YAlias(token.source.substring(1))
         if (alias.source == "") error(token.offset, "Alias cannot be an empty string")
+        if (alias.source.endsWith(':')) error(token.offset + token.source.length - 1, "Alias ending in : is ambiguous", true)
         val valueEnd = token.offset + token.source.length
-        val end = resolveEnd(token.end, valueEnd, true)
+        val end = resolveEnd(token.end, valueEnd, options.strict)
         alias.range = intArrayOf(token.offset, valueEnd, end)
         alias.comment = endComment(token.end)
         return alias
@@ -690,17 +780,17 @@ internal class YamlComposer {
 
     private fun composeScalar(ctx: Ctx, token: CstToken, tagToken: CstToken?): YScalar {
         val r = if (token is BlockScalarToken) resolveBlockScalar(ctx, token) else resolveFlowScalar(token)
-        val tagName = tagToken?.let { t -> ctx.directives.tagName(t.source) { error(t.offset, it) } }
+        val tagName = tagToken?.let { t -> ctx.directives.tagName(t.source) { error(t, it) } }
         val tag = when {
-            !tagName.isNullOrEmpty() -> findScalarTagByName(ctx.schema, r.value, tagName)
+            tagToken != null && !tagName.isNullOrEmpty() -> findScalarTagByName(ctx.schema, r.value, tagName, tagToken)
             token.type == CstType.SCALAR -> findScalarTagByTest(ctx, r.value)
             else -> ctx.schema.scalar
         }
-        val errorOffset = tagToken?.offset ?: token.offset
+        val errorToken = tagToken ?: token
         val scalar = try {
-            YScalar(tag.resolve(r.value) { error(errorOffset, it) })
+            YScalar(tag.resolve(r.value) { error(errorToken, it) })
         } catch (e: IllegalArgumentException) {
-            error(errorOffset, e.message ?: "")
+            error(errorToken, e.message ?: "")
             YScalar(r.value)
         }
         scalar.range = r.range
@@ -711,7 +801,7 @@ internal class YamlComposer {
         return scalar
     }
 
-    private fun findScalarTagByName(schema: Schema, value: String, tagName: String): ScalarTag {
+    private fun findScalarTagByName(schema: Schema, value: String, tagName: String, tagToken: CstToken): ScalarTag {
         if (tagName == "!") return schema.scalar
         val matchWithTest = ArrayList<ScalarTag>()
         for (tag in schema.tags) {
@@ -725,6 +815,7 @@ internal class YamlComposer {
             schema.tags.add(kt.copy(default = 0, keepTest = false))
             return kt
         }
+        error(tagToken, "Unresolved tag: $tagName", tagName != YAML_TAG + "str")
         return schema.scalar
     }
 
@@ -737,7 +828,7 @@ internal class YamlComposer {
 
     private fun composeCollection(ctx: Ctx, token: CollectionToken, props: Props): YNode {
         val tagToken = props.tag
-        val tagName = tagToken?.let { t -> ctx.directives.tagName(t.source) { error(t.offset, it) } }
+        val tagName = tagToken?.let { t -> ctx.directives.tagName(t.source) { error(t, it) } }
         if (token is BlockSeqToken) {
             val anchor = props.anchor
             val lastProp = if (anchor != null && tagToken != null) {
@@ -746,7 +837,7 @@ internal class YamlComposer {
                 anchor ?: tagToken
             }
             val nl = props.newlineAfterProp
-            if (lastProp != null && (nl == null || nl.offset < lastProp.offset)) error(lastProp.offset, "Missing newline after block sequence props")
+            if (lastProp != null && (nl == null || nl.offset < lastProp.offset)) error(lastProp, "Missing newline after block sequence props")
         }
         val expType = when (token) {
             is BlockMapToken -> "map"
@@ -765,11 +856,17 @@ internal class YamlComposer {
                 ctx.schema.tags.add(kt.copy(default = 0))
                 tag = kt
             } else {
+                if (kt != null) {
+                    val expects = if (kt is CollectionTag) kt.collection else "scalar"
+                    error(tagToken, "${kt.tag} used for $expType collection, but expects $expects", true)
+                } else {
+                    error(tagToken, "Unresolved tag: $tagName", true)
+                }
                 return resolveCollection(ctx, token, tagName)
             }
         }
         val coll = resolveCollection(ctx, token, tagName)
-        val node = tag.resolve(coll) { error(tagToken.offset, it) }
+        val node = tag.resolve(coll) { error(tagToken, it) }
         node.range = coll.range
         node.tag = tagName
         return node
@@ -788,6 +885,15 @@ internal class YamlComposer {
         }
         if (!tagName.isNullOrEmpty()) coll.tag = tagName
         return coll
+    }
+
+    /** yaml's mapIncludes: whether [items] has a key that is [search] or a scalar of the same value. */
+    private fun mapIncludes(items: List<YItem>, search: YNode): Boolean {
+        if (!options.uniqueKeys) return false
+        return items.any { item ->
+            val key = (item as YPair).key
+            key === search || (key is YScalar && search is YScalar && strictEquals(key.value, search.value))
+        }
     }
 
     private fun resolveBlockMap(ctx: Ctx, bm: BlockMapToken): YCollection {
@@ -815,7 +921,7 @@ internal class YamlComposer {
                     continue
                 }
                 if (keyProps.newlineAfterProp != null || containsNewline(key)) {
-                    error((key ?: start.last()).offset, "Implicit keys need to be on a single line")
+                    error(key ?: start.last(), "Implicit keys need to be on a single line")
                 }
             } else if (keyProps.found?.indent != bm.indent) {
                 error(offset, "All mapping items must start at the same column")
@@ -824,6 +930,7 @@ internal class YamlComposer {
             val keyStart = keyProps.end
             val keyNode = if (key != null) composeNode(ctx, key, keyProps) else composeEmptyNode(ctx, keyStart, start, null, keyProps)
             ctx.atKey = false
+            if (mapIncludes(map.items, keyNode)) error(keyStart, "Map keys must be unique")
             val valueProps = resolveProps(sep ?: emptyList(), CstType.MAP_VALUE_IND, value, keyNode.range[2], bm.indent,
                 key == null || key.type == CstType.BLOCK_SCALAR, null)
             offset = valueProps.end
@@ -831,15 +938,15 @@ internal class YamlComposer {
             if (found != null) {
                 if (implicitKey) {
                     if (value?.type == CstType.BLOCK_MAP && !valueProps.hasNewline) error(offset, "Nested mappings are not allowed in compact mappings")
-                    if (keyProps.start < found.offset - 1024) {
-                        error(keyNode.range[0], "The : indicator must be at most 1024 chars after the start of an implicit block mapping key")
+                    if (options.strict && keyProps.start < found.offset - 1024) {
+                        error(keyNode.range, "The : indicator must be at most 1024 chars after the start of an implicit block mapping key")
                     }
                 }
                 val valueNode = if (value != null) composeNode(ctx, value, valueProps) else composeEmptyNode(ctx, offset, sep, null, valueProps)
                 offset = valueNode.range[2]
                 map.items.add(YPair(keyNode, valueNode).also { it.srcToken = collItem })
             } else {
-                if (implicitKey) error(keyNode.range[0], "Implicit map keys need to be followed by map values")
+                if (implicitKey) error(keyNode.range, "Implicit map keys need to be followed by map values")
                 if (valueProps.comment.isNotEmpty()) {
                     keyNode.comment = if (keyNode.comment.isNotEmpty()) keyNode.comment + "\n" + valueProps.comment else valueProps.comment
                 }
@@ -899,7 +1006,7 @@ internal class YamlComposer {
             val props = resolveProps(start, CstType.EXPLICIT_KEY_IND, key ?: sep?.firstOrNull(), offset, fc.indent, false, fcName)
             if (props.found == null) {
                 if (props.anchor == null && props.tag == null && sep == null && value == null) {
-                    if (i == 0 && props.comma != null) error(props.comma.offset, "Unexpected , in $fcName")
+                    if (i == 0 && props.comma != null) error(props.comma, "Unexpected , in $fcName")
                     else if (i < items.size - 1) error(props.start, "Unexpected empty item in $fcName")
                     if (props.comment.isNotEmpty()) {
                         coll.comment = if (coll.comment.isNotEmpty()) coll.comment + "\n" + props.comment else props.comment
@@ -907,10 +1014,12 @@ internal class YamlComposer {
                     offset = props.end
                     continue
                 }
-                if (!isMap && key != null && containsNewline(key)) error(key.offset, "Implicit keys of flow sequence pairs need to be on a single line")
+                if (!isMap && options.strict && key != null && containsNewline(key)) {
+                    error(key, "Implicit keys of flow sequence pairs need to be on a single line")
+                }
             }
             if (i == 0) {
-                if (props.comma != null) error(props.comma.offset, "Unexpected , in $fcName")
+                if (props.comma != null) error(props.comma, "Unexpected , in $fcName")
             } else {
                 if (props.comma == null) error(props.start, "Missing , between $fcName items")
                 if (props.comment.isNotEmpty()) {
@@ -934,33 +1043,33 @@ internal class YamlComposer {
                 val valueNode = if (value != null) composeNode(ctx, value, props) else composeEmptyNode(ctx, props.end, sep, null, props)
                 coll.items.add(valueNode)
                 offset = valueNode.range[2]
-                if (isBlock(value)) error(valueNode.range[0], BLOCK_MSG)
+                if (isBlock(value)) error(valueNode.range, BLOCK_MSG)
             } else {
                 ctx.atKey = true
                 val keyStart = props.end
                 val keyNode = if (key != null) composeNode(ctx, key, props) else composeEmptyNode(ctx, keyStart, start, null, props)
-                if (isBlock(key)) error(keyNode.range[0], BLOCK_MSG)
+                if (isBlock(key)) error(keyNode.range, BLOCK_MSG)
                 ctx.atKey = false
                 val valueProps = resolveProps(sep ?: emptyList(), CstType.MAP_VALUE_IND, value, keyNode.range[2], fc.indent, false, fcName)
                 val found = valueProps.found
                 if (found != null) {
-                    if (!isMap && props.found == null) {
+                    if (!isMap && props.found == null && options.strict) {
                         if (sep != null) {
                             for (st in sep) {
                                 if (st === found) break
                                 if (st.type == CstType.NEWLINE) {
-                                    error(st.offset, "Implicit keys of flow sequence pairs need to be on a single line")
+                                    error(st, "Implicit keys of flow sequence pairs need to be on a single line")
                                     break
                                 }
                             }
                         }
                         if (props.start < found.offset - 1024) {
-                            error(found.offset, "The : indicator must be at most 1024 chars after the start of an implicit flow sequence key")
+                            error(found, "The : indicator must be at most 1024 chars after the start of an implicit flow sequence key")
                         }
                     }
                 } else if (value != null) {
                     if (value.type != CstType.FLOW_COLLECTION && !isBlock(value) && value.source.startsWith(":")) {
-                        error(value.offset, "Missing space after : in $fcName")
+                        error(value, "Missing space after : in $fcName")
                     } else {
                         error(valueProps.start, "Missing , or : between $fcName items")
                     }
@@ -971,12 +1080,13 @@ internal class YamlComposer {
                     else -> null
                 }
                 if (valueNode != null) {
-                    if (isBlock(value)) error(valueNode.range[0], BLOCK_MSG)
+                    if (isBlock(value)) error(valueNode.range, BLOCK_MSG)
                 } else if (valueProps.comment.isNotEmpty()) {
                     keyNode.comment = if (keyNode.comment.isNotEmpty()) keyNode.comment + "\n" + valueProps.comment else valueProps.comment
                 }
                 val pair = YPair(keyNode, valueNode).also { it.srcToken = collItem }
                 if (isMap) {
+                    if (mapIncludes(coll.items, keyNode)) error(keyStart, "Map keys must be unique")
                     coll.items.add(pair)
                 } else {
                     val map = YCollection(true)
@@ -1003,7 +1113,7 @@ internal class YamlComposer {
             if (ce != null && ce.source.length != 1) ee.add(0, ce)
         }
         if (ee.isNotEmpty()) {
-            val endOffset = resolveEnd(ee, cePos, true)
+            val endOffset = resolveEnd(ee, cePos, options.strict)
             val comment = endComment(ee)
             if (comment.isNotEmpty()) coll.comment = if (coll.comment.isNotEmpty()) coll.comment + "\n" + comment else comment
             coll.range = intArrayOf(fc.offset, cePos, endOffset)
@@ -1035,7 +1145,7 @@ internal class YamlComposer {
             }
         }
         val valueEnd = offset + source.length
-        val end = resolveEnd(scalar.end, valueEnd, true)
+        val end = resolveEnd(scalar.end, valueEnd, options.strict)
         return ScalarResult(value, type, endComment(scalar.end), intArrayOf(offset, valueEnd, end))
     }
 
@@ -1121,7 +1231,7 @@ internal class YamlComposer {
         val props = scalar.props
         val headerToken = props[0]
         if (headerToken.type != CstType.BLOCK_SCALAR_HEADER) {
-            error(headerToken.offset, "Block scalar header not found")
+            error(headerToken, "Block scalar header not found")
             return ScalarResult("", null, "", intArrayOf(start, start, start))
         }
         val header = headerToken.source
@@ -1152,17 +1262,17 @@ internal class YamlComposer {
                 }
                 CstType.NEWLINE -> length += token.source.length
                 CstType.COMMENT -> {
-                    if (!hasSpace) error(token.offset, "Comments must be separated from other tokens by white space characters")
+                    if (options.strict && !hasSpace) error(token, "Comments must be separated from other tokens by white space characters")
                     length += token.source.length
                     comment = token.source.substring(1)
                 }
                 // A token yaml popped into the block scalar's props where it found no place for it.
                 CstType.ERROR -> {
-                    error(token.offset, (token as? ErrorToken)?.message.orEmpty())
+                    error(token, (token as? ErrorToken)?.message.orEmpty())
                     length += token.source.length
                 }
                 else -> {
-                    error(token.offset, "Unexpected token in block scalar header: ${token.type}")
+                    error(token, "Unexpected token in block scalar header: ${token.type}")
                     length += token.source.length
                 }
             }
