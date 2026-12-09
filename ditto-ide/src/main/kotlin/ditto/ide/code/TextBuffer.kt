@@ -67,10 +67,31 @@ class TextChange(val start: Place, val removed: String, val inserted: String) {
  * ([lineSeparator], `\r\n` for a file written so) comes back as it is [saved]. Changes go through [replace], which tells
  * each [listen]er; [revision] counts them.
  *
+ * The lines are kept in blocks of about a thousand, each knowing how many characters it holds, so a change costs its
+ * block and a pass over the blocks (a few thousand in a 100 MB file), never one over every line: a place's offset, an
+ * offset's place and the text's [length] cost the same anywhere in a huge text. A [snapshot] shares the blocks, and a
+ * block is copied only when it changes after.
+ *
  * Read and changed on the interface's thread; a [snapshot] of its lines is what other threads read.
  */
 class TextBuffer(text: String = "") {
-    private var lines: Array<String?> = arrayOfNulls(16)
+    /** Lines [lines] 0 until [count]; [chars] their lengths summed. Never changed once [shared]: a change copies it. */
+    private class Block(@JvmField val lines: Array<String?>, @JvmField var count: Int, @JvmField var chars: Int) {
+        @JvmField var shared = false
+
+        fun copy(capacity: Int = lines.size): Block = Block(lines.copyOf(maxOf(capacity, count)), count, chars)
+    }
+
+    private var blocks: Array<Block?> = arrayOfNulls(4)
+    private var blockCount = 0
+
+    // Each block's first line and first offset, worked out again after a change, before they are next read.
+    private var firstLines = IntArray(4)
+    private var firstOffsets = IntArray(4)
+    private var known = false
+
+    // The block found last: lines are mostly read near the one read before.
+    private var lastBlock = 0
 
     var lineCount: Int = 0
         private set
@@ -82,9 +103,9 @@ class TextBuffer(text: String = "") {
     var revision: Long = 0
         private set
 
-    /** Where each line starts in [text], as far as [startsKnown] lines are worked out; the rest work out as asked. */
-    private var starts = IntArray(16)
-    private var startsKnown = 0
+    /** How long the whole text is, line breaks counted as one each; kept as it changes, so asking costs nothing. */
+    var length: Int = 0
+        private set
 
     private val listeners = ArrayList<(TextChange) -> Unit>()
 
@@ -93,25 +114,27 @@ class TextBuffer(text: String = "") {
     }
 
     /** Line [index], without its line break. */
-    fun line(index: Int): String = lines[index]!!
+    fun line(index: Int): String {
+        if (index < 0 || index >= lineCount) throw IndexOutOfBoundsException("line $index of $lineCount")
+        val b = blockOf(index)
+        return blocks[b]!!.lines[index - firstLines[b]]!!
+    }
 
     /** How long line [index] is. */
-    fun lineLength(index: Int): Int = lines[index]!!.length
+    fun lineLength(index: Int): Int = line(index).length
 
     /** The last place in the text. */
     val end: Place get() = Place(lineCount - 1, lineLength(lineCount - 1))
-
-    /** How long the whole text is, line breaks counted as one each; kept as it changes, so asking costs nothing. */
-    var length: Int = 0
-        private set
 
     /** The whole text, lines joined by `\n`. */
     val text: String
         get() {
             val out = StringBuilder(length)
-            for (i in 0 until lineCount) {
-                if (i > 0) out.append('\n')
-                out.append(lines[i])
+            var first = true
+            forEachLine(0, lineCount - 1) { line ->
+                if (!first) out.append('\n')
+                first = false
+                out.append(line)
             }
             return out.toString()
         }
@@ -126,9 +149,28 @@ class TextBuffer(text: String = "") {
         if (a.line == b.line) return line(a.line).substring(a.column, b.column)
         val out = StringBuilder()
         out.append(line(a.line), a.column, lineLength(a.line))
-        for (i in a.line + 1 until b.line) out.append('\n').append(lines[i])
+        if (b.line - 1 > a.line) forEachLine(a.line + 1, b.line - 1) { out.append('\n').append(it) }
         out.append('\n').append(line(b.line), 0, b.column)
         return out.toString()
+    }
+
+    /** Hands lines [from] to [to] (both included), in order, to [each], a block at a time. */
+    private inline fun forEachLine(from: Int, to: Int, each: (String) -> Unit) {
+        if (from > to) return
+        var b = blockOf(from)
+        var i = from - firstLines[b]
+        var left = to - from + 1
+        while (left > 0) {
+            val block = blocks[b]!!
+            val lines = block.lines
+            while (i < block.count && left > 0) {
+                each(lines[i]!!)
+                i++
+                left--
+            }
+            b++
+            i = 0
+        }
     }
 
     /**
@@ -137,12 +179,13 @@ class TextBuffer(text: String = "") {
      */
     fun regionMatches(from: Int, to: Int, other: String, at: Int): Boolean {
         var o = at
-        for (i in from..to) {
-            val line = lines[i]!!
-            if (i > from) {
+        var first = true
+        forEachLine(from, to) { line ->
+            if (!first) {
                 if (o >= other.length || other[o] != '\n') return false
                 o++
             }
+            first = false
             if (!other.regionMatches(o, line, 0, line.length)) return false
             o += line.length
         }
@@ -152,8 +195,28 @@ class TextBuffer(text: String = "") {
     /** Whether the whole text is [other], compared in place ([regionMatches]). */
     fun contentEquals(other: String): Boolean = other.length == length && regionMatches(0, lineCount - 1, other, 0)
 
-    /** The lines as they stand, for another thread to read while this one goes on changing. */
-    fun snapshot(): List<String> = Array(lineCount) { lines[it]!! }.asList()
+    /** The lines as they stand, for another thread to read while this one goes on changing: made in a pass over the blocks, not the lines. */
+    fun snapshot(): List<String> {
+        know()
+        for (b in 0 until blockCount) blocks[b]!!.shared = true
+        @Suppress("UNCHECKED_CAST")
+        return Lines(blocks.copyOf(blockCount) as Array<Block>, firstLines.copyOf(blockCount), lineCount)
+    }
+
+    /** Lines as a [snapshot] holds them: blocks no change touches again. */
+    private class Lines(private val blocks: Array<Block>, private val firsts: IntArray, override val size: Int) : AbstractList<String>(), RandomAccess {
+        private var last = 0
+
+        override fun get(index: Int): String {
+            if (index < 0 || index >= size) throw IndexOutOfBoundsException("line $index of $size")
+            var b = last
+            if (index < firsts[b] || index >= firsts[b] + blocks[b].count) {
+                b = search(firsts, blocks.size, index)
+                last = b
+            }
+            return blocks[b].lines[index - firsts[b]]!!
+        }
+    }
 
     /** [place] brought inside the text: its line within the lines, its column within its line. */
     fun clamp(place: Place): Place {
@@ -164,40 +227,56 @@ class TextBuffer(text: String = "") {
     /** Where [place] is in [text], counted in UTF-16 units. */
     fun offsetOf(place: Place): Int {
         val at = clamp(place)
-        knowStarts(at.line)
-        return starts[at.line] + at.column
+        val b = blockOf(at.line)
+        val block = blocks[b]!!
+        var offset = firstOffsets[b]
+        val lines = block.lines
+        for (i in 0 until at.line - firstLines[b]) offset += lines[i]!!.length + 1
+        return offset + at.column
     }
 
     /** The place [offset] in [text] is at. */
     fun placeOf(offset: Int): Place {
-        // The lines' starts worked out only as far as [offset]: after an edit, a place near it costs no pass to the end.
-        if (startsKnown == 0) knowStarts(0)
-        var known = startsKnown - 1
-        var step = 64
-        while (known < lineCount - 1 && starts[known] <= offset) {
-            known = minOf(lineCount - 1, known + step)
-            step *= 2
-            knowStarts(known)
+        know()
+        val at = offset.coerceIn(0, length)
+        val b = search(firstOffsets, blockCount, at)
+        val block = blocks[b]!!
+        val lines = block.lines
+        var start = firstOffsets[b]
+        var i = 0
+        while (i < block.count - 1 && start + lines[i]!!.length < at) {
+            start += lines[i]!!.length + 1
+            i++
         }
-        val at = offset.coerceIn(0, starts[known] + if (known == lineCount - 1) lineLength(known) else 0)
-        var low = 0
-        var high = known
-        while (low < high) {
-            val middle = (low + high + 1) ushr 1
-            if (starts[middle] <= at) low = middle else high = middle - 1
-        }
-        return Place(low, (at - starts[low]).coerceAtMost(lineLength(low)))
+        // At a line's break: the place at that line's end.
+        val line = firstLines[b] + i
+        return Place(line, (at - start).coerceAtMost(lines[i]!!.length))
     }
 
-    private fun knowStarts(upTo: Int) {
-        if (upTo < startsKnown) return
-        if (starts.size < lineCount) starts = starts.copyOf(maxOf(lineCount, starts.size * 2))
-        if (startsKnown == 0) {
-            starts[0] = 0
-            startsKnown = 1
+    /** The block holding line [index], the blocks' starts worked out first where a change left them unknown. */
+    private fun blockOf(index: Int): Int {
+        know()
+        val b = lastBlock
+        if (b < blockCount && index >= firstLines[b] && index < firstLines[b] + blocks[b]!!.count) return b
+        return search(firstLines, blockCount, index).also { lastBlock = it }
+    }
+
+    private fun know() {
+        if (known) return
+        if (firstLines.size < blockCount) {
+            firstLines = IntArray(blockCount + blockCount / 2)
+            firstOffsets = IntArray(firstLines.size)
         }
-        for (i in startsKnown..upTo) starts[i] = starts[i - 1] + lines[i - 1]!!.length + 1
-        startsKnown = upTo + 1
+        var line = 0
+        var offset = 0
+        for (b in 0 until blockCount) {
+            val block = blocks[b]!!
+            firstLines[b] = line
+            firstOffsets[b] = offset
+            line += block.count
+            offset += block.chars + block.count
+        }
+        known = true
     }
 
     /** Has [listener] told of every change from now on, after it is made; closing it stops that. */
@@ -224,7 +303,7 @@ class TextBuffer(text: String = "") {
         val tail = line(b.line).substring(b.column)
         val inserted = change.inserted
         val removedLines = b.line - a.line + 1
-        val newLines: Array<String> = if ('\n' !in inserted) {
+        val newLines: Array<String?> = if ('\n' !in inserted) {
             arrayOf(head + inserted + tail)
         } else {
             val parts = inserted.split('\n')
@@ -238,7 +317,6 @@ class TextBuffer(text: String = "") {
         }
         splice(a.line, removedLines, newLines)
         length += inserted.length - change.removed.length
-        startsKnown = minOf(startsKnown, a.line + 1)
         revision++
         for (listener in listeners.toTypedArray()) listener(change)
     }
@@ -248,27 +326,135 @@ class TextBuffer(text: String = "") {
 
     private fun setText(text: String) {
         lineSeparator = separatorOf(text)
-        val parts = normalise(text).split('\n')
-        lines = arrayOfNulls(maxOf(16, parts.size + parts.size / 4))
-        for ((i, part) in parts.withIndex()) lines[i] = part
+        val clean = normalise(text)
+        val parts = clean.split('\n')
+        blockCount = (parts.size + BLOCK - 1) / BLOCK
+        blocks = arrayOfNulls(maxOf(4, blockCount + blockCount / 4))
+        for (b in 0 until blockCount) {
+            val from = b * BLOCK
+            val count = minOf(BLOCK, parts.size - from)
+            val lines = arrayOfNulls<String>(count + count / 4)
+            var chars = 0
+            for (i in 0 until count) {
+                val line = parts[from + i]
+                lines[i] = line
+                chars += line.length
+            }
+            blocks[b] = Block(lines, count, chars)
+        }
         lineCount = parts.size
-        length = parts.sumOf { it.length } + parts.size - 1
-        startsKnown = 0
+        length = clean.length
+        known = false
+        lastBlock = 0
     }
 
-    private fun splice(at: Int, remove: Int, insert: Array<String>) {
-        val delta = insert.size - remove
-        if (delta != 0) {
-            val count = lineCount + delta
-            if (count > lines.size) lines = lines.copyOf(maxOf(count, lines.size + lines.size / 2))
-            System.arraycopy(lines, at + remove, lines, at + insert.size, lineCount - at - remove)
-            if (delta < 0) java.util.Arrays.fill(lines, count, lineCount, null)
-            lineCount = count
+    /** Takes lines [at] until [at] + [remove] out and puts [insert] in their place. */
+    private fun splice(at: Int, remove: Int, insert: Array<String?>) {
+        val b = blockOf(at)
+        val first = firstLines[b]
+        var block = own(b)
+        val local = at - first
+        if (local + remove <= block.count) {
+            // Within one block, as nearly every change is.
+            var chars = block.chars
+            for (i in local until local + remove) chars -= block.lines[i]!!.length
+            for (line in insert) chars += line!!.length
+            val count = block.count - remove + insert.size
+            if (count > block.lines.size) block = Block(block.lines.copyOf(count + count / 2), block.count, block.chars).also { blocks[b] = it }
+            val lines = block.lines
+            System.arraycopy(lines, local + remove, lines, local + insert.size, block.count - local - remove)
+            System.arraycopy(insert, 0, lines, local, insert.size)
+            if (count < block.count) java.util.Arrays.fill(lines, count, block.count, null)
+            block.count = count
+            block.chars = chars
+            lineCount += insert.size - remove
+            known = false
+            settle(b)
+            return
         }
-        System.arraycopy(insert, 0, lines, at, insert.size)
+        // Across blocks: the lines kept before and after, with those put in, make the blocks anew from [b] to the last touched.
+        val last = blockOf(at + remove - 1)
+        val lastFirst = firstLines[last]
+        val lastBlock = blocks[last]!!
+        val keptAfter = lastBlock.count - (at + remove - lastFirst)
+        val merged = arrayOfNulls<String>(local + insert.size + keptAfter)
+        System.arraycopy(block.lines, 0, merged, 0, local)
+        System.arraycopy(insert, 0, merged, local, insert.size)
+        System.arraycopy(lastBlock.lines, lastBlock.count - keptAfter, merged, local + insert.size, keptAfter)
+        var chars = 0
+        for (line in merged) chars += line!!.length
+        val made = Block(merged, merged.size, chars)
+        replaceBlocks(b, last - b + 1, made)
+        lineCount += insert.size - remove
+        known = false
+        settle(b)
+    }
+
+    /** Block [b], copied first where a snapshot shares it. */
+    private fun own(b: Int): Block {
+        val block = blocks[b]!!
+        if (!block.shared) return block
+        return block.copy().also { blocks[b] = it }
+    }
+
+    /** Puts [with] in place of [count] blocks from [at]. */
+    private fun replaceBlocks(at: Int, count: Int, vararg with: Block) {
+        val delta = with.size - count
+        if (blockCount + delta > blocks.size) blocks = blocks.copyOf(blockCount + delta + blockCount / 2)
+        System.arraycopy(blocks, at + count, blocks, at + with.size, blockCount - at - count)
+        for (i in with.indices) blocks[at + i] = with[i]
+        if (delta < 0) java.util.Arrays.fill(blocks, blockCount + delta, blockCount, null)
+        blockCount += delta
+        known = false
+        lastBlock = 0
+    }
+
+    /** Keeps block [b] near [BLOCK] lines: split where it grew past twice that, dropped where empty, joined to a small neighbour. */
+    private fun settle(b: Int) {
+        val block = blocks[b]!!
+        when {
+            block.count > 2 * BLOCK -> {
+                val parts = (block.count + BLOCK - 1) / BLOCK
+                val made = Array(parts) { p ->
+                    val from = p * block.count / parts
+                    val to = (p + 1) * block.count / parts
+                    val lines = arrayOfNulls<String>((to - from) + (to - from) / 4)
+                    System.arraycopy(block.lines, from, lines, 0, to - from)
+                    var chars = 0
+                    for (i in 0 until to - from) chars += lines[i]!!.length
+                    Block(lines, to - from, chars)
+                }
+                replaceBlocks(b, 1, *made)
+            }
+            block.count == 0 && blockCount > 1 -> replaceBlocks(b, 1)
+            block.count < BLOCK / 4 && blockCount > 1 -> {
+                val with = if (b + 1 < blockCount) b + 1 else b - 1
+                val (left, right) = if (with > b) block to blocks[with]!! else blocks[with]!! to block
+                if (left.count + right.count <= 2 * BLOCK) {
+                    val lines = arrayOfNulls<String>(left.count + right.count + BLOCK / 4)
+                    System.arraycopy(left.lines, 0, lines, 0, left.count)
+                    System.arraycopy(right.lines, 0, lines, left.count, right.count)
+                    replaceBlocks(minOf(b, with), 2, Block(lines, left.count + right.count, left.chars + right.chars))
+                }
+            }
+        }
     }
 
     companion object {
+        /** How many lines a block holds, about: a change copies at most twice this many references. */
+        private const val BLOCK = 1024
+
+        /** The last of the first [count] of [starts] (ascending) at or below [value]. */
+        private fun search(starts: IntArray, count: Int, value: Int): Int {
+            var low = 0
+            var high = count - 1
+            while (low < high) {
+                val middle = (low + high + 1) ushr 1
+                if (starts[middle] <= value) low = middle else high = middle - 1
+            }
+            return low
+        }
+
         private fun normalise(text: String): String = if ('\r' !in text) text else text.replace("\r\n", "\n").replace('\r', '\n')
 
         /** The line break [text] is written with: `\r\n` where most of its lines end so, else `\n`. */

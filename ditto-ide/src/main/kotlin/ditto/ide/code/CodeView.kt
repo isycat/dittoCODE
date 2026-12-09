@@ -307,8 +307,9 @@ fun CodeView(
                 first = false
                 // The lines as they stand, joined, found and put in order there: the view's thread only takes them.
                 val lines = editor.buffer.snapshot()
+                val length = editor.buffer.length
                 val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    runCatching { lines.joinToString("\n").let { text -> editor.folds.found(text, folding.regions(text)) } }
+                    runCatching { joined(lines, length).let { text -> editor.folds.found(text, folding.regions(text)) } }
                 }
                     .onFailure { java.util.logging.Logger.getLogger("ditto.ide").warning("Could not find the fold regions of ${editor.language.displayName}: $it") }
                     .getOrNull() ?: return@collectLatest
@@ -1971,4 +1972,14 @@ private class HintLines(private val hints: Anchored<CodeHint>) : AbstractMap<Int
 
     override val entries: Set<Map.Entry<Int, List<LineHint>>>
         get() = hints.toList().groupBy { it.place.line }.mapValues { (_, list) -> list.map { LineHint(it.place.column, it.text) } }.entries
+}
+
+/** [lines] joined by `\n`, [length] characters in all: made at its size at once, not grown by doubling, as a huge text would be. */
+internal fun joined(lines: List<String>, length: Int): String {
+    val out = StringBuilder(length)
+    for ((i, line) in lines.withIndex()) {
+        if (i > 0) out.append('\n')
+        out.append(line)
+    }
+    return out.toString()
 }

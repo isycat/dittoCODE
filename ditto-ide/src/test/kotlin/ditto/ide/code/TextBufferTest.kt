@@ -94,4 +94,42 @@ class TextBufferTest {
         kotlin.test.assertFalse(buffer.regionMatches(1, 2, "XXXXtwo three", 4))
         kotlin.test.assertFalse(buffer.regionMatches(0, 1, "one\ntw", 0), "a text that ends first is not the same")
     }
+
+    @Test
+    fun aHugeTextChangedAnywhereKeepsItsLinesOffsetsAndSnapshots() {
+        // Enough lines for many blocks; changes within one, across several, and ones that grow or empty them.
+        val model = StringBuilder((0 until 9000).joinToString("\n") { "line $it" })
+        val buffer = TextBuffer(model.toString())
+        val random = java.util.Random(7)
+        val kept = ArrayList<Pair<List<String>, String>>()
+        repeat(400) { step ->
+            val a = random.nextInt(model.length + 1)
+            val b = (a + when (random.nextInt(4)) { 0 -> 0; 1 -> random.nextInt(20); 2 -> random.nextInt(3000); else -> random.nextInt(40000) }).coerceAtMost(model.length)
+            val put = when (random.nextInt(5)) {
+                0 -> ""
+                1 -> "x"
+                2 -> "\n"
+                3 -> (0 until random.nextInt(3000)).joinToString("\n") { "new $step $it" }
+                else -> "a\nb"
+            }
+            buffer.replace(buffer.placeOf(a), buffer.placeOf(b), put)
+            model.replace(a, b, put)
+            if (step % 50 == 0) kept += buffer.snapshot() to model.toString()
+            if (step % 20 == 0) {
+                assertEquals(model.toString(), buffer.text)
+                val lines = model.split('\n')
+                assertEquals(lines.size, buffer.lineCount)
+                var offset = 0
+                for ((i, line) in lines.withIndex()) {
+                    assertEquals(line, buffer.line(i))
+                    assertEquals(offset, buffer.offsetOf(Place(i, 0)), "line $i")
+                    assertEquals(Place(i, 0), buffer.placeOf(offset))
+                    offset += line.length + 1
+                }
+            }
+            assertEquals(model.length, buffer.length)
+        }
+        // What each snapshot held is what the text was when it was taken.
+        for ((snapshot, text) in kept) assertEquals(text, snapshot.joinToString("\n"))
+    }
 }
