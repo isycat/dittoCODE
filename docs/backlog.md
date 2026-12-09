@@ -116,6 +116,18 @@ starts, blocks and lands.
   spec: 'Coordinator 12-09: take the file tree off the first frame (thought to be 370 ms). Measured (test JVM, window already drawn): the tree reads its rows in 0-3 ms (dittoCODE, moonshine roots) and draws only visible rows (LazyColumn), open directories alone read. The cost is the README opened with the directory in Markdown Live: second frame 360-540 ms cold, 70-250 ms warm (3.4 KB README), 250-400 ms for a 15 KB README with 20 table rows.'
   accept: 'Frames measured before and after; looks byte-identical.'
   note: '9f36be8: font families asked of the system once a run; table cells laid out once, word widths only where the table does not fit. Noise on the 4-core container is larger than the gain per open (15 KB README 318-406 -> 247-339 ms). Closed: remaining cold Compose/Skia work goes to the class archive/AOT; the preview double layout (TextLines) is the start thread JwGJ''s.'
+- id: IDE-88
+  title: 'KotlinUsageCountsTest is deterministic beside colouring tests'
+  area: test
+  status: done
+  commit: pending
+  owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
+  priority: P0
+  roadmap: P2 IDE (code editors)
+  difficulty: 1
+  model: opus
+  spec: 'Coordinator 12-09: an NPE once in a full build, passes alone. Cause (tested: a waiting colouring made usageCounts give null): a usage count gives way to any editor''s colouring (colouringWaits), so a concurrent test class colouring Kotlin stopped it, and the test''s !! threw. Code vision counts again after that colouring; the test now does the same.'
+  accept: 'The test asks again while a count gives way; no sleep; passes beside the concurrent colouring tests.'
 - id: IDE-85
   title: 'GradleBuildsTest held-read test is deterministic: no realtime waits'
   area: test
