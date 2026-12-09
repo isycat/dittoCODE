@@ -81,6 +81,7 @@ import ditto.ide.textmate.TextMateWarmup
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.isRegularFile
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -818,23 +819,26 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
         val pad = (2 * CELL_X).dp.roundToPx()
         val most = IntArray(columns)
         val least = IntArray(columns)
-        for ((index, text) in texts.withIndex()) {
-            val style = cells[index].second.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
-            val natural = measurer.measure(text, style, softWrap = false, density = this).size.width
+        fun styleOf(index: Int) = cells[index].second.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
+        // Each cell laid out once, on one line: its width, and where each of its words starts and ends.
+        val laid = texts.mapIndexed { index, text -> measurer.measure(text, styleOf(index), softWrap = false, density = this) }
+        for (index in texts.indices) most[index % columns] = max(most[index % columns], laid[index].size.width + pad)
+        val room = constraints.maxWidth - (columns + 1) * line.roundToInt()
+        // How narrow each column goes, worked out only where the table does not fit.
+        if (most.sum() > room) for ((index, text) in texts.withIndex()) {
             // The longest run of the cell's text between the spaces a line may end at (not code's or keys' padding),
             // as wide as it is set, is as narrow as the cell goes.
+            val layout = laid[index]
             val padding = builts[index].boxes.flatMapTo(HashSet()) { (from, to) -> listOf(from, to - 1) }
             var word = 0
             var from = 0
             for (at in 0..text.length) {
                 if (at < text.length && (!text[at].isWhitespace() || at in padding)) continue
-                if (at > from) word = max(word, measurer.measure(text.subSequence(from, at), style, softWrap = false, density = this).size.width)
+                if (at > from) word = max(word, ceil(layout.getHorizontalPosition(at, usePrimaryDirection = true) - layout.getHorizontalPosition(from, usePrimaryDirection = true)).toInt())
                 from = at + 1
             }
-            most[index % columns] = max(most[index % columns], natural + pad)
             least[index % columns] = max(least[index % columns], word + pad)
         }
-        val room = constraints.maxWidth - (columns + 1) * line.roundToInt()
         val widths = if (most.sum() <= room) most else {
             val spare = (room - least.sum()).coerceAtLeast(0)
             val growth = (most.sum() - least.sum()).coerceAtLeast(1)
