@@ -113,6 +113,7 @@ internal object IdeModelText {
                 platform, set.optIns.distinct(),
                 // A test set: compiled in test compilations alone (commonTest in each target's test).
                 test = project.compilations.values.filter { set.name in it.sets }.all { it.tests },
+                makes = compilation.makes.distinct(),
             )
         }
         return Read(sets, projects.values.flatMap { it.scripts }, failures)

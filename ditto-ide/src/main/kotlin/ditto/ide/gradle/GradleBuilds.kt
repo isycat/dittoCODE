@@ -275,7 +275,23 @@ object GradleBuilds {
     private fun publish(build: Build, model: GradleModel) {
         build.codeRoots = model.codeRoots.mapKeys { build.inIde(it.key) }
         build.model = model
+        // The builds it includes (and its buildSrc) are read too: its code compiles against theirs (producerOf).
+        for (dir in model.buildCode) Path.of(dir).takeIf { rootOf(it) == it }?.let(::build)
         revision++
+    }
+
+    /**
+     * The source set of a build read, and its model, whose compilation makes [file] (its classes' directory, its jar),
+     * where [file] is on another build's classpath as built: an included build's code, which that build's compilations
+     * take as files Gradle builds first, is read from its sources, as a project of the same build is. Null where no
+     * build read makes it.
+     */
+    fun producerOf(file: String): Pair<GradleModel, GradleModel.SourceSet>? {
+        for (build in builds.values) {
+            val model = build.model ?: continue
+            model.sourceSets.firstOrNull { file in it.makes }?.let { return model to it }
+        }
+        return null
     }
 
     /** The files a build without a model is watched by: its settings and root build scripts. */

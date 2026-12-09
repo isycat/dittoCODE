@@ -91,7 +91,9 @@ object KotlinColouring {
         val host = if ((set == null || hostUnderBuild) && platform.jvm) classpath().map { it.toAbsolutePath().normalize().toFile() } else emptyList()
         // Friends' code read as the set's own is read with what it is compiled against too (main's `compileOnly` libraries).
         val friends = if (set != null && mergesFriends(set, model)) set.friendsClasspath else emptyList()
-        val built = host + (set?.classpath.orEmpty() + friends).map { java.io.File(it) }
+        // Files another build makes (an included build's classes) are read from its sources (gradleModules), not as built.
+        val elsewhere = set?.let { builtElsewhere(it, model) }.orEmpty().flatMap { it.makes }.toSet()
+        val built = host + (set?.classpath.orEmpty().filter { it !in elsewhere } + friends).map { java.io.File(it) }
         // A dialect's library where the project uses it, or has its files; a carried library's source is read against its library.
         val dialects = if (!platform.jvm) emptyList() else KotlinDialects.all.filter { dialect ->
             KotlinDialects.of(file.fileName.toString()) === dialect || sources.any { KotlinDialects.of(it.name) === dialect } ||
@@ -1030,8 +1032,21 @@ object KotlinColouring {
             sees.forEach { add(it, used) }
         } else sees.forEach { module(it.id, KotlinAnalysis.Module.Use.DEPENDENCY) }
         for ((id, module) in modules) byId[id]?.let { add(it, module) }
+        // Another build's code it compiles against as built (an included build's classes), read from that build's
+        // sources, each a module of its own read with its own libraries ([builtElsewhere]).
+        for (produced in builtElsewhere(set, model)) {
+            add(produced, KotlinAnalysis.Module("${produced.directory}${produced.id}", KotlinAnalysis.Module.Use.DEPENDENCY, classpath = classpathOf(produced)?.map(::File)))
+        }
         return roots
     }
+
+    /**
+     * The source sets of other builds that make files on [set]'s classpath ([ditto.ide.gradle.GradleBuilds.producerOf]),
+     * of [set]'s platform: an included build's code, read from its sources in place of those files, which may not be
+     * built yet.
+     */
+    private fun builtElsewhere(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<ditto.ide.gradle.GradleModel.SourceSet> =
+        set.classpath.mapNotNull { file -> ditto.ide.gradle.GradleBuilds.producerOf(file)?.takeIf { it.first !== model && it.second.platform == set.platform }?.second }.distinct()
 
     /**
      * The directories whose code [target]'s is analysed with where no source set says. Outside a Gradle build, [sourceDirectory],

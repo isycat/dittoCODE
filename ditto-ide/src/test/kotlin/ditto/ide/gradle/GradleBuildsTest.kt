@@ -234,6 +234,33 @@ class GradleBuildsTest {
     }
 
     /**
+     * A build that includes another (`includeBuild`) compiles against that build's classes, which Gradle builds first:
+     * its code is read from the included build's sources, so it resolves before anything is built, as one project's
+     * code resolves against another's of the same build.
+     */
+    @Test
+    fun anIncludedBuildsCodeIsReadFromItsSourcesNotItsBuiltClasses() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"game\"\nincludeBuild(\"tools\")\n")
+        write("build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies {\n    implementation(\"acme:tools\")\n    implementation(files(\"${jar("kotlin-stdlib-")}\"))\n}\n")
+        write("tools/settings.gradle.kts", "rootProject.name = \"tools\"\n")
+        write("tools/build.gradle.kts", "plugins { java }\ngroup = \"acme\"\nsourceSets.main { java.srcDir(\"src\") }\ndependencies { implementation(files(\"${jar("kotlin-stdlib-")}\")) }\n")
+        write("tools/src/acme/tools/Rules.kt", "package acme.tools\n\nobject Rules {\n    const val NAME = \"rules\"\n}\n")
+        val text = "package acme\n\nimport acme.tools.Rules\n\nfun name(): String = Rules.NAME\n"
+        val code = write("src/acme/Use.kt", text)
+        val root = build.toRealPath()
+        val file = root.resolve(build.relativize(code))
+        assertNotNull(GradleBuilds.buildOf(file))
+        assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")
+        assertTrue(GradleBuilds.awaitIdle(300_000), "the build it includes is read within five minutes")
+        assertNotNull(GradleBuilds.modelOf(root.resolve("tools/src/acme/tools/Rules.kt")), "the included build is read as the build including it is")
+        assertTrue(java.nio.file.Files.notExists(root.resolve("tools/build/libs")), "nothing is built")
+        assertEquals(emptyList(), errorsIn(file, text, root.resolve("src")))
+    }
+
+    /**
      * A file of a build whose model is not read (not yet, or never) is analysed with its own project's code as Gradle lays it
      * out (`src/<set>/<language>`), never the whole build: a large build's code as one module would not fit in memory.
      */
