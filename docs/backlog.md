@@ -165,7 +165,7 @@ starts, blocks and lands.
 - id: IDE-38
   title: 'The file tree shows Gradle source and test source directories (not green)'
   area: ide
-  status: done (d8790d5)
+  status: done (4d41a52)
   owner: 'IDE start and splash thread (JwGJ)'
   priority: P1
   roadmap: P2 IDE (code editors)
