@@ -1002,8 +1002,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     companion object {
-        /** The largest file the code editor opens, as JetBrains IDEs stop at 20 MB and VS Code warns at 50. */
-        const val MAX_BYTES = 64L shl 20
+        /**
+         * The largest file the code editor opens, coloured, folded and edited whole (JetBrains IDEs stop at 20 MB; VS Code
+         * warns at 50 and shows plain text past 20): measured on 100 MB JSON, YAML, TOML and Markdown with no full
+         * collection in the packaged 2 GB heap (docs/ide-performance.md).
+         */
+        const val MAX_BYTES = 100L shl 20
 
         /**
          * The largest table (CSV, TSV) it opens: a table is read in place, its records found by line, at about four

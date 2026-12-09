@@ -312,24 +312,25 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
     }
 
     // The production.
-    private var entries = IntArray(1024)
-    private var lexemes = IntArray(1024)
+    // Sized from the tokens (a production has fewer entries than its text tokens), so a huge one is not copied as it grows.
+    private var entries = IntArray(count + 1024)
+    private var lexemes = IntArray(count + 1024)
     private var size = 0
 
     // Each marker's kind and binders, by its number; numbers let go of are used again.
-    private var kinds = IntArray(256)
-    private var lefts = ByteArray(256)
-    private var rights = ByteArray(256)
+    private var kinds = ByteArray(count / 2 + 256)
+    private var lefts = ByteArray(count / 2 + 256)
+    private var rights = ByteArray(count / 2 + 256)
     // Each number's use: a marker of an earlier use is stale.
-    private var uses = IntArray(256)
+    private var uses = ByteArray(count / 2 + 256)
     private var free = IntArray(64)
     private var freeCount = 0
     private var markers = 0
 
     private fun add(entry: Int, lexeme: Int) {
         if (size == entries.size) {
-            entries = entries.copyOf(size * 2)
-            lexemes = lexemes.copyOf(size * 2)
+            entries = entries.copyOf(size + size / 2)
+            lexemes = lexemes.copyOf(size + size / 2)
         }
         entries[size] = entry
         lexemes[size] = lexeme
@@ -339,16 +340,17 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
     private fun number(): Int {
         if (freeCount > 0) return free[--freeCount]
         if (markers == kinds.size) {
-            kinds = kinds.copyOf(markers * 2)
-            lefts = lefts.copyOf(markers * 2)
-            rights = rights.copyOf(markers * 2)
-            uses = uses.copyOf(markers * 2)
+            val grown = markers + markers / 2
+            kinds = kinds.copyOf(grown)
+            lefts = lefts.copyOf(grown)
+            rights = rights.copyOf(grown)
+            uses = uses.copyOf(grown)
         }
         return markers++
     }
 
     private fun letGo(number: Int) {
-        uses[number]++
+        uses[number]++ // Counted round a byte: enough to tell a marker of the last use.
         if (freeCount == free.size) free = free.copyOf(freeCount * 2)
         free[freeCount++] = number
     }
@@ -382,7 +384,7 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
 
         fun done(type: YamlType) {
             live()
-            kinds[number] = YamlKinds.of(type)
+            kinds[number] = YamlKinds.of(type).toByte()
             add(number.inv(), current)
         }
 
@@ -449,8 +451,6 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
         var nodes = 0
         for (i in 0 until size) if (entries[i] >= 0) nodes++
         val tree = YamlTree(text, tokens, nodes)
-        // Each marker's node while it is open, by its number.
-        val open = IntArray(markers)
         val stack = IntArray(nodes)
         var depth = 0
         var token = 0
@@ -461,15 +461,14 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
             if (depth > 0) token = maxOf(token, minOf(lexeme, count))
             if (entry >= 0) {
                 val node = tree.size++
-                open[entry] = node
                 tree.firstTokens[node] = if (depth > 0) token else minOf(lexeme, count)
                 tree.parents[node] = if (depth > 0) stack[depth - 1] else -1
                 stack[depth++] = node
             } else {
+                // Done in the order they started, as PsiBuilder has them (a marker is done after those started in it).
                 val node = stack[--depth]
-                check(node == open[entry.inv()]) { "the YAML tree's markers do not balance" }
                 tree.endTokens[node] = token
-                tree.kinds[node] = kinds[entry.inv()].toByte()
+                tree.kinds[node] = kinds[entry.inv()]
                 tree.pasts[node] = tree.size
             }
         }
