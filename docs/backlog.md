@@ -357,7 +357,7 @@ starts, blocks and lands.
 - id: IDE-87
   title: 'A README directory start: the Markdown live view draws its plain lines without composing a text per line'
   area: ide
-  status: done
+  status: done (fc4ee93)
   owner: 'IDE start and splash thread (JwGJ)'
   priority: P1
   difficulty: 3
