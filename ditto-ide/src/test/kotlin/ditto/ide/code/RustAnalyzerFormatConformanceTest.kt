@@ -40,7 +40,7 @@ class RustAnalyzerFormatConformanceTest {
                 val same = if (expected != null) ours.getOrNull() == expected else ours.isFailure || ours.getOrNull() == input
                 if (!same) {
                     differ++
-                    report.append("$path: rust-analyzer ${if (expected == null) "left it" else "formatted it"}; moonshine ${ours.fold({ if (it == input) "left it" else "formatted it otherwise" }, { RustFormat.reason(it) })}\n")
+                    report.append("$path: rust-analyzer ${if (expected == null) "left it" else "formatted it"}; dittocode ${ours.fold({ if (it == input) "left it" else "formatted it otherwise" }, { RustFormat.reason(it) })}\n")
                 }
             }
             println("rust-analyzer formatting: $differ of ${files.size} differ\n$report")

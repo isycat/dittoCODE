@@ -361,11 +361,11 @@ fun FindBar(state: FindState, editor: CodeEditor, backToEditor: () -> Unit) {
     }
 }
 
-private class FindIcons(val matchCase: Painter, val words: Painter, val regex: Painter, val up: Painter, val down: Painter, val close: Painter)
+internal class FindIcons(val matchCase: Painter, val words: Painter, val regex: Painter, val up: Painter, val down: Painter, val close: Painter)
 
 /** IntelliJ's find bar icons, its dark ones on a dark interface. */
 @Composable
-private fun findIcons(): FindIcons {
+internal fun findIcons(): FindIcons {
     val dark = Theme.colors.header.luminance() < 0.5f
     val density = LocalDensity.current
     return remember(dark, density) {
@@ -401,7 +401,7 @@ private fun Toggle(icon: Painter, tip: String, on: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun IconAction(icon: Painter, tip: String, onClick: () -> Unit) {
+internal fun IconAction(icon: Painter, tip: String, onClick: () -> Unit) {
     val colors = Theme.colors
     val hover = rememberHover()
     Tip(tip) {

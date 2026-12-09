@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * The fold regions moonshine finds for Rust against VS Code's own, as rust-analyzer's language server gives them to VS
+ * The fold regions dittoCODE finds for Rust against VS Code's own, as rust-analyzer's language server gives them to VS
  * Code (`ra-folding.py` running its 2026-10-26 release over the corpus) and VS Code takes a provider's ranges
  * (`provider-folding.js`), named by `ditto.ide.vscode.folding`; elsewhere, as in CI, the ones kept in
  * `conformance/vscode`, which `ditto.ide.record` writes anew. First and last line of each region. (Slang folds as
@@ -47,7 +47,7 @@ class VsCodeFoldingConformanceTest {
             compared += theirs.size
             if (ours != theirs) {
                 differ++
-                report.append("$file\n  VS Code   $theirs\n  moonshine $ours\n")
+                report.append("$file\n  VS Code   $theirs\n  dittocode $ours\n")
             }
         }
         println("VS Code folding: $differ files differ, $compared regions\n$report")

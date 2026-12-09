@@ -273,7 +273,7 @@ class QuickFixTest {
 
 /** IDE-03: an unresolved name is offered the imports the project and its libraries have for it. */
 class AddImportTest {
-    private val vec3 = KotlinAnalysis.Source("Vec3.kt", "package moonshine.math\n\nclass Vec3(val x: Float)\n")
+    private val vec3 = KotlinAnalysis.Source("Vec3.kt", "package dittocode.math\n\nclass Vec3(val x: Float)\n")
 
     private fun libs() = System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(java.nio.file.Path::of)
         .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }.map { it.toFile() }
@@ -296,18 +296,18 @@ class AddImportTest {
 
     @Test fun unresolvedTypeIsImportedFromTheProject() {
         val (_, listed) = offers("package app\n\nfun f(v: §Vec3) {}\n", listOf(vec3))
-        assertEquals(listOf("Import 'moonshine.math.Vec3'"), listed.map { it.text })
-        assertEquals("package app\n\nimport moonshine.math.Vec3\n\nfun f(v: Vec3) {}\n", applied("package app\n\nfun f(v: §Vec3) {}\n", listOf(vec3), "Import 'moonshine.math.Vec3'"))
+        assertEquals(listOf("Import 'dittocode.math.Vec3'"), listed.map { it.text })
+        assertEquals("package app\n\nimport dittocode.math.Vec3\n\nfun f(v: Vec3) {}\n", applied("package app\n\nfun f(v: §Vec3) {}\n", listOf(vec3), "Import 'dittocode.math.Vec3'"))
     }
 
     @Test fun unresolvedConstructorCallIsImported() {
-        val text = applied("package app\n\nfun f() = §Vec3(1f)\n", listOf(vec3), "Import 'moonshine.math.Vec3'")
-        assertEquals("package app\n\nimport moonshine.math.Vec3\n\nfun f() = Vec3(1f)\n", text)
+        val text = applied("package app\n\nfun f() = §Vec3(1f)\n", listOf(vec3), "Import 'dittocode.math.Vec3'")
+        assertEquals("package app\n\nimport dittocode.math.Vec3\n\nfun f() = Vec3(1f)\n", text)
     }
 
     @Test fun importIsPlacedSortedAmongTheFilesOwn() {
-        val text = applied("package app\n\nimport moonshine.math.Alpha\nimport moonshine.zeta.Zeta\n\nfun f(a: Alpha, z: Zeta, v: §Vec3) {}\n", listOf(vec3), "Import 'moonshine.math.Vec3'")
-        assertTrue("import moonshine.math.Alpha\nimport moonshine.math.Vec3\nimport moonshine.zeta.Zeta" in text, text)
+        val text = applied("package app\n\nimport dittocode.math.Alpha\nimport dittocode.zeta.Zeta\n\nfun f(a: Alpha, z: Zeta, v: §Vec3) {}\n", listOf(vec3), "Import 'dittocode.math.Vec3'")
+        assertTrue("import dittocode.math.Alpha\nimport dittocode.math.Vec3\nimport dittocode.zeta.Zeta" in text, text)
     }
 
     @Test fun jdkClassesAreOffered() {
@@ -322,15 +322,15 @@ class AddImportTest {
     }
 
     @Test fun severalCandidatesAreAChoiceWithTheProjectsFirst() {
-        val other = KotlinAnalysis.Source("Other.kt", "package moonshine.other\n\nclass Vec3\n")
+        val other = KotlinAnalysis.Source("Other.kt", "package dittocode.other\n\nclass Vec3\n")
         val (_, listed) = offers("package app\n\nfun f(v: §Vec3) {}\n", listOf(vec3, other))
         val chooser = listed.single()
         assertEquals("Import…", chooser.text)
-        assertEquals(listOf("Import 'moonshine.math.Vec3'", "Import 'moonshine.other.Vec3'"), chooser.choose!!.actions.map { it.text })
+        assertEquals(listOf("Import 'dittocode.math.Vec3'", "Import 'dittocode.other.Vec3'"), chooser.choose!!.actions.map { it.text })
     }
 
     @Test fun aNameThatResolvesIsNotOffered() {
-        val (_, listed) = offers("package app\n\nimport moonshine.math.Vec3\n\nfun f(v: §Vec3) {}\n", listOf(vec3))
+        val (_, listed) = offers("package app\n\nimport dittocode.math.Vec3\n\nfun f(v: §Vec3) {}\n", listOf(vec3))
         assertEquals(emptyList(), listed.map { it.text })
     }
 

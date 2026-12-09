@@ -83,7 +83,7 @@ object SlangFormat : CodeFormat.Formatter {
     }
 
     /**
-     * Where slangd finds clang-format (`findClangFormatTool`): on `PATH`; beside Slang (here, the compiler moonshine
+     * Where slangd finds clang-format (`findClangFormatTool`): on `PATH`; beside Slang (here, the compiler the host program
      * carries, `ditto.ide.slangc`); else, as the Slang extension's slangd finds it from VS Code's extensions directory, the
      * clang-format of VS Code's C/C++ extension (the last `ms-vscode.cpptools-*` directory by name). Null where none is.
      */

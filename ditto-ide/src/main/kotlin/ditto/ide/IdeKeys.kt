@@ -18,7 +18,7 @@ import toolkit.text.SourceText
 /**
  * Every key the code editors declare, the same in every host: the editor's IDE module installs them, so its keys page
  * lists and rebinds them before any code or Markdown tab is open, and the standalone IDE lists them on its own. Each
- * document runs them as its own ([actionsOf]), from the one keymap file every moonshine program shares.
+ * document runs them as its own ([actionsOf]), from the one keymap file every program on the host shares.
  */
 object IdeKeys {
     val all: List<KeyDeclaration> by lazy {

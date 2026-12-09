@@ -1,4 +1,4 @@
-// The reference corpus for moonshine's YAML formatter (YamlFormatConformanceTest): each case formatted as Red Hat's
+// The reference corpus for dittocode's YAML formatter (YamlFormatConformanceTest): each case formatted as Red Hat's
 // VS Code YAML extension (redhat.vscode-yaml 2.0.0) formats it for Format Document with its default settings, through
 // yaml-language-server 2.0.0's own format path (its settings defaults, its handler's options and its YAMLFormatter),
 // which runs Prettier 3.9.9's YAML printer. Written to format.json.gz beside this script as
@@ -10,7 +10,7 @@
 //
 //   git clone --depth 1 --branch 3.9.9 https://github.com/prettier/prettier.git /tmp/prettier
 //   npm install --prefix /tmp/yaml-format yaml-language-server@2.0.0 prettier@3.9.9 vscode-languageserver-textdocument@1.0.16
-//   node moonshine-ide/src/test/resources/conformance/prettier-yaml/yaml-format.mjs /tmp/prettier /tmp/yaml-format/node_modules
+//   node dittocode-ide/src/test/resources/conformance/prettier-yaml/yaml-format.mjs /tmp/prettier /tmp/yaml-format/node_modules
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";

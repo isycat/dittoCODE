@@ -1,6 +1,6 @@
-package moonshine.ide.code
+package dittocode.ide.code
 
-import moonshine.ide.code.CodeEditor.Replacement
+import dittocode.ide.code.CodeEditor.Replacement
 
 /**
  * What a code editor's keys and commands do to its text and selections, each for every selection at once, as code

@@ -4,7 +4,7 @@
 // root, a frond's tip, a leaf's middle), on the plant's ground plane in units of `partScale` metres.
 //
 // Each motion is one shape of plant, chosen by the material's `motion`: its building blocks are below, then the shapes.
-// Positions are camera-relative metres in moonshine's axes (y up); the air is read from the environment's rings,
+// Positions are camera-relative metres in dittocode's axes (y up); the air is read from the environment's rings,
 // horizontally (x, z), in wind units: local wind in metres per second over LOCAL_WIND_SCALE, so 1 is the fastest air
 // the local wind carries. Angles are degrees, turns whole turns.
 module foliage_material;

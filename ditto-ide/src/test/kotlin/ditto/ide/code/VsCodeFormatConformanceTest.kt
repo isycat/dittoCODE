@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * moonshine's formatters against the ones VS Code formats with, over the cases kept in `conformance/vscode`: JSON as
+ * dittoCODE's formatters against the ones VS Code formats with, over the cases kept in `conformance/vscode`: JSON as
  * VS Code 1.144's own JSON language server formats it (`json-format.mjs` asking it over LSP as Format Document does, for
  * 4 spaces, 2 spaces and tabs), each case's whole text compared, its line breaks as they were.
  */
@@ -33,7 +33,7 @@ class VsCodeFormatConformanceTest {
                 compared++
                 if (ours != expected.jsonPrimitive.content) {
                     differ++
-                    if (differ <= 10) report.append("$name ($options)\n  VS Code   ${Json.encodeToString(expected)}\n  moonshine ${Json.encodeToString(kotlinx.serialization.json.JsonPrimitive(ours))}\n")
+                    if (differ <= 10) report.append("$name ($options)\n  VS Code   ${Json.encodeToString(expected)}\n  dittocode ${Json.encodeToString(kotlinx.serialization.json.JsonPrimitive(ours))}\n")
                 }
             }
         }

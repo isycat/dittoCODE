@@ -18,8 +18,8 @@ import kotlin.io.path.name
 import kotlin.io.path.readText
 
 /**
- * The code themes to choose among, and the one chosen, which every code editor draws in: those moonshine carries (the
- * default GitHub Dark Default, One Dark Pro, Dracula, Ayu Dark, moonshine Dark, IntelliJ IDEA's and VS Code's default
+ * The code themes to choose among, and the one chosen, which every code editor draws in: those the IDE carries (the
+ * default GitHub Dark Default, One Dark Pro, Dracula, Ayu Dark, ditto Dark, IntelliJ IDEA's and VS Code's default
  * dark themes, Leaf), the scheme the person's JetBrains IDE uses, their VS Code as their settings.json makes
  * it, and those imported from a file. The choice is kept among the editor's preferences.
  *
@@ -41,12 +41,12 @@ object CodeThemes {
     /** The theme chosen, as it came. */
     private var chosen: CodeTheme by mutableStateOf(Themes.DITTO_DARK)
 
-    // The chosen theme on moonshine's background, made once for each theme chosen.
+    // The chosen theme on the IDE's background, made once for each theme chosen.
     private var onOwnBackground: Pair<CodeTheme, CodeTheme>? = null
 
     /**
      * The theme code is drawn in now: the one chosen, on its own background where [themeBackground] says so, else on
-     * moonshine's (the code background of moonshine's own theme), so the code sits in the editor as its panels do.
+     * the IDE's (the code background of the IDE's own theme), so the code sits in the editor as its panels do.
      */
     val current: CodeTheme
         get() {
@@ -71,7 +71,7 @@ object CodeThemes {
     var currentId: String by mutableStateOf("ditto:dark")
         private set
 
-    /** Every theme to choose among, as last found: moonshine's own until the first look has been. */
+    /** Every theme to choose among, as last found: the IDE's own until the first look has been. */
     var found: List<Choice> by mutableStateOf(builtInChoices())
         private set
 
@@ -105,7 +105,7 @@ object CodeThemes {
     /**
      * At editor start: loads the saved theme choice (GitHub Dark Default if none), finds its font's faces and prepares
      * every language's colouring under it before publishing it, so the first code editor is already coloured, then
-     * lists the available themes. If the theme cannot be loaded, code shows in moonshine Dark.
+     * lists the available themes. If the theme cannot be loaded, code shows in ditto Dark.
      */
     fun ensureLoaded() {
         if (loaded) return
@@ -217,13 +217,13 @@ object CodeThemes {
     /** The default theme's choice id: GitHub Dark Default, the most installed open-source dark theme. */
     const val DEFAULT_ID = "ditto:github-dark-default"
 
-    /** A VS Code theme moonshine carries, as a choice. */
+    /** A VS Code theme the IDE carries, as a choice. */
     private fun packaged(id: String, label: String, detail: String, theme: () -> ditto.ide.textmate.VsCodeTheme) =
         Choice(id, label, detail) { VsCodeThemes.theme(theme(), name = label, source = "$label (bundled)") }
 
     /**
-     * The themes moonshine carries: the default; the most installed open-source dark themes after it (One Dark Pro,
-     * Dracula, Ayu Dark); moonshine Dark; IntelliJ IDEA's and VS Code's default dark themes; Leaf, Matcha, isycat and isycat VS Code.
+     * The themes the IDE carries: the default; the most installed open-source dark themes after it (One Dark Pro,
+     * Dracula, Ayu Dark); ditto Dark; IntelliJ IDEA's and VS Code's default dark themes; Leaf, Matcha, isycat and isycat VS Code.
      */
     private fun builtInChoices(): List<Choice> {
         val out = ArrayList<Choice>()
@@ -236,7 +236,7 @@ object CodeThemes {
         out += Choice("vscode-default:${VsCodeThemes.DEFAULT_THEME}", VsCodeThemes.DEFAULT_THEME, "VS Code's default") {
             VsCodeThemes.theme(VsCodeThemes.bundled(VsCodeThemes.DEFAULT_THEME)!!, name = VsCodeThemes.DEFAULT_THEME, source = "VS Code's ${VsCodeThemes.DEFAULT_THEME} (bundled)")
         }
-        // Leaf (VS Code settings over Dark 2026), carried with moonshine, and Matcha, Leaf less vibrant.
+        // Leaf (VS Code settings over Dark 2026), carried with the IDE, and Matcha, Leaf less vibrant.
         out += Choice("ditto:green", "Leaf", "") { VsCodeThemes.fromSettings(resourceText("themes/green.vscode-settings.jsonc"), "Leaf", "Leaf (bundled)") }
         out += Choice("ditto:matcha", "Matcha", "") { VsCodeThemes.fromSettings(resourceText("themes/matcha.vscode-settings.jsonc"), "Matcha", "Matcha (bundled)") }
         // isycat: a JetBrains scheme in its IDE's editor font; isycat VS Code: VS Code colours and font over Dark 2026.
@@ -250,14 +250,14 @@ object CodeThemes {
     private fun resourceText(path: String): String = CodeThemes::class.java.getResourceAsStream("/ditto/ide/$path")!!.use { it.readAllBytes().decodeToString() }
 
     /**
-     * The themes to choose among: those moonshine carries, then the person's: the scheme their JetBrains IDE uses
+     * The themes to choose among: those the IDE carries, then the person's: the scheme their JetBrains IDE uses
      * (IntelliJ IDEA's first), and those imported (a VS Code settings.json among them). Reads from disk: off the
      * interface's thread, as [refresh] calls it.
      */
     fun choices(): List<Choice> {
         val out = ArrayList(builtInChoices())
         // The scheme the person's JetBrains IDE uses: IntelliJ IDEA's, else the first IDE's that has one in use; not isycat,
-        // which moonshine carries.
+        // which the IDE carries.
         JetBrainsSchemes.installed().firstOrNull { it.current }?.takeIf { it.name != ISYCAT }?.let { scheme ->
             out += Choice("jetbrains:${scheme.file}", scheme.name, "yours, ${scheme.product}") { JetBrainsSchemes.load(scheme.file, scheme.font) }
         }

@@ -14,7 +14,7 @@ class InterfaceEditsTest {
         import androidx.compose.foundation.layout.Row
         import androidx.compose.material3.Text
         import androidx.compose.runtime.Composable
-        import moonshine.compose.game.UiBehavior
+        import dittocode.compose.game.UiBehavior
 
         class Hud : UiBehavior() {
             @Composable

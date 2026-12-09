@@ -32,9 +32,9 @@ import ditto.ide.code.CodeThemes
 import ditto.ide.code.CodeFormat
 
 /**
- * The Code page of Preferences: the colour theme every code editor and the shader editor use, chosen from moonshine's
+ * The Code page of Preferences: the colour theme every code editor and the shader editor use, chosen from the IDE's
  * bundled themes, the person's JetBrains scheme and VS Code settings, or one imported from a file; the font code is
- * drawn in, the theme's own or one moonshine carries; and whether Kotlin is formatted on save.
+ * drawn in, the theme's own or one the IDE carries; and whether Kotlin is formatted on save.
  */
 @Composable
 fun CodeThemePage(modifier: Modifier) {

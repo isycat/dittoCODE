@@ -12,10 +12,10 @@ class GradleModelTest {
     @Test
     fun patternsTakeFilesAsGradlesPatternSetDoes() {
         assertTrue(takes(emptyList(), path = "a/b/C.kt"), "no include takes every file")
-        assertTrue(takes(listOf("moonshine/gradle/**"), path = "moonshine/gradle/x/Y.kt"))
-        assertFalse(takes(listOf("moonshine/gradle/**"), path = "moonshine/gpu/Y.kt"))
-        assertTrue(takes(listOf("moonshine/gpu/SpirvReads.kt"), path = "moonshine/gpu/SpirvReads.kt"))
-        assertFalse(takes(listOf("moonshine/gpu/SpirvReads.kt"), path = "moonshine/gpu/Spirv.kt"))
+        assertTrue(takes(listOf("dittocode/gradle/**"), path = "dittocode/gradle/x/Y.kt"))
+        assertFalse(takes(listOf("dittocode/gradle/**"), path = "dittocode/gpu/Y.kt"))
+        assertTrue(takes(listOf("dittocode/gpu/SpirvReads.kt"), path = "dittocode/gpu/SpirvReads.kt"))
+        assertFalse(takes(listOf("dittocode/gpu/SpirvReads.kt"), path = "dittocode/gpu/Spirv.kt"))
         assertTrue(takes(listOf("**/*.java"), path = "A.java"), "** is also no directory")
         assertTrue(takes(listOf("**/*.java"), path = "a/b/A.java"))
         assertFalse(takes(listOf("**/*.java"), path = "a/b/A.kt"))
@@ -43,7 +43,7 @@ class GradleModelTest {
             listOf(
                 GradleModel.Filter("/b/logic/src/main/java", GradleModel.Filter.JAVA, GradleModel.Patterns(listOf("acme/**"), emptyList())),
                 GradleModel.Filter("/b/logic/src/main/java", GradleModel.Filter.KOTLIN, GradleModel.Patterns(emptyList(), listOf("old/"))),
-                GradleModel.Filter(gpu, GradleModel.Filter.KOTLIN, GradleModel.Patterns(listOf("moonshine/gradle/**", "moonshine/gpu/SpirvReads.kt"), emptyList())),
+                GradleModel.Filter(gpu, GradleModel.Filter.KOTLIN, GradleModel.Patterns(listOf("dittocode/gradle/**", "dittocode/gpu/SpirvReads.kt"), emptyList())),
             ),
         )
         val gpuSet = set(":gpu:commonMain", "/b/gpu", listOf(gpu), listOf(GradleModel.Filter(gpu, GradleModel.Filter.KOTLIN, none)))
@@ -52,10 +52,10 @@ class GradleModelTest {
         assertFalse(logic.holds(Path.of("/b/logic/src/main/java/old/K.kt")), "and left out by them, whatever Java's take")
         assertFalse(logic.holds(Path.of("/b/logic/src/main/java/a/J.java")), "Java by Java's")
         assertTrue(logic.holds(Path.of("/b/logic/src/main/java/acme/J.java")))
-        assertTrue(logic.holds(Path.of("$gpu/moonshine/gpu/SpirvReads.kt")))
-        assertFalse(logic.holds(Path.of("$gpu/moonshine/gpu/Device.kt")), "its include leaves the rest of the directory out")
-        assertEquals(":gpu:commonMain", model.sourceSetOf(Path.of("$gpu/moonshine/gpu/Device.kt"))?.id)
-        assertEquals(":gpu:commonMain", model.sourceSetOf(Path.of("$gpu/moonshine/gpu/SpirvReads.kt"))?.id, "the project holding the file")
+        assertTrue(logic.holds(Path.of("$gpu/dittocode/gpu/SpirvReads.kt")))
+        assertFalse(logic.holds(Path.of("$gpu/dittocode/gpu/Device.kt")), "its include leaves the rest of the directory out")
+        assertEquals(":gpu:commonMain", model.sourceSetOf(Path.of("$gpu/dittocode/gpu/Device.kt"))?.id)
+        assertEquals(":gpu:commonMain", model.sourceSetOf(Path.of("$gpu/dittocode/gpu/SpirvReads.kt"))?.id, "the project holding the file")
         assertEquals(":logic:main", model.sourceSetOf(Path.of("/b/logic/src/main/kotlin/L.kt"))?.id)
     }
 }

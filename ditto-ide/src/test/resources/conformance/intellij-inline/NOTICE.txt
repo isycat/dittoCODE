@@ -1,7 +1,7 @@
 This folder is IntelliJ IDEA's inline test data for Kotlin (intellij-community, tag idea/253.30387.90,
 plugins/kotlin/idea/tests/testData/refactoring/inline), unchanged but for leaving out the cases that inline Java or
 inline into it (fromJavaToKotlin, fromFinalJavaToKotlin, javaUsages, fromKotlinToJava): kept as test input and expected
-output for moonshine's inline: each X.kt (the caret on the declaration or a use of it), the other files of its case
+output for dittocode's inline: each X.kt (the caret on the declaration or a use of it), the other files of its case
 (X.1.kt), with X.kt.after (what IntelliJ makes of it, X.kt.k2.after where its K2 plugin's differs) or the refusal its
 `// ERROR:` line says. Copyright JetBrains s.r.o. and contributors, Apache License 2.0
 (https://www.apache.org/licenses/LICENSE-2.0).

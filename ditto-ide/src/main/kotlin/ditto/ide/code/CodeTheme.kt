@@ -122,7 +122,7 @@ data class CodeFont(
  * JetBrains IDEs find theirs (IntelliJ IDEA 2025.3's `EditorColorsSchemeImpl` and `DefaultColorsScheme`, read from its
  * classes), so an imported scheme colours each kind of text as the IDE does:
  *
- * - A theme with no [parent], as Darcula or moonshine's own, gives a key its own style, else the first style along its
+ * - A theme with no [parent], as Darcula or the IDE's own, gives a key its own style, else the first style along its
  *   fallbacks (each the key's own, a mark to inherit standing for nothing unless the chain ends there).
  * - A theme built on a [parent], as a person's scheme built on Darcula, looks first for a style given directly, its
  *   own or else its parent's, so a style Darcula gives `KOTLIN_KEYWORD` beats one the scheme gives only

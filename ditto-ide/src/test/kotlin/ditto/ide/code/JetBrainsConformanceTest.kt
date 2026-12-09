@@ -28,10 +28,10 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertTrue
 
 /**
- * moonshine's colouring under a JetBrains scheme against IntelliJ IDEA's own, dumped off the screen by its test
+ * dittoCODE's colouring under a JetBrains scheme against IntelliJ IDEA's own, dumped off the screen by its test
  * framework (`ditto.ide.jetbrains` names the dump; elsewhere, as in CI, the one kept in `conformance`, which
  * `ditto.ide.record` writes anew): what its lexer gives each character, and what its editor paints once its analysis
- * has run, compared with what moonshine gives it. Reports how many characters differ and where, and fails where more
+ * has run, compared with what dittoCODE gives it. Reports how many characters differ and where, and fails where more
  * differ than did.
  */
 // Holds no window and shares nothing with another test: it runs beside the rest (junit-platform.properties).
@@ -59,7 +59,7 @@ class JetBrainsConformanceTest {
     @Test
     fun colouringMatchesIntelliJ() = compare("intellij-isycat.json.gz", JetBrainsSchemes.load(themes.resolve("isycat.icls")), System.getProperty("ditto.ide.jetbrains"))
 
-    /** Under Islands Dark, IntelliJ IDEA 2025.3's default dark scheme, as moonshine carries it (`ditto.ide.jetbrains.islands` names a new dump). */
+    /** Under Islands Dark, IntelliJ IDEA 2025.3's default dark scheme, as dittoCODE carries it (`ditto.ide.jetbrains.islands` names a new dump). */
     @Test
     fun islandsDarkColouringMatchesIntelliJ() = compare("intellij-islands-dark.json.gz", JetBrainsSchemes.islandsDark, System.getProperty("ditto.ide.jetbrains.islands"))
 
@@ -171,7 +171,7 @@ class JetBrainsConformanceTest {
             val renamed = JsonObject(reference.mapKeys { (file, _) -> Path.of(file.substringBefore('#')).name + file.substringAfter('#', "").let { if (it.isEmpty()) "" else "#$it" } })
             GZIPOutputStream(Files.newOutputStream(kept)).use { it.write(renamed.toString().toByteArray()) }
         }
-        // No more differ than did when this was last looked at: none, but where moonshine is known to fall short.
+        // No more differ than did when this was last looked at: none, but where dittoCODE is known to fall short.
         for ((what, differ) in differing) {
             val allowed = KNOWN_GAPS[what] ?: 0
             assertTrue(differ <= allowed, "$what: $differ characters differ from IntelliJ, where $allowed did")
@@ -210,10 +210,10 @@ class JetBrainsConformanceTest {
 
     private companion object {
         /**
-         * Where moonshine colours otherwise than IntelliJ, and by how much: JSON's lexer layer differs by design, as
-         * moonshine lays the property-key and link colours IntelliJ paints later into its lexer, so its painted layer
+         * Where dittoCODE colours otherwise than IntelliJ, and by how much: JSON's lexer layer differs by design, as
+         * dittoCODE lays the property-key and link colours IntelliJ paints later into its lexer, so its painted layer
          * matches. Kotlin's references were dumped with the Kotlin standard library and a real JDK 21, and CodeActions.kt
-         * among the sources kept beside it, as moonshine analyses them.
+         * among the sources kept beside it, as dittoCODE analyses them.
          */
         val KNOWN_GAPS = mapOf(
             "package.json lexer" to 278,

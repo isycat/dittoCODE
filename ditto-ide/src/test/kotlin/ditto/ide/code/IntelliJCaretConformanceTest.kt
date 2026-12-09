@@ -22,14 +22,14 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * What moonshine highlights with the caret in Kotlin (a name's uses, read or written; a function's or loop's exits)
+ * What dittoCODE highlights with the caret in Kotlin (a name's uses, read or written; a function's or loop's exits)
  * against IntelliJ IDEA's own (`IdentifierHighlightingComputer`, dumped by its test framework with the caret at the
  * start of every token but white space of the corpus' Kotlin files: `ditto.ide.jetbrains.carets` names the dump;
  * elsewhere, as in CI, the one kept in `conformance`, which `ditto.ide.record` writes anew).
  *
  * One kind of caret differs on purpose: on an operator, or a literal inside an indexing's brackets, where IntelliJ
  * highlights nothing at the caret itself, as its search misses the uses of some built-in operators (`==`, `<`, `in`,
- * a `String`'s `[]`): there IntelliJ shows nothing, or uses elsewhere but not the one under the caret, and moonshine
+ * a `String`'s `[]`): there IntelliJ shows nothing, or uses elsewhere but not the one under the caret, and dittoCODE
  * shows the operator's uses, the one under the caret among them. These are counted and listed, not failed.
  */
 // Holds no window and shares nothing with another test: it runs beside the rest (junit-platform.properties).
@@ -65,12 +65,12 @@ class IntelliJCaretConformanceTest {
                     if (ours != theirs && missesOwnOperator(text, caret, theirs)) {
                         deliberately++
                         val line = text.substring(0, caret).count { it == '\n' } + 1
-                        deliberate.append("$file:$line @$caret IntelliJ ${theirs.map { describe(text, it) }} moonshine ${ours.size} uses\n")
+                        deliberate.append("$file:$line @$caret IntelliJ ${theirs.map { describe(text, it) }} dittocode ${ours.size} uses\n")
                     } else if (ours != theirs) {
                         differ++
                         val line = text.substring(0, caret).count { it == '\n' } + 1
                         val word = text.substring(caret).takeWhile { it.isLetterOrDigit() || it == '_' }
-                        report.append("$file:$line `$word` @$caret\n  IntelliJ ${theirs.map { describe(text, it) }}\n  moonshine ${ours.map { describe(text, it) }}\n")
+                        report.append("$file:$line `$word` @$caret\n  IntelliJ ${theirs.map { describe(text, it) }}\n  dittocode ${ours.map { describe(text, it) }}\n")
                     }
                 }
             }

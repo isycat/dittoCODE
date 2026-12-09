@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** ktlint as moonshine runs it: what it makes of Kotlin, and the edits and caret that bring the editor there. */
+/** ktlint as dittoCODE runs it: what it makes of Kotlin, and the edits and caret that bring the editor there. */
 class KotlinFormatTest {
     @Test
     fun formatsAsKtlintDoes() {
@@ -52,7 +52,7 @@ class KotlinFormatTest {
     }
 
     @Test
-    fun timesKtlintOnMoonshinesOwnCode() {
+    fun timesKtlintOnDittocodesOwnCode() {
         val text = java.nio.file.Path.of(System.getProperty("user.dir")).resolve("src/test/resources/conformance/CodeActions.kt").toFile().readText().replace("\r\n", "\n")
         val formatted = KotlinFormat.format(text, null, "    ").getOrThrow()
         fun median(of: String) = (1..5).map {

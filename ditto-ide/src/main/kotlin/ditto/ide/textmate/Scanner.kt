@@ -146,7 +146,7 @@ class OnigScanner(sources: List<String>) {
             val regex = regexes[i]
             if (regex == null && native[i] == 0) continue
             // Only a match beginning before the best so far can win, an earlier expression winning a tie: the search
-            // need look no further, which VS Code's scanner does not know and moonshine's uses.
+            // need look no further, which VS Code's scanner does not know and the IDE's does.
             val range = if (bestIndex >= 0) bestStart else bytes.size
             val last = lasts[i]
             // A search from earlier that found a match at or after this start finds it again; one that found nothing

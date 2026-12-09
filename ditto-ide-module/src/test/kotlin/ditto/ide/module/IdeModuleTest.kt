@@ -14,13 +14,11 @@ import java.util.ServiceLoader
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
  * The IDE embedded in a host on the editor-module API alone, as dittoCAD or the standalone IDE embeds it: found on the
- * class path, a text file opened in it as a code document, typed in, saved and closed, with no class of moonshine's
- * engine on the class path.
+ * class path, a text file opened in it as a code document, typed in, saved and closed.
  */
 class IdeModuleTest {
     private val scratch: Path = Files.createTempDirectory("ide-module")
@@ -32,13 +30,6 @@ class IdeModuleTest {
     @AfterTest
     fun cleanUp() {
         scratch.toFile().deleteRecursively()
-    }
-
-    @Test
-    fun noEngineClassIsOnTheClassPath() {
-        for (engine in listOf("moonshine.project.Project", "moonshine.editor.engine.ProjectContext", "moonshine.shader.dsl.ShaderModule", "moonshine.ide.engine.ShaderLanguage")) {
-            assertFailsWith<ClassNotFoundException>(engine) { Class.forName(engine) }
-        }
     }
 
     @Test

@@ -3,7 +3,7 @@ package ditto.ide.code
 /**
  * The kinds of text every language's own fall back to, named and falling back as JetBrains IDEs' do
  * (`DefaultLanguageHighlighterColors`, read from IntelliJ IDEA 2025.3's own classes), so a JetBrains scheme colours
- * moonshine's code as it colours its own. [TEXT] is the editor's plain text, its colour and background.
+ * the IDE's code as it colours its own. [TEXT] is the editor's plain text, its colour and background.
  */
 object DefaultKeys {
     val TEXT = HighlightKey.of("TEXT")

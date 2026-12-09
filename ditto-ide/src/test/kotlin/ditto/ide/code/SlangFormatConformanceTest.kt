@@ -43,7 +43,7 @@ class SlangFormatConformanceTest {
                 val ours = SlangFormat.format(input, file, "    ").getOrElse { SlangFormat.reason(it) }
                 if (ours != case.jsonObject.string("output")) {
                     differ++
-                    if (differ <= 5) report.append("$path\n  slangd    ${Json.encodeToString(case.jsonObject.getValue("output"))}\n  moonshine ${Json.encodeToString(kotlinx.serialization.json.JsonPrimitive(ours))}\n")
+                    if (differ <= 5) report.append("$path\n  slangd    ${Json.encodeToString(case.jsonObject.getValue("output"))}\n  dittocode ${Json.encodeToString(kotlinx.serialization.json.JsonPrimitive(ours))}\n")
                 }
             }
             println("Slang formatting: $differ of ${files.size} differ\n$report")

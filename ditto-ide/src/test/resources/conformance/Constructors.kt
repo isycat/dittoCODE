@@ -1,4 +1,4 @@
-package moonshine.edges.constructors
+package dittocode.edges.constructors
 
 /** Pieces, each made by the enum's constructor. */
 enum class Piece(

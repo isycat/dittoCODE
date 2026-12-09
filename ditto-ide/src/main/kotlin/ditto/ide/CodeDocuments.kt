@@ -4,6 +4,9 @@ import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.clickable
+import ditto.ide.table.DelimitedFormat
+import ditto.ide.table.TableState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,9 +69,7 @@ import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.markdown.MarkdownLive
 import ditto.ide.markdown.MarkdownView
 import toolkit.files.AtomicFiles
-import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -80,7 +81,7 @@ import kotlin.io.path.readBytes
 
 /**
  * A text file open in the code editor, in its language: saved straight to its file, or, where it has a [store], through
- * that, as a moonshine asset's unsaved text is its asset's edit until saved.
+ * that, as a host program may keep a document's unsaved text apart from its file.
  */
 class CodeDocument internal constructor(
     private val documents: CodeDocuments,
@@ -127,6 +128,15 @@ class CodeDocument internal constructor(
 
     val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
 
+    init {
+        editor.buffer.listen { change ->
+            if (!sameAtLines) return@listen
+            val endBefore = change.oldEnd.line
+            changedTo = maxOf(change.newEnd.line, if (changedTo > endBefore) changedTo + change.lineDelta else change.newEnd.line)
+            changedFrom = minOf(changedFrom, change.start.line)
+        }
+    }
+
     /** Whether its language was set by hand ([FileLanguages]), not found from its name. */
     var languageChosen by mutableStateOf(FileLanguages.shared.chosen(this.file) != null)
         private set
@@ -159,25 +169,68 @@ class CodeDocument internal constructor(
     /** How a Markdown file shows: Live (WYSIWYG) by default, or its source, or rendered. */
     var markdownMode by mutableStateOf(MarkdownMode.LIVE)
 
+    /** A file of delimiter-separated values (CSV, TSV) as a table, made as it opens ([prepareTable]) or first shows; null for any other file. */
+    val table: TableState?
+        get() {
+            prepareTable()
+            return madeTable
+        }
+
+    /** Finds a table's records, where it is one: as the file opens, on the thread the host opens files on, so its first frame need not. */
+    fun prepareTable() {
+        if (tableMade || !DelimitedFormat.isTable(file.fileName.toString())) return
+        tableMade = true
+        madeTable = TableState(editor, file.fileName.toString())
+    }
+    private var madeTable: TableState? = null
+    private var tableMade = false
+
+    /** Whether a table's file shows as its table (by default) or its text. */
+    var tableShown by mutableStateOf(true)
+
     /** What its file holds. */
     var saved by mutableStateOf(saved)
         internal set
 
     val name: String get() = path.substringAfterLast('/')
 
+    /**
+     * Whether its text differs from what is [saved]: told by their lengths where they differ, else by comparing only the
+     * lines changed since the two were last found the same, in place; the whole text is compared only where [saved]
+     * itself changed. A key typed in a huge file costs nothing here.
+     */
     val dirty: Boolean
         get() {
             val revision = editor.revision
+            val saved = saved
             if (revision != dirtyRevision || saved !== dirtySaved) {
-                dirtyNow = editor.text != saved
+                val buffer = editor.buffer
+                dirtyNow = when {
+                    buffer.length != saved.length -> true
+                    saved !== dirtySaved || !sameAtLines -> !buffer.contentEquals(saved)
+                    changedFrom > changedTo -> false
+                    else -> !buffer.regionMatches(changedFrom, changedTo, saved, buffer.offsetOf(Place(changedFrom, 0)))
+                }
+                if (!dirtyNow) {
+                    // The same again: what changes from here on is all that can differ.
+                    sameAtLines = true
+                    changedFrom = Int.MAX_VALUE
+                    changedTo = -1
+                } else if (saved !== dirtySaved) sameAtLines = false
                 dirtyRevision = revision
                 dirtySaved = saved
             }
             return dirtyNow
         }
-    private var dirtyRevision = -1L
-    private var dirtySaved: String? = null
+    // Its text as read is what its file holds: known without comparing them, which for a large file is a frame's time.
+    private var dirtyRevision = if (text === saved) editor.revision else -1L
+    private var dirtySaved: String? = if (text === saved) saved else null
     private var dirtyNow = false
+
+    // The lines changed since the text was last found to be what is saved ([sameAtLines]), in the text's lines as they stand.
+    private var sameAtLines = text === saved
+    private var changedFrom = Int.MAX_VALUE
+    private var changedTo = -1
 
     /** Counts the times it was brought forward, so its code takes the keyboard. */
     var reveals by mutableIntStateOf(0)
@@ -210,12 +263,13 @@ class CodeDocument internal constructor(
     /** Lets go of it, dropping any text it has unsaved, as its tab closes. */
     fun close() {
         documents.close(this)
+        madeTable?.close()
         editor.close()
     }
 }
 
 /**
- * Where a document's text is kept besides its file, as a moonshine project keeps an asset's unsaved text as its edit:
+ * Where a document's text is kept besides its file, as a host program may keep a document's unsaved text apart from its file:
  * told as the text changes, asked to save, told when the document closes.
  */
 interface TextStore {
@@ -299,7 +353,7 @@ data class TextEncoding(val charset: Charset, val bom: Boolean) {
 class DecodedText(val text: String, val encoding: TextEncoding)
 
 /**
- * The text files open in the code editor, for one [host]. A file with a store (a moonshine asset) keeps its unsaved text
+ * The text files open in the code editor, for one [host]. A file with a store (as a host program may give it) keeps its unsaved text
  * there; a plain file saves to its file, refusing to write over a change another program made to it since it was read.
  * A file is saved as it was written (its character set, its byte-order mark and its line breaks), and written whole or
  * not at all; one that changes on disk while open reads its new text where nothing here is unsaved.
@@ -447,6 +501,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             val root = host.root.toAbsolutePath().normalize()
             val path = if (wanted.startsWith(root)) root.relativize(wanted).joinToString("/") else wanted.toString()
             CodeDocument(this, path, read.text, lines(read.text), wanted, read.encoding, readOnly = readOnly).also {
+                it.prepareTable()
                 documents += it
                 watched[it] = stamp
             }
@@ -720,6 +775,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         /** The largest file the code editor opens, as JetBrains IDEs stop at 20 MB and VS Code warns at 50. */
         const val MAX_BYTES = 64L shl 20
 
+        /**
+         * The largest table (CSV, TSV) it opens: a table is read in place, its records found by line, at about four
+         * times its size in memory (100 MB measured at 407 MB).
+         */
+        const val MAX_TABLE_BYTES = 256L shl 20
+
         /** How often files open that are no assets are looked at for a change on disk. */
         const val POLL_MILLIS = 1000L
 
@@ -729,7 +790,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         /** Why [file] is too large to open (as "120 MB"), or null where it is not. */
         fun tooLarge(file: Path): String? {
             val size = runCatching { Files.size(file) }.getOrDefault(0L)
-            return if (size > MAX_BYTES) "${size shr 20} MB, larger than the ${MAX_BYTES shr 20} MB the code editor opens" else null
+            val most = if (ditto.ide.table.DelimitedFormat.isTable(file.fileName.toString())) MAX_TABLE_BYTES else MAX_BYTES
+            return if (size > most) "${size shr 20} MB, larger than the ${most shr 20} MB the code editor opens" else null
         }
 
         /** [file]'s text, where it is text and can be read. */
@@ -748,12 +810,50 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             for (i in 0 until minOf(bytes.size, 8192)) if (bytes[i] == 0.toByte()) return null
             val bom = bytes.size >= 3 && first == 0xEF && second == 0xBB && (bytes[2].toInt() and 0xFF) == 0xBF
             val start = if (bom) 3 else 0
-            val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-            return try {
-                DecodedText(decoder.decode(java.nio.ByteBuffer.wrap(bytes, start, bytes.size - start)).toString(), TextEncoding(Charsets.UTF_8, bom))
-            } catch (_: CharacterCodingException) {
-                DecodedText(String(bytes, Charsets.ISO_8859_1), TextEncoding(Charsets.ISO_8859_1, bom = false))
+            // Checked as UTF-8 first, then made by String's own decoder, the JDK's fastest (ASCII a block at a time):
+            // a 100 MB file in about a fifth of the time the reporting CharsetDecoder took, the same text either way.
+            return if (validUtf8(bytes, start)) DecodedText(String(bytes, start, bytes.size - start, Charsets.UTF_8), TextEncoding(Charsets.UTF_8, bom))
+            else DecodedText(String(bytes, Charsets.ISO_8859_1), TextEncoding(Charsets.ISO_8859_1, bom = false))
+        }
+
+        /**
+         * Whether [bytes] from [start] are well-formed UTF-8, as a decoder that reports errors reads it (RFC 3629): no
+         * overlong forms, no surrogates, nothing past U+10FFFF, no sequence cut short.
+         */
+        fun validUtf8(bytes: ByteArray, start: Int = 0): Boolean {
+            var i = start
+            val n = bytes.size
+            fun cont(at: Int) = at < n && (bytes[at].toInt() and 0xC0) == 0x80
+            while (i < n) {
+                val b = bytes[i].toInt()
+                if (b >= 0) {
+                    i++
+                    continue
+                }
+                val lead = b and 0xFF
+                when {
+                    lead in 0xC2..0xDF -> {
+                        if (!cont(i + 1)) return false
+                        i += 2
+                    }
+                    lead in 0xE0..0xEF -> {
+                        if (!cont(i + 1) || !cont(i + 2)) return false
+                        val second = bytes[i + 1].toInt() and 0xFF
+                        if (lead == 0xE0 && second < 0xA0) return false
+                        if (lead == 0xED && second > 0x9F) return false
+                        i += 3
+                    }
+                    lead in 0xF0..0xF4 -> {
+                        if (!cont(i + 1) || !cont(i + 2) || !cont(i + 3)) return false
+                        val second = bytes[i + 1].toInt() and 0xFF
+                        if (lead == 0xF0 && second < 0x90) return false
+                        if (lead == 0xF4 && second > 0x8F) return false
+                        i += 4
+                    }
+                    else -> return false
+                }
             }
+            return true
         }
 
         /**
@@ -808,6 +908,46 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             LabelledIconButton(Icons.Code, "Source".loc, "Edit the Markdown as it is written".loc, selected = document.markdownMode == MarkdownMode.SOURCE) { document.markdownMode = MarkdownMode.SOURCE }
             LabelledIconButton(Icons.Font, "Live".loc, "Edit it as it reads: rendered, its markup showing only where the caret is".loc, selected = document.markdownMode == MarkdownMode.LIVE) { document.markdownMode = MarkdownMode.LIVE }
             LabelledIconButton(Icons.Eye, "Preview".loc, "See it rendered, as VS Code's preview renders it".loc, selected = document.markdownMode == MarkdownMode.PREVIEW) { document.markdownMode = MarkdownMode.PREVIEW }
+        }
+        val table = document.table
+        if (table != null) Row(
+            Modifier.fillMaxWidth().height(DOCUMENT_TOOLBAR_HEIGHT).background(Theme.colors.window).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LabelledIconButton(Icons.Grid, "Table".loc, "See and edit it as a table of cells".loc, selected = document.tableShown) {
+                if (!document.tableShown) {
+                    table.followCaret()
+                    document.tableShown = true
+                    document.takeKeyboard()
+                }
+            }
+            LabelledIconButton(Icons.Code, "Source".loc, "Edit it as it is written".loc, selected = !document.tableShown) {
+                if (document.tableShown) {
+                    table.stopEditing(commit = true)
+                    table.placeCaret()
+                    document.tableShown = false
+                    document.takeKeyboard()
+                }
+            }
+            if (document.tableShown) {
+                Spacer(Modifier.width(12.dp))
+                IconButton(Icons.Search, "Find in the cells (Ctrl+F)".loc, selected = table.findShown) { table.showFind(!table.findShown) }
+                IconButton(Icons.Filter, "Filter the rows by their columns' values".loc, selected = table.filtering) {
+                    table.filtering = !table.filtering
+                    if (!table.filtering) table.filters.clear()
+                }
+                Spacer(Modifier.width(8.dp))
+                toolkit.ui.Checkbox(table.header, { table.header = it })
+                Spacer(Modifier.width(6.dp))
+                Label("First row names the columns".loc, Modifier.clickable { table.header = !table.header }, style = Theme.type.small, color = Theme.colors.textSecondary)
+                Spacer(Modifier.width(12.dp))
+                IconButton(Icons.Plus, "Add a row below (Alt+Insert)".loc, enabled = !editor.readOnly) { table.addRow(); focus.requestFocus() }
+                IconButton(Icons.Trash, "Delete the selected rows (Ctrl+Delete)".loc, enabled = !editor.readOnly) { table.deleteRows(); focus.requestFocus() }
+            }
+            Spacer(Modifier.weight(1f))
+            toolkit.ui.MenuButton(Icons.Settings, table.format.name, "How the values are separated".loc) {
+                DelimitedFormat.CHOICES.map { (format, name) -> toolkit.ui.MenuItem(name, checked = table.format == format) { table.chooseFormat(format) } }
+            }
         }
         CodeThemes.ensureLoaded()
         // The formatter made ready while the file is read, where saving formats it.
@@ -1027,10 +1167,22 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         }
         val markdown = if (editor.language === MarkdownLanguage) document.markdownMode else MarkdownMode.SOURCE
         val find = remember(document) { FindState(editor) }
-        if (markdown == MarkdownMode.SOURCE) FindBar(find, editor) { focus.requestFocus() }
+        val tableShown = table != null && document.tableShown
+        if (markdown == MarkdownMode.SOURCE && !tableShown) FindBar(find, editor) { focus.requestFocus() }
+        if (tableShown) ditto.ide.table.TableFindBar(table!!) { focus.requestFocus() }
         ProjectFindPopup(documents.projectFind)
         FindUsagesPopup(documents.usages)
-        when (markdown) {
+        if (tableShown) ditto.ide.table.TableView(table!!, CodeThemes.current, Modifier.weight(1f), focusRequester = focus, takeKeys = takeKeys) { event ->
+            // Saving is the document's; every other key is the table's, the text's own keys being for its source.
+            val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
+            if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S && !document.untitled) {
+                documents.saveSoon(document)
+                true
+            } else {
+                false
+            }
+        }
+        else when (markdown) {
             MarkdownMode.PREVIEW -> {
                 // Read the revision so external changes re-render.
                 editor.revision
@@ -1066,7 +1218,8 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         }
         val caret = editor.primary.caret
         Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
+            if (tableShown) ditto.ide.table.TableStatus(table!!)
+            else Label("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
             rename?.renaming?.let { renaming ->
                 Spacer(Modifier.width(10.dp))
                 val others = renaming.elsewhere.size

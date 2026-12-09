@@ -9,7 +9,7 @@ class ModelPathsTest {
     private val source = """
         package game
 
-        import moonshine.api.*
+        import dittocode.api.*
 
         // models/coin.glb is the coin.
         class Coin(val value: Int) : Object() {

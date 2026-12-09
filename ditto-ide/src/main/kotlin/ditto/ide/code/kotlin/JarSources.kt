@@ -24,7 +24,7 @@ import kotlin.io.path.isRegularFile
  * `-sources.jar` beside it (a Maven repository's layout), else in the Gradle cache the jar came from (each artifact's
  * files in directories of their own under its version), else downloaded once from the repositories the build reads (Google's
  * mirror of Maven Central, then Central), by the coordinates the jar's place in either names. Each is unpacked once,
- * read-only, into moonshine's cache; a jar whose sources are nowhere has none.
+ * read-only, into the IDE's cache; a jar whose sources are nowhere has none.
  */
 @OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
 internal class JarSources(private val classpath: List<File>, private val repositories: List<String> = REPOSITORIES) {

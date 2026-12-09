@@ -13,8 +13,8 @@ import kotlin.test.assertTrue
 
 /**
  * The IDE's measured targets for Kotlin (docs/ide-performance.md): how long analysing a module's file, completing after
- * a dot and finding a declaration's usages take once warm, on a module of moonshine's own code (moonshine-api and
- * moonshine-composition, 18 files, 3,176 lines, kept as test resources so the measure does not move as they do).
+ * a dot and finding a declaration's usages take once warm, on a module of dittoCODE's own code (dittoCODE-api and
+ * dittoCODE-composition, 18 files, 3,176 lines, kept as test resources so the measure does not move as they do).
  * Timed, so it runs alone in the daily suite's timing budgets (`timingBudgetTests` in the root build), never per change.
  * Each prints its time beside its target; where the target is not met yet (docs/ide-performance.md lists which), it
  * fails only past its ceiling, the time measured as the target was written with room for the machine, so it holds what
@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
  */
 class IdeBudgetTest {
     private val module: Path = copyModule()
-    private val store: Path = module.resolve("moonshine/composition/CompositionStore.kt")
+    private val store: Path = module.resolve("dittocode/composition/CompositionStore.kt")
     private val text: String = store.readText()
 
     private fun copyModule(): Path {

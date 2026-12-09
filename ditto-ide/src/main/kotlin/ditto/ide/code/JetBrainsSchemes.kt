@@ -15,7 +15,7 @@ import kotlin.io.path.readText
  * JetBrains colour schemes (`.icls`, as IntelliJ IDEA and Rider keep them and export them), read as those IDEs read
  * them (IntelliJ IDEA 2025.3's `AbstractColorsScheme`): each kind of text's attributes (colour, background, bold and
  * italic, and a line drawn along or round it in its own colour), and the editor's colours. A scheme built on Darcula
- * or the light Default finds what it leaves out there; moonshine carries both, as IntelliJ IDEA 2025.3 ships them
+ * or the light Default finds what it leaves out there; the IDE carries both, as IntelliJ IDEA 2025.3 ships them
  * (from intellij-community, Apache 2.0), with what the Kotlin, YAML and Markdown plugins add to Darcula.
  */
 object JetBrainsSchemes {

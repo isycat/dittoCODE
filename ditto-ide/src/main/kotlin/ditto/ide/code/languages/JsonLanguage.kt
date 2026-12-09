@@ -7,7 +7,7 @@ import ditto.ide.code.Lexer
 import ditto.ide.code.LineTokens
 
 /**
- * JSON, with comments as moonshine's own files and VS Code's settings write it, coloured as IntelliJ IDEA's JSON plugin
+ * JSON, with comments as the IDE's own files and VS Code's settings write it, coloured as IntelliJ IDEA's JSON plugin
  * colours it (`JsonSyntaxHighlighterFactory`): braces, brackets, commas and colons each by their kind, strings with their
  * escapes, numbers, `true`, `false` and `null`, comments, and a property's name over its string (`JSON.PROPERTY_KEY`, as
  * IntelliJ's annotator lays it).

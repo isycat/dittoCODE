@@ -1,6 +1,6 @@
 This folder is IntelliJ IDEA's extract function test data for Kotlin (intellij-community, tag idea/253.30387.90,
 plugins/kotlin/idea/tests/testData/refactoring/extractFunction), unchanged, kept as test input and expected output for
-moonshine's extract function: each X.kt (the selection marked, the sibling the function goes beside marked `// SIBLING:`)
+dittocode's extract function: each X.kt (the selection marked, the sibling the function goes beside marked `// SIBLING:`)
 with X.kt.after (what IntelliJ makes of it) or X.kt.conflicts (why it refuses), the K2 plugin's own where it differs
 (X.kt.fir.after, X.kt.fir.conflicts). Copyright JetBrains s.r.o. and contributors, Apache License 2.0
 (https://www.apache.org/licenses/LICENSE-2.0).

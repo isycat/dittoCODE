@@ -48,12 +48,12 @@ class YamlFormatConformanceTest {
                 if (differ > 40) continue
                 if (expected == null || ours == null) {
                     val said = result.exceptionOrNull()?.let { YamlFormat.reason(it) } ?: "formatted"
-                    report.append("$name (indent $size): expected ${if (expected == null) "a failure" else "output"}, moonshine $said\n")
+                    report.append("$name (indent $size): expected ${if (expected == null) "a failure" else "output"}, dittocode $said\n")
                     continue
                 }
                 val at = ours.indices.firstOrNull { it >= expected.length || ours[it] != expected[it] } ?: ours.length
                 val line = expected.substring(0, minOf(at, expected.length)).count { it == '\n' }
-                report.append("$name (indent $size), line ${line + 1}\n  Prettier ${Json.encodeToString(expected.lines().getOrNull(line))}\n  moonshine ${Json.encodeToString(ours.lines().getOrNull(line))}\n")
+                report.append("$name (indent $size), line ${line + 1}\n  Prettier ${Json.encodeToString(expected.lines().getOrNull(line))}\n  dittocode ${Json.encodeToString(ours.lines().getOrNull(line))}\n")
             }
         }
         println("YAML formatting ($dumpName): $differ of $cases differ\n$report")

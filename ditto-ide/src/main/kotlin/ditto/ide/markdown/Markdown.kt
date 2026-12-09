@@ -14,7 +14,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Markdown as moonshine reads it: CommonMark (commonmark-java, which passes all of the CommonMark specification) with
+ * Markdown as the IDE reads it: CommonMark (commonmark-java, which passes all of the CommonMark specification) with
  * GitHub's tables, strikethrough, task lists and links found in text, and footnotes, each node knowing where in the
  * source it stands, which the live view edits by.
  */

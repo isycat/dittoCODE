@@ -3,8 +3,8 @@ package ditto.ide.code.rust
 import toolkit.libraries.NativeLibraries
 
 /**
- * Rust as rust-analyzer reads it: its own parser and folding, in moonshine's native IDE library (ditto-ide-native),
- * loaded once, where moonshine's native libraries load from (NativeLibraries).
+ * Rust as rust-analyzer reads it: its own parser and folding, in the IDE's native library (ditto-ide-native),
+ * loaded once, where the toolkit's native libraries load from (NativeLibraries).
  */
 object RustSyntax {
     init {

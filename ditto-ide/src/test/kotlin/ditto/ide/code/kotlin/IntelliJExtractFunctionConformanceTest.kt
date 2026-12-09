@@ -111,7 +111,7 @@ class IntelliJExtractFunctionConformanceTest {
                 val want = normal(conflictsFile.readText())
                 // IntelliJ's test reports a refusal's message, or the conflicts sorted.
                 val ours = normal(if (why.isNotEmpty()) why.joinToString("\n") else conflicts.sorted().joinToString(" "))
-                return if (ours == want) null else "IntelliJ refuses: $want; moonshine ${if (ours.isEmpty()) "extracts it" else "refuses: $ours"}"
+                return if (ours == want) null else "IntelliJ refuses: $want; dittocode ${if (ours.isEmpty()) "extracts it" else "refuses: $ours"}"
             }
             if (why.isNotEmpty()) return "refused: ${why.joinToString(" | ")}"
             val extracted = result?.extracted ?: return "nothing extracted"
@@ -119,7 +119,7 @@ class IntelliJExtractFunctionConformanceTest {
             if (!afterFile.exists()) return "IntelliJ has no result"
             val want = afterFile.readText().replace("\r\n", "\n").replace("<caret>", "").replace("<selection>", "").replace("</selection>", "")
             // As IntelliJ's test compares them (`assertEqualsToFile`): blanks at the ends of lines left out.
-            if (lines(made) != lines(want)) return "text\n  IntelliJ:\n${want.prependIndent("    ")}\n  moonshine:\n${made.prependIndent("    ")}"
+            if (lines(made) != lines(want)) return "text\n  IntelliJ:\n${want.prependIndent("    ")}\n  dittocode:\n${made.prependIndent("    ")}"
             if (conflicts.isNotEmpty()) return "conflicts IntelliJ has not: ${conflicts.joinToString(" | ")}"
             // No error the code had not before, unless IntelliJ's result has it too (read only then: the texts are the same).
             val added = (result?.made?.let(::errors) ?: listOf("no tree")) - errors(before).toSet()

@@ -463,7 +463,7 @@ private const val SEMANTIC_LINES = 2000
 /** The most characters screen readers and tests are given at once, round the caret. */
 private const val SEMANTIC_CHARS = 200_000
 
-/** moonshine's own code font: the editor's monospaced one at 12 points, lines 16 high. */
+/** The IDE's own code font: the editor's monospaced one at 12 points, lines 16 high. */
 val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 12f, 16f, lineHeightPixels = true)
 
 /** What a code view works out as it draws and as it is pointed at: where lines lie, what is in sight, the gutter. */

@@ -17,8 +17,8 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * The fold regions moonshine finds against IntelliJ IDEA's own, region for region: range, placeholder and whether it
- * starts collapsed, for every corpus file of a language moonshine folds as IntelliJ does (dumped by its test framework:
+ * The fold regions dittoCODE finds against IntelliJ IDEA's own, region for region: range, placeholder and whether it
+ * starts collapsed, for every corpus file of a language dittoCODE folds as IntelliJ does (dumped by its test framework:
  * `ditto.ide.jetbrains.folding` names the dump; elsewhere, as in CI, the one kept in `conformance`, which
  * `ditto.ide.record` writes anew).
  */

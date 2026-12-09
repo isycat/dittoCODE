@@ -18,7 +18,7 @@ import kotlin.test.assertEquals
 /**
  * Kotlin's soft keywords (modifiers, `import`, `constructor`, `by`, accessors and the like) are keywords where IntelliJ
  * paints them as keywords and names elsewhere: the words IntelliJ's lexer reads as identifiers and its editor paints in
- * the keyword colour, under isycat, against those moonshine's lexer marks as soft keywords.
+ * the keyword colour, under isycat, against those dittoCODE's lexer marks as soft keywords.
  */
 class KotlinSoftKeywordsTest {
     private val corpus = Path.of(System.getProperty("user.dir")).resolve("src/test/resources/conformance")

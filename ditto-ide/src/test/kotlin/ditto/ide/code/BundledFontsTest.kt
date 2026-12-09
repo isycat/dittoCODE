@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The code fonts moonshine carries draw code where they are not installed, each style from its own face. */
+/** The code fonts dittoCODE carries draw code where they are not installed, each style from its own face. */
 class BundledFontsTest {
     @Test
     fun everyCarriedFamilyDrawsWithItsOwnFourFaces() {
@@ -28,7 +28,7 @@ class BundledFontsTest {
     @Test
     fun theChosenFamilyDrawsCode() {
         for (family in listOf("Source Code Pro", "Monaspace Neon", "Monaspace Krypton")) {
-            val editor = CodeEditor("fun main() {\n    val text = \"moonshine\" // ${family}\n}\n", KotlinLanguage)
+            val editor = CodeEditor("fun main() {\n    val text = \"dittocode\" // ${family}\n}\n", KotlinLanguage)
             CodeScene(editor, JetBrainsSchemes.darcula, width = 700, height = 120, font = CodeFont(listOf(family), 15f, 1.3f)).use { scene ->
                 val image = scene.render()
                 CodeScene.captures?.let { scene.save(image, it.resolve("font-${family.lowercase().replace(' ', '-')}.png")) }

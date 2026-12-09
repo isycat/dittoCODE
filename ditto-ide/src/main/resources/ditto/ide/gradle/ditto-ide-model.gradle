@@ -26,13 +26,13 @@ import org.gradle.tooling.provider.model.ToolingModelBuilder
 import org.gradle.tooling.provider.model.ToolingModelBuilderRegistry
 import javax.inject.Inject
 
-class MoonshineIdeModel implements Serializable {
+class DittoIdeModel implements Serializable {
     final String text
-    MoonshineIdeModel(String text) { this.text = text }
+    DittoIdeModel(String text) { this.text = text }
     String getText() { text }
 }
 
-class MoonshineIdeModelBuilder implements ToolingModelBuilder {
+class DittoIdeModelBuilder implements ToolingModelBuilder {
     boolean canBuild(String name) { name == 'ditto.ide.gradle.IdeModel' }
 
     private static String field(Object value) { value.toString().replace('\t', ' ').replace('\n', ' ').replace('\r', ' ') }
@@ -56,7 +56,7 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
         def kotlin = project.extensions.findByName('kotlin')
         if (kotlin != null && kotlin.hasProperty('targets')) multiplatform(project, kotlin, line)
         else single(project, kotlin, line)
-        new MoonshineIdeModel(lines.join('\n'))
+        new DittoIdeModel(lines.join('\n'))
     }
 
     // A project of the Java or Kotlin JVM plugin: each of Java's source sets one compilation; Kotlin's associations
@@ -177,10 +177,10 @@ class MoonshineIdeModelBuilder implements ToolingModelBuilder {
     }
 }
 
-class MoonshineIdeModelPlugin implements Plugin<Project> {
+class DittoIdeModelPlugin implements Plugin<Project> {
     private final ToolingModelBuilderRegistry registry
-    @Inject MoonshineIdeModelPlugin(ToolingModelBuilderRegistry registry) { this.registry = registry }
-    void apply(Project project) { registry.register(new MoonshineIdeModelBuilder()) }
+    @Inject DittoIdeModelPlugin(ToolingModelBuilderRegistry registry) { this.registry = registry }
+    void apply(Project project) { registry.register(new DittoIdeModelBuilder()) }
 }
 
-allprojects { apply plugin: MoonshineIdeModelPlugin }
+allprojects { apply plugin: DittoIdeModelPlugin }

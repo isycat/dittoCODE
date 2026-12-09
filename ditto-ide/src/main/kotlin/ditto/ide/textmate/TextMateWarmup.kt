@@ -103,7 +103,7 @@ object TextMateWarmup {
     /** A little of each language, the tokenizer run over it so its first lines on screen read at speed. */
     private val SAMPLES = mapOf(
         "kotlin" to """
-            package moonshine.sample
+            package com.example.sample
 
             import kotlin.math.max
 
@@ -197,7 +197,7 @@ object TextMateWarmup {
         "slang" to """
             // A shader
             #include "common.slang"
-            import moonshine.lighting;
+            import sample.lighting;
 
             struct Light { float3 position; float4 color; };
             ConstantBuffer<Light> light;

@@ -1,3 +1,3 @@
 RaFolding.rs is rust-analyzer's crates/ide/src/folding_ranges.rs at its 2026-10-26 release, unchanged, kept as a test input
-for folding: rust-analyzer is MIT OR Apache-2.0, its licences beside the copy moonshine builds with, in
+for folding: rust-analyzer is MIT OR Apache-2.0, its licences beside the copy dittocode builds with, in
 ditto-ide-native/src/native (LICENSE-MIT.rust-analyzer, LICENSE-APACHE.rust-analyzer).

@@ -94,7 +94,7 @@ import org.jetbrains.kotlin.wasm.config.WasmConfigurationKeys
 import org.jetbrains.kotlin.wasm.config.wasmTarget
 
 /**
- * Kotlin source resolved by the Kotlin compiler's own K2 frontend (the Kotlin version moonshine builds with), as
+ * Kotlin source resolved by the Kotlin compiler's own K2 frontend (the Kotlin version the IDE builds with), as
  * IntelliJ's Kotlin plugin resolves it with the same frontend through its Analysis API: what each name, call and type in
  * the source refers to, for [KotlinColours] to colour as IntelliJ does.
  *
