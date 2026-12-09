@@ -173,7 +173,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-06 18:25: "Support Rust PROPERLY, not just basic syntax highlighting". Through rust-analyzer as the person''s toolchain runs it (no settings), as IntelliJ''s RustRover does.'
   accept: 'Test on a Cargo fixture: go to definition, completion, problems and hover from rust-analyzer; nothing needed but cargo on PATH.'
-  done: 'dittoCODE 894f849 (problems, hover, go to definition, completion with use lines), a4678f7 (toolchain''s rust-analyzer else the shipped one), and the packaging commit shipping rust-analyzer 2026-12-07; docs/rust-support.md'
+  done: 'dittoCODE 894f849 (problems, hover, go to definition, completion with use lines), a4678f7 (toolchain''s rust-analyzer else the shipped one), 3ea1676 (ships rust-analyzer 2026-12-07); docs/rust-support.md'
 - id: IDE-38
   title: 'The file tree shows Gradle source and test source directories (not green)'
   area: ide
