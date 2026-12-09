@@ -264,6 +264,30 @@ class GradleBuildsTest {
      * A file of a build whose model is not read (not yet, or never) is analysed with its own project's code as Gradle lays it
      * out (`src/<set>/<language>`), never the whole build: a large build's code as one module would not fit in memory.
      */
+    /**
+     * A plugin that compiles other sources to classes before the Kotlin or Java (a shader compiler, a code generator)
+     * puts them on the compile task's classpath, not in a configuration: the code compiled against them resolves.
+     */
+    @Test
+    fun classesAPluginAddsToTheCompileTaskAreOnTheClasspath() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"game\"\n")
+        write("build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies { implementation(files(\"${jar("kotlin-stdlib-")}\")) }\n" +
+            "tasks.compileJava { classpath += files(\"build/generated-classes\") }\n")
+        val generated = write("gen/acme/gen/Made.java", "package acme.gen;\n\npublic final class Made {\n    public static final String NAME = \"made\";\n}\n")
+        val compiler = assertNotNull(javax.tools.ToolProvider.getSystemJavaCompiler())
+        assertEquals(0, compiler.run(null, null, null, "-d", build.resolve("build/generated-classes").toString(), generated.toString()))
+        val text = "package acme\n\nimport acme.gen.Made\n\nfun name(): String = Made.NAME\n"
+        val code = write("src/acme/Use.kt", text)
+        val root = build.toRealPath()
+        val file = root.resolve(build.relativize(code))
+        assertNotNull(GradleBuilds.buildOf(file))
+        assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")
+        assertEquals(emptyList(), errorsIn(file, text, root.resolve("src")))
+    }
+
     @Test
     fun aBuildNotReadAnalysesAFileWithItsOwnProjectsCodeAlone() = runBlocking {
         write("settings.gradle.kts", "rootProject.name = \"game\"\ninclude(\"app\", \"lib\")\n")

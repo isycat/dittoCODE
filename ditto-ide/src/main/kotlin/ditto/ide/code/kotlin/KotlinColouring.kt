@@ -100,7 +100,7 @@ object KotlinColouring {
                 LibrarySources.isLibrarySource(file) || dialect.usedBy(file)
         }
         val own = (built + dialects.flatMap { dialect -> dialect.library.map { it.absoluteFile.normalize() } }).distinct()
-        // The projects it uses are read with their own libraries, which its code does not see (KotlinAnalysis.Module.classpath).
+        // The projects it uses are read with their libraries too, which its own code does not see (KotlinAnalysis.Module.classpath).
         val modules = sources.mapNotNull { it.module?.classpath }.flatten().map { it.absoluteFile.normalize() }.distinct()
         val all = (own + modules).distinct()
         return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = set?.compilerPlugins.orEmpty(), platform = platform, optIns = set?.optIns.orEmpty())
@@ -987,7 +987,7 @@ object KotlinColouring {
      * for `jvmMain`), each a module of its own whose `expect`s its `actual`s match; its friends' (main's, for a test),
      * whose `internal` declarations it sees, compiled with it where no set involved is multiplatform, else each a
      * module of its own; and the source sets of the projects it uses, together where none is multiplatform, else each a
-     * module of its own over those it depends on, read with their own libraries.
+     * module of its own over those it depends on, their libraries on the analysis' classpath.
      */
     private fun gradleModules(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<Triple<Path, ditto.ide.gradle.GradleModel.SourceSet, KotlinAnalysis.Module?>> {
         // Sets by id: the build's own by their ids, those of the builds whose code it compiles against ([builtElsewhere])
@@ -1005,8 +1005,8 @@ object KotlinColouring {
             val projects = of.sees.mapNotNullTo(HashSet()) { byId[it]?.module }
             return set.sees.filter { byId[it]?.module in projects }
         }
-        // A source set's module, over those of the sets it depends on, the projects it uses and its friends, read with
-        // its own libraries.
+        // A source set's module, over those of the sets it depends on, the projects it uses and its friends, its own
+        // libraries on the analysis' classpath.
         fun module(id: String, use: KotlinAnalysis.Module.Use, path: Set<String> = emptySet()): KotlinAnalysis.Module = modules[id] ?: run {
             val of = byId[id]
             fun modules(ids: List<String>?, relation: KotlinAnalysis.Module.Use) = ids.orEmpty().filter { it !in path && it != id && it != set.id }.map { module(it, relation, path + id) }
@@ -1027,7 +1027,7 @@ object KotlinColouring {
         else friends.forEach { module(it.id, KotlinAnalysis.Module.Use.FRIEND) }
         val sees = set.sees.mapNotNull(byId::get).filter { it.id != set.id && it.id !in set.friends }
         if (sees.none { it.multiplatform }) {
-            // Together, read with their libraries, which the set's own code does not see.
+            // Together, their libraries on the analysis' classpath, which the set's own code does not see.
             val used = KotlinAnalysis.Module(
                 "dependencies", KotlinAnalysis.Module.Use.DEPENDENCY,
                 classpath = sees.map(::classpathOf).takeIf { all -> all.none { it == null } }?.flatMap { it.orEmpty() }?.distinct()?.map(::File),
@@ -1036,7 +1036,7 @@ object KotlinColouring {
         } else sees.forEach { module(it.id, KotlinAnalysis.Module.Use.DEPENDENCY) }
         for ((id, module) in modules) byId[id]?.let { add(it, module) }
         // Another build's code it compiles against as built (an included build's classes), read from that build's
-        // sources, each set a module of its own over those it depends on and sees, with its own libraries ([builtElsewhere]).
+        // sources, each set a module of its own over those it depends on and sees, its libraries on the analysis' classpath ([builtElsewhere]).
         val before = modules.keys.toSet()
         for ((other, produced) in elsewhere) module("${other.root}|${produced.id}", KotlinAnalysis.Module.Use.DEPENDENCY)
         for ((id, module) in modules) if (id !in before) byId[id]?.let { add(it, module) }

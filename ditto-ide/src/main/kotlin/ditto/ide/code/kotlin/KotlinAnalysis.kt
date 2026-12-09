@@ -262,8 +262,13 @@ class KotlinAnalysis(
     /** The libraries a module's code is resolved with: its own [list] of them, their [scope] (the JVM's) and their [session]. */
     private class Libraries(val list: DependencyListForCliModule, val scope: AbstractProjectFileSearchScope?, val session: FirSession)
 
+    /** How many library sessions the analysis has made: each reads the libraries it is asked for once more. */
+    internal var librarySessions = 0
+        private set
+
     /** JVM libraries: the classpath [configuration] names, the [scope] of what it holds. */
     private fun jvmLibraries(configuration: CompilerConfiguration, scope: AbstractProjectFileSearchScope): Libraries {
+        librarySessions++
         val list = createLibraryListForJvm(MODULE, configuration, emptyList())
         val session = FirJvmSessionFactory.createLibrarySession(
             sharedLibrarySession, list.moduleDataProvider, extensionRegistrars, configuration.languageVersionSettings,
@@ -280,30 +285,31 @@ class KotlinAnalysis(
             maxPermittedAbiVersion(KotlinAbiVersion.CURRENT)
         }.load().librariesStdlibFirst
         val list = DependencyListForCliModule.build(Name.identifier(MODULE)) { dependencies(klibs.map { it.libraryFile.absolutePath }) }
+        librarySessions++
         return Libraries(list, null, factory.createLibrarySession(klibs, sharedLibrarySession, list.moduleDataProvider, extensionRegistrars, configuration))
     }
 
     private val libraries = klibFactory?.let { klibLibraries(classpath, it) } ?: jvmLibraries(configuration, librariesScope)
     private val librarySession: FirSession = libraries.session
-    private val librariesOf = HashMap<Set<File>, Libraries>()
 
     /**
-     * The libraries of a module whose code compiles against [classpath] (a used project's): the analysis' classpath
-     * but the entries not in it, which its code does not see, in a session of their own, made once and kept.
+     * The analysed module's libraries: [moduleClasspath] alone, where the analysis' classpath also holds its modules'
+     * libraries, which its code does not see, in a session of their own; else [libraries]. Its modules' code is
+     * resolved with all of [libraries], one session for all of them: a session of each module's own read the same
+     * libraries again for each (a source set using 50 projects: 18 sessions, 1.8 GB more of the heap). A module's code
+     * may so see a library only another module brings, never fewer than its own; as the projects used without
+     * multiplatform code always were, read together over all their libraries.
      */
-    @Synchronized
-    private fun librariesOf(classpath: List<File>?): Libraries {
-        val own = classpath?.mapTo(HashSet()) { it.absoluteFile } ?: return libraries
-        val left = this.classpath.filter { it.absoluteFile !in own }
-        if (left.isEmpty()) return libraries
-        return librariesOf.getOrPut(own) {
-            klibFactory?.let { factory -> return@getOrPut klibLibraries(this.classpath.filter { it.absoluteFile in own }, factory) }
-            val scope = librariesScope - projectEnvironment.getSearchScopeByClassPath(left.map { it.toPath() })
-            val roots = configuration.copy().apply {
-                put(CLIConfigurationKeys.CONTENT_ROOTS, getList(CLIConfigurationKeys.CONTENT_ROOTS).filter { it !is JvmClasspathRoot || it.file.absoluteFile in own })
-            }
-            jvmLibraries(roots, scope)
+    private val moduleLibraries: Libraries by lazy {
+        val own = moduleClasspath?.mapTo(HashSet()) { it.absoluteFile } ?: return@lazy libraries
+        val left = classpath.filter { it.absoluteFile !in own }
+        if (left.isEmpty()) return@lazy libraries
+        klibFactory?.let { factory -> return@lazy klibLibraries(classpath.filter { it.absoluteFile in own }, factory) }
+        val scope = librariesScope - projectEnvironment.getSearchScopeByClassPath(left.map { it.toPath() })
+        val roots = configuration.copy().apply {
+            put(CLIConfigurationKeys.CONTENT_ROOTS, getList(CLIConfigurationKeys.CONTENT_ROOTS).filter { it !is JvmClasspathRoot || it.file.absoluteFile in own })
         }
+        jvmLibraries(roots, scope)
     }
     private val javaSources = projectEnvironment.getSearchScopeForProjectJavaSources()
 
@@ -373,8 +379,9 @@ class KotlinAnalysis(
         val dependencies: List<Module> = emptyList(),
         val friends: List<Module> = emptyList(),
         /**
-         * What its code compiles against, where not the analysed module's: a used project's own libraries, among the
-         * analysis' [KotlinAnalysis.classpath], which its code is resolved with and the analysed module's is not.
+         * What its code compiles against, where not the analysed module's: a used project's own libraries, which the
+         * analysis' [KotlinAnalysis.classpath] holds and the analysed module's code does not see. Its code is resolved
+         * with all of that classpath, as every module's is (one library session for all).
          */
         val classpath: List<File>? = null,
     ) {
@@ -571,7 +578,7 @@ class KotlinAnalysis(
      * analysis makes only its own module: the modules it uses are each made once, not on every keystroke.
      */
     private class Made(
-        val use: Module.Use, val classpath: List<File>?, val texts: List<Pair<String, String>>, val over: List<FirSession>, val bodies: Set<Int>,
+        val use: Module.Use, val texts: List<Pair<String, String>>, val over: List<FirSession>, val bodies: Set<Int>,
         val files: List<KtFile>, val fir: List<FirFile>, val session: FirSession, val scope: ScopeSession,
     )
 
@@ -581,9 +588,15 @@ class KotlinAnalysis(
      */
     private val lastMade = HashMap<String, Made>()
 
-    /** Frees the modules kept ([lastMade]): the next analysis makes those it uses again. */
+    /**
+     * Frees the modules kept ([lastMade]) and their trees last parsed ([parsedLast]), hundreds of megabytes for a source
+     * set using many projects: the next analysis makes those it uses again. The analysed module's own trees are kept.
+     */
     @Synchronized
-    fun releaseModules() = lastMade.clear()
+    fun releaseModules() {
+        lastMade.clear()
+        parsedLast.keys.removeIf { it.first != null }
+    }
 
     /** The analysed module's session over the sessions of the modules it compiles against, and theirs. */
     private class Sessions(
@@ -625,16 +638,16 @@ class KotlinAnalysis(
             val withBodies = own.indices.filterTo(HashSet()) { bodies(own[it]) }
             val over = dependencies + friends + dependsOn
             val built = lastMade[module.name]?.takeIf { kept ->
-                kept.use == module.use && kept.classpath == module.classpath && kept.texts == texts && kept.over.size == over.size &&
+                kept.use == module.use && kept.texts == texts && kept.over.size == over.size &&
                     kept.over.indices.all { kept.over[it] === over[it] } && kept.bodies.containsAll(withBodies)
             } ?: run {
                 lastMade.remove(module.name)
-                val session = sourceSession(dependencies, Name.special("<${module.name} of $MODULE>"), friends, dependsOn, librariesOf(module.classpath))
+                val session = sourceSession(dependencies, Name.special("<${module.name} of $MODULE>"), friends, dependsOn)
                 val files = own.map(parsed::get)
                 val firOfFile = buildFir(session, files, stop).associateBy { (it.source as KtPsiSourceElement).psi }
                 val firFiles = files.map(firOfFile::getValue)
                 val scope = resolve(session, firFiles, withBodies.sorted().map(firFiles::get), stop)
-                Made(module.use, module.classpath, texts, over, withBodies, files, firFiles, session, scope).also { lastMade[module.name] = it }
+                Made(module.use, texts, over, withBodies, files, firFiles, session, scope).also { lastMade[module.name] = it }
             }
             for ((j, i) in own.withIndex()) {
                 parsed[i] = built.files[j]
@@ -653,7 +666,7 @@ class KotlinAnalysis(
         fun dependedOn(module: Module) { for (it in module.dependsOn) if (dependedOn.add(it)) dependedOn(it) }
         byModule.keys.forEach(::dependedOn)
         fun used(use: Module.Use) = byModule.keys.filter { it.use == use }.sortedWith(compareBy({ it in dependedOn }, { byModule.getValue(it).first() })).map(made::getValue)
-        val session = sourceSession(used(Module.Use.DEPENDENCY), rootName, used(Module.Use.FRIEND), used(Module.Use.DEPENDS_ON), librariesOf(moduleClasspath))
+        val session = sourceSession(used(Module.Use.DEPENDENCY), rootName, used(Module.Use.FRIEND), used(Module.Use.DEPENDS_ON), moduleLibraries)
         return Sessions(session, made, scopes, firOf)
     }
 
