@@ -1,0 +1,51 @@
+#:schema https://json.schemastore.org/cargo.json
+# A sample of TOML 1.1, each kind of value and key.
+
+title = "TOML \"sample\" \e\x41\u00E9\U0001F600"
+literal = 'C:\Users\path'
+"quoted key" = 1
+'literal key'.dotted = 2
+3.14 = "a key of digits"
+
+[versions]
+kotlin = "2.3.0"
+compose = { strictly = "[1.8, 2.0[", prefer = "1.9.0" }
+
+[libraries]
+coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlin" }
+
+[server."alpha.beta"]
+ip = "10.0.0.1"
+ports = [8_000, 8_001, 0xFF, 0o755, 0b1010]
+ratios = [+1.5, -2e-3, inf, -inf, nan, 6.626e-34]
+enabled = true
+retired = false
+
+[times]
+odt = 1979-05-27T07:32:00.999-07:00
+spaced = 1979-05-27 07:32:00Z
+ldt = 1979-05-27T07:32:00
+ld = 1979-05-27
+lt = 07:32:00
+short = 07:32
+
+[text]
+basic = """
+Roses are red, \
+  violets are blue.""""
+raw = '''
+The first newline is
+trimmed in raw strings.'''
+
+[[products]]
+name = "Hammer"
+sku = 738594937
+
+[[products]]  # an empty table in the array
+
+[[products]]
+name = "Nail"
+point = {
+  x = 1,
+  y = 2, # TOML 1.1: inline tables over lines, a trailing comma
+}

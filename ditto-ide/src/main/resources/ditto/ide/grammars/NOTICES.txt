@@ -2,6 +2,7 @@ Grammars bundled with ditto-ide, as Visual Studio Code ships them (its theme-def
 markdown-basics extensions, MIT, Copyright (c) Microsoft Corporation), with the grammars they come from:
 
 The Kotlin grammar is from the vscode-kotlin extension by mathiasfrohlich (Apache License 2.0, kotlin/LICENSE.txt).
+The TOML grammars are from Taplo's Even Better TOML extension, tamasfe/taplo 08f343be02ce1b20296470396a42f0fa47820449 (MIT, Copyright (c) 2020 Ferenc Tamás, toml/LICENSE.txt).
 The Slang grammar is from the Slang language extension by the Slang authors (Apache License 2.0 WITH LLVM-exception, slang/LICENSE.txt).
 
 ---------------------------------------------------------

@@ -168,6 +168,22 @@ object TextMateWarmup {
               folded text
             ...
         """.trimIndent(),
+        "toml" to """
+            #:schema https://example.com/schema.json
+            # A comment
+            title = "sample \"quoted\" \u00E9"
+            literal = 'C:\path'
+            numbers = [1, -2.5e3, 0x7F, inf, nan]
+            when = 1979-05-27T07:32:00Z
+            text = ""${'"'}
+            multi-line""${'"'}
+
+            [table.sub]
+            "quoted key".dotted = { inline = true, list = [1, 2] }
+
+            [[array]]
+            name = 'one'
+        """.trimIndent(),
         "markdown" to """
             # Heading
             ## Second *heading*

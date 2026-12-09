@@ -1227,6 +1227,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         }
         val kotlin = editor.language === KotlinLanguage
         val rust = editor.language === ditto.ide.code.languages.RustLanguage
+        val toml = editor.language === ditto.ide.code.languages.TomlLanguage
         // The compiler's errors and warnings in Kotlin, from the last analysis.
         var problems by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<CodeMark>()) }
         // The parameters' names to draw before arguments, from the last analysis.
@@ -1235,7 +1236,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         var visions by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeVision>()) }
         // They move with the text as it is edited, until the next analysis gives them again: those near each edit one
         // by one, those after it together, so a key costs the same however many there are.
-        if (kotlin || rust) DisposableEffect(editor) {
+        if (kotlin || rust || toml) DisposableEffect(editor) {
             val listening = editor.buffer.listen { change ->
                 problems.edited(change)
                 hints.edited(change)
@@ -1264,6 +1265,30 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 if (said != reported) documents.log.warning("Kotlin colouring of ${document.name} failed ($said); its colours stay as they were")
                 reported = said
             })
+        }
+        // TOML's problems, read again a moment after the text stops changing, as the fold regions are, away from the
+        // interface's thread: the lines read where they lie, the pass stopped once the text changes again.
+        if (toml) LaunchedEffect(editor) {
+            try {
+                var first = true
+                snapshotFlow { editor.revision }.collectLatest { revision ->
+                    if (!first) delay(ditto.ide.code.CodeViewState.FOLD_PAUSE_MILLIS)
+                    first = false
+                    val lines = editor.buffer.snapshot()
+                    val length = editor.buffer.length
+                    val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        ditto.ide.toml.TomlChecks.problems(ditto.ide.code.LinesText(lines, length, coroutineContext[Job]))
+                    }
+                    if (editor.revision != revision) return@collectLatest
+                    val buffer = editor.buffer
+                    problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.placeOf(it.start.coerceIn(0, length)), buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message) })
+                    document.hasErrors = found.any { it.error }
+                }
+            } finally {
+                // No longer TOML (its language changed), its marks go.
+                problems = ditto.ide.code.Anchored.none()
+                document.hasErrors = false
+            }
         }
         // The usages of the file's declarations across the module, counted once the text and its colours have settled
         // ([KotlinColouring.usageCounts]), as IntelliJ's code vision counts them: off the interface's thread, giving way

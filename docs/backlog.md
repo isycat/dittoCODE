@@ -174,6 +174,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-06 18:25: "Support TOML". Lexer, colours, folding, structure, basic interactions; gradle/libs.versions.toml as the first use.'
   accept: 'Lexer conformance tests against the TOML 1.0 spec examples; libs.versions.toml coloured and folded.'
+  notes: 'Bar: docs/toml.md (IntelliJ and Taplo, TOML 1.1). Part 1 (parser and table rules passing all of toml-test 1.1.0, colours, folding, errors) landed; next structure, formatting, version catalogs, schemas.'
 - id: IDE-36
   title: 'CSV and TSV open in a table view with search tools, togglable to the source'
   area: ide
