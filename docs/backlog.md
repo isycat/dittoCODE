@@ -260,6 +260,18 @@ starts, blocks and lands.
   spec: 'Isabella 12-06 18:25: "confirm support and good performance for giant yaml/json/toml/md".'
   accept: 'Open, scroll, type and fold timed on 100 MB generated files of each kind, beside VS Code (docs/ide-performance.md); no frame over budget.'
   notes: '12-09 (dittoCODE 22d1aea, ca907ad, a0cc242, e3e0658, e687679, e400dda, 849ae1a): all four kinds open, colour, fold and edit at 100 MB. 12-09 evening (fb9f115, 21599d4, 0523744, 38ca4e6, 42e3eae, bd4c1bd, 63a09ee): memory 960 / 1,261 / 1,042 / 869 MB (VS Code 992 / 1,091 / 1,098 / 1,093: JSON, TOML, Markdown below); typing JSON 11.8 ms, YAML 13.3, TOML 15.4, Markdown Live 19.2; Page Down 20 to 30 ms; folds JSON 0.6 s, Markdown 2.1, YAML 5.3; YAML key stalls gone (problem check fixed). Missed, in docs/ide-performance.md: open 0.6 to 0.8 s over VS Code (YAML, TOML, Markdown), typing against VS Code''s 8 ms, YAML fold pass and memory, problem checks past 11 MB YAML / 18 MB TOML, files past 100 MB. TOML typing froze from IDE-35 completion until 36b5687.'
+- id: IDE-92
+  title: 'Markdown Live view: Page Down and every key within one frame'
+  area: perf
+  status: open
+  owner: 'Giant data files thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQKibaBMNtYuSqeAxbsZWg5e)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'Coordinator 12-09 22:06 (from IDE-40): Live view Page Down takes 46 ms median on an 84 KB file (56 ms at 100 MB), so the cost is the view, not the size. Every per-key action fits one frame.'
+  accept: 'Page Down, Ctrl+End and typing in Live view within one 60 Hz frame (16.7 ms) key to pixels, on the 84 KB editor document and the 100 MB file, timed as docs/ide-performance.md times keys.'
+  notes: 'Taken after IDE-40 typing.'
 - id: IDE-43
   title: 'The IDE (module and standalone) moves to isycat/dittoCODE, rebranded dittoCODE / ditto-ide: splash in two lines, small ditto then large coloured CODE'
   area: ide
