@@ -354,4 +354,14 @@ starts, blocks and lands.
   model: opus
   spec: 'IDE-31 measured folds 1.0 to 1.1 s after the file shows: KotlinParsing made its compiler environment (0.7 s) on first use, then its first, cold parse (0.4 s).'
   accept: 'A Gradle directory makes the parser''s environment once the first window has drawn; a file opened with the window parses as before. StartInteractionBenchmark with -Pditto.ide.bench.delay (the file opened 4 s after the directory): folds after the file shows, before and after.'
+- id: IDE-87
+  title: 'A README directory start: the Markdown live view draws its plain lines without composing a text per line'
+  area: ide
+  status: done
+  owner: 'IDE start and splash thread (JwGJ)'
+  priority: P1
+  difficulty: 3
+  model: opus
+  spec: 'JFR of the packaged start on a directory with a README: the live preview''s text layout was a third of the interface thread. TextLines laid each paragraph out whole, then composed a BasicText per line, which laid it out again.'
+  accept: 'Live view text with no inline objects and no links: each line laid out by the same measurer and drawn by TextLines. Pixel-identical on every Markdown capture (MarkdownViewTest, MarkdownLiveTest: 42 pictures, 0 pixels differ), Markdown tests pass; window drawn before and after (alternating starts).'
 ```

@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -20,6 +21,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +75,21 @@ internal fun TextLines(
         }
     }
     val hits = leaf?.hits
-    val shown = if (leaf == null) modifier else modifier
+    // The live view's text with no inline objects and no links: each line laid out here and drawn by this layout, as a
+    // line's own text would draw it, with no line composed. The live view selects and places carets itself; a link
+    // (clicked, hovered) and an inline object need their line's own text, and the preview's text is selected by its
+    // SelectionContainer, so those lines are composed (Line).
+    val drawsLines = leaf != null && placeholders.isEmpty() && !text.hasLinkAnnotations(0, text.length)
+    val drawn = remember { mutableStateOf<DrawnLines?>(null) }
+    // The text read out as its lines' own texts gave it, whole.
+    val drawing = if (!drawsLines) Modifier else Modifier.semantics { this.text = text }.drawBehind {
+        val lines = drawn.value ?: return@drawBehind
+        for (i in lines.layouts.indices) translate(lines.xs[i].toFloat(), lines.ys[i].toFloat()) {
+            lines.decorate(this, lines.layouts[i], lines.starts[i])
+            drawText(lines.layouts[i])
+        }
+    }
+    val shown = (if (leaf == null) modifier else modifier
         .onGloballyPositioned { leaf.coordinates = it }
         .drawWithContent {
             leaf.drawSelections(this)
@@ -79,7 +97,7 @@ internal fun TextLines(
             leaf.drawLink(this)
             leaf.drawSpelling(this)
             leaf.drawCarets(this)
-        }
+        }).then(drawing)
     SubcomposeLayout(shown) { constraints ->
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else Constraints.Infinity
         // Content wider than the line is drawn as wide as the line, its height following.
@@ -141,23 +159,43 @@ internal fun TextLines(
         }
         hits?.reset(lines.size)
         val laidOut = arrayOfNulls<TextLayoutResult>(lines.size)
-        val placeables = subcompose(Unit) {
-            for ((index, line) in lines.withIndex()) Line(text, line.first, line.second, style, inlineContent, decorate) {
-                laidOut[index] = it
-                hits?.layouts?.set(index, it)
+        val widths: IntArray
+        val heights: IntArray
+        val firsts: IntArray
+        var placeables: List<androidx.compose.ui.layout.Placeable> = emptyList()
+        if (drawsLines) {
+            // Each line as Line lays it out: on its own, unwrapped, with no line height or alignment of its own.
+            val lineStyle = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, textAlign = TextAlign.Unspecified)
+            for ((index, line) in lines.withIndex()) {
+                val layout = measurer.measure(text.subSequence(line.first, line.second), lineStyle, TextOverflow.Clip, softWrap = false, constraints = Constraints(), density = this)
+                laidOut[index] = layout
+                hits?.layouts?.set(index, layout)
             }
-        }.map { it.measure(Constraints()) }
+            widths = IntArray(lines.size) { laidOut[it]!!.size.width }
+            heights = IntArray(lines.size) { laidOut[it]!!.size.height }
+            firsts = IntArray(lines.size) { laidOut[it]!!.firstBaseline.roundToInt() }
+        } else {
+            placeables = subcompose(Unit) {
+                for ((index, line) in lines.withIndex()) Line(text, line.first, line.second, style, inlineContent, decorate) {
+                    laidOut[index] = it
+                    hits?.layouts?.set(index, it)
+                }
+            }.map { it.measure(Constraints()) }
+            widths = IntArray(placeables.size) { placeables[it].width }
+            heights = IntArray(placeables.size) { placeables[it].height }
+            firsts = IntArray(placeables.size) { i -> placeables[i][FirstBaseline].takeIf { it != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: 0 }
+        }
         // How wide each line's text is without those spaces, which hang past it as a browser's do: what it is aligned by.
         fun shownWidth(i: Int): Int {
-            val layout = laidOut[i] ?: return placeables[i].width
+            val layout = laidOut[i] ?: return widths[i]
             val visible = visibleEnds[i] - lines[i].first
-            if (visible >= layout.layoutInput.text.length) return placeables[i].width
-            return layout.getHorizontalPosition(visible, usePrimaryDirection = true).roundToInt().coerceAtMost(placeables[i].width)
+            if (visible >= layout.layoutInput.text.length) return widths[i]
+            return layout.getHorizontalPosition(visible, usePrimaryDirection = true).roundToInt().coerceAtMost(widths[i])
         }
         val origin = (place.origin + inset * density)
         // Each line's top, its baseline below that and its height, in pixels at fractions of one; the lines below a
         // taller line follow it.
-        val count = placeables.size
+        val count = lines.size
         val tops = FloatArray(count + 1)
         val aboves = FloatArray(count)
         val pictured = BooleanArray(count)
@@ -169,22 +207,21 @@ internal fun TextLines(
                 below = kotlin.math.max(below, box.below)
             }
             var tall = (above + below) * density
-            if (placeables[i].height > tall) {
-                tall = placeables[i].height.toFloat()
+            if (heights[i] > tall) {
+                tall = heights[i].toFloat()
                 pictured[i] = true
             }
             aboves[i] = above * density
             tops[i + 1] = tops[i] + tall
         }
-        val firsts = IntArray(count) { i -> placeables[i][FirstBaseline].takeIf { it != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: 0 }
         val ys = IntArray(count) { i ->
             if (pictured[i]) (origin + tops[i]).roundToInt() - origin.roundToInt()
             else (origin + tops[i] + aboves[i]).roundToInt() - firsts[i] - origin.roundToInt()
         }
         report?.height = tops[count] / density + extra
-        val layoutWidth = if (width == Constraints.Infinity) placeables.indices.maxOfOrNull(::shownWidth) ?: 0 else width
+        val layoutWidth = if (width == Constraints.Infinity) (0 until count).maxOfOrNull(::shownWidth) ?: 0 else width
         val height = (origin + tops[count]).roundToInt() - origin.roundToInt()
-        val xs = IntArray(placeables.size) { i ->
+        val xs = IntArray(count) { i ->
             (if (i == 0) indent else 0) + when (style.textAlign) {
                 TextAlign.Center -> (layoutWidth - shownWidth(i)) / 2
                 TextAlign.End, TextAlign.Right -> layoutWidth - shownWidth(i)
@@ -203,6 +240,7 @@ internal fun TextLines(
             }
             hits.length = text.length
         }
+        if (drawsLines) drawn.value = DrawnLines(laidOut.requireNoNulls(), IntArray(count) { lines[it].first }, xs, ys, decorate)
         layout(layoutWidth, height) {
             for ((i, placeable) in placeables.withIndex()) placeable.place(xs[i], ys[i])
         }
@@ -224,6 +262,15 @@ private fun fitted(content: InlineTextContent, room: Float, density: Float, font
     val scale = room / wide
     return InlineTextContent(Placeholder(androidx.compose.ui.unit.TextUnit(room / (density * fontScale), androidx.compose.ui.unit.TextUnitType.Sp), androidx.compose.ui.unit.TextUnit(placeholder.height.value * scale, androidx.compose.ui.unit.TextUnitType.Sp), placeholder.placeholderVerticalAlign), content.children)
 }
+
+/** The lines a [TextLines] draws itself: each line's layout, its start in the whole text and where it stands. */
+private class DrawnLines(
+    val layouts: Array<TextLayoutResult>,
+    val starts: IntArray,
+    val xs: IntArray,
+    val ys: IntArray,
+    val decorate: DrawScope.(TextLayoutResult, Int) -> Unit,
+)
 
 /** One line of [text], from [start] to [end], drawn on its own with what [decorate] draws behind it. */
 @Composable
