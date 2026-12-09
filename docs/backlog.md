@@ -103,6 +103,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-06 18:25: "Fix the gradle-related code resolution issues: it''s still bad." Follows IDE-24 (repo 0 errors); her roshandatingsim not yet checked.'
   accept: 'moonshine-ide --check-resolution gives 0 errors on this repo, the KMP fixture and a fixture shaped as her project (plugin with extension, mavenLocal snapshots, failing configuration).'
+  note: 'Landed 12-09: 29f242a (a build Gradle fails to configure keeps its scripts'' classpaths), f03a20a (no wrapper: the gradle on the PATH), f1dff06 (buildSrc is a build of its own), d96fb85 (a wrapperless build inside a directory with a wrapper runs that wrapper''s Gradle), a8102b9 + 4987cef (an included build''s code read from its sources, its multiplatform sets kept). Checks: this repository 324 files 0 errors; the KMP fixture test; a fixture shaped as roshandatingsim 0; her roshandatingsim on her PC 93 files 0; moonshine repository 3564 files, 18 errors, all in moonshine-shader-dsl/sample, which Gradle cannot configure either (its shader plugin not in mavenLocal). marble-run''s errors on her PC were Gradle''s own (stale mavenLocal engine, old scene API; moonshine ca5c7739 publishes the engine on every install). Left: her PC''s Gradle compile of marble-run to confirm, after the engine refresh.'
 - id: IDE-86
   title: 'A directory opens without its README holding the first frames'
   area: perf
