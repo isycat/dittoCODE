@@ -156,7 +156,7 @@ starts, blocks and lands.
 - id: IDE-32
   title: 'ALL supported languages have basic interactions working'
   area: ide
-  status: in-progress
+  status: done (ce3040b, 91b8bce, bbd8d0e, a6f432b; Slang errors moved to IDE-90)
   owner: 'IDE start thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJwGJ9nsuSYi6ABx3snABhV), from Jfx2 12-09'
   priority: P1
   roadmap: P2 IDE (code editors)
