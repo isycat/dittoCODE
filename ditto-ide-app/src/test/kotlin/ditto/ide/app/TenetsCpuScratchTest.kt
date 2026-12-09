@@ -37,11 +37,20 @@ class TenetsCpuScratchTest {
                 val wall = System.nanoTime()
                 var asked = 0
                 // As the host's scheduler runs them: a frame only where one is asked for, at most one a refresh.
+                // The scene's time follows the wall clock, as the app's does: its delays (the picture's frame times) end
+                // whether or not a frame is drawn.
+                var pending = 0L
+                var last = System.nanoTime()
                 repeat(600) {
                     Thread.sleep(16)
+                    val now = System.nanoTime()
+                    pending += now - last
+                    last = now
+                    ditto.ide.code.onUi { scene.dispatcher.runQueued(); scene.dispatcher.advanceTo(scene.time + pending); scene.dispatcher.runQueued() }
                     if (scene.wantsFrame) {
                         asked++
-                        scene.frames(1)
+                        scene.render(pending).close()
+                        pending = 0
                     }
                 }
                 watching.dispose()
