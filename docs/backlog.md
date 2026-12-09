@@ -164,6 +164,16 @@ starts, blocks and lands.
   model: sonnet
   spec: 'Isabella 12-06 18:25: "ALL supported languages etc. need basic interactions working." Per language: colours, comment toggle, brace matching, folding, indent, find, go to where the language has names.'
   accept: 'A table per language in docs of what works, tested per language; every gap fixed.'
+- id: IDE-90
+  title: 'Slang errors in the editor, from Slang''s own language server (slangd) bundled'
+  area: ide
+  status: open
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'IDE-32 gap: Slang files show no errors. The reference is slangd, which ships in the Slang release (bin/slangd). Bundle it per system as rust-analyzer is, start it per project, and mark its diagnostics; its completion and definitions may then replace the IDE''s own reading.'
+  accept: 'Slang errors marked as slangd gives them, on Windows, Linux and macOS, from the packaged IDE; zero false errors on the project''s shaders.'
 - id: IDE-89
   title: 'Analysing a large Gradle project fits the packaged 2 GB heap'
   area: ide

@@ -1279,7 +1279,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 reported = said
             })
         }
-        // TOML's and JSON's problems, read again a moment after the text stops changing, as the fold regions are, away
+        // TOML's, JSON's and YAML's problems, read again a moment after the text stops changing, as the fold regions are, away
         // from the interface's thread: the lines read where they lie, the pass stopped once the text changes again.
         val json = editor.language === ditto.ide.code.languages.JsonLanguage
         val checks: ((ditto.ide.code.LinesText) -> List<TextProblem>)? = when {
@@ -1287,6 +1287,9 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             json -> { text ->
                 val comments = ditto.ide.code.languages.JsonChecks.allowsComments(document.file.toString())
                 ditto.ide.code.languages.JsonChecks.problems(text.toString(), comments).map { TextProblem(it.start, it.end, it.error, it.message) }
+            }
+            editor.language === ditto.ide.code.languages.YamlLanguage -> { text ->
+                ditto.ide.yaml.YamlChecks.problems(text.toString()).map { TextProblem(it.start, it.end, it.error, it.message) }
             }
             else -> null
         }

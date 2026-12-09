@@ -72,7 +72,7 @@ class LanguageServicesTest {
 
     @Test
     fun jsonsProblemsAreMarkedAsVsCodeMarksThemAndJsonWithCommentsTakesItsComments() {
-        val broken = write("settings.json", "{\n  // which\n  \"a\": 1\n  \"b\": 2\n}\n")
+        val broken = write("data.json", "{\n  // which\n  \"a\": 1\n  \"b\": 2\n}\n")
         val commented = write("tasks.jsonc", "{\n  // which\n  \"a\": 1\n}\n")
         val workspace = IdeTestWindow(directory)
         workspace.open(broken)
@@ -114,6 +114,25 @@ class LanguageServicesTest {
             scene.key(KeyEvent.VK_ENTER)
             scene.frames(3)
             assertEquals("  use: *other", editor.buffer.line(5))
+        }
+        workspace.close()
+    }
+
+    @Test
+    fun yamlProblemsAreMarkedAsVsCodesYamlExtensionGivesThem() {
+        val broken = write("bad.yaml", "a: 1\na: 2\nb: [1, 2\n")
+        val good = write("good.yaml", "a: &x 1\nb: *x\nc:\n  - d\n")
+        val workspace = IdeTestWindow(directory)
+        workspace.open(broken)
+        scene(workspace).use { scene ->
+            val document = assertNotNull(workspace.front)
+            scene.renderUntil("a key given twice and an unclosed sequence marked") { document.hasErrors }
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-yaml-problems.png")) }
+            workspace.open(good)
+            val other = assertNotNull(workspace.front)
+            assertTrue(other.file.endsWith("good.yaml"))
+            scene.frames(30)
+            assertTrue(!other.hasErrors, "good YAML has no problems")
         }
         workspace.close()
     }

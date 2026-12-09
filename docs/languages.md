@@ -33,9 +33,9 @@ Ctrl+Space), and its errors are marked as the reference tool marks them.
 |---|---|---|---|---|
 | Kotlin | the compiler's analysis, across the module and its libraries | IntelliJ's | the compiler's | `KotlinCompletionsTest`, `KotlinUsesTest`, ditto-ide's Kotlin tests |
 | Rust | rust-analyzer (bundled) | rust-analyzer | rust-analyzer, `cargo check` on save | `RustDocumentTest`, docs/rust-support.md |
-| Slang | its own and its imported modules' names, members after a dot | the same, with Slang's keywords and types | not yet: needs Slang's own server, slangd, bundled (backlog) | `LanguageServicesTest`, `SlangIndexTest` |
-| JSON | no names to go to | no schema: none | VS Code's JSON language server's, ported, 30 cases matched under Node | `JsonChecksConformanceTest`, `LanguageServicesTest` |
-| YAML | an alias to its anchor, as IntelliJ's YAML | anchors, after `*` | not yet: VS Code's YAML extension's, in progress | `LanguageServicesTest` |
+| Slang | its own and its imported modules' names, members after a dot | the same, with Slang's keywords and types; none in comments and strings | not yet: needs Slang's own server, slangd, bundled (IDE-90) | `LanguageServicesTest`, `SlangIndexTest` |
+| JSON | no names to go to | no schema: none | VS Code's JSON language server's, ported, 30 cases matched under Node; comments allowed in the files VS Code reads as JSON with comments (`settings.json`, `tsconfig*.json`, `.jsonc`, ...) | `JsonChecksConformanceTest`, `LanguageServicesTest` |
+| YAML | an alias to its anchor, as IntelliJ's YAML | anchors, after an alias's `*` (not in comments, strings or plain text) | VS Code's YAML extension's (yaml-language-server 2.0.0, no schema), ported, 130 cases matched under Node | `YamlChecksConformanceTest`, `LanguageServicesTest` |
 | TOML | a version catalog's references | a version catalog's aliases and keys | every TOML file's, as IntelliJ's TOML | docs/toml.md |
 | Markdown | links (Ctrl+click), to files and addresses | none | none (VS Code's link checks are off by default) | `MarkdownLinksTest` |
 | CSV, TSV, plain text | no names | none | none | |
