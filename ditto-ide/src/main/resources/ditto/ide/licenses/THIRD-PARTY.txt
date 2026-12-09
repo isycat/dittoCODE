@@ -235,7 +235,16 @@ Licensed under the MIT licence, whose text is in ../grammars/NOTICES.txt.
 
 ---------------------------------------------------------
 jsonc-parser (microsoft/node-jsonc-parser), as VS Code 1.144's JSON language server formats with it: its formatter and
-scanner (src/impl/format.ts, src/impl/scanner.ts), ported to ditto.ide.code.languages.JsonFormat - MIT
+scanner (src/impl/format.ts, src/impl/scanner.ts), ported to ditto.ide.code.languages.JsonFormat and JsonScanner - MIT
+
+Copyright (c) Microsoft
+
+Licensed under the MIT licence, whose text is in ../grammars/NOTICES.txt.
+
+---------------------------------------------------------
+vscode-json-languageservice 5.4.4 (microsoft/vscode-json-languageservice), as VS Code's JSON language server checks a
+document with it: its parser's problems and their validation (src/parser/jsonParser.ts, src/services/jsonValidation.ts),
+ported to ditto.ide.code.languages.JsonChecks - MIT
 
 Copyright (c) Microsoft
 

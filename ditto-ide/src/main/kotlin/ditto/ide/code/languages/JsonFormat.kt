@@ -54,7 +54,7 @@ object JsonFormat : CodeFormat.Formatter {
         val initialIndentLevel = computeIndentLevel(document, tabSize)
         val eol = eolOf(document)
         val indentValue = if (insertSpaces) " ".repeat(tabSize) else "\t"
-        val scanner = Scanner(document)
+        val scanner = JsonScanner(document)
         var numberLineBreaks = 0
         var indentLevel = 0
         var hasError = false
@@ -62,15 +62,15 @@ object JsonFormat : CodeFormat.Formatter {
         // Line breaks are not kept, so one, and the indent; none where more closes than opens came before.
         fun newLinesAndIndent(): String = eol + indentValue.repeat((initialIndentLevel + indentLevel).coerceAtLeast(0))
 
-        fun scanNext(): Kind {
+        fun scanNext(): JsonToken {
             var token = scanner.scan()
             numberLineBreaks = 0
-            while (token == Kind.TRIVIA || token == Kind.LINE_BREAK) {
+            while (token == JsonToken.TRIVIA || token == JsonToken.LINE_BREAK) {
                 // Line breaks are not kept: a run of them counts as one.
-                if (token == Kind.LINE_BREAK) numberLineBreaks = 1
+                if (token == JsonToken.LINE_BREAK) numberLineBreaks = 1
                 token = scanner.scan()
             }
-            hasError = token == Kind.UNKNOWN || scanner.error
+            hasError = token == JsonToken.UNKNOWN || scanner.error
             return token
         }
 
@@ -83,50 +83,50 @@ object JsonFormat : CodeFormat.Formatter {
         }
 
         var firstToken = scanNext()
-        if (firstToken != Kind.EOF) {
+        if (firstToken != JsonToken.EOF) {
             val firstTokenStart = scanner.tokenOffset + formatTextStart
             addEdit(indentValue.repeat(initialIndentLevel), formatTextStart, firstTokenStart)
         }
-        while (firstToken != Kind.EOF) {
+        while (firstToken != JsonToken.EOF) {
             var firstTokenEnd = scanner.tokenOffset + scanner.tokenLength + formatTextStart
             var secondToken = scanNext()
             var replaceContent = ""
             var needsLineBreak = false
-            while (numberLineBreaks == 0 && (secondToken == Kind.LINE_COMMENT || secondToken == Kind.BLOCK_COMMENT)) {
+            while (numberLineBreaks == 0 && (secondToken == JsonToken.LINE_COMMENT || secondToken == JsonToken.BLOCK_COMMENT)) {
                 val commentTokenStart = scanner.tokenOffset + formatTextStart
                 addEdit(" ", firstTokenEnd, commentTokenStart)
                 firstTokenEnd = scanner.tokenOffset + scanner.tokenLength + formatTextStart
-                needsLineBreak = secondToken == Kind.LINE_COMMENT
+                needsLineBreak = secondToken == JsonToken.LINE_COMMENT
                 replaceContent = if (needsLineBreak) newLinesAndIndent() else ""
                 secondToken = scanNext()
             }
-            if (secondToken == Kind.CLOSE_BRACE) {
-                if (firstToken != Kind.OPEN_BRACE) indentLevel--
-                if (firstToken != Kind.OPEN_BRACE) replaceContent = newLinesAndIndent()
-            } else if (secondToken == Kind.CLOSE_BRACKET) {
-                if (firstToken != Kind.OPEN_BRACKET) indentLevel--
-                if (firstToken != Kind.OPEN_BRACKET) replaceContent = newLinesAndIndent()
+            if (secondToken == JsonToken.CLOSE_BRACE) {
+                if (firstToken != JsonToken.OPEN_BRACE) indentLevel--
+                if (firstToken != JsonToken.OPEN_BRACE) replaceContent = newLinesAndIndent()
+            } else if (secondToken == JsonToken.CLOSE_BRACKET) {
+                if (firstToken != JsonToken.OPEN_BRACKET) indentLevel--
+                if (firstToken != JsonToken.OPEN_BRACKET) replaceContent = newLinesAndIndent()
             } else {
                 when (firstToken) {
-                    Kind.OPEN_BRACKET, Kind.OPEN_BRACE -> {
+                    JsonToken.OPEN_BRACKET, JsonToken.OPEN_BRACE -> {
                         indentLevel++
                         replaceContent = newLinesAndIndent()
                     }
-                    Kind.COMMA -> replaceContent = newLinesAndIndent()
-                    Kind.LINE_COMMENT -> replaceContent = newLinesAndIndent()
-                    Kind.BLOCK_COMMENT -> if (numberLineBreaks > 0) replaceContent = newLinesAndIndent() else if (!needsLineBreak) replaceContent = " "
-                    Kind.COLON -> if (!needsLineBreak) replaceContent = " "
-                    Kind.STRING -> if (secondToken == Kind.COLON && !needsLineBreak) replaceContent = ""
-                    Kind.NULL, Kind.TRUE, Kind.FALSE, Kind.NUMBER, Kind.CLOSE_BRACE, Kind.CLOSE_BRACKET ->
-                        if ((secondToken == Kind.LINE_COMMENT || secondToken == Kind.BLOCK_COMMENT) && !needsLineBreak) replaceContent = " "
-                        else if (secondToken != Kind.COMMA && secondToken != Kind.EOF) hasError = true
-                    Kind.UNKNOWN -> hasError = true
+                    JsonToken.COMMA -> replaceContent = newLinesAndIndent()
+                    JsonToken.LINE_COMMENT -> replaceContent = newLinesAndIndent()
+                    JsonToken.BLOCK_COMMENT -> if (numberLineBreaks > 0) replaceContent = newLinesAndIndent() else if (!needsLineBreak) replaceContent = " "
+                    JsonToken.COLON -> if (!needsLineBreak) replaceContent = " "
+                    JsonToken.STRING -> if (secondToken == JsonToken.COLON && !needsLineBreak) replaceContent = ""
+                    JsonToken.NULL, JsonToken.TRUE, JsonToken.FALSE, JsonToken.NUMBER, JsonToken.CLOSE_BRACE, JsonToken.CLOSE_BRACKET ->
+                        if ((secondToken == JsonToken.LINE_COMMENT || secondToken == JsonToken.BLOCK_COMMENT) && !needsLineBreak) replaceContent = " "
+                        else if (secondToken != JsonToken.COMMA && secondToken != JsonToken.EOF) hasError = true
+                    JsonToken.UNKNOWN -> hasError = true
                     else -> {}
                 }
-                if (numberLineBreaks > 0 && (secondToken == Kind.LINE_COMMENT || secondToken == Kind.BLOCK_COMMENT)) replaceContent = newLinesAndIndent()
+                if (numberLineBreaks > 0 && (secondToken == JsonToken.LINE_COMMENT || secondToken == JsonToken.BLOCK_COMMENT)) replaceContent = newLinesAndIndent()
             }
             // No final line break added, as files.insertFinalNewline is off by default.
-            if (secondToken == Kind.EOF) replaceContent = ""
+            if (secondToken == JsonToken.EOF) replaceContent = ""
             val secondTokenStart = scanner.tokenOffset + formatTextStart
             addEdit(replaceContent, firstTokenEnd, secondTokenStart)
             firstToken = secondToken
@@ -156,204 +156,5 @@ object JsonFormat : CodeFormat.Formatter {
             }
         }
         return "\n"
-    }
-
-    private enum class Kind { OPEN_BRACE, CLOSE_BRACE, OPEN_BRACKET, CLOSE_BRACKET, COMMA, COLON, NULL, TRUE, FALSE, STRING, NUMBER, LINE_COMMENT, BLOCK_COMMENT, LINE_BREAK, TRIVIA, UNKNOWN, EOF }
-
-    /** jsonc-parser's scanner, trivia included: each token's kind, where it starts and how long it is, and whether it was read with an error. */
-    private class Scanner(val text: String) {
-        private val length = text.length
-        private var pos = 0
-        var tokenOffset = 0
-            private set
-        var error = false
-            private set
-        val tokenLength: Int get() = pos - tokenOffset
-
-        private fun at(i: Int): Int = if (i < length) text[i].code else -1
-
-        fun scan(): Kind {
-            error = false
-            tokenOffset = pos
-            if (pos >= length) {
-                tokenOffset = length
-                return Kind.EOF
-            }
-            var code = at(pos)
-            if (isWhiteSpace(code)) {
-                do {
-                    pos++
-                    code = at(pos)
-                } while (isWhiteSpace(code))
-                return Kind.TRIVIA
-            }
-            if (isLineBreak(code)) {
-                pos++
-                if (code == CR && at(pos) == LF) pos++
-                return Kind.LINE_BREAK
-            }
-            when (code) {
-                '{'.code -> { pos++; return Kind.OPEN_BRACE }
-                '}'.code -> { pos++; return Kind.CLOSE_BRACE }
-                '['.code -> { pos++; return Kind.OPEN_BRACKET }
-                ']'.code -> { pos++; return Kind.CLOSE_BRACKET }
-                ':'.code -> { pos++; return Kind.COLON }
-                ','.code -> { pos++; return Kind.COMMA }
-                '"'.code -> {
-                    pos++
-                    scanString()
-                    return Kind.STRING
-                }
-                '/'.code -> {
-                    if (at(pos + 1) == '/'.code) {
-                        pos += 2
-                        while (pos < length && !isLineBreak(at(pos))) pos++
-                        return Kind.LINE_COMMENT
-                    }
-                    if (at(pos + 1) == '*'.code) {
-                        pos += 2
-                        val safeLength = length - 1
-                        var closed = false
-                        while (pos < safeLength) {
-                            val ch = at(pos)
-                            if (ch == '*'.code && at(pos + 1) == '/'.code) {
-                                pos += 2
-                                closed = true
-                                break
-                            }
-                            pos++
-                            if (ch == CR && at(pos) == LF) pos++
-                        }
-                        if (!closed) {
-                            // As jsonc-parser, one past the last character, cut back to the text's end below.
-                            pos++
-                            error = true
-                        }
-                        if (pos > length) pos = length
-                        return Kind.BLOCK_COMMENT
-                    }
-                    pos++
-                    return Kind.UNKNOWN
-                }
-                '-'.code -> {
-                    pos++
-                    if (pos == length || !isDigit(at(pos))) return Kind.UNKNOWN
-                    scanNumber()
-                    return Kind.NUMBER
-                }
-                in '0'.code..'9'.code -> {
-                    scanNumber()
-                    return Kind.NUMBER
-                }
-                else -> {
-                    while (pos < length && isUnknownContentCharacter(code)) {
-                        pos++
-                        code = at(pos)
-                    }
-                    if (tokenOffset != pos) {
-                        return when (text.substring(tokenOffset, pos)) {
-                            "true" -> Kind.TRUE
-                            "false" -> Kind.FALSE
-                            "null" -> Kind.NULL
-                            else -> Kind.UNKNOWN
-                        }
-                    }
-                    pos++
-                    return Kind.UNKNOWN
-                }
-            }
-        }
-
-        private fun scanNumber() {
-            if (at(pos) == '0'.code) pos++ else {
-                pos++
-                while (pos < length && isDigit(at(pos))) pos++
-            }
-            if (pos < length && at(pos) == '.'.code) {
-                pos++
-                if (pos < length && isDigit(at(pos))) {
-                    pos++
-                    while (pos < length && isDigit(at(pos))) pos++
-                } else {
-                    error = true
-                    return
-                }
-            }
-            if (pos < length && (at(pos) == 'E'.code || at(pos) == 'e'.code)) {
-                pos++
-                if (pos < length && at(pos) == '+'.code || at(pos) == '-'.code) pos++
-                if (pos < length && isDigit(at(pos))) {
-                    pos++
-                    while (pos < length && isDigit(at(pos))) pos++
-                } else {
-                    error = true
-                }
-            }
-        }
-
-        private fun scanString() {
-            while (true) {
-                if (pos >= length) {
-                    error = true
-                    return
-                }
-                val ch = at(pos)
-                if (ch == '"'.code) {
-                    pos++
-                    return
-                }
-                if (ch == '\\'.code) {
-                    pos++
-                    if (pos >= length) {
-                        error = true
-                        return
-                    }
-                    when (at(pos++)) {
-                        '"'.code, '\\'.code, '/'.code, 'b'.code, 'f'.code, 'n'.code, 'r'.code, 't'.code -> {}
-                        'u'.code -> if (!scanHexDigits(4)) error = true
-                        else -> error = true
-                    }
-                    continue
-                }
-                if (ch in 0..0x1f) {
-                    if (isLineBreak(ch)) {
-                        error = true
-                        return
-                    }
-                    // Marked as an error, but the string goes on.
-                    error = true
-                }
-                pos++
-            }
-        }
-
-        /** Whether [count] hex digits follow, read past as far as they go. */
-        private fun scanHexDigits(count: Int): Boolean {
-            var digits = 0
-            while (digits < count) {
-                val ch = at(pos)
-                if (ch in '0'.code..'9'.code || ch in 'A'.code..'F'.code || ch in 'a'.code..'f'.code) {
-                    pos++
-                    digits++
-                } else break
-            }
-            return digits >= count
-        }
-
-        private fun isUnknownContentCharacter(code: Int): Boolean {
-            if (isWhiteSpace(code) || isLineBreak(code)) return false
-            return when (code) {
-                '}'.code, ']'.code, '{'.code, '['.code, '"'.code, ':'.code, ','.code, '/'.code -> false
-                else -> true
-            }
-        }
-
-        private companion object {
-            const val CR = 0x0D
-            const val LF = 0x0A
-            fun isWhiteSpace(ch: Int) = ch == ' '.code || ch == '\t'.code
-            fun isLineBreak(ch: Int) = ch == LF || ch == CR
-            fun isDigit(ch: Int) = ch in '0'.code..'9'.code
-        }
     }
 }

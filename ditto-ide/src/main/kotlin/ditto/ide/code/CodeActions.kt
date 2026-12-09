@@ -211,10 +211,11 @@ object CodeActions {
 
     /**
      * Ctrl+/: comments out the lines the selections touch, at the shallowest indent among them; when every one of them
-     * is a comment already, uncomments them. Blank lines are left be. A language with block comments only wraps them.
+     * is a comment already, uncomments them. Blank lines are left be. A language with block comments only wraps the
+     * selections, or with none selected each line's text after its indent, as VS Code does Markdown's.
      */
     fun toggleComment(editor: CodeEditor): Boolean {
-        val marker = editor.language.lineComment ?: return toggleBlockComment(editor)
+        val marker = editor.language.lineComment ?: return if (editor.selections.all { it.empty }) toggleLineBlocks(editor) else toggleBlockComment(editor)
         val lines = touchedLines(editor).map { editor.buffer.line(it) }.filter { it.isNotBlank() }
         if (lines.isEmpty()) return false
         val commented = lines.all { it.trimStart().startsWith(marker) }
@@ -227,6 +228,26 @@ object CodeActions {
                     line.substring(0, at) + line.substring(at + marker.length + if (line.startsWith("$marker ", at)) 1 else 0)
                 }
                 else -> line.substring(0, column) + "$marker " + line.substring(column)
+            }
+        }
+    }
+
+    /**
+     * Each line the carets are on wrapped in a block comment after its indent, as `<!-- text -->`; when every one of them
+     * is wrapped already, unwrapped. Blank lines are left be.
+     */
+    private fun toggleLineBlocks(editor: CodeEditor): Boolean {
+        val (open, close) = editor.language.blockComment ?: return false
+        val lines = touchedLines(editor).map { editor.buffer.line(it).trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return false
+        val commented = lines.all { it.length >= open.length + close.length && it.startsWith(open) && it.endsWith(close) }
+        return eachLine(editor, if (commented) EditKind.UNCOMMENT else EditKind.COMMENT) { _, line ->
+            val indent = line.takeWhile { it == ' ' || it == '\t' }
+            val text = line.substring(indent.length).trimEnd()
+            when {
+                text.isEmpty() -> line
+                commented -> indent + text.substring(open.length, text.length - close.length).removePrefix(" ").removeSuffix(" ")
+                else -> "$indent$open $text $close"
             }
         }
     }
