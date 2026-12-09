@@ -40,7 +40,7 @@ object JsonFolding : FoldingProvider {
         fun document() {
             space()
             while (at < text.length) {
-                if (value() == null) at++
+                if (!value()) at++
                 space()
             }
         }
@@ -79,22 +79,20 @@ object JsonFolding : FoldingProvider {
             if (spansLines(start, end) && lineOf(start) != lineOf(end)) out += FoldRegion(start, end, "//...")
         }
 
-        /** A value: what it is, for an object's placeholder. */
-        fun value(): Value? {
-            if (at >= text.length) return null
+        /** A value, read past; false where none starts here. Nothing is made of it but its folds: a huge text is read without copies. */
+        fun value(): Boolean {
+            if (at >= text.length) return false
             val start = at
-            return when (text[at]) {
+            when (text[at]) {
                 '{' -> obj(start)
                 '[' -> array(start)
-                '"', '\'' -> {
-                    string()
-                    Value(text.substring(start, at))
-                }
+                '"', '\'' -> string()
                 else -> {
                     while (at < text.length && !text[at].isWhitespace() && text[at] !in ",:]}" && !text.startsWith("//", at) && !text.startsWith("/*", at)) at++
-                    if (at == start) null else Value(text.substring(start, at))
+                    return at != start
                 }
             }
+            return true
         }
 
         fun string() {
@@ -106,24 +104,20 @@ object JsonFolding : FoldingProvider {
             if (at < text.length && text[at] == quote) at++
         }
 
-        class Value(val text: String)
-
-        fun obj(start: Int): Value {
+        fun obj(start: Int) {
             at++
-            val properties = ArrayList<Pair<String, Value?>>()
+            var properties = 0
             space()
             while (at < text.length && text[at] != '}') {
                 val nameStart = at
                 if (text[at] == '"' || text[at] == '\'') string() else while (at < text.length && !text[at].isWhitespace() && text[at] !in ":,}") at++
-                val name = text.substring(nameStart, at).trim('"', '\'')
                 space()
-                var value: Value? = null
                 if (at < text.length && text[at] == ':') {
                     at++
                     space()
-                    value = value()
+                    value()
                 }
-                properties += name to value
+                properties++
                 space()
                 if (at < text.length && text[at] == ',') at++ else if (at < text.length && text[at] != '}') {
                     if (nameStart == at) at++
@@ -132,16 +126,15 @@ object JsonFolding : FoldingProvider {
             }
             if (at < text.length) at++
             if (spansLines(start, at)) out += FoldRegion(start, at, placeholder(properties))
-            return Value(text.substring(start, at))
         }
 
-        fun array(start: Int): Value {
+        fun array(start: Int) {
             at++
             var count = 0
             space()
             while (at < text.length && text[at] != ']') {
                 val before = at
-                if (value() != null) count++
+                if (value()) count++
                 space()
                 if (at < text.length && text[at] == ',') at++
                 if (at == before) at++
@@ -149,12 +142,22 @@ object JsonFolding : FoldingProvider {
             }
             if (at < text.length) at++
             if (spansLines(start, at)) out += FoldRegion(start, at, elements(count))
-            return Value(text.substring(start, at))
         }
 
-        /** `buildObjectPlaceholder` as IntelliJ's default settings have it (`showKeyCount`): its keys counted. */
-        fun placeholder(properties: List<Pair<String, Value?>>): String = "{{ {count} key }}".loc(properties.size, "{{ {count} keys }}")
+        // The placeholders of the counts most regions have, made once a reading: a huge file's regions share them.
+        private val objects = arrayOfNulls<String>(SHARED)
+        private val arrays = arrayOfNulls<String>(SHARED)
 
-        fun elements(count: Int) = "[ {count} element ]".loc(count, "[ {count} elements ]")
+        /** `buildObjectPlaceholder` as IntelliJ's default settings have it (`showKeyCount`): its keys counted. */
+        fun placeholder(properties: Int): String =
+            if (properties < SHARED) objects[properties] ?: objectPlaceholder(properties).also { objects[properties] = it } else objectPlaceholder(properties)
+
+        fun elements(count: Int): String = if (count < SHARED) arrays[count] ?: arrayPlaceholder(count).also { arrays[count] = it } else arrayPlaceholder(count)
+
+        private fun objectPlaceholder(count: Int) = "{{ {count} key }}".loc(count, "{{ {count} keys }}")
+
+        private fun arrayPlaceholder(count: Int) = "[ {count} element ]".loc(count, "[ {count} elements ]")
     }
+
+    private const val SHARED = 64
 }

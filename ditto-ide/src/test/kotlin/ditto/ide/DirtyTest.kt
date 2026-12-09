@@ -80,4 +80,59 @@ class DirtyTest {
         document.saved = "ONE\nTWO"
         assertTrue(document.dirty)
     }
+
+    @Test
+    fun aSaveLeavesItSavedAndOnlyLaterChangesCount() {
+        val document = open((1..300).joinToString("\n") { "row $it" })
+        val buffer = document.editor.buffer
+        buffer.replace(Place(3, 0), Place(3, 0), "x")
+        documents.save(document)
+        assertFalse(document.dirty)
+        assertEquals(buffer.text, document.file.toFile().readText())
+        buffer.replace(Place(250, 0), Place(250, 0), "y")
+        assertTrue(document.dirty)
+        buffer.replace(Place(250, 0), Place(250, 1), "")
+        assertFalse(document.dirty)
+    }
+
+    @Test
+    fun textTypedWhileASaveIsWrittenInTheBackgroundStaysUnsaved() {
+        val document = open((1..300).joinToString("\n") { "row $it" })
+        val buffer = document.editor.buffer
+        buffer.replace(Place(3, 0), Place(3, 0), "x")
+        val written = buffer.text
+        java.awt.EventQueue.invokeAndWait {
+            documents.saveSoon(document)
+            // Typed before the write ends: the same length as what is written, so only the lines it changed tell.
+            buffer.replace(Place(200, 0), Place(200, 1), "R")
+        }
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (document.saved != written && System.nanoTime() < deadline) java.awt.EventQueue.invokeAndWait {}
+        assertEquals(written, document.file.toFile().readText())
+        java.awt.EventQueue.invokeAndWait {
+            assertTrue(document.dirty, "what was typed during the write is not in the file")
+            buffer.replace(Place(200, 0), Place(200, 1), "r")
+            assertFalse(document.dirty)
+        }
+    }
+
+    @Test
+    fun savesOneAfterAnotherEachWriteTheirText() {
+        val document = open((1..300).joinToString("\n") { "row $it" })
+        val buffer = document.editor.buffer
+        java.awt.EventQueue.invokeAndWait {
+            buffer.replace(Place(3, 0), Place(3, 0), "a")
+            documents.saveSoon(document)
+            buffer.replace(Place(4, 0), Place(4, 0), "b")
+            documents.saveSoon(document)
+            buffer.replace(Place(5, 0), Place(5, 0), "c")
+            // A save that waits, behind the two still being written: it is not taken for a change made on disk.
+            documents.save(document)
+            assertFalse(document.dirty)
+        }
+        val written = java.awt.EventQueue.invokeAndWait {}.let { buffer.text }
+        assertEquals(written, document.file.toFile().readText())
+        java.awt.EventQueue.invokeAndWait {}
+        java.awt.EventQueue.invokeAndWait { assertEquals(written, document.saved); assertFalse(document.dirty) }
+    }
 }

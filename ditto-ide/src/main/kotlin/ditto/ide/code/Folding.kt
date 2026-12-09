@@ -87,7 +87,10 @@ class Folds(private val buffer: TextBuffer) {
 
     private val subscription = buffer.listen(::changed)
 
-    /** The regions [regions] found in [text], ready for [update]: made off the interface's thread, as they take a pass over every one. */
+    /**
+     * The regions [regions] found in [text], ready for [update]: made off the interface's thread, as they take a pass over
+     * every one. Sorted and put in order by primitive keys, nothing boxed, so a huge file's regions make little garbage.
+     */
     fun found(text: String, regions: List<FoldRegion>): Found {
         var lines = 1
         for (c in text) if (c == '\n') lines++
@@ -105,37 +108,67 @@ class Folds(private val buffer: TextBuffer) {
             return Place(low, minOf(offset, lineEnd) - starts[low])
         }
         val length = text.length
-        val kept = regions.filter { it.start in 0..length && it.end in it.start..length && it.end > it.start }
-            .distinctBy { it.start to it.end }
-            .sortedWith(compareBy<FoldRegion> { it.start }.thenByDescending { it.end })
-        val out = ArrayList<Placed>(kept.size)
-        for (region in kept) out += Placed(Fold(region.placeholder, false), placeOf(region.start), placeOf(region.end), region.collapsedByDefault)
-        return Found(out)
+        val sorted = regions.filter { it.start in 0..length && it.end in it.start..length && it.end > it.start }.sortedWith(BY_START_OUTER_FIRST)
+        val out = ArrayList<Placed>(sorted.size)
+        val offsets = IntArray(sorted.size * 2)
+        var previous: FoldRegion? = null
+        for (region in sorted) {
+            if (previous != null && previous.start == region.start && previous.end == region.end) continue
+            previous = region
+            offsets[out.size * 2] = region.start
+            offsets[out.size * 2 + 1] = region.end
+            out += Placed(Fold(region.placeholder, false), placeOf(region.start), placeOf(region.end), region.collapsedByDefault)
+        }
+        // The ends in order of where they stand, an end before a start at one offset: sorted as offset, then that, then which.
+        val keys = LongArray(out.size * 2) { i -> (offsets[i].toLong() shl 32) or ((i % 2 xor 1).toLong() shl 31) or i.toLong() }
+        keys.sort()
+        return Found(out, IntArray(keys.size) { (keys[it] and 0x7FFF_FFFFL).toInt() })
     }
 
     /** A region and where it stands. */
     class Placed internal constructor(internal val fold: Fold, internal val start: Place, internal val end: Place, internal val byDefault: Boolean)
 
-    /** Regions found in a text, for [update]. */
-    class Found internal constructor(internal val placed: List<Placed>) {
+    /** Regions found in a text, for [update], by where they start, an outer one first; [order] their ends' order, as [Points] takes it. */
+    class Found internal constructor(internal val placed: List<Placed>, order: IntArray? = null) {
         // Whether each region lies inside those it starts within, as a language's do: then the collapsed ones a place is
         // in are found from those the text shows folded.
         internal val nested: Boolean = run {
-            val open = ArrayList<Place>()
+            val open = LongArray(placed.size)
+            var depth = 0
             placed.all { p ->
-                while (open.isNotEmpty() && open.last() <= p.start) open.removeAt(open.size - 1)
-                (open.isEmpty() || p.end <= open.last()).also { open += p.end }
+                val start = key(p.start)
+                while (depth > 0 && open[depth - 1] <= start) depth--
+                val end = key(p.end)
+                (depth == 0 || end <= open[depth - 1]).also { open[depth++] = end }
             }
         }
-        internal val byEnds: HashMap<Pair<Place, Place>, Fold> = HashMap<Pair<Place, Place>, Fold>(placed.size * 2).also { map -> for (p in placed) map[p.start to p.end] = p.fold }
-        internal val points = Points(placed)
+        internal val points = Points(placed, order)
+
+        /** The region found from [start] to [end], by search: [placed] is in order of where they start, then outer first. */
+        internal fun at(start: Place, end: Place): Fold? {
+            var low = 0
+            var high = placed.size
+            while (low < high) {
+                val middle = (low + high) ushr 1
+                if (placed[middle].start < start) low = middle + 1 else high = middle
+            }
+            while (low < placed.size && placed[low].start == start) {
+                val p = placed[low]
+                if (p.end == end) return p.fold
+                if (p.end < end) return null
+                low++
+            }
+            return null
+        }
+
+        private fun key(place: Place): Long = (place.line.toLong() shl 32) or place.column.toLong()
     }
 
     /**
      * The ends of [placed], in order of where they stand (an end before a start where they stand together): which region,
      * whether it is its start, its column, and its line less what [shifts] (a Fenwick tree) adds to it.
      */
-    class Points internal constructor(placed: List<Placed>) {
+    class Points internal constructor(placed: List<Placed>, order: IntArray? = null) {
         internal val count = placed.size * 2
         internal val folds = arrayOfNulls<Fold>(count)
         internal val starts = BooleanArray(count)
@@ -144,8 +177,8 @@ class Folds(private val buffer: TextBuffer) {
         private val shifts = IntArray(count + 1)
 
         init {
-            val order = (0 until count).sortedWith(compareBy<Int> { val p = placed[it / 2]; if (it % 2 == 0) p.start else p.end }.thenBy { it % 2 == 0 })
-            for ((point, i) in order.withIndex()) {
+            val ordered = order ?: (0 until count).sortedWith(compareBy<Int> { val p = placed[it / 2]; if (it % 2 == 0) p.start else p.end }.thenBy { it % 2 == 0 }).toIntArray()
+            for ((point, i) in ordered.withIndex()) {
                 val p = placed[i / 2]
                 val start = i % 2 == 0
                 val place = if (start) p.start else p.end
@@ -198,7 +231,7 @@ class Folds(private val buffer: TextBuffer) {
         val wereCollapsed = collapsedFolds.filter { !it.manual }.map { it.start to it.end }
         val hand = ArrayList(manuals)
         collapsedFolds.retainAll { it.manual }
-        for (key in wereCollapsed) found.byEnds[key]?.let { it.collapsed = true; collapsedFolds += it }
+        for ((start, end) in wereCollapsed) found.at(start, end)?.let { it.collapsed = true; collapsedFolds += it }
         if (!given) for (p in found.placed) if (p.byDefault) { p.fold.collapsed = true; collapsedFolds += p.fold }
         if (hand.isEmpty()) {
             folds = ArrayList<Fold>(found.placed.size).also { list -> for (p in found.placed) list += p.fold }
@@ -494,6 +527,9 @@ class Folds(private val buffer: TextBuffer) {
     private companion object {
         /** How many of the last edits are kept for what is built on the folds ([editedLinesSince]). */
         const val EDITS = 64
+
+        /** Regions by where they start, an outer one before those starting with it. */
+        val BY_START_OUTER_FIRST = Comparator<FoldRegion> { a, b -> if (a.start != b.start) a.start.compareTo(b.start) else b.end.compareTo(a.end) }
     }
 }
 

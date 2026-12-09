@@ -130,11 +130,56 @@ class CodeDocument internal constructor(
 
     init {
         editor.buffer.listen { change ->
-            if (!sameAtLines) return@listen
-            val endBefore = change.oldEnd.line
-            changedTo = maxOf(change.newEnd.line, if (changedTo > endBefore) changedTo + change.lineDelta else change.newEnd.line)
-            changedFrom = minOf(changedFrom, change.start.line)
+            if (sameAtLines) {
+                changedTo = widened(changedTo, change)
+                changedFrom = minOf(changedFrom, change.start.line)
+            }
+            if (saving) {
+                savingTo = widened(savingTo, change)
+                savingFrom = minOf(savingFrom, change.start.line)
+            }
         }
+    }
+
+    // The last line of a range of changed lines that also holds what [change] changed, in the lines as they now stand.
+    private fun widened(to: Int, change: ditto.ide.code.TextChange): Int =
+        maxOf(change.newEnd.line, if (to > change.oldEnd.line) to + change.lineDelta else change.newEnd.line)
+
+    // The lines changed since the text was taken to be written ([beginSave]), in the lines as they stand.
+    private var saving = false
+    private var savingFrom = Int.MAX_VALUE
+    private var savingTo = -1
+    private var saves = 0
+    private var lastSave = 0
+
+    /**
+     * Its text as it stands is about to be written: the lines changed from now on are what can differ from it once
+     * [savedAs] says it was. Returns the save's number, which [savedAs] is given.
+     */
+    internal fun beginSave(): Int {
+        saving = true
+        savingFrom = Int.MAX_VALUE
+        savingTo = -1
+        return ++saves
+    }
+
+    /**
+     * Its file now holds [text], its text as it stood at [beginSave]: that is what is saved, and the unsaved mark compares
+     * only the lines changed since, never the whole text again.
+     */
+    internal fun savedAs(text: String, save: Int) {
+        // A later save already ended: its text is the file's.
+        if (save < lastSave) return
+        lastSave = save
+        saved = text
+        // Another save begun since knows only the changes made after it: this one's text is compared whole.
+        if (!saving || save != saves) return
+        saving = false
+        sameAtLines = true
+        changedFrom = savingFrom
+        changedTo = savingTo
+        dirtySaved = text
+        dirtyRevision = -1
     }
 
     /** Whether its language was set by hand ([FileLanguages]), not found from its name. */
@@ -392,13 +437,22 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * Writes [document] if it has unsaved text and saving goes by itself ([AutoSave]): whole, never formatted, and
      * with undo as it was; a file another program changed meanwhile is left alone, as any save leaves it.
      */
-    fun autoSave(document: CodeDocument) {
+    fun autoSave(document: CodeDocument) = autoSave(document, inBackground = false)
+
+    /**
+     * [autoSave], its file written [inBackground] where asked, as the keyboard leaves it or typing pauses: the file is
+     * then written once this returns, not when.
+     */
+    fun autoSave(document: CodeDocument, inBackground: Boolean) {
         idle.remove(document)?.cancel()
-        if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document)
+        if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document, inBackground)
     }
 
-    /** [autoSave] of every document open: as the window loses the keyboard, and before a game runs. */
+    /** [autoSave] of every document open, written once it returns: before a game runs. */
     fun autoSaveAll() = documents.toList().forEach(::autoSave)
+
+    /** [autoSave] of every document open, written in the background: as the window loses the keyboard. */
+    fun autoSaveAllSoon() = documents.toList().forEach { autoSave(it, inBackground = true) }
 
     /** Starts [document]'s wait anew after a change, at the end of which it is saved. */
     private fun scheduleAutoSave(document: CodeDocument) {
@@ -407,7 +461,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         idle[document] = work.launch {
             AutoSave.wait(AutoSave.idleSeconds * 1000L)
             idle.remove(document)
-            autoSave(document)
+            autoSave(document, inBackground = true)
         }
     }
 
@@ -609,7 +663,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (!document.dirty) return null
         val formatter = formatterOnSave(document)
         if (formatter == null) {
-            write(document)
+            write(document, inBackground = true)
             return null
         }
         val text = document.editor.text
@@ -627,32 +681,101 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     private fun formatterOnSave(document: CodeDocument) = if (CodeFormat.onSave) CodeFormat.formatterFor(document.editor.language) else null
 
-    private fun write(document: CodeDocument) {
+    /**
+     * Writes [document]'s text to its file, as the file was written: its lines taken here, then joined, encoded, checked
+     * against the file and written [inBackground] where asked, as saving by itself is, so a huge file's save does not
+     * hold the interface; a text typed meanwhile stays unsaved. One kept by a [TextStore] is written here, as its store
+     * asks. Writes of one document end in the order they began.
+     */
+    private fun write(document: CodeDocument, inBackground: Boolean = false) {
         // One never saved is written where the person chooses, as its host's Save as asks.
         if (!document.dirty || document.untitled) return
+        if (document.store != null) return writeToStore(document)
+        val buffer = document.editor.buffer
+        val lines = buffer.snapshot()
+        val length = buffer.length
+        val separator = buffer.lineSeparator
+        val encoding = document.encoding
+        val saved = document.saved
+        val file = document.file
+        val save = document.beginSave()
+        // Behind a write of it not yet ended, the file will hold what that one writes, not what is saved now.
+        val behind = (writing[document] ?: 0) > 0
+        writing.merge(document, 1, Int::plus)
+        fun written(result: Written) {
+            if (writing.merge(document, -1, Int::plus)?.let { it <= 0 } != false) {
+                writing.remove(document)
+                onDisk.remove(document)
+            }
+            when (result) {
+                is Written.ChangedOnDisk -> log.warning("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change")
+                is Written.Failed -> log.error("Could not save ${document.path}: ${result.failure.message}", result.failure)
+                is Written.Done -> {
+                    if (result.encoding != encoding) {
+                        log.warning("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8")
+                        document.encoding = result.encoding
+                    }
+                    document.savedAs(result.text, save)
+                    // ktlint keeps what it read of an .editorconfig: one saved here is read again.
+                    if (document.name == ".editorconfig") KotlinFormat.reloadEditorConfig(document.file)
+                    log.info("Saved ${document.path}")
+                }
+            }
+        }
+        // Waited for here, behind any write begun before it, so the file ends with the newest text.
+        if (!inBackground) return written(kotlinx.coroutines.runBlocking(writeThread) { writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved) })
+        writes.launch {
+            val result = writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Swing) { written(result) }
+        }
+    }
+
+    /** What writing a document's file came to. */
+    private sealed interface Written {
+        class Done(val text: String, val encoding: TextEncoding) : Written
+        object ChangedOnDisk : Written
+        class Failed(val failure: java.io.IOException) : Written
+    }
+
+    /** Writes [lines] to [file] in [encoding] (UTF-8 where it cannot hold them), unless the file no longer holds [saved]; on any thread. */
+    private fun writeFile(document: CodeDocument, file: Path, lines: List<String>, length: Int, separator: String, encoding: TextEncoding, saved: String): Written {
+        val text = ditto.ide.code.joined(lines, length)
+        val fileText = if (separator == "\n") text else text.replace("\n", separator)
+        val used = if (encoding.charset != Charsets.UTF_8 && !encoding.charset.newEncoder().canEncode(fileText)) TextEncoding.UTF_8 else encoding
+        return try {
+            // A file another program changed since it was read is left alone, its text here unsaved.
+            val disk = decode(runCatching { file.readBytes() }.getOrNull() ?: ByteArray(0))
+            if (disk != null && lines(disk.text) != saved) return Written.ChangedOnDisk.also { onDisk[document] = saved }
+            writeWhole(file, used.encode(fileText))
+            watched.computeIfPresent(document) { _, _ -> Stamp.of(file) }
+            onDisk[document] = text
+            Written.Done(text, used)
+        } catch (failure: java.io.IOException) {
+            onDisk[document] = saved
+            Written.Failed(failure)
+        }
+    }
+
+    /** Saves [document] through its store, on the interface's thread, as its store asks. */
+    private fun writeToStore(document: CodeDocument) {
         val bytes = bytesOf(document)
         try {
-            val store = document.store
-            if (store != null) {
-                if (!store.save(document, bytes)) return
-            } else {
-                // A file another program changed since it was read is left alone, its text here unsaved.
-                val disk = decode(runCatching { document.file.readBytes() }.getOrNull() ?: ByteArray(0))
-                if (disk != null && lines(disk.text) != document.saved) {
-                    log.warning("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change")
-                    return
-                }
-                writeWhole(document.file, bytes)
-                watched.computeIfPresent(document) { _, _ -> Stamp.of(document.file) }
-            }
+            if (!document.store!!.save(document, bytes)) return
             document.saved = document.text
-            // ktlint keeps what it read of an .editorconfig: one saved here is read again.
-            if (document.name == ".editorconfig") KotlinFormat.reloadEditorConfig(document.file)
             log.info("Saved ${document.path}")
         } catch (failure: java.io.IOException) {
             log.error("Could not save ${document.path}: ${failure.message}", failure)
         }
     }
+
+    // The documents being written in the background, which the file watch leaves alone until they are; and where they are written, one at a time.
+    private val writing = ConcurrentHashMap<CodeDocument, Int>()
+
+    // What each document's file holds after the writes of it ended on the write thread, while more are still to end
+    // ([writing]): what the next is checked against. Written on the write thread; let go on the interface's once none is left.
+    private val onDisk = ConcurrentHashMap<CodeDocument, String>()
+    private val writeThread = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+    private val writes = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + writeThread)
 
     /** Formats [document] with its language's formatter (Reformat Code), off the interface's thread; text typed meanwhile wins. */
     fun reformat(document: CodeDocument): Job? {
@@ -730,6 +853,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      */
     private fun poll() {
         for ((document, stamp) in watched) {
+            if (writing.containsKey(document)) continue
             try {
                 val file = document.file
                 val now = Stamp.of(file)
@@ -893,12 +1017,12 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
     val takeKeys = if (document.takesKeys) reveals else 0
     // Saved by itself where it goes so: as the window loses the keyboard, and as the tab goes (another comes forward).
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(windowFocused) { if (!windowFocused) documents.autoSaveAll() }
-    DisposableEffect(document) { onDispose { documents.autoSave(document) } }
+    LaunchedEffect(windowFocused) { if (!windowFocused) documents.autoSaveAllSoon() }
+    DisposableEffect(document) { onDispose { documents.autoSave(document, inBackground = true) } }
     Column(modifier.background(Theme.colors.panel).onFocusChanged {
         if (it.hasFocus) documents.focused(document) else {
             document.bar.altHeld = false
-            documents.autoSave(document)
+            documents.autoSave(document, inBackground = true)
         }
     }) {
         if (editor.language === MarkdownLanguage) Row(

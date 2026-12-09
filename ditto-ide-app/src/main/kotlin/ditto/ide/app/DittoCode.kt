@@ -43,7 +43,10 @@ object DittoCode {
             g.font = Font(Font.SANS_SERIF, Font.BOLD, (size * 0.72f).toInt())
             val metrics = g.fontMetrics
             g.color = ACCENT
-            g.drawString("C", (size - metrics.stringWidth("C")) / 2f, (size + metrics.ascent - metrics.descent) / 2f)
+            // Its one glyph as a glyph vector, not drawString: a string that large is laid out by HarfBuzz, whose first use
+            // makes its native calls (some 150 ms of a start, which the card and the first window both wait on). The
+            // pixels are the same (DittoCodeLogoTest).
+            g.drawGlyphVector(g.font.createGlyphVector(g.fontRenderContext, "C"), (size - metrics.stringWidth("C")) / 2f, (size + metrics.ascent - metrics.descent) / 2f)
         } finally {
             g.dispose()
         }
