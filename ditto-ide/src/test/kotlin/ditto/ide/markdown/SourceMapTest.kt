@@ -119,4 +119,70 @@ class LiveReadingTest {
             if (name != "defined") assertTrue(state.wholeReadings < 150, "mostly read only around the change: ${state.wholeReadings} of 300 read whole")
         }
     }
+
+    /** [actual] is [expected], told by the first line where they part, with what stands around it. */
+    private fun assertSameReading(expected: String, actual: String, message: String = "") {
+        if (expected == actual) return
+        val e = expected.lines()
+        val a = actual.lines()
+        val at = e.indices.firstOrNull { it >= a.size || e[it] != a[it] } ?: e.size
+        fun around(lines: List<String>) = lines.subList(maxOf(0, at - 6), minOf(lines.size, at + 6)).joinToString("\n")
+        kotlin.test.fail("$message: read differently at line $at\n-- whole:\n${around(e)}\n-- in parts:\n${around(a)}")
+    }
+
+    /** A text read in parts, every part read: [state]'s blocks once none is left to read. */
+    private fun everyPart(state: LiveState): List<TopEntry> {
+        var entries = state.reparse()
+        while (entries.any { it.node is Pending }) {
+            state.expandAround(0, entries.size)
+            entries = state.reparse()
+        }
+        return entries
+    }
+
+    @Test
+    fun aHugeTextReadInPartsIsReadAsTheWhole() {
+        val sample = resources.resolve("markdown/sample.md").readText().replace("\r\n", "\n").substringBefore("Text with a footnote")
+        val tricky = "```\ncode\n\nNot a heading\n```\n\n- one\n\n- two\n\nAfter\n\n<!--\n\nhidden\n-->\n\n<pre>\n\nx\n</pre>\n\n1. first\n\n2. second\n\n    indented\n\n[a]: http://x\n\nSee [a].\n\n<div>\n```\n</div>\n\nAfter the div\n\n- item\n\n  ```\n  in the item\n\n# Heading ends the item\n\nText\n\n```\nreal fence\n\n# not a heading\n```\n\n```\n[f]: /fenced\n```\n[b]: http://b\n\n# H\n[c]: http://c\n\n> [d]: http://d\n\nSee [b], [c], [d], [f].\n\n<span>\n\n#tag\n[e]: /e\n\n"
+        val start = (sample + "\n\n" + tricky).repeat(12)
+        val editor = ditto.ide.code.CodeEditor(start, ditto.ide.code.languages.MarkdownLanguage)
+        val state = LiveState(editor, partsPast = 0, partLines = 20, keep = 40)
+        state.open()
+        val parts = state.reparse().size
+        assertTrue(parts > 10, "read in $parts parts")
+        val whole = { topBlocks(Markdown.parse(editor.text)).filter { it !is Footnotes }.map { it to 0 } }
+        assertSameReading(dump(whole()), dump(everyPart(state).map { it.node to it.shift }), "as opened")
+        // Changes then, some in parts read and some in parts not read yet.
+        val random = kotlin.random.Random(5)
+        val pieces = listOf("a", "\n\n", "```", "- ", "# ", "> ", "    ", "<!--", "-->", "\n---\n")
+        repeat(60) { step ->
+            val buffer = editor.buffer
+            val at = random.nextInt(buffer.length + 1)
+            buffer.replace(buffer.placeOf(at), buffer.placeOf((at + random.nextInt(0, 8)).coerceAtMost(buffer.length)), pieces.random(random))
+            // The view moved somewhere: parts read there, those far from it let go of again.
+            state.reparse().size.let { size -> random.nextInt(size).let { first -> state.expandAround(first, first + 5) } }
+            state.reparse()
+            assertSameReading(dump(whole()), dump(everyPart(state).map { it.node to it.shift }), "after change $step")
+        }
+    }
+
+    @Test
+    fun partsFarFromTheViewAreLetGoOf() {
+        val text = (0 until 6_000).joinToString("\n\n") { "Paragraph $it with *some* text." }
+        val editor = ditto.ide.code.CodeEditor(text, ditto.ide.code.languages.MarkdownLanguage)
+        val state = LiveState(editor, partsPast = 0, partLines = 20)
+        state.open()
+        val parts = state.reparse().size
+        state.expandAround(0, 2)
+        val near = state.reparse().count { it.node !is Pending }
+        assertTrue(near in 1 until 200, "read near the view only: $near blocks")
+        // Read through to the end, a window at a time: what is far behind is let go of again.
+        var i = 0
+        while (i < state.reparse().size) {
+            state.expandAround(i, i + 20)
+            i += 20
+        }
+        val held = state.reparse().count { it.node !is Pending }
+        assertTrue(held <= LiveState.KEPT + 100, "at most about ${LiveState.KEPT} blocks held: $held of 6000, $parts parts")
+    }
 }

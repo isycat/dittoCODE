@@ -198,8 +198,9 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
 
     /** A document with a file writes it itself, as Save and closing its tab ask; whether its file then holds it all. */
     override suspend fun saveAndWait(): com.isycat.editormodule.extension.SaveOutcome = try {
-        code.documents.saveSoon(document)?.join()
-        if (dirty) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
+        // Its text as it stood was written: what is typed meanwhile is the next save's.
+        val written = code.documents.saveSoon(document)?.await() ?: !dirty
+        if (!written) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
         else com.isycat.editormodule.extension.SaveOutcome.Saved
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
@@ -209,8 +210,7 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
 
     /** Saving by itself writes the text as typed, never formatted under the caret. */
     override suspend fun saveByItself(): com.isycat.editormodule.extension.SaveOutcome = try {
-        code.documents.autoSaveAndWait(document)
-        if (dirty) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
+        if (!code.documents.autoSaveAndWait(document)) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
         else com.isycat.editormodule.extension.SaveOutcome.Saved
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled

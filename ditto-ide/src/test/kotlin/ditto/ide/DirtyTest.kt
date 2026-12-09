@@ -4,6 +4,8 @@ import ditto.ide.code.Place
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.writeText
+import kotlinx.coroutines.async
+import kotlinx.coroutines.swing.Swing
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContentEquals
@@ -145,6 +147,21 @@ class DirtyTest {
         document.save()
         assertEquals("changed elsewhere, longer", document.file.toFile().readText())
         assertTrue(document.dirty)
+    }
+
+    @Test
+    fun savingByItselfSaysItWroteTheTextAsItStoodThoughMoreWasTypedMeanwhile() {
+        val document = open("one")
+        val written = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Swing) {
+            document.editor.buffer.replace(Place(0, 3), Place(0, 3), "!")
+            val save = async { documents.autoSaveAndWait(document) }
+            kotlinx.coroutines.yield()
+            document.editor.buffer.replace(Place(0, 4), Place(0, 4), "?")
+            save.await()
+        }
+        assertTrue(written)
+        assertEquals("one!", document.file.toFile().readText())
+        java.awt.EventQueue.invokeAndWait { assertTrue(document.dirty) }
     }
 
     @Test

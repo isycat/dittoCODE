@@ -138,7 +138,7 @@ fun MarkdownLive(
     editor.rows = state
     // Parse after each change; unchanged blocks are reused.
     val revision = editor.revision
-    val entries = remember(revision) { state.reparse() }
+    val entries = remember(revision, state.expansions) { state.reparse() }
     val gap by remember(entries) { derivedStateOf { state.gapAt() } }
     val items = remember(entries, gap) { state.itemsWith(gap) }
     val context = remember(look, theme, base, onLink) { RenderContext(look, theme, base, onLink) }
@@ -170,6 +170,13 @@ fun MarkdownLive(
     LaunchedEffect(state) {
         withFrameNanos { }
         ditto.ide.OpenTrail.step("first frame", "live markdown")
+    }
+    // A huge text's parts are read as they come near the view; spelling follows the lines in sight.
+    LaunchedEffect(state) {
+        // The text's revision too: an edit can put parts in view back to not read (its definitions changed).
+        snapshotFlow { editor.revision to state.list.layoutInfo.visibleItemsInfo.let { if (it.isEmpty()) null else it.first().index to it.last().index } }.collect { (_, shown) ->
+            if (shown != null) state.inSight(shown.first, shown.second)
+        }
     }
     LaunchedEffect(takeKeys) { if (takeKeys > 0) focusRequester.requestFocus() }
     DisposableEffect(state) {
@@ -224,6 +231,16 @@ private fun LiveItem(state: LiveState, entry: TopEntry, context: RenderContext, 
 
 /** A blank line between blocks with the caret on it, shown as an empty paragraph. */
 internal class Gap(line: Int, offset: Int, length: Int) : CustomBlock() {
+    init {
+        sourceSpans = listOf(SourceSpan.of(line, 0, offset, length))
+    }
+}
+
+/**
+ * A part of a huge text not read yet ([MarkdownSections]): [lines] lines from [line], at [offset], [length] characters
+ * long. It stands where its blocks will, as tall as its lines would be as text, until it comes near the view.
+ */
+internal class Pending(val line: Int, val lines: Int, offset: Int, length: Int) : CustomBlock() {
     init {
         sourceSpans = listOf(SourceSpan.of(line, 0, offset, length))
     }
@@ -343,7 +360,14 @@ internal data class GapAt(val index: Int, val line: Int, val offset: Int, val le
  * down keep the x position, Home and End go to row ends, Left and Right skip hidden markup and blank lines.
  */
 @Stable
-internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
+internal class LiveState(
+    val editor: CodeEditor,
+    /** Past how many characters the text is read in parts; and the least lines a part holds ([MarkdownSections]). */
+    private val partsPast: Int = SECTIONED_CHARS,
+    private val partLines: Int = MarkdownSections.LINES,
+    /** Blocks of parts read held before those far from the view are let go of. */
+    private val keep: Int = KEPT,
+) : KeyView, RowMoves {
     lateinit var theme: CodeTheme
     lateinit var look: MarkdownLook
     var density = 1f
@@ -355,10 +379,16 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
     var onLink: (String) -> Unit = {}
     lateinit var scope: CoroutineScope
 
-    /** Copy of the editor's text, updated from each buffer change, so no full join is needed per key. */
-    private val mirror = StringBuilder()
-    private var mirrored = false
-    val text: CharSequence get() = mirror
+    /** The editor's text, read where it lies: no copy of it is made or kept up to date. */
+    val text: CharSequence = ditto.ide.code.BufferText(editor.buffer)
+
+    // Whether the text was read once; and whether it is read in parts ([MarkdownSections]), as a huge one is.
+    private var read = false
+    private var sectioned = false
+
+    /** Counts the parts read or let go of ([expandAround]), so the view composes their blocks. */
+    var expansions by mutableIntStateOf(0)
+        private set
 
     // Range changed since the last parse, in current offsets, and the length change.
     private var dirtyFrom = Int.MAX_VALUE
@@ -374,12 +404,11 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
     }
 
     private fun changed(change: ditto.ide.code.TextChange) {
-        if (mirrored) {
+        if (read) {
             val at = editor.buffer.offsetOf(change.start)
-            mirror.replace(at, at + change.removed.length, change.inserted)
-            val delta = change.inserted.length - change.removed.length
-            val end = at + change.inserted.length
-            dirtyTo = max(end, if (dirtyTo >= at + change.removed.length) dirtyTo + delta else -1)
+            val delta = change.insertedLength - change.removedLength
+            val end = at + change.insertedLength
+            dirtyTo = max(end, if (dirtyTo >= at + change.removedLength) dirtyTo + delta else -1)
             dirtyFrom = min(dirtyFrom, at)
             grown += delta
             if ("]:" in change.removed || "]:" in change.inserted) definitionTouched = true
@@ -389,12 +418,13 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
     fun close() {
         subscription?.close()
         subscription = null
-        mirrored = false
+        read = false
     }
 
     var entries: List<TopEntry> = emptyList()
         private set
     private var items: List<TopEntry> = emptyList()
+    private var gapIndex = -1
     private var definitions: String? = null
     private var nextId = 0L
 
@@ -426,22 +456,202 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
      * outside it keep their nodes (shifted), so they are not rebuilt or laid out again.
      */
     fun reparse(): List<TopEntry> {
-        if (!mirrored) {
-            mirror.setLength(0)
-            mirror.append(editor.text)
-            mirrored = true
-            return reparseWhole()
+        if (!read) {
+            read = true
+            sectioned = editor.buffer.length > partsPast
+            dirtyFrom = Int.MAX_VALUE
+            dirtyTo = -1
+            grown = 0
+            definitionTouched = false
+            reparseWhole()
+            expandCarets()
+            return entries
         }
-        if (dirtyTo < 0) return entries
-        val around = if (definitionTouched) null else reparseAround()
+        if (dirtyTo < 0) {
+            expandCarets()
+            return entries
+        }
+        // Where "]:" was typed or taken, the definitions may differ: a text read in parts tells by finding them again.
+        val around = if (definitionTouched && !(sectioned && sameDefinitions())) null else reparseAround()
         dirtyFrom = Int.MAX_VALUE
         dirtyTo = -1
         grown = 0
         definitionTouched = false
-        if (around == null) return reparseWhole()
+        if (around == null) {
+            reparseWhole()
+            expandCarets()
+            return entries
+        }
         entries = around
         sorted = null
-        return around
+        expandCarets()
+        return entries
+    }
+
+    // Reading in parts.
+
+    /** The text read in parts, none of them read yet: each a [Pending] block, read once it comes near the view. */
+    private fun sectionWhole(): List<TopEntry> {
+        val lines = editor.buffer.snapshot()
+        val starts = MarkdownSections.starts(lines, partLines)
+        definitions = readDefinitions()
+        val buffer = editor.buffer
+        val next = ArrayList<TopEntry>(starts.size)
+        for (i in starts.indices) {
+            val from = buffer.offsetOf(Place(starts[i], 0))
+            val lastLine = if (i + 1 < starts.size) starts[i + 1] - 1 else buffer.lineCount - 1
+            val to = buffer.offsetOf(Place(lastLine, buffer.lineLength(lastLine)))
+            next += TopEntry(Pending(starts[i], lastLine - starts[i] + 1, from, to - from), nextId++, null)
+        }
+        entries = next
+        sorted = null
+        return next
+    }
+
+    /** The text's definitions found again ([MarkdownSections.definitions]): whether they are those its parts are read with. */
+    private fun sameDefinitions(): Boolean = readDefinitions() == definitions
+
+    private fun readDefinitions(): String = MarkdownSections.definitions(editor.buffer.snapshot()) { paragraph -> definitionsOf(Markdown.parse(paragraph), paragraph) }
+
+    /** Reads the parts holding a caret, so what the keys do there finds its blocks. */
+    private fun expandCarets() {
+        if (!sectioned) return
+        val buffer = editor.buffer
+        for (selection in editor.selections) {
+            val offset = buffer.offsetOf(selection.caret)
+            val index = entries.indexOfFirst { (endOf(it.node) ?: -1) + it.shift >= offset }
+            if (index >= 0 && entries[index].node is Pending) expand(index)
+        }
+    }
+
+    /**
+     * Reads the parts among entries [first] to [last] (and [AROUND] either side) not yet read, and lets go of the blocks
+     * of parts read far from there, past [KEPT] blocks, so a huge text holds only what is near the view.
+     */
+    fun expandAround(first: Int, last: Int) {
+        if (!sectioned || entries.isEmpty()) return
+        val from = (first - AROUND).coerceAtLeast(0)
+        val to = (last + AROUND).coerceAtMost(entries.lastIndex)
+        var changed = false
+        var i = from
+        var end = to
+        while (i <= end && i < entries.size) {
+            if (entries[i].node is Pending) {
+                val before = entries.size
+                expand(i)
+                end += entries.size - before
+                changed = true
+            }
+            i++
+        }
+        if (collapseFarFrom(from, end)) changed = true
+        if (changed) expansions++
+    }
+
+    /** Entries [first] to [last] are in view: their parts are read ([expandAround]), and spelling reads the lines they hold. */
+    fun inSight(first: Int, last: Int) {
+        val shown = items
+        // Items count the blank line's paragraph the caret is on ([itemsWith]); entries do not.
+        fun entryOf(item: Int) = if (gapIndex in 0 until item) item - 1 else item
+        if (shown.isNotEmpty()) spellingSees(shown, first, last)
+        expandAround(entryOf(first), entryOf(last))
+    }
+
+    private fun spellingSees(shown: List<TopEntry>, first: Int, last: Int) {
+        val a = shown[first.coerceIn(0, shown.lastIndex)]
+        val b = shown[last.coerceIn(0, shown.lastIndex)]
+        val buffer = editor.buffer
+        val from = ((startOf(a.node) ?: 0) + a.shift).coerceIn(0, buffer.length)
+        val to = ((endOf(b.node) ?: 0) + b.shift).coerceIn(0, buffer.length)
+        editor.shown(buffer.placeOf(from).line, buffer.placeOf(to).line)
+    }
+
+    /** Reads part [index] ([Pending]) with the text's definitions, its first block keeping its key so the view stays put. */
+    private fun expand(index: Int) {
+        val entry = entries[index]
+        val from = (startOf(entry.node) ?: return) + entry.shift
+        val links = definitions.orEmpty().let { if (it.isEmpty()) it else it + "\n" }
+        val shift = from - links.length
+        // A fence left open at the part's end goes on into what follows, as the whole would read it: read with it.
+        var last = index
+        while (true) {
+            val to = (endOf(entries[last].node) ?: return) + entries[last].shift
+            val region = text.subSequence(from, to).toString()
+            val blocks = topBlocks(Markdown.parse(links + region)).filter { block -> (startOf(block) ?: 0) >= links.length && block !is Footnotes }
+            val end = blocks.lastOrNull()
+            if (end is FencedCodeBlock && end.closingFenceLength == null && last < entries.lastIndex && last - index < MERGED) {
+                last++
+                continue
+            }
+            val read = blocks.mapIndexed { i, block ->
+                TopEntry(block, if (i == 0) entry.id else nextId++, region.substring((startOf(block) ?: 0) - links.length, (endOf(block) ?: 0) - links.length)).also { it.shift = shift }
+            }
+            entries = entries.subList(0, index) + read + entries.subList(last + 1, entries.size)
+            sorted = null
+            return
+        }
+    }
+
+    /**
+     * Whether the text can be read apart before entry [index], as a part is: the text's start, or a blank line before
+     * it at the first column, with no list above, which would go on past it.
+     */
+    private fun cutsBefore(index: Int): Boolean {
+        if (index == 0) return true
+        val previous = entries[index - 1].node
+        if (previous is org.commonmark.node.ListBlock) return false
+        var i = (startOf(entries[index].node) ?: return false) + entries[index].shift - 1
+        if (i < 0 || text[i] != '\n') return false
+        i--
+        while (i >= 0 && (text[i] == ' ' || text[i] == '\t')) i--
+        return i < 0 || text[i] == '\n'
+    }
+
+    /**
+     * Puts the blocks read of parts outside [from] to [to] back as parts not read, where more than [KEPT] are held: each
+     * run of them between parts not read that starts afresh (a blank line before, no list above), one part again.
+     */
+    private fun collapseFarFrom(from: Int, to: Int): Boolean {
+        if (entries.count { it.node !is Pending } <= keep) return false
+        val buffer = editor.buffer
+        val carets = editor.selections.map { buffer.offsetOf(it.caret) }
+        val n = entries.size
+        fun start(k: Int) = (startOf(entries[k].node) ?: 0) + entries[k].shift
+        fun end(k: Int) = (endOf(entries[k].node) ?: 0) + entries[k].shift
+        // A caret on the block, or on the blank lines after it, keeps it read.
+        fun holdsCaret(k: Int): Boolean {
+            val until = if (k + 1 < n) start(k + 1) else buffer.length + 1
+            return carets.any { it >= start(k) && it < until }
+        }
+        fun kept(k: Int) = entries[k].node is Pending || k in from..to || holdsCaret(k)
+        val next = ArrayList<TopEntry>(n)
+        var collapsed = false
+        var i = 0
+        while (i < n) {
+            if (kept(i) || !cutsBefore(i)) {
+                next += entries[i]
+                i++
+                continue
+            }
+            var j = i
+            while (j + 1 < n && !kept(j + 1)) j++
+            // The run ends where the text can be read apart after it.
+            var k = j
+            while (k >= i && k + 1 < n && !cutsBefore(k + 1)) k--
+            if (k >= i) {
+                val firstLine = buffer.placeOf(start(i)).line
+                val lastLine = buffer.placeOf(end(k)).line
+                next += TopEntry(Pending(firstLine, lastLine - firstLine + 1, start(i), end(k) - start(i)), entries[i].id, null)
+                collapsed = true
+            }
+            for (m in maxOf(k + 1, i)..j) next += entries[m]
+            i = j + 1
+        }
+        if (!collapsed) return false
+        // Runs of parts not read side by side stay apart: each is read where it comes near.
+        entries = next
+        sorted = null
+        return true
     }
 
     /**
@@ -452,7 +662,7 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
      */
     private fun reparseAround(): List<TopEntry>? {
         if (entries.isEmpty() || definitions == null || entries.any { it.node is Footnotes }) return null
-        val text = mirror
+        val text = text
         val delta = grown
         val oldLength = text.length - delta
         val changeFrom = dirtyFrom
@@ -483,7 +693,12 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
         val last = entries.indices.lastOrNull { from(it) <= oldEnd + 1 } ?: -1
         var a = (min(first, last + 1) - 1).coerceIn(0, entries.lastIndex)
         var b = (max(last, first - 1) + 1).coerceIn(0, entries.lastIndex)
-        while (a > 0 && (!blankBefore(from(a)) || entries[a - 1].node is org.commonmark.node.ListBlock)) a--
+        // A part not read beside the change stays so where the text can be read apart from it ([MarkdownSections]).
+        if (sectioned && a < first && a < b && entries[a].node is Pending) a++
+        if (sectioned && b > last && b > a && entries[b].node is Pending) b--
+        fun freshAt(at: Int) = MarkdownSections.fresh(editor.buffer.line(editor.buffer.placeOf(at).line))
+        while (a > 0 && (!blankBefore(from(a)) || entries[a - 1].node is org.commonmark.node.ListBlock || entries[a - 1].node is Pending && !freshAt(from(a)))) a--
+        if (sectioned && (first..last).any { it in entries.indices && (hasDefinition(entries[it].node) || entries[it].node is Pending) } && !sameDefinitions()) return null
         val links = definitions.orEmpty().let { if (it.isEmpty()) it else it + "\n" }
         repeat(4) {
             while (b < entries.lastIndex && !blankAfter(to(b))) b++
@@ -491,11 +706,13 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
             val end = if (b == entries.lastIndex) oldLength else to(b)
             if (start > changeFrom || end < oldEnd) return null
             val region = text.substring(start, end + delta)
-            if ("]:" in region || (a..b).any { hasDefinition(entries[it].node) }) return null
+            if (!sectioned && ("]:" in region || (a..b).any { hasDefinition(entries[it].node) })) return null
             val document = Markdown.parse(links + region)
             val blocks = topBlocks(document).filter { block -> (startOf(block) ?: 0) >= links.length && block !is Footnotes }
             val lastBlock = blocks.lastOrNull()
-            val open = lastBlock is org.commonmark.node.ListBlock || (lastBlock is FencedCodeBlock && lastBlock.closingFenceLength == null) || lastBlock is HtmlBlock
+            val unclosed = lastBlock is FencedCodeBlock && lastBlock.closingFenceLength == null
+            // Before a part not read, only an unclosed fence goes on: the part starts where nothing else does.
+            val open = unclosed || (lastBlock is org.commonmark.node.ListBlock || lastBlock is HtmlBlock) && !(sectioned && entries.getOrNull(b + 1)?.node is Pending)
             if (open && b < entries.lastIndex) {
                 b++
                 return@repeat
@@ -515,7 +732,8 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
     /** Parses the whole text. Blocks whose text is unchanged keep their entry (and nodes), with a new shift. */
     private fun reparseWhole(): List<TopEntry> {
         wholeReadings++
-        val text = mirror.toString()
+        if (sectioned) return sectionWhole()
+        val text = editor.text
         val document = Markdown.parse(text)
         val blocks = topBlocks(document)
         val defined = definitionsOf(document, text)
@@ -582,6 +800,7 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
 
     /** [entries] plus the blank-line paragraph for [gap]. */
     fun itemsWith(gap: GapAt?): List<TopEntry> {
+        gapIndex = gap?.index ?: -1
         items = if (gap == null) entries else entries.toMutableList().apply {
             add(gap.index, TopEntry(Gap(gap.line, gap.offset, gap.length), GAP_ID, null))
         }
@@ -710,7 +929,6 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
 
     /** Whether the text from [from] up to [to] is spaces and tabs alone, with no line break between. */
     private fun onlyBlanks(from: Int, to: Int): Boolean {
-        val text = editor.text
         if (from < 0 || to > text.length) return false
         for (i in from until to) if (text[i] != ' ' && text[i] != '\t') return false
         return true
@@ -1101,8 +1319,20 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
     /** The first top-level entry starting after [offset]. */
     fun entryAfter(offset: Int): TopEntry? = entries.firstOrNull { entry -> entry.node !is Footnotes && ((startOf(entry.node) ?: -1) + entry.shift) > offset }
 
-    private companion object {
+    internal companion object {
         const val GAP_ID = Long.MIN_VALUE
+
+        /** A text longer than this is read in parts ([MarkdownSections]), only those near the view: 8M characters. */
+        const val SECTIONED_CHARS = 8 shl 20
+
+        /** Entries a part with a fence left open at its end is read with, at most. */
+        const val MERGED = 16
+
+        /** Entries either side of those in view whose parts are read ahead. */
+        const val AROUND = 8
+
+        /** Blocks of parts read that are held before those far from the view are let go of. */
+        const val KEPT = 4_000
     }
 }
 

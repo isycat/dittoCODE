@@ -19,11 +19,15 @@ internal object GradleSync {
     /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails. */
     fun read(root: Path, cancel: CancellationTokenSource): GradleModel {
         val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
+        // A buildSrc runs on the Gradle of the build around it (its wrapper's), and with its Java.
+        val outer = if (GradleBuilds.isBuildSrc(root)) root.parent else root
+        val outerWrapper = if (outer != root) wrapperDistribution(outer) else null
+        if (outerWrapper != null) connector.useDistribution(outerWrapper)
         // No wrapper: the Gradle `gradle` runs in a terminal at the project, where one is on its PATH.
-        terminalGradle(root, toolkit.shell.PersonsEnvironment.of())?.let(connector::useInstallation)
+        else terminalGradle(outer, toolkit.shell.PersonsEnvironment.of())?.let(connector::useInstallation)
         connector.connect().use { connection ->
             val output = ByteArrayOutputStream()
-            val java = terminalJava(root)
+            val java = terminalJava(outer)
             fun <T> model(type: Class<T>, vararg arguments: String): T = connection.model(type)
                 .withCancellationToken(cancel.token())
                 .apply { if (java != null) setJavaHome(java) }
@@ -80,6 +84,14 @@ internal object GradleSync {
             if (found.isFile) return runCatching { found.toPath().toRealPath().parent.parent.toFile() }.getOrNull()?.takeIf { File(it, "bin").isDirectory }
         }
         return null
+    }
+
+    /** The distribution [root]'s wrapper names (`distributionUrl`), or null where it has no wrapper. */
+    internal fun wrapperDistribution(root: Path): java.net.URI? {
+        val file = root.resolve("gradle").resolve("wrapper").resolve("gradle-wrapper.properties").toFile()
+        if (!file.isFile) return null
+        val url = runCatching { java.util.Properties().apply { file.reader().use(::load) }.getProperty("distributionUrl") }.getOrNull() ?: return null
+        return runCatching { java.net.URI(url) }.getOrNull()
     }
 
     /**
