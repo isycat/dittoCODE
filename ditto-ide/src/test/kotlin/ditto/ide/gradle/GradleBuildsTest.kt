@@ -184,6 +184,27 @@ class GradleBuildsTest {
     }
 
     /**
+     * A build Gradle fails to configure (its script throws, as one does where a plugin of it fails) still has its
+     * scripts analysed with what Gradle compiles them with: Gradle's API, the Kotlin DSL and the accessors of the
+     * plugins it applies resolve, where before every name of the script read as unresolved.
+     */
+    @Test
+    fun aBuildThatFailsToConfigureHasItsScriptsAnalysedWithTheirClasspath() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"game\"\n")
+        val scriptText = "plugins {\n    java\n}\n\nrepositories {\n    mavenLocal()\n}\n\njava {\n    withSourcesJar()\n}\n\nthrow GradleException(\"this build is broken\")\n"
+        val script = write("build.gradle.kts", scriptText)
+        val root = build.toRealPath()
+        val read = assertNotNull(GradleBuilds.buildOf(root.resolve(build.relativize(script))))
+        assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")
+        assertNotNull(read.failure, "Gradle cannot configure the build")
+        assertTrue(read.failedScripts.isNotEmpty(), "Gradle gives the scripts' classpaths all the same")
+        assertEquals(emptyList(), errorsIn(root.resolve(build.relativize(script)), scriptText, root.resolve("src")))
+    }
+
+    /**
      * A file of a build whose model is not read (not yet, or never) is analysed with its own project's code as Gradle lays it
      * out (`src/<set>/<language>`), never the whole build: a large build's code as one module would not fit in memory.
      */

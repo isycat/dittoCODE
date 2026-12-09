@@ -74,6 +74,13 @@ object GradleBuilds {
             internal set
         @Volatile var failure: String? = null
             internal set
+        /**
+         * Where Gradle could not read the build, the classpath of each script Gradle gave all the same
+         * (GradleSync.GradleFailure.scripts): what a script the model before does not name (every script, where none was
+         * read) is analysed with until a read succeeds.
+         */
+        @Volatile var failedScripts: List<GradleModel.Script> = emptyList()
+            internal set
         // The build files' stamp when last fingerprinted (BuildFiles.stamp); touched on the builds' thread only.
         internal var stamp = 0L
         // Open once the kept model has been read (or found missing): milliseconds after the build is first asked for.
@@ -114,7 +121,10 @@ object GradleBuilds {
     /** What Gradle compiles the build script [file] with, where it is one ([keptModelOf]). */
     fun scriptOf(file: Path): GradleModel.Script? =
         if (!file.fileName.toString().endsWith(".gradle.kts")) null
-        else keptBuildOf(file)?.let { build -> build.model?.scriptOf(build.inModel(file.toAbsolutePath().normalize())) }
+        else keptBuildOf(file)?.let { build ->
+            val script = build.inModel(file.toAbsolutePath().normalize())
+            build.model?.scriptOf(script) ?: build.failedScripts.firstOrNull { Path.of(it.file) == script }
+        }
 
     /** Whether [directory] is a code root of the build it is in: one of its source sets' code directories. Never waits. */
     fun isCodeRoot(directory: Path): Boolean = buildOf(directory)?.codeRoots?.contains(directory.toAbsolutePath().normalize()) == true
@@ -216,11 +226,13 @@ object GradleBuilds {
             val read = GradleSync.read(build.root, cancel)
             val model = if (before != null && read.buildFiles == build.model?.buildFiles && read.buildCode == build.model?.buildCode) read.withFingerprint(before) else read
             build.failure = null
+            build.failedScripts = emptyList()
             writeCache(build.root, model)
             publish(build, model)
         } catch (failure: Exception) {
             // The model before stays: a build broken while edited is analysed as it last built.
             build.failure = failure.message ?: failure.toString()
+            build.failedScripts = (failure as? GradleSync.GradleFailure)?.scripts.orEmpty()
             revision++
         } finally {
             stop.cancel(false)

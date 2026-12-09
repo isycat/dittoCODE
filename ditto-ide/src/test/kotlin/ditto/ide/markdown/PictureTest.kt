@@ -8,7 +8,10 @@ import kotlin.test.assertTrue
 
 /** An animated picture's frames, each decoded over the one before it: the same pixels as decoded alone, at one frame's cost. */
 class PictureTest {
-    /** A gif of [frames] frames, [width] by [height], each drawing a few squares over the one before it (so each needs it). */
+    /**
+     * A gif of [frames] frames, [width] by [height]: the first whole, each later one a part of the picture with a few
+     * squares drawn over it, left over the frame before it (so each needs it, as an animation's frames usually do).
+     */
     private fun gif(frames: Int, width: Int, height: Int): ByteArray {
         val writer = javax.imageio.ImageIO.getImageWritersByFormatName("gif").next()
         val out = java.io.ByteArrayOutputStream()
@@ -18,15 +21,24 @@ class PictureTest {
         val random = java.util.Random(7)
         val image = java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB)
         for (frame in 0 until frames) {
+            val partWidth = if (frame == 0) width else width / 4
+            val partHeight = if (frame == 0) height else height / 4
+            val left = random.nextInt(width - partWidth + 1)
+            val top = random.nextInt(height - partHeight + 1)
             val g = image.createGraphics()
             repeat(40) {
                 g.color = java.awt.Color(random.nextInt(0xffffff))
-                g.fillRect(random.nextInt(width - 10), random.nextInt(height - 10), 10, 10)
+                g.fillRect(left + random.nextInt(partWidth - 10), top + random.nextInt(partHeight - 10), 10, 10)
             }
             g.dispose()
-            val type = javax.imageio.ImageTypeSpecifier.createFromRenderedImage(image)
+            val part = java.awt.image.BufferedImage(partWidth, partHeight, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            part.createGraphics().apply { drawImage(image.getSubimage(left, top, partWidth, partHeight), 0, 0, null); dispose() }
+            val type = javax.imageio.ImageTypeSpecifier.createFromRenderedImage(part)
             val meta = writer.getDefaultImageMetadata(type, null)
             val root = meta.getAsTree(meta.nativeMetadataFormatName) as javax.imageio.metadata.IIOMetadataNode
+            val descriptor = root.getElementsByTagName("ImageDescriptor").item(0) as javax.imageio.metadata.IIOMetadataNode
+            descriptor.setAttribute("imageLeftPosition", left.toString())
+            descriptor.setAttribute("imageTopPosition", top.toString())
             val control = javax.imageio.metadata.IIOMetadataNode("GraphicControlExtension")
             control.setAttribute("disposalMethod", "doNotDispose")
             control.setAttribute("userInputFlag", "FALSE")
@@ -35,7 +47,7 @@ class PictureTest {
             control.setAttribute("transparentColorIndex", "0")
             root.appendChild(control)
             meta.setFromTree(meta.nativeMetadataFormatName, root)
-            writer.writeToSequence(javax.imageio.IIOImage(image, null, meta), null)
+            writer.writeToSequence(javax.imageio.IIOImage(part, null, meta), null)
         }
         writer.endWriteSequence()
         stream.close()
@@ -61,21 +73,24 @@ class PictureTest {
         val bytes = gif(150, 1000, 600)
         val playing = Pictures.decode(bytes)
         assertEquals(150, playing.frames)
-        // Played in order, round twice, as a view shows it: the second time round as the first.
-        val costs = LongArray(playing.frames)
+        // Every frame after the first is drawn over the one before it, so decoded alone each costs its whole chain.
+        val required = org.jetbrains.skia.Codec.makeFromData(org.jetbrains.skia.Data.makeFromBytes(bytes)).framesInfo
+        for (index in 1 until playing.frames) assertEquals(index - 1, required[index].requiredFrame, "frame $index is drawn over frame ${index - 1}")
+        // Played in order, round twice, as a view shows it: the second time round as the first. Each frame costs one
+        // frame decoded, counted, not timed; frame 1 costs two each round, as the loop's jump back decodes frame 0 again.
         repeat(2) { round ->
             for (index in 1 until playing.frames) {
-                val start = System.nanoTime()
+                val before = playing.decoded
                 val frame = playing.frame(index)
-                if (round == 1) costs[index] = System.nanoTime() - start
+                assertEquals(if (index == 1) 2 else 1, playing.decoded - before, "frames decoded for frame $index, round ${round + 1}")
                 if (round == 1 && index % 37 == 0) assertTrue(pixels(frame).contentEquals(pixels(skiaAlone(bytes, index))), "frame $index as Skia decodes it alone")
             }
         }
-        // Frame 149 alone decodes the whole chain once; playing, it costs about what frame 2 does.
-        val last = costs.takeLast(20).average()
-        val early = costs.slice(1..20).average()
-        println("picture: frames 1-20 ${early / 1e6} ms each, frames 130-149 ${last / 1e6} ms each")
-        assertTrue(last < early * 4 + 2_000_000, "later frames cost no more than early ones: ${last / 1e6} ms against ${early / 1e6} ms")
+        // Asked for alone, frame 149 decodes the whole chain once.
+        val alone = Pictures.decode(bytes)
+        alone.frame(149)
+        assertEquals(150, alone.decoded, "frames decoded for frame 149 alone")
+        alone.release()
         playing.release()
     }
 }
