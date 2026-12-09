@@ -167,7 +167,8 @@ starts, blocks and lands.
 - id: IDE-89
   title: 'Analysing a large Gradle project fits the packaged 2 GB heap'
   area: ide
-  status: in-progress
+  status: done
+  commit: 115695b
   owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -175,6 +176,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Coordinator 12-09: ditto-ide --check-resolution on a large engine''s plant app module runs out of the packaged 2 GB heap, before and after d96fb85. Profile the heap, find what holds it, fix it at the cause; never raise -Xmx.'
   accept: 'The same check finishes inside 2 GB; heap measured before and after; a test keeps it.'
+  note: 'Measured live heap (after full GC) of the check, 27 files over about 1,000 source files of 50 projects: 4.0 GB peak, OOM at 2 GB. Causes, each tested alone: (1) idle analyses (4 kept) kept the trees they last parsed, as releaseModules freed only the modules (4.0 -> 3.0 GB); (2) each used project got a library session over its own classpath, 18 per analysis reading the same jars again (3.0 -> 1.25 GB). Now the projects share the analysis'' one session; the analysed set keeps its exact classpath. Passes at 2 GB, 0 errors, each set 10-35% faster. KotlinModuleLibrariesTest keeps the session count. Left: the used projects are still parsed as PSI (about 400 MB here); light trees would cut it.'
 - id: IDE-35
   title: 'TOML support'
   area: ide
