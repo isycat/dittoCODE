@@ -91,7 +91,7 @@ periodic collection):
 | Open JSON / YAML / TOML / Markdown, to the last frame | 3.0 / 3.1 / 3.2 s / never | 3.5 / 3.8 / 3.6 / 3.7 s | 4.5 / 3.2 / 2.8 / 3.0 s, plain | JSON met; YAML, TOML, Markdown missed by 0.6 to 0.8 s |
 | Typing median / p99, JSON | 171 / 459 ms | 11.8 / 25.8 ms (200 lines: 16.0 / 21 ms) | 7.5 / 12.4 ms | no cost from size: met; VS Code: missed |
 | Typing median / p99, YAML / Markdown Live | not timed; Markdown never opened | 13.3 / 20.4, 19.2 / 33.8 ms | 7.5 to 8.9 ms | VS Code: missed |
-| Typing, TOML | not timed | frozen: TOML schema completion (IDE-35) reads the whole text on each key, on the interface's thread; 13.8 / 30 ms before it | 7.5 to 8.9 ms | missed (IDE-35 regression) |
+| Typing median / p99, TOML | not timed | 15.4 / 30.1 ms (after IDE-35's completion fix 36b5687; before it, typing froze) | 7.5 to 8.9 ms | VS Code: missed |
 | Page Down median, JSON / YAML / TOML / Markdown Live | | 20 / 30 / 20 / 56 ms (Markdown Live on an 84 KB file: 46 ms) | | JSON, YAML, TOML within a frame past small; Live view's cost is not size |
 | Ctrl+End, JSON / YAML / TOML / Markdown | | 40 / 52 / 32 / 21 ms | | |
 | Fold regions, JSON / YAML / Markdown source view | 0.95 s / never (heap full) / never (heap full) | 0.6 / 5.3 / 2.1 s (5.5 s cold), off the interface's thread; taking them in 0 ms | none (off past 20 MB) | 2 s: JSON met, Markdown level, YAML missed |
@@ -125,5 +125,5 @@ Causes found and fixed:
 What remains, to reach the targets missed: open (0.6 to 0.8 s over VS Code's plain text for YAML, TOML and Markdown);
 typing against VS Code's 8 ms; YAML's fold pass (5.3 s: its parse, 3.4 s, runs on one thread) and memory (YAML keeps
 530 MB live against JSON's 360); problem checks past 11 MB of YAML and 18 MB of TOML (their trees take 40 and 25 bytes a
-character; a check that streams would take them to every size); TOML typing (IDE-35's completion); Markdown Live view's
+character; a check that streams would take them to every size); Markdown Live view's
 Page Down (46 ms on a small file too); sizes past 100 MB.
