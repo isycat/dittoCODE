@@ -37,6 +37,9 @@ enum class StructureKind(val mark: String, val tint: Color) {
     NULL("n", Color(0xFFA3A7B3)),
 }
 
+/** Who sees a declaration, where its language says (Kotlin's modifiers), as IntelliJ marks it on each node. */
+enum class StructureVisibility { PUBLIC, INTERNAL, PROTECTED, PRIVATE }
+
 /**
  * One node of a file's structure: its [name] and the [detail] shown muted after it (a signature, a value), its [kind],
  * the range of text it covers ([start] to [end]) and of its name ([nameStart] to [nameEnd]), where going to it puts the
@@ -51,6 +54,8 @@ class StructureNode(
     val nameEnd: Int = nameStart,
     val detail: String = "",
     val children: List<StructureNode> = emptyList(),
+    /** Who sees it; null where its language does not say. */
+    val visibility: StructureVisibility? = null,
 )
 
 /**

@@ -53,5 +53,6 @@ lines 11 ms, TOML 5,000 lines 7 ms, JSON 2,500 lines 3 ms; all under the 100 ms 
 
 Pictures: `ide-structure-*.png` from `StructureViewTest` (`-Pditto.ide.captures=<dir>`).
 
-Left: the keymap's Structure key (needs a per-panel show command in the host's API),
-visibility marks on Kotlin nodes.
+Kotlin nodes carry their visibility as a dot at the kind's mark: private red, protected amber, internal blue.
+
+Left: the keymap's Structure key (needs a per-panel show command in the host's API).

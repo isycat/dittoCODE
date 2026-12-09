@@ -212,6 +212,13 @@ class StructureTest {
     }
 
     @Test
+    fun kotlinsVisibilityIsAsItsModifiersSay() {
+        val nodes = KotlinStructure.structure("class A(private val b: Int) {\n    protected fun c() {}\n    internal val d = 1\n    fun e() {}\n}\n", "A.kt")
+        assertEquals(StructureVisibility.PUBLIC, nodes.single().visibility)
+        assertEquals(listOf(StructureVisibility.PRIVATE, StructureVisibility.PROTECTED, StructureVisibility.INTERNAL, StructureVisibility.PUBLIC), nodes.single().children.map { it.visibility })
+    }
+
+    @Test
     fun rustsItemsAsRustAnalyzerOutlinesThem() {
         val text = """
             // é is two bytes, so offsets after it are counted as the text's own.

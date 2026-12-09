@@ -42,6 +42,8 @@ class StructureViewTest {
 
                     fun scaled(by: Double): Circle = Circle(radius * by)
 
+                    private fun check() = require(radius >= 0)
+
                     companion object {
                         val UNIT = Circle(1.0)
                     }
@@ -67,17 +69,17 @@ class StructureViewTest {
             scene.frames(5)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-structure-kotlin.png")) }
             // Typing a new function: the outline has it, never blank meanwhile.
-            editor.selectOne(Place(20, 0))
+            editor.selectOne(Place(22, 0))
             scene.type("\nfun area(shapes: List<Shape>) = shapes.sumOf { it.area }\n")
             // Read again once the typing pauses (300 ms).
             scene.frames(30)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-structure-kotlin-typed.png")) }
-            assertEquals("fun area(shapes: List<Shape>) = shapes.sumOf { it.area }", editor.buffer.line(21))
+            assertEquals("fun area(shapes: List<Shape>) = shapes.sumOf { it.area }", editor.buffer.line(23))
             // A click on `describe`'s row puts the caret at its name.
-            scene.click(70f, 357f)
+            scene.click(70f, 379f)
             scene.frames(3)
-            assertEquals(Place(19, 4), editor.primary.caret)
-            assertEquals(Place(19, 4), editor.primary.anchor)
+            assertEquals(Place(21, 4), editor.primary.caret)
+            assertEquals(Place(21, 4), editor.primary.anchor)
             // Typing over the tree filters it, the matched letters marked.
             scene.type("sca")
             scene.frames(3)

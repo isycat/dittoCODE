@@ -54,6 +54,7 @@ import com.isycat.editormodule.extension.EditorPanel
 import com.isycat.editormodule.extension.PanelPlace
 import com.isycat.editormodule.extension.PanelSide
 import ditto.ide.structure.StructureNode
+import ditto.ide.structure.StructureVisibility
 import ditto.ide.structure.StructuredText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -289,8 +290,18 @@ private fun StructureRowView(row: StructureRow, chosen: Boolean, onToggle: () ->
             if (row.hasChildren) Icon(if (row.open) Icons.ChevronDown else Icons.ChevronRight, size = 12.dp, tint = colors.textMuted)
         }
         val kind = row.node.kind
-        Box(Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(kind.tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-            Label(kind.mark, style = Theme.type.small, color = kind.tint)
+        Box(Modifier.size(16.dp)) {
+            Box(Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(kind.tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Label(kind.mark, style = Theme.type.small, color = kind.tint)
+            }
+            // Who sees it, at the mark's corner, as IntelliJ's visibility marks: private red, protected amber, internal blue.
+            val seen = when (row.node.visibility) {
+                StructureVisibility.PRIVATE -> colors.error
+                StructureVisibility.PROTECTED -> colors.warning
+                StructureVisibility.INTERNAL -> colors.accent
+                else -> null
+            }
+            if (seen != null) Box(Modifier.align(Alignment.BottomEnd).size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(colors.panel).padding(1.dp).clip(androidx.compose.foundation.shape.CircleShape).background(seen))
         }
         Spacer(Modifier.width(6.dp))
         val tone = when {

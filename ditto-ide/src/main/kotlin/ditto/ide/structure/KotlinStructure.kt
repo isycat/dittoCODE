@@ -1,6 +1,7 @@
 package ditto.ide.structure
 
 import ditto.ide.code.kotlin.KotlinParsing
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassOrObject
@@ -36,7 +37,19 @@ object KotlinStructure : StructureProvider {
         return declarations.mapNotNull { node(it) }
     }
 
-    private fun node(declaration: KtDeclaration): StructureNode? {
+    private fun node(declaration: KtDeclaration): StructureNode? = build(declaration)?.let { node ->
+        StructureNode(node.name, node.kind, node.start, node.end, node.nameStart, node.nameEnd, node.detail, node.children, visibilityOf(declaration))
+    }
+
+    /** As its modifiers say; public where none does, as Kotlin reads it. */
+    private fun visibilityOf(declaration: org.jetbrains.kotlin.psi.KtModifierListOwner): StructureVisibility = when {
+        declaration.hasModifier(KtTokens.PRIVATE_KEYWORD) -> StructureVisibility.PRIVATE
+        declaration.hasModifier(KtTokens.PROTECTED_KEYWORD) -> StructureVisibility.PROTECTED
+        declaration.hasModifier(KtTokens.INTERNAL_KEYWORD) -> StructureVisibility.INTERNAL
+        else -> StructureVisibility.PUBLIC
+    }
+
+    private fun build(declaration: KtDeclaration): StructureNode? {
         if (declaration !is KtNamedDeclaration && declaration !is KtSecondaryConstructor) return null
         val range = declaration.textRange
         val nameElement = (declaration as? KtNamedDeclaration)?.nameIdentifier
@@ -60,7 +73,7 @@ object KotlinStructure : StructureProvider {
             }
             is KtProperty -> {
                 val name = (declaration.receiverTypeReference?.let { it.text + "." } ?: "") + (declaration.name ?: return null)
-                val kind = if (declaration.hasModifier(org.jetbrains.kotlin.lexer.KtTokens.CONST_KEYWORD)) StructureKind.CONSTANT
+                val kind = if (declaration.hasModifier(KtTokens.CONST_KEYWORD)) StructureKind.CONSTANT
                 else if (declaration.isVar) StructureKind.VARIABLE else StructureKind.PROPERTY
                 StructureNode(name, kind, range.startOffset, range.endOffset, nameStart, nameEnd, typeOf(declaration))
             }
@@ -75,7 +88,7 @@ object KotlinStructure : StructureProvider {
         val range = parameter.textRange
         val name = parameter.nameIdentifier?.textRange
         StructureNode(parameter.name.orEmpty(), if (parameter.isMutable) StructureKind.VARIABLE else StructureKind.PROPERTY, range.startOffset, range.endOffset,
-            name?.startOffset ?: range.startOffset, name?.endOffset ?: range.startOffset, typeOf(parameter))
+            name?.startOffset ?: range.startOffset, name?.endOffset ?: range.startOffset, typeOf(parameter), visibility = visibilityOf(parameter))
     }
 
     private fun className(declaration: KtClassOrObject): String = when {
