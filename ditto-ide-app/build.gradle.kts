@@ -1,4 +1,8 @@
 import ditto.gradle.fileServices
+import java.net.URI
+import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipInputStream
 import ditto.gradle.linuxFront
 import ditto.gradle.singleFileTask
 
@@ -64,9 +68,64 @@ tasks.named<Test>("integrationTest") {
 /** The modules of Java dittoCODE runs on: the desktop, and what the Kotlin compiler it analyses with reaches into. */
 val javaModules = listOf("java.se", "jdk.unsupported", "jdk.accessibility", "jdk.zipfs", "jdk.management", "jdk.crypto.ec")
 
+/**
+ * rust-analyzer as dittoCODE ships it, for a Rust project whose toolchain has none of its own (rustup leaves it out of
+ * its default profile), as VS Code's rust-analyzer extension ships it: one release, pinned with each platform's
+ * SHA-256, into build/rust-analyzer for this platform. jpackage takes it in with the jars, into the app directory.
+ */
+val rustAnalyzerRelease = "2026-12-07"
+val rustAnalyzerAssets = mapOf(
+    "x86_64-unknown-linux-gnu.gz" to "d31e5f520870877b137d24ea24bc6764d4bc901758b95d84bbd2c5292da8bb9f",
+    "aarch64-unknown-linux-gnu.gz" to "11f90183ce911c8f9485dd9edfefe56e8cba51fd5e92fef58b06f7c0ddaac174",
+    "x86_64-pc-windows-msvc.zip" to "d64c934956b50792f121edc8286c1995c8d54ab127de6c061b6e5ded99a18fe5",
+    "aarch64-pc-windows-msvc.zip" to "ed287da3d07b72e8ae608b7f9998e2628ff3ac0beadbc8cc6aa6184ee9129f11",
+    "x86_64-apple-darwin.gz" to "18a5a622ff6f14b01660d82636b5ea8fd65347099c0dddd10cf6876589c043da",
+    "aarch64-apple-darwin.gz" to "47d30cff7d3437433e55f182fa60f44a5a71ae7133c177617140a59202adf2ae",
+)
+val rustAnalyzerProgram = if (System.getProperty("os.name").startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
+
+val rustAnalyzer by tasks.registering {
+    description = "Fetches the rust-analyzer release dittoCODE ships, for this platform, into build/rust-analyzer."
+    val os = System.getProperty("os.name")
+    val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "aarch64" else "x86_64"
+    val asset = arch + when {
+        os.startsWith("Windows") -> "-pc-windows-msvc.zip"
+        os.startsWith("Mac") -> "-apple-darwin.gz"
+        else -> "-unknown-linux-gnu.gz"
+    }
+    val sha256 = rustAnalyzerAssets.getValue(asset)
+    val url = "https://github.com/rust-lang/rust-analyzer/releases/download/$rustAnalyzerRelease/rust-analyzer-$asset"
+    val program = rustAnalyzerProgram
+    val release = rustAnalyzerRelease
+    inputs.property("url", url)
+    inputs.property("sha256", sha256)
+    val dir = layout.buildDirectory.dir("rust-analyzer")
+    outputs.dir(dir)
+    doLast {
+        val bytes = URI(url).toURL().openStream().use { it.readAllBytes() }
+        val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        check(got == sha256) { "rust-analyzer $release ($asset) has SHA-256 $got, not the pinned $sha256" }
+        val target = dir.get().asFile.apply { deleteRecursively(); mkdirs() }.resolve(program)
+        if (asset.endsWith(".zip")) {
+            ZipInputStream(bytes.inputStream()).use { zip ->
+                generateSequence { zip.nextEntry }.first { it.name == program }
+                target.outputStream().use { zip.copyTo(it) }
+            }
+        } else {
+            GZIPInputStream(bytes.inputStream()).use { input -> target.outputStream().use { input.copyTo(it) } }
+        }
+        target.setExecutable(true, false)
+    }
+}
+
+tasks.named<ditto.gradle.ThirdPartyNotices>("thirdPartyNotices") {
+    programs.from(rustAnalyzer)
+}
+
 // The JDK's parameter names the IDE shows, which its runtime image has no sources for (ditto-ide's build).
 tasks.named<Sync>("packageJars") {
     from(project(":ditto-ide").tasks.named("jdkParameterNamesJar"))
+    from(rustAnalyzer)
 }
 
 /** dittoCODE's mark as its launcher wears it (ditto.ide.app.DittoCodeIcons), into build/icons. */
@@ -102,6 +161,7 @@ val packageIde by tasks.registering(Exec::class) {
     val files = fileServices
     val mainJar = "ditto-ide-app-${project.version}.jar"
     val modules = javaModules
+    val analyzer = rustAnalyzerProgram
     doFirst {
         files.delete(output.get().dir(imageName))
         executable = ditto.gradle.PinnedJava.command(gradleHome, "jpackage").absolutePath
@@ -119,6 +179,8 @@ val packageIde by tasks.registering(Exec::class) {
             "--java-options", "-Dsun.awt.noerasebackground=true",
             "--java-options", "-Dsun.java2d.d3d=false",
             "--java-options", "-Xmx2g",
+            // The rust-analyzer it ships, for a toolchain without one (ditto.ide.code.rust.RustAnalyzer).
+            "--java-options", "-Dditto.ide.rustAnalyzer=\$APPDIR/$analyzer",
             *ditto.gradle.Packaging.NATIVE_OPTIONS.flatMap { listOf("--java-options", it) }.toTypedArray(),
             "--add-modules", modules.joinToString(","),
             // jpackage's own jlink options, less the stripping of the commands, as java makes the class cache below.

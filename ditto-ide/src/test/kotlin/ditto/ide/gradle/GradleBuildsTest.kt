@@ -167,12 +167,15 @@ class GradleBuildsTest {
         val code = write("src/main/kotlin/acme/Use.kt", text)
         val root = build.toRealPath()
         // Held, as the IDE holds them until its start is shown: the build is asked for, and Gradle not run.
+        // What earlier tests' builds left queued done first: only this build is read from here on.
+        assertTrue(GradleBuilds.awaitIdle(300_000), "earlier builds settled")
         val shown = java.util.concurrent.CompletableFuture<Unit>()
         GradleBuilds.readAfter(shown)
         val syncs = GradleBuilds.syncs.get()
         val read = assertNotNull(GradleBuilds.buildOf(root.resolve("src/main/kotlin/acme/Use.kt")))
-        Thread.sleep(GradleBuilds.CHECK_SECONDS * 1_000 + 500)
-        assertTrue(GradleBuilds.awaitIdle(1_000))
+        // Its kept model looked for, and the check the builds' thread makes every few seconds made: neither reads it.
+        assertTrue(read.kept.await(300, java.util.concurrent.TimeUnit.SECONDS), "the kept model is looked for")
+        GradleBuilds.checkNow()
         assertEquals(syncs, GradleBuilds.syncs.get(), "no read from Gradle before the start is shown")
         shown.complete(Unit)
         assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")

@@ -155,6 +155,23 @@ object RustAnalyzer {
 
     const val RETRY_MILLIS = 30_000L
 
+    /**
+     * The rust-analyzer for the workspace at [root]: its toolchain's own where it has one (rustup's component, as the
+     * project's rust-toolchain file picks it, matched to its compiler), else the one dittoCODE ships (`ditto.ide.rustAnalyzer`,
+     * as VS Code's extension ships one); null where there is neither.
+     */
+    fun command(root: Path): String? {
+        val toolchain = RustFormat.tool("rust-analyzer")
+        val runs = runCatching {
+            val process = ProcessBuilder(toolchain, "--version").directory(root.toFile()).redirectErrorStream(true)
+                .apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
+            process.inputStream.readAllBytes()
+            process.waitFor(20, TimeUnit.SECONDS) && process.exitValue() == 0
+        }.getOrDefault(false)
+        if (runs) return toolchain
+        return System.getProperty("ditto.ide.rustAnalyzer")?.takeIf { Files.isRegularFile(Path.of(it)) }
+    }
+
     // Where Cargo keeps the crates it fetched and where rustup keeps the toolchains, with the standard library's sources.
     private val libraryRoots: List<Path> by lazy {
         val home = Path.of(System.getProperty("user.home"))
@@ -200,11 +217,16 @@ object RustAnalyzer {
             private set
 
         private val server: LanguageServer? = try {
-            val process = ProcessBuilder(RustFormat.tool("rust-analyzer")).directory(root.toFile())
-                .apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
-            LanguageServer(process, "rust-analyzer", ::notified, ::asked)
+            val command = command(root)
+            if (command == null) {
+                failure = "rust-analyzer is not installed: the project's toolchain has none (rustup component add rust-analyzer) and this dittoCODE ships none"
+                null
+            } else {
+                val process = ProcessBuilder(command).directory(root.toFile()).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
+                LanguageServer(process, "rust-analyzer", ::notified, ::asked)
+            }
         } catch (failure: java.io.IOException) {
-            this.failure = "rust-analyzer could not be started (${failure.message}); it comes with Rust (rustup component add rust-analyzer)"
+            this.failure = "rust-analyzer could not be started (${failure.message})"
             null
         }
 
@@ -355,7 +377,6 @@ object RustAnalyzer {
                 is JsonObject -> contents["value"]?.jsonPrimitive?.content
                 is JsonArray -> contents.joinToString("\n\n") { (it as? JsonObject)?.get("value")?.jsonPrimitive?.content ?: it.jsonPrimitive.content }
                 is JsonPrimitive -> contents.content
-                else -> null
             } ?: return null
             return plainText(text).takeIf { it.isNotBlank() }
         }
