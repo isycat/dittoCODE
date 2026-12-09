@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.abs
 import toolkit.text.SourceText
 import toolkit.text.loc
 import toolkit.ui.model.Edit
@@ -273,6 +274,19 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
     /** Counts the changes to how it is coloured. */
     var styleRevision: Long by mutableLongStateOf(0)
         private set
+
+    /**
+     * The lines its view shows, as the view last drew them: what reads the text around where the person looks (spelling)
+     * reads there. Set only as it moves by many lines, so following it costs nothing a frame.
+     */
+    var inSight: IntRange by mutableStateOf(0..0)
+        private set
+
+    /** The view shows lines [first] to [last]: [inSight] moves where they left it by more than [SIGHT_STEP] lines. */
+    fun shown(first: Int, last: Int) {
+        val now = inSight
+        if (abs(first - now.first) > SIGHT_STEP || abs(last - now.last) > SIGHT_STEP || (now.first == 0 && now.last == 0 && last > 0)) inSight = first..last
+    }
 
     /** Where it is scrolled to, in pixels down and across, kept while its document is behind another. */
     var scrollY: Float by mutableFloatStateOf(0f)
@@ -594,6 +608,9 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
     companion object {
         /** The kinds of change a run of keys folds into one undo step. */
         private val FOLDING = setOf(EditKind.TYPING, EditKind.DELETE)
+
+        /** How many lines the view moves before [inSight] follows: a fraction of what reads around it ([SpellMarks.AROUND]). */
+        const val SIGHT_STEP = 200
 
         /** The ids of the commands a host's keymap may answer in the editor's place ([keymapCommands]), as its keys page names them. */
         const val CUT = "cut"

@@ -13,20 +13,17 @@ import toolkit.text.loc
  * elements (`[ 2 elements ]`), a comment `/*...*/` or `//...`.
  */
 object JsonFolding : FoldingProvider {
-    override fun regions(text: String): List<FoldRegion> {
+    override fun regions(text: CharSequence): List<FoldRegion> {
         val out = ArrayList<FoldRegion>()
         Reader(text, out).document()
         return out
     }
 
-    private class Reader(val text: String, val out: MutableList<FoldRegion>) {
+    private class Reader(val text: CharSequence, val out: MutableList<FoldRegion>) {
         var at = 0
 
         // Where each line starts, to find an offset's line by search.
-        private val starts = IntArray(text.count { it == '\n' } + 1).also { starts ->
-            var line = 1
-            for (i in text.indices) if (text[i] == '\n') starts[line++] = i + 1
-        }
+        private val starts = ditto.ide.code.lineStarts(text)
         private val lines = starts.size - 1
 
         /** The line [offset] is on. */
@@ -50,9 +47,10 @@ object JsonFolding : FoldingProvider {
             while (at < text.length) {
                 val c = text[at]
                 when {
-                    c.isWhitespace() -> at++
-                    text.startsWith("//", at) -> lineComments()
-                    text.startsWith("/*", at) -> {
+                    space(c) -> at++
+                    c != '/' || at + 1 >= text.length -> return
+                    text[at + 1] == '/' -> lineComments()
+                    text[at + 1] == '*' -> {
                         val start = at
                         val end = text.indexOf("*/", at + 2).let { if (it < 0) text.length else it + 2 }
                         out += FoldRegion(start, end, "/*...*/")
@@ -72,7 +70,7 @@ object JsonFolding : FoldingProvider {
                 at = end
                 // Only white space between it and the next.
                 var next = at
-                while (next < text.length && text[next].isWhitespace()) next++
+                while (next < text.length && space(text[next])) next++
                 if (!text.startsWith("//", next)) break
                 at = next
             }
@@ -88,17 +86,26 @@ object JsonFolding : FoldingProvider {
                 '[' -> array(start)
                 '"', '\'' -> string()
                 else -> {
-                    while (at < text.length && !text[at].isWhitespace() && text[at] !in ",:]}" && !text.startsWith("//", at) && !text.startsWith("/*", at)) at++
+                    while (at < text.length) {
+                        val c = text[at]
+                        if (space(c) || c == ',' || c == ':' || c == ']' || c == '}' || c == '/' && comment(at)) break
+                        at++
+                    }
                     return at != start
                 }
             }
             return true
         }
 
+        /** Whether a comment starts at [i], where a `/` is. */
+        fun comment(i: Int): Boolean = i + 1 < text.length && text[i + 1].let { it == '/' || it == '*' }
+
         fun string() {
             val quote = text[at++]
-            while (at < text.length && text[at] != quote && text[at] != '\n') {
-                if (text[at] == '\\') at++
+            while (at < text.length) {
+                val c = text[at]
+                if (c == quote || c == '\n') break
+                if (c == '\\') at++
                 at++
             }
             if (at < text.length && text[at] == quote) at++
@@ -110,7 +117,7 @@ object JsonFolding : FoldingProvider {
             space()
             while (at < text.length && text[at] != '}') {
                 val nameStart = at
-                if (text[at] == '"' || text[at] == '\'') string() else while (at < text.length && !text[at].isWhitespace() && text[at] !in ":,}") at++
+                if (text[at] == '"' || text[at] == '\'') string() else while (at < text.length && text[at].let { !space(it) && it != ':' && it != ',' && it != '}' }) at++
                 space()
                 if (at < text.length && text[at] == ':') {
                     at++
@@ -160,4 +167,7 @@ object JsonFolding : FoldingProvider {
     }
 
     private const val SHARED = 64
+
+    /** [Char.isWhitespace], told at once for the characters between a space and the first past ASCII, none of which is. */
+    private fun space(c: Char): Boolean = if (c > ' ' && c < '\u0080') false else c.isWhitespace()
 }

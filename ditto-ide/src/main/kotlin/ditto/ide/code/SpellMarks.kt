@@ -42,7 +42,8 @@ class SpellMarks(private val editor: CodeEditor) {
     suspend fun follow(restMillis: Long = 400) {
         // The system's checker, found once, away from the interface's thread.
         withContext(Dispatchers.IO) { SpellChecking.installSystem() }
-        snapshotFlow { Triple(editor.revision, SpellChecking.active, SpellChecking.active?.revision) }.collectLatest { (revision, session, _) ->
+        snapshotFlow { Triple(editor.revision, SpellChecking.active, SpellChecking.active?.revision) to editor.inSight }.collectLatest { (state, _) ->
+            val (revision, session, _) = state
             if (session == null) {
                 words = emptyList()
                 return@collectLatest
@@ -52,13 +53,33 @@ class SpellMarks(private val editor: CodeEditor) {
         }
     }
 
-    /** Reads the words of the text as it is at [revision] with [session], where it has not moved on. */
+    /**
+     * Reads the words of the text as it is at [revision] with [session], where it has not moved on: those of the lines in
+     * sight and [AROUND] lines either side, so a huge text costs what a small one does, read again as the view moves on.
+     * IntelliJ IDEA stops checking a file over 2.5 MB and VS Code's spell checker reads a file's first 500 KB; this reads
+     * wherever the person looks.
+     */
     suspend fun read(session: SpellSession, revision: Long) {
-        val text = editor.text
-        val regions = SpellRegions.of(editor)
-        val found = withContext(Dispatchers.Default) { session.check(text, regions) }
+        val buffer = editor.buffer
+        val sight = editor.inSight
+        val from = (sight.first - AROUND).coerceIn(0, buffer.lineCount - 1)
+        val to = (sight.last + AROUND).coerceIn(from, buffer.lineCount - 1)
+        val base = buffer.offsetOf(Place(from, 0))
+        val text = buffer.text(Place(from, 0), Place(to, buffer.lineLength(to)))
+        val markdown = editor.language === ditto.ide.code.languages.MarkdownLanguage
+        val regions = if (markdown) null else SpellRegions.commentsAndStrings(editor, from, to, text)
+        val lines = if (markdown && from > 0) buffer.snapshot() else null
+        val found = withContext(Dispatchers.Default) {
+            val read = regions ?: SpellRegions.markdown(text, lines?.let { SpellRegions.fenceAt(it, from) })
+            session.check(text, read).map { if (base == 0) it else SpellWord(it.text, (it.range.first + base)..(it.range.last + base)) }
+        }
         if (editor.revision != revision) return
         words = found
         this.revision = revision
+    }
+
+    companion object {
+        /** How many lines either side of those in sight are read: a file of up to twice this many is read whole. */
+        const val AROUND = 2_000
     }
 }

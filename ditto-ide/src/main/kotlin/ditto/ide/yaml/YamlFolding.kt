@@ -22,7 +22,8 @@ import ditto.ide.yaml.YamlTokenTypes.TEXT
  * shortened to 20 characters, `# ...`, `---`.
  */
 object YamlFolding : FoldingProvider {
-    override fun regions(text: String): List<FoldRegion> {
+    override fun regions(given: CharSequence): List<FoldRegion> {
+        val text = given.toString()
         val root = YamlParser(YamlBuilder(text)).parse()
         val out = ArrayList<FoldRegion>()
         val documents = root.descendants().count { it.type === YamlElements.DOCUMENT }

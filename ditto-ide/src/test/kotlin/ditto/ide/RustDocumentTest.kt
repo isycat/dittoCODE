@@ -1,0 +1,121 @@
+package ditto.ide
+
+import ditto.ide.code.CodeScene
+import ditto.ide.code.Place
+import ditto.ide.code.rust.RustAnalyzer
+import ditto.ide.code.rust.RustFormat
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assumptions
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** A Rust file open in its panel: rust-analyzer's problems on it, gone as they are fixed, and completion putting a call in. */
+class RustDocumentTest {
+    private lateinit var dir: Path
+    private lateinit var documents: CodeDocuments
+
+    @BeforeEach
+    fun fixture() {
+        val version = runCatching { ProcessBuilder(RustFormat.tool("rust-analyzer"), "--version").apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start().let { it.waitFor(); it.exitValue() } }.getOrDefault(-1)
+        Assumptions.assumeTrue(version == 0, "the toolchain has rust-analyzer")
+        dir = Files.createTempDirectory("rust-document")
+        Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+        Files.createDirectories(dir.resolve("src"))
+        Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    let wrong: i32 = \"text\";\n}\n")
+        documents = CodeDocuments(object : CodeHost {
+            override val root: Path get() = dir
+            override val sourceDirectory: Path? get() = null
+            override val log: CodeLog = object : CodeLog {
+                override fun info(message: String) = Unit
+                override fun warning(message: String) = Unit
+                override fun error(message: String, failure: Throwable?) = Unit
+            }
+            override fun show(document: CodeDocument) = Unit
+            override val projectFind: ProjectFindState = ProjectFindState({ dir }, { emptyMap() }, { null })
+        })
+    }
+
+    @AfterEach
+    fun cleanUp() {
+        if (!::documents.isInitialized) return
+        documents.close()
+        RustAnalyzer.closeAll()
+        dir.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun problemsShowAndGoAsTheyAreFixed() {
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs")))
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderUntil("rust-analyzer's problems") { document.hasErrors }
+            // The wrong value made right and saved: rust-analyzer's own problem goes with the change, `cargo check`'s as it
+            // runs again on saving, as in VS Code.
+            val line = document.editor.buffer.line(5)
+            val at = line.indexOf("\"text\"")
+            ditto.ide.code.onUi {
+                document.editor.buffer.replace(Place(5, at), Place(5, at + 6), "add_one(1)")
+                document.save()
+            }
+            scene.renderUntil("no problems once fixed") { !document.hasErrors }
+        }
+    }
+
+    @Test
+    fun completionPutsTheCallInWithItsParentheses() = runBlocking {
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs")))
+        val file = document.file.toAbsolutePath().normalize()
+        val server = assertNotNull(RustAnalyzer.start(file))
+        assertTrue(server.started())
+        val editor = document.editor
+        editor.buffer.replace(Place(5, 0), Place(5, 0), "    add_o\n")
+        server.opened(file, editor.text)
+        editor.selectOne(Place(5, 9))
+        // Answers come once it has read the workspace, which its first problems say.
+        kotlinx.coroutines.withTimeout(120_000) { server.problems(file).first { it.isNotEmpty() } }
+        val completion = RustCompletion(editor, document, this)
+        completion.offer(asked = true)!!.join()
+        val open = assertNotNull(completion.open, "offers for add_o")
+        completion.accept(open.offers.first { it.label.startsWith("add_one") })
+        assertEquals("    add_one()", editor.buffer.line(5))
+        assertEquals(Place(5, 12), editor.primary.caret, "between the parentheses: it takes an argument")
+        server.closed(file)
+    }
+
+    @Test
+    fun completionOfAnItemNotImportedAddsItsUseLine() = runBlocking {
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs")))
+        val file = document.file.toAbsolutePath().normalize()
+        val server = assertNotNull(RustAnalyzer.start(file))
+        assertTrue(server.started())
+        val editor = document.editor
+        editor.buffer.replace(Place(5, 0), Place(5, 0), "    let m: HashMa\n")
+        server.opened(file, editor.text)
+        editor.selectOne(Place(5, 17))
+        kotlinx.coroutines.withTimeout(120_000) { server.loaded.first { it } }
+        val completion = RustCompletion(editor, document, this)
+        completion.offer(asked = true)!!.join()
+        val open = assertNotNull(completion.open, "offers for HashMa")
+        completion.accept(open.offers.firstOrNull { it.label.startsWith("HashMap") } ?: error(open.offers.joinToString { it.label }))?.join()
+        assertTrue(editor.text.lines().any { it.trim() == "use std::collections::HashMap;" }, editor.text)
+        // rust-analyzer puts a generic type in with its brackets, the caret between them.
+        val line = editor.text.lines().indexOf("    let m: HashMap<>")
+        assertEquals(Place(line, "    let m: HashMap<".length), editor.primary.caret, "between its brackets, on its line as moved by the use line\n${editor.text}")
+        server.closed(file)
+    }
+
+    @Test
+    fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
+        val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))
+        first.close()
+        // Stopped, it is still the one asked for within the retry time, and nothing runs for hover or completion.
+        assertTrue(RustAnalyzer.start(dir.resolve("src/main.rs")) === first)
+        assertEquals(null, RustAnalyzer.running(dir.resolve("src/main.rs")))
+    }
+}
