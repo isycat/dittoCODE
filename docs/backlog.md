@@ -203,8 +203,8 @@ starts, blocks and lands.
 - id: IDE-57
   title: 'Markdown spacing at least as good as GitHubs'
   area: ide
-  status: queued
-  owner: 'Markdown Ctrl+hover thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3G9hu4TKd1fAPkvbjbN36g), after IDE-79'
+  status: in-progress
+  owner: 'IDE-57 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 2
