@@ -4,6 +4,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.Typeface
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -38,7 +39,10 @@ internal object CssText {
      * none. A family the system only substitutes another for does not count, as it does not in a browser.
      */
     fun installed(families: List<String>): String? = families.firstOrNull { name ->
-        has.getOrPut(name) { FontMgr.default.matchFamilyStyle(name, FontStyle.NORMAL)?.familyName.equals(name, ignoreCase = true) }
+        has.getOrPut(name) {
+            val match = FontMgr.default.matchFamilyStyle(name, FontStyle.NORMAL)
+            match?.familyName.equals(name, ignoreCase = true).also { if (it) faces.putIfAbsent(name, Face(match)) }
+        }
     }
 
     /** The family the system sets for a CSS generic family, `sans-serif` or `monospace`, as a browser asks for it. */
@@ -51,12 +55,18 @@ internal object CssText {
     private val has = ConcurrentHashMap<String, Boolean>()
     private val generics = ConcurrentHashMap<String, String>()
 
+    private class Face(val typeface: Typeface?)
+    private val faces = ConcurrentHashMap<String, Face>()
     private val metrics = ConcurrentHashMap<Pair<String, Float>, Metrics>()
+
+    /** [family]'s regular face, the system's default face where it has no such family; matched once a family. */
+    fun face(family: String): Typeface? = faces.getOrPut(family) {
+        Face(FontMgr.default.matchFamilyStyle(family, FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL))
+    }.typeface
 
     /** [family]'s metrics at [size] pixels, the system's default face where it has no such family. */
     fun metrics(family: String, size: Float): Metrics = metrics.getOrPut(family to size) {
-        val typeface = FontMgr.default.matchFamilyStyle(family, FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)
-        val font = Font(typeface, size)
+        val font = Font(face(family), size)
         val metrics = font.metrics
         Metrics(-metrics.ascent, metrics.descent, metrics.xHeight, font.measureTextWidth(" "))
     }
