@@ -176,11 +176,12 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     /**
      * Line [index]'s spans, as `[start, end, code]` triples, read as far as [budgetNanos] allows: a line not reached in
      * time shows what it last had, or nothing, and [caughtUp] says reading has more to do, as VS Code colours a huge
-     * file a slice at a time without holding the interface.
+     * file a slice at a time without holding the interface. Where [guess], a line not reached shows colours guessed
+     * ([guessed]), as a view drawing it wants; else nothing, so a reader of many lines (spelling) costs no reading.
      */
-    fun tokens(index: Int, budgetNanos: Long = DEFAULT_BUDGET): IntArray {
+    fun tokens(index: Int, budgetNanos: Long = DEFAULT_BUDGET, guess: Boolean = false): IntArray {
         if (index in 0 until table.size) table.touch(index, ++used)
-        val lexed = if (readUpTo(index, System.nanoTime() + budgetNanos)) read(index) ?: EMPTY else stale[index] ?: tokens[index] ?: guessed(index)
+        val lexed = if (readUpTo(index, System.nanoTime() + budgetNanos)) read(index) ?: EMPTY else stale[index] ?: tokens[index] ?: if (guess) guessed(index) else EMPTY
         val kept = merged[index]
         if (kept != null && mergedFrom[index] === lexed) return kept
         val marked = stack(stack(stack(marks[index], overlay[index]), searched[index]), linked?.takeIf { it.first == index }?.second) ?: return lexed
