@@ -244,6 +244,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-06 18:25: "confirm support and good performance for giant yaml/json/toml/md".'
   accept: 'Open, scroll, type and fold timed on 100 MB generated files of each kind, beside VS Code (docs/ide-performance.md); no frame over budget.'
+  notes: '12-09 (dittoCODE 22d1aea, ca907ad, a0cc242, e3e0658, e687679, e400dda, 849ae1a): all four kinds open, colour, fold and edit at 100 MB (limit 64 -> 100 MB) with no full collection; typing 14 to 24 ms median (was 171), whole-file undo 8 ms, Markdown Live opens (never did), YAML and Markdown folding found (heap full before). Missed, in docs/ide-performance.md: memory 1.2 to 2.4 GB against VS Code''s 1.1, fold passes 7 to 8 s against 2, typing against VS Code''s 8 ms, files past 100 MB. Next: per-line tables sparse, line storage, faster YAML/Markdown fold passes.'
 - id: IDE-43
   title: 'The IDE (module and standalone) moves to isycat/dittoCODE, rebranded dittoCODE / ditto-ide: splash in two lines, small ditto then large coloured CODE'
   area: ide
