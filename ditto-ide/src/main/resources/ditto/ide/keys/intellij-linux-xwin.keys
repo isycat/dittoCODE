@@ -1,4 +1,4 @@
-# Made from IntelliJ IDEA's linux-xwin keymap by KeyPresetsTest (src/test/resources/keymaps). Do not edit.
+# Made from IntelliJ IDEA's linux-xwin keymap by KeyPresetsTest (src/test/resources/keymaps, IntelliJKeys). Do not edit.
 undo = Ctrl+Z, Alt+Backspace
 redo = Ctrl+Shift+Z, Shift+Alt+Backspace
 cut = Ctrl+X, Shift+Delete
