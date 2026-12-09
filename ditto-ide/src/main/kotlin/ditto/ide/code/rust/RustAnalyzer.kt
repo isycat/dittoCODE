@@ -1,0 +1,440 @@
+package ditto.ide.code.rust
+
+import ditto.ide.code.LanguageServer
+import ditto.ide.code.Place
+import ditto.ide.code.TextChange
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * Rust analysed as VS Code and RustRover analyse it: by rust-analyzer, the toolchain's own (found as rustfmt is,
+ * [RustFormat.tool]), one server for each Cargo workspace, started in the workspace's directory as a terminal there
+ * would start it, nothing configured. Its problems come as it publishes them (and from `cargo check` as a file is
+ * saved, as VS Code's do); hover, go to definition and completion are asked of it as they are wanted.
+ */
+object RustAnalyzer {
+    /** One problem rust-analyzer or `cargo check` reports in a file. */
+    class Problem(val start: Place, val end: Place, val error: Boolean, val message: String)
+
+    /** A place in a file. */
+    class Location(val file: Path, val place: Place)
+
+    /**
+     * One completion rust-analyzer offers: what shows, what it puts in, where the caret goes in it ([caret], the first
+     * tab stop of its snippet, selected from [caret] to [caretEnd]), its kind (the protocol's number) and its detail.
+     */
+    class Completion(val label: String, val insert: String, val from: Place?, val to: Place?, val kind: Int, val detail: String, val sortText: String, val caret: Int = insert.length, val caretEnd: Int = caret, val extraEdits: List<Edit> = emptyList(), internal val item: JsonObject? = null)
+
+    /** An edit elsewhere in the file that comes with a completion: the `use` line of an item not yet imported. */
+    class Edit(val from: Place, val to: Place, val text: String)
+
+    /**
+     * A snippet (the protocol's syntax: `$1`, `${1:text}`, `${1|a,b|}`, `$0`) read as the text it puts in, with the
+     * first tab stop ($1 before $2, $0 last) as the caret and its text selected. Escaped `\$`, `\}` and `\\` are kept.
+     */
+    fun snippet(text: String): Triple<String, Int, Int> {
+        val out = StringBuilder()
+        val stops = HashMap<Int, IntRange>()
+        fun stop(n: Int, from: Int) { stops.putIfAbsent(n, from until out.length) }
+        var i = 0
+        fun read(endsAt: Char?) {
+            while (i < text.length) {
+                val c = text[i]
+                when {
+                    c == '\\' && i + 1 < text.length && text[i + 1] in "$}\\,|" -> { out.append(text[i + 1]); i += 2 }
+                    endsAt != null && c == endsAt -> return
+                    c == '$' && i + 1 < text.length && text[i + 1].isDigit() -> {
+                        var j = i + 1
+                        while (j < text.length && text[j].isDigit()) j++
+                        stop(text.substring(i + 1, j).toInt(), out.length)
+                        i = j
+                    }
+                    c == '$' && text.startsWith("{", i + 1) && i + 2 < text.length && text[i + 2].isDigit() -> {
+                        var j = i + 2
+                        while (j < text.length && text[j].isDigit()) j++
+                        val n = text.substring(i + 2, j).toInt()
+                        val from = out.length
+                        when (text.getOrNull(j)) {
+                            ':' -> { i = j + 1; read('}'); i++ }
+                            '|' -> {
+                                val end = text.indexOf("|}", j + 1).takeIf { it >= 0 } ?: text.length
+                                out.append(text.substring(j + 1, end).substringBefore(','))
+                                i = minOf(end + 2, text.length)
+                            }
+                            else -> i = j + 1
+                        }
+                        stop(n, from)
+                    }
+                    else -> { out.append(c); i++ }
+                }
+            }
+        }
+        read(null)
+        val first = stops.keys.filter { it > 0 }.minOrNull() ?: 0
+        val range = stops[first] ?: (out.length until out.length)
+        return Triple(out.toString(), range.first, range.last + 1)
+    }
+
+    /**
+     * What the editor asks of rust-analyzer, whatever the project: a function's completion puts its parentheses in with
+     * the caret between them where it takes arguments (rust-analyzer decides), not a placeholder for each argument.
+     */
+    private val CLIENT_SETTINGS = buildJsonObject {
+        putJsonObject("completion") { putJsonObject("callable") { put("snippets", "add_parentheses") } }
+    }
+
+    private val servers = ConcurrentHashMap<Path, Server>()
+
+    init {
+        // Each server is asked to exit with the IDE; one that does not ends as its input closes with the IDE's process.
+        Runtime.getRuntime().addShutdownHook(Thread({ closeAll() }, "ditto-ide-rust-analyzer-exit"))
+    }
+
+    /** Why the server for [file]'s workspace could not run, where it could not; null while it runs or before it starts. */
+    fun failure(file: Path): String? = workspaceOf(file)?.let { servers[it]?.failure }
+
+    // Library sources (a crate's from Cargo's registry, the standard library's) opened from a server's answers, and that server.
+    private val lent = ConcurrentHashMap<Path, Server>()
+
+    /** The running server that analyses [file], started by [start]; null where none runs. */
+    fun running(file: Path): Server? {
+        val at = file.toAbsolutePath().normalize()
+        lent[at]?.takeIf { it.alive }?.let { return it }
+        if (isLibrary(at)) return null
+        return workspaceOf(at)?.let { servers[it] }?.takeIf { it.alive }
+    }
+
+    /** Has [server] answer for [file], a library source it led to, as VS Code's rust-analyzer does: no server of its own. */
+    fun lend(file: Path, server: Server) {
+        val at = file.toAbsolutePath().normalize()
+        if (isLibrary(at) || workspaceOf(at) == null) lent[at] = server
+    }
+
+    /**
+     * The server analysing the Cargo workspace [file] is in, started as the first of its files opens; null outside a
+     * Cargo package (rust-analyzer then reads the file alone, as VS Code's "detached file") and for a library source
+     * no server led to. One that failed is started again only [RETRY_MILLIS] after it was started.
+     */
+    suspend fun start(file: Path): Server? = withContext(Dispatchers.IO) {
+        val at = file.toAbsolutePath().normalize()
+        lent[at]?.let { return@withContext it.takeIf { it.alive } }
+        if (isLibrary(at)) return@withContext null
+        val root = workspaceOf(at) ?: return@withContext null
+        synchronized(servers) {
+            val old = servers[root]
+            if (old != null && (old.alive || System.currentTimeMillis() - old.startedAt < RETRY_MILLIS)) return@withContext old
+            old?.close()
+            Server(root).also { servers[root] = it }
+        }
+    }
+
+    const val RETRY_MILLIS = 30_000L
+
+    // Where Cargo keeps the crates it fetched and where rustup keeps the toolchains, with the standard library's sources.
+    private val libraryRoots: List<Path> by lazy {
+        val home = Path.of(System.getProperty("user.home"))
+        val cargo = System.getenv("CARGO_HOME")?.let(Path::of) ?: home.resolve(".cargo")
+        val rustup = System.getenv("RUSTUP_HOME")?.let(Path::of) ?: home.resolve(".rustup")
+        listOf(cargo.resolve("registry"), cargo.resolve("git"), rustup.resolve("toolchains")).map { it.toAbsolutePath().normalize() }
+    }
+
+    private fun isLibrary(file: Path) = libraryRoots.any { file.startsWith(it) }
+
+    private val workspaces = ConcurrentHashMap<Path, Path>()
+
+    /**
+     * The directory of the workspace [file]'s package belongs to: as `cargo locate-project --workspace` finds it from
+     * the file's directory, cached for each package's manifest.
+     */
+    fun workspaceOf(file: Path): Path? {
+        val manifest = generateSequence(file.toAbsolutePath().parent) { it.parent }.map { it.resolve("Cargo.toml") }.firstOrNull { Files.isRegularFile(it) } ?: return null
+        return workspaces[manifest] ?: runCatching {
+            val process = ProcessBuilder(RustFormat.tool("cargo"), "locate-project", "--workspace", "--message-format", "plain")
+                .directory(manifest.parent.toFile()).redirectErrorStream(false).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
+            val out = process.inputStream.readAllBytes().decodeToString().trim()
+            process.errorStream.readAllBytes()
+            if (!process.waitFor(20, TimeUnit.SECONDS) || process.exitValue() != 0 || out.isEmpty()) manifest.parent else Path.of(out).parent
+        }.getOrDefault(manifest.parent).toAbsolutePath().normalize().also { workspaces[manifest] = it }
+    }
+
+    fun uriOf(file: Path): String = file.toAbsolutePath().normalize().toUri().toString()
+
+    fun fileOf(uri: String): Path? = runCatching { Path.of(URI(uri)).toAbsolutePath().normalize() }.getOrNull()
+
+    /** One rust-analyzer, for the workspace at [root]. */
+    class Server internal constructor(val root: Path) : AutoCloseable {
+        private val diagnostics = ConcurrentHashMap<Path, MutableStateFlow<List<Problem>>>()
+        private val versions = ConcurrentHashMap<Path, Int>()
+
+        /** When it was started, in milliseconds since the epoch. */
+        val startedAt = System.currentTimeMillis()
+
+        /** Why it could not start or stopped, where it did. */
+        @Volatile
+        var failure: String? = null
+            private set
+
+        private val server: LanguageServer? = try {
+            val process = ProcessBuilder(RustFormat.tool("rust-analyzer")).directory(root.toFile())
+                .apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
+            LanguageServer(process, "rust-analyzer", ::notified, ::asked)
+        } catch (failure: java.io.IOException) {
+            this.failure = "rust-analyzer could not be started (${failure.message}); it comes with Rust (rustup component add rust-analyzer)"
+            null
+        }
+
+        private val ready = kotlinx.coroutines.CompletableDeferred<Boolean>()
+
+        /**
+         * Whether rust-analyzer has read the workspace and has nothing left to load (its `experimental/serverStatus`,
+         * as VS Code's status item shows it). Until then hover, definition and completion can answer nothing.
+         */
+        val loaded = MutableStateFlow(false)
+
+        val alive: Boolean get() = server != null && server.stopped == null
+
+        /** Waits until it has stopped (at once where it never ran), and says why. */
+        suspend fun ended(): String = server?.ended?.await()?.let { why -> failure ?: "rust-analyzer stopped: $why".also { failure = it } } ?: failure ?: "rust-analyzer did not start"
+
+        init {
+            if (server != null) Thread({ initialize(server) }, "ditto-ide-rust-analyzer-start").apply { isDaemon = true; start() }
+            else ready.complete(false)
+        }
+
+        private fun initialize(server: LanguageServer) {
+            val answer = kotlinx.coroutines.runBlocking {
+                server.request("initialize", buildJsonObject {
+                    put("processId", ProcessHandle.current().pid())
+                    put("rootUri", uriOf(root))
+                    putJsonArray("workspaceFolders") { addJsonObject { put("uri", uriOf(root)); put("name", root.fileName?.toString() ?: "workspace") } }
+                    putJsonObject("clientInfo") { put("name", "dittoCODE") }
+                    put("initializationOptions", CLIENT_SETTINGS)
+                    putJsonObject("capabilities") {
+                        putJsonObject("general") { putJsonArray("positionEncodings") { add("utf-16") } }
+                        putJsonObject("textDocument") {
+                            putJsonObject("synchronization") { put("didSave", true) }
+                            putJsonObject("hover") { putJsonArray("contentFormat") { add("markdown"); add("plaintext") } }
+                            putJsonObject("definition") { put("linkSupport", false) }
+                            putJsonObject("completion") {
+                                putJsonObject("completionItem") {
+                                    put("snippetSupport", true)
+                                    put("labelDetailsSupport", true)
+                                    // Edits elsewhere are asked for as an item is chosen, which turns on items not yet imported.
+                                    putJsonObject("resolveSupport") { putJsonArray("properties") { add("additionalTextEdits") } }
+                                }
+                                put("contextSupport", true)
+                            }
+                            putJsonObject("publishDiagnostics") { put("relatedInformation", false); put("versionSupport", true) }
+                        }
+                        putJsonObject("workspace") { put("configuration", true); put("workspaceFolders", true) }
+                        putJsonObject("window") { put("workDoneProgress", true) }
+                        putJsonObject("experimental") { put("serverStatusNotification", true) }
+                    }
+                }, timeoutMillis = 60_000)
+            }
+            if (answer == null) {
+                failure = "rust-analyzer did not start${server.stopped?.let { ": $it" } ?: ""}"
+                ready.complete(false)
+                return
+            }
+            server.notify("initialized", buildJsonObject { })
+            ready.complete(true)
+        }
+
+        /** Waits until it has started; false where it could not. */
+        suspend fun started(): Boolean = ready.await() && alive
+
+        private fun notified(method: String, params: JsonElement?) {
+            if (method == "experimental/serverStatus") {
+                loaded.value = (params as? JsonObject)?.get("quiescent")?.jsonPrimitive?.booleanOrNull == true
+                return
+            }
+            if (method != "textDocument/publishDiagnostics" || params == null) return
+            val o = params.jsonObject
+            val file = fileOf(o["uri"]!!.jsonPrimitive.content) ?: return
+            // Published for text since changed: its places are of the old text, and newer ones follow.
+            val version = (o["version"] as? JsonPrimitive)?.intOrNull
+            if (version != null && version < (versions[file] ?: version)) return
+            val found = o["diagnostics"]!!.jsonArray.map { d ->
+                val diagnostic = d.jsonObject
+                val range = diagnostic["range"]!!.jsonObject
+                val severity = (diagnostic["severity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1
+                Problem(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), severity == 1, diagnostic["message"]!!.jsonPrimitive.content)
+            }
+            flowOf(file).value = found
+        }
+
+        private fun asked(method: String, params: JsonElement?): JsonElement? = when (method) {
+            // rust-analyzer's own section gets what the editor itself needs; every other setting stays as rust-analyzer has it.
+            "workspace/configuration" -> buildJsonArray {
+                params?.jsonObject?.get("items")?.jsonArray?.forEach { item ->
+                    add(if ((item as? JsonObject)?.get("section")?.jsonPrimitive?.content == "rust-analyzer") CLIENT_SETTINGS else JsonNull)
+                }
+            }
+            else -> null
+        }
+
+        private fun flowOf(file: Path) = diagnostics.getOrPut(file.toAbsolutePath().normalize()) { MutableStateFlow(emptyList()) }
+
+        /** The problems last published for [file]. */
+        fun problems(file: Path): StateFlow<List<Problem>> = flowOf(file)
+
+        private fun document(file: Path) = buildJsonObject { put("uri", uriOf(file)) }
+
+        /** Tells it [file] is open with [text]; once [started], before any of its changes. */
+        fun opened(file: Path, text: String) {
+            if (!alive) return
+            versions[file] = 1
+            server!!.notify("textDocument/didOpen", buildJsonObject {
+                putJsonObject("textDocument") { put("uri", uriOf(file)); put("languageId", "rust"); put("version", 1); put("text", text) }
+            })
+        }
+
+        /** Tells it of [change] to open [file], in the text's lines and columns before it, as an incremental change. */
+        fun changed(file: Path, change: TextChange) {
+            val server = server ?: return
+            val version = versions.computeIfPresent(file) { _, v -> v + 1 } ?: return
+            server.notify("textDocument/didChange", buildJsonObject {
+                putJsonObject("textDocument") { put("uri", uriOf(file)); put("version", version) }
+                putJsonArray("contentChanges") {
+                    addJsonObject {
+                        putJsonObject("range") { put("start", LanguageServer.position(change.start)); put("end", LanguageServer.position(change.oldEnd)) }
+                        put("text", change.inserted)
+                    }
+                }
+            })
+        }
+
+        /** Tells it [file] was saved, which runs `cargo check` over the workspace, as VS Code's rust-analyzer does. */
+        fun saved(file: Path) {
+            if (!versions.containsKey(file)) return
+            server?.notify("textDocument/didSave", buildJsonObject { put("textDocument", document(file)) })
+        }
+
+        fun closed(file: Path) {
+            if (versions.remove(file) == null) return
+            server?.notify("textDocument/didClose", buildJsonObject { put("textDocument", document(file)) })
+        }
+
+        private fun at(file: Path, place: Place) = buildJsonObject {
+            put("textDocument", document(file))
+            put("position", LanguageServer.position(place))
+        }
+
+        /** What it says of the name at [place]: its signature and documentation, as plain text; null where it says nothing. */
+        suspend fun hover(file: Path, place: Place): String? {
+            if (!started()) return null
+            val answer = server!!.request("textDocument/hover", at(file, place)) as? JsonObject ?: return null
+            val contents = answer["contents"] ?: return null
+            val text = when (contents) {
+                is JsonObject -> contents["value"]?.jsonPrimitive?.content
+                is JsonArray -> contents.joinToString("\n\n") { (it as? JsonObject)?.get("value")?.jsonPrimitive?.content ?: it.jsonPrimitive.content }
+                is JsonPrimitive -> contents.content
+                else -> null
+            } ?: return null
+            return plainText(text).takeIf { it.isNotBlank() }
+        }
+
+        /** Where the name at [place] is declared; null where it knows of no declaration. */
+        suspend fun definition(file: Path, place: Place): Location? {
+            if (!started()) return null
+            val answer = server!!.request("textDocument/definition", at(file, place)) ?: return null
+            val first = when (answer) {
+                is JsonArray -> answer.firstOrNull()?.jsonObject
+                is JsonObject -> answer
+                else -> null
+            } ?: return null
+            val uri = (first["uri"] ?: first["targetUri"])?.jsonPrimitive?.content ?: return null
+            val range = (first["range"] ?: first["targetSelectionRange"])?.jsonObject ?: return null
+            return Location(fileOf(uri) ?: return null, LanguageServer.place(range["start"]!!))
+        }
+
+        /** What it offers to complete at [place], in its own order. */
+        suspend fun completion(file: Path, place: Place): List<Completion> {
+            if (!started()) return emptyList()
+            val answer = server!!.request("textDocument/completion", at(file, place)) ?: return emptyList()
+            val items = when (answer) {
+                is JsonArray -> answer
+                is JsonObject -> answer["items"]?.jsonArray ?: return emptyList()
+                else -> return emptyList()
+            }
+            return items.map { completionOf(it.jsonObject) }.sortedBy { it.sortText }
+        }
+
+        /**
+         * [offer] with the edits it brings elsewhere (an item's `use` line), which rust-analyzer works out only when one
+         * is chosen (`completionItem/resolve`), as VS Code asks for them; [offer] itself where it has them already.
+         */
+        suspend fun resolve(offer: Completion): Completion {
+            val item = offer.item ?: return offer
+            if (offer.extraEdits.isNotEmpty() || item["data"] == null || !started()) return offer
+            val answer = server!!.request("completionItem/resolve", item, timeoutMillis = 5_000) as? JsonObject ?: return offer
+            return completionOf(answer)
+        }
+
+        private fun completionOf(item: JsonObject): Completion {
+                val label = item["label"]!!.jsonPrimitive.content
+                val edit = item["textEdit"] as? JsonObject
+                val range = (edit?.get("range") ?: edit?.get("replace"))?.jsonObject
+                val details = item["labelDetails"] as? JsonObject
+                val detail = listOfNotNull(details?.get("detail")?.jsonPrimitive?.content, details?.get("description")?.jsonPrimitive?.content ?: item["detail"]?.jsonPrimitive?.content).joinToString(" ")
+                val written = edit?.get("newText")?.jsonPrimitive?.content ?: item["insertText"]?.jsonPrimitive?.content ?: label
+                val (insert, caret, caretEnd) = if ((item["insertTextFormat"] as? JsonPrimitive)?.int == 2) snippet(written) else Triple(written, written.length, written.length)
+                return Completion(
+                    label = label, insert = insert,
+                    from = range?.get("start")?.let(LanguageServer::place), to = range?.get("end")?.let(LanguageServer::place),
+                    kind = (item["kind"] as? JsonPrimitive)?.int ?: 0, detail = detail.trim(),
+                    sortText = item["sortText"]?.jsonPrimitive?.content ?: label,
+                    caret = caret, caretEnd = caretEnd,
+                    extraEdits = (item["additionalTextEdits"] as? JsonArray).orEmpty().map { e ->
+                        val o = e.jsonObject
+                        val r = o["range"]!!.jsonObject
+                        Edit(LanguageServer.place(r["start"]!!), LanguageServer.place(r["end"]!!), o["newText"]!!.jsonPrimitive.content)
+                    },
+                    item = item,
+                )
+        }
+
+        override fun close() {
+            server?.close()
+        }
+    }
+
+    /** Markdown as rust-analyzer's hover writes it, read as plain text: code fences and rules dropped, the text kept. */
+    fun plainText(markdown: String): String = markdown.lines()
+        .filterNot { it.trim().startsWith("```") || it.trim() == "---" }
+        .joinToString("\n")
+        .replace(Regex("\\n{3,}"), "\n\n")
+        .trim()
+
+    /** Stops every server, as the IDE closes. */
+    fun closeAll() {
+        for (server in servers.values) server.close()
+        servers.clear()
+    }
+}

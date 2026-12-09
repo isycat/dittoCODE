@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -50,6 +51,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.swing.Swing
 import toolkit.ui.AutoSave
 import ditto.ide.code.CodeEditor
@@ -1214,6 +1216,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             }
         }
         val kotlin = editor.language === KotlinLanguage
+        val rust = editor.language === ditto.ide.code.languages.RustLanguage
         // The compiler's errors and warnings in Kotlin, from the last analysis.
         var problems by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<CodeMark>()) }
         // The parameters' names to draw before arguments, from the last analysis.
@@ -1222,7 +1225,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         var visions by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeVision>()) }
         // They move with the text as it is edited, until the next analysis gives them again: those near each edit one
         // by one, those after it together, so a key costs the same however many there are.
-        if (kotlin) DisposableEffect(editor) {
+        if (kotlin || rust) DisposableEffect(editor) {
             val listening = editor.buffer.listen { change ->
                 problems.edited(change)
                 hints.edited(change)
@@ -1301,6 +1304,47 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val scope = rememberCoroutineScope()
         val completion = if (kotlin) remember(document) { KotlinCompletion(editor, document, documents, scope) } else null
         if (completion != null) LaunchedEffect(completion) { completion.follow() }
+        // Rust, as rust-analyzer analyses it: its problems as it publishes them, completion, hover and go to definition.
+        val rustCompletion = if (rust) remember(document) { RustCompletion(editor, document, scope) } else null
+        if (rustCompletion != null) LaunchedEffect(rustCompletion) { rustCompletion.follow() }
+        if (rust) LaunchedEffect(editor, document.file) {
+            val file = document.file.toAbsolutePath().normalize()
+            var said: String? = null
+            // A server that stops is started again, and the document opened on it again, with its text as it is then.
+            while (true) {
+                val server = ditto.ide.code.rust.RustAnalyzer.start(file) ?: return@LaunchedEffect
+                if (server.started()) {
+                    // Opened with the text as it is now, then told each change from here on, on this thread, so none is missed.
+                    server.opened(file, editor.text)
+                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
+                    try {
+                        coroutineScope {
+                            // Saved, rust-analyzer runs `cargo check` over the workspace, as VS Code's does.
+                            val saving = launch { snapshotFlow { document.saved }.drop(1).collect { server.saved(file) } }
+                            val showing = launch {
+                                server.problems(file).collect { found ->
+                                    val buffer = editor.buffer
+                                    problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
+                                    document.hasErrors = found.any { it.error }
+                                }
+                            }
+                            server.ended()
+                            saving.cancel()
+                            showing.cancel()
+                        }
+                    } finally {
+                        listening.close()
+                        server.closed(file)
+                        problems = ditto.ide.code.Anchored.none()
+                        document.hasErrors = false
+                    }
+                }
+                val why = server.ended()
+                if (why != said) documents.log.warning("Rust analysis of ${document.name} is off: $why")
+                said = why
+                delay(ditto.ide.code.rust.RustAnalyzer.RETRY_MILLIS)
+            }
+        }
         val rename = if (kotlin) remember(document) { KotlinRename(editor, document, documents, scope) } else null
         val introduce = if (kotlin) remember(document) { KotlinIntroduceVariableUi(editor, document, documents, scope) } else null
         if (introduce != null) {
@@ -1348,6 +1392,21 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         extract?.busy = { completion?.open != null || rename?.renaming != null || intentions?.open != null || introduce?.active == true || inline?.active == true }
         inline?.busy = { completion?.open != null || rename?.renaming != null || intentions?.open != null || introduce?.active == true || extract?.active == true }
         if (rename != null) LaunchedEffect(rename) { rename.follow() }
+        /** Goes to where the Rust name at [place] is declared, as rust-analyzer finds it: here, in another file, or in a crate's source. */
+        fun goToRustDefinition(place: Place) {
+            val from = documents.navigation.here()
+            val revision = editor.revision
+            scope.launch {
+                val server = ditto.ide.code.rust.RustAnalyzer.running(document.file) ?: return@launch
+                val found = server.definition(document.file.toAbsolutePath().normalize(), place) ?: return@launch
+                if (editor.revision != revision) return@launch
+                ditto.ide.code.rust.RustAnalyzer.lend(found.file, server)
+                val target = if (found.file == document.file.toAbsolutePath().normalize()) document else documents.openFile(found.file) ?: return@launch
+                target.editor.selectOne(target.editor.buffer.clamp(found.place))
+                target.editor.reveal(centre = true)
+                documents.navigation.jumped(from)
+            }
+        }
         /** Goes to where the Kotlin name at [place] was declared: here, or in the module's file that declares it. */
         fun goToDefinition(place: Place) {
             val from = documents.navigation.here()
@@ -1393,7 +1452,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         androidx.compose.runtime.SideEffect {
             editor.keymapCommands = documents.host.keys?.keymapCommands.orEmpty()
             document.commands = CodeCommands(
-                goToDefinition = if (kotlin) ::goToDefinition else null, rename = rename?.let { r -> { introduce?.finish(); extract?.finish(); inline?.finish(); r.start() } }, findUsages = if (kotlin) { place -> findUsages(place) } else null,
+                goToDefinition = if (kotlin) ::goToDefinition else if (rust) ::goToRustDefinition else null, rename = rename?.let { r -> { introduce?.finish(); extract?.finish(); inline?.finish(); r.start() } }, findUsages = if (kotlin) { place -> findUsages(place) } else null,
                 introduceVariable = introduce?.let { i -> { i.start() } }, extractFunction = extract?.let { e -> { e.start() } }, inline = inline?.let { i -> { i.start() } },
             )
         }
@@ -1429,18 +1488,23 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 editor, CodeThemes.current, Modifier.weight(1f), marks = marks, hints = hints, stripes = stripes,
                 visions = if (kotlin) visions else ditto.ide.code.Anchored.none(), onVision = { vision -> findUsages(vision.target, exact = true) },
                 bulb = intentions?.bulb, onBulb = { intentions?.show() }, onBlur = { intentions?.close() }, focusRequester = focus, takeKeys = takeKeys,
-                onKey = { event -> introduce?.key(event) == true || extract?.key(event) == true || inline?.key(event) == true || intentions?.key(event) == true || completion?.key(event) == true || rename?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
-                onTyped = { typed -> intentions?.close(); completion?.typed(typed) },
+                onKey = { event -> rustCompletion?.key(event) == true || introduce?.key(event) == true || extract?.key(event) == true || inline?.key(event) == true || intentions?.key(event) == true || completion?.key(event) == true || rename?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
+                onTyped = { typed -> intentions?.close(); completion?.typed(typed); rustCompletion?.typed(typed) },
                 onGoTo = if (kotlin) { place -> completion?.close(); goToDefinition(place) }
+                else if (rust) { place -> rustCompletion?.close(); goToRustDefinition(place) }
                 else if (editor.language === MarkdownLanguage) { place -> ditto.ide.code.MarkdownLinks.destinationAt(editor.buffer.line(place.line), place.column)?.let { documents.follow(document, it) } }
                 else null,
-                documentation = if (kotlin) { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) } else null,
+                documentation = if (kotlin) { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) }
+                else if (rust) { place -> ditto.ide.code.rust.RustAnalyzer.running(document.file)?.hover(document.file.toAbsolutePath().normalize(), place) }
+                else null,
                 linkable = if (kotlin) { place -> KotlinColouring.hasDefinition(editor, document.file, editor.text, editor.buffer.offsetOf(place)) }
+                else if (rust) { place -> ditto.ide.code.rust.RustAnalyzer.running(document.file)?.definition(document.file.toAbsolutePath().normalize(), place) != null }
                 else null,
                 linkAt = if (editor.language === MarkdownLanguage) { place -> ditto.ide.code.MarkdownLinks.rangeAt(editor.buffer.line(place.line), place.column)?.let { Place(place.line, it.first) to Place(place.line, it.last + 1) } } else null,
                 onContextMenu = spellMenu::request,
             ) { layout ->
                 completion?.Popup(layout)
+                rustCompletion?.Popup(layout)
                 intentions?.Popup(layout)
                 introduce?.Popup(layout)
                 extract?.Popup(layout)
