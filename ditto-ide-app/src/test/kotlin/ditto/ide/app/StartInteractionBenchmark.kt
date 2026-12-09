@@ -28,6 +28,8 @@ class StartInteractionBenchmark {
             val started = System.nanoTime()
             fun ms() = (System.nanoTime() - started) / 1_000_000
             window.documents.openDirectory(project.filePath)
+            System.getProperty("ditto.ide.bench.delay")?.toLong()?.let { val until = System.nanoTime() + it * 1_000_000; while (System.nanoTime() < until) scene.render().close() }
+            val opened = System.nanoTime()
             ditto.ide.code.onUi { window.open(file) }
             var shown = -1L
             var model = -1L
@@ -54,7 +56,7 @@ class StartInteractionBenchmark {
                         scene.type(if (keys % 2 == 0) "x" else " ")
                         keys++
                     }
-                    if (folds < 0 && editor.folds.all.isNotEmpty()) { folds = ms(); println("bench folds $folds ms") }
+                    if (folds < 0 && editor.folds.all.isNotEmpty()) { folds = ms(); println("bench folds $folds ms, ${(System.nanoTime() - opened) / 1_000_000} ms after open") }
                 }
                 if (model < 0 && GradleBuilds.modelOf(file) != null) { model = ms(); println("bench model $model ms") }
                 if (analysed < 0 && KotlinColouring.analysed > 0) { analysed = ms(); println("bench first analysis given $analysed ms (${KotlinColouring.lastMillis} ms)") }

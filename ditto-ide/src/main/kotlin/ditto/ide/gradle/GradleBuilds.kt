@@ -139,6 +139,9 @@ object GradleBuilds {
     // A directory's build root, found once: what is under a directory belongs to the build its directory does.
     private val roots = ConcurrentHashMap<Path, Optional<Path>>()
 
+    /** Whether [file] is in a Gradle build, as Gradle finds one (a settings script at or above it), without reading it. */
+    fun inBuild(file: Path): Boolean = rootOf(file) != null
+
     /** The root of the build [file] is in, as Gradle finds it, without reading the build. */
     internal fun rootOf(file: Path): Path? {
         val start = file.toAbsolutePath().normalize().let { if (Files.isDirectory(it)) it else it.parent } ?: return null

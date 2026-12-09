@@ -25,6 +25,11 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     /** The directory, as the host works in it. */
     val dir: Path = checkNotNull(context.workspace?.path) { "the host works in no directory" }.toAbsolutePath().normalize()
 
+    init {
+        // A Gradle build's code is Kotlin: its parser made ready before the person opens a file of it.
+        if (GradleBuilds.inBuild(dir)) ditto.ide.code.kotlin.KotlinParsing.prepare()
+    }
+
     /** The file of the document in front, read as state. */
     val front: Path? get() = context.documentInFront?.file?.path
 

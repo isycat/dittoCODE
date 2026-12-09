@@ -30,6 +30,19 @@ object KotlinParsing {
         KtPsiFactory(environment.project, markGenerated = false)
     }
 
+    /**
+     * Makes the parser's compiler environment on the parsing thread once the program's first window has drawn
+     * (toolkit.ui.FirstPicture), so the first Kotlin file opened is folded and read without waiting on it (some 0.7 s).
+     * For a directory whose code is Kotlin: [ditto.ide.module.IdeDirectory] asks where the directory is a Gradle build.
+     */
+    fun prepare() {
+        // Waited for off the parsing thread, so a file opened with the window is parsed at once, as before.
+        Thread.ofPlatform().daemon().name("ditto-ide-kotlin-parse-prepare").start {
+            toolkit.ui.FirstPicture.await()
+            thread.execute { factory }
+        }
+    }
+
     /** [text] as the file [name] reads, worked out by [use] on the parsing thread, which holds the tree. */
     fun <T> parse(name: String, text: String, use: (KtFile) -> T): T = thread.submit<T> { use(factory.createFile(name, text)) }.get()
 }

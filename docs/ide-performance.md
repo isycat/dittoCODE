@@ -40,7 +40,10 @@ What changed:
 - The first frame of the first code view takes 600 ms, and the frame after it 120 to 230 ms. That is classes loading
   and the JVM compiling the editor's code. A second file opens in 105 ms (frames 57 ms, then 15 ms). The class archive
   and AOT cache of the packaged program cover this; that is the start work (IDE-20, IDE-23).
-- Folds wait 0.7 s for the parser's compiler environment (`KotlinParsing`) and 0.4 s for its first, cold parse.
+- Folds waited 0.7 s for the parser's compiler environment (`KotlinParsing`) and 0.4 s for its first, cold parse. A
+  Gradle directory now makes that environment once the first window has drawn (IDE-84). The file opened 4 s after the
+  directory (`-Pditto.ide.bench.delay=4000`), folds come 180 to 255 ms after it shows, from 510 to 1060 ms; what is left
+  is the first parse. A file opened with the window is parsed at once, as before: its folds come before the first frame.
 - Analysis of one file resolves every other file of its module. For the 160-file module:
 
   | Phase | First analysis | Warm |

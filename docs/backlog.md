@@ -319,4 +319,14 @@ starts, blocks and lands.
   spec: 'JetBrainsConformanceTest failed in a cloud container (sample.rs lexer: 29 characters differ) and passed in CI. Not the Rust native library, which only folds (its build is pinned: rust-toolchain.toml 1.99.1, --locked, = crates): that container had VS Code 1.150 installed, whose Rust grammar Grammars.installed reads over the bundled one.'
   accept: '-Dditto.ide.vscode.read=false (set for every test task, beside ditto.ide.gradle.read) leaves the machine''s VS Code and ~/.vscode/extensions unread, grammars and themes alike. With a VS Code whose Rust grammar differs installed, the test passes; reading it, it fails.'
   landed: 259df6e
+- id: IDE-84
+  title: 'Kotlin folds come with the first Kotlin file opened, not 0.5 to 1 s after it shows'
+  area: ide
+  status: done
+  owner: 'IDE start and splash thread (JwGJ)'
+  priority: P1
+  difficulty: 2
+  model: opus
+  spec: 'IDE-31 measured folds 1.0 to 1.1 s after the file shows: KotlinParsing made its compiler environment (0.7 s) on first use, then its first, cold parse (0.4 s).'
+  accept: 'A Gradle directory makes the parser''s environment once the first window has drawn; a file opened with the window parses as before. StartInteractionBenchmark with -Pditto.ide.bench.delay (the file opened 4 s after the directory): folds after the file shows, before and after.'
 ```
