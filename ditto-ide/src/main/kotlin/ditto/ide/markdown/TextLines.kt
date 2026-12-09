@@ -37,7 +37,10 @@ private const val INLINE_CONTENT_TAG = "androidx.compose.foundation.text.inlineC
  * line is ordinary text, so it is selected, copied and its links followed as any is. Tells [report] its exact height,
  * [extra] pixels added. A line holding one of [boxes] (inline code in its own font and line height) reaches as high
  * and as low as the box does where that is beyond the line's own, as a browser's line box does; one holding a picture
- * taller than the line is as tall as the picture.
+ * taller than the line is as tall as the picture. A line never ends where [kept] says a browser would not break (after
+ * a `/`, inside inline code's padding): it ends at the last space before, or, with none, at the first after, as
+ * Chromium lets a word overflow. The first line starts [firstLine] CSS pixels right of the others (CSS `text-indent`,
+ * negative to the left).
  *
  * [decorate] draws behind a line, given the line's layout and its start offset in the whole text. With a [leaf] (live
  * view), line geometry is recorded in [TextHits], and the leaf draws selections behind the text and carets over it.
@@ -55,6 +58,8 @@ internal fun TextLines(
     extra: Float = 0f,
     softWrap: Boolean = true,
     boxes: List<InlineBox> = emptyList(),
+    kept: ((Int) -> Boolean)? = null,
+    firstLine: Float = 0f,
     inlineContent: Map<String, InlineTextContent> = emptyMap(),
     decorate: DrawScope.(layout: TextLayoutResult, start: Int) -> Unit = { _, _ -> },
     leaf: Leaf? = null,
@@ -81,20 +86,59 @@ internal fun TextLines(
         val room = if (width == Constraints.Infinity) Float.MAX_VALUE else width.toFloat()
         val inlineContent = inlineContent.mapValues { (_, content) -> fitted(content, room, density, fontScale) }
         val placeholders = placeholders.map { range -> range.copy(item = inlineContent[text.getStringAnnotations(INLINE_CONTENT_TAG, range.start, range.end).first().item]?.placeholder ?: range.item) }
-        val whole = measurer.measure(
-            text, style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), TextOverflow.Clip, softWrap,
-            placeholders = placeholders,
-            constraints = if (softWrap && width != Constraints.Infinity) Constraints(maxWidth = width) else Constraints(),
-            density = this,
-        )
+        val wraps = softWrap && width != Constraints.Infinity
+        val indent = (firstLine * density).roundToInt()
+        val plain = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
+        // The lines of the text from [from] on, laid out [room] pixels wide, as offsets into the whole text.
+        fun linesFrom(from: Int, room: Int): List<Pair<Int, Int>> {
+            val part = if (from == 0) text else text.subSequence(from, text.length)
+            val laid = measurer.measure(
+                part, plain, TextOverflow.Clip, softWrap,
+                placeholders = if (from == 0) placeholders else placeholders.filter { it.start >= from }.map { it.copy(start = it.start - from, end = it.end - from) },
+                constraints = if (wraps) Constraints(maxWidth = room.coerceAtLeast(1)) else Constraints(),
+                density = this,
+            )
+            return (0 until laid.lineCount).map { line -> from + laid.getLineStart(line) to from + laid.getLineEnd(line, visibleEnd = false) }
+        }
+        // An inline object (padding, a picture) is no space, whatever text stands for it.
+        val objects = placeholders.mapTo(HashSet()) { it.start }
+        fun space(at: Int) = at !in objects && text[at].isWhitespace() && text[at] != '\n'
+        // Where a line may end: after a space (not a line break the text holds), and not where [kept] says no.
+        fun breaks(at: Int) = at == text.length || (at > 0 && space(at - 1) && kept?.invoke(at) != true)
         // Each line keeps the spaces it ends with, as a browser's does: typed at the end, they move the caret on; a
         // line break the text holds is not the line's.
-        val lines = (0 until whole.lineCount).map { line ->
-            var end = whole.getLineEnd(line, visibleEnd = false)
-            if (end > whole.getLineStart(line) && text[end - 1] == '\n') end--
-            whole.getLineStart(line) to end
+        val lines = ArrayList<Pair<Int, Int>>()
+        var laid = linesFrom(0, if (wraps) width - indent else width)
+        var k = 0
+        while (k < laid.size) {
+            val (start, end) = laid[k]
+            val next = laid.getOrNull(k + 1)?.first
+            val held = end > start && text[end - 1] == '\n'
+            if (next == null || held || !wraps || kept?.invoke(next) != true) {
+                lines += start to if (held) end - 1 else end
+                k++
+                // The first line laid out at its own width, the rest at the box's.
+                if (k == 1 && indent != 0 && next != null && wraps) {
+                    laid = linesFrom(next, width)
+                    k = 0
+                }
+                continue
+            }
+            // A break a browser would not make: back to the last space on the line, else on to the first after.
+            val back = (next - 1 downTo start + 1).firstOrNull(::breaks)
+            val at = back ?: (next + 1..text.length).first { breaks(it) || text[it - 1] == '\n' }
+            val newline = at > 0 && at < text.length && text[at - 1] == '\n'
+            lines += start to if (newline) at - 1 else at
+            if (at >= text.length) break
+            laid = linesFrom(at, width)
+            k = 0
         }
-        val visibleEnds = IntArray(lines.size) { whole.getLineEnd(it, visibleEnd = true).coerceIn(lines[it].first, lines[it].second) }
+        if (lines.isEmpty()) lines += 0 to 0
+        val visibleEnds = IntArray(lines.size) { i ->
+            var end = lines[i].second
+            while (end > lines[i].first && space(end - 1)) end--
+            end
+        }
         hits?.reset(lines.size)
         val laidOut = arrayOfNulls<TextLayoutResult>(lines.size)
         val placeables = subcompose(Unit) {
@@ -141,7 +185,7 @@ internal fun TextLines(
         val layoutWidth = if (width == Constraints.Infinity) placeables.indices.maxOfOrNull(::shownWidth) ?: 0 else width
         val height = (origin + tops[count]).roundToInt() - origin.roundToInt()
         val xs = IntArray(placeables.size) { i ->
-            when (style.textAlign) {
+            (if (i == 0) indent else 0) + when (style.textAlign) {
                 TextAlign.Center -> (layoutWidth - shownWidth(i)) / 2
                 TextAlign.End, TextAlign.Right -> layoutWidth - shownWidth(i)
                 else -> 0

@@ -808,6 +808,14 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
         pointerIcon = if (link != null) PointerIcon.Hand else PointerIcon.Text
     }
 
+    /** Follows [link]: a footnote's reference and its back-link put the caret at each other; any other is [onLink]'s. */
+    private fun follow(link: String) {
+        val (index, node) = footnoteTarget(items.map { it.node }, link) ?: return onLink(link)
+        val offset = (startOf(node) ?: return) + items[index].shift
+        editor.selectOne(editor.buffer.placeOf(offset))
+        reveal()
+    }
+
     /** Index in [items] of the block containing [offset], or the next one. */
     private fun itemIndexOf(offset: Int): Int {
         for ((index, entry) in items.withIndex()) {
@@ -1006,7 +1014,7 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
                     if (modifiers.pointerCtrl && clicks == 1) {
                         val link = linkAt(point)
                         if (link != null) {
-                            onLink(link)
+                            follow(link)
                             change.consume()
                             continue
                         }

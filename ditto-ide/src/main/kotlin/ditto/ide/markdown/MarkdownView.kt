@@ -85,6 +85,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.commonmark.ext.footnotes.FootnoteDefinition
 import org.commonmark.ext.footnotes.FootnoteReference
@@ -154,13 +155,20 @@ fun MarkdownView(
     }
     val document = state.document
     val blocks = remember(document) { document?.let(::topBlocks).orEmpty() }
-    val context = remember(look, theme, base, onLink) { RenderContext(look, theme, base, onLink) }
+    val list = rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val currentBlocks by androidx.compose.runtime.rememberUpdatedState(blocks)
+    // A footnote's reference and its back-link scroll to each other; any other link is the host's to follow.
+    val follow = remember(onLink) {
+        { link: String -> footnoteTarget(currentBlocks, link)?.let { (index, _) -> scope.launch { list.animateScrollToItem(index) } } ?: onLink(link); Unit }
+    }
+    val context = remember(look, theme, base, follow) { RenderContext(look, theme, base, follow) }
     // Where each block begins, at fractions of a pixel, as the blocks before it were laid out: each is drawn from the
     // whole pixel nearest, so code lines of 19.72 px do not lose a pixel every few lines as whole-pixel blocks would.
     val starts = remember(document) { BlockStarts() }
     Box(modifier.background(look.background)) {
         SelectionContainer {
-            LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PAGE_PADDING) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PAGE_PADDING) {
                 itemsIndexed(blocks) { index, block ->
                     TopBlock(index, starts, context.gapAbove(blocks.getOrNull(index - 1), block), 0f) { exact -> Block(block, context, Nest(), exact) }
                 }
@@ -232,6 +240,29 @@ internal fun topBlocks(document: Node): List<Node> {
     for (child in children(document)) if (child is FootnoteDefinition) footnotes += child else blocks += child
     if (footnotes.isNotEmpty()) blocks += Footnotes(footnotes)
     return blocks
+}
+
+/** GitHub's anchors: a footnote's, which its references link to, and its first reference's, which it links back to. */
+internal fun footnoteAnchor(label: String) = "$FOOTNOTE_ANCHOR$label"
+internal fun referenceAnchor(label: String) = "$REFERENCE_ANCHOR$label"
+private const val FOOTNOTE_ANCHOR = "#user-content-fn-"
+private const val REFERENCE_ANCHOR = "#user-content-fnref-"
+
+/**
+ * Where [link] points among [blocks], the document's top-level blocks, where it is a footnote's anchor or its first
+ * reference's: the top-level block's index and the node itself; null for any other link.
+ */
+internal fun footnoteTarget(blocks: List<Node>, link: String): Pair<Int, Node>? = when {
+    link.startsWith(FOOTNOTE_ANCHOR) -> {
+        val label = link.removePrefix(FOOTNOTE_ANCHOR)
+        blocks.withIndex().firstNotNullOfOrNull { (index, block) -> (block as? Footnotes)?.definitions?.firstOrNull { it.label == label }?.let { index to it } }
+    }
+    link.startsWith(REFERENCE_ANCHOR) -> {
+        val label = link.removePrefix(REFERENCE_ANCHOR)
+        fun find(node: Node): Node? = if (node is FootnoteReference && node.label == label) node else children(node).firstNotNullOfOrNull(::find)
+        blocks.withIndex().firstNotNullOfOrNull { (index, block) -> if (block is Footnotes) null else find(block)?.let { index to it } }
+    }
+    else -> null
 }
 
 /** The footnotes' section, drawn after the rest. */
@@ -328,18 +359,18 @@ private fun Column(gaps: FloatArray, exact: Exact, modifier: Modifier = Modifier
 
 /** Blocks one after another, the margins between them collapsed, those at the ends left to the box that holds them. */
 @Composable
-private fun Blocks(nodes: List<Node>, context: RenderContext, nest: Nest, exact: Exact) {
+private fun Blocks(nodes: List<Node>, context: RenderContext, nest: Nest, exact: Exact, firstLine: Float = 0f) {
     val gaps = FloatArray(nodes.size) { index -> if (index == 0) 0f else collapse(context.margins(nodes[index - 1], nest).bottom, context.margins(nodes[index], nest).top) }
     Column(gaps, exact, Modifier.fillMaxWidth()) {
         for (node in nodes) {
             val inner = remember(node) { Exact() }
-            Box(Modifier.fillMaxWidth().then(ExactData(inner))) { Block(node, context, nest, inner) }
+            Box(Modifier.fillMaxWidth().then(ExactData(inner))) { Block(node, context, nest, inner, if (node === nodes.first()) firstLine else 0f) }
         }
     }
 }
 
 @Composable
-internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact) {
+internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact, firstLine: Float = 0f) {
     val look = context.look
     // Live view: rules, tables, link definitions and HTML blocks show their source while a caret is in them. Table
     // cells are edited in place.
@@ -354,7 +385,7 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact)
     when (node) {
         is Gap -> Inline(node, context, bodyStyle(look), exact)
         is Heading -> Heading(node, context, exact)
-        is Paragraph -> Inline(node, context, bodyStyle(look), exact)
+        is Paragraph -> Inline(node, context, bodyStyle(look), exact, firstLine = firstLine)
         is BulletList, is OrderedList -> ListBlock(node as ListBlock, context, nest, exact)
         // GitHub's: a line a quarter em wide down its left, its text 1em inside that and 1em from the right.
         is BlockQuote -> Box(
@@ -439,10 +470,10 @@ private fun ListBlock(list: ListBlock, context: RenderContext, nest: Nest, exact
                     list is OrderedList -> Number(ordinal(start + index, inner.lists) + ".", look, indent, itemExact)
                     else -> Box(Modifier.width(indent.dp).height(look.lineHeight.dp), contentAlignment = Alignment.CenterEnd) { Bullet(bullets, look.foreground) }
                 }
-                // A task's text follows its box as GitHub's inline checkbox has it: 1.4em back, the box's 13 px,
-                // 0.2em, then a space.
-                val start = if (task == null) indent else indent - 1.4f * look.fontSize + 13f + 0.2f * look.fontSize + CssText.metrics(look.bodyFamilyName, look.fontSize).space
-                Box(Modifier.padding(start = start.dp)) { Blocks(content, context, inner, itemExact) }
+                // A task's first line follows its box as GitHub's inline checkbox has it: 1.4em back, the box's 13 px,
+                // 0.2em, then a space; the lines after it stand at the item's indent.
+                val firstLine = if (task == null) 0f else -1.4f * look.fontSize + 13f + 0.2f * look.fontSize + CssText.metrics(look.bodyFamilyName, look.fontSize).space
+                Box(Modifier.padding(start = indent.dp)) { Blocks(content, context, inner, itemExact, firstLine) }
             }
         }
     }
@@ -762,7 +793,8 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
         }
     }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val texts = remember(table, look) { cells.map { (cell, _) -> InlineBuilder(context).build(cell).text } }
+    val builts = remember(table, look) { cells.map { (cell, _) -> InlineBuilder(context).build(cell) } }
+    val texts = builts.map { it.text }
     Layout(
         content = {
             for ((cell, style) in cells) {
@@ -787,10 +819,16 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
         for ((index, text) in texts.withIndex()) {
             val style = cells[index].second.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
             val natural = measurer.measure(text, style, softWrap = false, density = this).size.width
-            // The longest run of the cell's text between spaces, as wide as it is set, is as narrow as the cell goes.
-            val word = Regex("\\S+").findAll(text.text).maxOfOrNull { run ->
-                measurer.measure(text.subSequence(run.range.first, run.range.last + 1), style, softWrap = false, density = this).size.width
-            } ?: 0
+            // The longest run of the cell's text between the spaces a line may end at (not code's or keys' padding),
+            // as wide as it is set, is as narrow as the cell goes.
+            val padding = builts[index].boxes.flatMapTo(HashSet()) { (from, to) -> listOf(from, to - 1) }
+            var word = 0
+            var from = 0
+            for (at in 0..text.length) {
+                if (at < text.length && (!text[at].isWhitespace() || at in padding)) continue
+                if (at > from) word = max(word, measurer.measure(text.subSequence(from, at), style, softWrap = false, density = this).size.width)
+                from = at + 1
+            }
             most[index % columns] = max(most[index % columns], natural + pad)
             least[index % columns] = max(least[index % columns], word + pad)
         }
@@ -872,7 +910,7 @@ private const val FOOTNOTE_INDENT = 16f
  * selections are drawn.
  */
 @Composable
-private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: Exact, lineHeight: Float = context.look.lineHeight, extra: Float = 0f, inset: Float = 0f) {
+private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: Exact, lineHeight: Float = context.look.lineHeight, extra: Float = 0f, inset: Float = 0f, firstLine: Float = 0f) {
     val look = context.look
     val live = context.live
     val revealed by if (live == null) remember { mutableStateOf(emptySet<Node>()) } else remember(node, live.entry) { derivedStateOf { live.state.revealedIn(node, live.entry.shift) } }
@@ -893,9 +931,23 @@ private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: 
         val codeAbove = CssText.metrics(look.codeFamilyName, codeSize).baseline(codeLine)
         built.boxes.filter { it.third == BoxKind.CODE }.map { (from, to) -> InlineBox(from, to, codeAbove, codeLine - codeAbove) }
     }
+    // Where Chromium would not end a line that Compose would: after a `/` that a word follows, and between inline
+    // code or a key and its padding, or the padding and the text it touches.
+    val kept = remember(built) {
+        val text = built.text.text
+        val held = HashSet<Int>()
+        for ((from, to) in built.boxes) {
+            held += from + 1
+            held += to - 1
+            if (from > 0 && !text[from - 1].isWhitespace()) held += from
+            if (to < text.length && !text[to].isWhitespace()) held += to
+        }
+        val kept: (Int) -> Boolean = { at -> at in held || (at > 0 && at < text.length && text[at - 1] == '/' && !text[at].isWhitespace()) }
+        kept
+    }
     TextLines(
         built.text, style, lineHeight, baseline, place = exact, report = exact,
-        modifier = Modifier.fillMaxWidth(), inset = inset, extra = extra, boxes = codeBoxes,
+        modifier = Modifier.fillMaxWidth(), inset = inset, extra = extra, boxes = codeBoxes, kept = kept, firstLine = firstLine,
         inlineContent = inlineContent(built, look),
         decorate = { layout, start -> drawBoxes(layout, start, built.boxes, look, CodeSet.of(node)) },
         leaf = leaf,
@@ -1027,6 +1079,9 @@ private const val PAD = "pad"
 private const val KEY_PAD = "key"
 
 private const val HEADING_PAD = "heading pad"
+
+/** What a footnote's link back to its reference shows. */
+private const val BACK_LINK = "↩"
 
 /**
  * How GitHub sets inline code: in text 85% of the text's size, padded 0.2 of its em above and below and 0.4 either
@@ -1247,8 +1302,30 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
             if (show && heading != null && from != null && to != null) markup(from, startOf(node.firstChild) ?: to)
             for (child in children(node)) inline(child)
             if (show && heading != null && from != null && to != null && node.firstChild != null) markup(endOf(node.lastChild) ?: to, to)
+            // A footnote ends with a link back to its reference, as GitHub's does: a space, then ↩.
+            val definition = node.parent as? FootnoteDefinition
+            if (definition != null && node is Paragraph && node.next == null && !show) {
+                val start = length
+                append(' ')
+                jump(referenceAnchor(definition.label)) { withStyle(SpanStyle(color = look.link)) { append(BACK_LINK) } }
+                stands(start, 1 + BACK_LINK.length, to, to)
+            }
         }
         return BuiltInline(text, boxes, images, map, links)
+    }
+
+    /**
+     * Appends what [content] appends as a link to [destination] in the document itself: in the preview one clicked, in
+     * the live view one Ctrl+clicked.
+     */
+    private fun AnnotatedString.Builder.jump(destination: String, content: AnnotatedString.Builder.() -> Unit) {
+        if (live == null) {
+            withLink(LinkAnnotation.Clickable(destination, TextLinkStyles(hoveredStyle = SpanStyle(textDecoration = TextDecoration.Underline))) { context.onLink(destination) }) { content() }
+        } else {
+            val start = length
+            content()
+            links += LinkSpan(start, length, destination)
+        }
     }
 
     /** Appends source [from]..[to] verbatim in the markup colour. */
@@ -1379,7 +1456,9 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
                 else {
                     val start = length
                     // GitHub's: [1], 75% of the text, raised a third of the text's em (`vertical-align: super`).
-                    withStyle(SpanStyle(color = look.link, baselineShift = BaselineShift(1f / 3f / 0.75f), fontSize = (0.75f * size).sp)) { append("[${node.label}]") }
+                    jump(footnoteAnchor(node.label)) {
+                        withStyle(SpanStyle(color = look.link, baselineShift = BaselineShift(1f / 3f / 0.75f), fontSize = (0.75f * size).sp)) { append("[${node.label}]") }
+                    }
                     stands(start, node.label.length + 2, from, to)
                 }
             }

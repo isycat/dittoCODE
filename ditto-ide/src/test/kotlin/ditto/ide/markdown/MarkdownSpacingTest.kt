@@ -62,5 +62,16 @@ class MarkdownSpacingTest {
         assertEquals(19.71875f, look.codeLineHeight)
     }
 
+    @Test
+    fun aFootnotesReferenceAndItsBackLinkPointAtEachOther() {
+        val (definitionAt, definition) = footnoteTarget(sample, footnoteAnchor("1"))!!
+        assertEquals(sample.lastIndex, definitionAt)
+        assertEquals("1", (definition as org.commonmark.ext.footnotes.FootnoteDefinition).label)
+        val (referenceAt, reference) = footnoteTarget(sample, referenceAnchor("1"))!!
+        assertEquals(sample.lastIndex - 1, referenceAt)
+        assertEquals("1", (reference as org.commonmark.ext.footnotes.FootnoteReference).label)
+        assertEquals(null, footnoteTarget(sample, "https://example.com"))
+    }
+
     private fun children(node: Node): List<Node> = generateSequence(node.firstChild) { it.next }.toList()
 }
