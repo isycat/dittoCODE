@@ -128,11 +128,115 @@ class TextChange private constructor(val start: Place, private val taken: Side, 
  * Read and changed on the interface's thread; a [snapshot] of its lines is what other threads read.
  */
 class TextBuffer(text: String = "") {
-    /** Lines [lines] 0 until [count]; [chars] their lengths summed. Never changed once [shared]: a change copies it. */
-    internal class Block(@JvmField val lines: Array<String?>, @JvmField var count: Int, @JvmField var chars: Int) {
+    /**
+     * Lines 0 until [count]; [chars] their lengths summed. Held either packed, as one string of the lines joined by `\n`
+     * ([packed], line i from [starts] i to [starts] i + 1 less its break), or as one string per line ([lines]), or both
+     * while lines read from a packed block are kept. A 100 MB text packed costs its characters and an int per line, not
+     * a string object per line. Its lines never change once [shared] (a change copies it); only how it holds them does,
+     * on the interface's thread, publishing the new form before taking the old away, so another thread reads either.
+     */
+    internal class Block(@Volatile @JvmField var lines: Array<String?>?, @JvmField var count: Int, @JvmField var chars: Int) {
         @JvmField var shared = false
 
-        fun copy(capacity: Int = lines.size): Block = Block(lines.copyOf(maxOf(capacity, count)), count, chars)
+        // Written before [packed], which publishes both.
+        @JvmField var starts: IntArray? = null
+        @Volatile @JvmField var packed: String? = null
+
+        // When the interface's thread last read its [lines]; for which to pack again.
+        @JvmField var read = 0L
+
+        /** Line [i]: a new string where the block is packed alone. */
+        fun line(i: Int): String {
+            val lines = lines
+            if (lines != null) return lines[i]!!
+            val text = packed!!
+            val s = starts!!
+            return text.substring(s[i], s[i + 1] - 1)
+        }
+
+        fun lengthOf(i: Int): Int {
+            val lines = lines
+            if (lines != null) return lines[i]!!.length
+            packed!!
+            val s = starts!!
+            return s[i + 1] - s[i] - 1
+        }
+
+        /** Its lines as strings, made from [packed] where it holds none yet; [packed] is kept. */
+        fun unpacked(): Array<String?> {
+            lines?.let { return it }
+            val text = packed!!
+            val s = starts!!
+            val made = arrayOfNulls<String>(count + count / 4)
+            for (i in 0 until count) made[i] = text.substring(s[i], s[i + 1] - 1)
+            lines = made
+            return made
+        }
+
+        /** Its lines as strings to change in place: unpacked, the packed text dropped as it would go out of date. Never on a [shared] block. */
+        fun changing(): Array<String?> {
+            val made = unpacked()
+            packed = null
+            starts = null
+            return made
+        }
+
+        /**
+         * Holds its lines packed alone again, joining them first where it was changed since it was packed. A block
+         * holding a long line keeps its strings: theirs is the text's own size, and what was laid out or read for a
+         * long line is kept with its string.
+         */
+        fun pack() {
+            val lines = lines ?: return
+            for (i in 0 until count) if (lines[i]!!.length > LaidLine.LONG_LINE) return
+            if (packed == null) {
+                val s = IntArray(count + 1)
+                val out = StringBuilder(chars + count)
+                for (i in 0 until count) {
+                    if (i > 0) out.append('\n')
+                    s[i] = out.length
+                    out.append(lines[i])
+                }
+                s[count] = out.length + 1
+                starts = s
+                packed = out.toString()
+            }
+            this.lines = null
+        }
+
+        /** Hands line [i]'s characters to [each] as a string and the range of it the line takes, making nothing. */
+        inline fun <R> region(i: Int, each: (String, Int, Int) -> R): R {
+            val lines = lines
+            if (lines != null) {
+                val line = lines[i]!!
+                return each(line, 0, line.length)
+            }
+            val text = packed!!
+            val s = starts!!
+            return each(text, s[i], s[i + 1] - 1)
+        }
+
+        /** Copies [n] of its lines from [from] into [into] at [at], as strings; the block itself keeps how it holds them. */
+        fun copyLines(from: Int, into: Array<String?>, at: Int, n: Int) {
+            val lines = lines
+            if (lines != null) {
+                System.arraycopy(lines, from, into, at, n)
+                return
+            }
+            val text = packed!!
+            val s = starts!!
+            for (i in 0 until n) into[at + i] = text.substring(s[from + i], s[from + i + 1] - 1)
+        }
+
+        fun copy(capacity: Int = count + count / 4): Block = Block(arrayOfNulls<String>(maxOf(capacity, count)).also { copyLines(0, it, 0, count) }, count, chars)
+
+        companion object {
+            /** [count] lines packed: [text] their lines joined by `\n`, [starts] where each begins, and one past the last's end. */
+            fun packed(text: String, starts: IntArray, count: Int, chars: Int): Block = Block(null, count, chars).also {
+                it.starts = starts
+                it.packed = text
+            }
+        }
     }
 
     private var blocks: Array<Block?> = arrayOfNulls(4)
@@ -162,19 +266,58 @@ class TextBuffer(text: String = "") {
 
     private val listeners = ArrayList<(TextChange) -> Unit>()
 
-    init {
-        setText(text)
-    }
-
     /** Line [index], without its line break. */
     fun line(index: Int): String {
         if (index < 0 || index >= lineCount) throw IndexOutOfBoundsException("line $index of $lineCount")
         val b = blockOf(index)
-        return blocks[b]!!.lines[index - firstLines[b]]!!
+        val block = blocks[b]!!
+        block.read = ++reads
+        val lines = block.lines ?: unpack(block)
+        return lines[index - firstLines[b]]!!
     }
 
-    /** How long line [index] is. */
-    fun lineLength(index: Int): Int = line(index).length
+    /** How long line [index] is, making nothing. */
+    fun lineLength(index: Int): Int {
+        if (index < 0 || index >= lineCount) throw IndexOutOfBoundsException("line $index of $lineCount")
+        val b = blockOf(index)
+        return blocks[b]!!.lengthOf(index - firstLines[b])
+    }
+
+    // Reads counted, for which blocks were read longest ago; the blocks holding a string per line, at most [UNPACKED].
+    private var reads = 0L
+    private val unpacked = ArrayList<Block>()
+
+    /** How many blocks may hold a string per line at once; fewer in tests, to pack and unpack often. */
+    internal var unpackedMost = UNPACKED
+
+    init {
+        setText(text)
+    }
+
+    /** [block]'s lines as strings, the block read longest ago of those holding them packed alone again past [UNPACKED]. */
+    private fun unpack(block: Block): Array<String?> {
+        held(block)
+        return block.unpacked()
+    }
+
+    /** Lets go of [block], taken out of the text: no longer counted as unpacked, and packed again where a [snapshot] still holds it. */
+    private fun gone(block: Block) {
+        if (!unpacked.remove(block)) return
+        if (block.shared) block.pack()
+    }
+
+    /** Counts [block] among those holding a string per line, packing the one read longest ago where too many are. */
+    private fun held(block: Block) {
+        block.read = ++reads
+        unpacked += block
+        if (unpacked.size <= unpackedMost) return
+        var oldest = 0
+        for (i in 1 until unpacked.size) if (unpacked[i].read < unpacked[oldest].read) oldest = i
+        val gone = unpacked[oldest]
+        unpacked[oldest] = unpacked[unpacked.lastIndex]
+        unpacked.removeAt(unpacked.lastIndex)
+        gone.pack()
+    }
 
     /** The last place in the text. */
     val end: Place get() = Place(lineCount - 1, lineLength(lineCount - 1))
@@ -184,10 +327,10 @@ class TextBuffer(text: String = "") {
         get() {
             val out = StringBuilder(length)
             var first = true
-            forEachLine(0, lineCount - 1) { line ->
+            forEachLine(0, lineCount - 1) { line, start, end ->
                 if (!first) out.append('\n')
                 first = false
-                out.append(line)
+                out.append(line, start, end)
             }
             return out.toString()
         }
@@ -202,22 +345,21 @@ class TextBuffer(text: String = "") {
         if (a.line == b.line) return line(a.line).substring(a.column, b.column)
         val out = StringBuilder()
         out.append(line(a.line), a.column, lineLength(a.line))
-        if (b.line - 1 > a.line) forEachLine(a.line + 1, b.line - 1) { out.append('\n').append(it) }
+        if (b.line - 1 > a.line) forEachLine(a.line + 1, b.line - 1) { line, start, end -> out.append('\n').append(line, start, end) }
         out.append('\n').append(line(b.line), 0, b.column)
         return out.toString()
     }
 
-    /** Hands lines [from] to [to] (both included), in order, to [each], a block at a time. */
-    private inline fun forEachLine(from: Int, to: Int, each: (String) -> Unit) {
+    /** Hands lines [from] to [to] (both included), in order, to [each] as a string and the range of it the line takes, making nothing. */
+    private inline fun forEachLine(from: Int, to: Int, each: (String, Int, Int) -> Unit) {
         if (from > to) return
         var b = blockOf(from)
         var i = from - firstLines[b]
         var left = to - from + 1
         while (left > 0) {
             val block = blocks[b]!!
-            val lines = block.lines
             while (i < block.count && left > 0) {
-                each(lines[i]!!)
+                block.region(i, each)
                 i++
                 left--
             }
@@ -233,14 +375,14 @@ class TextBuffer(text: String = "") {
     fun regionMatches(from: Int, to: Int, other: String, at: Int): Boolean {
         var o = at
         var first = true
-        forEachLine(from, to) { line ->
+        forEachLine(from, to) { line, start, end ->
             if (!first) {
                 if (o >= other.length || other[o] != '\n') return false
                 o++
             }
             first = false
-            if (!other.regionMatches(o, line, 0, line.length)) return false
-            o += line.length
+            if (!other.regionMatches(o, line, start, end - start)) return false
+            o += end - start
         }
         return true
     }
@@ -248,16 +390,43 @@ class TextBuffer(text: String = "") {
     /** Whether the whole text is [other], compared in place ([regionMatches]). */
     fun contentEquals(other: String): Boolean = other.length == length && regionMatches(0, lineCount - 1, other, 0)
 
-    /** Whether the whole text is [other]'s lines, compared line by line: lines a [snapshot] still shares are the same object, so cost nothing. */
+    /** Whether the whole text is [other]'s lines, compared line by line: compared in place. */
     fun contentEquals(other: List<String>): Boolean = other.size == lineCount && linesMatch(0, lineCount - 1, other)
 
     /** Whether lines [from] to [to] are [other]'s lines of the same numbers. */
     fun linesMatch(from: Int, to: Int, other: List<String>): Boolean {
         if (to >= other.size) return false
+        if (other is Lines) return linesMatch(from, to, other)
         var i = from
-        forEachLine(from, to) { line ->
+        forEachLine(from, to) { line, start, end ->
             val them = other[i++]
-            if (line !== them && line != them) return false
+            if (line !== them && (them.length != end - start || !them.regionMatches(0, line, start, end - start))) return false
+        }
+        return true
+    }
+
+    /** [linesMatch] with a [snapshot]: a block it still shares at the same line is the same lines, and is passed over. */
+    private fun linesMatch(from: Int, to: Int, other: Lines): Boolean {
+        var i = from
+        var theirs = 0
+        while (i <= to) {
+            val b = blockOf(i)
+            val block = blocks[b]!!
+            val first = firstLines[b]
+            if (theirs >= other.blocks.size || i < other.firsts[theirs] || i >= other.firsts[theirs] + other.blocks[theirs].count) theirs = search(other.firsts, other.blocks.size, i)
+            val them = other.blocks[theirs]
+            val themFirst = other.firsts[theirs]
+            if (block === them && first == themFirst) {
+                i = first + block.count
+                continue
+            }
+            // Line by line to the end of whichever block ends first, each compared in place.
+            val end = minOf(to, first + block.count - 1, themFirst + them.count - 1)
+            while (i <= end) {
+                val same = block.region(i - first) { line, a, z -> them.region(i - themFirst) { other, c, y -> z - a == y - c && line.regionMatches(a, other, c, z - a) } }
+                if (!same) return false
+                i++
+            }
         }
         return true
     }
@@ -271,7 +440,7 @@ class TextBuffer(text: String = "") {
     }
 
     /** Lines as a [snapshot] holds them: blocks no change touches again. */
-    private class Lines(private val blocks: Array<Block>, private val firsts: IntArray, override val size: Int) : AbstractList<String>(), RandomAccess {
+    private class Lines(val blocks: Array<Block>, val firsts: IntArray, override val size: Int) : AbstractList<String>(), RandomAccess {
         private var last = 0
 
         override fun get(index: Int): String {
@@ -281,7 +450,8 @@ class TextBuffer(text: String = "") {
                 b = search(firsts, blocks.size, index)
                 last = b
             }
-            return blocks[b].lines[index - firsts[b]]!!
+            // Never unpacks: a string made for this read alone where the block is packed.
+            return blocks[b].line(index - firsts[b])
         }
     }
 
@@ -297,8 +467,7 @@ class TextBuffer(text: String = "") {
         val b = blockOf(at.line)
         val block = blocks[b]!!
         var offset = firstOffsets[b]
-        val lines = block.lines
-        for (i in 0 until at.line - firstLines[b]) offset += lines[i]!!.length + 1
+        for (i in 0 until at.line - firstLines[b]) offset += block.lengthOf(i) + 1
         return offset + at.column
     }
 
@@ -308,16 +477,15 @@ class TextBuffer(text: String = "") {
         val at = offset.coerceIn(0, length)
         val b = search(firstOffsets, blockCount, at)
         val block = blocks[b]!!
-        val lines = block.lines
         var start = firstOffsets[b]
         var i = 0
-        while (i < block.count - 1 && start + lines[i]!!.length < at) {
-            start += lines[i]!!.length + 1
+        while (i < block.count - 1 && start + block.lengthOf(i) < at) {
+            start += block.lengthOf(i) + 1
             i++
         }
         // At a line's break: the place at that line's end.
         val line = firstLines[b] + i
-        return Place(line, (at - start).coerceAtMost(lines[i]!!.length))
+        return Place(line, (at - start).coerceAtMost(block.lengthOf(i)))
     }
 
     /** The block holding line [index], the blocks' starts worked out first where a change left them unknown. */
@@ -403,22 +571,38 @@ class TextBuffer(text: String = "") {
     private fun setText(text: String) {
         lineSeparator = separatorOf(text)
         val clean = normalise(text)
-        val parts = clean.split('\n')
-        blockCount = (parts.size + BLOCK - 1) / BLOCK
-        blocks = arrayOfNulls(maxOf(4, blockCount + blockCount / 4))
-        for (b in 0 until blockCount) {
-            val from = b * BLOCK
-            val count = minOf(BLOCK, parts.size - from)
-            val lines = arrayOfNulls<String>(count + count / 4)
-            var chars = 0
-            for (i in 0 until count) {
-                val line = parts[from + i]
-                lines[i] = line
-                chars += line.length
+        // Packed a block at a time: no string per line is made until a line is read.
+        val made = ArrayList<Block>(clean.length / (BLOCK * 16) + 1)
+        var from = 0
+        var lines = 0
+        while (true) {
+            val starts = IntArray(BLOCK + 1)
+            var count = 0
+            var at = from
+            var last = false
+            while (count < BLOCK) {
+                starts[count++] = at - from
+                val end = clean.indexOf('\n', at)
+                if (end < 0) {
+                    at = clean.length
+                    last = true
+                    break
+                }
+                at = end + 1
             }
-            blocks[b] = Block(lines, count, chars)
+            // The block's text runs to the break after its last line, which it leaves out.
+            val end = if (last) clean.length else at - 1
+            starts[count] = end - from + 1
+            made += Block.packed(clean.substring(from, end), if (count == BLOCK) starts else starts.copyOf(count + 1), count, end - from - (count - 1))
+            lines += count
+            from = at
+            if (last) break
         }
-        lineCount = parts.size
+        blockCount = made.size
+        blocks = arrayOfNulls(maxOf(4, blockCount + blockCount / 4))
+        for (i in made.indices) blocks[i] = made[i]
+        unpacked.clear()
+        lineCount = lines
         length = clean.length
         known = false
         lastBlock = 0
@@ -432,12 +616,18 @@ class TextBuffer(text: String = "") {
         val local = at - first
         if (local + remove <= block.count) {
             // Within one block, as nearly every change is.
+            if (block.lines == null) held(block)
+            var lines = block.changing()
             var chars = block.chars
-            for (i in local until local + remove) chars -= block.lines[i]!!.length
+            for (i in local until local + remove) chars -= lines[i]!!.length
             for (line in insert) chars += line!!.length
             val count = block.count - remove + insert.size
-            if (count > block.lines.size) block = Block(block.lines.copyOf(count + count / 2), block.count, block.chars).also { blocks[b] = it }
-            val lines = block.lines
+            if (count > lines.size) {
+                gone(block)
+                block = Block(lines.copyOf(count + count / 2), block.count, block.chars).also { blocks[b] = it }
+                held(block)
+                lines = block.lines!!
+            }
             System.arraycopy(lines, local + remove, lines, local + insert.size, block.count - local - remove)
             System.arraycopy(insert, 0, lines, local, insert.size)
             if (count < block.count) java.util.Arrays.fill(lines, count, block.count, null)
@@ -454,12 +644,13 @@ class TextBuffer(text: String = "") {
         val lastBlock = blocks[last]!!
         val keptAfter = lastBlock.count - (at + remove - lastFirst)
         val merged = arrayOfNulls<String>(local + insert.size + keptAfter)
-        System.arraycopy(block.lines, 0, merged, 0, local)
+        block.copyLines(0, merged, 0, local)
         System.arraycopy(insert, 0, merged, local, insert.size)
-        System.arraycopy(lastBlock.lines, lastBlock.count - keptAfter, merged, local + insert.size, keptAfter)
+        lastBlock.copyLines(lastBlock.count - keptAfter, merged, local + insert.size, keptAfter)
         var chars = 0
         for (line in merged) chars += line!!.length
         val made = Block(merged, merged.size, chars)
+        held(made)
         replaceBlocks(b, last - b + 1, made)
         lineCount += insert.size - remove
         known = false
@@ -470,7 +661,7 @@ class TextBuffer(text: String = "") {
      * Puts [first], the lines of [middle] and [last] in place of [remove] lines from [at]: the blocks of [middle] go in
      * as they are, shared, so a later edit of one copies it first; only the blocks at the two ends are made anew.
      */
-    private fun spliceBlocks(at: Int, remove: Int, first: String, middle: Array<Block>, last: String) {
+    private fun spliceBlocks(at: Int, remove: Int, firstLine: String, middle: Array<Block>, lastLine: String) {
         val b = blockOf(at)
         val local = at - firstLines[b]
         val lastB = blockOf(at + remove - 1)
@@ -478,17 +669,19 @@ class TextBuffer(text: String = "") {
         val keptAfter = lastBlock.count - (at + remove - firstLines[lastB])
         val before = blocks[b]!!
         val head = arrayOfNulls<String>(local + 1 + BLOCK / 4)
-        System.arraycopy(before.lines, 0, head, 0, local)
-        head[local] = first
-        var headChars = first.length
+        before.copyLines(0, head, 0, local)
+        head[local] = firstLine
+        var headChars = firstLine.length
         for (i in 0 until local) headChars += head[i]!!.length
         val tail = arrayOfNulls<String>(keptAfter + 1 + BLOCK / 4)
-        tail[0] = last
-        System.arraycopy(lastBlock.lines, lastBlock.count - keptAfter, tail, 1, keptAfter)
-        var tailChars = last.length
+        tail[0] = lastLine
+        lastBlock.copyLines(lastBlock.count - keptAfter, tail, 1, keptAfter)
+        var tailChars = lastLine.length
         for (i in 1..keptAfter) tailChars += tail[i]!!.length
         for (block in middle) block.shared = true
-        replaceBlocks(b, lastB - b + 1, Block(head, local + 1, headChars), *middle, Block(tail, keptAfter + 1, tailChars))
+        val first = Block(head, local + 1, headChars).also { held(it) }
+        val end = Block(tail, keptAfter + 1, tailChars).also { held(it) }
+        replaceBlocks(b, lastB - b + 1, first, *middle, end)
         lineCount += 2 + middle.sumOf { it.count } - remove
         settle(b + 1 + middle.size)
         settle(b)
@@ -498,11 +691,16 @@ class TextBuffer(text: String = "") {
     private fun own(b: Int): Block {
         val block = blocks[b]!!
         if (!block.shared) return block
-        return block.copy().also { blocks[b] = it }
+        return block.copy().also {
+            blocks[b] = it
+            gone(block)
+            held(it)
+        }
     }
 
     /** Puts [with] in place of [count] blocks from [at]. */
     private fun replaceBlocks(at: Int, count: Int, vararg with: Block) {
+        for (b in at until at + count) blocks[b]!!.let { old -> if (with.none { it === old }) gone(old) }
         val delta = with.size - count
         if (blockCount + delta > blocks.size) blocks = blocks.copyOf(blockCount + delta + blockCount / 2)
         System.arraycopy(blocks, at + count, blocks, at + with.size, blockCount - at - count)
@@ -523,11 +721,12 @@ class TextBuffer(text: String = "") {
                     val from = p * block.count / parts
                     val to = (p + 1) * block.count / parts
                     val lines = arrayOfNulls<String>((to - from) + (to - from) / 4)
-                    System.arraycopy(block.lines, from, lines, 0, to - from)
+                    block.copyLines(from, lines, 0, to - from)
                     var chars = 0
                     for (i in 0 until to - from) chars += lines[i]!!.length
                     Block(lines, to - from, chars)
                 }
+                for (part in made) held(part)
                 replaceBlocks(b, 1, *made)
             }
             block.count == 0 && blockCount > 1 -> replaceBlocks(b, 1)
@@ -536,9 +735,11 @@ class TextBuffer(text: String = "") {
                 val (left, right) = if (with > b) block to blocks[with]!! else blocks[with]!! to block
                 if (left.count + right.count <= 2 * BLOCK) {
                     val lines = arrayOfNulls<String>(left.count + right.count + BLOCK / 4)
-                    System.arraycopy(left.lines, 0, lines, 0, left.count)
-                    System.arraycopy(right.lines, 0, lines, left.count, right.count)
-                    replaceBlocks(minOf(b, with), 2, Block(lines, left.count + right.count, left.chars + right.chars))
+                    left.copyLines(0, lines, 0, left.count)
+                    right.copyLines(0, lines, left.count, right.count)
+                    val joined = Block(lines, left.count + right.count, left.chars + right.chars)
+                    held(joined)
+                    replaceBlocks(minOf(b, with), 2, joined)
                 }
             }
         }
@@ -547,6 +748,9 @@ class TextBuffer(text: String = "") {
     companion object {
         /** How many lines a block holds, about: a change copies at most twice this many references. */
         private const val BLOCK = 1024
+
+        /** How many blocks hold a string per line at most (those read or changed last): about 64K lines' strings. */
+        private const val UNPACKED = 64
 
         /** Lines [from] to before [to] of [lines] as blocks, on any thread: what a [TextChange] made ahead puts in at once. */
         internal fun blocksOf(lines: Array<String?>, from: Int, to: Int): Array<Block> {

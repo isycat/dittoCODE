@@ -130,16 +130,15 @@ class LineRows(private val buffer: TextBuffer) : Rows {
  * Lines wrapped at [width] cells as VS Code wraps them by default (`editor.wordWrap` on, its `simple` strategy: every
  * character a cell, a tab to its stop): a row breaks after a space or one of the characters VS Code breaks after, or
  * before one it breaks before, else, where a word is longer than a row, inside it; rows after a line's first keep its
- * indent (`wrappingIndent: same`) where that leaves room. Each line's breaks are kept with the very text they were
- * found for: a buffer keeps a line's text where it did not change, so after a key only the lines it changed wrap
- * again, and where the rows begin is summed again from the first of them.
+ * indent (`wrappingIndent: same`) where that leaves room. Each line's breaks are kept, and told of each change,
+ * the rows move with it: after a key only the lines it changed wrap again, and where the rows begin is summed again
+ * from the first line whose rows moved. No line's text is kept here, so a huge text's lines stay packed.
  *
  * Told by [wrapped], a line longer than [LaidLine.LONG_LINE] wraps on a thread of its own, as the view draws on: until
  * it has, its rows are cut a row's characters at a time, and [wrapped] is called when its rows stand. Without it, every
  * line wraps where it is asked for.
  */
 class WrapRows(private val buffer: TextBuffer, val width: Int, private val wrapped: (() -> Unit)? = null) : Rows, AutoCloseable {
-    private var known = arrayOfNulls<String>(0)
     private var knownHints = arrayOfNulls<List<LineHint>>(0)
     private var hintsVersion = 0L
 
@@ -158,21 +157,16 @@ class WrapRows(private val buffer: TextBuffer, val width: Int, private val wrapp
         var done = false
     }
 
-    private var waiting = arrayOfNulls<LongWrap>(0)
+    // The long lines, wrapping or wrapped: what each was wrapped for, so a key in one moves its rows ([wrapAway]).
+    private var long = arrayOfNulls<LongWrap>(0)
 
     // Where one key changed a line within it since the rows were last built, by line, so a long line's rows before
     // it stand and those after it move with it while the line wraps again ([wrapAway]). A line changed more than once
     // (several carets) is marked -1, and edits across lines forget them all: their rows are cut by length instead.
-    private val editedAt = HashMap<Int, Int>()
-    private val edits = wrapped?.let {
-        buffer.listen { change ->
-            if (change.start.line == change.oldEnd.line && change.start.line == change.newEnd.line) {
-                editedAt.merge(change.start.line, change.start.column) { _, _ -> -1 }
-            } else {
-                editedAt.clear()
-            }
-        }
-    }
+    private val editedAt = HashMap<Int, Edit>()
+
+    /** A key's change within one line: from [column] on, the line [length] long before, wrapped at [breaks] then. */
+    private class Edit(val column: Int, val length: Int, val breaks: IntArray?)
     private val arrived = java.util.concurrent.atomic.AtomicInteger()
     private var adopted = 0
 
@@ -182,11 +176,30 @@ class WrapRows(private val buffer: TextBuffer, val width: Int, private val wrapp
             if (field == value) return
             field = value
             hintsVersion++
-            builtFor = -1
+            hintsChanged = true
         }
+    private var hintsChanged = false
+
+    // How many lines were wrapped with hints, at most: none, and a change need not look for them.
+    private var hintedLines = 0
+
+    // Each line's breaks, null where the line changed and wraps again; where rows begin, by line.
     private var lineBreaks = arrayOfNulls<IntArray>(0)
     private var starts = IntArray(1)
+
+    // Whether the rows were built once; the lines changed since (all wrap again from [dirtyFrom] to [dirtyTo] where
+    // their breaks are null), and the first line whose rows may begin elsewhere.
+    private var built = false
+    private var dirtyFrom = Int.MAX_VALUE
+    private var dirtyTo = -1
+    private var movedFrom = Int.MAX_VALUE
+
+    // The buffer's revision as last told here: rows asked for while a change is still being told are built anew.
+    private var heard = buffer.revision
     private var builtFor = -1L
+
+    // Told of each change as it is made, so only the lines it touched wrap again: no line is compared with what it was.
+    private val edits = buffer.listen(::moved)
 
     override val total: Int get() = ensure().let { starts[buffer.lineCount] }
 
@@ -214,85 +227,148 @@ class WrapRows(private val buffer: TextBuffer, val width: Int, private val wrapp
 
     override fun indent(line: Int): Int = indentOf(buffer.line(line))
 
-    private fun ensure() {
-        val came = arrived.get()
-        if (builtFor == buffer.revision && adopted == came) return
-        if (adopted != came) {
-            // A long line's rows stand now: what was built from the rows builds again.
-            adopted = came
-            hintsVersion++
+    /** Moves the lines' rows with [change] and marks the lines it touched to wrap again. */
+    private fun moved(change: TextChange) {
+        val told = heard
+        heard = buffer.revision
+        // Rows asked for while this change was being told were built anew for it already.
+        if (told == buffer.revision || !built) return
+        if (buffer.revision != told + 1) {
+            // A change made while another was being told: told here out of order, so the rows are built anew.
+            built = false
+            return
         }
-        val count = buffer.lineCount
-        val old = known.size
-        // The lines still the very text they were above and below what changed keep their breaks.
-        var top = 0
-        while (top < count && top < old && known[top] === buffer.line(top)) top++
-        var bottom = 0
-        while (bottom < count - top && bottom < old - top && known[old - 1 - bottom] === buffer.line(count - 1 - bottom)) bottom++
-        if (count != old) {
-            val nextKnown = arrayOfNulls<String>(count)
-            val nextHints = arrayOfNulls<List<LineHint>>(count)
-            val nextBreaks = arrayOfNulls<IntArray>(count)
-            val nextWaiting = arrayOfNulls<LongWrap>(count)
-            System.arraycopy(known, 0, nextKnown, 0, top)
-            System.arraycopy(knownHints, 0, nextHints, 0, top)
-            System.arraycopy(lineBreaks, 0, nextBreaks, 0, top)
-            System.arraycopy(waiting, 0, nextWaiting, 0, top)
-            System.arraycopy(known, old - bottom, nextKnown, count - bottom, bottom)
-            System.arraycopy(knownHints, old - bottom, nextHints, count - bottom, bottom)
-            System.arraycopy(lineBreaks, old - bottom, nextBreaks, count - bottom, bottom)
-            System.arraycopy(waiting, old - bottom, nextWaiting, count - bottom, bottom)
-            for (line in top until old - bottom) waiting[line]?.future?.cancel(false)
-            known = nextKnown
-            knownHints = nextHints
-            lineBreaks = nextBreaks
-            waiting = nextWaiting
+        val first = change.start.line
+        val oldEnd = change.oldEnd.line
+        val newEnd = change.newEnd.line
+        if (first == oldEnd && first == newEnd) {
+            val length = buffer.lineLength(first) - change.insertedLength + change.removedLength
+            editedAt.merge(first, Edit(change.start.column, length, lineBreaks[first])) { _, _ -> Edit(-1, 0, null) }
+        } else {
+            editedAt.clear()
+        }
+        val delta = newEnd - oldEnd
+        if (delta != 0) {
+            val old = lineBreaks.size
+            val count = old + delta
+            // The lines after the first that the change took out: their long lines no longer wrap.
+            for (line in first + 1..oldEnd) long[line]?.future?.cancel(false)
+            lineBreaks = shifted(lineBreaks, arrayOfNulls(count), first, oldEnd, newEnd)
+            knownHints = shifted(knownHints, arrayOfNulls(count), first, oldEnd, newEnd)
+            long = shifted(long, arrayOfNulls(count), first, oldEnd, newEnd)
             starts = starts.copyOf(count + 1)
-        }
-        // A line wraps again where its text or its hints are not what they were wrapped for.
-        var first = top
-        for (line in 0 until count) {
-            val text = buffer.line(line)
-            val hinted = hints[line] ?: NO_HINTS
-            val job = waiting[line]
-            if (known[line] === text && knownHints[line] == hinted && lineBreaks[line] != null && job?.done != true) continue
-            if (line < first) first = line
-            val before = known[line]
-            val beforeBreaks = lineBreaks[line]
-            known[line] = text
-            knownHints[line] = hinted
-            waiting[line] = null
-            lineBreaks[line] = if (job != null && job.done && job.text === text && job.hints == hinted) job.breaks!! else {
-                job?.future?.cancel(false)
-                if (wrapped != null && text.length > LaidLine.LONG_LINE) wrapAway(line, text, hinted, before, beforeBreaks, editedAt[line]) else breaksOf(text, hinted)
+            movedFrom = minOf(movedFrom, first)
+            // Lines marked below the change move with it.
+            if (dirtyTo >= 0) {
+                if (dirtyTo > oldEnd) dirtyTo += delta else if (dirtyTo >= first) dirtyTo = newEnd
+                if (dirtyFrom > oldEnd) dirtyFrom += delta
             }
         }
+        for (line in first..newEnd) lineBreaks[line] = null
+        dirtyFrom = minOf(dirtyFrom, first)
+        dirtyTo = maxOf(dirtyTo, newEnd)
+    }
+
+    /** [from]'s entries in [into], those after [oldEnd] moved to after [newEnd]; [first] and those before kept. */
+    private fun <T> shifted(from: Array<T?>, into: Array<T?>, first: Int, oldEnd: Int, newEnd: Int): Array<T?> {
+        System.arraycopy(from, 0, into, 0, first + 1)
+        System.arraycopy(from, oldEnd + 1, into, newEnd + 1, from.size - oldEnd - 1)
+        return into
+    }
+
+    private fun ensure() {
+        val came = arrived.get()
+        if (builtFor == buffer.revision && adopted == came && !hintsChanged) return
+        val count = buffer.lineCount
+        if (!built || heard != buffer.revision || lineBreaks.size != count) {
+            // Built anew: the first time, and where rows are asked for before a change is told.
+            for (job in long) job?.future?.cancel(false)
+            lineBreaks = arrayOfNulls(count)
+            knownHints = arrayOfNulls(count)
+            long = arrayOfNulls(count)
+            starts = IntArray(count + 1)
+            editedAt.clear()
+            built = true
+            heard = buffer.revision
+            dirtyFrom = 0
+            dirtyTo = count - 1
+            movedFrom = 0
+        }
+        if ((hintsChanged || movedFrom < count) && (hintedLines > 0 || hints.isNotEmpty())) {
+            // Hints are the map's by line number: lines hinted before (the few kept with hints) and those hinted now.
+            var hinted = 0
+            for (line in 0 until count) {
+                val was = knownHints[line] ?: continue
+                hinted++
+                if (was != hints[line]?.takeIf { it.isNotEmpty() }) mark(line)
+            }
+            hintedLines = hinted
+            for ((line, now) in hints) if (line in 0 until count && knownHints[line] != now.takeIf { it.isNotEmpty() }) mark(line)
+        }
+        hintsChanged = false
+        if (adopted != came) {
+            // A long line's rows stand now.
+            adopted = came
+            hintsVersion++
+            for (line in 0 until count) {
+                val job = long[line] ?: continue
+                if (job.done && lineBreaks[line] != null && lineBreaks[line] !== job.breaks) {
+                    lineBreaks[line] = job.breaks
+                    movedFrom = minOf(movedFrom, line)
+                }
+            }
+        }
+        for (line in dirtyFrom..minOf(dirtyTo, count - 1)) {
+            if (lineBreaks[line] != null) continue
+            val text = buffer.line(line)
+            val hinted = hints[line] ?: NO_HINTS
+            val job = long[line]
+            knownHints[line] = hinted.takeIf { it.isNotEmpty() }?.also { hintedLines++ }
+            val breaks = if (job != null && job.done && job.hints == hinted && job.text == text) job.breaks!! else {
+                job?.future?.cancel(false)
+                long[line] = null
+                if (wrapped != null && text.length > LaidLine.LONG_LINE) wrapAway(line, text, hinted, editedAt[line]) else breaksOf(text, hinted)
+            }
+            lineBreaks[line] = breaks
+            // Before the first line that came or went, rows move only from a line whose count of them changed.
+            if (line < movedFrom && starts[line + 1] - starts[line] != 1 + breaks.size) movedFrom = line
+        }
+        dirtyFrom = Int.MAX_VALUE
+        dirtyTo = -1
         editedAt.clear()
-        // Where rows begin is summed again from the first line that changed.
-        for (line in first until count) starts[line + 1] = starts[line] + 1 + lineBreaks[line]!!.size
+        // Where rows begin is summed again from the first line whose rows moved.
+        for (line in movedFrom until count) starts[line + 1] = starts[line] + 1 + lineBreaks[line]!!.size
+        movedFrom = Int.MAX_VALUE
         builtFor = buffer.revision
     }
 
+    private fun mark(line: Int) {
+        lineBreaks[line] = null
+        dirtyFrom = minOf(dirtyFrom, line)
+        dirtyTo = maxOf(dirtyTo, line)
+    }
+
     /**
-     * Wraps the long line [line] on [LongLines.wrapper], giving its rows until then. Where it was wrapped before, as
-     * [before] into [beforeBreaks], and a key changed it from column [edited] on: those rows, the breaks past the change
+     * Wraps the long line [line] on [LongLines.wrapper], giving its rows until then. Where one key changed it ([edited]:
+     * from its column on, and how it was wrapped before): those rows, the breaks past the change
      * moved with it, as rows before a change wrap as they did, and so the rows do not jump at each key. Else a row's
      * characters each, surrogate pairs kept whole.
      */
-    private fun wrapAway(line: Int, text: String, hinted: List<LineHint>, before: String?, beforeBreaks: IntArray?, edited: Int?): IntArray {
+    private fun wrapAway(line: Int, text: String, hinted: List<LineHint>, edited: Edit?): IntArray {
         val indent = indentOf(text)
         val job = LongWrap(text, hinted)
-        waiting[line] = job
+        long[line] = job
         job.future = LongLines.wrapper.submit {
             job.breaks = breaksOf(text, hinted)
             job.done = true
             arrived.incrementAndGet()
             wrapped?.invoke()
         }
-        if (before != null && beforeBreaks != null && beforeBreaks.isNotEmpty() && edited != null && edited >= 0) {
+        val beforeBreaks = edited?.breaks
+        if (beforeBreaks != null && beforeBreaks.isNotEmpty() && edited.column >= 0) {
             // How far the text after the change moved.
-            val same = edited
-            val delta = text.length - before.length
+            val same = edited.column
+            val delta = text.length - edited.length
             val out = IntArray(beforeBreaks.size)
             var count = 0
             for (b in beforeBreaks) {
@@ -318,8 +394,8 @@ class WrapRows(private val buffer: TextBuffer, val width: Int, private val wrapp
 
     /** Lets go of the long lines still wrapping, as rows of another width take these rows' place. */
     override fun close() {
-        edits?.close()
-        for (job in waiting) job?.future?.cancel(false)
+        edits.close()
+        for (job in long) job?.future?.cancel(false)
     }
 
     private fun indentOf(text: String): Int {
