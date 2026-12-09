@@ -120,7 +120,7 @@ starts, blocks and lands.
   title: 'KotlinUsageCountsTest is deterministic beside colouring tests'
   area: test
   status: done
-  commit: pending
+  commit: fb7cda7
   owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
   priority: P0
   roadmap: P2 IDE (code editors)
