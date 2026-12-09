@@ -65,6 +65,7 @@ internal fun TextLines(
     kept: ((Int) -> Boolean)? = null,
     firstLine: Float = 0f,
     inlineContent: Map<String, InlineTextContent> = emptyMap(),
+    blank: Set<String> = emptySet(),
     decorate: DrawScope.(layout: TextLayoutResult, start: Int) -> Unit = { _, _ -> },
     leaf: Leaf? = null,
 ) {
@@ -75,11 +76,13 @@ internal fun TextLines(
         }
     }
     val hits = leaf?.hits
-    // The live view's text with no inline objects and no links: each line laid out here and drawn by this layout, as a
-    // line's own text would draw it, with no line composed. The live view selects and places carets itself; a link
-    // (clicked, hovered) and an inline object need their line's own text, and the preview's text is selected by its
-    // SelectionContainer, so those lines are composed (Line).
-    val drawsLines = leaf != null && placeholders.isEmpty() && !text.hasLinkAnnotations(0, text.length)
+    // The live view's text with no links and no inline objects but [blank] ones (room that draws nothing, as inline
+    // code's padding): each line laid out here and drawn by this layout, as a line's own text would draw it, with no
+    // line composed. The live view selects and places carets itself; a link (clicked, hovered) and an inline object
+    // that draws need their line's own text, and the preview's text is selected by its SelectionContainer, so those
+    // lines are composed (Line).
+    val drawsLines = leaf != null && !text.hasLinkAnnotations(0, text.length) &&
+        text.getStringAnnotations(INLINE_CONTENT_TAG, 0, text.length).all { it.item in blank }
     val drawn = remember { mutableStateOf<DrawnLines?>(null) }
     // The text read out as its lines' own texts gave it, whole.
     val drawing = if (!drawsLines) Modifier else Modifier.semantics { this.text = text }.drawBehind {
@@ -167,7 +170,9 @@ internal fun TextLines(
             // Each line as Line lays it out: on its own, unwrapped, with no line height or alignment of its own.
             val lineStyle = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, textAlign = TextAlign.Unspecified)
             for ((index, line) in lines.withIndex()) {
-                val layout = measurer.measure(text.subSequence(line.first, line.second), lineStyle, TextOverflow.Clip, softWrap = false, constraints = Constraints(), density = this)
+                // The line's own inline objects, as its text's would take them.
+                val held = placeholders.filter { it.start >= line.first && it.end <= line.second }.map { it.copy(start = it.start - line.first, end = it.end - line.first) }
+                val layout = measurer.measure(text.subSequence(line.first, line.second), lineStyle, TextOverflow.Clip, softWrap = false, placeholders = held, constraints = Constraints(), density = this)
                 laidOut[index] = layout
                 hits?.layouts?.set(index, layout)
             }
