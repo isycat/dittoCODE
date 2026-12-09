@@ -96,6 +96,60 @@ class MarkdownLiveTest {
         }
     }
 
+    @Test
+    fun ctrlHeldOverALinkShowsItAsOneWithTheHandAndACtrlClickOpensIt() {
+        warm()
+        val text = "Read [the docs](https://example.com/docs) now.\n"
+        val editor = CodeEditor(text, MarkdownLanguage)
+        val opened = ArrayList<String>()
+        CodeScene(editor, green, 900, 300, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, focusRequester = focus, onLink = { opened += it }) }).use { scene ->
+            // The caret after the text, so the link's markup is hidden, as it reads.
+            editor.selectOne(editor.buffer.placeOf(text.length - 1))
+            scene.frames(3)
+            val view = editor.rows as LiveState
+            val on = view.caretRect(editor.buffer.placeOf(text.indexOf("the docs") + 5))
+            val off = view.caretRect(editor.buffer.placeOf(text.indexOf("now") + 1))
+            // No Ctrl: the I-beam, nothing shown.
+            scene.move(on.left, on.center.y)
+            scene.render()
+            assertEquals(null, view.hoveredLink)
+            assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Text, view.pointerIcon)
+            val plain = pixels(scene.render())
+            // Ctrl pressed with the pointer still: the link shows as one, underlined, with the hand.
+            scene.press(java.awt.event.KeyEvent.VK_CONTROL, java.awt.event.InputEvent.CTRL_DOWN_MASK)
+            scene.renderUntil("the link shown") { view.hoveredLink != null }
+            assertEquals("https://example.com/docs", view.hoveredLink?.second?.destination)
+            assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Hand, view.pointerIcon)
+            val shown = scene.render()
+            save(shown, "markdown-live-ctrl-link.png")
+            val underlined = pixels(shown)
+            val width = shown.width
+            val changed = underlined.indices.filter { underlined[it] != plain[it] }
+            assertTrue(changed.isNotEmpty(), "the link looks different")
+            // Only under the link's own words, on one line just under them.
+            val linkLeft = view.caretRect(editor.buffer.placeOf(text.indexOf("the docs"))).left
+            val linkRight = view.caretRect(editor.buffer.placeOf(text.indexOf("]("))).left
+            assertTrue(changed.all { it % width >= linkLeft - 1 && it % width <= linkRight + 1 }, "changed only under the link")
+            assertTrue(changed.all { it / width > on.center.y && it / width <= on.bottom }, "changed only under the text's middle")
+            // Ctrl held onto plain text: the I-beam, nothing shown.
+            scene.move(off.left, off.center.y, ctrl = true)
+            scene.render()
+            assertEquals(null, view.hoveredLink)
+            assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Text, view.pointerIcon)
+            // Back on the link, then Ctrl let go: it goes.
+            scene.move(on.left, on.center.y, ctrl = true)
+            scene.renderUntil("the link again") { view.hoveredLink != null }
+            scene.release(java.awt.event.KeyEvent.VK_CONTROL)
+            scene.render()
+            assertEquals(null, view.hoveredLink)
+            assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Text, view.pointerIcon)
+            assertTrue(pixels(scene.render()).contentEquals(plain), "as it was")
+            // A Ctrl+click opens it.
+            scene.drag(androidx.compose.ui.geometry.Offset(on.left, on.center.y), ctrl = true)
+            assertEquals(listOf("https://example.com/docs"), opened)
+        }
+    }
+
     /** A live view of [text] in a test scene, the caret put at [caret] (an offset), focused. */
     private fun live(text: String, caret: Int, width: Int = 900, height: Int = 700, density: Float = 1f): Pair<CodeEditor, CodeScene> {
         warm()

@@ -25,4 +25,13 @@ class MarkdownLinksTest {
         assertNull(MarkdownLinks.destinationAt(line, 1))
         assertNull(MarkdownLinks.destinationAt(line, line.indexOf(" and ") + 2))
     }
+
+    @Test
+    fun aLinkSpansItsWholeMarkupAndABareAddressLeavesItsFullStop() {
+        val inline = line.indexOf("[the")
+        assertEquals(inline until line.indexOf(" and"), MarkdownLinks.rangeAt(line, line.indexOf("kernels")))
+        val bare = line.indexOf("https://y")
+        assertEquals(bare until line.length - 1, MarkdownLinks.rangeAt(line, bare + 3))
+        assertNull(MarkdownLinks.rangeAt(line, 1))
+    }
 }

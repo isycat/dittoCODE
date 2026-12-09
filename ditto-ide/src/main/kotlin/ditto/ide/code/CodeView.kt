@@ -182,6 +182,11 @@ fun CodeView(
     documentation: (suspend (Place) -> String?)? = null,
     /** Whether a Ctrl+click on the name starting at a place goes somewhere ([onGoTo]); null where none is known. */
     linkable: (suspend (Place) -> Boolean)? = null,
+    /**
+     * Where a link is that is not a name, from its start to its end, by a place in it: a Markdown link, `[text](address)`
+     * whole. Ctrl held over one shows it as a link, as over a name [linkable] says goes somewhere; null for none.
+     */
+    linkAt: ((Place) -> Pair<Place, Place>?)? = null,
     /** Told of a right click on the code, the place under it and the point in the window, for a menu to open there. */
     onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null,
     overlay: @Composable (CodeLayoutInfo) -> Unit = {},
@@ -217,6 +222,7 @@ fun CodeView(
     state.bulb = bulb
     state.documentation = documentation
     state.linkable = linkable.takeIf { onGoTo != null }
+    state.linkAt = linkAt.takeIf { onGoTo != null }
     // The name Ctrl is held over shows as a link once the language says a click on it goes somewhere.
     val linkWord = state.linkWord
     LaunchedEffect(linkWord) {
@@ -508,6 +514,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Whether a Ctrl+click on the name starting at a place goes somewhere ([CodeView]'s linkable). */
     var linkable: (suspend (Place) -> Boolean)? = null
 
+    /** Where a link that is not a name is, by a place in it ([CodeView]'s linkAt). */
+    var linkAt: ((Place) -> Pair<Place, Place>?)? = null
+
     /** Where the name starts that Ctrl and the pointer are on, asked of [linkable]; null for none. */
     var linkWord by mutableStateOf<Place?>(null)
         private set
@@ -529,9 +538,17 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             while (end < line.length && (line[end].isLetterOrDigit() || line[end] == '_')) end++
             word to Place(word.line, end)
         }
+        showRange(range)
+    }
+
+    /** Whether the theme draws a link in a style of its own (JetBrains'); where it does not, the view underlines it. */
+    val linkStyled: Boolean get() = editor.colouredByKeys && theme.style(ditto.ide.code.languages.Links.CTRL_CLICKABLE) != TokenStyle.PLAIN
+
+    /** Shows [range] as a link (null: none), as [showLink] shows a name. */
+    private fun showRange(range: Pair<Place, Place>?) {
         if (range == link) return
         link = range
-        editor.highlighter.link(range?.first?.line ?: 0, range?.first?.column ?: 0, range?.second?.column ?: 0, if (range != null && editor.colouredByKeys) ditto.ide.code.languages.Links.CTRL_CLICKABLE else null)
+        editor.highlighter.link(range?.first?.line ?: 0, range?.first?.column ?: 0, range?.second?.column ?: 0, if (range != null && linkStyled) ditto.ide.code.languages.Links.CTRL_CLICKABLE else null)
         pointerAt?.let(::hovering)
     }
 
@@ -583,12 +600,20 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     private fun hovering(point: Offset) {
         pointerAt = point
         val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
-        val linkFrom = if (ctrlHeld && linkable != null && point.x >= gutterWidth && !onScrollbar) wordAt(point) else null
-        if (linkFrom != linkWord) {
-            linkWord = linkFrom
-            if (link?.first != linkFrom) showLink(null)
+        val inText = ctrlHeld && point.x >= gutterWidth && !onScrollbar
+        val ranged = linkAt
+        val onLink = if (ranged != null) {
+            val range = if (inText) onTextAt(point)?.let(ranged) else null
+            showRange(range)
+            range != null
+        } else {
+            val linkFrom = if (inText && linkable != null) wordAt(point) else null
+            if (linkFrom != linkWord) {
+                linkWord = linkFrom
+                if (link?.first != linkFrom) showLink(null)
+            }
+            linkFrom != null && link?.first == linkFrom
         }
-        val onLink = linkFrom != null && link?.first == linkFrom
         val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
         val onBulb = bulb?.let { shown -> point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density && floor((point.y + editor.scrollY) / lineHeight).toInt() == rows().rowOf(shown.line) } == true
         val onFold = point.x >= gutterWidth - GUTTER_GAP * density && point.x < gutterWidth && markerAt(point.y) != null
@@ -638,6 +663,12 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     }
 
     /** Where the name the point is on starts: letters, digits and `_`; null off the text or off a name. */
+    /** The place [point] is on, on the text itself, not past its line's end; null past it. */
+    private fun onTextAt(point: Offset): Place? {
+        val place = placeAt(point)
+        return if (point.x > caretRect(place).left + faces.cell) null else place
+    }
+
     private fun wordAt(point: Offset): Place? {
         val place = placeAt(point)
         if (point.x > caretRect(place).left + faces.cell) return null
@@ -1366,10 +1397,10 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     drawRow(skia, line, segment, lastSegment, laid, top, shift, from, to, selections, caretLines, bracket, marksByLine, found, plain, palette, size.width)
                 }
             }
-            // The name a Ctrl+click goes from, where the theme has no style of its own for it (VS Code's): underlined
-            // in the text's colour, as VS Code underlines it.
+            // The name a Ctrl+click goes from, where the theme has no style of its own for it (VS Code's, or one of
+            // JetBrains' that leaves it out): underlined in the text's colour, as VS Code underlines it.
             val linked = link
-            if (linked != null && !editor.colouredByKeys && linked.first.line in first..last) {
+            if (linked != null && !linkStyled && linked.first.line in first..last) {
                 val (row, x) = locate(rows, linked.first)
                 val (endRow, endX) = locate(rows, linked.second)
                 if (row == endRow && row in firstRow..lastRow) {
