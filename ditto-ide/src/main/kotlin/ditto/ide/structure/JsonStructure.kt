@@ -12,6 +12,8 @@ object JsonStructure : StructureProvider {
     private const val DETAIL = 40
 
     override fun structure(text: CharSequence, name: String): List<StructureNode> {
+        // None where its tree would not fit the memory checks may take (CheckMemory), as the checks are skipped there.
+        if (!ditto.ide.code.CheckMemory.fits(text.length, ditto.ide.code.CheckMemory.JSON)) return emptyList()
         val reader = Reader(text.toString())
         reader.next()
         return reader.value()?.children.orEmpty()

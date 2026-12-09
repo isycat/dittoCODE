@@ -145,7 +145,7 @@ private fun Outline(document: StructuredText) {
             // Read again once the typing pauses, as fold regions are, so a parse runs for a pause, not for every key.
             if (!first) delay(READ_PAUSE_MILLIS)
             first = false
-            val text = document.text
+            val text = document.textSnapshot()
             val name = document.name
             try {
                 nodes = withContext(Dispatchers.Default) { provider.structure(text, name) }

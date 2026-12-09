@@ -33,6 +33,53 @@ object TomlSchema {
         return reference(field.value, file)
     }
 
+    /**
+     * Whether [text] may name its own schema ([named]): a `#:schema` comment or a `"$schema"` key in its root table,
+     * before its first header. Read without parsing, so a large file with neither costs one pass over its root table,
+     * a file with headers only the lines before them. True may be wrong (the words in a string); false never is.
+     */
+    fun mayName(text: CharSequence): Boolean {
+        var depth = 0
+        var i = 0
+        var lineStart = true
+        val n = text.length
+        fun at(from: Int, word: String): Boolean = from + word.length <= n && word.indices.all { text[from + it] == word[it] }
+        while (i < n) {
+            val c = text[i]
+            when {
+                c == '\n' -> { lineStart = true; i++; continue }
+                c == ' ' || c == '\t' || c == '\r' -> { i++; continue }
+                c == '#' -> {
+                    if (at(i, "#:schema")) return true
+                    while (i < n && text[i] != '\n') i++
+                    continue
+                }
+                c == '[' && depth == 0 && lineStart -> return false
+                c == '[' || c == '{' -> depth++
+                c == ']' || c == '}' -> depth = (depth - 1).coerceAtLeast(0)
+                c == '"' || c == '\'' -> {
+                    if (at(i, "\"\$schema\"") || at(i, "'\$schema'")) return true
+                    val quote = c.toString().repeat(3)
+                    if (at(i, quote)) {
+                        // A multi-line string: on to its closing three quotes.
+                        i += 3
+                        while (i < n && !at(i, quote)) i += if (c == '"' && text[i] == '\\') 2 else 1
+                        i += 3
+                    } else {
+                        i++
+                        while (i < n && text[i] != c && text[i] != '\n') i += if (c == '"' && text[i] == '\\') 2 else 1
+                        i++
+                    }
+                    lineStart = false
+                    continue
+                }
+            }
+            lineStart = false
+            i++
+        }
+        return false
+    }
+
     /** [value] as Taplo reads a schema reference: a URL, else a path, absolute or from [file]'s directory. */
     internal fun reference(value: String, file: Path?): URI? {
         runCatching { URI(value) }.getOrNull()?.takeIf { it.isAbsolute && it.scheme.length > 1 }?.let { return it }
@@ -313,8 +360,22 @@ class TomlSchemas internal constructor(val source: SchemaSource) {
         return runCatching { registry.schemasAt(uri, TomlSchema.json(tables.root), path) }.getOrDefault(emptyList())
     }
 
+    /**
+     * Whether [file] may have a schema, as [TomlSchema.of] finds one, before [text] is parsed: its configuration's, the
+     * catalog's for its name, or one the text may name; and its tree fits the memory checks take. A data file with no
+     * schema is never parsed for completion or hover.
+     */
+    private fun mayHaveSchema(text: CharSequence, file: Path?): Boolean {
+        // Too large to parse in the memory checks may take, as the checks themselves are skipped.
+        if (!ditto.ide.code.CheckMemory.fits(text.length, ditto.ide.code.CheckMemory.TOML)) return false
+        val config = file?.let { runCatching { TomlFormat.configSchema(it) }.getOrNull() }
+        if (config?.off == true) return false
+        return config?.uri != null || file?.let { source.forFile(it, fetch = false) } != null || TomlSchema.mayName(text)
+    }
+
     /** What completes at [offset] of [text] by its schema ([TomlSchema.offers]); null where nothing does. Never reaches the web. */
     fun offers(text: CharSequence, offset: Int, file: Path?): TomlSchema.Offers? {
+        if (!mayHaveSchema(text, file)) return null
         val syntax = TomlSyntax.read(text)
         val tables = TomlTables.of(syntax)
         return TomlSchema.offers(syntax, tables, offset) { path -> schemasAt(syntax, tables, file, path) }
@@ -322,6 +383,7 @@ class TomlSchemas internal constructor(val source: SchemaSource) {
 
     /** The schema's text on the key at [offset] of [text]; null where none. Never reaches the web. */
     fun hover(text: CharSequence, offset: Int, file: Path?): String? {
+        if (!mayHaveSchema(text, file)) return null
         val syntax = TomlSyntax.read(text)
         val path = TomlSchema.keyPathAt(syntax, offset) ?: return null
         return TomlSchema.hover(schemasAt(syntax, TomlTables.of(syntax), file, path))

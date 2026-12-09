@@ -15,6 +15,8 @@ object YamlStructure : StructureProvider {
     private const val DETAIL = 40
 
     override fun structure(text: CharSequence, name: String): List<StructureNode> {
+        // None where its tree would not fit the memory checks may take (CheckMemory), as the checks are skipped there.
+        if (!ditto.ide.code.CheckMemory.fits(text.length, ditto.ide.code.CheckMemory.YAML)) return emptyList()
         val root = YamlParser(YamlBuilder(text) {}).parse() as? YamlNode.Composite ?: return emptyList()
         val documents = root.children.filter { it.type === YamlElements.DOCUMENT }
         if (documents.size <= 1) return nodes(root, text)

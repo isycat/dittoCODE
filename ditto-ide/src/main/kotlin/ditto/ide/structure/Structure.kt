@@ -67,15 +67,16 @@ class StructureProblem(val start: Int, val end: Int, val error: Boolean)
 
 /**
  * A document whose structure a structure view shows, read as state: its language's [provider], its file's [name], its
- * text's [revision] (each edit changes it), its [caretOffset]. [text] is read on the interface's thread; [goTo] puts the
- * caret before a node's name and shows it, giving the document the keyboard where [focus].
+ * text's [revision] (each edit changes it), its [caretOffset]. [textSnapshot] is taken on the interface's thread: its text
+ * as it stands, for another thread to read, made without copying it. [goTo] puts the caret before a node's name and
+ * shows it, giving the document the keyboard where [focus].
  */
 interface StructuredText {
     val provider: StructureProvider?
     val name: String
     val revision: Long
     val caretOffset: Int
-    val text: CharSequence
+    fun textSnapshot(): CharSequence
     fun goTo(node: StructureNode, focus: Boolean)
 
     /** Its problems as marked, in the order they start; the same list until they change. */

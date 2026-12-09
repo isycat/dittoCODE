@@ -169,6 +169,8 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     override val revision: Long get() = document.editor.revision
     override val caretOffset: Int get() = caret
 
+    override fun textSnapshot(): CharSequence = document.editor.buffer.let { ditto.ide.code.LinesText(it.snapshot(), it.length) }
+
     override fun goTo(node: ditto.ide.structure.StructureNode, focus: Boolean) {
         // The caret before its name, nothing selected, as IntelliJ and VS Code go to a node.
         select(node.nameStart, 0)

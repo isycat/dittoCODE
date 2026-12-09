@@ -18,11 +18,18 @@ import androidx.compose.ui.unit.IntOffset
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
+import ditto.ide.code.LinesText
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.toml.TomlCatalog
 import ditto.ide.toml.TomlSchema
 import toolkit.ui.EditorPopup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Completion in TOML, working as Kotlin's and Rust's do, from [find]: in a Gradle version catalog ([catalog]) in a
@@ -30,8 +37,11 @@ import toolkit.ui.EditorPopup
  * its keys, in a header the sections not there yet ([TomlCatalog.offers]); in a file with a JSON Schema the keys and
  * values it names ([TomlSchema.offers]). It opens as such a word is typed, or with Ctrl+Space; ↑↓ choose, Enter or Tab
  * completes, Esc closes. The word typed picks out the offers it matches (its letters in order, case ignored).
+ *
+ * [find] reads the text off the interface's thread, from a snapshot of its lines (no copy), and a key typed meanwhile
+ * stops it: a 100 MB file types as fast with completion as without.
  */
-class TomlCompletion(private val editor: CodeEditor, private val find: (String, Int) -> Found?) {
+class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequence, Int) -> Found?) {
     /** What completes at an offset: the offers from where their word starts, marked in the list by [letter] in [tint]. */
     class Found(val from: Int, val offers: List<TomlSchema.Offer>, val letter: String, val tint: Color)
 
@@ -41,23 +51,39 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (String, 
     var open by mutableStateOf<Open?>(null)
         private set
 
-    /** Opens completion for the word at the caret, or closes it where there is nothing to offer. */
+    /** The text and caret completion was last asked for, which [follow] reads offers for. */
+    private class Ask(val revision: Long, val caret: Place)
+
+    private var asked by mutableStateOf<Ask?>(null)
+
+    /** Asks for completion of the word at the caret: it opens once read, or closes where there is nothing to offer. */
     fun offer() {
         val primary = editor.primary
         if (!primary.empty || editor.selections.size > 1) return close()
-        val caret = primary.caret
-        val text = editor.text
-        val offset = editor.buffer.offsetOf(caret)
-        val found = find(text, offset) ?: return close()
-        val typed = text.substring(found.from, offset)
-        val offers = found.offers.filter { RustCompletion.matches(it.label, typed) && it.insert != typed }
-        if (offers.isEmpty()) return close()
-        val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
-        open = Open(offers, found.letter, found.tint, editor.buffer.placeOf(found.from), editor.revision, caret, chosen)
+        asked = Ask(editor.revision, primary.caret)
     }
 
     fun close() {
+        asked = null
         open = null
+    }
+
+    /** Reads what was last asked for ([offer]) off the interface's thread, a newer ask stopping it, and opens it while the text and caret are as asked. */
+    private suspend fun read(ask: Ask) {
+        val buffer = editor.buffer
+        val lines = buffer.snapshot()
+        val length = buffer.length
+        val offset = buffer.offsetOf(ask.caret)
+        val read = withContext(Dispatchers.Default) {
+            val text = LinesText(lines, length, coroutineContext[Job])
+            find(text, offset)?.let { found -> found to text.subSequence(found.from, offset).toString() }
+        }
+        if (editor.revision != ask.revision || editor.primary.caret != ask.caret || asked !== ask) return
+        val (found, typed) = read ?: return close()
+        val offers = found.offers.filter { RustCompletion.matches(it.label, typed) && it.insert != typed }
+        if (offers.isEmpty()) return close()
+        val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
+        open = Open(offers, found.letter, found.tint, buffer.placeOf(found.from), ask.revision, ask.caret, chosen)
     }
 
     /** Puts [offer] in place of the word, up to its end with [wholeWord]. */
@@ -74,8 +100,9 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (String, 
         close()
     }
 
-    /** Follows the caret while open: closes once it leaves the word, and offers again as the word changes. */
-    suspend fun follow() {
+    /** Reads what is asked for, and follows the caret while open: closes once it leaves the word, and offers again as the word changes. */
+    suspend fun follow() = coroutineScope {
+        launch { snapshotFlow { asked }.collectLatest { ask -> if (ask != null) read(ask) } }
         snapshotFlow { editor.revision to editor.primary }.collect { (revision, primary) ->
             val now = open ?: return@collect
             if (now.revision == revision && now.caret == primary.caret && primary.empty) return@collect
@@ -144,8 +171,9 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (String, 
         private val VALUE = Color(0xFF8AB4FF)
 
         /** A version catalog's offers ([TomlCatalog.offers]), marked as before: versions "v", libraries "l", keys "k". */
-        fun catalog(text: String, offset: Int): Found? {
-            val found = TomlCatalog.offers(text, offset) ?: return null
+        fun catalog(text: CharSequence, offset: Int): Found? {
+            // A catalog is a few hundred lines, read whole.
+            val found = TomlCatalog.offers(text.toString(), offset) ?: return null
             val (letter, tint, detail) = when (found.kind) {
                 TomlCatalog.Section.VERSIONS -> Triple("v", Color(0xFF8AB4FF), "version")
                 TomlCatalog.Section.LIBRARIES -> Triple("l", Color(0xFF6FD0C5), "library")
