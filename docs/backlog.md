@@ -152,8 +152,8 @@ starts, blocks and lands.
 - id: IDE-37
   title: 'Real Rust support: analysis, go to, completion, problems, not only colours'
   area: ide
-  status: open
-  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  status: in-progress
+  owner: 'CSV tables thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3CEswU4WREudktu8pJX7z2)'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 4
