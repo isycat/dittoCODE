@@ -28,6 +28,7 @@ frames. "Warm daemon": a Gradle daemon was already running; "cold": none was.
 | Gradle model, cold daemon | 23 to 26 s | 22 to 24 s (`./gradlew help` alone, cold: 21.4 s) |
 | Analysis with the build's model, warm daemon | 21.7 s | 13.6 to 15.6 s |
 | Analysis with the build's model, cold daemon | 31 to 33 s | 28 to 31 s |
+| Analysis after an edit, warm (6d05301 keeps the trees of unchanged files) | 2.2 to 2.5 s | 1.4 to 1.6 s |
 
 What changed:
 
@@ -37,9 +38,10 @@ What changed:
 
 ## What remains
 
-- The first frame of the first code view takes 600 ms, and the frame after it 120 to 230 ms. That is classes loading
-  and the JVM compiling the editor's code. A second file opens in 105 ms (frames 57 ms, then 15 ms). The class archive
-  and AOT cache of the packaged program cover this; that is the start work (IDE-20, IDE-23).
+- The benchmark's first frame takes 600 ms because it draws the directory's file tree and the file together. A Kotlin file
+  opened alone in a window that has already drawn takes 230 ms for its first frame. A third of that is loading classes,
+  and the rest is code the JVM has not compiled yet, spread through Compose with no single cause. A second file takes
+  70 to 100 ms. The packaged program's class archive and AOT cache cover this (start work, IDE-20, IDE-23).
 - Folds waited 0.7 s for the parser's compiler environment (`KotlinParsing`) and 0.4 s for its first, cold parse. A
   Gradle directory now makes that environment once the first window has drawn (IDE-84). The file opened 4 s after the
   directory (`-Pditto.ide.bench.delay=4000`), folds come 180 to 255 ms after it shows, from 510 to 1060 ms; what is left
