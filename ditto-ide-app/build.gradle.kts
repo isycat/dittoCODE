@@ -201,6 +201,12 @@ val packageIde by tasks.registering(Exec::class) {
             "--java-options", "-Dsun.awt.noerasebackground=true",
             "--java-options", "-Dsun.java2d.d3d=false",
             "--java-options", "-Xmx2g",
+            // The heap given back to the system once idle (G1's periodic collection, JEP 346), not kept at its
+            // high mark: a 100 MB file's editor holds about 1 GB after a key, as VS Code does, not 1.7.
+            "--java-options", "-XX:+UseG1GC",
+            "--java-options", "-XX:G1PeriodicGCInterval=5000",
+            "--java-options", "-XX:MinHeapFreeRatio=10",
+            "--java-options", "-XX:MaxHeapFreeRatio=30",
             // The rust-analyzer it ships, for a toolchain without one (ditto.ide.code.rust.RustAnalyzer).
             "--java-options", "-Dditto.ide.rustAnalyzer=\$APPDIR/$analyzer",
             *ditto.gradle.Packaging.NATIVE_OPTIONS.flatMap { listOf("--java-options", it) }.toTypedArray(),
