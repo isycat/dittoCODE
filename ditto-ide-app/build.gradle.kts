@@ -190,6 +190,7 @@ val packageIde by tasks.registering(Exec::class) {
         )
     }
     val sources = layout.projectDirectory.dir("src")
+    val repository = rootProject.layout.projectDirectory
     val opens = layout.projectDirectory.file("src/main/resources/ditto/ide/app/opens.tsv")
     inputs.file(opens).withPropertyName("opens")
     doLast {
@@ -199,10 +200,11 @@ val packageIde by tasks.registering(Exec::class) {
         // None of Java's command-line tools but java, which makes the class cache below.
         val bin = image.dir(if (windows) "runtime/bin" else if (mac) "Contents/runtime/Contents/Home/bin" else "lib/runtime/bin")
         files.fs.delete { delete(files.objects.fileTree().from(bin).matching { include(if (windows) "*.exe" else "*"); exclude(if (windows) "java.exe" else "java") }) }
-        // Its class cache (Java 25's AOT cache), from a first start off the screen opening this module's own Main.kt, which
-        // ends once its window has drawn and the file's first analysis is drawn too.
+        // Its class cache (Java 25's AOT cache), from a first start off the screen opening this repository's directory
+        // (its README's preview drawn, as a directory opens) and then this module's own Main.kt, which ends once the
+        // file's first analysis is drawn too.
         ditto.gradle.ClassArchive.train(image.asFile, "ditto-ide", temporaryDir.resolve("class-cache"), display.get().display()) {
-            listOf("--off-screen", "--timed", sources.file("main/kotlin/ditto/ide/app/Main.kt").asFile.absolutePath)
+            listOf("--off-screen", "--timed", repository.asFile.absolutePath, sources.file("main/kotlin/ditto/ide/app/Main.kt").asFile.absolutePath)
         }
         // On macOS, the files it edits declared in its Info.plist, under Open With alone (IdeFiles reads the same table),
         // and the bundle sealed again over that and the cache its first start wrote into it.

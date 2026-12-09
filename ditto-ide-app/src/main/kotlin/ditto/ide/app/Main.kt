@@ -85,12 +85,16 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // The person's keys read and the modules on the class path installed while the interface is set up and the card
     // shows: the window's first composition then finds them made.
     val parts = java.util.concurrent.CompletableFuture.supplyAsync { IdeParts.of(program) }
-    val given = args.firstOrNull { !it.startsWith("--") }?.let { runCatching { Path.of(it).toAbsolutePath().normalize() }.getOrNull() }
+    val paths = args.filter { !it.startsWith("--") }.mapNotNull { runCatching { Path.of(it).toAbsolutePath().normalize() }.getOrNull() }
+    val given = paths.firstOrNull()
     // A file opens with its build's root where its path shows one (ProjectRoot), else with its own directory.
     val dir = given?.let { if (Files.isDirectory(it)) it else ditto.ide.module.ProjectRoot.of(it) ?: it.parent }
     val file = given?.takeIf { Files.isRegularFile(it) }
+    // A directory given with a file after it (`ditto-ide <dir> <file>`, as `code <dir> <file>`): the directory opens as
+    // it alone does (its README's preview), and the file once the window has drawn, as the person opening it then.
+    val then = paths.getOrNull(1)?.takeIf { file == null && Files.isRegularFile(it) }
     // A Kotlin file's compiler made ready while the window opens: its first colours come seconds sooner.
-    val kotlinFile = file?.takeIf { ditto.ide.code.kotlin.KotlinColouring.colours(it) }
+    val kotlinFile = (file ?: then)?.takeIf { ditto.ide.code.kotlin.KotlinColouring.colours(it) }
     // Gradle read once the start is shown (its window drawn, and the file it opened with analysed), which its daemon
     // slowed by seconds: until then the build is as it was kept.
     val startShown = java.util.concurrent.CompletableFuture<Unit>()
@@ -149,6 +153,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
                     card.close()
                     toolkit.ui.FirstPicture.drawn()
                     if (timed) println("${product.program} window drawn: ${sinceStart()} ms")
+                    then?.let { state.open(it.filePath) }
                     // Where the file's marks were kept from before ([ditto.ide.code.kotlin.StoredMarks]), when they are drawn.
                     if (timed && kotlinFile != null) {
                         // Given before the first frame, they were drawn in it.
