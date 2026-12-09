@@ -106,7 +106,8 @@ starts, blocks and lands.
 - id: IDE-86
   title: 'A directory opens without its README holding the first frames'
   area: perf
-  status: in-progress
+  status: done
+  commit: 9f36be8
   owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -114,7 +115,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Coordinator 12-09: take the file tree off the first frame (thought to be 370 ms). Measured (test JVM, window already drawn): the tree reads its rows in 0-3 ms (dittoCODE, moonshine roots) and draws only visible rows (LazyColumn), open directories alone read. The cost is the README opened with the directory in Markdown Live: second frame 360-540 ms cold, 70-250 ms warm (3.4 KB README), 250-400 ms for a 15 KB README with 20 table rows.'
   accept: 'Frames measured before and after; looks byte-identical.'
-  note: '9f36be8: font families asked of the system once a run; table cells laid out once, word widths only where the table does not fit. Noise on the 4-core container is larger than the gain per open (15 KB README 318-406 -> 247-339 ms). Remaining: cold Compose/Skia work across the page, no single cause (class archive/AOT for cold).'
+  note: '9f36be8: font families asked of the system once a run; table cells laid out once, word widths only where the table does not fit. Noise on the 4-core container is larger than the gain per open (15 KB README 318-406 -> 247-339 ms). Closed: remaining cold Compose/Skia work goes to the class archive/AOT; the preview double layout (TextLines) is the start thread JwGJ''s.'
 - id: IDE-85
   title: 'GradleBuildsTest held-read test is deterministic: no realtime waits'
   area: test
