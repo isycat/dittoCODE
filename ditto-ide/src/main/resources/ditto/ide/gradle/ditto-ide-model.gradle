@@ -14,7 +14,7 @@
 //   compilation <project> <id> <platform> <its source sets, joined by commas>
 //   tests <project> <compilation>   (a test compilation: a Test task runs its classes, or it is associated with another)
 //   target <project> <compilation> <native|wasm> <its target: Kotlin/Native's (linux_x64), wasm's (js, wasi)> <the Kotlin/Native distribution>
-//   classpath <project> <compilation> <file>
+//   classpath <project> <compilation> <file>   (a library's, or one a plugin adds to its compile task: generated classes)
 //   built <project> <compilation> <a file on its classpath from no repository: on it unless a project of the build makes it of its sources>
 //   uses <project> <compilation> <project used> <the used project's file it is compiled against>
 //   makes <project> <compilation> <file it makes: its classes' directories, its jar>
@@ -77,11 +77,14 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
             if (kotlinSet != null) filters(project, set.name, 'kotlin', kotlinSet.kotlin, line)
             if (kotlinSet != null) kotlinSet.languageSettings.optInAnnotationsInUse.each { line('optIn', project.path, set.name, it) }
             line('compilation', project.path, set.name, 'jvm', set.name)
-            resolve(project, set.compileClasspathConfigurationName, set.name, line)
+            def compilation = compilations?.findByName(set.name)
+            def read = resolve(project, set.compileClasspathConfigurationName, set.name, line)
+            compiledWith(project, set.name, read, line) {
+                [compilation != null ? compileTask(project, compilation)?.libraries : null, project.tasks.findByName(set.compileJavaTaskName)?.classpath]
+            }
             set.output.classesDirs.each { line('makes', project.path, set.name, it.absolutePath) }
             def jar = project.tasks.findByName(set.jarTaskName)
             if (jar != null && jar.hasProperty('archiveFile')) line('makes', project.path, set.name, jar.archiveFile.get().asFile.absolutePath)
-            def compilation = compilations?.findByName(set.name)
             if (set.output.classesDirs.files.any { it in tested } || (compilation != null && !associated(compilation).isEmpty())) line('tests', project.path, set.name)
             if (compilation != null) {
                 associated(compilation).each { line('sees', project.path, set.name, it.name) }
@@ -112,7 +115,8 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                 // Kotlin/Native's compiler adds its distribution's standard library and the target's platform libraries.
                 if (platform == 'native') line('target', project.path, id, 'native', target.konanTarget.name, task?.hasProperty('konanHome') ? task.konanHome.get() : '')
                 if (platform == 'wasm') line('target', project.path, id, 'wasm', target.hasProperty('wasmTargetType') ? target.wasmTargetType.name().toLowerCase() : 'js', '')
-                resolve(project, compilation.compileDependencyConfigurationName, id, line)
+                def read = resolve(project, compilation.compileDependencyConfigurationName, id, line)
+                compiledWith(project, id, read, line) { [compileTask(project, compilation)?.libraries] }
                 compilation.output.classesDirs.each { line('makes', project.path, id, it.absolutePath) }
                 // A klib compilation's klib, which the projects using it are compiled against.
                 if (task != null && task.hasProperty('outputFile')) line('makes', project.path, id, task.outputFile.get().absolutePath)
@@ -160,12 +164,15 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
     // failed with why. Which of those other files a project of the build makes of its sources is told by the projects'
     // own `makes` lines (IdeModelText): reading another project's compilations here would make its tasks while its own
     // model is built, which leaves them unconfigured (Gradle: "Cannot query the value of this provider").
-    private void resolve(Project project, String configurationName, String compilation, Closure line) {
+    // Returns the files it read, or null where any failed.
+    private Set<File> resolve(Project project, String configurationName, String compilation, Closure line) {
+        def read = new HashSet<File>()
         def configuration = project.configurations.findByName(configurationName)
-        if (configuration == null) return
+        if (configuration == null) return read
         try {
             def view = configuration.incoming.artifactView { it.lenient(true) }
             view.artifacts.each { artifact ->
+                read << artifact.file.absoluteFile
                 def id = artifact.id.componentIdentifier
                 // A project of this build by its path; one of another build (an included one) by its files, as built.
                 if (id instanceof ProjectComponentIdentifier && thisBuild(id)) {
@@ -177,8 +184,33 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                 }
             }
             view.artifacts.failures.each { line('failure', project.path, configurationName, it.message) }
+            if (!view.artifacts.failures.isEmpty()) return null
         } catch (Exception failure) {
             line('failure', project.path, configurationName, failure.message ?: failure.toString())
+            return null
+        }
+        read
+    }
+
+    // What a compilation is compiled against beyond its classpath configuration ([read]): files a plugin adds to its
+    // compile tasks' classpaths ([classpaths]: Kotlin's libraries, Java's classpath), such as a shader compiler's or a code
+    // generator's classes, read as libraries. Not the project's own compiled classes (its compile tasks' outputs), which
+    // are its sources'. Read only where the configuration resolves: the tasks' files resolve it strictly.
+    private void compiledWith(Project project, String id, Set<File> read, Closure line, Closure classpaths) {
+        if (read == null) return
+        try {
+            def kotlin = project.extensions.findByName('kotlin')
+            def compilations = kotlin?.hasProperty('targets') ? kotlin.targets.collectMany { it.compilations } : (kotlin?.hasProperty('target') ? kotlin.target.compilations : [])
+            def compiled = (project.tasks.withType(org.gradle.api.tasks.compile.AbstractCompile) + compilations.collect { compileTask(project, it) })
+                .findAll { it != null && it.hasProperty('destinationDirectory') }
+                .collect { it.destinationDirectory.get().asFile.absoluteFile.toPath() }
+            def given = new LinkedHashSet<File>()
+            classpaths().each { if (it != null) given.addAll(it.files*.absoluteFile) }
+            given.each { file ->
+                if (!(file in read) && !compiled.any { file.toPath().startsWith(it) }) line('classpath', project.path, id, file.absolutePath)
+            }
+        } catch (Exception failure) {
+            line('failure', project.path, "${id} compile tasks", failure.message ?: failure.toString())
         }
     }
 }
