@@ -22,11 +22,16 @@ class SharedCountTest {
     @Test
     fun whatReadTheCountIsToldOnceItIsAddedToOnAnotherThread() {
         val count = SharedCount()
-        val composing = Snapshot.takeMutableSnapshot()
+        // What the composition reads, as Compose's recomposer records it to know what to compose again.
+        val read = ArrayList<Any>()
+        val composing = Snapshot.takeMutableSnapshot(readObserver = { read += it })
         try {
             assertEquals(0, composing.enter { count.value })
+            // Changes applied that touch what it read: the observer hears every snapshot applied in the process,
+            // other tests' and the global snapshot's among them, so only those touching it are its.
+            val watched = read.toList()
             var changed = 0
-            val watching = Snapshot.registerApplyObserver { _, _ -> changed++ }
+            val watching = Snapshot.registerApplyObserver { applied, _ -> if (applied.any { a -> watched.any { it === a } }) changed++ }
             try {
                 thread { count.add(); count.add() }.join()
                 assertEquals(2, changed, "each add tells what read it")

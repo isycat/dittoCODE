@@ -279,4 +279,14 @@ starts, blocks and lands.
   spec: 'PictureTest.eachFrameIsTheFrameDecodedAloneAndCostsOneFrame failed once in the full :ditto-ide:test run (31 ms against 5.8 ms per frame) and passed alone: a wall-clock assertion under load. Its gif''s frames were each whole, so none was drawn over the one before it and the chain it meant to check was never run.'
   accept: 'The test counts frames decoded (Picture.decoded): one per frame played, two for frame 1 after the loop jumps back, 150 for frame 149 alone; its gif''s frames each need the one before; it fails when every frame decodes its chain again; no wall time.'
   landed: 82a9df3
+- id: IDE-81
+  title: 'SharedCountTest counts only the changes that touch what the composition read'
+  area: ide
+  status: done
+  owner: 'Backlog thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQB1mqjFz3atibB1oFbE16Bd)'
+  priority: P2
+  difficulty: 1
+  model: opus
+  spec: 'SharedCountTest "each add tells what read it" got 3 for 2 once in the full build and passed alone. Snapshot.registerApplyObserver hears every snapshot applied in the process, and a concurrent test class (junit-platform.properties, two threads) applies its own.'
+  accept: 'The observer counts only applies whose changes hold a state the composition read (its read observer, as the recomposer does): passes with 200 other applies from another thread beside it (the old test got 202), fails when add() sets the state outside a snapshot (0).'
 ```
