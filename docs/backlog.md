@@ -1,0 +1,247 @@
+# dittoCODE backlog
+
+Every open dittoCODE task, one row each, in the YAML block below. The rows came from moonshine's backlog on 12-09,
+where the IDE was built before it moved here; their ids keep moonshine's numbering (IDE-<n>), and a new row takes the
+next number after the highest here or there. Paths in `files` name the modules as they were in moonshine
+(`moonshine-ide` is `ditto-ide` here).
+
+Fields: `id`, `title`, `area`, `status` (open, queued, in-progress, blocked, done), `owner`, `priority` (P0 her open
+bugs, P1 her requests, P2 the rest, P3 later), `difficulty` (1-5), `model` (sonnet or opus), `risk`, `deps`, `files`,
+`spec`, `accept` (a measurable check), `progress`, `landed` (commit on dev). A row's state is kept current as it
+starts, blocks and lands.
+
+## Tasks
+
+```yaml
+
+- id: IDE-10
+  title: Debugging game code in the IDE
+  area: ide
+  status: open
+  priority: P3
+  roadmap: P2 IDE (code editors)
+  difficulty: 5
+  model: opus
+  risk: Large feature.
+  files: moonshine-ide, moonshine-runtime
+  spec: Breakpoints, stepping, variables and evaluate over JDWP for a game run from the editor, with hot reload.
+  accept: Integration test hits a breakpoint and reads a local.
+- id: IDE-11
+  title: IDE performance targets against VS Code and IntelliJ
+  area: ide
+  status: in-progress
+  owner: Make the IDE faster than IntelliJ
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  risk: Benchmark design.
+  files: moonshine-ide, moonshine-checks
+  spec: Measured targets (typing latency, completion time, open time) beside VS Code and IntelliJ, held by benchmarks.
+  accept: Benchmarks in the daily suite with targets written first.
+  progress: 'Targets and measurements in docs/ide-performance.md (scripts/ide-bench.py, IdeBudgetTest daily). Beside VS
+    Code 1.148: typing median 13.9 against 21.0 ms warm, file shown 1.85 against 4.5 s, 747 against 921 MB. Start to
+    analysed 11.4-11.8 s, now 9.6-10.3 s. Missing: Kotlin analysis, completion and Find Usages 3 to 5 times their 100 ms
+    targets; IntelliJ''s column waits on her accepting its user agreement in the cloud.'
+- id: IDE-24
+  title: All code resolves in the IDE, measured headless (moonshine-ide --check-resolution) to zero errors on this repo, a multi-module KMP project and her roshandatingsim
+  area: ide
+  status: in-progress
+  note: 'Repo 130 files / 3736 errors to 0 errors in 3746 files (12-03, engine and shader language in mavenLocal; 4ba14f08, bc41c32a, a1363473, ccdcbf14, 69794f97 and the guard commit), KMP fixture 0 (7441642d). feature-tour now builds with Gradle against the published engine: moonshine-compose''s Jetpack capability guard is its own module (moonshine-compose-guard), feature-tour has google() and names plants and particles. Native and wasm code too (12-03): each source set is read for its own compilation''s platform (JVM, else the host''s Kotlin/Native target, else wasm) with klib sessions and its languageSettings opt-ins: repo 3904 files, 0 errors, 0 unresolved. Not checked: moonshine-ide''s test fixtures (not compiled by Gradle) and androidNativeMain (no Android native target on this host). New editor projects get google() for androidx. A build among another build''s resources (a test fixture) is data, never read: the whole-repo check exits 0 (3916 files, 0 errors). Next: her roshandatingsim run, queued for her PC.'
+  owner: Make the IDE Gradle-aware thread
+  priority: P0
+  roadmap: P2 IDE (code editors)
+  difficulty: 5
+  model: opus
+- id: IDE-26
+  title: moonshine-ide's unit tests use well under their 240 s processor budget, with the same coverage (GATE-ALL)
+  area: tests
+  status: in-progress
+  note: "12-03: a daily-suite gate stopped :moonshine-ide:test at 240 s. Here dev uses 173.9 s (175.0 s before IDE-24/25); a 1600m, 2g or 3g heap (175.6, 173.9, 177.4 s) and three busy cores beside it (170.1 s) do not raise it, so that run's cause is unknown. The inline and introduce-variable corpora no longer re-analyse a result identical to IntelliJ''s (inline 41.3 s -> 33.3 s alone). Largest left by profile: the caret corpus (KotlinOccurrences), every-prefix folding, the extract-function corpus."
+  owner: Make the IDE Gradle-aware thread
+  priority: P1
+  roadmap: P1 fast gate and runners
+  difficulty: 3
+  model: opus
+- id: IDE-23
+  title: The IDE's warm start opens its window with content at once
+  area: perf
+  status: in-progress
+  commit: '59905e6c, fa994fb7, a7f3bb85'
+  owner: 'IDE start thread (5vLJ)'
+  priority: P0
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  risk: 'Medium: JVM flags and the class archive are shared with every packaged app; IDE-20 owns the launcher, unpacking and packaging layout.'
+  files: moonshine-ide-app (Main, packageIde java options), moonshine-ide (workspace open, Gradle model read, analysis start), toolkit-ui (host, OpeningCard)
+  spec: 'Isabella 12-02: "miles from instant"; second and third starts are no faster. Inside the app: JVM flags, one class/AOT archive beside the exe or in it (never AppData; ~/.moonshine small files only), class loading, Compose/Skia init, Vulkan device and swapchain, first frame, workspace open, Gradle model read async and off the critical path, analysis start off it. No hacks, no fake splash. Launcher and unpacking are IDE-20.'
+  notes: '12-02 b396c1af: Java 21''s archive was good only at the path packaging made it at (moved: 1,172 classes from it, 5,329 from jars), so no warm start used it; the IDE is now on the pinned Java 25 with an AOT cache trained at packaging, which holds when moved if file times are kept (17,878 from it). Cloud window drawn 2.06 to 1.52 s. bf0f2815: the opening card is made on its own thread and the start no longer waits for it (every program with the card), 1.43 to 1.23 s. Class loading on the critical path is now from the cache; what is left in the cloud (main to window drawn, ~0.75 s) is cold code and native set-up: window made 140 ms, GL surface 100 ms, first composition 190 ms, first layout 105 ms. fed89185: code fonts'' faces found once a process, the first off the interface thread, 1.35 to 1.24 s. Sampled rest of the first screen (cloud): first layout 18%, X11 surface lock and theme read 14% (Linux only), tab bar icons 11% (5% is Skia''s first colour filter), file tree 6% (listing and .gitignore on the interface thread), code view 6%. Waiting on her PC''s timeline (measure.ps1) to pick the next cut there. 12-02 22:33 on: --timed on Linux read high by a different 0-1 s every boot (Java''s process start rounds the boot time to the second): 254 ms on 12-02, so 1.24 s is not comparable. ProcessAge reads /proc; the editor''s StartTimes too. Cloud, by an outside clock: window drawn 1.38-1.77 s, main 0.29-0.39 s (JVM with its cache made 0.27-0.33 s). An AOT cache without class linking: window 0.5-0.9 s later, rejected. 12-03: moonshine''s native libraries load from one place (toolkit-libraries NativeLibraries): an app''s own directory, named by its launcher; no copy to the temporary directory. Crash reports step 91 to 51 ms (15 alternating runs, outside clock); window drawn unchanged within the cloud''s noise (1303 vs 1347 ms median). 12-03 d10d161f (first composition, traced by composable in the cloud): logo drawn once for every window and title bar, not twice (120-200 ms on the interface thread); a Markdown file given parsed on its own thread as the window opens (60-93 ms). Window drawn, 30 starts each: median 1299 to 1240 ms, fastest 1101 to 975 ms; first picture identical. Left, measured by sampling the interface thread: first layout 140-190 ms, cold text layout spread over many paragraphs, no single cut; GL surface (EGL display and context) about 80 ms at window creation. 12-03 b9b2d54f: on Linux the interface''s OpenGL context (EGL display and context) is made on its own thread while the first window is composed: window drawn median 1159 to 1120 ms, fastest 1000 to 960 ms (30 starts each, own clock); first picture identical. LWJGL is handed libEGL, as its own library search deadlocked against AWT''s loading (PLAT-12). Windows half (WGL context on a hidden popup of its own) on branch claude/project-thread-hp3u8t (8c2668e0), waiting for a run on her PC before it lands. Next: first layout. 12-07: Windows half of the GL context landed 13735e1a (her PC, hidden start: level with the installed IDE, first 2184 vs 2112 ms, warm about 1650 vs 1700). Logo drawn off the interface thread measured as noise (1090 vs 1085 ms), dropped. First layout with a Kotlin file is about 40 ms (the 140-190 ms was Markdown starts, which load about 900 classes the class cache lacks). Window made to drawn sampled: the file tree''s listing was about 12% of the interface thread there, from git''s ignore rules looked up again per entry; read once a directory (GitIgnore.within): same rows, 26-40 to 7-10 ms, window drawn median 1599 to 1549 ms (30 starts each). 12-07 (dev c3929a4c, cloud, 10 starts): JVM to main 320 ms, directory opened 600, window made 970, window drawn 1595 ms median. 17,811 classes come from the AOT cache (preloaded in the first 0.3 s), about 130 from jars before the window. From directory opened to window drawn the interface thread waited for a core as long as it ran (about 350 ms each, /proc schedstat): the Kotlin analysis, TextMate, coroutine workers and the JIT compilers keep the 4 cores busy, and the IDE never raised its interface thread (only the editor did). UiThreadPriority moved into toolkit-ui, raised as runApplication starts and every frame, for every app on the toolkit (Linux by RealtimeKit, Windows above normal, macOS user-interactive): window drawn median 1650 to 1389 ms, fastest 1409 to 1219 (19 starts each, RealtimeKit running). Window icon converted to Skia whole, same bytes: 8-10 ms to under 1 ms (within noise of a start). Serial GC: 150 ms slower, dropped. Background work held until the first picture (coordinator 12-07): the Kotlin analysis'' threads held until an application''s first picture, with the interface thread raised: window drawn mean 1308 vs 1295 ms (38 starts each, sd 97-123), no measurable gain, not landed. TextMate cannot be held: the code theme is published once its grammars are ready, so the first picture would change.'
+  accept: 'On her PC, hidden (measure.ps1 via the installs thread): window with the file''s content under 0.5 s warm, below VS Code and IntelliJ. Phase timeline before and after in docs/ide-performance.md; each cut landed with everyBuildTests; editor start (PERF-14) no worse.'
+- id: IDE-30
+  title: 'Gradle projects resolve correctly in the IDE (her projects), no false errors'
+  area: ide
+  status: in-progress
+  owner: 'IDE-30 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQDvkXTdGsmAx7zEMAxQ1i46)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Isabella 12-06 18:25: "Fix the gradle-related code resolution issues: it''s still bad." Follows IDE-24 (repo 0 errors); her roshandatingsim not yet checked.'
+  accept: 'moonshine-ide --check-resolution gives 0 errors on this repo, the KMP fixture and a fixture shaped as her project (plugin with extension, mavenLocal snapshots, failing configuration).'
+- id: IDE-31
+  title: 'Basic interaction in every file is instant at start; Kotlin and Gradle resolution follow as fast as the compiler allows'
+  area: perf
+  status: open
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 5
+  model: opus
+  spec: 'Isabella 12-06 18:25: "gradle resolution very slow, kotlin resolution in general slow, we need basic interaction loaded INSTANTANEOUSLY and then the rest to load as fast as physics/k2 allows." Typing, caret, selection, lexer colours, folding, find and file navigation never wait on Gradle or analysis; analysis keeps what has not changed (docs/ide-performance.md open items).'
+  accept: 'Measured (docs/ide-performance.md): editing works in the first frame with Gradle read and analysis pending; Gradle model read and first analysis times before and after, both lower.'
+- id: IDE-32
+  title: 'ALL supported languages have basic interactions working'
+  area: ide
+  status: open
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  spec: 'Isabella 12-06 18:25: "ALL supported languages etc. need basic interactions working." Per language: colours, comment toggle, brace matching, folding, indent, find, go to where the language has names.'
+  accept: 'A table per language in docs of what works, tested per language; every gap fixed.'
+- id: IDE-35
+  title: 'TOML support'
+  area: ide
+  status: open
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  spec: 'Isabella 12-06 18:25: "Support TOML". Lexer, colours, folding, structure, basic interactions; gradle/libs.versions.toml as the first use.'
+  accept: 'Lexer conformance tests against the TOML 1.0 spec examples; libs.versions.toml coloured and folded.'
+- id: IDE-36
+  title: 'CSV and TSV open in a table view with search tools, togglable to the source'
+  area: ide
+  status: in-progress
+  owner: 'CSV tables thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3CEswU4WREudktu8pJX7z2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Isabella 12-06 18:25: "Support csv/tsv with a proper table view (togglable to edit source view) with search tools etc. a la dataspell".'
+  accept: 'Table view with column headers, sort, filter, find, cell editing that writes the source, toggle to source keeping the caret; a 100 MB file opens and scrolls without a stall (measured).'
+- id: IDE-37
+  title: 'Real Rust support: analysis, go to, completion, problems, not only colours'
+  area: ide
+  status: open
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Isabella 12-06 18:25: "Support Rust PROPERLY, not just basic syntax highlighting". Through rust-analyzer as the person''s toolchain runs it (no settings), as IntelliJ''s RustRover does.'
+  accept: 'Test on a Cargo fixture: go to definition, completion, problems and hover from rust-analyzer; nothing needed but cargo on PATH.'
+- id: IDE-38
+  title: 'The file tree shows Gradle source and test source directories (not green)'
+  area: ide
+  status: open
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  spec: 'Isabella 12-06 18:25: "no indication in file tree of dirs marked as gradle source set or test source set (e.g. intellij makes their icons green; i don''t like green here)".'
+  accept: 'Source and test source directories have their own directory icons (not green) from the Gradle model; test checks the rows.'
+- id: IDE-39
+  title: 'A new user is asked for a keybinding preset (moonshine, IDEA, VS Code); moonshine''s defaults follow her Windows-style IntelliJ bindings'
+  area: ide
+  status: open
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  spec: 'Isabella 12-06 18:25: "Default bindings experience: missing config in user dir, aka new user, should prompt for a preset to start with (moonshine, IDEA, vscode). moonshine defaults need to look more like MY (ella/isycat''s) intellij bindings rather than stock intellij, e.g. search etc. with more windowsy binds, not complex obscure alt+f7 shit". Keymap in the shared PersonKeymap (ED-15).'
+  accept: 'With no keymap file the first start asks for a preset; moonshine preset''s find, find usages, search everywhere and navigation on Windows-style keys; test per preset.'
+- id: IDE-40
+  title: 'Giant YAML, JSON, TOML and Markdown files open and edit fast (measured)'
+  area: perf
+  status: in-progress
+  owner: 'Giant data files thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQKibaBMNtYuSqeAxbsZWg5e)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'Isabella 12-06 18:25: "confirm support and good performance for giant yaml/json/toml/md".'
+  accept: 'Open, scroll, type and fold timed on 100 MB generated files of each kind, beside VS Code (docs/ide-performance.md); no frame over budget.'
+- id: IDE-43
+  title: 'The IDE (module and standalone) moves to isycat/dittoCODE, rebranded dittoCODE / ditto-ide: splash in two lines, small ditto then large coloured CODE'
+  area: ide
+  status: in-progress
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: sonnet
+  spec: 'Isabella 12-07 14:09: "I have also created https://github.com/isycat/dittoCODE for the IDE: to contain the standalone and module itself. We need to rebrand the IDE for this as well. ditto-ide, dittoCODE branding/naming, 2 line stylized on splash screen etc. small text "ditto" large text colored "CODE" next line." Move list: docs/ide-separation.md. After IDE-42.'
+  notes: '12-07: the program is dittoCODE (ditto-ide, two-line card, a C mark until Isabella gives a logo). Next: modules/packages to ditto-ide/ditto.ide, then the move into isycat/dittoCODE after IDE-42. 12-07 night plan: the libraries publish to https://repo.isycat.com/ through GitHub Actions (group com.isycat; artifacts editor-module-host and editor-module-frame, renamed in 5d62712c), with a README onboarding guide; dittoCODE takes them first, then moonshine takes the artifacts in place of its copies.'
+  accept: 'dittoCODE builds and ships the standalone; moonshine takes the IDE module as an artifact; the editor''s code editing and the IDE checked in a running app; splash picture.'
+- id: IDE-44
+  title: 'Keybindings, the Ctrl+Space context action, quick lists, quick actions and the settings panel as submodules of the editor module host'
+  area: ide
+  status: open
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P3
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Isabella 12-07 14:09: "In future we should move stuff like keybindings, the contextualizable ctrl+space action thing, quick lists, quick actions, etc. into submodules of this thing." Later, not now. 12-07 14:14: "in future stuff to move to generic host includes the settings panel too".'
+  accept: 'Each is a submodule an app takes or leaves; apps that take them behave as today.'
+- id: IDE-57
+  title: 'Markdown spacing at least as good as GitHubs'
+  area: ide
+  status: open
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 20:55: "Markdown: Our spacing doesnt match other renderers. I think we should use github as a good minimum. It doesnt have great feature coverage but it does look good".'
+  accept: 'Measured beside GitHubs rendering of the same files (github-markdown-css): paragraph, list, heading and block gaps, list indents and line height match at the same font size; pictures side by side.'
+- id: IDE-76
+  title: 'Asset shaders resolve in the standalone IDE'
+  area: ide
+  status: open
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P2
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  spec: 'Coordinator 12-08 18:39: examples/feature-tour/assets/hud/Sheen.msl shows 11 errors in the standalone IDE (only the editor supplies asset shaders'' engine module). Load the engine shader module from the opened project''s build.'
+  accept: 'Sheen.msl shows no errors in moonshine''s ditto-ide opened on the feature tour.'
+- id: IDE-77
+  title: 'An animated picture costs no more than in a browser'
+  area: ide
+  status: in-progress
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P2
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Coordinator 12-09 00:52: one 260x260 GIF (project-tenets.md) costs 7-8% of a core. Measure the same GIF in a browser and VS Code''s Markdown preview, set the target at or below the best, hit it (e.g. redraw only the picture''s area). 12-09 baseline, same CI runners, 10 s at rest: Chromium 1.2% (Linux) / 1.6% (Windows) of a core; dittoCODE 4% / 5% (scratch branch cpu-browser). VS Code unreachable from the cloud (its preview is a Chromium webview). Profile: the time is the whole window replayed for each picture frame (RenderNode drawInto).'
+  accept: 'The tenets GIF at rest costs at or below Chromium''s CPU on the same runner, Linux and Windows, measured on the real window.'
+- id: IDE-65
+  title: 'The IDE core module is multiplatform and native'
+  area: ide
+  status: open
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 5
+  model: opus
+  spec: 'Isabella 12-08 01:37: ''We need the IDE core, the editor module, to be multiplatform and native BTW. Moonshine and the host etc need to support this. The host and frame need to also be multiplatform. We need editor modules to be native or JVM and/or multiplatform and moonshine and other apps using the host setup need to support that as well. Some of apps (e.g. Dittocad) are multiplatform including webassembly. Moonshine should also consume the editor module via gradle repo.isycat.com. The standalone is obviously a standalone app and that part must not be published to maven''. ditto-ide-module (the code editor: editing, colouring, folds, files, search) in commonMain for JVM, native and wasm. Kotlin analysis uses the Kotlin compiler, which runs only on the JVM: it stays a JVM service the editor talks to through an interface (in-process on JVM, a JVM helper process for native; none on wasm).'
+  accept: 'Code editor module builds and its tests pass on JVM, native and wasm; native dittoCODE opens and colours a Kotlin file with resolution through the JVM service.'
+```

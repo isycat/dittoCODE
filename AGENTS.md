@@ -1,0 +1,69 @@
+# Working on dittoCODE
+
+These rules apply to every change, by people and agents alike. Read this file before any other work.
+
+## What it is
+
+- dittoCODE: a code editor (Kotlin, Rust, JSON, YAML, Markdown, Gradle builds read as a terminal would) that runs as
+  its own program, `ditto-ide`, and as an editor module any program on the
+  [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds (moonshine's editor and its
+  moonshine-ide-dist distribution, dittoCAD).
+- Modules: `ditto-ide` (the code editors), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
+  editor module), `ditto-ide-program` (`runIde(args, product)`: the IDE as a program a product starts),
+  `ditto-ide-app` (the standalone dittoCODE: its `main` and packaging). Every module but `ditto-ide-app` publishes to
+  https://repo.isycat.com as `com.isycat:<module>`. The standalone app is never published to Maven.
+- Nothing of a product lives here: a distribution's languages and brand (moonshine's shaders and particles) plug in
+  from outside, through `KotlinDialect` (ServiceLoader) and `IdeProduct`.
+
+## Work
+
+- All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
+  branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
+- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:test`, `:ditto-ide-module:test`, ...),
+  then `./gradlew build` before pushing. CI (`.github/workflows/build.yml`) builds and tests every push to `dev` on
+  Windows, Linux and macOS: look at its run before you end your turn, and fix or revert a red one at once.
+- "10 mins is heavy, 45 minutes is illegal": a run over 10 minutes is a problem to fix; stop any run before 45.
+- Never `git add -A`: add files by path. No secrets in the repository: the publish workflow reads
+  `ISYCAT_REPO_MASTER_TOKEN` from the repository's secrets.
+- The editor module host comes from repo.isycat.com at the version in `gradle/libs.versions.toml`
+  (`editor-module-host`). A change the host needs goes to isycat/ditto-editor-module-host `dev`, is published there,
+  and the catalog is raised here. Never copy host code into this repository.
+
+## Publishing
+
+- Actions run the Publish workflow (`.github/workflows/publish.yml`): dispatch it with a version and the FULL commit
+  SHA (`gh api -X POST repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev
+  -f inputs[version]=<x.y.z> -f inputs[commit]=<sha>`). Tag pushes are refused from the cloud. The workflow builds
+  `ditto-ide-native` on each system and merges them into one jar.
+- Programs taking dittoCODE (moonshine) raise their catalog to the new version once it is served
+  (`https://repo.isycat.com/com/isycat/ditto-ide-module/maven-metadata.xml`).
+
+## The bar
+
+- Flawless, professional, performant software, better than the industry's tools in looks, speed and UX. Compare with
+  VS Code and IntelliJ, measure, and write down what "good" means before starting.
+- No hacks, ever: ask "could this be considered a hack?" of every change. A revert is a stopgap, never the fix.
+- No regressions: existing looks stay pixel-identical unless a change is asked for. A regression that landed is
+  reverted first, then fixed properly.
+- Report a cause only after testing it. Never say "works" without having looked at the result as the person will.
+- Tests: no realtime waits used as a crutch; fix speed, never split around limits. No test puts another program's
+  window on the screen: what a program starts for the person goes through `toolkit.shell.Outside`.
+
+## Platforms and files
+
+- Windows, Linux and macOS alike from the first commit of every feature; one system's own APIs only behind a seam with
+  an implementation for each of the three.
+- Per-user data only in the visible `~/.dittocode` (`Product.home`), no large files there, nothing in AppData, no
+  cleanup schemes. A project's cache is `.<product id>/cache` in the project.
+- Build tools are never configured in the IDE: a build runs as a terminal in its directory would run it (its wrapper,
+  its Java). Every file of a project resolves, with zero false errors.
+
+## Words
+
+- The product is dittoCODE, its program `ditto-ide`, its packages `ditto.ide`. Say "directory" (in code "dir"), never
+  the other word for it. Code comments and messages are short, plain and technical.
+
+## Backlog
+
+- [docs/backlog.md](docs/backlog.md) holds every open task. Work only on a task you were given; keep its row's state
+  current (open, in-progress with owner, blocked with reason, done with its commit). New feedback becomes a row.
