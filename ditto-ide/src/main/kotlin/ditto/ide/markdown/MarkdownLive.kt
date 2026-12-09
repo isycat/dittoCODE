@@ -194,8 +194,8 @@ fun MarkdownLive(
             }
             .focusable()
             .windowPlace(state.windowPlace)
-            .onKeyEvent { event -> state.awayKey(event) || CodeKeys.handle(editor, event, state, {}, null, host = onKey) }
-            .pointerHoverIcon(PointerIcon.Text)
+            .onKeyEvent { event -> state.ctrlKey(event); state.awayKey(event) || CodeKeys.handle(editor, event, state, {}, null, host = onKey) }
+            .pointerHoverIcon(state.pointerIcon)
             .pointerInput(state) { state.pointer(this, focusRequester) },
     ) {
         // Same padding as the preview: html and body 26 px each side, body 1em on top.
@@ -294,6 +294,15 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
             if (to <= from) continue
             for (box in hits.boxes(toDisplay(from), toDisplay(to))) drawRect(colour, box.topLeft, box.size)
         }
+    }
+
+    /** Underlines the link that Ctrl and the pointer are on, in the link's colour: a Ctrl+click opens it. */
+    fun drawLink(scope: DrawScope) = with(scope) {
+        val (leaf, link) = state.hoveredLink ?: return@with
+        if (leaf !== this@Leaf) return@with
+        val thickness = max(1f, density)
+        // Just under the baseline, as a browser underlines a link.
+        for (line in hits.underlines(link.start, link.end)) drawRect(state.look.link, Offset(line.left, line.top + thickness), androidx.compose.ui.geometry.Size(line.width, thickness))
     }
 
     /** Underlines the misspelled words in this run of text, as a code view does. */
@@ -754,16 +763,53 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
     }
 
     /** The link destination at a view point, if any. */
-    private fun linkAt(point: Offset): String? {
+    private fun linkAt(point: Offset): String? = linkSpanAt(point)?.second?.destination
+
+    /** The leaf and link at a view point, if any: on the link's text itself, not past its line's end. */
+    private fun linkSpanAt(point: Offset): Pair<Leaf, LinkSpan>? {
         val root = root ?: return null
         for (leaf in ordered()) {
             val coordinates = leaf.coordinates?.takeIf { it.isAttached } ?: continue
             val local = coordinates.localPositionOf(root, point)
             if (local.y < 0 || local.y > coordinates.size.height || local.x < 0 || local.x > coordinates.size.width) continue
+            if (leaf.links.isEmpty()) return null
             val display = leaf.hits.offsetAt(local)
-            return leaf.links.firstOrNull { display >= it.start && display < it.end }?.destination
+            val link = leaf.links.firstOrNull { display >= it.start && display < it.end } ?: return null
+            return if (leaf.hits.boxes(link.start, link.end).any { it.contains(local) }) leaf to link else null
         }
         return null
+    }
+
+    // Ctrl held over a link: it shows as one, with the hand, as a name a Ctrl+click goes from does in a code view.
+
+    /** The link Ctrl and the pointer are on, which its leaf underlines; null for none. */
+    var hoveredLink by mutableStateOf<Pair<Leaf, LinkSpan>?>(null)
+        private set
+
+    /** The pointer over the view: the hand on a link while Ctrl is held, else the I-beam. */
+    var pointerIcon by mutableStateOf(PointerIcon.Text)
+        private set
+
+    // Where the pointer last was over the view, and whether Ctrl was held, so Ctrl pressed or let go there shows or
+    // takes away the link without the pointer moving.
+    private var pointerAt: Offset? = null
+    private var ctrlHeld = false
+
+    /** Hears Ctrl pressed or let go, so the link under the pointer shows as one or stops. */
+    fun ctrlKey(event: KeyEvent) {
+        if (event.key != Key.CtrlLeft && event.key != Key.CtrlRight) return
+        val held = event.type == KeyEventType.KeyDown
+        if (held == ctrlHeld) return
+        ctrlHeld = held
+        hovering(pointerAt)
+    }
+
+    /** The pointer at [point] (null: gone from the view): what it looks like there, and the link it shows. */
+    private fun hovering(point: Offset?) {
+        pointerAt = point
+        val link = if (ctrlHeld && point != null) linkSpanAt(point) else null
+        if (link?.first !== hoveredLink?.first || link?.second !== hoveredLink?.second) hoveredLink = link
+        pointerIcon = if (link != null) PointerIcon.Hand else PointerIcon.Text
     }
 
     /** Index in [items] of the block containing [offset], or the next one. */
@@ -936,6 +982,8 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
                     val page = (list.layoutInfo.viewportSize.height / lineHeight).coerceAtLeast(1f)
                     list.dispatchRawDelta(event.wheelLines(change.scrollDelta.y, page) * lineHeight)
                     change.consume()
+                    // The text moved under a pointer that did not: what it is on now, after the layout.
+                    this@LiveState.scope.launch { withFrameNanos { }; hovering(pointerAt) }
                 }
                 PointerEventType.Press -> {
                     if (event.buttons.isSecondaryPressed && !event.buttons.isPrimaryPressed && !change.isConsumed) {
@@ -980,7 +1028,9 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
                     } else editor.selectOne(from, to)
                     change.consume()
                 }
-                PointerEventType.Move -> {
+                PointerEventType.Move, PointerEventType.Enter -> {
+                    ctrlHeld = event.keyboardModifiers.pointerCtrl
+                    if (!event.buttons.isPrimaryPressed) hovering(change.position)
                     val from = dragFrom ?: continue
                     if (!event.buttons.isPrimaryPressed) continue
                     val place = placeAt(change.position) ?: continue
@@ -993,6 +1043,7 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
                     change.consume()
                 }
                 PointerEventType.Release -> dragFrom = null
+                PointerEventType.Exit -> hovering(null)
                 else -> {}
             }
         }

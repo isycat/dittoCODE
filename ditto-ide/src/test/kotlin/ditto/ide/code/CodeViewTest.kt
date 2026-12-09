@@ -286,6 +286,52 @@ class CodeViewTest {
     }
 
     @Test
+    fun ctrlHeldOverAMarkdownLinkShowsItWholeAsALinkWithTheHand() {
+        val text = "Read [the docs](https://example.com) now.\n"
+        val editor = CodeEditor(text, ditto.ide.code.languages.MarkdownLanguage)
+        val goneTo = ArrayList<Place>()
+        lateinit var layout: CodeLayoutInfo
+        CodeScene(editor, width = 700, height = 200, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, onGoTo = { goneTo += it }, linkAt = { place ->
+                MarkdownLinks.rangeAt(editor.buffer.line(place.line), place.column)?.let { Place(place.line, it.first) to Place(place.line, it.last + 1) }
+            }) { layout = it }
+        }).use { scene ->
+            scene.render()
+            val view = layout as CodeViewState
+            scene.press(java.awt.event.KeyEvent.VK_CONTROL, java.awt.event.InputEvent.CTRL_DOWN_MASK)
+            // On the `[`, which is no name: the whole link, with the hand.
+            val bracket = layout.caretRect(Place(0, 5))
+            scene.move(bracket.left + 2f, bracket.center.y, ctrl = true)
+            scene.render()
+            assertEquals(Place(0, 5) to Place(0, 36), view.link)
+            assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Hand, view.pointerIcon)
+            val shown = scene.render()
+            CodeScene.captures?.let { scene.save(shown, it.resolve("ctrl-link-markdown-source.png")) }
+            // On plain text: none.
+            val plain = layout.caretRect(Place(0, 37))
+            scene.move(plain.left + 2f, plain.center.y, ctrl = true)
+            scene.render()
+            assertEquals(null, view.link)
+            assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Text, view.pointerIcon)
+            // Back on it, Ctrl let go: none.
+            scene.move(bracket.left + 2f, bracket.center.y, ctrl = true)
+            scene.render()
+            assertEquals(Place(0, 5) to Place(0, 36), view.link)
+            scene.release(java.awt.event.KeyEvent.VK_CONTROL)
+            scene.render()
+            assertEquals(null, view.link)
+            // The link looked different from the text at rest: the theme's link style, or an underline.
+            val gone = scene.render()
+            val a = org.jetbrains.skia.Bitmap.makeFromImage(shown)
+            val b = org.jetbrains.skia.Bitmap.makeFromImage(gone)
+            val from = layout.caretRect(Place(0, 5)).left.toInt()
+            val to = layout.caretRect(Place(0, 36)).left.toInt()
+            val changed = (0 until a.width).count { x -> (0 until a.height).any { y -> a.getColor(x, y) != b.getColor(x, y) } }
+            assertTrue(changed >= (to - from) / 2, "the link looks different while Ctrl is held: $changed columns changed")
+        }
+    }
+
+    @Test
     fun ctrlHeldOverANameAClickGoesFromShowsItAsALinkAndAClickGoesThere() {
         val editor = CodeEditor("val name1 = other\n", ditto.ide.code.languages.KotlinLanguage)
         val goneTo = ArrayList<Place>()

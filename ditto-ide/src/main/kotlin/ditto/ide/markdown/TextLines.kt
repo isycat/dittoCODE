@@ -68,6 +68,7 @@ internal fun TextLines(
         .drawWithContent {
             leaf.drawSelections(this)
             drawContent()
+            leaf.drawLink(this)
             leaf.drawSpelling(this)
             leaf.drawCarets(this)
         }
@@ -111,12 +112,10 @@ internal fun TextLines(
         // A line holding something taller than a line, a picture, is as tall as that; the lines below it follow.
         val taller = FloatArray(placeables.size + 1)
         for (i in placeables.indices) taller[i + 1] = taller[i] + (placeables[i].height - step).coerceAtLeast(0f)
+        val firsts = IntArray(placeables.size) { i -> placeables[i][FirstBaseline].takeIf { it != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: 0 }
         val ys = IntArray(placeables.size) { i ->
             if (taller[i + 1] > taller[i]) (origin + i * step + taller[i]).roundToInt() - origin.roundToInt()
-            else {
-                val first = placeables[i][FirstBaseline].takeIf { it != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: 0
-                (origin + i * step + taller[i] + baseline * density).roundToInt() - first - origin.roundToInt()
-            }
+            else (origin + i * step + taller[i] + baseline * density).roundToInt() - firsts[i] - origin.roundToInt()
         }
         report?.height = placeables.size * lineHeight + taller[placeables.size] / density + extra
         val layoutWidth = if (width == Constraints.Infinity) placeables.indices.maxOfOrNull(::shownWidth) ?: 0 else width
@@ -136,6 +135,7 @@ internal fun TextLines(
                 // Line box: from this line's top to the next line's top, as browsers size carets and selections.
                 hits.tops[i] = ((origin + i * step + taller[i]).roundToInt() - origin.roundToInt()).toFloat()
                 hits.bottoms[i] = ((origin + (i + 1) * step + taller[i + 1]).roundToInt() - origin.roundToInt()).toFloat()
+                hits.baselines[i] = (ys[i] + firsts[i]).toFloat()
             }
             hits.length = text.length
         }
@@ -190,6 +190,7 @@ internal class TextHits {
     var xs = IntArray(0)
     var tops = FloatArray(0)
     var bottoms = FloatArray(0)
+    var baselines = FloatArray(0)
     var layouts = arrayOfNulls<TextLayoutResult>(0)
 
     /** Whole text length. */
@@ -204,6 +205,7 @@ internal class TextHits {
         xs = IntArray(lines)
         tops = FloatArray(lines)
         bottoms = FloatArray(lines)
+        baselines = FloatArray(lines)
         layouts = arrayOfNulls(lines)
     }
 
@@ -244,6 +246,19 @@ internal class TextHits {
 
     /** Display offset nearest [point]. */
     fun offsetAt(point: Offset): Int = if (starts.isEmpty()) 0 else offsetAt(lineAt(point.y), point.x)
+
+    /** Each line's part of display range [from]..[to] at its text's baseline: left, right and baseline, for an underline. */
+    fun underlines(from: Int, to: Int): List<Rect> {
+        val out = ArrayList<Rect>()
+        for (line in starts.indices) {
+            val next = if (line + 1 < starts.size) starts[line + 1] else length
+            val a = maxOf(from, starts[line])
+            val b = minOf(to, next, ends[line])
+            if (b <= a) continue
+            out += Rect(x(a, line), baselines[line], x(b, line), baselines[line])
+        }
+        return out
+    }
 
     /** Selection rectangles for display range [from]..[to], one per line. */
     fun boxes(from: Int, to: Int): List<Rect> {

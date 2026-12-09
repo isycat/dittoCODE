@@ -57,6 +57,8 @@ object Themes {
                 DefaultKeys.LABEL.name to TokenStyle(Color(0xFFE88AC0)),
                 DefaultKeys.MARKUP_TAG.name to keyword,
                 DefaultKeys.MARKUP_ATTRIBUTE.name to TokenStyle(Color(0xFFE8C46A)),
+                // What a Ctrl+click goes from, while Ctrl is held over it: in the accent's blue, underlined, as JetBrains shows it.
+                ditto.ide.code.languages.Links.CTRL_CLICKABLE.name to TokenStyle(Color(0xFF8AB4FF), effect = TextEffect.UNDERLINE, effectColor = Color(0xFF8AB4FF)),
                 DefaultKeys.BAD_CHARACTER.name to TokenStyle(effect = TextEffect.WAVE, effectColor = Color(0xFFEF5B5B)),
                 SlangLanguage.TYPE.name to type,
                 SlangLanguage.PREPROCESSOR.name to TokenStyle(Color(0xFFE88AC0)),
