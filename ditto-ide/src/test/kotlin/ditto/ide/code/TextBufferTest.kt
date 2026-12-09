@@ -208,4 +208,22 @@ class TextBufferTest {
         buffer.replace(Place(100, 0), Place(101, 0), "")
         kotlin.test.assertTrue(buffer.contentEquals(saved), "lines that came and went, the blocks no longer at the same lines")
     }
+
+    @Test
+    fun indentsAreFoundGoingUpPastBlankLines() {
+        val lines = (0 until 5_000).map { i -> when { i % 97 == 0 -> "x" ; i % 13 == 0 -> "   " ; else -> " ".repeat(i % 7) + "\t".repeat(i % 2) + "v" } }
+        val buffer = TextBuffer(lines.joinToString("\n"))
+        buffer.unpackedMost = 1
+        fun indent(i: Int) = lines[i].indexOfFirst { it != ' ' && it != '\t' }
+        for (i in lines.indices) assertEquals(indent(i), buffer.indentOf(i), "line $i")
+        val random = java.util.Random(9)
+        repeat(2_000) {
+            val line = random.nextInt(lines.size + 1)
+            val below = random.nextInt(9)
+            val expected = (line - 1 downTo 0).firstOrNull { indent(it) in 0 until below } ?: -1
+            assertEquals(expected, buffer.lessIndented(line, below), "before $line below $below")
+            val limit = random.nextInt(1, 300)
+            assertEquals(expected.takeIf { it >= line - limit } ?: -1, buffer.lessIndented(line, below, limit), "before $line below $below within $limit")
+        }
+    }
 }

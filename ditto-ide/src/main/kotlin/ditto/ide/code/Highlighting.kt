@@ -180,7 +180,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
      */
     fun tokens(index: Int, budgetNanos: Long = DEFAULT_BUDGET): IntArray {
         if (index in 0 until table.size) table.touch(index, ++used)
-        val lexed = if (readUpTo(index, System.nanoTime() + budgetNanos)) read(index) ?: EMPTY else stale[index] ?: tokens[index] ?: EMPTY
+        val lexed = if (readUpTo(index, System.nanoTime() + budgetNanos)) read(index) ?: EMPTY else stale[index] ?: tokens[index] ?: guessed(index)
         val kept = merged[index]
         if (kept != null && mergedFrom[index] === lexed) return kept
         val marked = stack(stack(stack(marks[index], overlay[index]), searched[index]), linked?.takeIf { it.first == index }?.second) ?: return lexed
@@ -586,7 +586,67 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     /** Reads on towards the furthest line asked for, until [deadline]; whether it has caught up. */
     fun readOn(deadline: Long): Boolean = wanted < 0 || readUpTo(wanted, deadline)
 
+    // Lines reading has not reached, as guessed ([guessed]): each line's spans and the state it ends in.
+    private class Guess(val tokens: IntArray, val end: Any)
+    private val guesses = HashMap<Int, Guess>()
+
+    /**
+     * Line [index], not read yet, coloured as VS Code colours the lines in view ahead of its reading
+     * (TokenizerWithStateStoreAndTextModel.tokenizeHeuristically): from a state guessed by its indentation, the line
+     * after a guessed one from that one's end. Reading puts the lines' own spans in their place as it reaches them,
+     * so a jump to the end of a huge file shows colours at once, as VS Code's do.
+     */
+    private fun guessed(index: Int): IntArray {
+        // A long line is read on a thread of its own, never here.
+        if (lexer.documentWide || index !in 0 until buffer.lineCount || buffer.lineLength(index) > LaidLine.LONG_LINE) return EMPTY
+        guesses[index]?.let { return it.tokens }
+        if (guesses.size >= GUESSES) guesses.clear()
+        val state = guesses[index - 1]?.end ?: guessedStart(index)
+        val out = LineTokens()
+        val end = try {
+            lexer.line(buffer.line(index), state, out)
+        } catch (failed: Throwable) {
+            out.clear()
+            state
+        }
+        return out.toArray().also { guesses[index] = Guess(it, end) }
+    }
+
+    /**
+     * The state VS Code guesses line [index] begins in: going up, each line less indented than the last found, to one
+     * with no indent or whose state is known; those lines read in order from that state, else from the start. Each
+     * look goes up [GUESS_LOOK_BACK] lines at most, so a jump into a huge file guesses within a frame.
+     */
+    private fun guessedStart(index: Int): Any {
+        var indent = buffer.indentOf(index)
+        val relevant = ArrayList<Int>()
+        var state: Any? = null
+        var from = index
+        while (indent > 0) {
+            val i = buffer.lessIndented(from, indent, GUESS_LOOK_BACK)
+            if (i < 0) break
+            relevant += i
+            indent = buffer.indentOf(i)
+            from = i
+            state = if (i < clean) begins[i] else null
+            if (state != null) break
+        }
+        var at = state ?: lexer.start
+        val out = LineTokens()
+        for (line in relevant.asReversed()) {
+            if (buffer.lineLength(line) > LaidLine.LONG_LINE) continue
+            out.clear()
+            at = try {
+                lexer.line(buffer.line(line), at, out)
+            } catch (failed: Throwable) {
+                at
+            }
+        }
+        return at
+    }
+
     private fun changed(change: TextChange) {
+        guesses.clear()
         val first = change.start.line
         val removed = change.oldEnd.line - first + 1
         val added = change.newEnd.line - first + 1
@@ -701,6 +761,12 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
 
         /** How long asking for a line may spend reading the lines before it, in nanoseconds. */
         const val DEFAULT_BUDGET = 4_000_000L
+
+        /** How many guessed lines are kept: a few views' worth. */
+        private const val GUESSES = 1024
+
+        /** How far up a guess looks for a line less indented: about a millisecond's reading. */
+        private const val GUESS_LOOK_BACK = 50_000
 
         /** How many chunks of lines keep their spans ([letGo]), how often an end state is kept past them, and how often reading lets go. */
         const val KEPT_CHUNKS = 32
