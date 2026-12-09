@@ -23,11 +23,17 @@ import ditto.ide.yaml.YamlTokenTypes.TEXT
  */
 object YamlFolding : FoldingProvider {
     override fun regions(given: CharSequence): List<FoldRegion> {
-        val text = given.toString()
-        val root = YamlParser(YamlBuilder(text)).parse()
+        // Read where it lies, with no copy: a huge file's copy would be one more of its size at each pass.
+        val text = given
+        // A pass over a text that has changed since stops where it is.
+        val cancelled = (given as? ditto.ide.code.LinesText)?.let { lines -> { lines.ensureActive() } } ?: {}
+        val root = YamlParser(YamlBuilder(text, cancelled)).parse()
+        var visited = 0
         val out = ArrayList<FoldRegion>()
-        val documents = root.descendants().count { it.type === YamlElements.DOCUMENT }
+        // Documents stand only under the file (YamlParser.parseFile).
+        val documents = root.children.count { it.type === YamlElements.DOCUMENT }
         fun collect(node: YamlNode) {
+            if (++visited and 0xFFFF == 0) cancelled()
             if (node.end - node.start < 2) return
             val type = node.type
             if (type === YamlElements.DOCUMENT) {
@@ -94,7 +100,7 @@ object YamlFolding : FoldingProvider {
     /** A sequence item's value: the first value under it (PsiTreeUtil.findChildOfType, which looks at every depth). */
     private fun itemValue(node: YamlNode): YamlNode? = node.descendants().drop(1).firstOrNull(::isValue)
 
-    private fun placeholder(node: YamlNode?, text: String): String = when {
+    private fun placeholder(node: YamlNode?, text: CharSequence): String = when {
         node == null -> "..."
         node.type === YamlElements.DOCUMENT -> "---"
         node.type === COMMENT -> "# ..."
@@ -123,7 +129,7 @@ object YamlFolding : FoldingProvider {
     }
 
     /** A key-value's key, as its text says it (YAMLKeyValueImpl.getKeyText). */
-    private fun keyText(node: YamlNode, text: String): String {
+    private fun keyText(node: YamlNode, text: CharSequence): String {
         val colon = node.children.firstOrNull { it.type === YamlTokenTypes.COLON } ?: return ""
         var key = colon.prev
         while (key != null && key.type in YamlElements.BLANK_ELEMENTS) key = key.prev
@@ -138,7 +144,7 @@ object YamlFolding : FoldingProvider {
         if (s.length > 1 && (s[0] == '"' || s[0] == '\'') && s.last() == s[0]) s.substring(1, s.length - 1) else s
 
     /** A compound value's text (YAMLCompoundValueImpl and its kinds), as a key's is read. */
-    private fun compoundTextValue(node: YamlNode, text: String): String {
+    private fun compoundTextValue(node: YamlNode, text: CharSequence): String {
         val hash = Integer.toHexString(node.text(text).hashCode())
         return when (node.type) {
             YamlElements.SEQUENCE, YamlElements.ARRAY -> "<sequence:$hash>"
@@ -149,7 +155,7 @@ object YamlFolding : FoldingProvider {
 
     // Scalars.
 
-    private fun multiline(node: YamlNode, text: String): Boolean = when (node.type) {
+    private fun multiline(node: YamlNode, text: CharSequence): Boolean = when (node.type) {
         YamlElements.SCALAR_PLAIN_VALUE -> node.children.any { it.type === EOL }
         YamlElements.SCALAR_QUOTED_STRING -> '\n' in node.text(text)
         else -> true
@@ -160,7 +166,7 @@ object YamlFolding : FoldingProvider {
         node.children.firstOrNull { it.type !== YamlTokenTypes.TAG && it.type !in YamlElements.BLANK_ELEMENTS }
 
     /** A scalar's value (YamlScalarTextEvaluator.getTextValue for each kind). */
-    private fun textValue(node: YamlNode, text: String): String {
+    private fun textValue(node: YamlNode, text: CharSequence): String {
         val own = node.text(text)
         val (ranges, joiner, ending) = when (node.type) {
             YamlElements.SCALAR_PLAIN_VALUE -> Triple(plainRanges(node), ::plainJoiner, null)
@@ -272,7 +278,7 @@ object YamlFolding : FoldingProvider {
 
     private enum class Chomping { CLIP, STRIP, KEEP }
 
-    private fun chomping(node: YamlNode, text: String, content: YamlType): Chomping {
+    private fun chomping(node: YamlNode, text: CharSequence, content: YamlType): Chomping {
         val header = node.children.firstOrNull { it.type === content }?.text(text) ?: return Chomping.CLIP
         return when {
             '+' in header -> Chomping.KEEP
@@ -282,7 +288,7 @@ object YamlFolding : FoldingProvider {
     }
 
     /** YAMLBlockScalarImpl.locateIndent: the header's indentation indicator, else the first content line's indent. */
-    private fun locateIndent(node: YamlNode, text: String, content: YamlType): Int {
+    private fun locateIndent(node: YamlNode, text: CharSequence, content: YamlType): Int {
         val header = node.children.firstOrNull { it.type === content }?.text(text)
         if (header != null) {
             for (i in header.indices) if (header[i].isDigit()) {
@@ -323,7 +329,7 @@ object YamlFolding : FoldingProvider {
     }
 
     /** YAMLBlockScalarTextEvaluator.getContentRanges, with the shouldIncludeEolInRange of each kind. */
-    private fun blockRanges(node: YamlNode, text: String, content: YamlType): List<IntRange> {
+    private fun blockRanges(node: YamlNode, text: CharSequence, content: YamlType): List<IntRange> {
         val first = firstContent(node) ?: return emptyList()
         val myStart = node.start
         val chomping = chomping(node, text, content)
