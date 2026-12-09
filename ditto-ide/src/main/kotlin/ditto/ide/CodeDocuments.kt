@@ -48,6 +48,7 @@ import toolkit.ui.Label
 import toolkit.ui.LabelledIconButton
 import toolkit.ui.Theme
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -499,10 +500,14 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document, inBackground)
     }
 
-    /** [autoSave], waited for without holding the interface's thread: written in the background, its document told, then this returns. */
-    suspend fun autoSaveAndWait(document: CodeDocument) {
+    /**
+     * [autoSave], waited for without holding the interface's thread: written in the background, its document told, then
+     * this returns whether its text as it stood was written (or needed no writing). Text typed meanwhile stays unsaved.
+     */
+    suspend fun autoSaveAndWait(document: CodeDocument): Boolean {
         idle.remove(document)?.cancel()
-        if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document, inBackground = true)?.join()
+        if (!AutoSave.enabled || !document.dirty || document.readOnly || document !in documents) return !document.dirty
+        return write(document, inBackground = true)?.await() ?: !document.dirty
     }
 
     /** [autoSave] of every document open, written once it returns: before a game runs. */
@@ -717,19 +722,19 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * not wait (ktlint takes about half a second over a file it rewrites), then written. The work is the documents'
      * own, so it finishes when the panel goes (another tab brought forward meanwhile).
      */
-    fun saveSoon(document: CodeDocument): Job? {
+    fun saveSoon(document: CodeDocument): kotlinx.coroutines.Deferred<Boolean>? {
         if (!document.dirty) return null
         val formatter = formatterOnSave(document) ?: return write(document, inBackground = true)
         val text = document.editor.text
         val revision = document.editor.revision
-        return work.launch {
+        return work.async {
             val formatted = formatter.formatOffThread(text, document.file, document.editor.indent)
             // Text typed meanwhile is formatted with the rest, as a save made now would.
-            if (document.editor.revision != revision) return@launch save(document)
+            if (document.editor.revision != revision) return@async save(document).let { !document.dirty }
             formatted
                 .onSuccess { (after, edits) -> applyFormatted(document, text, after, edits) }
                 .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
-            write(document, inBackground = true)?.join()
+            write(document, inBackground = true)?.await() ?: !document.dirty
         }
     }
 
@@ -741,7 +746,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * hold the interface; a text typed meanwhile stays unsaved. One kept by a [TextStore] is written here, as its store
      * asks. Writes of one document end in the order they began.
      */
-    private fun write(document: CodeDocument, inBackground: Boolean = false): Job? {
+    private fun write(document: CodeDocument, inBackground: Boolean = false): kotlinx.coroutines.Deferred<Boolean>? {
         // One never saved is written where the person chooses, as its host's Save as asks.
         if (!document.dirty || document.untitled) return null
         if (document.store != null) return writeToStore(document).let { null }
@@ -778,9 +783,10 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         }
         // Waited for here, behind any write begun before it, so the file ends with the newest text.
         if (!inBackground) return written(kotlinx.coroutines.runBlocking(writeThread) { writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved) }).let { null }
-        return writes.launch {
+        return writes.async {
             val result = writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Swing) { written(result) }
+            result is Written.Done
         }
     }
 

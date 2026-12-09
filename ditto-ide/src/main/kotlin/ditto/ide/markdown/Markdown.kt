@@ -45,11 +45,16 @@ object Markdown {
     fun readAhead(file: Path): Thread =
         Thread.ofPlatform().daemon().name("ditto markdown read ahead").start {
             if (ditto.ide.code.Language.forFile(file.fileName.toString()) !== ditto.ide.code.languages.MarkdownLanguage) return@start
+            // A huge one is read in parts as it shows ([MarkdownSections]), never whole.
+            if (runCatching { java.nio.file.Files.size(file) }.getOrDefault(Long.MAX_VALUE) > READ_AHEAD_BYTES) return@start
             val text = ditto.ide.CodeDocuments.decodeFile(file)?.let(ditto.ide.CodeDocuments::lines) ?: return@start
             val document = CompletableFuture<Node>()
             ahead.set(ReadAhead(text, document))
             document.complete(runCatching { parser.parse(text) }.getOrElse { document.completeExceptionally(it); return@start })
         }
+
+    /** The largest file [readAhead] reads: the live view reads a larger one in parts. */
+    private const val READ_AHEAD_BYTES = 8L shl 20
 
     /** The document [readAhead] is reading or has read, until a [parse] of its text takes it. */
     private val ahead = AtomicReference<ReadAhead?>(null)

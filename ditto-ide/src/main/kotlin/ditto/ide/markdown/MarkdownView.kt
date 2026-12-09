@@ -384,6 +384,8 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
     }
     when (node) {
         is Gap -> Inline(node, context, bodyStyle(look), exact)
+        // A part not read yet stands as tall as its lines would as text.
+        is Pending -> androidx.compose.foundation.layout.Spacer(Modifier.fillMaxWidth().height((node.lines * look.lineHeight).dp))
         is Heading -> Heading(node, context, exact)
         is Paragraph -> Inline(node, context, bodyStyle(look), exact, firstLine = firstLine)
         is BulletList, is OrderedList -> ListBlock(node as ListBlock, context, nest, exact)
