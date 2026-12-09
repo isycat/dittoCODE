@@ -163,6 +163,17 @@ starts, blocks and lands.
   model: sonnet
   spec: 'Isabella 12-06 18:25: "ALL supported languages etc. need basic interactions working." Per language: colours, comment toggle, brace matching, folding, indent, find, go to where the language has names.'
   accept: 'A table per language in docs of what works, tested per language; every gap fixed.'
+- id: IDE-89
+  title: 'Analysing a large Gradle project fits the packaged 2 GB heap'
+  area: ide
+  status: in-progress
+  owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'Coordinator 12-09: ditto-ide --check-resolution on a large engine''s plant app module runs out of the packaged 2 GB heap, before and after d96fb85. Profile the heap, find what holds it, fix it at the cause; never raise -Xmx.'
+  accept: 'The same check finishes inside 2 GB; heap measured before and after; a test keeps it.'
 - id: IDE-35
   title: 'TOML support'
   area: ide
@@ -174,7 +185,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-06 18:25: "Support TOML". Lexer, colours, folding, structure, basic interactions; gradle/libs.versions.toml as the first use.'
   accept: 'Lexer conformance tests against the TOML 1.0 spec examples; libs.versions.toml coloured and folded.'
-  notes: 'Bar: docs/toml.md (IntelliJ and Taplo, TOML 1.1). Part 1 d36e6d7 (parser and table rules passing all of toml-test 1.1.0, colours, folding, errors); part 2: Gradle version catalogs (rules checked against Gradle 9.4, go to, usages, completion). Next formatting, schemas, libs. accessors, structure.'
+  notes: 'Bar: docs/toml.md (IntelliJ and Taplo, TOML 1.1). Part 1 d36e6d7 (parser and table rules passing all of toml-test 1.1.0, colours, folding, errors); part 2 d2286d5: Gradle version catalogs (rules checked against Gradle 9.4, go to, usages, completion); part 3 ff97ee9: formatting by Taplo''s own formatter, equal to taplo fmt. Next schemas, libs. accessors, structure.'
 - id: IDE-36
   title: 'CSV and TSV open in a table view with search tools, togglable to the source'
   area: ide
