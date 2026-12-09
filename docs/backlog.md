@@ -415,4 +415,5 @@ starts, blocks and lands.
   model: opus
   spec: 'Coordinator 12-09 20:47 (from IDE-35 "structure"): an IDE-wide panel, its own editor module (modularity rule), fed by every language. Bar against IntelliJ''s Structure and VS Code''s Outline: follow the caret, filtering, sort, instant updates while typing. Bar written first: docs/structure.md.'
   accept: 'docs/structure.md bar met per row; every language dittoCODE reads gives its structure; panel checked in the IDE window with screenshots.'
+  notes: 'Part 1: module ditto-ide-structure, contract ditto.ide.structure, Kotlin/Markdown/JSON/YAML/TOML outlines, follow caret, filter, sort, expand/collapse, problems (docs/structure.md State). Left: Rust, Slang, Structure key, Kotlin visibility marks.'
 ```

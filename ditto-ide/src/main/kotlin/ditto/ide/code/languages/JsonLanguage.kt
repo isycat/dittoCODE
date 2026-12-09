@@ -14,6 +14,7 @@ import ditto.ide.code.LineTokens
  */
 object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace") {
     override val folding: ditto.ide.code.FoldingProvider get() = JsonFolding
+    override val structure: ditto.ide.structure.StructureProvider get() = ditto.ide.structure.JsonStructure
 
     val BRACKETS = HighlightKey.of("JSON.BRACKETS", DefaultKeys.BRACKETS)
     val BRACES = HighlightKey.of("JSON.BRACES", DefaultKeys.BRACES)
