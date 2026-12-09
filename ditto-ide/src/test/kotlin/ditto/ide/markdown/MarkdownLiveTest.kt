@@ -150,6 +150,34 @@ class MarkdownLiveTest {
         }
     }
 
+    @Test
+    fun aLongLineInACodeBlockStaysInsideTheBlockWhichScrollsSidewaysToTheCaret() {
+        val long = "![ditto3D Editor UI](C:\\Users\\someone\\.gemini\\antigravity\\brain\\28593264-4fbe-4d9f-820a\\spiritdeer_editor_ui.png)"
+        val text = "Before.\n\n```\n$long\n<!-- slide -->\n```\n\nAfter.\n"
+        val (editor, scene) = live(text, 0, width = 500, height = 300)
+        scene.use {
+            scene.frames(5)
+            val view = editor.rows as LiveState
+            fun rightOfTheBlock(image: org.jetbrains.skia.Image): Int {
+                val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
+                val page = bitmap.getColor(bitmap.width - 1, 0)
+                // The block ends 52 px before the view's right edge, as the preview's body padding puts it.
+                return (bitmap.width - 50 until bitmap.width).sumOf { x -> (0 until bitmap.height).count { y -> bitmap.getColor(x, y) != page } }
+            }
+            val away = scene.render()
+            save(away, "markdown-live-code-overflow.png")
+            assertEquals(0, rightOfTheBlock(away), "pixels drawn right of the code block")
+            // The caret at the long line's end: the block scrolls so it is inside it, and nothing still draws past it.
+            editor.selectOne(editor.buffer.placeOf(text.indexOf(long) + long.length))
+            scene.frames(5)
+            val caret = view.caretRect(editor.primary.caret)
+            assertTrue(caret.left in 52f..448f, "the caret inside the block: ${caret.left}")
+            val end = scene.render()
+            save(end, "markdown-live-code-overflow-caret-at-end.png")
+            assertEquals(0, rightOfTheBlock(end), "pixels drawn right of the code block, scrolled")
+        }
+    }
+
     /** A live view of [text] in a test scene, the caret put at [caret] (an offset), focused. */
     private fun live(text: String, caret: Int, width: Int = 900, height: Int = 700, density: Float = 1f): Pair<CodeEditor, CodeScene> {
         warm()

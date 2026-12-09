@@ -978,6 +978,8 @@ internal class LiveState(val editor: CodeEditor) : KeyView, RowMoves {
             val change = event.changes.firstOrNull() ?: continue
             when (event.type) {
                 PointerEventType.Scroll -> {
+                    // A code block scrolled sideways by it took it.
+                    if (change.isConsumed) continue
                     // As many lines a notch as the system scrolls, a page where it turns a notch into one.
                     val page = (list.layoutInfo.viewportSize.height / lineHeight).coerceAtLeast(1f)
                     list.dispatchRawDelta(event.wheelLines(change.scrollDelta.y, page) * lineHeight)
