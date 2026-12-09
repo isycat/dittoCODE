@@ -1034,6 +1034,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             LabelledIconButton(Icons.Eye, "Preview".loc, "See it rendered, as VS Code's preview renders it".loc, selected = document.markdownMode == MarkdownMode.PREVIEW) { document.markdownMode = MarkdownMode.PREVIEW }
         }
         val table = document.table
+        val tableWork = rememberCoroutineScope()
         if (table != null) Row(
             Modifier.fillMaxWidth().height(DOCUMENT_TOOLBAR_HEIGHT).background(Theme.colors.window).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1055,7 +1056,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             }
             if (document.tableShown) {
                 Spacer(Modifier.width(12.dp))
-                IconButton(Icons.Search, "Find in the cells (Ctrl+F)".loc, selected = table.findShown) { table.showFind(!table.findShown) }
+                IconButton(Icons.Search, "Find and replace in the cells (Ctrl+F, Ctrl+R)".loc, selected = table.findShown) { table.showFind(!table.findShown) }
                 IconButton(Icons.Filter, "Filter the rows by their columns' values".loc, selected = table.filtering) {
                     table.filtering = !table.filtering
                     if (!table.filtering) table.filters.clear()
@@ -1067,6 +1068,12 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 Spacer(Modifier.width(12.dp))
                 IconButton(Icons.Plus, "Add a row below (Alt+Insert)".loc, enabled = !editor.readOnly) { table.addRow(); focus.requestFocus() }
                 IconButton(Icons.Trash, "Delete the selected rows (Ctrl+Delete)".loc, enabled = !editor.readOnly) { table.deleteRows(); focus.requestFocus() }
+                toolkit.ui.MenuButton(Icons.Grid, "Columns".loc, "Add or delete columns".loc) {
+                    listOf(
+                        toolkit.ui.MenuItem("Add a column to the right".loc, shortcut = "Alt+Shift+Insert", enabled = !editor.readOnly) { tableWork.launch { table.addColumn() }; focus.requestFocus() },
+                        toolkit.ui.MenuItem("Delete the selected columns".loc, shortcut = "Ctrl+Shift+Delete", enabled = !editor.readOnly) { tableWork.launch { table.deleteColumns() }; focus.requestFocus() },
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             toolkit.ui.MenuButton(Icons.Settings, table.format.name, "How the values are separated".loc) {

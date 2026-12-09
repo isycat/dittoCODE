@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -65,10 +66,12 @@ import ditto.ide.code.CodeTheme
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.DEFAULT_FONT
 import ditto.ide.code.ShapedText
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
@@ -201,6 +204,7 @@ fun TableView(
     val palette = theme.palette
     val colors = Theme.colors
     TableRowsRunner(state)
+    val work = rememberCoroutineScope()
 
     val pad = 6f * density
     val rowHeight = ceil(faces.lineHeight + 6f * density)
@@ -211,7 +215,7 @@ fun TableView(
     val columns = state.columns
     val fitted = state.fitted
     val lefts = FloatArray(columns + 1).also {
-        for (c in 0 until columns) it[c + 1] = it[c] + (state.widths[c] ?: (fitted.getOrElse(c) { TableState.MIN_CHARS } * faces.cell + 2 * pad))
+        for (c in 0 until columns) it[c + 1] = it[c] + (state.widths[c] ?: (state.fittedChars(c) * faces.cell + 2 * pad))
     }
     val rowCount = state.rowCount
     val gutter = ceil((rowCount.coerceAtLeast(1).toString().length + 2) * faces.cell)
@@ -249,8 +253,18 @@ fun TableView(
         Box(
             Modifier.fillMaxSize()
                 .focusRequester(focusRequester)
+                .tableInput(state) {
+                    // The caret's cell where it shows, for the input method's candidates.
+                    val shown = currentLayout(state, faces, pad, density)
+                    if (state.rowCount == 0) null else {
+                        val c = state.caret.column.coerceIn(0, shown.lefts.size - 2)
+                        val left = shown.gutter + shown.lefts[c] - state.scrollX
+                        val top = shown.top + state.caret.row * shown.rowHeight - state.scrollY
+                        androidx.compose.ui.geometry.Rect(left, top, shown.gutter + shown.lefts[c + 1] - state.scrollX, top + shown.rowHeight)
+                    }
+                }
                 .focusable()
-                .onKeyEvent { event -> onKey(event) || tableKey(state, event, (bodyHeight / rowHeight).toInt().coerceAtLeast(1)) }
+                .onKeyEvent { event -> onKey(event) || tableKey(state, event, (bodyHeight / rowHeight).toInt().coerceAtLeast(1), work) }
                 .pointerHoverIcon(pointerIcon)
                 .pointerInput(state, layout.rowHeight, layout.gutter, layout.top) {
                     var dragging = false
@@ -311,13 +325,8 @@ fun TableView(
                                         val at = point.x - shown.gutter + state.scrollX
                                         val column = shown.columnAt(at)
                                         if (shown.lefts[column + 1] - at <= sortRoom(faces, shown)) {
-                                            // The arrow at a name's right sorts by its column: up, down, then as written.
-                                            val sorted = state.sort
-                                            state.sort = when {
-                                                sorted == null || sorted.column != column -> TableSort(column, descending = false)
-                                                !sorted.descending -> TableSort(column, descending = true)
-                                                else -> null
-                                            }
+                                            // The arrow at a name's right sorts by its column: up, down, then as written; Shift held adds it to the columns sorted by.
+                                            state.sortBy(column, adding = event.keyboardModifiers.pointerShift)
                                         } else if (state.rowCount > 0) {
                                             // A click on the name selects the column, Shift held from the caret's, as spreadsheets do.
                                             if (!event.keyboardModifiers.pointerShift) state.select(Cell(0, column))
@@ -371,6 +380,7 @@ fun TableView(
                     state.scrollX
                     state.scrollY
                     state.sort
+                    state.composing
                     drawTable(state, layout, faces, cache, paints, theme, colors.accent, hovered)
                 },
         )
@@ -402,7 +412,7 @@ private class TablePaints {
 /** The layout as the pointer finds it: the composed one's measures, read again for widths dragged since. */
 private fun currentLayout(state: TableState, faces: CodeFaces, pad: Float, density: Float): TableLayout {
     val lefts = FloatArray(state.columns + 1)
-    for (c in 0 until state.columns) lefts[c + 1] = lefts[c] + (state.widths[c] ?: (state.fitted.getOrElse(c) { TableState.MIN_CHARS } * faces.cell + 2 * pad))
+    for (c in 0 until state.columns) lefts[c + 1] = lefts[c] + (state.widths[c] ?: (state.fittedChars(c) * faces.cell + 2 * pad))
     val rowHeight = ceil(faces.lineHeight + 6f * density)
     val headerHeight = ceil(faces.lineHeight + 10f * density)
     val filterHeight = if (state.filtering) ceil(28f * density) else 0f
@@ -435,7 +445,7 @@ private fun edgeAt(state: TableState, layout: TableLayout, x: Float): Int {
 }
 
 /** The keys a table answers as spreadsheets do; true where one was taken. */
-private fun tableKey(state: TableState, event: KeyEvent, page: Int): Boolean {
+private fun tableKey(state: TableState, event: KeyEvent, page: Int, work: CoroutineScope): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
     val control = event.isCtrlPressed || event.isMetaPressed
     val shift = event.isShiftPressed
@@ -444,6 +454,7 @@ private fun tableKey(state: TableState, event: KeyEvent, page: Int): Boolean {
     fun move(to: Cell) = state.select(to, extend = shift)
     when {
         control && event.key == Key.F -> state.showFind(true)
+        control && event.key == Key.R -> state.showFind(true, replace = true)
         control && event.key == Key.Z && !shift -> state.editor.undo.undo()
         control && (event.key == Key.Y || (event.key == Key.Z && shift)) -> state.editor.undo.redo()
         control && event.key == Key.C -> state.editor.clipboard.text = state.copied()
@@ -463,8 +474,10 @@ private fun tableKey(state: TableState, event: KeyEvent, page: Int): Boolean {
         control && event.key == Key.DirectionDown -> move(caret.copy(row = last.row))
         control && event.key == Key.DirectionLeft -> move(caret.copy(column = 0))
         control && event.key == Key.DirectionRight -> move(caret.copy(column = last.column))
+        control && shift && event.key == Key.Delete -> work.launch { state.deleteColumns() }
         control && event.key == Key.Delete -> state.deleteRows()
         control -> return false
+        event.isAltPressed && shift && event.key == Key.Insert -> work.launch { state.addColumn() }
         event.isAltPressed && event.key == Key.Insert -> state.addRow()
         event.key == Key.DirectionUp -> move(caret.copy(row = caret.row - 1))
         event.key == Key.DirectionDown -> move(caret.copy(row = caret.row + 1))
@@ -538,6 +551,19 @@ private fun DrawScope.drawTable(state: TableState, layout: TableLayout, faces: C
                     fill.color = (if (selected) palette.selection else palette.searchMatch).toArgb()
                     skia.drawRect(Rect.makeLTRB(left, y, right, y + rh), fill)
                 }
+                if (row == state.caret.row && c == state.caret.column && state.composing.isNotEmpty()) {
+                    // Text an input method is composing shows over the cell's value, underlined, as it will type over it.
+                    fill.color = palette.background.toArgb()
+                    skia.drawRect(Rect.makeLTRB(left, y, right, y + rh), fill)
+                    val shaped = cache.of(state.composing)
+                    val textX = left + layout.pad
+                    paint.color = foreground
+                    shaped.blob?.let { skia.drawTextBlob(it, textX, y + (rh - faces.lineHeight) / 2f + faces.baseline, paint) }
+                    fill.color = foreground
+                    val underline = y + (rh - faces.lineHeight) / 2f + faces.baseline + 2f
+                    skia.drawRect(Rect.makeLTRB(textX, underline, min(right - layout.pad, textX + shaped.width), underline + 1f), fill)
+                    continue
+                }
                 val value = values.getOrNull(c) ?: continue
                 if (value.isEmpty()) continue
                 drawValue(skia, cache, faces, value, left, right, y, layout, if (selected) (palette.selectionForeground ?: palette.foreground).toArgb() else foreground, paint, state.numeric.getOrElse(c) { false } && value.trim().toDoubleOrNull() != null)
@@ -577,14 +603,21 @@ private fun DrawScope.drawTable(state: TableState, layout: TableLayout, faces: C
                 skia.drawRect(Rect.makeLTRB(left, 0f, right, layout.headerHeight), fill)
             }
             val name = state.columnName(c)
-            val sorted = sort?.column == c
-            val room = sortRoom(faces, layout)
-            drawValue(skia, cache, faces, name, left, right - room + layout.pad, (layout.headerHeight - rh) / 2f, layout, if (state.header) foreground else muted, paint, numeric = false, strong = state.header)
+            val sortAt = sort.indexOfFirst { it.column == c }
+            val sorted = sortAt >= 0
             // The sort arrow: lit where the column sorts the rows, faint under the pointer, to say a click there sorts.
-            if (sorted || c == hovered) {
-                val arrow = cache.of(if (sort == null || !sorted) "↕" else if (sort.descending) "↓" else "↑")
+            // Sorted by several columns, each arrow has its place in the order before it, the name making room for it.
+            val showsArrow = sorted || c == hovered
+            val arrow = if (showsArrow) cache.of(if (!sorted) "↕" else if (sort[sortAt].descending) "↓" else "↑") else null
+            val place = if (sorted && sort.size > 1) cache.of((sortAt + 1).toString()) else null
+            val arrowX = right - layout.pad - (arrow?.width ?: 0f)
+            val nameRight = if (place != null) min(right - sortRoom(faces, layout) + layout.pad, arrowX - place.width - layout.pad / 2f) else right - sortRoom(faces, layout) + layout.pad
+            drawValue(skia, cache, faces, name, left, nameRight, (layout.headerHeight - rh) / 2f, layout, if (state.header) foreground else muted, paint, numeric = false, strong = state.header)
+            if (arrow != null) {
                 paint.color = if (sorted) accent.toArgb() else muted
-                arrow.blob?.let { skia.drawTextBlob(it, right - layout.pad - arrow.width, (layout.headerHeight - rh) / 2f + (rh - faces.lineHeight) / 2f + faces.baseline, paint) }
+                val baseline = (layout.headerHeight - rh) / 2f + (rh - faces.lineHeight) / 2f + faces.baseline
+                arrow.blob?.let { skia.drawTextBlob(it, arrowX, baseline, paint) }
+                place?.blob?.let { skia.drawTextBlob(it, arrowX - place.width, baseline, paint) }
             }
             fill.color = grid
             skia.drawRect(Rect.makeLTRB(floor(right) - 1f, 0f, floor(right), layout.headerHeight), fill)

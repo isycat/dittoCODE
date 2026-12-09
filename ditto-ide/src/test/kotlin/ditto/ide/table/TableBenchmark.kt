@@ -82,15 +82,15 @@ class TableBenchmark {
                 val snapshot = timed { state.index.snapshot() }
                 report.append("  snapshot for the work off the UI thread (on it): ${ms(snapshot)}\n")
                 val records = state.index.snapshot()
-                fun rows(what: String, filters: Map<Int, String> = emptyMap(), find: FindQuery = FindQuery(""), only: Boolean = false, sort: TableSort? = null) {
+                fun rows(what: String, filters: Map<Int, String> = emptyMap(), find: FindQuery = FindQuery(""), only: Boolean = false, sort: List<TableSort> = emptyList()) {
                     var made: TableRows? = null
                     // Once to warm the code up, as a second sort in a session runs; the second is measured.
                     TableRows.compute(records, 1, filters, find, only, sort)
                     val took = timed { made = TableRows.compute(records, 1, filters, find, only, sort) }
                     report.append("  $what: ${ms(took)} (${made!!.order.size} rows, ${made.matches.size} cells found)\n")
                 }
-                rows("sort by a number column", sort = TableSort(2, descending = false))
-                rows("sort by a text column", sort = TableSort(1, descending = true))
+                rows("sort by a number column", sort = listOf(TableSort(2, descending = false)))
+                rows("sort by a text column", sort = listOf(TableSort(1, descending = true)))
                 rows("filter a number column", filters = mapOf(2 to ">4500000"))
                 rows("filter a text column", filters = mapOf(1 to "os"))
                 rows("find in every cell", find = FindQuery("Kraków"))
@@ -106,6 +106,22 @@ class TableBenchmark {
                     }
                 }
                 report.append("  cell edit to its frame: ${quantiles(edits)}\n")
+                rows("sort by two columns", sort = listOf(TableSort(1, descending = false), TableSort(2, descending = true)))
+                val spansTime = timed { java.util.stream.IntStream.range(0, records.size).parallel().forEach { records.spans(it) } }
+                report.append("  every record's fields read, side by side: ${ms(spansTime)}\n")
+                state.select(Cell(0, 1))
+                report.append("  add a column to every record, to its frame: ${ms(timed { kotlinx.coroutines.runBlocking { state.addColumn() }; time += 16_666_667L; scene.render(time).close() })}\n")
+                report.append("  undo it: ${ms(timed { editor.undo.undo(); time += 16_666_667L; scene.render(time).close() })}\n")
+                report.append("  redo it (the part made on the UI thread): ${ms(timed { editor.undo.redo(); time += 16_666_667L; scene.render(time).close() })}\n")
+                editor.undo.undo()
+                state.select(Cell(0, 1))
+                report.append("  delete a column from every record, to its frame: ${ms(timed { kotlinx.coroutines.runBlocking { state.deleteColumns() }; time += 16_666_667L; scene.render(time).close() })}\n")
+                editor.undo.undo()
+                state.find = FindQuery("note 9")
+                state.replacement = "remark 9"
+                state.shown(TableRows.compute(state.index.snapshot(), 1, emptyMap(), state.find, false, emptyList()))
+                var replaced = 0
+                report.append("  replace all: ${ms(timed { replaced = kotlinx.coroutines.runBlocking { state.replaceAll() }; time += 16_666_667L; scene.render(time).close() })} ($replaced cells)\n")
                 report.append("  the unsaved mark after an edit (comparing in place): ${ms(timed { editor.buffer.contentEquals(text) })}\n")
                 report.append("  the whole text joined, as saving does: ${ms(timed { editor.text })}\n")
                 val runtime = Runtime.getRuntime()

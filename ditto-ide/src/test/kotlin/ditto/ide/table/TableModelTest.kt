@@ -5,6 +5,7 @@ import ditto.ide.code.FindQuery
 import ditto.ide.code.Language
 import ditto.ide.code.Place
 import ditto.ide.code.TextBuffer
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -96,7 +97,7 @@ class TableModelTest {
     fun sortsNumbersAsNumbersAndTextNaturallyEmptiesLast() {
         val records = index("n,t\n10,row 10\n9,Row 9\n,\n100,row 1\n")
         fun sorted(column: Int, descending: Boolean) =
-            TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery(""), false, TableSort(column, descending))!!.order.toList()
+            TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery(""), false, listOf(TableSort(column, descending)))!!.order.toList()
         assertEquals(listOf(2, 1, 4, 3), sorted(0, false))
         assertEquals(listOf(4, 1, 2, 3), sorted(0, true))
         assertEquals(listOf(4, 2, 1, 3), sorted(1, false))
@@ -107,14 +108,14 @@ class TableModelTest {
         // More records than one core reads at once, so the chunks' results are put back in order before sorting.
         val text = buildString { append("k\n"); for (i in 0 until 50_000) append(i % 3).append('\n') }
         val records = index(text)
-        val order = TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery(""), false, TableSort(0, descending = false))!!.order
+        val order = TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery(""), false, listOf(TableSort(0, descending = false)))!!.order
         assertEquals((1..50_000).sortedBy { (it - 1) % 3 }, order.toList())
     }
 
     @Test
     fun filtersCompareNumbersAndMatchText() {
         val records = index("city,people\nOslo,700000\nBergen,290000\nOsaka,2700000\n")
-        fun shown(filters: Map<Int, String>) = TableRows.compute(records.snapshot(), 1, filters, FindQuery(""), false, null)!!.order.toList()
+        fun shown(filters: Map<Int, String>) = TableRows.compute(records.snapshot(), 1, filters, FindQuery(""), false, emptyList())!!.order.toList()
         assertEquals(listOf(1, 3), shown(mapOf(0 to "os")))
         assertEquals(listOf(1, 3), shown(mapOf(1 to ">=700000")))
         assertEquals(listOf(2), shown(mapOf(1 to "<700000")))
@@ -125,14 +126,14 @@ class TableModelTest {
     @Test
     fun findMarksCellsAndCanShowOnlyTheirRows() {
         val records = index("a,b\nred,blue\ngreen,red\nnone,here\n")
-        val found = TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery("red", words = true), false, null)!!
+        val found = TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery("red", words = true), false, emptyList())!!
         assertTrue(found.matches(1, 0))
         assertTrue(found.matches(2, 1))
         assertFalse(found.matches(2, 0))
         assertEquals(listOf(1, 2, 3), found.order.toList())
-        val only = TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery("red"), true, null)!!
+        val only = TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery("red"), true, emptyList())!!
         assertEquals(listOf(1, 2), only.order.toList())
-        assertEquals("Unclosed group", TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery("(", regex = true), false, null)!!.error)
+        assertEquals("Unclosed group", TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery("(", regex = true), false, emptyList())!!.error)
     }
 
     private fun table(text: String, name: String = "t.csv") = TableState(CodeEditor(text, Language.PLAIN), name)
@@ -214,7 +215,7 @@ class TableModelTest {
     @Test
     fun rowsAnEditAddsShowEvenWhereTheRowBeforeIsFilteredOut() {
         val state = table("n\n1\n2\n3\n")
-        state.shown(TableRows.compute(state.index.snapshot(), 1, mapOf(0 to "!=1"), FindQuery(""), false, null))
+        state.shown(TableRows.compute(state.index.snapshot(), 1, mapOf(0 to "!=1"), FindQuery(""), false, emptyList()))
         assertEquals(listOf(2, 3), state.rows!!.order.toList())
         // A record added after record 1, which the filter hides.
         state.editor.change(ditto.ide.code.EditKind.OTHER, listOf(CodeEditor.Replacement(Place(1, 1), Place(1, 1), "\n9")), listOf(ditto.ide.code.Selection(Place(2, 1))))
@@ -235,10 +236,111 @@ class TableModelTest {
     }
 
     @Test
+    fun sortsBySeveralColumnsTheFirstDecidingFirst() {
+        val records = index("team,score,name\nb,2,x\na,1,y\nb,1,z\na,2,w\nb,2,v\n")
+        fun sorted(vararg sort: TableSort) = TableRows.compute(records.snapshot(), 1, emptyMap(), FindQuery(""), false, sort.toList())!!.order.toList()
+        // By team, then score down; rows equal in both keep the file's order.
+        assertEquals(listOf(4, 2, 1, 5, 3), sorted(TableSort(0, false), TableSort(1, true)))
+        assertEquals(listOf(3, 2, 1, 5, 4), sorted(TableSort(1, false), TableSort(0, true)))
+    }
+
+    @Test
+    fun shiftClickingArrowsBuildsTheSortClickingAloneStartsAgain() {
+        val state = table("a,b,c\n1,2,3\n")
+        state.sortBy(0)
+        state.sortBy(1, adding = true)
+        assertEquals(listOf(TableSort(0, false), TableSort(1, false)), state.sort)
+        state.sortBy(1, adding = true)
+        assertEquals(listOf(TableSort(0, false), TableSort(1, true)), state.sort)
+        state.sortBy(1, adding = true)
+        assertEquals(listOf(TableSort(0, false)), state.sort)
+        state.sortBy(2, adding = true)
+        state.sortBy(2)
+        assertEquals(listOf(TableSort(2, false)), state.sort)
+        state.sortBy(2)
+        state.sortBy(2)
+        assertEquals(emptyList(), state.sort)
+    }
+
+    @Test
+    fun columnsAreAddedAndDeletedInEveryRecordAsOneUndoStepEach() {
+        val state = table("a,b\n1,\"x,y\"\n2\n")
+        state.select(Cell(0, 0))
+        state.filters[1] = "x"
+        state.widths[1] = 80f
+        runBlocking { state.addColumn() }
+        assertEquals("a,,b\n1,,\"x,y\"\n2,\n", state.editor.text)
+        assertEquals(Cell(0, 1), state.caret)
+        // What was kept by column moved with it.
+        assertEquals(mapOf(2 to "x"), state.filters.toMap())
+        assertEquals(mapOf(2 to 80f), state.widths.toMap())
+        assertEquals(3, state.columns)
+        state.editor.undo.undo()
+        assertEquals("a,b\n1,\"x,y\"\n2\n", state.editor.text)
+        // Undone, what moved with the column is back where it was; redone, it moves again.
+        assertEquals(mapOf(1 to "x"), state.filters.toMap())
+        assertEquals(mapOf(1 to 80f), state.widths.toMap())
+        state.editor.undo.redo()
+        assertEquals(mapOf(2 to "x"), state.filters.toMap())
+        state.select(Cell(0, 1))
+        state.select(Cell(0, 2), extend = true)
+        runBlocking { state.deleteColumns() }
+        assertEquals("a\n1\n2\n", state.editor.text)
+        assertEquals(emptyMap(), state.filters.toMap())
+        // A column past the last of a short record pads it; the first column goes with the separator after it.
+        val wide = table("a,b,c\n1,2,3\n")
+        wide.select(Cell(0, 0))
+        runBlocking { wide.deleteColumns() }
+        assertEquals("b,c\n2,3\n", wide.editor.text)
+        // A quote left open at the end takes no separators into its value.
+        val open = table("a,b\n1,\"open\n")
+        open.select(Cell(0, 1))
+        runBlocking { open.addColumn() }
+        assertEquals("a,b,\n1,\"open\n", open.editor.text)
+    }
+
+    @Test
+    fun manyRecordsChangeAsOneEditOverTheirLines() {
+        val text = (0 until 2_000).joinToString("\n", postfix = "\n") { "r$it,$it" }
+        val state = table("name,n\n$text")
+        state.select(Cell(0, 1))
+        runBlocking { state.addColumn() }
+        val lines = state.editor.text.split("\n")
+        assertEquals("name,n,", lines[0])
+        assertEquals("r1999,1999,", lines[2000])
+        assertEquals(2001, state.index.size)
+        state.editor.undo.undo()
+        assertEquals("name,n\n$text", state.editor.text)
+    }
+
+    @Test
+    fun replaceWritesTheCellsWithTheirQuotingAndGoesOn() {
+        val state = table("a,b\nred,dark red\nblue,red\n")
+        state.find = FindQuery("red")
+        state.replacement = "green, light"
+        state.shown(TableRows.compute(state.index.snapshot(), 1, emptyMap(), state.find, false, emptyList()))
+        state.select(Cell(0, 0))
+        state.replaceOne()
+        assertEquals("a,b\n\"green, light\",dark red\nblue,red\n", state.editor.text)
+        assertEquals(Cell(0, 1), state.caret)
+        state.editor.undo.undo()
+        state.shown(TableRows.compute(state.index.snapshot(), 1, emptyMap(), state.find, false, emptyList()))
+        assertEquals(3, runBlocking { state.replaceAll() })
+        assertEquals("a,b\n\"green, light\",\"dark green, light\"\nblue,\"green, light\"\n", state.editor.text)
+        // A regular expression's groups go into what replaces it.
+        val numbers = table("n\nx12\n")
+        numbers.find = FindQuery("x(\\d+)", regex = true)
+        numbers.replacement = "$1-y"
+        numbers.shown(TableRows.compute(numbers.index.snapshot(), 1, emptyMap(), numbers.find, false, emptyList()))
+        runBlocking { numbers.replaceAll() }
+        assertEquals("n\n12-y\n", numbers.editor.text)
+    }
+
+    @Test
     fun theMatchCountFollowsTheOrderTheRowsShow() {
         val state = table("n,t\n2,x\n1,x\n")
         state.find = FindQuery("x")
-        state.shown(TableRows.compute(state.index.snapshot(), 1, emptyMap(), state.find, false, TableSort(0, descending = false)))
+        state.shown(TableRows.compute(state.index.snapshot(), 1, emptyMap(), state.find, false, listOf(TableSort(0, descending = false))))
         state.select(Cell(0, 1))
         assertEquals(2 to 1, state.matchPosition())
         state.select(Cell(1, 1))

@@ -8,14 +8,23 @@ import ditto.ide.code.FindQuery
  * the text is edited on it.
  */
 class RecordsSnapshot(private val lines: List<String>, private val starts: IntArray, val size: Int, private val lastLine: Int, private val reader: DelimitedReader) {
-    private fun line(index: Int): String = lines[index]
+    fun line(index: Int): String = lines[index]
     private fun last(record: Int): Int = if (record + 1 < size) starts[record + 1] - 1 else lastLine
 
     fun values(record: Int): Array<String> = reader.values(::line, starts[record], last(record))
     fun value(record: Int, column: Int): String? = reader.value(::line, starts[record], last(record), column)
+    fun spans(record: Int): Pair<Array<String>, Array<FieldSpan>> = reader.spans(::line, starts[record], last(record))
+
+    /** Whether [record] ends inside a quoted value: a quote left open, which only the last record can do. */
+    fun unclosed(record: Int): Boolean {
+        if (record != size - 1) return false
+        var quoted = false
+        for (line in starts[record]..last(record)) quoted = reader.endsInQuotes(lines[line], quoted)
+        return quoted
+    }
 }
 
-/** A column's sort: by [column], [descending] or not. */
+/** One column's part of the sort: by [column], [descending] or not. Rows sort by a list of these, the first deciding first. */
 data class TableSort(val column: Int, val descending: Boolean)
 
 /**
@@ -89,13 +98,14 @@ class TableRows(
 
         /**
          * The rows of [records] past the [header] (a count of records, 0 or 1) that every one of [filters] (by column)
-         * lets through, and where [onlyMatching] those [find] matches, in [sort]'s order (as written where null).
-         * Numbers sort as numbers where every value in the column that is not empty is one; text sorts with its runs of
-         * digits as numbers, case ignored. Empty values sort last either way. Stable, so ties keep the file's order.
+         * lets through, and where [onlyMatching] those [find] matches, in [sort]'s order: by its first column, rows
+         * equal there by the next, and so on (as written where empty). In each column numbers sort as numbers where
+         * every value that is not empty is one; text sorts with its runs of digits as numbers, case ignored. Empty values
+         * sort last either way. Stable, so rows equal in every sorted column keep the file's order.
          * Stops early, returning null, once [cancelled].
          */
         fun compute(
-            records: RecordsSnapshot, header: Int, filters: Map<Int, String>, find: FindQuery, onlyMatching: Boolean, sort: TableSort?,
+            records: RecordsSnapshot, header: Int, filters: Map<Int, String>, find: FindQuery, onlyMatching: Boolean, sort: List<TableSort>,
             cancelled: () -> Boolean = { false },
         ): TableRows? {
             val parsed = filters.mapNotNull { (column, typed) -> CellFilter.of(typed)?.let { column to it } }
@@ -141,43 +151,58 @@ class TableRows(
             if (stopped.get()) return null
             val shown = concat(shownParts.map { it!! })
             val matches = concatLongs(matchParts.map { it!! })
-            if (sort != null) sortRows(records, shown, sort, cancelled) ?: return null
+            if (sort.isNotEmpty()) sortRows(records, shown, sort, cancelled) ?: return null
             return TableRows(shown, matches)
         }
 
         /** How many records one core reads at a time. */
         private const val CHUNK = 16_384
 
-        /** Sorts [shown] by [sort]'s column; null where [cancelled] stopped it. */
-        private fun sortRows(records: RecordsSnapshot, shown: IntArray, sort: TableSort, cancelled: () -> Boolean): Unit? {
-            val keys = arrayOfNulls<String>(shown.size)
-            val numbers = DoubleArray(shown.size)
-            val text = java.util.concurrent.atomic.AtomicBoolean(false)
-            java.util.stream.IntStream.range(0, (shown.size + CHUNK - 1) / CHUNK).parallel().forEach { chunk ->
-                if (cancelled()) return@forEach
-                for (i in chunk * CHUNK until minOf(shown.size, (chunk + 1) * CHUNK)) {
-                    val value = records.value(shown[i], sort.column)?.takeIf { it.isNotEmpty() } ?: continue
-                    keys[i] = value
-                    if (!text.get()) {
-                        val number = value.trim().toDoubleOrNull()
-                        if (number == null) text.set(true) else numbers[i] = number
-                    }
-                }
-            }
-            if (cancelled()) return null
-            val numeric = !text.get()
-            val sign = if (sort.descending) -1 else 1
-            // Positions into [shown], sorted side by side; ties kept in the file's order by their positions.
-            val positions = Array(shown.size) { it }
-            java.util.Arrays.parallelSort(positions) { a, b ->
-                val ka = keys[a]
-                val kb = keys[b]
-                val order = when {
+        /** One sorted column's values, read for the rows shown: as numbers where every one that is not empty is. */
+        private class SortKey(size: Int, val sign: Int) {
+            val text = arrayOfNulls<String>(size)
+            val numbers = DoubleArray(size)
+            val notNumbers = java.util.concurrent.atomic.AtomicBoolean(false)
+            var numeric = false
+
+            fun compare(a: Int, b: Int): Int {
+                val ka = text[a]
+                val kb = text[b]
+                return when {
                     ka == null || kb == null -> (if (ka == null) 1 else 0) - (if (kb == null) 1 else 0)
                     numeric -> sign * numbers[a].compareTo(numbers[b])
                     else -> sign * naturalCompare(ka, kb)
                 }
-                if (order != 0) order else a.compareTo(b)
+            }
+        }
+
+        /** Sorts [shown] by [sort]'s columns in turn; null where [cancelled] stopped it. */
+        private fun sortRows(records: RecordsSnapshot, shown: IntArray, sort: List<TableSort>, cancelled: () -> Boolean): Unit? {
+            val keys = sort.map { SortKey(shown.size, if (it.descending) -1 else 1) }
+            java.util.stream.IntStream.range(0, (shown.size + CHUNK - 1) / CHUNK).parallel().forEach { chunk ->
+                if (cancelled()) return@forEach
+                for (i in chunk * CHUNK until minOf(shown.size, (chunk + 1) * CHUNK)) {
+                    for (k in keys.indices) {
+                        val key = keys[k]
+                        val value = records.value(shown[i], sort[k].column)?.takeIf { it.isNotEmpty() } ?: continue
+                        key.text[i] = value
+                        if (!key.notNumbers.get()) {
+                            val number = value.trim().toDoubleOrNull()
+                            if (number == null) key.notNumbers.set(true) else key.numbers[i] = number
+                        }
+                    }
+                }
+            }
+            if (cancelled()) return null
+            for (key in keys) key.numeric = !key.notNumbers.get()
+            // Positions into [shown], sorted side by side; rows equal in every column kept in the file's order by their positions.
+            val positions = Array(shown.size) { it }
+            java.util.Arrays.parallelSort(positions) { a, b ->
+                for (key in keys) {
+                    val order = key.compare(a, b)
+                    if (order != 0) return@parallelSort order
+                }
+                a.compareTo(b)
             }
             val sorted = IntArray(shown.size) { shown[positions[it]] }
             System.arraycopy(sorted, 0, shown, 0, shown.size)

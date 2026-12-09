@@ -88,7 +88,7 @@ class TableViewTest {
             it.renderUntil("rows sorted") { state.rows != null && !state.working }
             assertEquals(listOf(2, 3, 1), state.rows!!.order.toList())
             it.click(60f, 8f)
-            it.renderUntil("rows sorted down") { state.sort?.descending == true && !state.working }
+            it.renderUntil("rows sorted down") { state.sort.singleOrNull()?.descending == true && !state.working }
             assertEquals(listOf(1, 3, 2), state.rows!!.order.toList())
             it.click(60f, 8f)
             it.renderUntil("rows as written") { state.rows == null }

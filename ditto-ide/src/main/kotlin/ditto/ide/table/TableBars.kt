@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -26,11 +29,13 @@ import ditto.ide.FindToggles
 import ditto.ide.IconAction
 import ditto.ide.findIcons
 import toolkit.text.loc
+import toolkit.ui.Button
 import toolkit.ui.Icons
 import toolkit.ui.IconButton
 import toolkit.ui.Label
 import toolkit.ui.TextInput
 import toolkit.ui.Theme
+import toolkit.ui.Tip
 
 /**
  * Find over every cell, with the code editor's case, words and regular expression toggles: its count, the match the
@@ -44,6 +49,7 @@ fun TableFindBar(state: TableState, backToTable: () -> Unit) {
     LaunchedEffect(state.findOpened) { field.requestFocus() }
     val colors = Theme.colors
     val icons = findIcons()
+    val work = rememberCoroutineScope()
     fun step(forward: Boolean) {
         state.nextMatch(state.caret, forward)?.let { state.select(it) }
     }
@@ -60,6 +66,8 @@ fun TableFindBar(state: TableState, backToTable: () -> Unit) {
                 event.isAltPressed && event.key == Key.C -> state.find = state.find.copy(matchCase = !state.find.matchCase)
                 event.isAltPressed && event.key == Key.W -> state.find = state.find.copy(words = !state.find.words)
                 event.isAltPressed && event.key == Key.X -> state.find = state.find.copy(regex = !state.find.regex)
+                event.isAltPressed && event.key == Key.R && state.replacing -> state.replaceOne()
+                event.isAltPressed && event.key == Key.A && state.replacing -> work.launch { state.replaceAll() }
                 else -> return@onPreviewKeyEvent false
             }
             true
@@ -94,6 +102,24 @@ fun TableFindBar(state: TableState, backToTable: () -> Unit) {
             Spacer(Modifier.weight(1f))
             IconAction(icons.close, "Close (Escape)".loc) { close() }
         }
+        if (state.replacing) {
+            val replaceField = remember { FocusRequester() }
+            val canReplace = !state.editor.readOnly && !state.working && (state.rows?.matches?.isNotEmpty() == true)
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(360.dp)) {
+                    TextInput(state.replacement, { state.replacement = it }, placeholder = "Replace".loc, live = true, focusRequester = replaceField)
+                }
+                Spacer(Modifier.width(10.dp))
+                Tip("Replace in the selected cell and go to the next (Alt+R)".loc) {
+                    Button("Replace".loc, enabled = canReplace) { state.replaceOne() }
+                }
+                Spacer(Modifier.width(6.dp))
+                Tip("Replace in every cell shown, as one step to undo (Alt+A)".loc) {
+                    Button("Replace All".loc, enabled = canReplace && state.busy == null) { work.launch { state.replaceAll() } }
+                }
+            }
+        }
     }
 }
 
@@ -125,9 +151,10 @@ fun TableStatus(state: TableState) {
         if (shown == all) "{count} row".loc(all, "{count} rows") else "{shown} of {count} rows".loc("shown" to shown, "count" to all),
         style = Theme.type.small, color = colors.textMuted,
     )
-    if (state.working) {
+    val busy = state.busy
+    if (busy != null || state.working) {
         Spacer(Modifier.width(12.dp))
-        Label("Working out the rows".loc, style = Theme.type.small, color = colors.textMuted)
+        Label(busy ?: "Working out the rows".loc, style = Theme.type.small, color = colors.textMuted)
     }
 }
 

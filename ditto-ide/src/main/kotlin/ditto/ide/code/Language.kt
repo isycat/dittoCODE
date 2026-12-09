@@ -1,5 +1,6 @@
 package ditto.ide.code
 
+import ditto.ide.code.languages.DelimitedLanguage
 import ditto.ide.code.languages.JsonLanguage
 import ditto.ide.code.languages.KotlinLanguage
 import ditto.ide.code.languages.MarkdownLanguage
@@ -71,7 +72,7 @@ abstract class Language(
         }
 
         /** Every language the code editor knows, plain text last. */
-        val all: List<Language> by lazy { listOf(SlangLanguage, KotlinLanguage, RustLanguage, JsonLanguage, YamlLanguage, MarkdownLanguage, PLAIN) }
+        val all: List<Language> by lazy { listOf(SlangLanguage, KotlinLanguage, RustLanguage, JsonLanguage, YamlLanguage, MarkdownLanguage, DelimitedLanguage.CSV, DelimitedLanguage.TSV, PLAIN) }
 
         /** The language a file named [name] is written in, by its extension; plain text for one none knows. */
         fun forFile(name: String): Language {
