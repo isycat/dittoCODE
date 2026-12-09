@@ -1285,7 +1285,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val checks: ((ditto.ide.code.LinesText) -> List<TextProblem>)? = when {
             toml -> { text -> ditto.ide.toml.TomlChecks.problems(text, catalog = catalog).map { TextProblem(it.start, it.end, it.error, it.message) } }
             json -> { text ->
-                val comments = ditto.ide.code.languages.JsonChecks.allowsComments(document.file.fileName.toString())
+                val comments = ditto.ide.code.languages.JsonChecks.allowsComments(document.file.toString())
                 ditto.ide.code.languages.JsonChecks.problems(text.toString(), comments).map { TextProblem(it.start, it.end, it.error, it.message) }
             }
             else -> null
@@ -1409,7 +1409,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         // YAML: an alias's anchor, completed after `*` and gone to, as IntelliJ's YAML has them.
         val yaml = editor.language === ditto.ide.code.languages.YamlLanguage
         val wordCompletion = when {
-            slang -> remember(document) { WordCompletion.slang(editor) { documents.slang.visible(document.file.toAbsolutePath().normalize(), editor.text) } }
+            slang -> remember(document) { WordCompletion.slang(editor, documents.slang::inCommentOrString) { documents.slang.visible(document.file.toAbsolutePath().normalize(), editor.text) } }
             yaml -> remember(document) { WordCompletion.yamlAliases(editor) }
             else -> null
         }

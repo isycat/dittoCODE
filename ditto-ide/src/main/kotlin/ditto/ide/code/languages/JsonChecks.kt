@@ -6,20 +6,50 @@ package ditto.ide.code.languages
 /**
  * JSON's problems, as VS Code's JSON language server finds them without a schema: what cannot be read (a missing comma,
  * colon, value or closing bracket, a bad string or number), a trailing comma, a key given twice (a warning), and in JSON
- * itself, not JSON with comments, each comment. With comments ([comments]: `.jsonc`, `.code-workspace`), a trailing comma
+ * itself, not JSON with comments, each comment. With comments ([comments]: the files [allowsComments] names), a trailing comma
  * is a warning and comments are allowed, as VS Code's `jsonc` has them.
  */
 object JsonChecks {
     /** One problem: the text it is about, from [start] to [end], what it says, and whether it is an error or a warning. */
     class Problem(val start: Int, val end: Int, val message: String, val error: Boolean = true)
 
-    /** Whether a file named [name] is JSON with comments, as VS Code reads it. */
-    fun allowsComments(name: String): Boolean = name.substringAfterLast('.').lowercase() in setOf("jsonc", "code-workspace")
+    /**
+     * Whether the file at [path] is JSON with comments, as VS Code reads it: the `jsonc` (and `snippets`) associations of
+     * its json, configuration-editing and typescript-basics extensions (VS Code 1.107).
+     */
+    fun allowsComments(path: String): Boolean {
+        val full = path.replace('\\', '/')
+        val name = full.substringAfterLast('/')
+        val lower = name.lowercase()
+        if (commentEndings.any { lower.endsWith(it) }) return true
+        if (name in commentNames) return true
+        if (commentPatterns.matches(name)) return true
+        val dir = full.substringBeforeLast('/', "")
+        return dir.endsWith(".github/hooks") || dir.endsWith("User/snippets") || profileSnippets.matches(dir)
+    }
+
+    private val commentPatterns = Regex("(tsconfig|jsconfig)[.-].*\\.json|snippets.*\\.json")
+    private val profileSnippets = Regex(".*/User/profiles/[^/]+/snippets")
+
+    private val commentEndings = listOf(
+        ".jsonc", ".eslintrc", ".eslintrc.json", ".jsfmtrc", ".jshintrc", ".swcrc", ".hintrc", ".babelrc", ".toolset.jsonc",
+        ".code-workspace", "language-configuration.json", "icon-theme.json", "color-theme.json", ".code-snippets",
+    )
+
+    private val commentNames = setOf(
+        "babel.config.json", "bun.lock", ".babelrc.json", ".ember-cli", "typedoc.json",
+        "settings.json", "launch.json", "tasks.json", "mcp.json", "keybindings.json", "extensions.json", "argv.json", "profiles.json",
+        "devcontainer.json", ".devcontainer.json", "tsconfig.json", "jsconfig.json",
+    )
 
     /** [text]'s problems, in the order they are read; [comments] where it is JSON with comments. */
     fun problems(text: String, comments: Boolean = false): List<Problem> {
         val parser = Parser(text)
-        parser.parse()
+        try {
+            parser.parse()
+        } catch (_: TooDeep) {
+            // Past [MAX_DEPTH] nested arrays and objects the rest is not read: what was found before it stands.
+        }
         val found = ArrayList<Problem>()
         for (problem in parser.problems) {
             found += if (problem.trailingComma && comments) Problem(problem.start, problem.end, problem.message, error = false) else problem.problem
@@ -27,6 +57,11 @@ object JsonChecks {
         if (!comments) for ((start, end) in parser.comments) found += Problem(start, end, "Comments are not permitted in JSON.")
         return found
     }
+
+    /** Nesting no real file reaches; reading deeper would overflow the thread's stack. */
+    private const val MAX_DEPTH = 1000
+
+    private class TooDeep : RuntimeException(null, null, false, false)
 
     private class Found(val problem: Problem, val trailingComma: Boolean = false) {
         val start get() = problem.start
@@ -156,7 +191,7 @@ object JsonChecks {
             } else {
                 error("Colon expected")
                 // A string on a later line is the next property's key, not this one's value.
-                if (token == JsonToken.STRING && lineOf(keyEnd) < lineOf(scanner.tokenOffset)) return true
+                if (token == JsonToken.STRING && lineBreakBetween(keyEnd, scanner.tokenOffset)) return true
             }
             if (!parseValue()) error("Value expected", until = setOf(JsonToken.CLOSE_BRACE, JsonToken.COMMA))
             return true
@@ -190,18 +225,26 @@ object JsonChecks {
             return true
         }
 
+        private var depth = 0
+
         private fun parseValue(): Boolean {
-            if (parseArray() || parseObject()) return true
+            if (token == JsonToken.OPEN_BRACKET || token == JsonToken.OPEN_BRACE) {
+                if (++depth > MAX_DEPTH) throw TooDeep()
+                try {
+                    return parseArray() || parseObject()
+                } finally {
+                    depth--
+                }
+            }
             return when (token) {
                 JsonToken.STRING, JsonToken.NUMBER, JsonToken.NULL, JsonToken.TRUE, JsonToken.FALSE -> { scanNext(); true }
                 else -> false
             }
         }
 
-        private fun lineOf(offset: Int): Int {
-            var line = 0
-            for (i in 0 until offset.coerceAtMost(text.length)) if (text[i] == '\n') line++
-            return line
+        private fun lineBreakBetween(start: Int, end: Int): Boolean {
+            for (i in start until end.coerceAtMost(text.length)) if (text[i] == '\n' || text[i] == '\r') return true
+            return false
         }
 
         /** The string token at [offset] of [length] read as its value: its escapes undone, as jsonc-parser's getTokenValue gives it. */

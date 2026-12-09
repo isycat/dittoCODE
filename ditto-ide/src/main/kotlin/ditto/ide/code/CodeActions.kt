@@ -233,21 +233,25 @@ object CodeActions {
     }
 
     /**
-     * Each line the carets are on wrapped in a block comment after its indent, as `<!-- text -->`; when every one of them
-     * is wrapped already, unwrapped. Blank lines are left be.
+     * Each line the carets are on wrapped in a block comment from its first to its last character that is not a space, as
+     * `<!-- text -->` (VS Code's line comment where a language has only block comments); when every one of them is one
+     * such comment already, unwrapped. Spaces before and after stay where they are; blank lines are left be.
      */
     private fun toggleLineBlocks(editor: CodeEditor): Boolean {
         val (open, close) = editor.language.blockComment ?: return false
+        fun wrapped(text: String) = text.length >= open.length + close.length && text.startsWith(open) && text.endsWith(close) &&
+            text.indexOf(close, open.length) == text.length - close.length
         val lines = touchedLines(editor).map { editor.buffer.line(it).trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return false
-        val commented = lines.all { it.length >= open.length + close.length && it.startsWith(open) && it.endsWith(close) }
+        val commented = lines.all(::wrapped)
         return eachLine(editor, if (commented) EditKind.UNCOMMENT else EditKind.COMMENT) { _, line ->
             val indent = line.takeWhile { it == ' ' || it == '\t' }
             val text = line.substring(indent.length).trimEnd()
+            val after = line.substring(indent.length + text.length)
             when {
                 text.isEmpty() -> line
-                commented -> indent + text.substring(open.length, text.length - close.length).removePrefix(" ").removeSuffix(" ")
-                else -> "$indent$open $text $close"
+                commented -> indent + text.substring(open.length, text.length - close.length).removePrefix(" ").removeSuffix(" ") + after
+                else -> "$indent$open $text $close$after"
             }
         }
     }

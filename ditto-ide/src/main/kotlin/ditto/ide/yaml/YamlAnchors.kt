@@ -11,7 +11,7 @@ object YamlAnchors {
 
     /** Where the alias at [offset] in [text] points: the anchor it names; null where the offset is on no alias or none is found. */
     fun definitionAt(text: CharSequence, offset: Int): Anchor? {
-        val tokens = YamlTokens(text)
+        val tokens = tokens(text)
         val alias = aliasAt(tokens, offset) ?: return null
         val name = text.substring(tokens.start(alias), tokens.end(alias))
         return anchorsBefore(text, tokens, tokens.start(alias)).lastOrNull { it.name == name }
@@ -19,31 +19,44 @@ object YamlAnchors {
 
     /** The alias's name at [offset], from its start to its end; null where the offset is on no alias. */
     fun aliasRange(text: CharSequence, offset: Int): IntRange? {
-        val tokens = YamlTokens(text)
+        val tokens = tokens(text)
         val alias = aliasAt(tokens, offset) ?: return null
         return tokens.start(alias) until tokens.end(alias)
     }
 
     /**
      * What completes an alias being typed at [offset], after its `*`: the anchors before it in its document, the last one
-     * of each name, the nearest first; with where the name typed so far starts. Null where the caret is in no alias.
+     * of each name, the nearest first; with where the name typed so far starts. Null where the caret is in no alias: a
+     * `*` in a comment, a quoted string or plain text (`a: 2 * 3`) begins none.
      */
     fun offers(text: CharSequence, offset: Int): Pair<Int, List<String>>? {
         var start = offset
         while (start > 0 && isNamePart(text[start - 1])) start--
         if (start == 0 || text[start - 1] != '*') return null
-        // The `*` begins an alias only where it stands where a value can: after a space, a bracket, a comma or a line's start.
-        if (start >= 2 && !text[start - 2].isWhitespace() && text[start - 2] !in "[{,:-") return null
-        val tokens = YamlTokens(text)
+        val tokens = tokens(text)
+        val star = tokens.at(start - 1)
+        // A `*` alone is read as text until a name follows it: then it starts where the text does and holds only the `*`.
+        val alone = star >= 0 && tokens.type(star) === YamlTokenTypes.TEXT && tokens.start(star) == start - 1 &&
+            text.subSequence(start, tokens.end(star)).isBlank()
+        if (star < 0 || tokens.type(star) !== YamlTokenTypes.STAR && !alone) return null
         val names = anchorsBefore(text, tokens, start - 1).asReversed().map { it.name }.distinct()
         return start to names
     }
 
+    /** The text last read and its tokens: completion and Ctrl+hover ask again and again of one text. */
+    private class Read(val text: CharSequence, val tokens: YamlTokens)
+
+    @Volatile
+    private var last: Read? = null
+
+    private fun tokens(text: CharSequence): YamlTokens =
+        last?.takeIf { it.text === text }?.tokens ?: YamlTokens(text).also { last = Read(text, it) }
+
     /** The alias token whose name [offset] is on or just after; null where none is. */
     private fun aliasAt(tokens: YamlTokens, offset: Int): Int? {
-        for (token in 0 until tokens.count) {
-            if (tokens.start(token) > offset) break
-            if (tokens.type(token) === YamlTokenTypes.ALIAS && offset in tokens.start(token)..tokens.end(token)) return token
+        val at = tokens.at(offset)
+        for (token in listOf(at, at - 1)) {
+            if (token >= 0 && tokens.type(token) === YamlTokenTypes.ALIAS && offset in tokens.start(token)..tokens.end(token)) return token
         }
         return null
     }

@@ -133,12 +133,16 @@ class WordCompletion(
     }
 
     companion object {
-        /** Slang's completion: its names, its modules', and after a dot the members of what is before it. */
-        fun slang(editor: CodeEditor, symbols: () -> List<SlangSymbol>): WordCompletion = WordCompletion(
+        /**
+         * Slang's completion: its names, its modules', and after a dot the members of what is before it; none in a
+         * comment or a string ([quiet]).
+         */
+        fun slang(editor: CodeEditor, quiet: (String, Int) -> Boolean, symbols: () -> List<SlangSymbol>): WordCompletion = WordCompletion(
             editor, opens = { SlangSyntax.isIdentifierStart(it) || it == '.' }, part = SlangSyntax::isIdentifierPart,
         ) { text, offset ->
             // Already ordered and matched by what was typed, as Slang's own completion has them.
-            SlangCompletions.typed(text, offset).first to SlangCompletions.at(text, offset, symbols()).map { CompletionItem(it.text, mark(it.kind), tint(it.kind), it.detail) }
+            if (quiet(text, offset)) null
+            else SlangCompletions.typed(text, offset).first to SlangCompletions.at(text, offset, symbols()).map { CompletionItem(it.text, mark(it.kind), tint(it.kind), it.detail) }
         }
 
         /** YAML's: after `*`, the anchors before it in its document. */

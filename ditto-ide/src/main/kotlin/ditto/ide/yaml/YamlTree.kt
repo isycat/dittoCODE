@@ -112,6 +112,18 @@ internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}) {
     fun start(token: Int): Int = starts[token ushr SHIFT][token and MASK]
     fun end(token: Int): Int = if (token + 1 < count) start(token + 1) else length
 
+    /** The token that holds [offset] (from its start to before its end), the last one at the text's end; -1 where there is none. */
+    fun at(offset: Int): Int {
+        if (count == 0 || offset < 0) return -1
+        var low = 0
+        var high = count - 1
+        while (low < high) {
+            val middle = (low + high + 1) ushr 1
+            if (start(middle) <= offset) low = middle else high = middle - 1
+        }
+        return low
+    }
+
     private companion object {
         const val SHIFT = 16
         const val CHUNK = 1 shl SHIFT

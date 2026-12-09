@@ -95,7 +95,7 @@ class LanguageServicesTest {
 
     @Test
     fun aYamlAliasGoesToItsAnchorAndCompletesAfterItsStar() {
-        val file = write("ci.yaml", "defaults: &defaults\n  os: linux\nother: &other 1\nbuild:\n  <<: *defaults\n  run: make\n---\nsecond: &late 2\n")
+        val file = write("ci.yaml", "defaults: &defaults\n  os: linux\nother: &other 1\nbuild:\n  <<: *defaults\n  use: \n---\nsecond: &late 2\n")
         val workspace = IdeTestWindow(directory)
         workspace.open(file)
         scene(workspace).use { scene ->
@@ -105,14 +105,15 @@ class LanguageServicesTest {
             scene.key(KeyEvent.VK_B, InputEvent.CTRL_DOWN_MASK)
             scene.frames(3)
             assertEquals(Place(0, 11), editor.primary.caret, "the alias goes to its anchor's name")
-            // After a star, the anchors before it in its document, the nearest first; none from the next document.
-            editor.selectOne(Place(5, 11))
-            scene.type(" *")
+            // After a star where a value starts, the anchors before it in its document, the nearest first; none from the
+            // next document. (In plain text, `make *`, a star is text and opens nothing.)
+            editor.selectOne(Place(5, 7))
+            scene.type("*")
             scene.frames(3)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-yaml-aliases.png")) }
             scene.key(KeyEvent.VK_ENTER)
             scene.frames(3)
-            assertEquals("  run: make *other", editor.buffer.line(5))
+            assertEquals("  use: *other", editor.buffer.line(5))
         }
         workspace.close()
     }

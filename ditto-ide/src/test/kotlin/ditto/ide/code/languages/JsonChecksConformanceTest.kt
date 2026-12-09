@@ -2,11 +2,13 @@ package ditto.ide.code.languages
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * JSON's problems as VS Code's JSON language server finds them: each case's problems were given by
  * vscode-json-languageservice 5.4.4's doValidation, run under Node with the settings VS Code's JSON extension passes
- * (: comments and trailing commas errors; : comments allowed, trailing commas warnings).
+ * (`json`: comments and trailing commas errors; `jsonc`: comments allowed, trailing commas warnings).
  */
 class JsonChecksConformanceTest {
     private class P(val start: Int, val end: Int, val error: Boolean, val message: String) {
@@ -54,5 +56,23 @@ class JsonChecksConformanceTest {
             val found = JsonChecks.problems(case.text, comments = case.jsonc).map { P(it.start, it.end, it.error, it.message).toString() }
             assertEquals(case.problems.map { it.toString() }, found, "problems of ${case.text}${if (case.jsonc) " (jsonc)" else ""}")
         }
+    }
+
+    @Test
+    fun filesVsCodeReadsWithCommentsAllowThem() {
+        for (path in listOf(
+            "p/.vscode/settings.json", "p/tsconfig.json", "p/tsconfig.base.json", "p/jsconfig-app.json", "p/.devcontainer/devcontainer.json",
+            "p/a.jsonc", "p/.eslintrc.json", "p/my.code-workspace", "p/language-configuration.json", "p/.github/hooks/pre.json",
+            "C:\\Users\\a\\AppData\\Code\\User\\snippets\\kotlin.json", "p/snippets-kotlin.json",
+        )) assertTrue(JsonChecks.allowsComments(path), path)
+        for (path in listOf("p/package.json", "p/data.json", "p/composer.lock", "p/my-settings.json", "p/.github/data.json"))
+            assertFalse(JsonChecks.allowsComments(path), path)
+    }
+
+    @Test
+    fun deepNestingStopsReadingInsteadOfOverflowing() {
+        val text = "[".repeat(100_000)
+        assertTrue(JsonChecks.problems(text).isEmpty())
+        assertEquals(listOf("Colon expected"), JsonChecks.problems("{\"a\" 1}").map { it.message })
     }
 }
