@@ -4,7 +4,7 @@ name: Tenets CPU
 
 on:
     push:
-        branches: [ cpu-before, cpu-after, cpu-draw ]
+        branches: [ cpu-before, cpu-after, cpu-draw, cpu-browser ]
 
 jobs:
     cpu:
@@ -17,6 +17,11 @@ jobs:
             contents: read
         steps:
             - uses: actions/checkout@v4
+            - name: The same GIF in Chromium
+              shell: bash
+              run: |
+                  cd scratch && npm init -y > /dev/null && npm i -s playwright@1 > /dev/null && npx playwright install chromium > /dev/null
+                  node browser-cpu.js
             - uses: actions/setup-java@v4
               with:
                   java-version: '21'
