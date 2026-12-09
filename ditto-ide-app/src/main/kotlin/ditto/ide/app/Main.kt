@@ -100,8 +100,9 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     val startShown = java.util.concurrent.CompletableFuture<Unit>()
     ditto.ide.gradle.GradleBuilds.readAfter(startShown)
     kotlinFile?.let { javax.swing.SwingUtilities.invokeLater { ditto.ide.code.kotlin.KotlinColouring.prepare(it, dir?.let(IdeDirectory::sourceDirectoryOf)) } }
-    // A Markdown file given read as a document while the window opens: its view's first frame then finds it read.
-    file?.let { ditto.ide.markdown.Markdown.readAhead(it) }
+    // A Markdown file given, else the README a directory shows as it opens (IdeDirectory.previewReadme), read as a
+    // document while the window opens: its view's first frame then finds it read.
+    (file ?: dir?.let(IdeDirectory::readmeOf))?.let { ditto.ide.markdown.Markdown.readAhead(it) }
     // As the editor: popups as windows of their own, the interface through OpenGL, AWT without Direct3D or holes cut
     // in the interface's window.
     InterfaceSetup.prepare()
