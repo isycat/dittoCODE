@@ -54,6 +54,7 @@ tasks.withType<Test>().configureEach {
 tasks.named<Test>("integrationTest") {
     // Its windows off every screen, taking no one's keyboard (IdeWindowKeysTest).
     systemProperty("toolkit.offScreen", "true")
+    providers.gradleProperty("tenets.gif").orNull?.let { systemProperty("tenets.gif", it) }
 }
 
 // Packaging dittoCODE as it ships: with its own Java runtime (jpackage, on the pinned Java 25), its class cache made by a

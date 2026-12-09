@@ -30,3 +30,6 @@ jobs:
             - name: CPU at rest
               shell: bash
               run: ./gradlew :ditto-ide-app:test --tests '*TenetsCpuScratchTest*' -i 2>&1 | grep -E "tenets |FAILED|BUILD"
+            - name: CPU at rest, the real window
+              shell: bash
+              run: ./gradlew :ditto-ide-app:integrationTest --tests '*TenetsWindowCpuScratchTest*' -i 2>&1 | grep -E "window tenets|FAILED|BUILD"
