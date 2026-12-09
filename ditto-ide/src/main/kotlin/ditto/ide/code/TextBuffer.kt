@@ -440,7 +440,7 @@ class TextBuffer(text: String = "") {
     }
 
     /** Lines as a [snapshot] holds them: blocks no change touches again. */
-    private class Lines(val blocks: Array<Block>, val firsts: IntArray, override val size: Int) : AbstractList<String>(), RandomAccess {
+    internal class Lines(val blocks: Array<Block>, val firsts: IntArray, override val size: Int) : AbstractList<String>(), RandomAccess {
         private var last = 0
 
         override fun get(index: Int): String {
@@ -453,6 +453,26 @@ class TextBuffer(text: String = "") {
             // Never unpacks: a string made for this read alone where the block is packed.
             return blocks[b].line(index - firsts[b])
         }
+
+        /** How long line [index] is, making nothing. */
+        fun lengthOf(index: Int): Int {
+            val b = blockOf(index)
+            return blocks[b].lengthOf(index - firsts[b])
+        }
+
+        /** The block holding line [index], found from the one found last. */
+        fun blockOf(index: Int): Int {
+            if (index < 0 || index >= size) throw IndexOutOfBoundsException("line $index of $size")
+            var b = last
+            if (index < firsts[b] || index >= firsts[b] + blocks[b].count) {
+                b = search(firsts, blocks.size, index)
+                last = b
+            }
+            return b
+        }
+
+        /** Block [b]'s lines packed, joined by `\n`, or null where it holds a string per line. */
+        fun packedText(b: Int): String? = blocks[b].packed
     }
 
     /** [place] brought inside the text: its line within the lines, its column within its line. */

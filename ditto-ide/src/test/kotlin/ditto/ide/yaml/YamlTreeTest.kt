@@ -57,4 +57,26 @@ class YamlTreeTest {
             assertEquals(YamlFolding.regions(text), YamlFolding.regions(ditto.ide.code.LinesText(text.split('\n'), text.length)), name)
         }
     }
+
+    @Test
+    fun childrenReadSideBySideGiveTheRegionsReadInOrder() {
+        // A sequence and a mapping of many items, with runs of comments between some, read in parts of a few children.
+        val random = kotlin.random.Random(5)
+        val text = buildString {
+            append("items:\n")
+            repeat(400) { i ->
+                if (random.nextInt(6) == 0) repeat(random.nextInt(1, 5)) { append("  # note $i $it\n") }
+                append("  - id: $i\n    name: \"a\n      b\"\n    position:\n      x: $i\n")
+            }
+            repeat(3) { append("# trailing $it\n") }
+            append("keys:\n")
+            repeat(300) { i -> append("  k$i:\n    v: [1,\n      2]\n") }
+        }
+        val whole = YamlFolding.regions(text)
+        for (parts in listOf(1, 3, 7, 64)) {
+            assertEquals(whole, YamlFolding.regions(text, parts), "in parts of $parts")
+            assertEquals(whole, YamlFolding.regions(ditto.ide.code.LinesText(ditto.ide.code.TextBuffer(text).snapshot(), text.length), parts), "read from a buffer, in parts of $parts")
+        }
+        kotlin.test.assertTrue(whole.any { it.placeholder == "# ..." } && whole.size > 700)
+    }
 }

@@ -8,15 +8,23 @@ import kotlinx.coroutines.ensureActive
  * line by search. Not for more than one thread at a time. Where [job] is given, a read made once it is cancelled throws
  * [kotlinx.coroutines.CancellationException], so a pass over a text that has changed since stops where it is.
  */
-class LinesText(internal val lines: List<String>, override val length: Int, private val job: kotlinx.coroutines.Job? = null) : CharSequence {
+class LinesText private constructor(internal val lines: List<String>, override val length: Int, private val job: kotlinx.coroutines.Job?, given: IntArray?) : CharSequence {
+    constructor(lines: List<String>, length: Int, job: kotlinx.coroutines.Job? = null) : this(lines, length, job, null)
+
+    // A text buffer's snapshot: read a packed block at a time, its lines' lengths read without a string made for each.
+    private val blocks = lines as? TextBuffer.Lines
+
     /** Where each line starts. */
-    val starts: IntArray = IntArray(lines.size).also { starts ->
+    val starts: IntArray = given ?: IntArray(lines.size).also { starts ->
         var at = 0
         for (i in lines.indices) {
             starts[i] = at
-            at += lines[i].length + 1
+            at += (blocks?.lengthOf(i) ?: lines[i].length) + 1
         }
     }
+
+    /** The same text, to read on another thread: its lines' starts shared, its place its own. */
+    fun reader(): LinesText = LinesText(lines, length, job, starts)
 
     // The line last read, and where it starts and ends (its `\n`).
     private var line = 0
@@ -37,9 +45,21 @@ class LinesText(internal val lines: List<String>, override val length: Int, priv
         if (job != null && ++moves and 1023 == 0) job.ensureActive()
         var to = line + 1
         if (to >= lines.size || index < starts[to] || to + 1 < lines.size && index >= starts[to + 1]) to = lineOf(index)
-        line = to
-        current = lines[to]
-        start = starts[to]
+        val b = blocks?.blockOf(to)
+        val packed = if (b == null) null else blocks!!.packedText(b)
+        if (packed != null) {
+            // The whole block at once: its lines and the breaks between them; [line] its last. A thousand lines a
+            // move, so the job is looked at each.
+            job?.ensureActive()
+            val first = blocks!!.firsts[b!!]
+            line = first + blocks.blocks[b].count - 1
+            current = packed
+            start = starts[first]
+        } else {
+            line = to
+            current = lines[to]
+            start = starts[to]
+        }
         end = start + current.length
     }
 
