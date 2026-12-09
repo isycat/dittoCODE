@@ -100,8 +100,7 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
         fun vsCodeExtensionDirectories(): List<ExtensionSource> {
             val out = ArrayList<ExtensionSource>()
             VsCodeInstall.find()?.let { app -> out += DirectorySource("VS Code ${app.version}", app.extensions) }
-            val user = Path.of(System.getProperty("user.home"), ".vscode", "extensions")
-            if (user.isDirectory()) out += DirectorySource("VS Code extensions", user)
+            VsCodeInstall.userExtensions()?.let { out += DirectorySource("VS Code extensions", it) }
             return out
         }
     }
@@ -167,8 +166,18 @@ class VsCodeInstall(val app: Path, val version: String) {
     val extensions: Path get() = app.resolve("extensions")
 
     companion object {
+        /**
+         * Whether the machine's VS Code is read: off (`-Dditto.ide.vscode.read=false`, as the IDE's own tests run), its
+         * grammars and themes are not, and only those the IDE carries colour, as on a machine without VS Code.
+         */
+        private val reads = System.getProperty("ditto.ide.vscode.read") != "false"
+
+        /** The person's own VS Code extensions (`~/.vscode/extensions`); null for none, or where VS Code is not read. */
+        fun userExtensions(): Path? = Path.of(System.getProperty("user.home"), ".vscode", "extensions").takeIf { reads && it.isDirectory() }
+
         /** VS Code as found on this machine: through `code` on the path, then where it installs by default; null for none. */
         fun find(): VsCodeInstall? {
+            if (!reads) return null
             val candidates = ArrayList<Path>()
             System.getenv("PATH")?.split(File.pathSeparator)?.forEach { dir ->
                 val bin = runCatching { Path.of(dir) }.getOrNull() ?: return@forEach

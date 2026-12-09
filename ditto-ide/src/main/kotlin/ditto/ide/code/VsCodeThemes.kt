@@ -156,7 +156,7 @@ object VsCodeThemes {
     private fun themeDirectories(install: VsCodeInstall?): List<Path> {
         val directories = ArrayList<Path>()
         install?.extensions?.takeIf { it.isDirectory() }?.let { directories += it.listDirectoryEntries().filter { dir -> dir.isDirectory() } }
-        Path.of(System.getProperty("user.home"), ".vscode", "extensions").takeIf { it.isDirectory() }?.let { directories += it.listDirectoryEntries().filter { dir -> dir.isDirectory() } }
+        VsCodeInstall.userExtensions()?.let { directories += it.listDirectoryEntries().filter { dir -> dir.isDirectory() } }
         return directories
     }
 

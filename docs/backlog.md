@@ -303,4 +303,14 @@ starts, blocks and lands.
   spec: 'SharedCountTest "each add tells what read it" got 3 for 2 once in the full build and passed alone. Snapshot.registerApplyObserver hears every snapshot applied in the process, and a concurrent test class (junit-platform.properties, two threads) applies its own.'
   accept: 'The observer counts only applies whose changes hold a state the composition read (its read observer, as the recomposer does): passes with 200 other applies from another thread beside it (the old test got 202), fails when add() sets the state outside a snapshot (0).'
   landed: 42aef76
+- id: IDE-82
+  title: 'Tests never read the machine''s VS Code: colours the same with it installed or not'
+  area: ide
+  status: done
+  owner: 'Backlog thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQB1mqjFz3atibB1oFbE16Bd)'
+  priority: P2
+  difficulty: 2
+  model: opus
+  spec: 'JetBrainsConformanceTest failed in a cloud container (sample.rs lexer: 29 characters differ) and passed in CI. Not the Rust native library, which only folds (its build is pinned: rust-toolchain.toml 1.99.1, --locked, = crates): that container had VS Code 1.150 installed, whose Rust grammar Grammars.installed reads over the bundled one.'
+  accept: '-Dditto.ide.vscode.read=false (set for every test task, beside ditto.ide.gradle.read) leaves the machine''s VS Code and ~/.vscode/extensions unread, grammars and themes alike. With a VS Code whose Rust grammar differs installed, the test passes; reading it, it fails.'
 ```

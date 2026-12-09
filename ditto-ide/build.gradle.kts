@@ -162,6 +162,9 @@ tasks.withType<Test>().configureEach {
     systemProperty("dittocode.preferences.home", preferences.absolutePath)
     // Builds a test opens are never read from Gradle: a test that reads one says so (GradleBuilds.reads).
     systemProperty("ditto.ide.gradle.read", "false")
+    // Nor the machine's VS Code: its grammars and themes would colour over the IDE's own, so a test's colours would
+    // depend on whether VS Code is installed (12-09, JetBrainsConformanceTest: Rust 29 characters off with VS Code 1.150).
+    systemProperty("ditto.ide.vscode.read", "false")
     // The editor's tips and previews open off the screen: a test never shows anything on the screen of whoever uses the machine.
     systemProperty("toolkit.offScreen", "true")
     jvmArgumentProviders += slangProperties
