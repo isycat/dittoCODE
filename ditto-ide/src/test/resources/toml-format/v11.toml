@@ -1,0 +1,7 @@
+[table]
+inline = {
+  a = 1,
+  b = 2,
+}
+escape   = "\e[0m"
+time=07:32

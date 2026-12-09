@@ -15,6 +15,8 @@ class TomlSyntax private constructor(
     val errors: List<TomlError>,
     /** The comments, each from its `#` to its line's end, in the text's order. */
     val comments: List<Comment>,
+    /** Where each inline table with a line break or comment between its pairs starts (TOML 1.1; 1.0 has neither). */
+    val linedTables: List<Int>,
 ) {
     class Comment(val start: Int, val end: Int)
 
@@ -59,7 +61,7 @@ class TomlSyntax private constructor(
     enum class DateTimeKind { OFFSET_DATE_TIME, LOCAL_DATE_TIME, LOCAL_DATE, LOCAL_TIME }
 
     companion object {
-        fun read(text: CharSequence): TomlSyntax = Reader(text).run { TomlSyntax(text, readDocument(), errors, comments) }
+        fun read(text: CharSequence): TomlSyntax = Reader(text).run { TomlSyntax(text, readDocument(), errors, comments, linedTables) }
 
         /** Whether [token] is a value: a quoted string, a number, a boolean, a date or a time. */
         internal fun isValue(token: String): Boolean = token.startsWith('"') || token.startsWith('\'') ||
@@ -73,6 +75,7 @@ class TomlSyntax private constructor(
     private class Reader(val text: CharSequence) {
         val errors = ArrayList<TomlError>()
         val comments = ArrayList<Comment>()
+        val linedTables = ArrayList<Int>()
         var at = if (text.startsWith("\uFEFF")) 1 else 0
         val n = text.length
 
@@ -274,17 +277,29 @@ class TomlSyntax private constructor(
             val unclosed = "The $what is never closed with '$close'."
             // Whether the error that stopped an item said it is never closed, so it is said once.
             var said = false
-            while (true) {
+            // Whether an inline table has a line break or comment between its pairs, counted once it is closed.
+            var lined = false
+            fun blank() {
+                val from = at
+                val counted = comments.size
                 skipBlank()
+                if (close == '}' && (comments.size > counted || (from until at).any { text[it] == '\n' })) lined = true
+            }
+            fun closed() {
+                at++
+                if (lined) linedTables += start
+            }
+            while (true) {
+                blank()
                 if (ended()) stop(start, start + 1, unclosed)
                 if (startsStatement(close)) { error(start, start + 1, unclosed); return }
-                if (peek() == close) { at++; return }
+                if (peek() == close) { closed(); return }
                 try {
                     read()
-                    skipBlank()
+                    blank()
                     when (peek()) {
                         ',' -> at++
-                        close -> { at++; return }
+                        close -> { closed(); return }
                         else -> when {
                             ended() -> { said = true; stop(start, start + 1, unclosed) }
                             startsStatement(close) -> { error(start, start + 1, unclosed); return }

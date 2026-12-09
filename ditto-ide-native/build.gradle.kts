@@ -4,13 +4,13 @@ plugins {
 }
 
 /*
- * dittoCODE's native IDE library: Rust read as rust-analyzer reads it, with its own parser and folding (the crate in
- * src/native), built for the host platform with the Rust its rust-toolchain.toml pins into a jar of its own, which
+ * dittoCODE's native IDE library: Rust read as rust-analyzer reads it, with its own parser and folding, and TOML
+ * formatted by Taplo (the crate in src/native), built for the host platform with the Rust its rust-toolchain.toml pins into a jar of its own, which
  * ditto-ide loads from the class path.
  */
 
 val nativeLibrary by tasks.registering(ditto.gradle.CargoLibrary::class) {
-    description = "Builds dittoCODE's native IDE library (Rust, rust-analyzer's parser and folding) for this platform."
+    description = "Builds dittoCODE's native IDE library (Rust, rust-analyzer's parser and folding; Taplo's TOML formatter) for this platform."
     crate.set(layout.projectDirectory.dir("src/native"))
     // The crate, not what Cargo builds of it where it is run there by hand (target/).
     sources.from(fileTree("src/native") { exclude("target/**") })

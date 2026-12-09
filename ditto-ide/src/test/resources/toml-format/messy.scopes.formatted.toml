@@ -1,0 +1,52 @@
+# A manifest written by hand, never formatted.
+[package]
+name = "dittocode-sample"
+version = "0.1.0"
+edition = "2021" # the edition
+authors = ["One <one@example.com>", "Two <two@example.com>"]
+
+
+[dependencies]
+serde = { version = "1.0", features = [
+    "derive",
+    "rc"
+], default-features = false }
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "sync",
+    "time",
+    "io-util",
+    "net",
+    "fs",
+    "process",
+    "signal",
+] }
+indented.key = 3
+a.b.c = true # dotted
+
+
+[[bin]]
+name = "first"
+path = "src/first.rs"
+[[bin]]
+name = "second"
+path = "src/second.rs"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3 # fastest
+debug = false # none
+
+[workspace]
+members = [
+  "crates/a",
+  "crates/b", # the second
+]
+empty = []
+nested = [[1, 2], [3, 4]]
+dates = [1979-05-27T07:32:00Z, 1979-05-27, 07:32:00]
+strings = ['''lit''', """
+multi
+line""", 'single']

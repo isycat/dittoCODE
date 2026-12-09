@@ -11,13 +11,14 @@ import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.code.languages.RustLanguage
 import ditto.ide.code.languages.SlangFormat
 import ditto.ide.code.languages.SlangLanguage
+import ditto.ide.code.languages.TomlLanguage
 import ditto.ide.code.languages.YamlLanguage
 import ditto.ide.code.rust.RustFormat
 import toolkit.files.Preferences
 import java.nio.file.Path
 
 /**
- * Formatting in the code editor: each language's formatter (Kotlin's is ktlint, JSON's VS Code's, Rust's rustfmt, Slang's clang-format, Markdown's Markdown All in One's, YAML's Prettier, as Red Hat's extension runs it) for Reformat Code (Ctrl+Alt+L) and,
+ * Formatting in the code editor: each language's formatter (Kotlin's is ktlint, JSON's VS Code's, Rust's rustfmt, Slang's clang-format, Markdown's Markdown All in One's, YAML's Prettier, as Red Hat's extension runs it, TOML's Taplo) for Reformat Code (Ctrl+Alt+L) and,
  * where chosen in Preferences ▸ Code, on every save, in every language that has one; and the edits that bring the
  * editor's text to what a formatter made, so the code that stays keeps its place.
  */
@@ -52,6 +53,7 @@ object CodeFormat {
         SlangLanguage -> SlangFormat
         MarkdownLanguage -> ditto.ide.markdown.MarkdownFormat
         YamlLanguage -> ditto.ide.yaml.format.YamlFormat
+        TomlLanguage -> ditto.ide.toml.TomlFormat
         else -> null
     }
 

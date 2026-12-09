@@ -1,0 +1,12 @@
+[formatting]
+align_entries = true
+column_width = 40
+
+[[rule]]
+include = ["sub/**"]
+keys = ["dependencies"]
+formatting = { array_auto_expand = false, indent_string = "    " }
+
+[[rule]]
+include = ["other/**"]
+formatting = { align_entries = false }

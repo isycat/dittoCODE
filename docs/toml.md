@@ -30,4 +30,14 @@ place in a Gradle build.
   reserved prefixes and names, two spellings of one alias), notations, a library's and plugin's keys, `version.ref`
   and bundle references, unknown sections, the format version. Ctrl+click and Go to Definition from a reference to its
   alias, Find Usages of an alias, completion of references, keys and sections.
-- Next: formatting, schemas, `libs.` accessors in build scripts going to their catalog entries, structure.
+- Done: formatting by Taplo's own formatter (the taplo crate at its 2026-07-28 head, in ditto-ide-native), with the
+  editor's indent, then the nearest `.taplo.toml` / `taplo.toml` from the file's directory up: its `[formatting]` and
+  each `[[rule]]` whose `include` and not `exclude` match, a rule with `keys` laid over the rest for those keys alone;
+  a file its own `include` / `exclude` leaves out is not formatted. Results equal `taplo fmt`'s (`TomlFormatTest`).
+  Taplo reads only the workspace root's configuration; dittoCODE also reads a nested one, as a nested `.editorconfig`
+  is read. Better than VS Code: the crates.io release 0.14.0 (Even Better TOML 0.21 is older still) applies a rule's
+  keys to no array or inline table in a value, the head does; Taplo joins the lines of an inline table over lines
+  (TOML 1.1) and drops its comments, so such a file is left as it is and the reason names the line (the rest of 1.1 it
+  cannot read, `\e` or a time without seconds, it leaves as written and formats around); the final line break stays,
+  as Taplo's default says, where VS Code passes `files.insertFinalNewline` (off) and Taplo there removes it.
+- Next: schemas, `libs.` accessors in build scripts going to their catalog entries, structure.

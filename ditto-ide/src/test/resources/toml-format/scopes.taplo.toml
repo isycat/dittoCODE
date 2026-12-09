@@ -1,0 +1,15 @@
+exclude = ["skip/**"]
+
+[formatting]
+crlf = true
+
+[[rule]]
+keys = ["dependencies"]
+formatting = { indent_string = "    " }
+
+[[rule]]
+keys = ["dependencies.serde"]
+formatting = { array_trailing_comma = false }
+
+[[rule]]
+formatting = { align_comments = false }
