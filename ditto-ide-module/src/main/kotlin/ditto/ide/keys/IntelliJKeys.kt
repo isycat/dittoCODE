@@ -105,10 +105,14 @@ object IntelliJKeys {
         for ((id, keys) in chords) append(id).append(" = ").append(keys.joinToString(", ")).append('\n')
     }
 
-    /** Whether [a] in [aGroup] and [b] in [bGroup] cannot both run: the same keys in one group, or one starting the other anywhere. */
+    /**
+     * Whether [a] in [aGroup] and [b] in [bGroup] cannot both run: the same keys in one group, or one starting the other
+     * where both can be heard at once, in one group or where either is a program command ("", heard everywhere), as the
+     * host's InputRouter waits on a two-key chord's first key.
+     */
     fun clash(aGroup: String, a: KeyChord, bGroup: String, b: KeyChord): Boolean =
         (aGroup == bGroup && a == b) ||
-            (!a.doubleTap && !b.doubleTap && (a.then == null) != (b.then == null) && a.first == b.first)
+            ((aGroup == bGroup || aGroup.isEmpty() || bGroup.isEmpty()) && !a.doubleTap && !b.doubleTap && (a.then == null) != (b.then == null) && a.first == b.first)
 
     /** [stroke] as a chord: Ctrl is Cmd on macOS, and Meta its Control; those [inherited] from a parent keymap swap them first. */
     private fun chord(stroke: String, mac: Boolean, inherited: Boolean): KeyChord? {
