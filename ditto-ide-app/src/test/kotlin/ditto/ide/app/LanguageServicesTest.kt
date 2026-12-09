@@ -155,4 +155,37 @@ class LanguageServicesTest {
         }
         workspace.close()
     }
+
+    @Test
+    fun aTomlFilesSchemaMarksItsProblemsAndCompletesItsKeysAndValues() {
+        // SchemaStore's Cargo manifest schema, as ditto-ide's tests carry it, named by the file's directive (no web).
+        val cargo = Path.of(System.getProperty("user.dir")).resolve("../ditto-ide/src/test/resources/schemastore/cargo.json").normalize()
+        Files.copy(cargo, directory.resolve("cargo.json"))
+        val manifest = write("Cargo.toml", "#:schema ./cargo.json\n[package]\nname = \"demo\"\nedition = \"2077\"\n\n\n")
+        val workspace = IdeTestWindow(directory)
+        workspace.open(manifest)
+        scene(workspace).use { scene ->
+            val document = assertNotNull(workspace.front)
+            val editor = document.editor
+            scene.renderUntil("the edition the schema does not name marked") { document.hasErrors }
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-toml-schema-problems.png")) }
+            // A key of the table, those not there yet, with the schema's words on each.
+            editor.selectOne(Place(4, 0))
+            scene.type("ver")
+            scene.frames(3)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-toml-schema-keys.png")) }
+            scene.key(KeyEvent.VK_ENTER)
+            scene.frames(3)
+            assertEquals("version", editor.buffer.line(4))
+            // A value the schema names, after `=`.
+            editor.selectOne(Place(5, 0))
+            scene.type("publish = ")
+            scene.frames(3)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-toml-schema-values.png")) }
+            scene.key(KeyEvent.VK_ENTER)
+            scene.frames(3)
+            assertTrue(editor.buffer.line(5).startsWith("publish = true") || editor.buffer.line(5).startsWith("publish = false"), editor.buffer.line(5))
+        }
+        workspace.close()
+    }
 }

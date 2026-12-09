@@ -100,7 +100,7 @@ class TomlSchemaTest {
         val text = "[package]\nedition = \"2021\"\n"
         marks(text, file, schemas)
         val hover = schemas.hover(text, text.indexOf("edition") + 2, file)!!
-        assertTrue("edition" in hover.lowercase(), hover)
+        assertTrue(hover.startsWith("Edition\n\nThe edition key affects which edition your package is compiled with. Cargo will always generate packages via cargo new with"), hover)
         assertEquals(null, schemas.hover(text, text.indexOf("2021"), file))
     }
 

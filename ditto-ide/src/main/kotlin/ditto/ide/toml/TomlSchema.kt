@@ -230,14 +230,44 @@ object TomlSchema {
         return null
     }
 
-    /** Hover text for a key from its schemas: each title in bold and its description (`markdownDescription` first), as Taplo shows it. */
+    /**
+     * Hover text for a key from its schemas, as Taplo shows it: each title, then its description (`markdownDescription`
+     * first). The tip shows plain text: the Markdown read as it renders, its paragraphs' lines joined, a link by its text.
+     */
     fun hover(schemas: List<JsonObject>): String? {
         val parts = schemas.mapNotNull { schema ->
             val title = (schema["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             val description = ((schema["markdownDescription"] ?: schema["description"]) as? JsonPrimitive)?.takeIf { it.isString }?.content
-            listOfNotNull(title?.let { "**$it**" }, description).joinToString("\n\n").takeIf { it.isNotEmpty() }
+            listOfNotNull(title, description?.let(::plain)).joinToString("\n\n").takeIf { it.isNotEmpty() }
         }.distinct()
-        return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n---\n\n")
+        return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+    }
+
+    /** [markdown] as the text it renders to: soft line breaks as spaces, blocks apart by a blank line, links by their text. */
+    private fun plain(markdown: String): String {
+        val document = org.commonmark.parser.Parser.builder().build().parse(markdown)
+        val out = StringBuilder()
+        document.accept(object : org.commonmark.node.AbstractVisitor() {
+            private fun block(node: org.commonmark.node.Node) {
+                if (out.isNotEmpty()) out.append("\n\n")
+                visitChildren(node)
+            }
+            override fun visit(paragraph: org.commonmark.node.Paragraph) {
+                if (paragraph.parent is org.commonmark.node.ListItem && paragraph.previous == null) visitChildren(paragraph) else block(paragraph)
+            }
+            override fun visit(heading: org.commonmark.node.Heading) = block(heading)
+            override fun visit(listItem: org.commonmark.node.ListItem) {
+                out.append(if (out.isEmpty()) "" else if (listItem.previous == null) "\n\n" else "\n").append("• ")
+                visitChildren(listItem)
+            }
+            override fun visit(code: org.commonmark.node.FencedCodeBlock) { block(code); out.append(code.literal.trimEnd()) }
+            override fun visit(code: org.commonmark.node.IndentedCodeBlock) { block(code); out.append(code.literal.trimEnd()) }
+            override fun visit(text: org.commonmark.node.Text) { out.append(text.literal) }
+            override fun visit(code: org.commonmark.node.Code) { out.append(code.literal) }
+            override fun visit(softLineBreak: org.commonmark.node.SoftLineBreak) { out.append(' ') }
+            override fun visit(hardLineBreak: org.commonmark.node.HardLineBreak) { out.append('\n') }
+        })
+        return out.toString().trim()
     }
 }
 
