@@ -103,6 +103,18 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-06 18:25: "Fix the gradle-related code resolution issues: it''s still bad." Follows IDE-24 (repo 0 errors); her roshandatingsim not yet checked.'
   accept: 'moonshine-ide --check-resolution gives 0 errors on this repo, the KMP fixture and a fixture shaped as her project (plugin with extension, mavenLocal snapshots, failing configuration).'
+- id: IDE-85
+  title: 'GradleBuildsTest held-read test is deterministic: no realtime waits'
+  area: test
+  status: done
+  commit: 9313362
+  owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
+  priority: P0
+  roadmap: P2 IDE (code editors)
+  difficulty: 1
+  model: sonnet
+  spec: 'Coordinator 12-09: aBuildGradleCannotReadLeavesEveryFileAnalysed was flaky (CI red on afa4483, 6d05301): a 3.5 s sleep, then awaitIdle(1_000). Drive it from events or a controllable clock.'
+  accept: 'No sleep or short wall-clock limit in the test; passes repeatedly locally and on CI.'
 - id: IDE-31
   title: 'Basic interaction in every file is instant at start; Kotlin and Gradle resolution follow as fast as the compiler allows'
   area: perf
