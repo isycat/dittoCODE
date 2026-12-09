@@ -201,8 +201,8 @@ starts, blocks and lands.
 - id: IDE-39
   title: 'A new user is asked for a keybinding preset (moonshine, IDEA, VS Code); moonshine''s defaults follow her Windows-style IntelliJ bindings'
   area: ide
-  status: open
-  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  status: in-progress
+  owner: 'CSV tables thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3CEswU4WREudktu8pJX7z2)'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 3
