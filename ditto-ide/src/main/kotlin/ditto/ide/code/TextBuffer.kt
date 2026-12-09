@@ -32,6 +32,9 @@ class TextChange private constructor(val start: Place, private val taken: Side, 
      * copy of each side, not two. Its [length] is known either way.
      */
     private class Side(@Volatile var text: String?, @Volatile var lines: Array<String?>? = null, val length: Int = text!!.length) {
+        // Its lines but the first and last, made into a buffer's blocks ahead ([prepare]), which a buffer takes as they are.
+        @Volatile var middle: Array<TextBuffer.Block>? = null
+
         fun text(): String = text ?: lines!!.joinToString("\n")
         fun lines(): Array<String?> = lines ?: split(text!!).also { lines = it }
     }
@@ -61,10 +64,14 @@ class TextChange private constructor(val start: Place, private val taken: Side, 
      */
     fun prepare() {
         for (side in arrayOf(taken, put)) {
-            side.lines()
+            val lines = side.lines()
+            if (lines.size > 2) side.middle = TextBuffer.blocksOf(lines, 1, lines.size - 1)
             side.text = null
         }
     }
+
+    /** [insertedLines] but the first and last, as blocks made ahead; null where it was not [prepare]d. */
+    internal fun insertedMiddle(): Array<TextBuffer.Block>? = put.middle
 
     /**
      * Where [place], in the text as it was, lies after this change: before it, it stays; after it, it moves by what was
@@ -122,7 +129,7 @@ class TextChange private constructor(val start: Place, private val taken: Side, 
  */
 class TextBuffer(text: String = "") {
     /** Lines [lines] 0 until [count]; [chars] their lengths summed. Never changed once [shared]: a change copies it. */
-    private class Block(@JvmField val lines: Array<String?>, @JvmField var count: Int, @JvmField var chars: Int) {
+    internal class Block(@JvmField val lines: Array<String?>, @JvmField var count: Int, @JvmField var chars: Int) {
         @JvmField var shared = false
 
         fun copy(capacity: Int = lines.size): Block = Block(lines.copyOf(maxOf(capacity, count)), count, chars)
@@ -362,6 +369,16 @@ class TextBuffer(text: String = "") {
         val head = line(a.line).substring(0, a.column)
         val tail = line(b.line).substring(b.column)
         val removedLines = b.line - a.line + 1
+        val middle = change.insertedMiddle()
+        if (middle != null) {
+            // Its lines were made into blocks ahead: taken as they are, so a change of a whole large file costs its blocks, not its lines.
+            val parts = change.insertedLines()
+            spliceBlocks(a.line, removedLines, head + parts[0]!!, middle, parts[parts.lastIndex]!! + tail)
+            length += change.insertedLength - change.removedLength
+            revision++
+            for (listener in listeners.toTypedArray()) listener(change)
+            return
+        }
         val newLines: Array<String?> = if (change.newEnd.line == a.line) {
             arrayOf(head + change.inserted + tail)
         } else {
@@ -449,6 +466,34 @@ class TextBuffer(text: String = "") {
         settle(b)
     }
 
+    /**
+     * Puts [first], the lines of [middle] and [last] in place of [remove] lines from [at]: the blocks of [middle] go in
+     * as they are, shared, so a later edit of one copies it first; only the blocks at the two ends are made anew.
+     */
+    private fun spliceBlocks(at: Int, remove: Int, first: String, middle: Array<Block>, last: String) {
+        val b = blockOf(at)
+        val local = at - firstLines[b]
+        val lastB = blockOf(at + remove - 1)
+        val lastBlock = blocks[lastB]!!
+        val keptAfter = lastBlock.count - (at + remove - firstLines[lastB])
+        val before = blocks[b]!!
+        val head = arrayOfNulls<String>(local + 1 + BLOCK / 4)
+        System.arraycopy(before.lines, 0, head, 0, local)
+        head[local] = first
+        var headChars = first.length
+        for (i in 0 until local) headChars += head[i]!!.length
+        val tail = arrayOfNulls<String>(keptAfter + 1 + BLOCK / 4)
+        tail[0] = last
+        System.arraycopy(lastBlock.lines, lastBlock.count - keptAfter, tail, 1, keptAfter)
+        var tailChars = last.length
+        for (i in 1..keptAfter) tailChars += tail[i]!!.length
+        for (block in middle) block.shared = true
+        replaceBlocks(b, lastB - b + 1, Block(head, local + 1, headChars), *middle, Block(tail, keptAfter + 1, tailChars))
+        lineCount += 2 + middle.sumOf { it.count } - remove
+        settle(b + 1 + middle.size)
+        settle(b)
+    }
+
     /** Block [b], copied first where a snapshot shares it. */
     private fun own(b: Int): Block {
         val block = blocks[b]!!
@@ -502,6 +547,18 @@ class TextBuffer(text: String = "") {
     companion object {
         /** How many lines a block holds, about: a change copies at most twice this many references. */
         private const val BLOCK = 1024
+
+        /** Lines [from] to before [to] of [lines] as blocks, on any thread: what a [TextChange] made ahead puts in at once. */
+        internal fun blocksOf(lines: Array<String?>, from: Int, to: Int): Array<Block> {
+            val count = to - from
+            return Array((count + BLOCK - 1) / BLOCK) { b ->
+                val start = from + b * BLOCK
+                val n = minOf(BLOCK, to - start)
+                var chars = 0
+                for (i in start until start + n) chars += lines[i]!!.length
+                Block(lines.copyOfRange(start, start + n), n, chars).also { it.shared = true }
+            }
+        }
 
         /** The last of the first [count] of [starts] (ascending) at or below [value]. */
         private fun search(starts: IntArray, count: Int, value: Int): Int {

@@ -132,4 +132,35 @@ class TextBufferTest {
         // What each snapshot held is what the text was when it was taken.
         for ((snapshot, text) in kept) assertEquals(text, snapshot.joinToString("\n"))
     }
+
+    @Test
+    fun aChangeMadeAheadIsTakenAsBlocksAndEditsAfterwardLeaveItAlone() {
+        val text = (0 until 5_000).joinToString("\n") { "row $it,a,b" }
+        val after = text.replace(",a,", ",A,")
+        for ((from, to) in listOf(Place.START to null, Place(3, 2) to Place(4_990, 5))) {
+            val buffer = TextBuffer(text)
+            val end = to ?: buffer.end
+            val removed = buffer.text(from, end)
+            val change = TextChange(from, removed, after.substring(buffer.offsetOf(from), after.length - (text.length - buffer.offsetOf(end))))
+            change.prepare()
+            val expected = text.substring(0, buffer.offsetOf(from)) + change.inserted + text.substring(buffer.offsetOf(end))
+            buffer.apply(change)
+            assertEquals(expected, buffer.text)
+            assertEquals(expected.length, buffer.length)
+            assertEquals(expected.count { it == '\n' } + 1, buffer.lineCount)
+            val kept = buffer.snapshot()
+            // An edit inside what the change put in copies its block: undoing and redoing still give the change's text.
+            buffer.replace(Place(2_000, 0), Place(2_000, 0), "x\ny")
+            buffer.replace(Place(2_001, 0), Place(2_001, 1), "")
+            assertEquals(expected.lines(), kept)
+            buffer.replace(Place(2_000, 0), Place(2_001, 0), "")
+            assertEquals(expected, buffer.text)
+            buffer.apply(change.inverse())
+            assertEquals(text, buffer.text)
+            assertEquals(text.length, buffer.length)
+            buffer.apply(change)
+            assertEquals(expected, buffer.text)
+            for (offset in listOf(0, 17, expected.length / 2, expected.length)) assertEquals(offset, buffer.offsetOf(buffer.placeOf(offset)))
+        }
+    }
 }
