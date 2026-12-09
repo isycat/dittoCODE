@@ -27,6 +27,7 @@ enum class StructureKind(val mark: String, val tint: Color) {
     VARIABLE("v", Color(0xFF8AB4FF)),
     ENUM_ENTRY("e", Color(0xFFF2B07A)),
     HEADING("H", Color(0xFF8AB4FF)),
+    REGION("r", Color(0xFFA3A7B3)),
     TABLE("t", Color(0xFF6FD0C5)),
     KEY("k", Color(0xFFA3A7B3)),
     ARRAY("a", Color(0xFF6FD0C5)),

@@ -22,4 +22,11 @@ object RustSyntax {
 
     /** The folds of [text], as [lineFolds] gives them. */
     fun lineFolds(text: String): IntArray = lineFolds(text.encodeToByteArray()) ?: error("rust-analyzer could not fold this text")
+
+    /**
+     * The outline rust-analyzer's language server gives VS Code for the UTF-8 text [utf8] (`file_structure`, locals
+     * left out), encoded as ditto-ide-native's `structure` says; null where the text is not UTF-8 or reading it failed.
+     */
+    @JvmStatic
+    external fun structure(utf8: ByteArray): ByteArray?
 }

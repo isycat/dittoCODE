@@ -42,7 +42,8 @@ Each language gives its outline from the parse it already makes; none waits on a
 
 Landed: the module `ditto-ide-structure` (panel `STRUCTURE`, docked as a tab of the left pane beside Files), the
 contract `ditto.ide.structure` (`StructureProvider` per language, `StructuredText` per document) and the outlines of
-Kotlin (and `.gradle.kts` scripts), Markdown, JSON, YAML and TOML. Follows the caret, filters by CamelHumps as typed
+Kotlin (and `.gradle.kts` scripts), Markdown, JSON, YAML and TOML; Rust from rust-analyzer's own `file_structure`
+(ditto-ide-native, locals left out as its language server leaves them for VS Code). Follows the caret, filters by CamelHumps as typed
 over the tree, sorts by position, name or kind (kept), Expand All and Collapse All, problems coloured and counted on
 closed nodes, the last outline kept while the next is read (300 ms after typing pauses, as folding).
 
@@ -51,5 +52,5 @@ lines 11 ms, TOML 5,000 lines 7 ms, JSON 2,500 lines 3 ms; all under the 100 ms 
 
 Pictures: `ide-structure-*.png` from `StructureViewTest` (`-Pditto.ide.captures=<dir>`).
 
-Left: Rust (rust-analyzer's `file_structure` through ditto-ide-native), Slang (its index), the keymap's Structure key,
+Left: Slang (its index), the keymap's Structure key,
 visibility marks on Kotlin nodes.

@@ -30,6 +30,7 @@ object RustLanguage : Language("rust", "Rust", "rs") {
     // The native library loads as the first Rust file folds, not as the languages are listed, so one that cannot load
     // fails that folding alone, as folding says.
     override val folding: ditto.ide.code.FoldingProvider = ditto.ide.code.ProviderFolding { ditto.ide.code.rust.RustSyntax.lineFolds(it) }
+    override val structure: ditto.ide.structure.StructureProvider get() = ditto.ide.structure.RustStructure
 
     override fun lexer(): Lexer = KeyGrammars.lexer(this)
     override fun readyLexer(): Lexer? = KeyGrammars.readyLexer(this)

@@ -212,12 +212,45 @@ class StructureTest {
     }
 
     @Test
+    fun rustsItemsAsRustAnalyzerOutlinesThem() {
+        val text = """
+            // é is two bytes, so offsets after it are counted as the text's own.
+            mod shapes {
+                pub struct Circle { radius: f64 }
+                impl Circle {
+                    pub fn area(&self) -> f64 { 3.14 * self.radius * self.radius }
+                }
+                enum Colour { Red, Green(u8) }
+                // region: helpers
+                const LIMIT: u32 = 3;
+                macro_rules! twice { () => {} }
+            }
+        """.trimIndent()
+        assertEquals("""
+            module shapes
+              struct Circle
+                field radius | f64
+              impl impl Circle
+                function area | fn(&self) -> f64
+              enum Colour
+                enum_entry Red
+                enum_entry Green
+              constant LIMIT | u32
+                region helpers
+              macro twice
+        """.trimIndent() + "\n", outline(RustStructure, text))
+        // A comment before an item is its syntax node's first token, so rust-analyzer puts the region inside it.
+        assertEquals(listOf("shapes"), names(RustStructure, text))
+    }
+
+    @Test
     fun noReaderThrowsOnTextHalfTyped() {
         val samples = mapOf(
             MarkdownStructure to "---\nx: 1\n---\n# A `b`\nSetext\n===\n## C ##\n",
             JsonStructure to "{ \"a\": [1, {\"b\": tru}], // c\n \"d\": {\"e\": null} }",
             YamlStructure to "a: 1\nb:\n  - c: [1, 2]\n  - {d: e}\n---\nf: &x g\nh: *x\n",
             TomlStructure to "a = 1\n[b.c]\nd = { e = [1, { f = 2 }] }\n[[g]]\nh = 'i'\n",
+            RustStructure to "mod a { struct B { c: u8 } impl B { fn d(&self) -> u8 { 1 } } enum E { F(u8) } }\n// région: g\n",
             KotlinStructure to "class A(val b: Int) { fun c(d: Int): Int = d\n companion object { val e = 1 } }\nenum class F { G { } }\n",
         )
         for ((provider, text) in samples) for (end in 0..text.length) provider.structure(text.substring(0, end), "file")

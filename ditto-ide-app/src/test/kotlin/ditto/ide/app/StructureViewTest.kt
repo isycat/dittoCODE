@@ -113,4 +113,53 @@ class StructureViewTest {
         }
         workspace.close()
     }
+
+    @Test
+    fun aRustFilesOutlineIsRustAnalyzers() {
+        val file = directory.resolve("shapes.rs").also {
+            it.writeText(
+                """
+                /// Shapes with an area.
+                pub mod shapes {
+                    pub struct Circle {
+                        pub radius: f64,
+                    }
+
+                    impl Circle {
+                        pub fn area(&self) -> f64 {
+                            std::f64::consts::PI * self.radius * self.radius
+                        }
+                    }
+
+                    pub trait Named {
+                        fn name(&self) -> String;
+                    }
+
+                    impl Named for Circle {
+                        fn name(&self) -> String { "circle".into() }
+                    }
+
+                    pub enum Colour { Red, Green, Blue(u8) }
+                }
+
+                const LIMIT: usize = 8;
+
+                fn main() {
+                    let c = shapes::Circle { radius: 2.0 };
+                    println!("{}", c.area());
+                }
+                """.trimIndent() + "\n",
+            )
+        }
+        val workspace = IdeTestWindow(directory)
+        workspace.open(file)
+        showStructure(workspace)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            val document = assertNotNull(workspace.front)
+            document.editor.selectOne(Place(7, 15))
+            scene.frames(10)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-structure-rust.png")) }
+        }
+        workspace.close()
+    }
 }

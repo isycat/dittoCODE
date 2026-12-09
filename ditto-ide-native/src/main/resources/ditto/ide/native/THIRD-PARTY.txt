@@ -1,7 +1,8 @@
 Third-party software in ditto-ide-native (ditto-ide.dll / libditto-ide.so / .dylib)
 
-The library is the crate in ditto-ide-native/src/native. It holds rust-analyzer's folding_ranges.rs and the
-vis_eq function of its ide-db crate (crates/ide/src/folding_ranges.rs and crates/ide-db/src/syntax_helpers/node_ext.rs
+The library is the crate in ditto-ide-native/src/native. It holds rust-analyzer's folding_ranges.rs, its
+file_structure.rs, and the vis_eq function and SymbolKind enum of its ide-db crate (crates/ide/src/folding_ranges.rs,
+crates/ide/src/file_structure.rs, crates/ide-db/src/syntax_helpers/node_ext.rs and crates/ide-db/src/lib.rs
 at its 2026-10-26 release; MIT OR Apache-2.0, Copyright (c) The rust-analyzer developers) and links the crates below,
 each under the licence it names, its licence files following it.
 
