@@ -322,7 +322,7 @@ starts, blocks and lands.
 - id: IDE-84
   title: 'Kotlin folds come with the first Kotlin file opened, not 0.5 to 1 s after it shows'
   area: ide
-  status: done
+  status: done (e5f5863)
   owner: 'IDE start and splash thread (JwGJ)'
   priority: P1
   difficulty: 2
