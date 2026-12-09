@@ -38,12 +38,18 @@ internal object CssText {
      * none. A family the system only substitutes another for does not count, as it does not in a browser.
      */
     fun installed(families: List<String>): String? = families.firstOrNull { name ->
-        FontMgr.default.matchFamilyStyle(name, FontStyle.NORMAL)?.familyName.equals(name, ignoreCase = true)
+        has.getOrPut(name) { FontMgr.default.matchFamilyStyle(name, FontStyle.NORMAL)?.familyName.equals(name, ignoreCase = true) }
     }
 
     /** The family the system sets for a CSS generic family, `sans-serif` or `monospace`, as a browser asks for it. */
-    fun generic(name: String): String =
+    fun generic(name: String): String = generics.getOrPut(name) {
         (FontMgr.default.matchFamilyStyle(name, FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL))?.familyName ?: name
+    }
+
+    // Asked of the system once a family, as a browser's font cache does: a match is a search of every font the system
+    // has, milliseconds each, and every Markdown view asks for its look's families as it opens.
+    private val has = ConcurrentHashMap<String, Boolean>()
+    private val generics = ConcurrentHashMap<String, String>()
 
     private val metrics = ConcurrentHashMap<Pair<String, Float>, Metrics>()
 
