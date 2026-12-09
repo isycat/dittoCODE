@@ -222,7 +222,7 @@ starts, blocks and lands.
   status: done
   owner: 'IDE-57 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
   commit: 8124496
-  note: 'Preview and live view follow github-markdown-css 5.9.0 (16 px / 1.5); sample.md, project-tenets.md, 3d-mice.md within 1 px of GitHub on every block edge (pictures /mnt/project-files/ide/ide-57/). Follow-up ab5c7ce: breaks as Chromium (no break after / or inside code padding), task first line, footnote back-links. Colours (muted quote/footnote text, striped rows) stay the theme''s.'
+  note: 'Preview and live view follow github-markdown-css 5.9.0 (16 px / 1.5); sample.md, project-tenets.md, 3d-mice.md within 1 px of GitHub on every block edge (pictures /mnt/project-files/ide/ide-57/). Follow-up ab5c7ce (rendered test ffcf421, wraps.md beside GitHub at 520 px): breaks as Chromium (no break after / or inside code padding), task first line, footnote back-links. Colours (muted quote/footnote text, striped rows) stay the theme''s.'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 2
