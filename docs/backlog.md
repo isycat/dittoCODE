@@ -219,8 +219,10 @@ starts, blocks and lands.
 - id: IDE-57
   title: 'Markdown spacing at least as good as GitHubs'
   area: ide
-  status: in-progress
+  status: done
   owner: 'IDE-57 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
+  commit: 8124496
+  note: 'Preview and live view follow github-markdown-css 5.9.0 (16 px / 1.5); sample.md, project-tenets.md, 3d-mice.md within 1 px of GitHub on every block edge (pictures /mnt/project-files/ide/ide-57/). Left: GitHub mutes quote/footnote text and stripes table rows (colours, not spacing); a long code path in a narrow cell breaks at / where Chromium keeps it whole.'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 2
