@@ -271,7 +271,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Coordinator 12-09 22:06 (from IDE-40): Live view Page Down takes 46 ms median on an 84 KB file (56 ms at 100 MB), so the cost is the view, not the size. Every per-key action fits one frame.'
   accept: 'Page Down, Ctrl+End and typing in Live view within one 60 Hz frame (16.7 ms) key to pixels, on the 84 KB editor document and the 100 MB file, timed as docs/ide-performance.md times keys.'
-  notes: 'Taken after IDE-40 typing.'
+  notes: '12-09 measured (cloud, 84 KB editor document): Page Down 37 to 46 ms median. Inside the key, the list''s scroll lays out the newly shown paragraphs at once (18.8 ms average, up to 55; TextLines lays each paragraph out wrapped, then each line on its own); the frame after it adds 15 to 20 ms, the whole-window redraw IDE-77 cuts. The host runs no list prefetching (Compose''s prefetch scheduler is a no-op in SceneWindow''s PlatformContext): a trial scheduler with a one-page cache window cut the scroll to 14.9 ms. Needed: a prefetch scheduler in the host''s frame (idle time after a frame, common code), then fewer layouts per paragraph.'
 - id: IDE-43
   title: 'The IDE (module and standalone) moves to isycat/dittoCODE, rebranded dittoCODE / ditto-ide: splash in two lines, small ditto then large coloured CODE'
   area: ide
