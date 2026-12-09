@@ -266,4 +266,14 @@ starts, blocks and lands.
   spec: 'Isabella 12-09 12:34: "bad rendering fail, no other markdown renderer does this" / "the text overflow i mean": code block lines ran past the blocks right edge.'
   accept: 'As GitHub and VS Code: a long line in a code block stays inside the block, which scrolls sideways with a scrollbar; the caret is kept in sight; blocks that fit are pixel-identical. Test with pictures.'
   landed: f4d3858
+- id: IDE-80
+  title: 'Animated picture test counts frames decoded instead of timing them'
+  area: ide
+  status: in-progress
+  owner: 'Backlog thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQB1mqjFz3atibB1oFbE16Bd)'
+  priority: P2
+  difficulty: 2
+  model: opus
+  spec: 'PictureTest.eachFrameIsTheFrameDecodedAloneAndCostsOneFrame failed once in the full :ditto-ide:test run (31 ms against 5.8 ms per frame) and passed alone: a wall-clock assertion under load. Its gif''s frames were each whole, so none was drawn over the one before it and the chain it meant to check was never run.'
+  accept: 'The test counts frames decoded (Picture.decoded): one per frame played, two for frame 1 after the loop jumps back, 150 for frame 149 alone; its gif''s frames each need the one before; it fails when every frame decodes its chain again; no wall time.'
 ```

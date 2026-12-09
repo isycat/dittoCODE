@@ -971,6 +971,10 @@ internal class Picture(val first: ImageBitmap, private val codec: org.jetbrains.
     private var base: ByteArray? = null
     private var baseIndex = -1
 
+    /** How many frames this picture has decoded so far: the work [frame] did, counted rather than timed. */
+    var decoded = 0
+        private set
+
     /** Frame [index] (from 0), decoded off the interface's thread. */
     fun frame(index: Int): ImageBitmap {
         if (codec == null || frames == 1 || index == 0) return first
@@ -997,6 +1001,7 @@ internal class Picture(val first: ImageBitmap, private val codec: org.jetbrains.
         val held = base
         if (prior >= 0 && held != null) bitmap.installPixels(info, held.copyOf(), rowBytes) else bitmap.allocPixels(info)
         if (prior >= 0) codec.readPixels(bitmap, index, prior) else codec.readPixels(bitmap, index)
+        decoded++
         if (infos[index].disposalMethod != org.jetbrains.skia.AnimationDisposalMode.RESTORE_PREVIOUS) {
             base = bitmap.readPixels(info, rowBytes, 0, 0)
             baseIndex = index
