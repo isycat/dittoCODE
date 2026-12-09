@@ -102,6 +102,26 @@ object CodeFind {
         }
     }
 
+    /**
+     * Replaces every match of [query] in a text by [replacement] (as [replacement] reads it for one match), made once
+     * for many short texts (a table's cells): the text replaced, or null where nothing in it matches. Null for an
+     * empty query; throws [PatternSyntaxException] where a regular expression does not read.
+     */
+    fun replacer(query: FindQuery, replacement: String): ((String) -> String?)? {
+        val matcher = (pattern(query) ?: return null).matcher("")
+        val put = if (query.regex) escapes(replacement) else java.util.regex.Matcher.quoteReplacement(replacement)
+        return { text ->
+            matcher.reset(text)
+            var out: StringBuilder? = null
+            while (matcher.find()) {
+                if (query.words && !wholeWord(text, matcher.start(), matcher.end())) continue
+                if (out == null) out = StringBuilder(text.length + replacement.length)
+                matcher.appendReplacement(out, put)
+            }
+            out?.let { matcher.appendTail(it).toString() }
+        }
+    }
+
     /** Whether [start] to [end] of [text] stands alone as a word: no part of a name runs on into it either side. */
     private fun wholeWord(text: CharSequence, start: Int, end: Int): Boolean {
         if (start > 0 && start < text.length && Character.isJavaIdentifierPart(text[start - 1]) && Character.isJavaIdentifierPart(text[start])) return false

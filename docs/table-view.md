@@ -45,5 +45,20 @@ Looks and UX:
 8. The selection's count, and sum and average where it holds numbers, at the foot, as Excel.
 9. RFC 4180 throughout: quoted fields, doubled quotes, line breaks inside quotes, ragged rows shown as they are.
 
-Later, not in the first landing: Rainbow-style column colours in the source view, column summaries as Data Wrangler,
-hiding and moving columns, transposing.
+10. Sort by several columns: Shift+click on a column's sort arrow adds it after those sorted by (or turns it, or takes
+    it out); each arrow shows its place in the order, as Excel's custom sort and IntelliJ's tables do.
+11. Columns added (to the right of the caret's, Alt+Shift+Insert) and deleted (those selected, Ctrl+Shift+Delete) in
+    every record, as one undo step that also puts filters, widths and the sort back. Worked out off the UI thread.
+12. Replace in cells (Ctrl+R): Replace (the caret's cell, then the next) and Replace All (every cell the filters
+    show), with the find options and a regular expression's groups, one undo step each, written with the file's quoting.
+13. Input methods: the table is an input method client while it has the keys, so Japanese, Chinese or Korean typed
+    over a cell composes in the cell (underlined) and, committed, starts typing into it, as a Latin key does.
+14. The source view colours each column in its own colour (ten, from the theme), as Rainbow CSV does, quoted values
+    over several lines included.
+
+Measured with the follow-up (12-09, same container, busier than the first run): sort by two columns 1.7 s, add a
+column to every record 1.6 s off the UI thread (about 0.2 s on it), delete one 1.4 s, replace all over 100 k cells
+1.5 s; undoing a whole-file column change 0.5 s on the UI thread. A change to many records goes as one change over
+its lines, so its undo step holds that text twice.
+
+Later: column summaries as Data Wrangler, hiding and moving columns, transposing.
