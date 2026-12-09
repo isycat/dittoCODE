@@ -199,6 +199,12 @@ object GradleBuilds {
         readsFrom.whenComplete { _, _ -> executor.execute { runCatching { check(build, force = true) } } }
     }
 
+    /**
+     * Runs the check made every [CHECK_SECONDS] now, on the builds' thread, after what is queued there, and returns
+     * once it is done: for tests, which follow it instead of the clock.
+     */
+    internal fun checkNow() = executor.submit(::checkAll).get()
+
     /** Looks at every build's files, reading a build again whose files changed. */
     private fun checkAll() {
         if (!readsFrom.isDone) return
