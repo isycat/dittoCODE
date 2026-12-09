@@ -15,7 +15,7 @@ ktlint = "1.8.0"
 skiko = "0.150.2"
 slf4j = "2.0.17"
 # The editor module host and its toolkit (https://github.com/isycat/ditto-editor-module-host).
-editor-module-host = "0.6.1"
+editor-module-host = "0.7.0"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
@@ -44,7 +44,7 @@ intellij-markdown = { module = "org.jetbrains:markdown-jvm", version.ref = "inte
 ktlint-rule-engine = { module = "com.pinterest.ktlint:ktlint-rule-engine", version.ref = "ktlint" }
 ktlint-ruleset-standard = { module = "com.pinterest.ktlint:ktlint-ruleset-standard", version.ref = "ktlint" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
-editor-module-api = { module = "com.isycat:editor-module-api", version.ref = "editor-module-host" }
+editor-module-api-ui = { module = "com.isycat:editor-module-api-ui", version.ref = "editor-module-host" }
 editor-module-host = { module = "com.isycat:editor-module-host", version.ref = "editor-module-host" }
 editor-module-frame = { module = "com.isycat:editor-module-frame", version.ref = "editor-module-host" }
 toolkit-ui = { module = "com.isycat:toolkit-ui", version.ref = "editor-module-host" }
