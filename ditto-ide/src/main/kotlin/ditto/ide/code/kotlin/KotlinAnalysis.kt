@@ -205,6 +205,25 @@ class KotlinAnalysis(
         return (PsiFileFactory.getInstance(environment.project) as PsiFileFactoryImpl).trySetupPsiForFile(source, KotlinLanguage.INSTANCE, true, false) as KtFile
     }
 
+    // The trees the last analysis parsed, by module, name and text: a file not changed since is not parsed again (with its
+    // bodies, which a tree parses as it is first read, a module's files take half a second to a second). A tree holds
+    // no analysis: each session builds its own FIR from it.
+    private var parsedLast = HashMap<Triple<String?, String, String>, KtFile>()
+
+    /** [sources] parsed ([parse]), each tree of a module, name and text the last analysis had given again. */
+    private fun parsedAll(sources: List<Source>): ArrayList<KtFile> {
+        val now = HashMap<Triple<String?, String, String>, KtFile>(sources.size * 2)
+        val files = sources.mapTo(ArrayList(sources.size)) { source ->
+            // By module too: a module depended on keeps its own trees ([lastMade]), never one of the analysed module.
+            val key = Triple(source.module?.name, source.name, source.text)
+            // Two sources of one name and text are two files: each its own tree.
+            if (key in now) parse(source.name, source.text)
+            else (parsedLast[key] ?: parse(source.name, source.text)).also { now[key] = it }
+        }
+        parsedLast = now
+        return files
+    }
+
     // The libraries' sessions (the classpath's and the JDK's classes, or the klibs'), made once and kept, so what they
     // read of the libraries is read once; each analysis makes only its sources' session over them, as the compiler's
     // `prepareJvmSessions` (`prepareNativeSessions`, `prepareWasmSessions`) makes the three for one module.
@@ -496,8 +515,9 @@ class KotlinAnalysis(
     @Synchronized
     fun analyse(target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true, stop: () -> Boolean = { false }): Resolved? {
         val started = System.nanoTime()
-        val file = parse(target.name, target.text)
-        val parsed = others.mapTo(ArrayList()) { parse(it.name, it.text) }
+        val all = parsedAll(listOf(target) + others)
+        val file = all[0]
+        val parsed = ArrayList(all.subList(1, all.size))
         val session = moduleSessions(others, parsed, bodies = { false }, stop).session
         val files = listOf(file) + parsed
         val sessionFiles = listOf(file) + parsed.filterIndexed { i, _ -> !others[i].dependency }
@@ -692,7 +712,7 @@ class KotlinAnalysis(
      */
     @Synchronized
     fun analyseModule(sources: List<Source>, bodies: (Int) -> Boolean = { true }, stop: () -> Boolean = { false }): List<Resolved> {
-        val files = sources.mapTo(ArrayList()) { parse(it.name, it.text) }
+        val files = parsedAll(sources)
         // The modules depended on first, in their own sessions, each of their files' bodies resolved where asked for.
         val sessions = moduleSessions(sources, files, bodies, stop)
         val session = sessions.session
@@ -716,7 +736,7 @@ class KotlinAnalysis(
      */
     @Synchronized
     fun checkModule(sources: List<Source>): List<List<Diagnostic>> {
-        val files = sources.mapTo(ArrayList()) { parse(it.name, it.text) }
+        val files = parsedAll(sources)
         val session = moduleSessions(sources, files, bodies = { false }).session
         val own = files.filterIndexed { i, _ -> !sources[i].dependency }
         val firFiles = session.buildFirFromKtFiles(own)

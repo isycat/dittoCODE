@@ -149,6 +149,28 @@ class KotlinColouringTest {
     }
 
     /**
+     * The trees of files unchanged since the last analysis are that analysis' trees (they are not parsed again), and an
+     * analysis over them gives what one over fresh trees gives, in turn with a module's analysis over the same files.
+     */
+    @Test
+    fun unchangedFilesKeepTheirTreesAndTheAnalysisIsAFreshOnes() {
+        val declared = "package game\n\nclass Bag(val items: List<String>) {\n    val first get() = items.firstOrNull()?.length\n}\n"
+        val others = listOf(KotlinAnalysis.Source("Bag.kt", declared), KotlinAnalysis.Source("Other.kt", "package game\n\nval other = listOf(1).size\n"))
+        fun target(n: Int) = KotlinAnalysis.Source("Use.kt", "package game\n\nfun use(bag: Bag?): Int = bag?.first ?: bag!!.items.size + $n\n")
+        val classpath = KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }
+        val fresh = KotlinAnalysis(classpath).use { analysis -> KotlinColours.marks(analysis.analyse(target(2), others)!!).map { Triple(it.start, it.end, it.key) } }
+        KotlinAnalysis(classpath).use { analysis ->
+            val first = analysis.analyse(target(1), others)!!
+            analysis.analyseModule(listOf(target(1)) + others)
+            val second = analysis.analyse(target(2), others)!!
+            assertEquals(first.others.map { it.name }, second.others.map { it.name })
+            assertTrue(first.others.zip(second.others).all { (a, b) -> a === b }, "the unchanged files' trees are kept")
+            assertTrue(first.file !== second.file, "the changed file is parsed again")
+            assertEquals(fresh, KotlinColours.marks(second).map { Triple(it.start, it.end, it.key) }, "the marks are a fresh analysis' marks")
+        }
+    }
+
+    /**
      * An analysed file's marks are kept beside its project (ditto.ide.code.kotlin.StoredMarks), and given for the
      * same text with the same module and libraries only: what is kept is what a fresh analysis of those inputs gives.
      */
