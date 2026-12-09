@@ -355,9 +355,9 @@ class Folds(private val buffer: TextBuffer) {
         var reordered = false
         var gone = false
         for ((fold, was) in touched) {
-            if (fold.collapsed && change.removed.isNotEmpty() && (was.first in change.start..change.oldEnd || was.second in change.start..change.oldEnd)) reordered = true
+            if (fold.collapsed && change.removedLength > 0 && (was.first in change.start..change.oldEnd || was.second in change.start..change.oldEnd)) reordered = true
             // A region whose whole text was replaced goes with it, and one that no longer spans lines.
-            val replaced = change.removed.isNotEmpty() && change.start <= was.first && change.oldEnd >= was.second
+            val replaced = change.removedLength > 0 && change.start <= was.first && change.oldEnd >= was.second
             val start = fold.start
             val end = fold.end
             if (replaced || end <= start || (!fold.manual && end.line <= start.line)) {
@@ -377,7 +377,7 @@ class Folds(private val buffer: TextBuffer) {
         val first = firstFoldFrom(change.start)
         var last = first
         while (last < folds.size && folds[last].start.line <= change.newEnd.line) last++
-        if (change.removed.isNotEmpty() && last - first > 1) folds.subList(first, last).sortWith(compareBy<Fold> { it.start }.thenByDescending { it.end })
+        if (change.removedLength > 0 && last - first > 1) folds.subList(first, last).sortWith(compareBy<Fold> { it.start }.thenByDescending { it.end })
         if (reordered) changedFolds() else moved()
     }
 

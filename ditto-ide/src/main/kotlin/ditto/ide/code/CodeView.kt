@@ -495,7 +495,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             return@listen
         }
         val before = longLaid[line] ?: return@listen
-        longEdits[line] = if (longEdits.containsKey(line)) null else LongEdit(before, change.start.column, change.removed.length, change.inserted.length)
+        longEdits[line] = if (longEdits.containsKey(line)) null else LongEdit(before, change.start.column, change.removedLength, change.insertedLength)
     }
     /** What compilers and the spell checker say, which move with the text: the view asks only for those it shows. */
     var marks: Anchored<CodeMark> by mutableStateOf(Anchored.none())

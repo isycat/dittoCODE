@@ -1126,7 +1126,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 problems.edited(change)
                 hints.edited(change)
                 // A declaration whose name went with the edit goes with it.
-                visions.edited(change) { _, _, target -> change.removed.isNotEmpty() && change.start < target && change.oldEnd > target }
+                visions.edited(change) { _, _, target -> change.removedLength > 0 && change.start < target && change.oldEnd > target }
             }
             onDispose { listening.close() }
         }
