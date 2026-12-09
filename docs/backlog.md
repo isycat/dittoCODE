@@ -156,8 +156,8 @@ starts, blocks and lands.
 - id: IDE-32
   title: 'ALL supported languages have basic interactions working'
   area: ide
-  status: open
-  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  status: in-progress
+  owner: 'IDE start thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJwGJ9nsuSYi6ABx3snABhV), from Jfx2 12-09'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 3
