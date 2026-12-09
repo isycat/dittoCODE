@@ -26,6 +26,7 @@ starts, blocks and lands.
   files: ditto-ide (Slang language support stays reusable), a new shader editor module
   spec: 'Isabella 12-09: "dittoCODE having a shader editor functionality without touching moonshine directly, depending on some rendering piece at most"; "that includes input values, render preview etc."; "shader development inherently requires preview"; "preview needs to be able to be toggled off and we need to not run into IDE freeze-up situations if we load an impossibly complex shader". So: parameter values edited beside the code; a preview that can be turned off; compile and render off the UI thread, with a time budget, cancellable; a GPU hang or TDR never takes the IDE down. A host program (moonshine) builds its engine-specific shader editor module on these libraries.'
   accept: A design note names the rendering piece and its home, and how each of the freeze rules is tested (an over-budget shader, a cancelled compile, a lost device) before any code.
+  landed: 259df6e
 - id: IDE-10
   title: Debugging game code in the IDE
   area: ide
@@ -313,4 +314,5 @@ starts, blocks and lands.
   model: opus
   spec: 'JetBrainsConformanceTest failed in a cloud container (sample.rs lexer: 29 characters differ) and passed in CI. Not the Rust native library, which only folds (its build is pinned: rust-toolchain.toml 1.99.1, --locked, = crates): that container had VS Code 1.150 installed, whose Rust grammar Grammars.installed reads over the bundled one.'
   accept: '-Dditto.ide.vscode.read=false (set for every test task, beside ditto.ide.gradle.read) leaves the machine''s VS Code and ~/.vscode/extensions unread, grammars and themes alike. With a VS Code whose Rust grammar differs installed, the test passes; reading it, it fails.'
+  landed: 259df6e
 ```
