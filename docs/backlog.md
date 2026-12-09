@@ -125,14 +125,16 @@ starts, blocks and lands.
 - id: IDE-36
   title: 'CSV and TSV open in a table view with search tools, togglable to the source'
   area: ide
-  status: in-progress
+  status: done
   owner: 'CSV tables thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3CEswU4WREudktu8pJX7z2)'
+  landed: cd773c3
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 4
   model: opus
   spec: 'Isabella 12-06 18:25: "Support csv/tsv with a proper table view (togglable to edit source view) with search tools etc. a la dataspell".'
   accept: 'Table view with column headers, sort, filter, find, cell editing that writes the source, toggle to source keeping the caret; a 100 MB file opens and scrolls without a stall (measured).'
+  notes: '100 MB (cloud): opens 368 ms read + 189 ms lines/index, first frame 56 ms, scroll p50 12 ms, sort 0.4-0.5 s and find 0.8 s off the UI thread, cell edit p50 12 ms (docs/table-view.md). Not yet: sort by several columns, add/delete columns, replace in cells, IME typing that starts an edit (F2/Enter work), column colours in the source view.'
 - id: IDE-37
   title: 'Real Rust support: analysis, go to, completion, problems, not only colours'
   area: ide
