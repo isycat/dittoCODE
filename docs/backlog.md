@@ -163,8 +163,8 @@ starts, blocks and lands.
 - id: IDE-38
   title: 'The file tree shows Gradle source and test source directories (not green)'
   area: ide
-  status: open
-  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  status: in-progress
+  owner: 'IDE start and splash thread (JwGJ)'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 2
