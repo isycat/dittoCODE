@@ -46,15 +46,23 @@ class KotlinUsageCountsTest {
         fun squares(): Double = Square(2.0).area() + Square(3.0).twice() + unit.area() + Registry.all.size
     """.trimIndent() + "\n"
 
+    /**
+     * The counts of [file], asked again while a count gives way to a colouring ([KotlinColouring.usageCounts] gives null):
+     * another test's editor, colouring beside this one, stops a count as any editor's colouring does, and code vision
+     * counts again once that colouring has run.
+     */
+    private fun counted(file: Path, text: String, sources: Path): List<ditto.ide.code.kotlin.KotlinUsages.Counted> = runBlocking {
+        var counted: List<ditto.ide.code.kotlin.KotlinUsages.Counted>? = null
+        while (counted == null) counted = KotlinColouring.usageCounts(file, text, sources, emptyMap())
+        counted
+    }
+
     /** Each counted declaration of Shapes.kt, as "name@line: count". */
-    private fun counts(sources: Path): List<String> = runBlocking {
-        val file = sources.resolve("Shapes.kt")
-        val counted = KotlinColouring.usageCounts(file, shapes, sources, emptyMap()) ?: error("the count was stopped")
-        counted.map { declaration ->
+    private fun counts(sources: Path): List<String> =
+        counted(sources.resolve("Shapes.kt"), shapes, sources).map { declaration ->
             val name = Regex("""\w+""").find(shapes, declaration.name)!!.value
             "$name@${shapes.substring(0, declaration.start).count { it == '\n' }}:${shapes.substring(declaration.start).substringBefore(' ').substringBefore('\n')}: ${declaration.count}"
         }
-    }
 
     private fun <T> module(block: (Path) -> T): T {
         val sources = Files.createTempDirectory("ditto-counts")
@@ -91,7 +99,7 @@ class KotlinUsageCountsTest {
     @Test
     fun aCountIsWhatFindUsagesOfTheDeclarationAloneLists() = module { sources ->
         val file = sources.resolve("Shapes.kt")
-        val counted = runBlocking { KotlinColouring.usageCounts(file, shapes, sources, emptyMap()) }!!
+        val counted = counted(file, shapes, sources)
         for (declaration in counted) {
             val uses = runBlocking { KotlinColouring.uses(file, shapes, declaration.name, sources, emptyMap(), exact = true, conventions = true) }!!
             val listed = uses.byFile.entries.sumOf { (path, ranges) -> ranges.count { it.first !in uses.declared[path].orEmpty() } }
@@ -145,7 +153,7 @@ class KotlinUsageCountsTest {
             sources.resolve("Vec.kt").toFile().writeText(vec)
             sources.resolve("All.kt").toFile().writeText(vecUse)
             val file = sources.resolve("Vec.kt")
-            val counted = runBlocking { KotlinColouring.usageCounts(file, vec, sources, emptyMap()) }!!
+            val counted = counted(file, vec, sources)
             val byName = counted.associate { Regex("""\w+""").find(vec, it.name)!!.value to it.count }
             // Vec by its type and its constructor calls; a + b twice and a.plus(b) once; each other operator once, by its sign, brackets, call, `in`, `<`,
             // destructuring, loop or `by`; the loop's iterator's own operators too, and an infix call by its name.
@@ -171,7 +179,7 @@ class KotlinUsageCountsTest {
     @Test
     fun aFileWithNothingToCountGivesNoCounts() = module { sources ->
         val text = "package game\n\nfun main() {\n    val x = 1\n}\n"
-        val counted = runBlocking { KotlinColouring.usageCounts(sources.resolve("Main.kt"), text, sources, emptyMap()) }!!
+        val counted = counted(sources.resolve("Main.kt"), text, sources)
         assertEquals(listOf("main" to 0), counted.map { Regex("""\w+""").find(text, it.name)!!.value to it.count })
     }
 }

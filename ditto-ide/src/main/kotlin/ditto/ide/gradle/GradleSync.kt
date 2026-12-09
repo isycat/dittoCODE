@@ -19,12 +19,14 @@ internal object GradleSync {
     /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails. */
     fun read(root: Path, cancel: CancellationTokenSource): GradleModel {
         val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
-        // A buildSrc runs on the Gradle of the build around it (its wrapper's), and with its Java.
+        // The Gradle the build is run with: its own wrapper's (which the Tooling API takes by itself); else, for a build
+        // inside another's directory (a buildSrc, an included build, an example), the wrapper of the nearest directory
+        // above that has one, as the repository runs it; else the `gradle` on the PATH, as a terminal at it runs.
+        val wrapper = wrapperAbove(root)
+        if (wrapper != null) { if (wrapper != root) wrapperDistribution(wrapper)?.let(connector::useDistribution) }
+        else terminalGradle(root, toolkit.shell.PersonsEnvironment.of())?.let(connector::useInstallation)
+        // A buildSrc runs with the Java of the build around it.
         val outer = if (GradleBuilds.isBuildSrc(root)) root.parent else root
-        val outerWrapper = if (outer != root) wrapperDistribution(outer) else null
-        if (outerWrapper != null) connector.useDistribution(outerWrapper)
-        // No wrapper: the Gradle `gradle` runs in a terminal at the project, where one is on its PATH.
-        else terminalGradle(outer, toolkit.shell.PersonsEnvironment.of())?.let(connector::useInstallation)
         connector.connect().use { connection ->
             val output = ByteArrayOutputStream()
             val java = terminalJava(outer)
@@ -86,6 +88,10 @@ internal object GradleSync {
         return null
     }
 
+    /** The nearest of [root] and the directories above it that holds a Gradle wrapper, or null where none does. */
+    internal fun wrapperAbove(root: Path): Path? =
+        generateSequence(root) { it.parent }.firstOrNull { it.resolve("gradle").resolve("wrapper").resolve("gradle-wrapper.properties").toFile().isFile }
+
     /** The distribution [root]'s wrapper names (`distributionUrl`), or null where it has no wrapper. */
     internal fun wrapperDistribution(root: Path): java.net.URI? {
         val file = root.resolve("gradle").resolve("wrapper").resolve("gradle-wrapper.properties").toFile()
@@ -95,13 +101,13 @@ internal object GradleSync {
     }
 
     /**
-     * The Gradle installation `gradle` runs in a terminal at [root] where the build has no wrapper
-     * (`gradle/wrapper/gradle-wrapper.properties`): the first `gradle` on [environment]'s `PATH`, links followed, the
-     * directory above its `bin`. Null where the build has a wrapper, which the Tooling API runs as `./gradlew` does, or
-     * where no `gradle` is on the `PATH`, where the Tooling API runs its own Gradle's version.
+     * The Gradle installation `gradle` runs in a terminal at [root] where neither it nor a directory above it has a
+     * wrapper ([wrapperAbove]): the first `gradle` on [environment]'s `PATH`, links followed, the directory above its
+     * `bin`. Null where there is a wrapper, or where no `gradle` is on the `PATH`, where the Tooling API runs its own
+     * Gradle's version.
      */
     internal fun terminalGradle(root: Path, environment: Map<String, String>): File? {
-        if (root.resolve("gradle").resolve("wrapper").resolve("gradle-wrapper.properties").toFile().isFile) return null
+        if (wrapperAbove(root) != null) return null
         val names = if (System.getProperty("os.name").startsWith("Windows")) listOf("gradle.bat", "gradle.cmd") else listOf("gradle")
         val path = environment.entries.firstOrNull { it.key.equals("PATH", ignoreCase = true) }?.value ?: return null
         for (directory in path.split(File.pathSeparator)) for (name in names) {

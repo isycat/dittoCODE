@@ -118,6 +118,28 @@ val rustAnalyzer by tasks.registering {
     }
 }
 
+/**
+ * The rust-analyzer dittoCODE ships, as packaging takes it (build/package-jars, which jpackage puts in the app
+ * directory), run over a Cargo fixture (`analysis-stats`: it loads the workspace with Cargo and the standard library and
+ * analyses every function), failing where it does not run on this system. CI runs it on Windows, Linux and macOS.
+ */
+val smokeRustAnalyzer by tasks.registering(Exec::class) {
+    description = "Runs the rust-analyzer dittoCODE ships over a Cargo fixture."
+    group = "verification"
+    dependsOn("packageJars")
+    val program = layout.buildDirectory.file("package-jars/$rustAnalyzerProgram")
+    val fixture = temporaryDir.resolve("fixture")
+    environment("RUSTUP_AUTO_INSTALL", "0")
+    doFirst {
+        fixture.deleteRecursively()
+        fixture.resolve("src").mkdirs()
+        fixture.resolve("Cargo.toml").writeText("[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+        fixture.resolve("src/main.rs").writeText("fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    println!(\"{}\", add_one(1));\n}\n")
+        executable = program.get().asFile.absolutePath
+        args("analysis-stats", fixture.absolutePath)
+    }
+}
+
 tasks.named<ditto.gradle.ThirdPartyNotices>("thirdPartyNotices") {
     programs.from(rustAnalyzer)
 }

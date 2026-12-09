@@ -10,8 +10,9 @@ import kotlin.test.assertNull
 
 class GradleSyncTest {
     /**
-     * A build with no wrapper is read with the Gradle a terminal at it runs (`gradle` on the PATH, through its link);
-     * one with a wrapper with the wrapper's, and one with neither with the Tooling API's own.
+     * A build with no wrapper, in or above it, is read with the Gradle a terminal at it runs (`gradle` on the PATH,
+     * through its link); one with a wrapper with the wrapper's (the nearest above, for a build inside another's
+     * directory), and one with neither with the Tooling API's own.
      */
     @Test
     fun aBuildWithoutAWrapperIsReadWithTheGradleOnThePath() {
@@ -28,8 +29,13 @@ class GradleSyncTest {
             val environment = mapOf("PATH" to listOf(dir.resolve("missing"), other, path).joinToString(File.pathSeparator))
             assertEquals(home.toRealPath().toFile(), GradleSync.terminalGradle(build, environment))
             assertNull(GradleSync.terminalGradle(build, mapOf("PATH" to other.toString())), "no installation on the PATH")
-            build.resolve("gradle/wrapper").createDirectories().resolve("gradle-wrapper.properties").writeText("distributionUrl=x\n")
+            // A build inside a directory with a wrapper (an example, an included build) runs on that wrapper's Gradle.
+            val nested = build.resolve("examples/game").createDirectories()
+            build.resolve("gradle/wrapper").createDirectories().resolve("gradle-wrapper.properties").writeText("distributionUrl=https\\://services.gradle.org/distributions/gradle-9.4.0-bin.zip\n")
             assertNull(GradleSync.terminalGradle(build, environment), "a wrapper's build runs its wrapper's Gradle")
+            assertNull(GradleSync.terminalGradle(nested, environment), "a build under a wrapper runs that wrapper's Gradle")
+            assertEquals(build, GradleSync.wrapperAbove(nested))
+            assertEquals(java.net.URI("https://services.gradle.org/distributions/gradle-9.4.0-bin.zip"), GradleSync.wrapperDistribution(build))
         } finally {
             dir.toFile().deleteRecursively()
         }

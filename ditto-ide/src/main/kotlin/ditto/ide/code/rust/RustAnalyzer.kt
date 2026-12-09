@@ -208,6 +208,17 @@ object RustAnalyzer {
         private val diagnostics = ConcurrentHashMap<Path, MutableStateFlow<List<Problem>>>()
         private val versions = ConcurrentHashMap<Path, Int>()
 
+        // What passed between it and the editor lately, each with its time from the start: said where a test of it fails.
+        private val notes = java.util.ArrayDeque<String>()
+
+        private fun note(what: String) = synchronized(notes) {
+            notes.addLast("${System.currentTimeMillis() - startedAt} ms $what")
+            if (notes.size > 64) notes.removeFirst()
+        }
+
+        /** The last of what passed between it and the editor (starts, statuses, problems, saves), oldest first. */
+        fun notes(): String = synchronized(notes) { notes.joinToString("\n") }
+
         /** When it was started, in milliseconds since the epoch. */
         val startedAt = System.currentTimeMillis()
 
@@ -294,6 +305,7 @@ object RustAnalyzer {
         private fun notified(method: String, params: JsonElement?) {
             if (method == "experimental/serverStatus") {
                 loaded.value = (params as? JsonObject)?.get("quiescent")?.jsonPrimitive?.booleanOrNull == true
+                note("status ${(params as? JsonObject)?.get("quiescent")}")
                 return
             }
             if (method != "textDocument/publishDiagnostics" || params == null) return
@@ -308,6 +320,7 @@ object RustAnalyzer {
                 val severity = (diagnostic["severity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1
                 Problem(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), severity == 1, diagnostic["message"]!!.jsonPrimitive.content)
             }
+            note("problems ${file.fileName} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others")
             flowOf(file).value = found
         }
 
@@ -332,6 +345,7 @@ object RustAnalyzer {
         fun opened(file: Path, text: String) {
             if (!alive) return
             versions[file] = 1
+            note("opened ${file.fileName}")
             server!!.notify("textDocument/didOpen", buildJsonObject {
                 putJsonObject("textDocument") { put("uri", uriOf(file)); put("languageId", "rust"); put("version", 1); put("text", text) }
             })
@@ -341,6 +355,7 @@ object RustAnalyzer {
         fun changed(file: Path, change: TextChange) {
             val server = server ?: return
             val version = versions.computeIfPresent(file) { _, v -> v + 1 } ?: return
+            note("changed ${file.fileName} v$version")
             server.notify("textDocument/didChange", buildJsonObject {
                 putJsonObject("textDocument") { put("uri", uriOf(file)); put("version", version) }
                 putJsonArray("contentChanges") {
@@ -355,11 +370,13 @@ object RustAnalyzer {
         /** Tells it [file] was saved, which runs `cargo check` over the workspace, as VS Code's rust-analyzer does. */
         fun saved(file: Path) {
             if (!versions.containsKey(file)) return
+            note("saved ${file.fileName}")
             server?.notify("textDocument/didSave", buildJsonObject { put("textDocument", document(file)) })
         }
 
         fun closed(file: Path) {
             if (versions.remove(file) == null) return
+            note("closed ${file.fileName}")
             server?.notify("textDocument/didClose", buildJsonObject { put("textDocument", document(file)) })
         }
 

@@ -1,5 +1,6 @@
 # The native IDE library: Rust read as rust-analyzer reads it, with its own parser (ra_ap_syntax) and its
-# folding (src/folding_ranges.rs, rust-analyzer's own), for the code editors on the JVM.
+# folding (src/folding_ranges.rs, rust-analyzer's own), and TOML formatted by Taplo (src/toml_format.rs), for the
+# code editors on the JVM.
 [package]
 name = "ditto-ide-native"
 version = "0.1.0"
@@ -17,6 +18,11 @@ syntax = { package = "ra_ap_syntax", version = "=0.0.360" }
 stdx = { package = "ra_ap_stdx", version = "=0.0.360" }
 rustc-hash = "2.1.1"
 jni-sys = "=0.4.1"
+# TOML formatted by Taplo's formatter (MIT), as VS Code's Even Better TOML formats it; its configuration's globs by
+# globset. Taplo's head of 2026-07-28: the crates.io 0.14.0 applies a [[rule]]'s keys to no array or inline table there.
+taplo = { git = "https://github.com/tamasfe/taplo", rev = "08f343be02ce1b20296470396a42f0fa47820449" }
+globset = "0.4.8"
+serde_json = "1.0.78"
 
 [dev-dependencies]
 # rust-analyzer's fixtures, as its own folding tests read them: 0.0.358, the last release of ra_ap_test_utils.

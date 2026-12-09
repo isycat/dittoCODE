@@ -54,7 +54,24 @@ class GradleModel(
         val optIns: List<String> = emptyList(),
         /** Whether its code is tests: compiled in test compilations alone. */
         val test: Boolean = false,
+        /**
+         * What its compilation makes of its code (its classes' directories, its jar): where another build compiles
+         * against one of them (an included build's), that build's code is read from this set's sources.
+         */
+        val makes: List<String> = emptyList(),
     ) {
+        /**
+         * This set as one of another build's sets is named among the analysed build's: its id and the ids it names
+         * (those it depends on, its friends, the sets it sees) put after its build's [root] and `|`.
+         */
+        fun inBuild(root: String): SourceSet {
+            fun of(id: String) = "$root|$id"
+            return SourceSet(
+                of(id), module, multiplatform, roots, resources, classpath, friendsClasspath, friends.map(::of), sees.map(::of), dependsOn.map(::of),
+                filters, directory, compilerPlugins, platform, optIns, test, makes,
+            )
+        }
+
         /** Whether [file] is one of this source set's code files: under one of its roots, and taken by its patterns there. */
         fun holds(file: Path): Boolean = roots.any { root -> file.startsWith(root) && takes(root, file) }
 
@@ -192,6 +209,7 @@ class GradleModel(
             out.writeUTF(set.platform.home)
             out.strings(set.optIns)
             out.writeBoolean(set.test)
+            out.strings(set.makes)
             out.writeInt(set.filters.size)
             for (filter in set.filters) {
                 out.writeUTF(filter.root)
@@ -226,7 +244,7 @@ class GradleModel(
 
     companion object {
         /** The version of [write]'s format: a model written in another is read again from Gradle. */
-        private const val FORMAT = 9
+        private const val FORMAT = 10
 
         /** The model [write] wrote, or null where it was written in another format. */
         fun read(input: DataInputStream): GradleModel? {
@@ -244,6 +262,7 @@ class GradleModel(
                     platform = Platform(input.readUTF(), input.readUTF(), input.readUTF()),
                     optIns = input.strings(),
                     test = input.readBoolean(),
+                    makes = input.strings(),
                     filters = List(input.readInt()) { Filter(input.readUTF(), input.readUTF(), Patterns(input.strings(), input.strings())) },
                 )
             }

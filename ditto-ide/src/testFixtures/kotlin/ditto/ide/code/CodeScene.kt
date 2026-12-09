@@ -76,6 +76,21 @@ class CodeScene(
      */
     fun frames(count: Int, stepNanos: Long = 16_666_667L) = repeat(count) { render(stepNanos).close() }
 
+    /**
+     * Draws a frame each time the scene's coroutines are given work from another thread (an answer from a language
+     * server, a file read), until [done], read on AWT's event thread: no frame drawn and no look taken while nothing
+     * comes. Fails naming [what], and what [said] says, where it is not done after [limitSeconds].
+     */
+    fun renderAsWorkComes(what: String, limitSeconds: Long = 120, said: () -> String = { "" }, done: () -> Boolean) {
+        val end = System.nanoTime() + limitSeconds * 1_000_000_000
+        // State the test itself set (a save) is told to what follows it, as a frame tells it, before each look.
+        while (!onUi { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); dispatcher.runQueued(); done() }) {
+            val left = end - System.nanoTime()
+            check(left > 0) { "$what: not after $limitSeconds s${said().let { if (it.isEmpty()) "" else "\n$it" }}" }
+            if (dispatcher.awaitQueued(left)) render().close()
+        }
+    }
+
     /** Draws frames until [done], as [waitFor] waits, failing naming [what] where it has not after [limitSeconds]. */
     fun renderUntil(what: String, limitSeconds: Long = 120, done: () -> Boolean) = waitFor(what, limitSeconds, step = { render().close() }, done = done)
 
