@@ -446,11 +446,17 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
             // Edited each time it was worked out: worked out here, where the text cannot change under it.
             val change = made ?: work(index.snapshot()) ?: return false
             // The text's change and what goes with it (columns' filters and widths moving) undo as one step.
-            return editor.undo.group(title) {
-                val changed = editor.change(EditKind.OTHER, change.second, listOf(Selection(change.first)), title)
-                if (changed) after?.invoke()
-                changed
+            val textChanges = ArrayList<ditto.ide.code.TextChange>()
+            val changed = editor.buffer.listen { textChanges += it }.use {
+                editor.undo.group(title) {
+                    val changed = editor.change(EditKind.OTHER, change.second, listOf(Selection(change.first)), title)
+                    if (changed) after?.invoke()
+                    changed
+                }
             }
+            // Its text split into lines ahead, off the interface's thread, so undoing and redoing it splits nothing there.
+            if (changed && change.second.size == 1) withContext(Dispatchers.Default) { for (c in textChanges) c.prepare() }
+            return changed
         } finally {
             busy = null
         }

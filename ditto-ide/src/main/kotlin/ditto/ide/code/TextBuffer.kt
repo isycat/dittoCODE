@@ -24,15 +24,47 @@ value class Place(private val packed: Long) : Comparable<Place> {
  * One change to a [TextBuffer]: [removed] taken from [start] and [inserted] put there. It knows where the text it
  * touched ended before ([oldEnd]) and ends now ([newEnd]), so carets, highlighting and diagnostics move with it.
  */
-class TextChange(val start: Place, val removed: String, val inserted: String) {
-    val oldEnd: Place = endOf(start, removed)
-    val newEnd: Place = endOf(start, inserted)
+class TextChange private constructor(val start: Place, private val taken: Side, private val put: Side, val oldEnd: Place, val newEnd: Place) {
+    constructor(start: Place, removed: String, inserted: String) : this(start, Side(removed), Side(inserted), endOf(start, removed), endOf(start, inserted))
+
+    /**
+     * One side's text: as a string, or once [prepare]d, as its lines alone, so a change of a whole large file keeps one
+     * copy of each side, not two. Its [length] is known either way.
+     */
+    private class Side(@Volatile var text: String?, @Volatile var lines: Array<String?>? = null, val length: Int = text!!.length) {
+        fun text(): String = text ?: lines!!.joinToString("\n")
+        fun lines(): Array<String?> = lines ?: split(text!!).also { lines = it }
+    }
+
+    /** What it took out. Joined anew from its lines where it was [prepare]d: [removedLength] costs nothing. */
+    val removed: String get() = taken.text()
+
+    /** What it put in. Joined anew from its lines where it was [prepare]d: [insertedLength] costs nothing. */
+    val inserted: String get() = put.text()
+
+    val removedLength: Int get() = taken.length
+    val insertedLength: Int get() = put.length
 
     /** How many lines it added, or took away when below nought. */
     val lineDelta: Int get() = newEnd.line - oldEnd.line
 
-    /** The change that undoes this one. */
-    fun inverse(): TextChange = TextChange(start, inserted, removed)
+    /** The change that undoes this one, sharing its text as it is kept. */
+    fun inverse(): TextChange = TextChange(start, put, taken, newEnd, oldEnd)
+
+    /** [inserted] split at its line breaks. */
+    fun insertedLines(): Array<String?> = put.lines()
+
+    /**
+     * Splits both sides into lines ahead, on any thread, and keeps only those: a change of a whole large file (a
+     * table's column added to every record) then undoes and redoes without splitting megabytes on the interface's
+     * thread, and holds each side once.
+     */
+    fun prepare() {
+        for (side in arrayOf(taken, put)) {
+            side.lines()
+            side.text = null
+        }
+    }
 
     /**
      * Where [place], in the text as it was, lies after this change: before it, it stays; after it, it moves by what was
@@ -41,7 +73,7 @@ class TextChange(val start: Place, val removed: String, val inserted: String) {
      */
     fun map(place: Place, after: Boolean = false): Place = when {
         place < start -> place
-        place == start && removed.isEmpty() -> if (after) newEnd else place
+        place == start && removedLength == 0 -> if (after) newEnd else place
         place < oldEnd -> if (after) newEnd else start
         place.line == oldEnd.line -> Place(newEnd.line, newEnd.column + place.column - oldEnd.column)
         else -> Place(place.line + lineDelta, place.column)
@@ -50,6 +82,20 @@ class TextChange(val start: Place, val removed: String, val inserted: String) {
     override fun toString(): String = "at $start take \"$removed\" put \"$inserted\""
 
     companion object {
+        private fun split(text: String): Array<String?> {
+            var count = 1
+            for (c in text) if (c == '\n') count++
+            val out = arrayOfNulls<String>(count)
+            var from = 0
+            for (i in 0 until count - 1) {
+                val at = text.indexOf('\n', from)
+                out[i] = text.substring(from, at)
+                from = at + 1
+            }
+            out[count - 1] = text.substring(from)
+            return out
+        }
+
         /** Where [text] put at [start] ends. */
         fun endOf(start: Place, text: String): Place {
             val last = text.lastIndexOf('\n')
@@ -301,22 +347,21 @@ class TextBuffer(text: String = "") {
         val b = change.oldEnd
         val head = line(a.line).substring(0, a.column)
         val tail = line(b.line).substring(b.column)
-        val inserted = change.inserted
         val removedLines = b.line - a.line + 1
-        val newLines: Array<String?> = if ('\n' !in inserted) {
-            arrayOf(head + inserted + tail)
+        val newLines: Array<String?> = if (change.newEnd.line == a.line) {
+            arrayOf(head + change.inserted + tail)
         } else {
-            val parts = inserted.split('\n')
+            val parts = change.insertedLines()
             Array(parts.size) { i ->
                 when (i) {
-                    0 -> head + parts[0]
-                    parts.lastIndex -> parts[i] + tail
+                    0 -> head + parts[0]!!
+                    parts.lastIndex -> parts[i]!! + tail
                     else -> parts[i]
                 }
             }
         }
         splice(a.line, removedLines, newLines)
-        length += inserted.length - change.removed.length
+        length += change.insertedLength - change.removedLength
         revision++
         for (listener in listeners.toTypedArray()) listener(change)
     }

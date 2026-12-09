@@ -78,7 +78,7 @@ class RecordIndex(val buffer: TextBuffer, format: DelimitedFormat) : AutoCloseab
     fun rebuild() {
         val before = size
         val made = IntBuilder(maxOf(16, buffer.lineCount))
-        scan(0, lastRecordLine(), made, stopAt = null)
+        scan(0, lastRecordLine(), made, stopAt = null, readAhead = lastRecordLine())
         starts = made.array
         size = made.size
         revision++
@@ -89,7 +89,9 @@ class RecordIndex(val buffer: TextBuffer, format: DelimitedFormat) : AutoCloseab
      * Adds to [out] the records beginning from [from] (a record's first line) to [to]; given [stopAt], stops at the
      * first record boundary it reports as already known, and gives that line, else -1.
      */
-    private fun scan(from: Int, to: Int, out: IntBuilder, stopAt: ((Int) -> Boolean)?): Int {
+    private fun scan(from: Int, to: Int, out: IntBuilder, stopAt: ((Int) -> Boolean)?, readAhead: Int = from): Int {
+        // Many lines to read (a change to a whole large file): how each ends, from either state, read side by side first.
+        val ahead = if (readAhead - from >= PARALLEL_LINES) quoteEnds(from, minOf(readAhead, to)) else null
         var line = from
         var inQuotes = false
         while (line <= to) {
@@ -97,10 +99,34 @@ class RecordIndex(val buffer: TextBuffer, format: DelimitedFormat) : AutoCloseab
                 if (stopAt != null && line != from && stopAt(line)) return line
                 out += line
             }
-            inQuotes = reader.endsInQuotes(buffer.line(line), inQuotes)
+            // Read ahead from outside quotes, which most lines begin in; a line begun inside them is read here.
+            inQuotes = if (ahead != null && !inQuotes && line - from < ahead.size) {
+                ahead[line - from].toInt() == 1
+            } else {
+                reader.endsInQuotes(buffer.line(line), inQuotes)
+            }
             line++
         }
         return -1
+    }
+
+    /**
+     * For each line from [from] to [to], whether it ends inside quotes when begun outside them (1, else 0), read on
+     * every core: what a line holds is all its ending needs, so the lines read in any order.
+     */
+    private fun quoteEnds(from: Int, to: Int): ByteArray {
+        val out = ByteArray(to - from + 1)
+        val chunks = (out.size + PARALLEL_CHUNK - 1) / PARALLEL_CHUNK
+        // A view of the lines for each core: each finds its next line from the one before, as one reader does.
+        val views = Array(chunks) { buffer.snapshot() }
+        java.util.stream.IntStream.range(0, chunks).parallel().forEach { chunk ->
+            val lines = views[chunk]
+            for (i in chunk * PARALLEL_CHUNK until minOf(out.size, (chunk + 1) * PARALLEL_CHUNK)) {
+                val line = lines[from + i]
+                out[i] = if (reader.endsInQuotes(line, false)) 1 else 0
+            }
+        }
+        return out
     }
 
     private fun edited(change: TextChange) {
@@ -113,11 +139,11 @@ class RecordIndex(val buffer: TextBuffer, format: DelimitedFormat) : AutoCloseab
         val made = IntBuilder(16)
         val to = lastRecordLine()
         var tail = after
-        val resumed = scan(starts[first], to, made) { line ->
+        val resumed = scan(starts[first], to, made, { line ->
             if (line <= change.newEnd.line) return@scan false
             while (tail < size && starts[tail] + delta < line) tail++
             tail < size && starts[tail] + delta == line
-        }
+        }, readAhead = change.newEnd.line)
         val kept = if (resumed < 0) size else tail
         val removed = kept - first
         val inserted = made.size
@@ -148,5 +174,13 @@ class RecordIndex(val buffer: TextBuffer, format: DelimitedFormat) : AutoCloseab
             if (size == array.size) array = array.copyOf(array.size * 2)
             array[size++] = value
         }
+    }
+
+    private companion object {
+        /** How many lines a scan reads before it reads them side by side. */
+        const val PARALLEL_LINES = 32_768
+
+        /** How many lines one core reads at a time. */
+        const val PARALLEL_CHUNK = 8_192
     }
 }

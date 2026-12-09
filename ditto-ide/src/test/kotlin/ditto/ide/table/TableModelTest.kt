@@ -309,8 +309,13 @@ class TableModelTest {
         assertEquals("name,n,", lines[0])
         assertEquals("r1999,1999,", lines[2000])
         assertEquals(2001, state.index.size)
+        val added = state.editor.text
+        // Split into lines ahead and kept only so: undo and redo give the text back exactly.
         state.editor.undo.undo()
         assertEquals("name,n\n$text", state.editor.text)
+        state.editor.undo.redo()
+        assertEquals(added, state.editor.text)
+        assertEquals(2001, state.index.size)
     }
 
     @Test
