@@ -60,12 +60,38 @@ class WrappingTest {
             val from = buffer.placeOf(random.nextInt(buffer.length + 1))
             val to = buffer.placeOf((buffer.offsetOf(from) + random.nextInt(0, 30)).coerceAtMost(buffer.length))
             buffer.replace(from, to, if (random.nextBoolean()) words.random(random) else "")
+            // Hints come and go on some lines, as a language's do.
+            if (random.nextInt(5) == 0) kept.hints = (0 until buffer.lineCount).filter { random.nextInt(8) == 0 }.associateWith { listOf(LineHint(0, "h:")) }
             val anew = WrapRows(buffer, 16)
+            anew.hints = kept.hints
             assertEquals(anew.total, kept.total)
             for (line in 0 until buffer.lineCount) {
                 assertEquals(anew.rowOf(line), kept.rowOf(line))
                 assertContentEquals(anew.breaks(line), kept.breaks(line))
             }
+        }
+    }
+
+    @Test
+    fun rowsAskedForWhileAChangeIsToldAndChangesMadeThenAreTheRowsOfTheTextAnew() {
+        val random = kotlin.random.Random(11)
+        val words = listOf("a", "word", "longer words", "x.y.z", "\n", "\n\n", "    indented ")
+        val buffer = TextBuffer((1..200).joinToString("") { words.random(random) + " " })
+        lateinit var kept: WrapRows
+        // Told before the rows are: asks for them, and answers a typed "!" with a line of its own, as an editor's rules may.
+        buffer.listen { change ->
+            kept.total
+            if (change.inserted == "!") buffer.replace(change.newEnd, change.newEnd, "\nmore words here")
+        }
+        kept = WrapRows(buffer, 16)
+        repeat(300) {
+            val from = buffer.placeOf(random.nextInt(buffer.length + 1))
+            val to = buffer.placeOf((buffer.offsetOf(from) + random.nextInt(0, 30)).coerceAtMost(buffer.length))
+            buffer.replace(from, to, if (random.nextInt(4) == 0) "!" else words.random(random))
+            val anew = WrapRows(buffer, 16)
+            assertEquals(anew.total, kept.total)
+            for (line in 0 until buffer.lineCount) assertContentEquals(anew.breaks(line), kept.breaks(line))
+            anew.close()
         }
     }
 

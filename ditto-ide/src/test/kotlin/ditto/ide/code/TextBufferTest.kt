@@ -96,10 +96,16 @@ class TextBufferTest {
     }
 
     @Test
-    fun aHugeTextChangedAnywhereKeepsItsLinesOffsetsAndSnapshots() {
+    fun aHugeTextChangedAnywhereKeepsItsLinesOffsetsAndSnapshots() = changedAnywhere(64)
+
+    @Test
+    fun linesPackedAndUnpackedAsTheyAreReadStayTheSame() = changedAnywhere(1)
+
+    private fun changedAnywhere(unpackedMost: Int) {
         // Enough lines for many blocks; changes within one, across several, and ones that grow or empty them.
         val model = StringBuilder((0 until 9000).joinToString("\n") { "line $it" })
         val buffer = TextBuffer(model.toString())
+        buffer.unpackedMost = unpackedMost
         val random = java.util.Random(7)
         val kept = ArrayList<Pair<List<String>, String>>()
         repeat(400) { step ->
@@ -121,6 +127,7 @@ class TextBufferTest {
                 assertEquals(lines.size, buffer.lineCount)
                 var offset = 0
                 for ((i, line) in lines.withIndex()) {
+                    assertEquals(line.length, buffer.lineLength(i))
                     assertEquals(line, buffer.line(i))
                     assertEquals(offset, buffer.offsetOf(Place(i, 0)), "line $i")
                     assertEquals(Place(i, 0), buffer.placeOf(offset))
@@ -162,5 +169,43 @@ class TextBufferTest {
             assertEquals(expected, buffer.text)
             for (offset in listOf(0, 17, expected.length / 2, expected.length)) assertEquals(offset, buffer.offsetOf(buffer.placeOf(offset)))
         }
+    }
+
+    @Test
+    fun snapshotsReadOnAnotherThreadWhileTheBufferPacksAndUnpacksItsBlocks() {
+        val text = (0 until 20_000).joinToString("\n") { "line $it" }
+        val buffer = TextBuffer(text)
+        buffer.unpackedMost = 1
+        buffer.replace(Place(5, 0), Place(5, 0), "x")
+        val expected = buffer.text.split('\n')
+        val snapshot = buffer.snapshot()
+        val reader = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val read = reader.submit<Boolean> { (0 until 20).all { snapshot == expected } }
+            val random = java.util.Random(3)
+            while (!read.isDone) buffer.line(random.nextInt(buffer.lineCount))
+            kotlin.test.assertTrue(read.get())
+        } finally {
+            reader.shutdown()
+        }
+    }
+
+    @Test
+    fun aSnapshotComparesWithTheLinesAsTheyChange() {
+        val text = (0 until 10_000).joinToString("\n") { "line $it" }
+        val buffer = TextBuffer(text)
+        buffer.unpackedMost = 2
+        val saved = buffer.snapshot()
+        kotlin.test.assertTrue(buffer.contentEquals(saved))
+        buffer.replace(Place(5_000, 2), Place(5_000, 3), "N")
+        kotlin.test.assertFalse(buffer.contentEquals(saved))
+        kotlin.test.assertTrue(buffer.linesMatch(0, 4_999, saved))
+        kotlin.test.assertTrue(buffer.linesMatch(5_001, 9_999, saved))
+        buffer.replace(Place(5_000, 2), Place(5_000, 3), "n")
+        kotlin.test.assertTrue(buffer.contentEquals(saved), "the same text again, in a block of its own")
+        buffer.replace(Place(100, 0), Place(100, 0), "x\n")
+        kotlin.test.assertFalse(buffer.contentEquals(saved))
+        buffer.replace(Place(100, 0), Place(101, 0), "")
+        kotlin.test.assertTrue(buffer.contentEquals(saved), "lines that came and went, the blocks no longer at the same lines")
     }
 }

@@ -358,7 +358,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
             if (deadline != Long.MAX_VALUE && lexer.concurrent && !lexer.documentWide) {
                 val run = run
                 val k = if (run == null) -1 else i - run.first
-                if (run != null && k >= 0 && k < run.lines.size && run.lines[k] === buffer.line(i) && (if (k == 0) run.begin else run.ends[k - 1]) == state) {
+                if (run != null && k >= 0 && k < run.lines.size && run.lines[k] == buffer.line(i) && (if (k == 0) run.begin else run.ends[k - 1]) == state) {
                     if (k >= run.done) {
                         clean = i
                         return false
