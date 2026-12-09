@@ -35,6 +35,8 @@ sourceSets.main { output.dir(mapOf("builtBy" to onigurumaMachine), onigurumaMach
 // extension API (docs/editor.md, Modules), and the editor knows it not at all; the editor ships it as a bundled module.
 // The code editors: what the IDE as an editor module (ditto-ide-module) and dittoCODE (ditto-ide-app) are built on.
 dependencies {
+    // The services a host in another runtime calls (KotlinChecks), implemented here (JvmKotlinChecks).
+    implementation(project(":ditto-ide-services"))
     api(libs.toolkit.ui)
     api(libs.toolkit.files)
     // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.

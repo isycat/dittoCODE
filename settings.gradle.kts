@@ -55,5 +55,7 @@ dependencyResolutionManagement {
 // (ditto-ide-module), and the standalone dittoCODE (ditto-ide-app).
 include(":ditto-ide")
 include(":ditto-ide-native")
+// What a host in another runtime calls of ditto-ide: Kotlin checked in the JVM (docs/module-bridge.md in the host).
+include(":ditto-ide-services")
 include(":ditto-ide-module")
 include(":ditto-ide-app")

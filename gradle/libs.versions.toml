@@ -30,6 +30,7 @@ skiko-windows = { module = "org.jetbrains.skiko:skiko-awt-runtime-windows-x64", 
 skiko-linux = { module = "org.jetbrains.skiko:skiko-awt-runtime-linux-x64", version.ref = "skiko" }
 skiko-macos-x64 = { module = "org.jetbrains.skiko:skiko-awt-runtime-macos-x64", version.ref = "skiko" }
 skiko-macos-arm64 = { module = "org.jetbrains.skiko:skiko-awt-runtime-macos-arm64", version.ref = "skiko" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 joni = { module = "org.jruby.joni:joni", version.ref = "joni" }
 chicory-runtime = { module = "com.dylibso.chicory:runtime", version.ref = "chicory" }
@@ -44,6 +45,8 @@ intellij-markdown = { module = "org.jetbrains:markdown-jvm", version.ref = "inte
 ktlint-rule-engine = { module = "com.pinterest.ktlint:ktlint-rule-engine", version.ref = "ktlint" }
 ktlint-ruleset-standard = { module = "com.pinterest.ktlint:ktlint-ruleset-standard", version.ref = "ktlint" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
+editor-module-api = { module = "com.isycat:editor-module-api", version.ref = "editor-module-host" }
+editor-module-bridge = { module = "com.isycat:editor-module-bridge", version.ref = "editor-module-host" }
 editor-module-api-ui = { module = "com.isycat:editor-module-api-ui", version.ref = "editor-module-host" }
 editor-module-host = { module = "com.isycat:editor-module-host", version.ref = "editor-module-host" }
 editor-module-frame = { module = "com.isycat:editor-module-frame", version.ref = "editor-module-host" }
