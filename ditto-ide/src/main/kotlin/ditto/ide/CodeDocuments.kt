@@ -167,11 +167,11 @@ class CodeDocument internal constructor(
      * Its file now holds [text], its text as it stood at [beginSave]: that is what is saved, and the unsaved mark compares
      * only the lines changed since, never the whole text again.
      */
-    internal fun savedAs(text: String, save: Int) {
+    internal fun savedAs(text: SavedText, save: Int) {
         // A later save already ended: its text is the file's.
         if (save < lastSave) return
         lastSave = save
-        saved = text
+        savedText = text
         // Another save begun since knows only the changes made after it: this one's text is compared whole.
         if (!saving || save != saves) return
         saving = false
@@ -233,9 +233,20 @@ class CodeDocument internal constructor(
     /** Whether a table's file shows as its table (by default) or its text. */
     var tableShown by mutableStateOf(true)
 
-    /** What its file holds. */
-    var saved by mutableStateOf(saved)
-        internal set
+    /** What its file holds, as lines: those of its text as it was read or written, shared with its text where they are still the same. */
+    internal var savedText: SavedText by mutableStateOf(if (text === saved) SavedText(editor.buffer.snapshot(), editor.buffer.length) else SavedText.of(saved))
+
+    /** What its file holds, joined: made each time it is asked for. */
+    var saved: String
+        get() = savedText.toString()
+        internal set(value) {
+            savedText = SavedText.of(value)
+        }
+
+    /** Its text as it stands is what its file holds, as it was just read or written. */
+    internal fun savedNow() {
+        savedText = SavedText(editor.buffer.snapshot(), editor.buffer.length)
+    }
 
     val name: String get() = path.substringAfterLast('/')
 
@@ -247,14 +258,15 @@ class CodeDocument internal constructor(
     val dirty: Boolean
         get() {
             val revision = editor.revision
-            val saved = saved
+            val saved = savedText
             if (revision != dirtyRevision || saved !== dirtySaved) {
                 val buffer = editor.buffer
                 dirtyNow = when {
-                    buffer.length != saved.length -> true
-                    saved !== dirtySaved || !sameAtLines -> !buffer.contentEquals(saved)
+                    buffer.length != saved.length || buffer.lineCount != saved.lines.size -> true
+                    saved !== dirtySaved || !sameAtLines -> !buffer.contentEquals(saved.lines)
                     changedFrom > changedTo -> false
-                    else -> !buffer.regionMatches(changedFrom, changedTo, saved, buffer.offsetOf(Place(changedFrom, 0)))
+                    // The same number of lines, those around the changed ones the same: only the changed ones can differ.
+                    else -> !buffer.linesMatch(changedFrom, changedTo, saved.lines)
                 }
                 if (!dirtyNow) {
                     // The same again: what changes from here on is all that can differ.
@@ -269,7 +281,7 @@ class CodeDocument internal constructor(
         }
     // Its text as read is what its file holds: known without comparing them, which for a large file is a frame's time.
     private var dirtyRevision = if (text === saved) editor.revision else -1L
-    private var dirtySaved: String? = if (text === saved) saved else null
+    private var dirtySaved: SavedText? = if (text === saved) savedText else null
     private var dirtyNow = false
 
     // The lines changed since the text was last found to be what is saved ([sameAtLines]), in the text's lines as they stand.
@@ -367,18 +379,55 @@ interface CodeHost {
     val keys: DocumentKeys? get() = null
 }
 
+/**
+ * A text as its lines ([lines], joined by `\n`, [length] characters): what a document's file holds, kept as the lines of
+ * the text it was read or written from ([ditto.ide.code.TextBuffer.snapshot]), so a huge file is not held twice.
+ */
+class SavedText internal constructor(val lines: List<String>, val length: Int) {
+    /** Whether it is [text] (`\n` line ends). */
+    fun contentEquals(text: String): Boolean {
+        if (text.length != length) return false
+        var at = 0
+        for ((i, line) in lines.withIndex()) {
+            if (i > 0 && text[at++] != '\n') return false
+            if (!text.regionMatches(at, line, 0, line.length)) return false
+            at += line.length
+        }
+        return true
+    }
+
+    override fun toString(): String = ditto.ide.code.joined(lines, length)
+
+    companion object {
+        /** [text] (`\n` line ends) as lines. */
+        internal fun of(text: String): SavedText = SavedText(text.split('\n'), text.length)
+    }
+}
+
 /** How a text file is written: its character set, and whether it begins with a byte-order mark. */
 data class TextEncoding(val charset: Charset, val bom: Boolean) {
+    /** [lines], each ended but the last by [separator], to [out] as the file would hold them, with no copy of the whole text made. */
+    fun write(out: java.io.OutputStream, lines: List<String>, separator: String) {
+        if (bom) out.write(mark)
+        val writer = java.io.OutputStreamWriter(out, charset)
+        for ((i, line) in lines.withIndex()) {
+            if (i > 0) writer.write(separator)
+            writer.write(line)
+        }
+        // Closed, not only flushed: a lone surrogate at the end is written (as `?`), as encode writes it.
+        writer.close()
+    }
+
+    private val mark: ByteArray get() = when (charset) {
+        Charsets.UTF_16LE -> byteArrayOf(0xFF.toByte(), 0xFE.toByte())
+        Charsets.UTF_16BE -> byteArrayOf(0xFE.toByte(), 0xFF.toByte())
+        else -> byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+    }
+
     /** [text] as the file would hold it. */
     fun encode(text: String): ByteArray {
         val body = text.toByteArray(charset)
-        if (!bom) return body
-        val mark = when (charset) {
-            Charsets.UTF_16LE -> byteArrayOf(0xFF.toByte(), 0xFE.toByte())
-            Charsets.UTF_16BE -> byteArrayOf(0xFE.toByte(), 0xFF.toByte())
-            else -> byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
-        }
-        return mark + body
+        return if (bom) mark + body else body
     }
 
     /** What the status row calls it, as VS Code does. */
@@ -448,6 +497,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document, inBackground)
     }
 
+    /** [autoSave], waited for without holding the interface's thread: written in the background, its document told, then this returns. */
+    suspend fun autoSaveAndWait(document: CodeDocument) {
+        idle.remove(document)?.cancel()
+        if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document, inBackground = true)?.join()
+    }
+
     /** [autoSave] of every document open, written once it returns: before a game runs. */
     fun autoSaveAll() = documents.toList().forEach(::autoSave)
 
@@ -514,8 +569,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      */
     fun reread(document: CodeDocument, read: DecodedText) {
         val clean = lines(read.text)
-        if (clean == document.saved) return
-        val keep = document.dirty && clean != document.text
+        if (document.savedText.contentEquals(clean)) return
+        val keep = document.dirty && !document.editor.buffer.contentEquals(clean)
         document.encoding = read.encoding
         document.saved = clean
         if (!keep) document.editor.setText(read.text, EditKind.RELOAD)
@@ -529,7 +584,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** [document]'s store put [text] in its place, saved where [isSaved]. */
     fun restored(document: CodeDocument, text: String, isSaved: Boolean) {
         if (lines(text) != document.text) document.editor.setText(text, EditKind.RELOAD)
-        if (isSaved) document.saved = document.text
+        if (isSaved) document.savedNow()
     }
 
     /**
@@ -554,7 +609,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             OpenTrail.step("read and decoded (${read.text.length} characters)", wanted.name)
             val root = host.root.toAbsolutePath().normalize()
             val path = if (wanted.startsWith(root)) root.relativize(wanted).joinToString("/") else wanted.toString()
-            CodeDocument(this, path, read.text, lines(read.text), wanted, read.encoding, readOnly = readOnly).also {
+            // Its text as read is what is saved: the lines of one are those of the other, `\r\n` or not.
+            CodeDocument(this, path, read.text, read.text, wanted, read.encoding, readOnly = readOnly).also {
                 it.prepareTable()
                 documents += it
                 watched[it] = stamp
@@ -621,7 +677,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private fun changed(document: CodeDocument) {
         scheduleAutoSave(document)
         val store = document.store ?: return
-        store.changed(document, if (document.text == document.saved) null else bytesOf(document))
+        store.changed(document, if (!document.dirty) null else bytesOf(document))
     }
 
     /**
@@ -661,11 +717,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      */
     fun saveSoon(document: CodeDocument): Job? {
         if (!document.dirty) return null
-        val formatter = formatterOnSave(document)
-        if (formatter == null) {
-            write(document, inBackground = true)
-            return null
-        }
+        val formatter = formatterOnSave(document) ?: return write(document, inBackground = true)
         val text = document.editor.text
         val revision = document.editor.revision
         return work.launch {
@@ -675,7 +727,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             formatted
                 .onSuccess { (after, edits) -> applyFormatted(document, text, after, edits) }
                 .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
-            write(document)
+            write(document, inBackground = true)?.join()
         }
     }
 
@@ -687,16 +739,16 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * hold the interface; a text typed meanwhile stays unsaved. One kept by a [TextStore] is written here, as its store
      * asks. Writes of one document end in the order they began.
      */
-    private fun write(document: CodeDocument, inBackground: Boolean = false) {
+    private fun write(document: CodeDocument, inBackground: Boolean = false): Job? {
         // One never saved is written where the person chooses, as its host's Save as asks.
-        if (!document.dirty || document.untitled) return
-        if (document.store != null) return writeToStore(document)
+        if (!document.dirty || document.untitled) return null
+        if (document.store != null) return writeToStore(document).let { null }
         val buffer = document.editor.buffer
         val lines = buffer.snapshot()
         val length = buffer.length
         val separator = buffer.lineSeparator
         val encoding = document.encoding
-        val saved = document.saved
+        val saved = document.savedText
         val file = document.file
         val save = document.beginSave()
         // Behind a write of it not yet ended, the file will hold what that one writes, not what is saved now.
@@ -715,7 +767,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                         log.warning("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8")
                         document.encoding = result.encoding
                     }
-                    document.savedAs(result.text, save)
+                    document.savedAs(result.saved, save)
                     // ktlint keeps what it read of an .editorconfig: one saved here is read again.
                     if (document.name == ".editorconfig") KotlinFormat.reloadEditorConfig(document.file)
                     log.info("Saved ${document.path}")
@@ -723,8 +775,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             }
         }
         // Waited for here, behind any write begun before it, so the file ends with the newest text.
-        if (!inBackground) return written(kotlinx.coroutines.runBlocking(writeThread) { writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved) })
-        writes.launch {
+        if (!inBackground) return written(kotlinx.coroutines.runBlocking(writeThread) { writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved) }).let { null }
+        return writes.launch {
             val result = writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Swing) { written(result) }
         }
@@ -732,27 +784,73 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /** What writing a document's file came to. */
     private sealed interface Written {
-        class Done(val text: String, val encoding: TextEncoding) : Written
+        class Done(val saved: SavedText, val encoding: TextEncoding) : Written
         object ChangedOnDisk : Written
         class Failed(val failure: java.io.IOException) : Written
     }
 
-    /** Writes [lines] to [file] in [encoding] (UTF-8 where it cannot hold them), unless the file no longer holds [saved]; on any thread. */
-    private fun writeFile(document: CodeDocument, file: Path, lines: List<String>, length: Int, separator: String, encoding: TextEncoding, saved: String): Written {
-        val text = ditto.ide.code.joined(lines, length)
-        val fileText = if (separator == "\n") text else text.replace("\n", separator)
-        val used = if (encoding.charset != Charsets.UTF_8 && !encoding.charset.newEncoder().canEncode(fileText)) TextEncoding.UTF_8 else encoding
+    /**
+     * Writes [lines] to [file] in [encoding] (UTF-8 where it cannot hold them), unless the file no longer holds [saved];
+     * on any thread. Where the file is as it was when it held [saved] (its [Stamp]), it is not read again; the text is
+     * encoded as it is written, line by line, with no copy of it made.
+     */
+    private fun writeFile(document: CodeDocument, file: Path, lines: List<String>, length: Int, separator: String, encoding: TextEncoding, saved: SavedText): Written {
+        val used = if (encoding.charset == Charsets.UTF_8) encoding else encoding.charset.newEncoder().let { encoder ->
+            if (lines.all { encoder.canEncode(it) } && (separator == "\n" || encoder.canEncode(separator))) encoding else TextEncoding.UTF_8
+        }
         return try {
             // A file another program changed since it was read is left alone, its text here unsaved.
-            val disk = decode(runCatching { file.readBytes() }.getOrNull() ?: ByteArray(0))
-            if (disk != null && lines(disk.text) != saved) return Written.ChangedOnDisk.also { onDisk[document] = saved }
-            writeWhole(file, used.encode(fileText))
+            if (!holds(file, saved, separator, encoding)) {
+                val disk = decode(runCatching { file.readBytes() }.getOrNull() ?: ByteArray(0))
+                if (disk != null && !saved.contentEquals(lines(disk.text))) return Written.ChangedOnDisk.also { onDisk[document] = saved }
+            }
+            writeWhole(file) { out -> used.write(out, lines, separator) }
             watched.computeIfPresent(document) { _, _ -> Stamp.of(file) }
-            onDisk[document] = text
-            Written.Done(text, used)
+            val written = SavedText(lines, length)
+            onDisk[document] = written
+            Written.Done(written, used)
         } catch (failure: java.io.IOException) {
             onDisk[document] = saved
             Written.Failed(failure)
+        }
+    }
+
+    /**
+     * Whether [file]'s bytes are [saved] as [encoding] and [separator] write it: read and compared as they are encoded,
+     * a buffer at a time, with no copy of either made. Where they are not (another program changed it, or wrote it in
+     * other line ends or another encoding), the caller decodes the file to tell.
+     */
+    private fun holds(file: Path, saved: SavedText, separator: String, encoding: TextEncoding): Boolean = try {
+        Files.newInputStream(file).buffered(1 shl 16).use { disk ->
+            val same = SameBytes(disk)
+            encoding.write(same, saved.lines, separator)
+            same.equal && disk.read() < 0
+        }
+    } catch (_: java.io.IOException) {
+        false
+    }
+
+    /** An output that compares what is written to it with [disk], byte by byte, from where it stands. */
+    private class SameBytes(private val disk: java.io.InputStream) : java.io.OutputStream() {
+        var equal = true
+            private set
+        private val read = ByteArray(1 shl 16)
+
+        override fun write(b: Int) {
+            if (equal && disk.read() != (b and 0xFF)) equal = false
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (!equal) return
+            var done = 0
+            while (done < len) {
+                val n = disk.readNBytes(read, 0, minOf(read.size, len - done))
+                if (n <= 0 || !java.util.Arrays.equals(read, 0, n, b, off + done, off + done + n)) {
+                    equal = false
+                    return
+                }
+                done += n
+            }
         }
     }
 
@@ -761,7 +859,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val bytes = bytesOf(document)
         try {
             if (!document.store!!.save(document, bytes)) return
-            document.saved = document.text
+            document.savedNow()
             log.info("Saved ${document.path}")
         } catch (failure: java.io.IOException) {
             log.error("Could not save ${document.path}: ${failure.message}", failure)
@@ -773,7 +871,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     // What each document's file holds after the writes of it ended on the write thread, while more are still to end
     // ([writing]): what the next is checked against. Written on the write thread; let go on the interface's once none is left.
-    private val onDisk = ConcurrentHashMap<CodeDocument, String>()
+    private val onDisk = ConcurrentHashMap<CodeDocument, SavedText>()
     private val writeThread = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
     private val writes = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + writeThread)
 
@@ -833,7 +931,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     /** When and how large a file was, as it is looked at for a change another program made. */
-    private data class Stamp(val modified: Long, val size: Long) {
+    internal data class Stamp(val modified: Long, val size: Long) {
         companion object {
             fun of(file: Path): Stamp = runCatching { Stamp(Files.getLastModifiedTime(file).toMillis(), Files.size(file)) }.getOrDefault(Stamp(-1, -1))
         }
@@ -880,14 +978,14 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private fun changedOnDisk(document: CodeDocument, read: DecodedText, stamp: Stamp) {
         if (document !in documents || watched[document] != stamp) return
         val clean = lines(read.text)
-        if (clean == document.saved) return
-        if (document.dirty && clean != document.text) {
+        if (document.savedText.contentEquals(clean)) return
+        if (document.dirty && !document.editor.buffer.contentEquals(clean)) {
             log.warning("${document.path} changed on disk while it has unsaved changes here; they stay, and it will not be saved over")
             return
         }
         document.encoding = read.encoding
-        document.saved = clean
         document.editor.setText(read.text, EditKind.RELOAD)
+        document.savedNow()
     }
 
     override fun close() {
@@ -986,11 +1084,14 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
          * to the file it names, and stays a link; the file keeps who may read, write and run it, where the system keeps
          * that as POSIX permissions.
          */
-        fun writeWhole(file: Path, bytes: ByteArray) {
+        fun writeWhole(file: Path, bytes: ByteArray) = writeWhole(file) { it.write(bytes) }
+
+        /** [file] made to hold what [write] writes, whole or not at all: written beside it, then put in its place. */
+        fun writeWhole(file: Path, write: (java.io.OutputStream) -> Unit) {
             val target = if (Files.isSymbolicLink(file)) file.toRealPath() else file.toAbsolutePath()
             val temp = Files.createTempFile(target.parent, ".${target.name}.", ".saving")
             try {
-                Files.write(temp, bytes)
+                java.io.BufferedOutputStream(Files.newOutputStream(temp), 1 shl 16).use(write)
                 if (target.fileSystem.supportedFileAttributeViews().contains("posix") && Files.exists(target)) {
                     Files.setPosixFilePermissions(temp, Files.getPosixFilePermissions(target))
                 }

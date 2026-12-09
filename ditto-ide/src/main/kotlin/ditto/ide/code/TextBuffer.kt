@@ -241,6 +241,20 @@ class TextBuffer(text: String = "") {
     /** Whether the whole text is [other], compared in place ([regionMatches]). */
     fun contentEquals(other: String): Boolean = other.length == length && regionMatches(0, lineCount - 1, other, 0)
 
+    /** Whether the whole text is [other]'s lines, compared line by line: lines a [snapshot] still shares are the same object, so cost nothing. */
+    fun contentEquals(other: List<String>): Boolean = other.size == lineCount && linesMatch(0, lineCount - 1, other)
+
+    /** Whether lines [from] to [to] are [other]'s lines of the same numbers. */
+    fun linesMatch(from: Int, to: Int, other: List<String>): Boolean {
+        if (to >= other.size) return false
+        var i = from
+        forEachLine(from, to) { line ->
+            val them = other[i++]
+            if (line !== them && line != them) return false
+        }
+        return true
+    }
+
     /** The lines as they stand, for another thread to read while this one goes on changing: made in a pass over the blocks, not the lines. */
     fun snapshot(): List<String> {
         know()

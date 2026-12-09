@@ -26,7 +26,7 @@ import org.jetbrains.kotlin.psi.stubs.elements.KtFunctionElementType
  * the syntax tree alone. Imports and a comment heading the file start collapsed, as IntelliJ's defaults have them.
  */
 object KotlinFolding : FoldingProvider {
-    override fun regions(text: String): List<FoldRegion> = KotlinParsing.parse("Folding.kt", text) { file -> regions(file) }
+    override fun regions(given: CharSequence): List<FoldRegion> = KotlinParsing.parse("Folding.kt", given.toString()) { file -> regions(file) }
 
     /** [file]'s regions, in the order IntelliJ builds them: region comments, the imports, then the tree's own. */
     fun regions(file: KtFile): List<FoldRegion> {

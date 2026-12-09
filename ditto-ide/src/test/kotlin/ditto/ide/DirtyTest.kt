@@ -6,6 +6,7 @@ import java.nio.file.Path
 import kotlin.io.path.writeText
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -134,5 +135,45 @@ class DirtyTest {
         assertEquals(written, document.file.toFile().readText())
         java.awt.EventQueue.invokeAndWait {}
         java.awt.EventQueue.invokeAndWait { assertEquals(written, document.saved); assertFalse(document.dirty) }
+    }
+
+    @Test
+    fun aFileAnotherProgramChangedIsNotSavedOver() {
+        val document = open("one\ntwo")
+        document.editor.buffer.replace(Place(0, 0), Place(0, 0), "x")
+        document.file.writeText("changed elsewhere, longer")
+        document.save()
+        assertEquals("changed elsewhere, longer", document.file.toFile().readText())
+        assertTrue(document.dirty)
+    }
+
+    @Test
+    fun aChangeOfTheSameSizeAtOnceIsNotSavedOverEither() {
+        val document = open("one\ntwo")
+        val modified = Files.getLastModifiedTime(document.file)
+        document.editor.buffer.replace(Place(0, 0), Place(0, 0), "x")
+        document.file.writeText("ONE\ntwo")
+        // As a tool that keeps the time does: size and time as they were.
+        Files.setLastModifiedTime(document.file, modified)
+        document.save()
+        assertEquals("ONE\ntwo", document.file.toFile().readText())
+        assertTrue(document.dirty)
+    }
+
+    @Test
+    fun lineEndsAndByteOrderMarkAreWrittenAsTheFileHadThem() {
+        val file = directory.resolve("crlf.txt")
+        Files.write(file, byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "one\r\ntwo\r\n".toByteArray())
+        val document = assertNotNull(documents.openFile(file))
+        assertFalse(document.dirty, "a file with \\r\\n line ends is saved as it opens")
+        assertEquals("one\ntwo\n", document.saved)
+        document.editor.buffer.replace(Place(1, 3), Place(1, 3), "!")
+        document.save()
+        assertContentEquals(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "one\r\ntwo!\r\n".toByteArray(), Files.readAllBytes(file))
+        assertFalse(document.dirty)
+        // Saved again with nothing changed on disk: the file is not read to be compared, and holds the new text.
+        document.editor.buffer.replace(Place(0, 0), Place(0, 0), "0")
+        document.save()
+        assertEquals("0one\r\ntwo!\r\n", String(Files.readAllBytes(file)).removePrefix("\uFEFF"))
     }
 }

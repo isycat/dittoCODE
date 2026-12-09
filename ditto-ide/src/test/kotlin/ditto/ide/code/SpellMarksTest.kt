@@ -56,4 +56,28 @@ class SpellMarksTest {
         runBlocking { marks.read(session, editor.revision) }
         assertEquals(listOf(3, text.indexOf("\"wrnog") + 1), marks.words.map { it.range.first }, "the comment's and the string's, not the names")
     }
+
+    @Test
+    fun aHugeTextIsReadAroundWhatIsInSightWhereverThatIs() {
+        // 20,000 lines, a misspelling on each 1,000th: only those near the lines in sight are read, at their own offsets.
+        val text = (0 until 20_000).joinToString("\n") { if (it % 1000 == 0) "// teh $it" else "val x$it = 1" }
+        val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+        for (line in 0 until editor.buffer.lineCount) editor.highlighter.tokens(line, budgetNanos = Long.MAX_VALUE / 2)
+        val marks = SpellMarks(editor)
+        editor.shown(15_000, 15_050)
+        runBlocking { marks.read(session, editor.revision) }
+        val lines = marks.marks().map { it.start.line }
+        assertEquals((13..17).map { it * 1000 }, lines, "the lines ${SpellMarks.AROUND} either side of those in sight")
+        assertEquals(Place(15_000, 3), marks.marks()[2].start)
+    }
+
+    @Test
+    fun aFenceOpenedAboveWhatIsReadStaysCode() {
+        val text = "intro\n```\n" + (0 until 5_000).joinToString("\n") { "teh code $it" } + "\n```\nwrnog prose\n"
+        val editor = CodeEditor(text, MarkdownLanguage)
+        val marks = SpellMarks(editor)
+        editor.shown(4_900, 4_950)
+        runBlocking { marks.read(session, editor.revision) }
+        assertEquals(listOf("wrnog"), marks.words.map { it.text }, "the fenced lines are code even where the fence opened before the lines read")
+    }
 }

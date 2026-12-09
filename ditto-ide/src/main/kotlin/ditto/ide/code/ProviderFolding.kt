@@ -13,7 +13,8 @@ package ditto.ide.code
 class ProviderFolding(private val limit: Int = 5000, private val lines: (String) -> IntArray) : FoldingProvider {
     private class Range(val start: Int, val end: Int)
 
-    override fun regions(text: String): List<FoldRegion> {
+    override fun regions(given: CharSequence): List<FoldRegion> {
+        val text = given.toString()
         val starts = ArrayList<Int>().apply {
             add(0)
             for (i in text.indices) if (text[i] == '\n') add(i + 1)

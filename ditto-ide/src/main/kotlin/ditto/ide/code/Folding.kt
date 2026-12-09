@@ -12,7 +12,7 @@ data class FoldRegion(val start: Int, val end: Int, val placeholder: String, val
 
 /** How a language finds its fold regions in a text (IntelliJ's `FoldingBuilder`); it may take a while, so it runs off the interface's thread. */
 fun interface FoldingProvider {
-    fun regions(text: String): List<FoldRegion>
+    fun regions(text: CharSequence): List<FoldRegion>
 }
 
 /**
@@ -91,12 +91,8 @@ class Folds(private val buffer: TextBuffer) {
      * The regions [regions] found in [text], ready for [update]: made off the interface's thread, as they take a pass over
      * every one. Sorted and put in order by primitive keys, nothing boxed, so a huge file's regions make little garbage.
      */
-    fun found(text: String, regions: List<FoldRegion>): Found {
-        var lines = 1
-        for (c in text) if (c == '\n') lines++
-        val starts = IntArray(lines)
-        var line = 1
-        for (i in text.indices) if (text[i] == '\n') starts[line++] = i + 1
+    fun found(text: CharSequence, regions: List<FoldRegion>): Found {
+        val starts = lineStarts(text)
         fun placeOf(offset: Int): Place {
             var low = 0
             var high = starts.size - 1

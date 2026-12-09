@@ -9,28 +9,25 @@ import ditto.ide.code.languages.MarkdownLanguage
 object SpellRegions {
     /** The ranges of [editor]'s text to check, as offsets of it, in order. */
     fun of(editor: CodeEditor): List<IntRange> =
-        if (editor.language === MarkdownLanguage) markdown(editor.text) else commentsAndStrings(editor)
+        if (editor.language === MarkdownLanguage) markdown(editor.text) else commentsAndStrings(editor, 0, editor.buffer.lineCount - 1, editor.text)
 
-    /** The prose of Markdown [text]: it all, but what is not for reading. */
-    fun markdown(text: String): List<IntRange> {
+    /**
+     * The prose of Markdown [text]: it all, but what is not for reading. [inFence] is the fence open where [text] starts,
+     * a piece of a larger text ([fenceAt]); null at a text's start.
+     */
+    fun markdown(text: String, inFence: String? = null): List<IntRange> {
         val skipped = ArrayList<IntRange>()
         // Fenced blocks, as ``` or ~~~ lines open and close them.
         var at = 0
-        var fence: String? = null
+        var fence: String? = inFence
         var fenceFrom = 0
         while (at <= text.length) {
             val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
-            val line = text.substring(at, end)
-            val trimmed = line.trimStart()
-            val marker = when {
-                trimmed.startsWith("```") -> "`".repeat(trimmed.takeWhile { it == '`' }.length)
-                trimmed.startsWith("~~~") -> "~".repeat(trimmed.takeWhile { it == '~' }.length)
-                else -> null
-            }
+            val marker = fenceMarker(text.substring(at, end))
             if (fence == null && marker != null) {
                 fence = marker
                 fenceFrom = at
-            } else if (fence != null && marker != null && marker[0] == fence[0] && marker.length >= fence.length && trimmed.drop(marker.length).isBlank()) {
+            } else if (fence != null && marker != null && closes(fence, marker, text.substring(at, end))) {
                 skipped += fenceFrom until end
                 fence = null
             }
@@ -55,19 +52,47 @@ object SpellRegions {
         Regex("(?:https?|ftp)://\\S+"),
     )
 
-    private fun commentsAndStrings(editor: CodeEditor): List<IntRange> {
+    /** The fence (its marker) open at the start of line [line] of [lines], as [markdown] reads them; null where none is. */
+    fun fenceAt(lines: List<String>, line: Int): String? {
+        var fence: String? = null
+        for (i in 0 until minOf(line, lines.size)) {
+            val marker = fenceMarker(lines[i]) ?: continue
+            if (fence == null) fence = marker else if (closes(fence, marker, lines[i])) fence = null
+        }
+        return fence
+    }
+
+    // A line's fence marker, ``` or ~~~ and as many more as it has; null where it has none.
+    private fun fenceMarker(line: String): String? {
+        val trimmed = line.trimStart()
+        return when {
+            trimmed.startsWith("```") -> "`".repeat(trimmed.takeWhile { it == '`' }.length)
+            trimmed.startsWith("~~~") -> "~".repeat(trimmed.takeWhile { it == '~' }.length)
+            else -> null
+        }
+    }
+
+    private fun closes(fence: String, marker: String, line: String): Boolean =
+        marker[0] == fence[0] && marker.length >= fence.length && line.trimStart().drop(marker.length).isBlank()
+
+    /**
+     * The comments and strings of lines [from] to [to] of [editor]'s text, as the highlighter has read them, as offsets
+     * of [text], the text of those lines.
+     */
+    fun commentsAndStrings(editor: CodeEditor, from: Int, to: Int, text: String): List<IntRange> {
         val ranges = ArrayList<IntRange>()
         val buffer = editor.buffer
-        for (line in 0 until buffer.lineCount) {
+        var start = 0
+        for (line in from..to) {
             val tokens = editor.highlighter.tokens(line, budgetNanos = 0)
-            val start = buffer.offsetOf(Place(line, 0))
             var i = 0
             while (i + 2 < tokens.size) {
                 if (CodeSpans.quiet(editor, tokens[i + 2])) ranges += (start + tokens[i]) until (start + tokens[i + 1])
                 i += 3
             }
+            start += buffer.lineLength(line) + 1
         }
-        return prose(editor.text, ranges)
+        return prose(text, ranges)
     }
 
     /**

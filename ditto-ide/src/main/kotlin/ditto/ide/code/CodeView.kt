@@ -305,14 +305,21 @@ fun CodeView(
             snapshotFlow { editor.revision }.collectLatest { revision ->
                 if (!first) delay(CodeViewState.FOLD_PAUSE_MILLIS)
                 first = false
-                // The lines as they stand, joined, found and put in order there: the view's thread only takes them.
+                // The lines as they stand, read where they lie (no copy), found and put in order there: the view's thread only takes them.
                 val lines = editor.buffer.snapshot()
                 val length = editor.buffer.length
+                // A pass stops once the text changes again (collectLatest cancels it), rather than run to its end for nothing.
                 val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    runCatching { joined(lines, length).let { text -> editor.folds.found(text, folding.regions(text)) } }
-                }
-                    .onFailure { java.util.logging.Logger.getLogger("ditto.ide").warning("Could not find the fold regions of ${editor.language.displayName}: $it") }
-                    .getOrNull() ?: return@collectLatest
+                    val job = coroutineContext[kotlinx.coroutines.Job]
+                    try {
+                        LinesText(lines, length, job).let { text -> editor.folds.found(text, folding.regions(text)) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        java.util.logging.Logger.getLogger("ditto.ide").warning("Could not find the fold regions of ${editor.language.displayName}: $failure")
+                        null
+                    }
+                } ?: return@collectLatest
                 if (editor.revision == revision) state.keepingTopLine { editor.folds.update(found) }
             }
         }
@@ -1354,6 +1361,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val buffer = editor.buffer
         val first = rows.lineAt(firstRow)
         val last = rows.lineAt(lastRow)
+        editor.shown(first, lastShown)
         val gutter = gutterWidth
         val selections = editor.selections
         val caretLines = selections.filter { it.empty }.map { it.caret.line }.toHashSet()

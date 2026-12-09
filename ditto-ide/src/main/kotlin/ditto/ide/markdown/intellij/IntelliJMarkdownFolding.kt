@@ -22,7 +22,8 @@ import toolkit.text.loc
  * IntelliJ's: what the element is, and its text shortened to 30 characters.
  */
 internal object IntelliJMarkdownFolding : FoldingProvider {
-    override fun regions(text: String): List<FoldRegion> {
+    override fun regions(given: CharSequence): List<FoldRegion> {
+        val text = given.toString()
         val tree = MarkdownParser(IntelliJMarkdown.flavour).parse(MarkdownElementTypes.MARKDOWN_FILE, text, parseInlines = true)
         val out = ArrayList<FoldRegion>()
         val lineStarts = ArrayList<Int>().apply {

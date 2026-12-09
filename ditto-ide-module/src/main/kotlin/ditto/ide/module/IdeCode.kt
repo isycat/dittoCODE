@@ -198,18 +198,22 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
 
     /** A document with a file writes it itself, as Save and closing its tab ask; whether its file then holds it all. */
     override suspend fun saveAndWait(): com.isycat.editormodule.extension.SaveOutcome = try {
-        document.save()
+        code.documents.saveSoon(document)?.join()
         if (dirty) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
         else com.isycat.editormodule.extension.SaveOutcome.Saved
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
     } catch (failure: Exception) {
         com.isycat.editormodule.extension.SaveOutcome.NotSaved(failure.message ?: failure::class.simpleName ?: "its save failed".loc)
     }
 
     /** Saving by itself writes the text as typed, never formatted under the caret. */
     override suspend fun saveByItself(): com.isycat.editormodule.extension.SaveOutcome = try {
-        document.autoSave()
+        code.documents.autoSaveAndWait(document)
         if (dirty) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
         else com.isycat.editormodule.extension.SaveOutcome.Saved
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
     } catch (failure: Exception) {
         com.isycat.editormodule.extension.SaveOutcome.NotSaved(failure.message ?: failure::class.simpleName ?: "its save failed".loc)
     }
