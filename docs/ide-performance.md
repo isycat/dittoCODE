@@ -1,7 +1,6 @@
 # IDE performance: the first seconds of a Gradle project
 
-The full table of targets (typing, start, memory, Kotlin actions beside VS Code and IntelliJ) is moonshine's
-`docs/ide-performance.md`, measured before the IDE moved here. This page holds what was measured here since.
+What was measured of the first seconds after a Gradle project's file opens, before and after each change.
 
 ## Opening a Kotlin file of a Gradle build (IDE-31)
 
