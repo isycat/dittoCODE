@@ -220,4 +220,51 @@ class HighlighterTest {
             assertEquals(expected, keyAt[c], "character $c")
         }
     }
+
+    @Test
+    fun aHugeTextKeepsSpansOnlyNearWhereLinesWereAskedForAndReadsTheRestAgainAsTheyWere() {
+        // A lexer with a state across lines: inside a comment from "/*" to "*/".
+        val lexer = object : Lexer {
+            override val start: Any = false
+
+            override fun line(line: String, state: Any, out: LineTokens): Any {
+                var inside = state as Boolean
+                if (line.contains("/*")) inside = true
+                out.add(0, line.length, if (inside) spanA else spanB)
+                if (line.contains("*/")) inside = false
+                return inside
+            }
+        }
+        val random = kotlin.random.Random(11)
+        val lines = List(300_000) { i -> when (random.nextInt(200)) { 0 -> "/* $i"; 1 -> "$i */"; else -> "line $i" } }
+        val buffer = TextBuffer(lines.joinToString("\n"))
+        val highlighter = Highlighter(buffer, lexer)
+        // Each line's spans and the state it begins in, read from the first line on.
+        fun truth(): Pair<List<IntArray>, List<Any>> {
+            var state: Any = lexer.start
+            val begins = ArrayList<Any>()
+            val spans = List(buffer.lineCount) { i -> begins += state; LineTokens().let { out -> state = lexer.line(buffer.line(i), state, out); out.toArray() } }
+            return spans to begins
+        }
+        highlighter.readUpTo(buffer.lineCount - 1)
+        var (expected, begins) = truth()
+        for (line in listOf(0, 1, 150_000, buffer.lineCount - 1)) assertContentEquals(expected[line], highlighter.tokens(line, Long.MAX_VALUE / 4), "line $line")
+        repeat(40) { step ->
+            val at = random.nextInt(buffer.lineCount)
+            when (random.nextInt(3)) {
+                0 -> buffer.replace(Place(at, 0), Place(at, 0), listOf("/* opened\n", "closed */\n", "plain\n", "a\nb\nc\n").random(random))
+                1 -> buffer.replace(Place(at, 0), Place(minOf(buffer.lineCount - 1, at + random.nextInt(1, 300)), 0), "")
+                else -> buffer.replace(Place(at, 0), Place(at, 0), "x")
+            }
+            truth().let { expected = it.first; begins = it.second }
+            // Lines asked for here and there, near the change and far from it, as views and reading would.
+            highlighter.readUpTo(buffer.lineCount - 1)
+            for (k in 0 until 30) {
+                val line = if (k % 3 == 0) minOf(buffer.lineCount - 1, at + k) else random.nextInt(buffer.lineCount)
+                assertContentEquals(expected[line], highlighter.tokens(line, Long.MAX_VALUE / 4), "step $step, line $line")
+                assertEquals(begins[line], highlighter.stateAt(line), "step $step, state at $line")
+            }
+        }
+    }
 }
+

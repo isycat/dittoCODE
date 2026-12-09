@@ -127,12 +127,29 @@ interface StyledLexer : Lexer {
  * there, the lines read before the change stand without being looked at again.
  */
 class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoCloseable {
-    private var tokens = arrayOfNulls<IntArray>(buffer.lineCount + 16)
-    private var begins = arrayOfNulls<Any>(buffer.lineCount + 16)
-    private var ends = arrayOfNulls<Any>(buffer.lineCount + 16)
+    // What is kept of each line, in chunks that hold values only where lines have them (LineTable): its spans, the
+    // states it begins and ends in, what it showed before a change (shown until it is read again), the marks over it,
+    // and its spans merged with them, with the lexed spans they were merged from.
+    private val table = LineTable(COLUMNS).also { it.insert(0, buffer.lineCount) }
 
-    // What changed lines showed before their change, shown until they are read again.
-    private var stale = arrayOfNulls<IntArray>(buffer.lineCount + 16)
+    /** One of [table]'s columns, read and set by line. */
+    private inner class Column<T : Any>(private val column: Int) {
+        @Suppress("UNCHECKED_CAST")
+        operator fun get(line: Int): T? = table[column, line] as T?
+
+        operator fun set(line: Int, value: T?) {
+            table[column, line] = value
+        }
+
+        fun clear() = table.clear(column)
+
+        fun clear(from: Int, to: Int) = table.clear(column, from, to)
+    }
+
+    private val tokens = Column<IntArray>(TOKENS)
+    private val begins = Column<Any>(BEGINS)
+    private val ends = Column<Any>(ENDS)
+    private val stale = Column<IntArray>(STALE)
 
     /** Lines before this one stand as their text and the lines before them say. */
     private var clean = 0
@@ -162,10 +179,11 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
      * file a slice at a time without holding the interface.
      */
     fun tokens(index: Int, budgetNanos: Long = DEFAULT_BUDGET): IntArray {
-        val lexed = if (readUpTo(index, System.nanoTime() + budgetNanos)) tokens[index] ?: EMPTY else stale[index] ?: tokens[index] ?: EMPTY
+        if (index in 0 until table.size) table.touch(index, ++used)
+        val lexed = if (readUpTo(index, System.nanoTime() + budgetNanos)) read(index) ?: EMPTY else stale[index] ?: tokens[index] ?: EMPTY
         val kept = merged[index]
         if (kept != null && mergedFrom[index] === lexed) return kept
-        val marked = stack(stack(stack(marks.getOrNull(index), overlay[index]), searched[index]), linked?.takeIf { it.first == index }?.second) ?: return lexed
+        val marked = stack(stack(stack(marks[index], overlay[index]), searched[index]), linked?.takeIf { it.first == index }?.second) ?: return lexed
         return merge(lexed, marked).also {
             merged[index] = it
             mergedFrom[index] = lexed
@@ -174,9 +192,9 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
 
     // Marks an analysis puts over the lexer's spans, by line, as `[start, end, key]` triples in the order they stack
     // (each painted over those before it), and each line's spans merged with them, with the lexed spans they were merged from.
-    private var marks = arrayOfNulls<IntArray>(buffer.lineCount + 16)
-    private var merged = arrayOfNulls<IntArray>(buffer.lineCount + 16)
-    private var mergedFrom = arrayOfNulls<IntArray>(buffer.lineCount + 16)
+    private val marks = Column<IntArray>(MARKS)
+    private val merged = Column<IntArray>(MERGED)
+    private val mergedFrom = Column<IntArray>(MERGED_FROM)
 
     /**
      * Paints [lineMarks] over the lexer's spans, replacing marks given before: for each line, `[start, end, key id]`
@@ -185,10 +203,9 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
      * given again.
      */
     fun mark(lineMarks: List<IntArray?>) {
-        if (marks.size < buffer.lineCount) grow(buffer.lineCount)
-        java.util.Arrays.fill(marks, null)
-        java.util.Arrays.fill(merged, null)
-        java.util.Arrays.fill(mergedFrom, null)
+        marks.clear()
+        merged.clear()
+        mergedFrom.clear()
         for (line in 0 until minOf(lineMarks.size, buffer.lineCount)) marks[line] = lineMarks[line]?.takeIf { it.isNotEmpty() }
         marksVersion++
     }
@@ -202,7 +219,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
      */
     fun overlay(lineMarks: Map<Int, IntArray>) {
         if (overlay.isEmpty() && lineMarks.isEmpty()) return
-        for (line in overlay.keys + lineMarks.keys) if (line < merged.size) {
+        for (line in overlay.keys + lineMarks.keys) if (line < table.size) {
             merged[line] = null
             mergedFrom[line] = null
         }
@@ -216,7 +233,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     /** Paints [lineMarks] (as [overlay]'s) over every other mark: the find bar's matches. An edit takes them away. */
     fun searched(lineMarks: Map<Int, IntArray>) {
         if (searched.isEmpty() && lineMarks.isEmpty()) return
-        for (line in searched.keys + lineMarks.keys) if (line < merged.size) {
+        for (line in searched.keys + lineMarks.keys) if (line < table.size) {
             merged[line] = null
             mergedFrom[line] = null
         }
@@ -233,7 +250,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         val wanted = key?.let { line to intArrayOf(start, end, it.id) }
         val was = linked
         if (was?.first == wanted?.first && was?.second.contentEquals(wanted?.second)) return
-        for (changed in listOfNotNull(was?.first, wanted?.first)) if (changed < merged.size) {
+        for (changed in listOfNotNull(was?.first, wanted?.first)) if (changed < table.size) {
             merged[changed] = null
             mergedFrom[changed] = null
         }
@@ -251,7 +268,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     fun overlaid(): Map<Int, IntArray> = HashMap(overlay)
 
     /** The marks as they stand now, moved with the edits since they were given: for a highlighter that takes this one's place. */
-    fun marks(): List<IntArray?> = List(buffer.lineCount) { marks.getOrNull(it) }
+    fun marks(): List<IntArray?> = List(buffer.lineCount) { marks[it] }
 
     private val stacks = HashMap<List<Int>, HighlightKey>()
 
@@ -304,6 +321,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     fun stateAt(index: Int): Any {
         if (index == 0) return lexer.start
         readUpTo(index - 1)
+        if (ends[index - 1] == null) read(index - 1)
         return ends[index - 1]!!
     }
 
@@ -318,13 +336,15 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         val last = minOf(index, buffer.lineCount - 1)
         if (last > wanted) wanted = last
         if (last < clean) return true
+        // The line reading goes on from may have let go of its end state ([letGo]): read again.
+        if (clean > 0 && ends[clean - 1] == null) read(clean - 1)
         var state: Any = if (clean == 0) lexer.start else ends[clean - 1]!!
         var i = clean
         while (i <= last) {
             val kept = tokens[i]
             if (kept != null && begins[i] == state) {
                 // Past the change, the lines read before it stand as they were: no need to look at each.
-                if (i >= stableFrom && i < stableTo && stableTo - 1 <= last) {
+                if (i >= stableFrom && i < stableTo && stableTo - 1 <= last && ends[stableTo - 1] != null) {
                     i = stableTo
                     state = ends[i - 1]!!
                     continue
@@ -350,6 +370,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                     ends[i] = run.ends[k]
                     state = run.ends[k]!!
                     i++
+                    if (i and LET_GO_EVERY.toInt() == 0) letGo()
                     continue
                 }
                 if (last - i >= RUN_LINES) {
@@ -401,15 +422,95 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                 }
             }
             linesRead++
+            val was = ends[i]
             tokens[i] = read?.tokens ?: scratch.toArray()
             stale[i] = null
             begins[i] = state
             ends[i] = end
             state = end
             i++
+            if (linesRead and LET_GO_EVERY == 0L) letGo()
+            // A line read again that ends as it did before, where the lines after it stood: they stand still, though
+            // their spans were let go of (kept only near where lines were asked for).
+            if (was != null && was == end && i >= stableFrom && i < stableTo && stableTo - 1 <= last && ends[stableTo - 1] != null) {
+                i = stableTo
+                state = ends[i - 1]!!
+            }
         }
         clean = last + 1
         return true
+    }
+
+    /** Counts the times lines were asked for, to stamp the chunks of the table they are in. */
+    private var used = 0L
+
+    /**
+     * Line [index]'s spans, read before ([index] below [clean]): where they were let go of, read again from the
+     * nearest line before it whose end state is kept, and kept again.
+     */
+    private fun read(index: Int): IntArray? {
+        tokens[index]?.let { return it }
+        if (index >= clean || lexer.documentWide) return null
+        var from = index
+        while (from > 0 && ends[from - 1] == null) from--
+        var state: Any = if (from == 0) lexer.start else ends[from - 1]!!
+        for (i in from..index) {
+            val text = buffer.line(i)
+            scratch.clear()
+            val end = try {
+                lexer.line(text, state, scratch)
+            } catch (thrown: Exception) {
+                failure = thrown
+                scratch.clear()
+                state
+            }
+            linesRead++
+            tokens[i] = scratch.toArray()
+            begins[i] = state
+            ends[i] = end
+            state = end
+        }
+        table.touch(index, ++used)
+        return tokens[index]
+    }
+
+    /**
+     * Keeps the spans of at most [KEPT_CHUNKS] chunks of lines, those asked for last: the others let go of theirs,
+     * keeping the end state of every [KEPT_EVERY]th line (and those reading goes on from), so any line is read again
+     * from at most that many lines before it. A long line's spans are kept: reading it again takes longer than a frame.
+     */
+    private fun letGo() {
+        if (lexer.documentWide) return
+        var held = 0
+        for (c in 0 until table.chunkCount) if (table.holds(c, TOKENS)) held++
+        while (held > KEPT_CHUNKS) {
+            var oldest = -1
+            for (c in 0 until table.chunkCount) if (table.holds(c, TOKENS) && (oldest < 0 || table.chunkStamp(c) < table.chunkStamp(oldest))) oldest = c
+            val first = table.chunkFirst(oldest)
+            val end = first + table.chunkSize(oldest)
+            var long = false
+            for (line in first until end) {
+                if (buffer.line(line).length > LaidLine.LONG_LINE) {
+                    long = true
+                    continue
+                }
+                tokens[line] = null
+                begins[line] = null
+                merged[line] = null
+                mergedFrom[line] = null
+                if ((line + 1) % KEPT_EVERY != 0 && line != clean - 1 && line != stableTo - 1) ends[line] = null
+            }
+            if (long) {
+                // Its long lines keep their spans: not looked at again until asked for.
+                table.touch(first, Long.MAX_VALUE)
+            } else {
+                table.drop(oldest, TOKENS)
+                table.drop(oldest, BEGINS)
+                table.drop(oldest, MERGED)
+                table.drop(oldest, MERGED_FROM)
+            }
+            held--
+        }
     }
 
     /** A long line being read on [LongLines.reader]: its text, the state it begins in and, once [done], what it read. */
@@ -492,28 +593,25 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         val delta = added - removed
         val count = buffer.lineCount
         val oldCount = count - delta
-        if (tokens.size < count) grow(count)
-        moveMarks(change, first, removed, added, oldCount)
+        val lastOld = first + removed - 1
+        val firstMarks = marks[first]
+        val lastMarks = if (lastOld != first) marks[lastOld] else null
+        // The lines changed show what they showed before until they are read again, as near as their lines go.
+        val before = Array(removed) { tokens[first + it] ?: stale[first + it] }
+        // The lines after the change move with it.
+        if (delta > 0) table.insert(first + removed, delta) else if (delta < 0) table.remove(first + added, -delta)
+        check(table.size == count) { "the highlighter's lines and the text's do not agree" }
+        for (column in CHANGED_COLUMNS) table.clear(column, first, first + added)
+        for (j in 0 until added) stale[first + j] = before[minOf(j, removed - 1)]
+        moveMarks(change, first, firstMarks, lastMarks)
         if (overlay.isNotEmpty() || searched.isNotEmpty() || linked != null) {
             overlay = HashMap()
             searched = HashMap()
             linked = null
-            java.util.Arrays.fill(merged, null)
-            java.util.Arrays.fill(mergedFrom, null)
+            merged.clear()
+            mergedFrom.clear()
             marksVersion++
         }
-        // The lines changed show what they showed before until they are read again, as near as their lines go.
-        val before = Array(removed) { tokens[first + it] ?: stale[first + it] }
-        if (delta != 0) {
-            for (array in arrayOf(tokens, begins, ends, stale)) {
-                @Suppress("UNCHECKED_CAST")
-                val a = array as Array<Any?>
-                System.arraycopy(a, first + removed, a, first + added, oldCount - first - removed)
-                if (count < oldCount) java.util.Arrays.fill(a, count, oldCount, null)
-            }
-        }
-        for (array in arrayOf(tokens, begins, ends)) java.util.Arrays.fill(array, first, first + added, null)
-        for (j in 0 until added) stale[first + j] = before[minOf(j, removed - 1)]
         // The lines read before the change and after it stand among themselves, moved with it.
         val oldClean = clean
         if (oldClean > change.oldEnd.line + 1) {
@@ -542,36 +640,15 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         }
     }
 
-    private fun grow(count: Int) {
-        val size = count + count / 4 + 16
-        tokens = tokens.copyOf(size)
-        begins = begins.copyOf(size)
-        ends = ends.copyOf(size)
-        stale = stale.copyOf(size)
-        marks = marks.copyOf(size)
-        merged = merged.copyOf(size)
-        mergedFrom = mergedFrom.copyOf(size)
-    }
-
     /**
      * Moves the marks with [change], as IntelliJ's range markers move: lines after it move with their lines; a mark
      * outside the changed text keeps its place, moved along its line by what the change added or took away; a mark the
      * change falls inside grows or shrinks with it, and text put in at a mark's start or end goes outside the mark; a
      * mark the change takes away, or splits across lines, is dropped.
      */
-    private fun moveMarks(change: TextChange, first: Int, removed: Int, added: Int, oldCount: Int) {
-        val delta = added - removed
-        val lastOld = first + removed - 1
-        val lastNew = first + added - 1
-        val firstMarks = marks[first]
-        val lastMarks = if (lastOld != first) marks[lastOld] else null
-        if (delta != 0) {
-            for (array in arrayOf(marks, merged, mergedFrom)) {
-                System.arraycopy(array, first + removed, array, first + added, oldCount - first - removed)
-                if (oldCount + delta < oldCount) java.util.Arrays.fill(array, oldCount + delta, oldCount, null)
-            }
-        }
-        for (array in arrayOf(marks, merged, mergedFrom)) java.util.Arrays.fill(array, first, first + added, null)
+    private fun moveMarks(change: TextChange, first: Int, firstMarks: IntArray?, lastMarks: IntArray?) {
+        val lastOld = change.oldEnd.line
+        val lastNew = change.newEnd.line
         val from = change.start.column
         val to = change.oldEnd.column
         val end = change.newEnd.column
@@ -609,8 +686,26 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
     private companion object {
         val EMPTY = IntArray(0)
 
+        // The table's columns.
+        const val TOKENS = 0
+        const val BEGINS = 1
+        const val ENDS = 2
+        const val STALE = 3
+        const val MARKS = 4
+        const val MERGED = 5
+        const val MERGED_FROM = 6
+        const val COLUMNS = 7
+
+        /** What a change's own lines let go of: all but what they showed before. */
+        val CHANGED_COLUMNS = intArrayOf(TOKENS, BEGINS, ENDS, MARKS, MERGED, MERGED_FROM)
+
         /** How long asking for a line may spend reading the lines before it, in nanoseconds. */
         const val DEFAULT_BUDGET = 4_000_000L
+
+        /** How many chunks of lines keep their spans ([letGo]), how often an end state is kept past them, and how often reading lets go. */
+        const val KEPT_CHUNKS = 32
+        const val KEPT_EVERY = 64
+        const val LET_GO_EVERY = 4095L
 
         /** The fewest lines left to read that go to the long lines' thread rather than being read in the frame. */
         const val RUN_LINES = 32
