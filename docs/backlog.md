@@ -103,6 +103,18 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-06 18:25: "Fix the gradle-related code resolution issues: it''s still bad." Follows IDE-24 (repo 0 errors); her roshandatingsim not yet checked.'
   accept: 'moonshine-ide --check-resolution gives 0 errors on this repo, the KMP fixture and a fixture shaped as her project (plugin with extension, mavenLocal snapshots, failing configuration).'
+- id: IDE-86
+  title: 'A directory opens without its README holding the first frames'
+  area: perf
+  status: in-progress
+  owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'Coordinator 12-09: take the file tree off the first frame (thought to be 370 ms). Measured (test JVM, window already drawn): the tree reads its rows in 0-3 ms (dittoCODE, moonshine roots) and draws only visible rows (LazyColumn), open directories alone read. The cost is the README opened with the directory in Markdown Live: second frame 360-540 ms cold, 70-250 ms warm (3.4 KB README), 250-400 ms for a 15 KB README with 20 table rows.'
+  accept: 'Frames measured before and after; looks byte-identical.'
+  note: '9f36be8: font families asked of the system once a run; table cells laid out once, word widths only where the table does not fit. Noise on the 4-core container is larger than the gain per open (15 KB README 318-406 -> 247-339 ms). Remaining: cold Compose/Skia work across the page, no single cause (class archive/AOT for cold).'
 - id: IDE-85
   title: 'GradleBuildsTest held-read test is deterministic: no realtime waits'
   area: test
