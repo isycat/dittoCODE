@@ -191,7 +191,7 @@ starts, blocks and lands.
 - id: IDE-35
   title: 'TOML support'
   area: ide
-  status: in-progress
+  status: done (d36e6d7, d2286d5, ff97ee9, 94f52be, c8fd8d6, 3bce4ff, 86f266e, a54e3f6)
   owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -199,7 +199,7 @@ starts, blocks and lands.
   model: opus
   spec: 'Isabella 12-06 18:25: "Support TOML". Lexer, colours, folding, structure, basic interactions; gradle/libs.versions.toml as the first use.'
   accept: 'Lexer conformance tests against the TOML 1.0 spec examples; libs.versions.toml coloured and folded.'
-  notes: 'Bar: docs/toml.md (IntelliJ and Taplo, TOML 1.1). Part 1 d36e6d7 (parser and table rules passing all of toml-test 1.1.0, colours, folding, errors); part 2 d2286d5: Gradle version catalogs (rules checked against Gradle 9.4, go to, usages, completion); part 3 ff97ee9: formatting by Taplo''s own formatter, equal to taplo fmt. Part 4 94f52be: JSON Schema engine (ditto.ide.schema: draft-04 to 2020-12, every required test of the JSON Schema Test Suite); part 5: TOML schemas as Taplo finds them (#:schema, $schema, SchemaStore), marks, completion, hover. part 6 86f266e: schemas named by taplo.toml; part 7: libs. accessors go to their catalog entries. Next structure.'
+  notes: 'Bar: docs/toml.md (IntelliJ and Taplo, TOML 1.1). Part 1 d36e6d7 (parser and table rules passing all of toml-test 1.1.0, colours, folding, errors); part 2 d2286d5: Gradle version catalogs (rules checked against Gradle 9.4, go to, usages, completion); part 3 ff97ee9: formatting by Taplo''s own formatter, equal to taplo fmt. Part 4 94f52be: JSON Schema engine (ditto.ide.schema: draft-04 to 2020-12, every required test of the JSON Schema Test Suite); part 5: TOML schemas as Taplo finds them (#:schema, $schema, SchemaStore), marks, completion, hover. part 6 86f266e: schemas named by taplo.toml; part 7 a54e3f6: libs. accessors go to their catalog entries. Structure moved to IDE-91 (an IDE-wide view).'
 - id: IDE-36
   title: 'CSV and TSV open in a table view with search tools, togglable to the source'
   area: ide
@@ -404,4 +404,15 @@ starts, blocks and lands.
   model: opus
   spec: 'JFR of the packaged start on a directory with a README: the live preview''s text layout was a third of the interface thread. TextLines laid each paragraph out whole, then composed a BasicText per line, which laid it out again.'
   accept: 'Live view text with no inline objects and no links: each line laid out by the same measurer and drawn by TextLines. Pixel-identical on every Markdown capture (MarkdownViewTest, MarkdownLiveTest: 42 pictures, 0 pixels differ), Markdown tests pass; window drawn before and after (alternating starts).'
+
+- id: IDE-91
+  title: 'Structure view: an IDE-wide outline of the open file, fed by every language'
+  area: ide
+  status: in-progress
+  owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
+  priority: P1
+  difficulty: 4
+  model: opus
+  spec: 'Coordinator 12-09 20:47 (from IDE-35 "structure"): an IDE-wide panel, its own editor module (modularity rule), fed by every language. Bar against IntelliJ''s Structure and VS Code''s Outline: follow the caret, filtering, sort, instant updates while typing. Bar written first: docs/structure.md.'
+  accept: 'docs/structure.md bar met per row; every language dittoCODE reads gives its structure; panel checked in the IDE window with screenshots.'
 ```
