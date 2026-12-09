@@ -140,6 +140,10 @@ class Folds(private val buffer: TextBuffer) {
         }
         internal val points = Points(placed, order)
 
+        /** The folds, as [placed] has them, and those collapsed at first: made here, off the interface's thread; [update] takes [folds] as its own. */
+        internal val folds: ArrayList<Fold> = ArrayList<Fold>(placed.size).also { list -> for (p in placed) list += p.fold }
+        internal val byDefault: List<Fold> = placed.filter { it.byDefault }.map { it.fold }
+
         /** The region found from [start] to [end], by search: [placed] is in order of where they start, then outer first. */
         internal fun at(start: Place, end: Place): Fold? {
             var low = 0
@@ -228,9 +232,9 @@ class Folds(private val buffer: TextBuffer) {
         val hand = ArrayList(manuals)
         collapsedFolds.retainAll { it.manual }
         for ((start, end) in wereCollapsed) found.at(start, end)?.let { it.collapsed = true; collapsedFolds += it }
-        if (!given) for (p in found.placed) if (p.byDefault) { p.fold.collapsed = true; collapsedFolds += p.fold }
+        if (!given) for (fold in found.byDefault) { fold.collapsed = true; collapsedFolds += fold }
         if (hand.isEmpty()) {
-            folds = ArrayList<Fold>(found.placed.size).also { list -> for (p in found.placed) list += p.fold }
+            folds = found.folds
             points = found.points
         } else {
             // With regions folded by hand, every region is put in order again with them.
