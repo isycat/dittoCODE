@@ -19,6 +19,7 @@ object SlangLanguage : Language("slang", "Slang", "slang") {
      * a provider's ranges.
      */
     override val folding: ditto.ide.code.FoldingProvider = ditto.ide.code.ProviderFolding { ClangdFolding.lineFolds(it) }
+    override val structure: ditto.ide.structure.StructureProvider get() = ditto.ide.structure.SlangStructure
 
     val KEYWORD = HighlightKey.of("SLANG_KEYWORD", DefaultKeys.KEYWORD)
     val TYPE = HighlightKey.of("SLANG_BUILTIN_TYPE", DefaultKeys.KEYWORD)

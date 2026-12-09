@@ -244,12 +244,47 @@ class StructureTest {
     }
 
     @Test
+    fun slangsTypesHoldTheirMembers() {
+        val text = """
+            import lighting;
+
+            struct Light {
+                float3 colour;
+                float strength;
+                float3 lit(float3 albedo) { float k = strength; return colour * albedo * k; }
+            }
+
+            enum Mode { Lit, Unlit }
+
+            static const float LIMIT = 4.0;
+
+            [shader("fragment")]
+            float4 shade(Light light, float2 uv : TEXCOORD) : SV_Target {
+                float3 c = light.lit(float3(uv, 0));
+                return float4(c, 1.0);
+            }
+        """.trimIndent()
+        assertEquals("""
+            struct Light
+              field colour | float3
+              field strength | float
+              function lit | float3 (float3 albedo)
+            enum Mode
+              enum_entry Lit
+              enum_entry Unlit
+            constant LIMIT | float
+            function shade | float4 (Light light, float2 uv : TEXCOORD)
+        """.trimIndent() + "\n", outline(SlangStructure, text))
+    }
+
+    @Test
     fun noReaderThrowsOnTextHalfTyped() {
         val samples = mapOf(
             MarkdownStructure to "---\nx: 1\n---\n# A `b`\nSetext\n===\n## C ##\n",
             JsonStructure to "{ \"a\": [1, {\"b\": tru}], // c\n \"d\": {\"e\": null} }",
             YamlStructure to "a: 1\nb:\n  - c: [1, 2]\n  - {d: e}\n---\nf: &x g\nh: *x\n",
             TomlStructure to "a = 1\n[b.c]\nd = { e = [1, { f = 2 }] }\n[[g]]\nh = 'i'\n",
+            SlangStructure to "struct A { float b; float c(int d) { return d; } }\nenum E { F, G }\nfloat4 h(A a) : SV_Target { return 1; }\n",
             RustStructure to "mod a { struct B { c: u8 } impl B { fn d(&self) -> u8 { 1 } } enum E { F(u8) } }\n// région: g\n",
             KotlinStructure to "class A(val b: Int) { fun c(d: Int): Int = d\n companion object { val e = 1 } }\nenum class F { G { } }\n",
         )
