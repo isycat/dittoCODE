@@ -1,0 +1,1 @@
+SchemaStore (https://github.com/SchemaStore/schemastore, Apache-2.0), fetched 2026-12-09: cargo.json as https://www.schemastore.org/cargo.json serves it, and the TOML entries of https://www.schemastore.org/api/json/catalog.json (catalog-toml.json), as test input.

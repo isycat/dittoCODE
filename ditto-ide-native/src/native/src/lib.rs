@@ -110,3 +110,28 @@ pub extern "system" fn Java_ditto_ide_toml_TomlFormat_taplo(
         out
     }
 }
+
+/// The schema a Taplo configuration (its text and directory) gives the file at [path], all UTF-8 (`toml_format::config_schema`):
+/// `n` none, `o` schemas off, `u` and a URL, `p` and a path, `e` and why the configuration could not be read; null where a text is not UTF-8.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_ditto_ide_toml_TomlFormat_schema(env: *mut JNIEnv, _class: jclass, path: jbyteArray, config: jbyteArray, config_dir: jbyteArray) -> jbyteArray {
+    unsafe {
+        let string = |array: jbyteArray| bytes(env, array).map(String::from_utf8);
+        let (Some(Ok(path)), Some(Ok(config)), Some(Ok(dir))) = (string(path), string(config), string(config_dir)) else { return std::ptr::null_mut() };
+        let reading = std::thread::Builder::new().stack_size(PARSE_STACK).spawn(move || toml_format::config_schema(Path::new(&path), &config, Path::new(&dir)));
+        let Ok(Ok(result)) = reading.map(|thread| thread.join()) else { return std::ptr::null_mut() };
+        let answer = match result {
+            Ok(toml_format::ConfigSchema::None) => b"n".to_vec(),
+            Ok(toml_format::ConfigSchema::Off) => b"o".to_vec(),
+            Ok(toml_format::ConfigSchema::Url(u)) => [b"u".as_slice(), u.as_bytes()].concat(),
+            Ok(toml_format::ConfigSchema::Path(p)) => [b"p".as_slice(), p.as_bytes()].concat(),
+            Err(why) => [b"e".as_slice(), why.as_bytes()].concat(),
+        };
+        let jni = &**env;
+        let out = (jni.v1_1.NewByteArray)(env, answer.len() as jsize);
+        if !out.is_null() {
+            (jni.v1_1.SetByteArrayRegion)(env, out, 0, answer.len() as jsize, answer.as_ptr() as *const jbyte);
+        }
+        out
+    }
+}

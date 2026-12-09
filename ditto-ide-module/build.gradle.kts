@@ -19,6 +19,7 @@ dependencies {
     testImplementation(testFixtures(project(":ditto-ide")))
     testImplementation(kotlin("test"))
     testImplementation(libs.compose.ui.test)
+    testImplementation(libs.kotlinx.serialization.json)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testRuntimeOnly(libs.skiko.windows)
     testRuntimeOnly(libs.skiko.linux)
@@ -33,5 +34,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("ditto.ide.gradle.read", "false")
     // Nothing a test opens shows on the screen of whoever uses the machine.
     systemProperty("toolkit.offScreen", "true")
+    // Writes the key presets anew from their sources (KeyPresetsTest): -Pditto.ide.keys.write=<directory>.
+    providers.gradleProperty("ditto.ide.keys.write").orNull?.let { systemProperty("ditto.ide.keys.write", it) }
     useJUnitPlatform()
 }

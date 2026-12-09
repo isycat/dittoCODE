@@ -58,6 +58,9 @@ abstract class Language(
     /** How its fold regions are found; null where it has none. */
     open val folding: FoldingProvider? = null
 
+    /** How its structure view reads a file's outline; null where it has none. */
+    open val structure: ditto.ide.structure.StructureProvider? = null
+
     /** A lexer that reads the whole of [buffer] at once, where the language colours that way outside VS Code themes; null for a line lexer. */
     open fun documentLexer(buffer: TextBuffer): Lexer? = null
 

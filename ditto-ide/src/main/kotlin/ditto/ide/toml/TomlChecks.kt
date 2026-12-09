@@ -2,14 +2,16 @@ package ditto.ide.toml
 
 /**
  * Every problem of a TOML document, as the editor marks them: its syntax's errors, the errors of the rules that join
- * its tables ([TomlTables]), and in a version [catalog] what Gradle would stop on ([TomlCatalog]), in the text's order.
+ * its tables ([TomlTables]), in a version [catalog] what Gradle would stop on ([TomlCatalog]), and what it breaks of
+ * its [schema] ([TomlSchema]), in the text's order.
  */
 object TomlChecks {
-    fun problems(text: CharSequence, catalog: Boolean = false): List<TomlError> {
-        val syntax = TomlSyntax.read(text)
-        val tables = TomlTables.of(syntax)
-        val found = syntax.errors + tables.errors + if (catalog) TomlCatalog.read(tables).problems else emptyList()
-        return found.sortedBy { it.start }.map { visible(text, it) }
+    fun problems(text: CharSequence, catalog: Boolean = false): List<TomlError> = TomlSyntax.read(text).let { problems(it, TomlTables.of(it), catalog) }
+
+    /** [syntax]'s problems, with [schema]'s (those of [TomlSchemas.problems]). */
+    fun problems(syntax: TomlSyntax, tables: TomlTables, catalog: Boolean = false, schema: List<TomlError> = emptyList()): List<TomlError> {
+        val found = syntax.errors + tables.errors + (if (catalog) TomlCatalog.read(tables).problems else emptyList()) + schema
+        return found.sortedBy { it.start }.map { visible(syntax.text, it) }
     }
 
     /** A problem of no width covers the character it stands at, or at a line's end the one before, so it shows. */

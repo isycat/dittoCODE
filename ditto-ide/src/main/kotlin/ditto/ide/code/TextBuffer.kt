@@ -283,6 +283,42 @@ class TextBuffer(text: String = "") {
         return blocks[b]!!.lengthOf(index - firstLines[b])
     }
 
+    /** Where line [index]'s first character that is no space or tab stands, or -1 where it holds only those. */
+    fun indentOf(index: Int): Int {
+        if (index < 0 || index >= lineCount) throw IndexOutOfBoundsException("line $index of $lineCount")
+        val b = blockOf(index)
+        return blocks[b]!!.region(index - firstLines[b]) { line, start, end ->
+            var i = start
+            while (i < end && (line[i] == ' ' || line[i] == '\t')) i++
+            if (i == end) -1 else i - start
+        }
+    }
+
+    /**
+     * The last line before [line], and no further up than [limit] lines, indented less than [indent] ([indentOf]), lines
+     * of only spaces and tabs passed over; -1 where there is none. Read in place, a block at a time, each line only as
+     * far as [indent].
+     */
+    fun lessIndented(line: Int, indent: Int, limit: Int = Int.MAX_VALUE): Int {
+        var i = minOf(line, lineCount) - 1
+        val top = maxOf(0, line - limit)
+        while (i >= top) {
+            val b = blockOf(i)
+            val block = blocks[b]!!
+            val first = firstLines[b]
+            for (k in i - first downTo maxOf(0, top - first)) {
+                val at = block.region(k) { text, start, end ->
+                    var j = start
+                    while (j < end && j - start < indent && (text[j] == ' ' || text[j] == '\t')) j++
+                    if (j == end) -1 else j - start
+                }
+                if (at in 0 until indent) return first + k
+            }
+            i = first - 1
+        }
+        return -1
+    }
+
     // Reads counted, for which blocks were read longest ago; the blocks holding a string per line, at most [UNPACKED].
     private var reads = 0L
     private val unpacked = ArrayList<Block>()
@@ -440,7 +476,7 @@ class TextBuffer(text: String = "") {
     }
 
     /** Lines as a [snapshot] holds them: blocks no change touches again. */
-    private class Lines(val blocks: Array<Block>, val firsts: IntArray, override val size: Int) : AbstractList<String>(), RandomAccess {
+    internal class Lines(val blocks: Array<Block>, val firsts: IntArray, override val size: Int) : AbstractList<String>(), RandomAccess {
         private var last = 0
 
         override fun get(index: Int): String {
@@ -453,6 +489,26 @@ class TextBuffer(text: String = "") {
             // Never unpacks: a string made for this read alone where the block is packed.
             return blocks[b].line(index - firsts[b])
         }
+
+        /** How long line [index] is, making nothing. */
+        fun lengthOf(index: Int): Int {
+            val b = blockOf(index)
+            return blocks[b].lengthOf(index - firsts[b])
+        }
+
+        /** The block holding line [index], found from the one found last. */
+        fun blockOf(index: Int): Int {
+            if (index < 0 || index >= size) throw IndexOutOfBoundsException("line $index of $size")
+            var b = last
+            if (index < firsts[b] || index >= firsts[b] + blocks[b].count) {
+                b = search(firsts, blocks.size, index)
+                last = b
+            }
+            return b
+        }
+
+        /** Block [b]'s lines packed, joined by `\n`, or null where it holds a string per line. */
+        fun packedText(b: Int): String? = blocks[b].packed
     }
 
     /** [place] brought inside the text: its line within the lines, its column within its line. */

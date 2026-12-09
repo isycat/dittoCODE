@@ -29,8 +29,26 @@ data class SlangSymbol(
     val file: Path? = null,
 )
 
-/** A file's declarations, and the modules it imports as written: `render.material` or `"common.slang"`. */
-class SlangDeclarations(val symbols: List<SlangSymbol>, val imports: List<String>)
+/**
+ * A file's declarations, and the modules it imports as written: `render.material` or `"common.slang"`; and where its
+ * comments and strings are, [quiet]: pairs of a start and the last offset a caret in it may be at.
+ */
+class SlangDeclarations(val symbols: List<SlangSymbol>, val imports: List<String>, private val quiet: IntArray = IntArray(0)) {
+    /** Whether a caret at [offset] is in a comment or a string, where no names are completed. */
+    fun inCommentOrString(offset: Int): Boolean {
+        var low = 0
+        var high = quiet.size / 2 - 1
+        while (low <= high) {
+            val middle = (low + high) ushr 1
+            when {
+                quiet[2 * middle] >= offset -> high = middle - 1
+                quiet[2 * middle + 1] < offset -> low = middle + 1
+                else -> return true
+            }
+        }
+        return false
+    }
+}
 
 /** A word completion offers: put in place of what was typed of it, with what it is and its detail beside it. */
 data class SlangCompletion(val text: String, val kind: SlangSymbolKind?, val detail: String)
@@ -64,7 +82,8 @@ object SlangDeclarationReader {
     private class Scope(val body: Body, val owner: String?, val start: Int, val end: Int)
 
     fun read(text: String, file: Path? = null): SlangDeclarations {
-        val tokens = lex(text)
+        val quiet = IntArrayList()
+        val tokens = lex(text, quiet)
         val lines = lineStarts(text)
         val symbols = ArrayList<SlangSymbol>()
         val imports = ArrayList<String>()
@@ -136,7 +155,7 @@ object SlangDeclarationReader {
             if (from >= to || from >= tokens.size) return ""
             val start = tokens[from].at
             val end = tokens.getOrNull(to - 1)?.let { it.at + it.text.length } ?: text.length
-            return text.substring(start, end.coerceAtLeast(start)).replace(Regex("\\s+"), " ").trim()
+            return text.substring(start, end.coerceAtLeast(start)).replace(SPACES, " ").trim()
         }
 
         /** A type at [index]: a name with its generic arguments, as `ConstantBuffer<Glow>`; the index past it, or null. */
@@ -331,8 +350,24 @@ object SlangDeclarationReader {
             }
             i = k
         }
-        return SlangDeclarations(symbols, imports)
+        return SlangDeclarations(symbols, imports, quiet.toArray())
     }
+
+    private class IntArrayList {
+        private var items = IntArray(16)
+        private var size = 0
+
+        fun add(start: Int, last: Int) {
+            if (size + 2 > items.size) items = items.copyOf(items.size * 2)
+            items[size++] = start
+            items[size++] = last
+        }
+
+        fun toArray(): IntArray = items.copyOf(size)
+    }
+
+    private val SPACES = Regex("\\s+")
+    private val INCLUDE = Regex("""^#\s*include\s*"([^"]+)"""")
 
     private fun lineStarts(text: String): IntArray {
         val starts = ArrayList<Int>().apply { add(0) }
@@ -341,7 +376,7 @@ object SlangDeclarationReader {
     }
 
     /** Slang's tokens: names, numbers, strings (their text without quotes) and single marks; no comments or directives but `#include`. */
-    private fun lex(text: String): List<Lexeme> {
+    private fun lex(text: String, quiet: IntArrayList): List<Lexeme> {
         val tokens = ArrayList<Lexeme>()
         var i = 0
         var lineStart = true
@@ -357,11 +392,19 @@ object SlangDeclarationReader {
                     i++
                     continue
                 }
-                text.startsWith("//", i) -> i = text.indexOf('\n', i).let { if (it < 0) text.length else it }
-                text.startsWith("/*", i) -> i = text.indexOf("*/", i + 2).let { if (it < 0) text.length else it + 2 }
+                text.startsWith("//", i) -> {
+                    val end = text.indexOf('\n', i).let { if (it < 0) text.length else it }
+                    quiet.add(i, end)
+                    i = end
+                }
+                text.startsWith("/*", i) -> {
+                    val close = text.indexOf("*/", i + 2)
+                    quiet.add(i, if (close < 0) text.length else close + 1)
+                    i = if (close < 0) text.length else close + 2
+                }
                 c == '#' && lineStart -> {
                     val end = text.indexOf('\n', i).let { if (it < 0) text.length else it }
-                    Regex("""^#\s*include\s*"([^"]+)"""").find(text.substring(i, end))?.let { match ->
+                    INCLUDE.find(text.substring(i, end))?.let { match ->
                         tokens += Lexeme(Token.NAME, "__include", i)
                         tokens += Lexeme(Token.STRING, match.groupValues[1], i + match.groups[1]!!.range.first)
                         tokens += Lexeme(Token.MARK, ";", end)
@@ -371,6 +414,7 @@ object SlangDeclarationReader {
                 c == '"' -> {
                     var j = i + 1
                     while (j < text.length && text[j] != '"' && text[j] != '\n') j += if (text[j] == '\\') 2 else 1
+                    quiet.add(i, j.coerceAtMost(text.length))
                     tokens += Lexeme(Token.STRING, text.substring(i + 1, j.coerceAtMost(text.length)), i + 1)
                     i = (j + 1).coerceAtMost(text.length)
                 }
@@ -423,7 +467,8 @@ class SlangIndex(private val assets: Path, private val modules: List<Path>, priv
         unsaved(file)?.let { return SlangDeclarationReader.read(it, file) }
         val time = runCatching { Files.getLastModifiedTime(file) }.getOrNull() ?: return null
         synchronized(read) { read[file]?.takeIf { it.first == time }?.let { return it.second } }
-        val declarations = runCatching { SlangDeclarationReader.read(file.readText(), file) }.getOrNull() ?: return null
+        // As the editor holds it, its line ends `\n`, so a declaration's offset is where the editor opens it.
+        val declarations = runCatching { SlangDeclarationReader.read(file.readText().replace("\r\n", "\n").replace('\r', '\n'), file) }.getOrNull() ?: return null
         synchronized(read) { read[file] = time to declarations }
         return declarations
     }
@@ -433,7 +478,7 @@ class SlangIndex(private val assets: Path, private val modules: List<Path>, priv
      * modules it imports and theirs, each with its file.
      */
     fun visible(file: Path, text: String): List<SlangSymbol> {
-        val own = SlangDeclarationReader.read(text)
+        val own = own(text)
         val found = ArrayList(own.symbols)
         val seen = HashSet<Path>().apply { add(file.toAbsolutePath().normalize()) }
         val pending = ArrayDeque(own.imports.map { it to file.parent })
@@ -447,6 +492,18 @@ class SlangIndex(private val assets: Path, private val modules: List<Path>, priv
         }
         return found
     }
+
+    /** Whether a caret at [offset] in [text], a shader's content, is in a comment or a string. */
+    fun inCommentOrString(text: String, offset: Int): Boolean = own(text).inCommentOrString(offset)
+
+    /** The shader text last read and what it declares: completion and Ctrl+hover ask again and again of one text. */
+    private class Own(val text: String, val declarations: SlangDeclarations)
+
+    @Volatile
+    private var lastOwn: Own? = null
+
+    private fun own(text: String): SlangDeclarations =
+        lastOwn?.takeIf { it.text === text }?.declarations ?: SlangDeclarationReader.read(text).also { lastOwn = Own(text, it) }
 
     /** The modules the shader at [file] imports, and theirs, however deep: the project's and the engine's, absolute. */
     fun imports(file: Path): Set<Path> {

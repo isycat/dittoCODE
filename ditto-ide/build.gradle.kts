@@ -35,6 +35,8 @@ sourceSets.main { output.dir(mapOf("builtBy" to onigurumaMachine), onigurumaMach
 // extension API (docs/editor.md, Modules), and the editor knows it not at all; the editor ships it as a bundled module.
 // The code editors: what the IDE as an editor module (ditto-ide-module) and dittoCODE (ditto-ide-app) are built on.
 dependencies {
+    // The services a host in another runtime calls (KotlinChecks), implemented here (JvmKotlinChecks).
+    implementation(project(":ditto-ide-services"))
     api(libs.toolkit.ui)
     api(libs.toolkit.files)
     // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
@@ -175,7 +177,7 @@ tasks.withType<Test>().configureEach {
     // A flight recording of the tests, for finding where measures spend their time (-Pditto.ide.jfr=<file>).
     providers.gradleProperty("ditto.ide.jfr").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }
     // The editing measures, run when asked (-Pditto.ide.bench=true), with the editor as it was (bench.old) and where to write them.
-    for (name in listOf("ditto.ide.bench", "ditto.ide.bench.old", "ditto.ide.bench.out", "ditto.ide.vscode", "ditto.ide.jetbrains", "ditto.ide.jetbrains.report", "ditto.ide.jetbrains.all", "ditto.ide.jetbrains.islands", "ditto.ide.jetbrains.classpath", "ditto.ide.jetbrains.context", "ditto.ide.jetbrains.carets", "ditto.ide.jetbrains.intentions", "ditto.ide.jetbrains.folding", "ditto.ide.vscode.folding", "ditto.ide.slang.format", "ditto.ide.markdown.format", "ditto.ide.bench.histogram", "ditto.ide.bench.corpus", "ditto.ide.record", "ditto.ide.conformance.only")) providers.gradleProperty(name).orNull?.let { systemProperty(name, it) }
+    for (name in listOf("ditto.ide.bench", "ditto.ide.bench.old", "ditto.ide.bench.out", "ditto.ide.vscode", "ditto.ide.jetbrains", "ditto.ide.jetbrains.report", "ditto.ide.jetbrains.all", "ditto.ide.jetbrains.islands", "ditto.ide.jetbrains.classpath", "ditto.ide.jetbrains.context", "ditto.ide.jetbrains.carets", "ditto.ide.jetbrains.intentions", "ditto.ide.jetbrains.folding", "ditto.ide.vscode.folding", "ditto.ide.slang.format", "ditto.ide.markdown.format", "ditto.ide.bench.histogram", "ditto.ide.bench.corpus", "ditto.ide.bench.giant", "ditto.ide.bench.only", "ditto.ide.bench.parts", "ditto.ide.record", "ditto.ide.conformance.only")) providers.gradleProperty(name).orNull?.let { systemProperty(name, it) }
 }
 
 // On the JUnit Platform, whose Jupiter engine runs a class marked to run concurrently on threads of its own beside the

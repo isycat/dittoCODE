@@ -1,0 +1,1 @@
+The JSON Schema meta-schemas (https://json-schema.org, drafts 04, 06, 07, 2019-09 and 2020-12), as json-schema.org serves them, named by their URL path. Code components of the JSON Schema specification: BSD-3-Clause, LICENSE.txt beside this file.

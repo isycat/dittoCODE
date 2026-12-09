@@ -623,6 +623,13 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
         const val INTRODUCE_VARIABLE = "introduce-variable"
         const val EXTRACT_FUNCTION = "extract-function"
         const val INLINE = "inline"
+        const val FIND = "find"
+        const val REPLACE = "replace"
+        const val FIND_NEXT = "find-next"
+        const val FIND_PREVIOUS = "find-previous"
+        const val FIND_IN_FILES = "find-in-files"
+        const val COMPLETE = "complete"
+        const val SHOW_INTENTIONS = "show-intentions"
     }
 }
 

@@ -29,6 +29,12 @@ import toolkit.ui.spell.SpellWord
 class CodeCommands(
     val goToDefinition: ((Place) -> Unit)? = null, val rename: (() -> Unit)? = null, val findUsages: ((Place) -> Unit)? = null,
     val introduceVariable: (() -> Unit)? = null, val extractFunction: (() -> Unit)? = null, val inline: (() -> Unit)? = null,
+    val find: ((replace: Boolean) -> Unit)? = null, val findStep: ((forward: Boolean) -> Unit)? = null, val findInFiles: (() -> Unit)? = null,
+    val complete: (() -> Unit)? = null, val showIntentions: (() -> Unit)? = null,
+    /** Whether the find bar shows, which find next and previous step through. */
+    val findShown: () -> Boolean = { false },
+    /** Whether intentions can be listed now: one caret, a writable file, nothing else under way. */
+    val intentionsUsable: () -> Boolean = { true },
 )
 
 /**

@@ -115,6 +115,7 @@ class HighlighterTest {
             assertTrue(highlighter.readingLongLine && !highlighter.caughtUp, "the long line is being read on a thread of its own")
             assertEquals(0, highlighter.tokens(1).size, "until it is read, it shows what it had: nothing yet")
             assertEquals(0, highlighter.tokens(2).size, "the line after it, which begins where it ends, waits for it")
+            assertTrue(highlighter.tokens(2, guess = true).isNotEmpty(), "drawn, it shows colours guessed from its indent until it is read")
             assertTrue(highlighter.tokens(0).isNotEmpty())
         }
         readAll(highlighter)
@@ -266,5 +267,29 @@ class HighlighterTest {
             }
         }
     }
-}
 
+    @Test
+    fun linesFarAheadOfReadingShowColoursGuessedFromTheirIndentThenTheirOwn() {
+        val text = buildString {
+            append("{\n  \"items\": [\n")
+            repeat(60_000) { append("    {\n      \"id\": $it,\n      \"name\": \"n$it\",\n      \"on\": true\n    },\n") }
+            append("    {}\n  ]\n}")
+        }
+        val buffer = TextBuffer(text)
+        val highlighter = Highlighter(buffer, JsonLanguage.lexer())
+        val exact = Highlighter(TextBuffer(text), JsonLanguage.lexer())
+        val far = buffer.lineCount - 4
+        // Asked with no time to read: guessed, and for JSON laid out so, as its own reading gives them.
+        for (line in far - 6..far) {
+            val guessed = highlighter.tokens(line, budgetNanos = 0, guess = true)
+            assertTrue(guessed.isNotEmpty(), "line $line coloured")
+            exact.readUpTo(line)
+            assertContentEquals(exact.tokens(line), guessed, "line $line")
+        }
+        // Only a view drawing a line asks for a guess; a reader of many lines gets nothing until they are read.
+        assertEquals(0, Highlighter(TextBuffer(text), JsonLanguage.lexer()).tokens(far, budgetNanos = 0).size)
+        // An edit lets the guesses go.
+        buffer.replace(Place(far, 6), Place(far, 6), "x")
+        assertTrue(highlighter.tokens(far, budgetNanos = 0, guess = true).isNotEmpty())
+    }
+}

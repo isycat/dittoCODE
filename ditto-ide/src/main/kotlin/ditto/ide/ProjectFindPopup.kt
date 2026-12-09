@@ -173,7 +173,7 @@ class ProjectFindState(
 
     /** Ctrl+Shift+F from an editor: opens it with what [editor] has selected. */
     fun editorKey(event: KeyEvent, editor: CodeEditor): Boolean {
-        if (event.type != KeyEventType.KeyDown) return false
+        if (event.type != KeyEventType.KeyDown || CodeEditor.FIND_IN_FILES in editor.keymapCommands) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
         if (!(control && event.isShiftPressed && event.key == Key.F)) return false
         open(editor.primary.takeIf { !it.empty }?.let(editor::selected))

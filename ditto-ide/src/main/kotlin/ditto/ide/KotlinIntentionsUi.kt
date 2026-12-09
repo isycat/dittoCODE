@@ -88,7 +88,8 @@ class KotlinIntentionsUi(
     private var known: Triple<Long, Place, List<KotlinIntentions.Action>>? = null
 
     /** Whether the list may open here: one caret, the text editable, nothing else holding the keys. */
-    private val usable: Boolean get() = !editor.readOnly && editor.selections.size == 1 && !busy()
+    /** Whether the list can open now: a writable file, one caret, nothing else under way. */
+    val usable: Boolean get() = !editor.readOnly && editor.selections.size == 1 && !busy()
 
     /** Follows the caret and the analyses: the bulb where there are actions, the list closed once the caret moves. */
     suspend fun follow() {
@@ -213,7 +214,7 @@ class KotlinIntentionsUi(
                 }
             }
         }
-        if (event.key == Key.Enter && event.isAltPressed && !event.isCtrlPressed && !event.isShiftPressed && !event.isMetaPressed && usable) {
+        if (event.key == Key.Enter && event.isAltPressed && !event.isCtrlPressed && !event.isShiftPressed && !event.isMetaPressed && usable && CodeEditor.SHOW_INTENTIONS !in editor.keymapCommands) {
             show()
             return true
         }

@@ -11,6 +11,16 @@ import ditto.ide.yaml.YamlTokenTypes.TEXT
 import ditto.ide.yaml.YamlTokenTypes.WHITESPACE
 
 /** The kinds of node IntelliJ IDEA's YAML parser makes (its YAMLElementTypes, idea/253.30387.90). */
+/** A set of YAML kinds, as a mask of their [YamlType.bit]s: asking whether one holds a kind costs an `and`. */
+@JvmInline
+internal value class YamlTypes(private val bits: Long) {
+    operator fun contains(type: YamlType?): Boolean = type != null && bits and type.bit != 0L
+    operator fun plus(other: YamlTypes): YamlTypes = YamlTypes(bits or other.bits)
+    operator fun plus(type: YamlType): YamlTypes = YamlTypes(bits or type.bit)
+}
+
+internal fun typesOf(vararg types: YamlType): YamlTypes = YamlTypes(types.fold(0L) { bits, type -> bits or type.bit })
+
 internal object YamlElements {
     val FILE = YamlType("FILE")
     val ERROR = YamlType("ERROR_ELEMENT")
@@ -29,14 +39,14 @@ internal object YamlElements {
     val ANCHOR_NODE = YamlType("Anchor node")
     val ALIAS_NODE = YamlType("Alias node")
 
-    val EOL_ELEMENTS = setOf(EOL, SCALAR_EOL)
-    val SPACE_ELEMENTS = EOL_ELEMENTS + setOf(WHITESPACE, INDENT)
+    val EOL_ELEMENTS = typesOf(EOL, SCALAR_EOL)
+    val SPACE_ELEMENTS = EOL_ELEMENTS + typesOf(WHITESPACE, INDENT)
     val BLANK_ELEMENTS = SPACE_ELEMENTS + COMMENT
-    val SCALAR_VALUES = setOf(YamlTokenTypes.SCALAR_LIST, YamlTokenTypes.SCALAR_TEXT, TEXT, YamlTokenTypes.SCALAR_STRING, YamlTokenTypes.SCALAR_DSTRING, SCALAR_LIST_VALUE)
+    val SCALAR_VALUES = typesOf(YamlTokenTypes.SCALAR_LIST, YamlTokenTypes.SCALAR_TEXT, TEXT, YamlTokenTypes.SCALAR_STRING, YamlTokenTypes.SCALAR_DSTRING, SCALAR_LIST_VALUE)
 
     /** The values (IntelliJ's YAMLValue): compound ones and scalars, and aliases. */
-    val COMPOUND = setOf(COMPOUND_VALUE, MAPPING, SEQUENCE, HASH, ARRAY)
-    val SCALARS = setOf(SCALAR_LIST_VALUE, SCALAR_TEXT_VALUE, SCALAR_PLAIN_VALUE, SCALAR_QUOTED_STRING)
+    val COMPOUND = typesOf(COMPOUND_VALUE, MAPPING, SEQUENCE, HASH, ARRAY)
+    val SCALARS = typesOf(SCALAR_LIST_VALUE, SCALAR_TEXT_VALUE, SCALAR_PLAIN_VALUE, SCALAR_QUOTED_STRING)
     val VALUES = COMPOUND + SCALARS + ALIAS_NODE
 }
 
@@ -101,6 +111,18 @@ internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}) {
     fun type(token: Int): YamlType = YamlKinds.type(kind(token))
     fun start(token: Int): Int = starts[token ushr SHIFT][token and MASK]
     fun end(token: Int): Int = if (token + 1 < count) start(token + 1) else length
+
+    /** The token that holds [offset] (from its start to before its end), the last one at the text's end; -1 where there is none. */
+    fun at(offset: Int): Int {
+        if (count == 0 || offset < 0) return -1
+        var low = 0
+        var high = count - 1
+        while (low < high) {
+            val middle = (low + high + 1) ushr 1
+            if (start(middle) <= offset) low = middle else high = middle - 1
+        }
+        return low
+    }
 
     private companion object {
         const val SHIFT = 16
@@ -201,7 +223,7 @@ internal sealed class YamlNode {
         }
     }
 
-    class Composite(private val tree: YamlTree, val id: Int, override val parent: Composite?) : YamlNode() {
+    class Composite(val tree: YamlTree, val id: Int, override val parent: Composite?) : YamlNode() {
         override val type: YamlType get() = YamlKinds.type(tree.kinds[id].toInt())
         override val start: Int get() = tree.offset(tree.firstTokens[id])
         override val end: Int get() = tree.offset(tree.endTokens[id])
@@ -508,7 +530,7 @@ internal class YamlParser(private val builder: YamlBuilder) {
     private var eolSeen = false
     private var indent = 0
     private var afterLastEol: YamlBuilder.Marker? = null
-    private val stopTokens = ArrayList<Set<YamlType>>()
+    private val stopTokens = ArrayList<YamlTypes>()
 
     fun parse(): YamlNode {
         val file = mark()
@@ -750,10 +772,10 @@ internal class YamlParser(private val builder: YamlBuilder) {
     private fun parseExplicitKeyValue(indent: Int): YamlType {
         var addition = shorthandIndentAddition()
         advance()
-        if (stopTokens.isNotEmpty() && stopTokens.last() === HASH_STOP && tokenType() === YamlTokenTypes.SCALAR_KEY) {
+        if (stopTokens.isNotEmpty() && stopTokens.last() == HASH_STOP && tokenType() === YamlTokenTypes.SCALAR_KEY) {
             parseScalarKeyValue(indent)
         } else {
-            stopTokens += setOf(COLON)
+            stopTokens += typesOf(COLON)
             eolSeen = false
             parseBlockNode(indent + addition, false)
             stopTokens.removeAt(stopTokens.lastIndex)
@@ -885,7 +907,7 @@ internal class YamlParser(private val builder: YamlBuilder) {
     }
 
     private companion object {
-        val HASH_STOP = setOf(YamlTokenTypes.RBRACE, YamlTokenTypes.COMMA)
-        val ARRAY_STOP = setOf(YamlTokenTypes.RBRACKET, YamlTokenTypes.COMMA)
+        val HASH_STOP = typesOf(YamlTokenTypes.RBRACE, YamlTokenTypes.COMMA)
+        val ARRAY_STOP = typesOf(YamlTokenTypes.RBRACKET, YamlTokenTypes.COMMA)
     }
 }

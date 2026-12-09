@@ -22,69 +22,180 @@ import ditto.ide.yaml.YamlTokenTypes.TEXT
  * shortened to 20 characters, `# ...`, `---`.
  */
 object YamlFolding : FoldingProvider {
-    override fun regions(given: CharSequence): List<FoldRegion> {
+    override fun regions(given: CharSequence): List<FoldRegion> = regions(given, SIDE_BY_SIDE)
+
+    /** The regions, a node of [sideBySide] composite children or more having them read side by side in parts of that many. */
+    internal fun regions(given: CharSequence, sideBySide: Int): List<FoldRegion> {
         // Read where it lies, with no copy: a huge file's copy would be one more of its size at each pass.
         val text = given
         // A pass over a text that has changed since stops where it is.
         val cancelled = (given as? ditto.ide.code.LinesText)?.let { lines -> { lines.ensureActive() } } ?: {}
-        val root = YamlParser(YamlBuilder(text, cancelled)).parse()
-        var visited = 0
-        val out = ArrayList<FoldRegion>()
+        val root = YamlParser(YamlBuilder(text, cancelled)).parse() as YamlNode.Composite
+        val walk = Walk(root.tree, text, cancelled, sideBySide)
         // Documents stand only under the file (YamlParser.parseFile).
-        val documents = root.children.count { it.type === YamlElements.DOCUMENT }
-        fun collect(node: YamlNode) {
-            if (++visited and 0xFFFF == 0) cancelled()
-            if (node.end - node.start < 2) return
-            val type = node.type
+        walk.documents = root.children.count { it.type === YamlElements.DOCUMENT }
+        return walk.regions(0)
+    }
+
+    /**
+     * The regions under the tree's composite nodes, read from its arrays with no node made but for a region's
+     * placeholder; a node with many children has them read side by side on the common pool, in order.
+     */
+    private class Walk(val tree: YamlTree, val text: CharSequence, val cancelled: () -> Unit, val sideBySide: Int) {
+        var documents = 0
+        val tokens = tree.tokens
+        val comment = YamlKinds.of(COMMENT)
+
+        fun regions(node: Int): List<FoldRegion> = ArrayList<FoldRegion>().also { collect(node, it) }
+
+        fun type(node: Int): YamlType = YamlKinds.type(tree.kinds[node].toInt())
+
+        fun collect(node: Int, out: MutableList<FoldRegion>) {
+            if (node and 0xFFFF == 0) cancelled()
+            val start = tree.offset(tree.firstTokens[node])
+            val end = tree.offset(tree.endTokens[node])
+            if (end - start < 2) return
+            val type = type(node)
             if (type === YamlElements.DOCUMENT) {
-                if (documents > 1) out += FoldRegion(node.start, node.end, "---")
-            } else if (type in SCALARS && multiline(node, text) ||
-                type === YamlElements.KEY_VALUE_PAIR && keyValueValue(node)?.type in COMPOUND ||
-                type === YamlElements.SEQUENCE_ITEM && itemValue(node)?.type in COMPOUND
+                if (documents > 1) out += FoldRegion(start, end, "---")
+            } else if (type in SCALARS && multiline(node, type, start, end) ||
+                type === YamlElements.KEY_VALUE_PAIR && valueOf(node).let { it >= 0 && type(it) in COMPOUND } ||
+                type === YamlElements.SEQUENCE_ITEM && itemValueOf(node).let { it >= 0 && type(it) in COMPOUND }
             ) {
-                out += FoldRegion(node.start, node.end, placeholder(node, text))
+                out += FoldRegion(start, end, placeholder(nodeOf(node), text))
             }
-            var child = node.first
-            while (child != null) {
-                child = foldComments(child, out) ?: break
-                collect(child)
-                child = child.next
+            children(node, out)
+        }
+
+        /**
+         * [node]'s children in order, as YamlFolding's walk takes them: each run of comments, and each composite child
+         * collected. Where it has many composite children, they are collected side by side and their regions kept in order.
+         */
+        private fun children(node: Int, out: MutableList<FoldRegion>) {
+            val c = Children(node)
+            // Each composite child to collect, and the comments' regions before it, in order.
+            val order = ArrayList<Any>()
+            var composites = 0
+            while (c.at()) {
+                // A run of comments: each comment, then past white space up to one line break.
+                var count = 0
+                var first = 0
+                var last = 0
+                while (c.at() && !c.composite && tokens.kind(c.token) == comment) {
+                    if (count++ == 0) first = tokens.start(c.token)
+                    last = tokens.end(c.token)
+                    c.next()
+                    var eol = 0
+                    while (c.at()) {
+                        val kind = c.type()
+                        if (kind in EOL_ELEMENTS) {
+                            if (eol > 0) break
+                            eol++
+                        }
+                        if (kind !in SPACE_ELEMENTS) break
+                        c.next()
+                    }
+                }
+                if (count > 2) order += FoldRegion(first, last, "# ...")
+                if (!c.at()) break
+                if (c.composite) {
+                    order += c.child
+                    composites++
+                }
+                c.next()
+            }
+            if (composites < sideBySide) {
+                for (each in order) if (each is FoldRegion) out += each else collect(each as Int, out)
+                return
+            }
+            // Part p: from the end of the one before to after its last composite child; the last to the end.
+            val parts = (composites + sideBySide - 1) / sideBySide
+            val cuts = IntArray(parts + 1)
+            var seen = 0
+            for ((i, each) in order.withIndex()) if (each is Int && ++seen % sideBySide == 0 && seen / sideBySide < parts) cuts[seen / sideBySide] = i + 1
+            cuts[parts] = order.size
+            val found = java.util.stream.IntStream.range(0, parts).parallel().mapToObj { p ->
+                val part = ArrayList<FoldRegion>()
+                // Each part reads the text through a reader of its own.
+                val walk = Walk(tree, (text as? ditto.ide.code.LinesText)?.reader() ?: text, cancelled, sideBySide).also { it.documents = documents }
+                for (i in cuts[p] until cuts[p + 1]) order[i].let { if (it is FoldRegion) part += it else walk.collect(it as Int, part) }
+                part
+            }.toList()
+            for (part in found) out += part
+        }
+
+        /** The children of composite [parent]: its tokens and composite children in order, empty composites too. */
+        inner class Children(private val parent: Int) {
+            private val end = tree.endTokens[parent]
+            var token = tree.firstTokens[parent]
+            var child = tree.firstChild(parent)
+            var composite = false
+
+            init {
+                place()
+            }
+
+            private fun place() {
+                composite = child >= 0 && tree.firstTokens[child] == token
+            }
+
+            fun at(): Boolean = composite || token < end
+
+            fun type(): YamlType = if (composite) type(child) else tokens.type(token)
+
+            fun next() {
+                if (composite) {
+                    token = tree.endTokens[child]
+                    child = tree.nextChild(parent, child)
+                } else {
+                    token++
+                }
+                place()
             }
         }
-        collect(root)
-        return out
+
+        /** YamlFolding's multiline for scalar [node]: a plain one holding a line break, a quoted one across lines, any other. */
+        private fun multiline(node: Int, type: YamlType, start: Int, end: Int): Boolean = when (type) {
+            YamlElements.SCALAR_PLAIN_VALUE -> {
+                val c = Children(node)
+                var found = false
+                while (c.at() && !found) {
+                    if (c.type() === EOL) found = true
+                    c.next()
+                }
+                found
+            }
+            YamlElements.SCALAR_QUOTED_STRING -> (start until end).any { text[it] == '\n' }
+            else -> true
+        }
+
+        /** A key-value's value (keyValueValue): its last child that is a value, where no colon comes after it. */
+        private fun valueOf(node: Int): Int {
+            val c = Children(node)
+            var value = -1
+            while (c.at()) {
+                if (c.composite) {
+                    if (type(c.child) in YamlElements.VALUES) value = c.child
+                } else if (tokens.type(c.token) === YamlTokenTypes.COLON) {
+                    value = -1
+                }
+                c.next()
+            }
+            return value
+        }
+
+        /** A sequence item's value (itemValue): the first composite under it, in the order they start, that is a value. */
+        private fun itemValueOf(node: Int): Int {
+            for (id in node + 1 until tree.pasts[node]) if (type(id) in YamlElements.VALUES) return id
+            return -1
+        }
+
+        /** Composite [node] as a node, its parents with it. */
+        fun nodeOf(node: Int): YamlNode.Composite = YamlNode.Composite(tree, node, tree.parents[node].let { if (it < 0) null else nodeOf(it) })
     }
 
-    /** A run of comments from [start], kept where there are more than two; the node after it. */
-    private fun foldComments(start: YamlNode, out: MutableList<FoldRegion>): YamlNode? {
-        var child: YamlNode? = start
-        var first: YamlNode? = null
-        var last: YamlNode? = null
-        var count = 0
-        while (child != null && child.type === COMMENT) {
-            count++
-            if (first == null) first = child
-            last = child
-            child = skipSpaceUpToLine(child.next)
-        }
-        if (count > 2) out += FoldRegion(first!!.start, last!!.end, "# ...")
-        return child
-    }
-
-    /** Past white space, up to one line break: the second ends the run. */
-    private fun skipSpaceUpToLine(from: YamlNode?): YamlNode? {
-        var node = from
-        var eol = 0
-        while (node != null) {
-            if (node.type in EOL_ELEMENTS) {
-                if (eol > 0) break
-                eol++
-            }
-            if (node.type !in SPACE_ELEMENTS) break
-            node = node.next
-        }
-        return node
-    }
+    // How many composite children a node has before they are collected side by side, in parts of this many.
+    private const val SIDE_BY_SIDE = 4096
 
     private fun isValue(node: YamlNode) = node.type in YamlElements.VALUES
 
@@ -154,12 +265,6 @@ object YamlFolding : FoldingProvider {
     }
 
     // Scalars.
-
-    private fun multiline(node: YamlNode, text: CharSequence): Boolean = when (node.type) {
-        YamlElements.SCALAR_PLAIN_VALUE -> node.children.any { it.type === EOL }
-        YamlElements.SCALAR_QUOTED_STRING -> '\n' in node.text(text)
-        else -> true
-    }
 
     /** The first child that is no tag, white space or comment (YAMLScalarImpl.getFirstContentNode). */
     private fun firstContent(node: YamlNode): YamlNode? =

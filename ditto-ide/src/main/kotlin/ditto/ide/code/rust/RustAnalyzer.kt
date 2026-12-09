@@ -207,6 +207,7 @@ object RustAnalyzer {
     class Server internal constructor(val root: Path) : AutoCloseable {
         private val diagnostics = ConcurrentHashMap<Path, MutableStateFlow<List<Problem>>>()
         private val versions = ConcurrentHashMap<Path, Int>()
+        private val savedLoading: MutableSet<Path> = ConcurrentHashMap.newKeySet()
 
         // What passed between it and the editor lately, each with its time from the start: said where a test of it fails.
         private val notes = java.util.ArrayDeque<String>()
@@ -304,8 +305,11 @@ object RustAnalyzer {
 
         private fun notified(method: String, params: JsonElement?) {
             if (method == "experimental/serverStatus") {
-                loaded.value = (params as? JsonObject)?.get("quiescent")?.jsonPrimitive?.booleanOrNull == true
+                val quiescent = (params as? JsonObject)?.get("quiescent")?.jsonPrimitive?.booleanOrNull == true
+                loaded.value = quiescent
                 note("status ${(params as? JsonObject)?.get("quiescent")}")
+                // A save while it loads runs no `cargo check`: the load starts its checks afresh. Saved again once loaded.
+                if (quiescent) for (file in savedLoading.toList()) { savedLoading.remove(file); saved(file) }
                 return
             }
             if (method != "textDocument/publishDiagnostics" || params == null) return
@@ -313,14 +317,15 @@ object RustAnalyzer {
             val file = fileOf(o["uri"]!!.jsonPrimitive.content) ?: return
             // Published for text since changed: its places are of the old text, and newer ones follow.
             val version = (o["version"] as? JsonPrimitive)?.intOrNull
-            if (version != null && version < (versions[file] ?: version)) return
+            if (version != null && version < (versions[file] ?: version)) { note("problems ${file.fileName} v$version dropped: text is v${versions[file]}"); return }
+            val sources = o["diagnostics"]!!.jsonArray.mapNotNull { (it.jsonObject["source"] as? JsonPrimitive)?.content }.distinct()
             val found = o["diagnostics"]!!.jsonArray.map { d ->
                 val diagnostic = d.jsonObject
                 val range = diagnostic["range"]!!.jsonObject
                 val severity = (diagnostic["severity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1
                 Problem(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), severity == 1, diagnostic["message"]!!.jsonPrimitive.content)
             }
-            note("problems ${file.fileName} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others")
+            note("problems ${file.fileName} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others${if (sources.isEmpty()) "" else " from " + sources.joinToString()}")
             flowOf(file).value = found
         }
 
@@ -370,7 +375,8 @@ object RustAnalyzer {
         /** Tells it [file] was saved, which runs `cargo check` over the workspace, as VS Code's rust-analyzer does. */
         fun saved(file: Path) {
             if (!versions.containsKey(file)) return
-            note("saved ${file.fileName}")
+            if (!loaded.value) savedLoading.add(file)
+            note("saved ${file.fileName}${if (loaded.value) "" else " while it loads"}")
             server?.notify("textDocument/didSave", buildJsonObject { put("textDocument", document(file)) })
         }
 

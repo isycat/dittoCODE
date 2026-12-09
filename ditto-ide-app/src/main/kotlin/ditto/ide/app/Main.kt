@@ -198,7 +198,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
 internal class IdeParts(val settings: HostSettings<Command>, val extensions: HostExtensions) {
     companion object {
         fun of(program: EditorProgram, shared: Preferences? = if (OffScreen.running) null else Preferences.shared()) = IdeParts(
-            HostSettings(shared, Command.STANDARD + Command.LEFT_PANELS, program.keyScopes, program.mainView),
+            HostSettings(shared, Command.STANDARD + Command.LEFT_PANELS, program.keyScopes, program.mainView, program.keyPresets),
             HostExtensions.of(java.util.ServiceLoader.load(EditorExtension::class.java).toList()),
         )
     }

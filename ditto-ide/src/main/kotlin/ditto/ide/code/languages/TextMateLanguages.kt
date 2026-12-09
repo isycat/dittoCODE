@@ -42,6 +42,7 @@ object RustLanguage : Language("rust", "Rust", "rs") {
 object MarkdownLanguage : Language("markdown", "Markdown", "md", "markdown") {
     /** As IntelliJ IDEA's Markdown plugin folds it. */
     override val folding: ditto.ide.code.FoldingProvider = ditto.ide.markdown.intellij.IntelliJMarkdownFolding
+    override val structure: ditto.ide.structure.StructureProvider get() = ditto.ide.structure.MarkdownStructure
     override fun documentLexer(buffer: ditto.ide.code.TextBuffer): Lexer = ditto.ide.markdown.intellij.IntelliJMarkdownLexer(buffer)
     override fun lexer(): Lexer = KeyGrammars.lexer(this)
     override fun readyLexer(): Lexer? = KeyGrammars.readyLexer(this)

@@ -183,9 +183,14 @@ object KotlinColours {
      * What the name at [offset] refers to, as going to its declaration finds it: a call's callee, a reference, or a
      * type's classifier, a substituted member as declared; null where the offset is on no name or it refers to nothing.
      */
-    fun symbolAt(resolved: KotlinAnalysis.Resolved, offset: Int): FirBasedSymbol<*>? {
+    /** The name at [offset], as [symbolAt] finds it. */
+    fun nameAt(resolved: KotlinAnalysis.Resolved, offset: Int): KtSimpleNameExpression? {
         val leaf = resolved.file.findElementAt(offset) ?: return null
-        val name = generateSequence(leaf) { it.parent }.take(3).filterIsInstance<KtSimpleNameExpression>().firstOrNull() ?: return null
+        return generateSequence(leaf) { it.parent }.take(3).filterIsInstance<KtSimpleNameExpression>().firstOrNull()
+    }
+
+    fun symbolAt(resolved: KotlinAnalysis.Resolved, offset: Int): FirBasedSymbol<*>? {
+        val name = nameAt(resolved, offset) ?: return null
         val rules = Rules(resolved, ArrayList(), lambdaBraces = false)
         val call = name.parent as? KtCallExpression
         val symbol = resolved.references[name]

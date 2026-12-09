@@ -954,7 +954,7 @@ private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: 
     TextLines(
         built.text, style, lineHeight, baseline, place = exact, report = exact,
         modifier = Modifier.fillMaxWidth(), inset = inset, extra = extra, boxes = codeBoxes, kept = kept, firstLine = firstLine,
-        inlineContent = inlineContent(built, look),
+        inlineContent = inlineContent(built, look), blank = BLANK_INLINE,
         decorate = { layout, start -> drawBoxes(layout, start, built.boxes, look, CodeSet.of(node)) },
         leaf = leaf,
     )
@@ -995,6 +995,9 @@ private fun SourceBlock(node: Node, context: RenderContext, exact: Exact, code: 
 }
 
 /** The placeholders a block's text holds: the padding of code and keys, and its images. */
+/** The inline objects that are only room, drawing nothing: inline code's and keys' padding. */
+private val BLANK_INLINE = setOf(PAD, HEADING_PAD, KEY_PAD)
+
 @Composable
 private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, InlineTextContent> {
     val density = LocalDensity.current

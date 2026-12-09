@@ -815,8 +815,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
 
     fun laid(line: Int): LaidLine {
         val text = editor.buffer.line(line)
-        // Lines are read before a frame draws them, a slice at a time (see draw); here only what is read is taken.
-        val tokens = editor.highlighter.tokens(line, budgetNanos = 0)
+        // Lines are read before a frame draws them, a slice at a time (see draw); here only what is read is taken, and
+        // a line not reached yet shows colours guessed.
+        val tokens = editor.highlighter.tokens(line, budgetNanos = 0, guess = true)
         val plain = theme.style(DefaultKeys.TEXT)
         val styled = editor.highlighter.lexer as? StyledLexer
         val style: (Int) -> TokenStyle = if (styled != null) styled::style else theme::style

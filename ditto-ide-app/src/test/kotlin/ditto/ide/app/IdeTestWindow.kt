@@ -27,12 +27,16 @@ import java.nio.file.Path
  * The standalone IDE's window as [runIde] makes it, drawn by a test ([Content]): its documents, keys and interface
  * settings kept in memory alone, its files opened at once and no dialog asked; working in [directory] where one is given.
  */
-internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_DIALOGS) : AutoCloseable {
+internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_DIALOGS, firstStart: Boolean = false) : AutoCloseable {
     val program = ideProgram(TestIde)
 
     val documents: HostDocuments = ideDocuments(
         program, CoroutineScope(Dispatchers.Unconfined), preferences = null, IdeParts.of(program, shared = null), dialogs = dialogs, platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined),
-    ).also { documents -> directory?.let { documents.openDirectory(it.toAbsolutePath().normalize().filePath) } }
+    ).also { documents ->
+        // A person who has started the IDE before, unless the test is of the first start, which asks which keys they want.
+        if (!firstStart) documents.settings.keymap.startWith(toolkit.appshell.keys.Keymap.STANDARD)
+        directory?.let { documents.openDirectory(it.toAbsolutePath().normalize().filePath) }
+    }
 
     val code: IdeCode get() = IdeCode.of(documents.documentContext)
 

@@ -31,6 +31,33 @@ in the preset. A command with no counterpart keeps dittoCODE's keys.
 Each preset is made from these files and a table of which command is which there; a test makes it again from them and
 fails where the shipped preset differs.
 
+## As built
+
+- Host (isycat/ditto-editor-module-host, toolkit `keys`): `KeyChord.then` (two-key chords, "Ctrl+K Ctrl+C"),
+  `macControl` ("MacCtrl+" in the file), `KeyChord.doubleTap` ("Double Shift", and "Double Ctrl+Up": tapped twice and
+  held, as IntelliJ adds carets) with IntelliJ's own timings (`DoubleTaps`: each step within 300 ms, a tap under 100 ms
+  after another key is that key's). `KeyPreset`: shipped schemes beside the standard one, never changed (a change is
+  made in a copy). `Keymap.firstStart` / `asking` / `startWith`; `KeySchemeBar` asks under the tab bar, takes no
+  keyboard, and its close keeps dittoCODE's keys. The keys page records two-key chords (Enter keeps one key) and taps.
+  A two-key chord's first key waits, said low in the window, as VS Code says it in its status bar.
+- dittoCODE: `ditto.ide.keys.KeyPresets` loads `ditto/ide/keys/<preset>-<system>.keys`; the app passes
+  `KeyPresets.forThisSystem` (`EditorProgram.keyPresets`). On Linux the IntelliJ preset is the keymap IntelliJ picks
+  for the desktop (GNOME, KDE, else XWin, by XDG_CURRENT_DESKTOP as IntelliJ's UnixDesktopEnv reads it).
+- Find, replace, find next and previous, find in files, completion and intentions are keymap commands now
+  (`DocumentCommands`); their old fixed keys answer only where a host has no keymap.
+- `KeyPresetsTest` (ditto-ide-module) makes every preset again from the sources in
+  ditto-ide-module/src/test/resources/keymaps (SOURCES.md) and fails on a difference; it also fails on two keys
+  that cannot both run and on a counterpart key dittoCODE cannot bind. `-Pditto.ide.keys.write=<dir>` writes them.
+
+Choices made where the programs differ from dittoCODE:
+
+- Quick search runs commands and finds what is open: IntelliJ's Search Everywhere and Find Action, VS Code's Quick
+  Open and Command Palette.
+- Remove the last occurrence: VS Code's Cursor Undo (Ctrl+U), which takes back the last caret added.
+- Delete: IntelliJ's editor Delete where the keymap has one (macOS), else `$Delete`, as the editor's action wins there.
+- Commands with no counterpart (Markdown's, string manipulation's, New line in VS Code) keep dittoCODE's keys, less
+  any a counterpart's keys take.
+
 ## What the keymap needs for it
 
 1. Two-stroke chords (Ctrl+K Ctrl+C), as VS Code and IntelliJ bind them.

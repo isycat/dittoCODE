@@ -1,5 +1,6 @@
 package ditto.ide
 
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -82,6 +83,9 @@ import kotlin.io.path.extension
 import kotlin.io.path.name
 import kotlin.io.path.readBytes
 
+/** A problem a language's own checks find in its text (TOML's, JSON's): from [start] to [end], offsets of the text. */
+private class TextProblem(val start: Int, val end: Int, val error: Boolean, val message: String)
+
 /**
  * A text file open in the code editor, in its language: saved straight to its file, or, where it has a [store], through
  * that, as a host program may keep a document's unsaved text apart from its file.
@@ -103,6 +107,10 @@ class CodeDocument internal constructor(
 
     /** Whether its text, as its analysis last checked it, has errors: false until one has, and for a language with none. */
     var hasErrors by mutableStateOf(false)
+        internal set
+
+    /** Its problems as its view marks them, moving with each edit; none while no view shows it. */
+    var problems: ditto.ide.code.Anchored<ditto.ide.code.CodeMark> by mutableStateOf(ditto.ide.code.Anchored.none())
         internal set
 
     /** What the Markdown selection bar over its text shows of the keyboard, and the menu it has open. */
@@ -681,6 +689,14 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** The Kotlin files and dialects' files of declarations open here, each with its text as it stands, unsaved edits included. */
     fun openKotlin(): Map<Path, String> = documents.filter { ditto.ide.code.kotlin.KotlinColouring.colours(it.file) }.associate { it.file to it.editor.text }
 
+    /**
+     * The shaders' names, as Slang's own completion and going to definitions find them ([SlangIndex]): a module imported
+     * from beside its shader or from the directory open, read from its open document where it is one.
+     */
+    val slang: SlangIndex by lazy {
+        SlangIndex(host.root, emptyList()) { file -> documents.firstOrNull { it.file.toAbsolutePath().normalize() == file }?.editor?.text }
+    }
+
     private fun changed(document: CodeDocument) {
         scheduleAutoSave(document)
         val store = document.store ?: return
@@ -1231,14 +1247,16 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         // A Gradle version catalog: its references resolve, complete and are found, as IntelliJ's Gradle plugin has them.
         val catalog = toml && ditto.ide.toml.TomlCatalog.isCatalog(document.file.fileName.toString())
         // The compiler's errors and warnings in Kotlin, from the last analysis.
-        var problems by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<CodeMark>()) }
+        // Kept on the document, where its structure view reads them; they go with its view, as they always have.
+        var problems by document::problems
+        DisposableEffect(document) { onDispose { document.problems = ditto.ide.code.Anchored.none() } }
         // The parameters' names to draw before arguments, from the last analysis.
         var hints by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeHint>()) }
         // How many usages each declaration has, said above it, from the last count.
         var visions by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeVision>()) }
         // They move with the text as it is edited, until the next analysis gives them again: those near each edit one
         // by one, those after it together, so a key costs the same however many there are.
-        if (kotlin || rust || toml) DisposableEffect(editor) {
+        if (kotlin || rust || toml || editor.language === ditto.ide.code.languages.JsonLanguage) DisposableEffect(editor) {
             val listening = editor.buffer.listen { change ->
                 problems.edited(change)
                 hints.edited(change)
@@ -1268,9 +1286,34 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 reported = said
             })
         }
-        // TOML's problems, read again a moment after the text stops changing, as the fold regions are, away from the
-        // interface's thread: the lines read where they lie, the pass stopped once the text changes again.
-        if (toml) LaunchedEffect(editor, document.file) {
+        // TOML's, JSON's and YAML's problems, read again a moment after the text stops changing, as the fold regions are, away
+        // from the interface's thread: the lines read where they lie, the pass stopped once the text changes again.
+        val json = editor.language === ditto.ide.code.languages.JsonLanguage
+        val checks: (suspend (ditto.ide.code.LinesText) -> List<TextProblem>)? = when {
+            toml -> { text ->
+                val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root)
+                val syntax = ditto.ide.toml.TomlSyntax.read(text)
+                val tables = ditto.ide.toml.TomlTables.of(syntax)
+                // Its schema read (from the web the first time, as Taplo reads it) on the IO threads, a download
+                // stopped once the text changes again.
+                val schema = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { schemas.problems(syntax, tables, document.file) }
+                ditto.ide.toml.TomlChecks.problems(syntax, tables, catalog, schema).map { TextProblem(it.start, it.end, it.error, it.message) }
+            }
+            json -> { text ->
+                val comments = ditto.ide.code.languages.JsonChecks.allowsComments(document.file.toString())
+                ditto.ide.code.languages.JsonChecks.problems(text.toString(), comments).map { TextProblem(it.start, it.end, it.error, it.message) }
+            }
+            editor.language === ditto.ide.code.languages.YamlLanguage -> { text ->
+                ditto.ide.yaml.YamlChecks.problems(text.toString()).map { TextProblem(it.start, it.end, it.error, it.message) }
+            }
+            else -> null
+        }
+        val checkMemory = when {
+            toml -> ditto.ide.code.CheckMemory.TOML
+            json -> ditto.ide.code.CheckMemory.JSON
+            else -> ditto.ide.code.CheckMemory.YAML
+        }
+        if (checks != null) LaunchedEffect(editor, document.file) {
             try {
                 var first = true
                 snapshotFlow { editor.revision }.collectLatest { revision ->
@@ -1278,8 +1321,13 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     first = false
                     val lines = editor.buffer.snapshot()
                     val length = editor.buffer.length
+                    if (!ditto.ide.code.CheckMemory.fits(length, checkMemory)) {
+                        problems = ditto.ide.code.Anchored.none()
+                        document.hasErrors = false
+                        return@collectLatest
+                    }
                     val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        ditto.ide.toml.TomlChecks.problems(ditto.ide.code.LinesText(lines, length, coroutineContext[Job]), catalog = ditto.ide.toml.TomlCatalog.isCatalog(document.file.fileName.toString()))
+                        checks(ditto.ide.code.LinesText(lines, length, coroutineContext[Job]))
                     }
                     if (editor.revision != revision) return@collectLatest
                     val buffer = editor.buffer
@@ -1287,7 +1335,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     document.hasErrors = found.any { it.error }
                 }
             } finally {
-                // No longer TOML (its language changed), its marks go.
+                // No longer the language checked (its language changed), its marks go.
                 problems = ditto.ide.code.Anchored.none()
                 document.hasErrors = false
             }
@@ -1382,8 +1430,59 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 delay(ditto.ide.code.rust.RustAnalyzer.RETRY_MILLIS)
             }
         }
-        val catalogCompletion = if (catalog) remember(document) { TomlCompletion(editor) } else null
-        if (catalogCompletion != null) LaunchedEffect(catalogCompletion) { catalogCompletion.follow() }
+        // Slang's problems, as slangd (shipped with dittoCODE) publishes them for the project, as VS Code's Slang extension shows them.
+        if (editor.language === ditto.ide.code.languages.SlangLanguage) LaunchedEffect(editor, document.file) {
+            val file = document.file.toAbsolutePath().normalize()
+            var said: String? = null
+            // A server that stops is started again, and the shader opened on it again, with its text as it is then.
+            while (true) {
+                val server = ditto.ide.code.slang.Slangd.start(documents.host.root) ?: return@LaunchedEffect
+                if (server.started()) {
+                    server.opened(file, editor.text)
+                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
+                    try {
+                        coroutineScope {
+                            val showing = launch {
+                                server.problems(file).collect { found ->
+                                    val buffer = editor.buffer
+                                    problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
+                                    document.hasErrors = found.any { it.error }
+                                }
+                            }
+                            server.ended()
+                            showing.cancel()
+                        }
+                    } finally {
+                        listening.close()
+                        server.closed(file)
+                        problems = ditto.ide.code.Anchored.none()
+                        document.hasErrors = false
+                    }
+                }
+                val why = server.ended()
+                if (why != said) documents.log.warning("Slang checks of ${document.name} are off: $why")
+                said = why
+                delay(ditto.ide.code.slang.Slangd.RETRY_MILLIS)
+            }
+        }
+        // TOML: a version catalog's names, or the keys and values of the file's JSON Schema, from schemas read already.
+        val tomlCompletion = if (toml) remember(document) {
+            val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root)
+            TomlCompletion(editor) { text, offset ->
+                if (catalog) TomlCompletion.catalog(text, offset) else TomlCompletion.schema(schemas.offers(text, offset, document.file))
+            }
+        } else null
+        if (tomlCompletion != null) LaunchedEffect(tomlCompletion) { tomlCompletion.follow() }
+        // Slang: its names and its imported modules', completed and gone to as the shader's own index reads them.
+        val slang = editor.language === ditto.ide.code.languages.SlangLanguage
+        // YAML: an alias's anchor, completed after `*` and gone to, as IntelliJ's YAML has them.
+        val yaml = editor.language === ditto.ide.code.languages.YamlLanguage
+        val wordCompletion = when {
+            slang -> remember(document) { WordCompletion.slang(editor, documents.slang::inCommentOrString) { documents.slang.visible(document.file.toAbsolutePath().normalize(), editor.text) } }
+            yaml -> remember(document) { WordCompletion.yamlAliases(editor) }
+            else -> null
+        }
+        if (wordCompletion != null) LaunchedEffect(wordCompletion) { wordCompletion.follow() }
         val rename = if (kotlin) remember(document) { KotlinRename(editor, document, documents, scope) } else null
         val introduce = if (kotlin) remember(document) { KotlinIntroduceVariableUi(editor, document, documents, scope) } else null
         if (introduce != null) {
@@ -1500,6 +1599,28 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             editor.reveal(centre = true)
             documents.navigation.jumped(from)
         }
+        /** The declaration of the Slang name at [place]: in the shader, or in a module it imports. */
+        fun slangDefinition(place: Place): SlangSymbol? {
+            val text = editor.text
+            return SlangCompletions.definition(text, editor.buffer.offsetOf(place), documents.slang.visible(document.file.toAbsolutePath().normalize(), text))
+        }
+        /** Goes to where the Slang name at [place] is declared: here, or in the module that declares it. */
+        fun goToSlangDefinition(place: Place) {
+            val found = slangDefinition(place) ?: return
+            val from = documents.navigation.here()
+            val target = found.file?.let { if (it == document.file.toAbsolutePath().normalize()) document else documents.openFile(it) ?: return } ?: document
+            target.editor.selectOne(target.editor.buffer.placeOf(found.at.coerceIn(0, target.editor.buffer.length)))
+            target.editor.reveal(centre = true)
+            documents.navigation.jumped(from)
+        }
+        /** Goes to the anchor the YAML alias at [place] names. */
+        fun goToYamlAnchor(place: Place) {
+            val anchor = ditto.ide.yaml.YamlAnchors.definitionAt(editor.text, editor.buffer.offsetOf(place)) ?: return
+            val from = documents.navigation.here()
+            editor.selectOne(editor.buffer.placeOf(anchor.start))
+            editor.reveal(centre = true)
+            documents.navigation.jumped(from)
+        }
         /** Lists the references to the catalog's alias at [place] (Find Usages); a hint says where there are none. */
         fun findCatalogUsages(place: Place) {
             val (read, offset) = catalogAt(place)
@@ -1510,15 +1631,23 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             val uses = KotlinColouring.Uses(alias, mapOf(file to ranges), mapOf(file to setOfNotNull(key?.start)), mapOf(file to editor.text))
             if (!documents.usages.show(uses)) editor.hint = "No usages of $alias found in this catalog"
         }
-        androidx.compose.runtime.SideEffect {
-            editor.keymapCommands = documents.host.keys?.keymapCommands.orEmpty()
-            document.commands = CodeCommands(
-                goToDefinition = if (kotlin) ::goToDefinition else if (rust) ::goToRustDefinition else if (catalog) ::goToCatalogDefinition else null, rename = rename?.let { r -> { introduce?.finish(); extract?.finish(); inline?.finish(); r.start() } }, findUsages = if (kotlin) { place -> findUsages(place) } else if (catalog) ::findCatalogUsages else null,
-                introduceVariable = introduce?.let { i -> { i.start() } }, extractFunction = extract?.let { e -> { e.start() } }, inline = inline?.let { i -> { i.start() } },
-            )
-        }
         val markdown = if (editor.language === MarkdownLanguage) document.markdownMode else MarkdownMode.SOURCE
         val find = remember(document) { FindState(editor) }
+        val searchable = markdown == MarkdownMode.SOURCE && !(table != null && document.tableShown)
+        androidx.compose.runtime.SideEffect {
+            editor.keymapCommands = documents.host.keys?.keymapCommands.orEmpty()
+            find.keys = documents.host.keys?.let { keys -> { id, event -> event.awtEventOrNull?.let { keys.runsCode(id, it) } == true } }
+            document.commands = CodeCommands(
+                goToDefinition = if (kotlin) ::goToDefinition else if (rust) ::goToRustDefinition else if (catalog) ::goToCatalogDefinition else if (slang) ::goToSlangDefinition else if (yaml) ::goToYamlAnchor else null, rename = rename?.let { r -> { introduce?.finish(); extract?.finish(); inline?.finish(); r.start() } }, findUsages = if (kotlin) { place -> findUsages(place) } else if (catalog) ::findCatalogUsages else null,
+                introduceVariable = introduce?.let { i -> { i.start() } }, extractFunction = extract?.let { e -> { e.start() } }, inline = inline?.let { i -> { i.start() } },
+                find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
+                findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },
+                complete = completion?.let { c -> { c.offer(asked = true) } } ?: rustCompletion?.let { c -> { c.offer(asked = true) } }
+                    ?: tomlCompletion?.let { c -> { c.offer() } } ?: wordCompletion?.let { c -> { c.offer() } },
+                showIntentions = intentions?.let { i -> { i.show() } }, intentionsUsable = { intentions?.usable == true },
+                findShown = { find.visible },
+            )
+        }
         val tableShown = table != null && document.tableShown
         if (markdown == MarkdownMode.SOURCE && !tableShown) FindBar(find, editor) { focus.requestFocus() }
         if (tableShown) ditto.ide.table.TableFindBar(table!!) { focus.requestFocus() }
@@ -1549,29 +1678,37 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 editor, CodeThemes.current, Modifier.weight(1f), marks = marks, hints = hints, stripes = stripes,
                 visions = if (kotlin) visions else ditto.ide.code.Anchored.none(), onVision = { vision -> findUsages(vision.target, exact = true) },
                 bulb = intentions?.bulb, onBulb = { intentions?.show() }, onBlur = { intentions?.close() }, focusRequester = focus, takeKeys = takeKeys,
-                onKey = { event -> rustCompletion?.key(event) == true || catalogCompletion?.key(event) == true || introduce?.key(event) == true || extract?.key(event) == true || inline?.key(event) == true || intentions?.key(event) == true || completion?.key(event) == true || rename?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
-                onTyped = { typed -> intentions?.close(); completion?.typed(typed); rustCompletion?.typed(typed); catalogCompletion?.typed(typed) },
+                onKey = { event -> rustCompletion?.key(event) == true || tomlCompletion?.key(event) == true || wordCompletion?.key(event) == true || introduce?.key(event) == true || extract?.key(event) == true || inline?.key(event) == true || intentions?.key(event) == true || completion?.key(event) == true || rename?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
+                onTyped = { typed -> intentions?.close(); completion?.typed(typed); rustCompletion?.typed(typed); tomlCompletion?.typed(typed); wordCompletion?.typed(typed) },
                 onGoTo = if (kotlin) { place -> completion?.close(); goToDefinition(place) }
                 else if (rust) { place -> rustCompletion?.close(); goToRustDefinition(place) }
-                else if (catalog) { place -> catalogCompletion?.close(); goToCatalogDefinition(place) }
+                else if (catalog) { place -> tomlCompletion?.close(); goToCatalogDefinition(place) }
+                else if (slang) { place -> wordCompletion?.close(); goToSlangDefinition(place) }
+                else if (yaml) { place -> wordCompletion?.close(); goToYamlAnchor(place) }
                 else if (editor.language === MarkdownLanguage) { place -> ditto.ide.code.MarkdownLinks.destinationAt(editor.buffer.line(place.line), place.column)?.let { documents.follow(document, it) } }
                 else null,
                 documentation = if (kotlin) { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) }
                 else if (rust) { place -> ditto.ide.code.rust.RustAnalyzer.running(document.file)?.hover(document.file.toAbsolutePath().normalize(), place) }
+                else if (toml && !catalog) { place -> ditto.ide.toml.TomlSchemas.of(documents.host.root).hover(editor.text, editor.buffer.offsetOf(place), document.file) }
                 else null,
                 linkable = if (kotlin) { place -> KotlinColouring.hasDefinition(editor, document.file, editor.text, editor.buffer.offsetOf(place)) }
                 else if (rust) { place -> ditto.ide.code.rust.RustAnalyzer.running(document.file)?.definition(document.file.toAbsolutePath().normalize(), place) != null }
                 else if (catalog) { place -> catalogAt(place).let { (read, offset) -> read.definitionAt(offset) != null } }
+                else if (slang) { place -> slangDefinition(place) != null }
+                else if (yaml) { place -> ditto.ide.yaml.YamlAnchors.definitionAt(editor.text, editor.buffer.offsetOf(place)) != null }
                 else null,
                 linkAt = if (editor.language === MarkdownLanguage) { place -> ditto.ide.code.MarkdownLinks.rangeAt(editor.buffer.line(place.line), place.column)?.let { Place(place.line, it.first) to Place(place.line, it.last + 1) } }
                 // A reference's name underlined whole under Ctrl, as IntelliJ underlines a version.ref.
                 else if (catalog) { place -> catalogAt(place).let { (read, offset) -> read.referenceAt(offset)?.takeIf { read.definitionAt(offset) != null }?.let { editor.buffer.placeOf(it.start + 1) to editor.buffer.placeOf(it.end - 1) } } }
+                // An alias's name underlined whole, its `*` left out.
+                else if (yaml) { place -> ditto.ide.yaml.YamlAnchors.aliasRange(editor.text, editor.buffer.offsetOf(place))?.let { editor.buffer.placeOf(it.first) to editor.buffer.placeOf(it.last + 1) } }
                 else null,
                 onContextMenu = spellMenu::request,
             ) { layout ->
                 completion?.Popup(layout)
                 rustCompletion?.Popup(layout)
-                catalogCompletion?.Popup(layout)
+                tomlCompletion?.Popup(layout)
+                wordCompletion?.Popup(layout)
                 intentions?.Popup(layout)
                 introduce?.Popup(layout)
                 extract?.Popup(layout)

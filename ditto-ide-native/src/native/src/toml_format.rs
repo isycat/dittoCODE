@@ -98,3 +98,66 @@ fn normalize(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if cfg!(windows) { PathBuf::from(text.replace('\\', "/")) } else { PathBuf::from(text.into_owned()) }
 }
+
+/// The schema a Taplo configuration gives a file, as Taplo's `add_from_config` and `is_schema_enabled` read it.
+pub enum ConfigSchema {
+    /// It names none for the file.
+    None,
+    /// A `schema = { enabled = false }` that holds for the file turns schemas off for it.
+    Off,
+    /// A `url`.
+    Url(String),
+    /// A `path`, absolute or from the configuration's directory.
+    Path(String),
+}
+
+/// The schema [config] (its text and directory) names for the file at [path]: the last `[[rule]]` without `keys` whose
+/// `include` (`**` where none) and not `exclude` match, else the top-level `[schema]` where the configuration's own
+/// `include` (`**/*.toml` where none) matches. Rules with `keys` name none, as Taplo's options say.
+pub fn config_schema(path: &Path, config_text: &str, base: &Path) -> Result<ConfigSchema, String> {
+    let parse = taplo::parser::parse(config_text);
+    if !parse.errors.is_empty() {
+        return Err(format!("it does not parse: {}", parse.errors[0]));
+    }
+    let value = serde_json::to_value(parse.into_dom()).map_err(|e| e.to_string())?;
+    let named = |schema: &Value| -> Result<Option<ConfigSchema>, String> {
+        let Some(schema) = schema.as_object() else { return Err("schema is a table".into()) };
+        if schema.get("enabled").and_then(Value::as_bool) == Some(false) {
+            return Ok(Some(ConfigSchema::Off));
+        }
+        // As Taplo's `Options::prepare`: a path overrides a url.
+        if let Some(p) = schema.get("path") {
+            return p.as_str().map(|p| Some(ConfigSchema::Path(p.to_string()))).ok_or_else(|| "a schema's path is a string".into());
+        }
+        if let Some(u) = schema.get("url") {
+            return u.as_str().map(|u| Some(ConfigSchema::Url(u.to_string()))).ok_or_else(|| "a schema's url is a string".into());
+        }
+        Ok(None)
+    };
+    let mut found = None;
+    if let Some(rules) = value.get("rule") {
+        let Some(rules) = rules.as_array() else { return Err("rule is an array of tables".into()) };
+        for rule in rules {
+            let Some(schema) = rule.get("schema") else { continue };
+            if rule.get("keys").is_some() || !matches(rule, base, path, &["**"])? {
+                continue;
+            }
+            match named(schema)? {
+                Some(ConfigSchema::Off) => return Ok(ConfigSchema::Off),
+                Some(s) => found = Some(s),
+                None => {}
+            }
+        }
+    }
+    if let Some(s) = found {
+        return Ok(s);
+    }
+    match value.get("schema") {
+        Some(schema) => match named(schema)? {
+            Some(ConfigSchema::Off) => Ok(ConfigSchema::Off),
+            Some(s) if matches(&value, base, path, &["**/*.toml"])? => Ok(s),
+            _ => Ok(ConfigSchema::None),
+        },
+        None => Ok(ConfigSchema::None),
+    }
+}

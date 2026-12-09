@@ -12,6 +12,7 @@ import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.parser.MarkdownParser
 import java.util.stream.IntStream
 import toolkit.text.SourceText
@@ -46,7 +47,7 @@ internal object IntelliJMarkdownFolding : FoldingProvider {
             sections.build()
             sections.last?.let { last -> tree.children.lastOrNull()?.let { fileEnd -> for (each in sections.hierarchy(last)) out += FoldRegion(each.startOffset, fileEnd.endOffset, placeholder(text, each, 0)) } }
             tocs(tree.children.map { Top.of(text, it, 0) }, out)
-            return out.distinctBy { it.start to it.end }
+            return distinctEnds(out)
         }
         // In parts, read side by side on the common pool. Each part is read as if the text started there; a cut is kept
         // only where the parser agrees, else the parts each side of it are read as one.
@@ -99,10 +100,27 @@ internal object IntelliJMarkdownFolding : FoldingProvider {
             for (each in chain) out += FoldRegion(each.start, fileEnd, each.placeholder)
         }
         tocs(tops, out)
-        return out.distinctBy { it.start to it.end }
+        return distinctEnds(out)
     }
 
-    private fun parse(text: String): ASTNode = MarkdownParser(IntelliJMarkdown.flavour).parse(MarkdownElementTypes.MARKDOWN_FILE, text, parseInlines = true)
+    /**
+     * The blocks of [text], their inline text left unread: of what inline reading finds, only links' destinations
+     * fold, and those are read where they can be ([inline]).
+     */
+    private fun parse(text: String): ASTNode = MarkdownParser(IntelliJMarkdown.flavour).parse(MarkdownElementTypes.MARKDOWN_FILE, text, parseInlines = false)
+
+    /** The leaves a full parse reads inline (MarkdownParser.InlineExpandingASTNodeBuilder): paragraphs, headers' text, table cells. */
+    private val INLINE = setOf(MarkdownElementTypes.PARAGRAPH, MarkdownTokenTypes.ATX_CONTENT, MarkdownTokenTypes.SETEXT_CONTENT, GFMTokenTypes.CELL)
+
+    /**
+     * [node]'s inline reading, as a full parse makes it, where it may hold a link's destination (a `]` stands in it);
+     * else null: its inline nodes, emphasis and code spans, fold nothing.
+     */
+    private fun inline(text: String, node: ASTNode): ASTNode? {
+        if (node.type !in INLINE || node.children.isNotEmpty()) return null
+        if ((node.startOffset until node.endOffset).none { text[it] == ']' }) return null
+        return MarkdownParser(IntelliJMarkdown.flavour).parseInline(node.type, text, node.startOffset, node.endOffset)
+    }
 
     /**
      * Whether the text after [before] reads from its start as it does after [before]: reading the end of [before] (its
@@ -153,6 +171,26 @@ internal object IntelliJMarkdownFolding : FoldingProvider {
             }
         }
     }
+
+    /** [regions] without those whose ends an earlier one has, in order: by a table of the ends packed in longs, no object made for each. */
+    private fun distinctEnds(regions: List<FoldRegion>): List<FoldRegion> {
+        var size = 16
+        while (size < regions.size * 2) size = size shl 1
+        val table = LongArray(size) { EMPTY }
+        val out = ArrayList<FoldRegion>(regions.size)
+        for (region in regions) {
+            val key = (region.start.toLong() shl 32) or region.end.toLong()
+            var at = (java.lang.Long.hashCode(key * -0x61c8864680b583ebL)) and (size - 1)
+            while (table[at] != EMPTY && table[at] != key) at = (at + 1) and (size - 1)
+            if (table[at] == key) continue
+            table[at] = key
+            out += region
+        }
+        return out
+    }
+
+    // No region's ends: both are never below nought.
+    private const val EMPTY = Long.MIN_VALUE
 
     /** A top-level block of the whole: where it stands, its header level (none: [Int.MAX_VALUE]), and what it is. */
     private class Top(val start: Int, val end: Int, val level: Int, val lineBreak: Boolean, val toc: Boolean, val placeholder: String?) {
@@ -215,10 +253,7 @@ internal object IntelliJMarkdownFolding : FoldingProvider {
 
     /** The regions within [tree] of [text] (which stands at [shift] in the whole): all but headers' sections. */
     private fun regionsIn(text: String, tree: ASTNode, shift: Int, out: MutableList<FoldRegion>) {
-        val lineStarts = ArrayList<Int>().apply {
-            add(0)
-            for (i in text.indices) if (text[i] == '\n') add(i + 1)
-        }
+        val lineStarts = lineStarts(text)
         fun lineOf(offset: Int): Int {
             var lo = 0
             var hi = lineStarts.size - 1
@@ -248,7 +283,7 @@ internal object IntelliJMarkdownFolding : FoldingProvider {
             if (node.type == MarkdownElementTypes.PARAGRAPH && parent?.type == MarkdownElementTypes.BLOCK_QUOTE &&
                 parent.children.count { it.type == MarkdownElementTypes.PARAGRAPH } <= 1
             ) return
-            for (child in node.children) visit(child, node)
+            for (child in (inline(text, node) ?: node).children) visit(child, node)
         }
         visit(tree, null)
     }
