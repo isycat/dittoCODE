@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import toolkit.text.loc
 import toolkit.files.filePath
 import toolkit.files.path
 import toolkit.appshell.keys.of
@@ -195,7 +196,23 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     /** The tab's keys, as every host of the code editors has them ([ditto.ide.IdeKeys.actionsOf]), heard while its text has the keyboard. */
     override val keyActions: List<toolkit.appshell.keys.KeyAction> get() = document.keyActions
 
-    override fun save() = document.save()
+    /** A document with a file writes it itself, as Save and closing its tab ask; whether its file then holds it all. */
+    override suspend fun saveAndWait(): com.isycat.editormodule.extension.SaveOutcome = try {
+        document.save()
+        if (dirty) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
+        else com.isycat.editormodule.extension.SaveOutcome.Saved
+    } catch (failure: Exception) {
+        com.isycat.editormodule.extension.SaveOutcome.NotSaved(failure.message ?: failure::class.simpleName ?: "its save failed".loc)
+    }
+
+    /** Saving by itself writes the text as typed, never formatted under the caret. */
+    override suspend fun saveByItself(): com.isycat.editormodule.extension.SaveOutcome = try {
+        document.autoSave()
+        if (dirty) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
+        else com.isycat.editormodule.extension.SaveOutcome.Saved
+    } catch (failure: Exception) {
+        com.isycat.editormodule.extension.SaveOutcome.NotSaved(failure.message ?: failure::class.simpleName ?: "its save failed".loc)
+    }
 
     /** One never saved is written where Save as asks, and is that file's from then on; one with a file saves itself. */
     override fun snapshot(): com.isycat.editormodule.extension.DocumentSnapshot? {
@@ -203,8 +220,6 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
         val text = document.text
         return com.isycat.editormodule.extension.TextSnapshot(text) { file -> code.documents.savedAs(document, file.path, text) }
     }
-
-    override fun autoSave() = document.autoSave()
 
     @Composable
     override fun Content(modifier: Modifier) = CodeDocumentPanel(code.documents, document, modifier.mouseNavigation(code))

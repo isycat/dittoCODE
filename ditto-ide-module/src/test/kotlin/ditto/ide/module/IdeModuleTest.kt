@@ -53,7 +53,7 @@ class IdeModuleTest {
         assertEquals("class Bag\n", tab.text)
         assertTrue(tab.type(tab.text.length, 0, "val x = 1\n"), "typed as a person types")
         assertTrue(tab.dirty)
-        tab.save()
+        assertEquals(com.isycat.editormodule.extension.SaveOutcome.Saved, kotlinx.coroutines.runBlocking { tab.saveAndWait() })
         assertEquals("class Bag\nval x = 1\n", Files.readString(file))
         host.close(tab)
         assertTrue(host.front == null, "closed")

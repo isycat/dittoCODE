@@ -12,7 +12,7 @@ kotlin {
 
 dependencies {
     api(project(":ditto-ide"))
-    api(libs.editor.module.api)
+    api(libs.editor.module.api.ui)
     implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.swing)
     testImplementation(libs.editor.module.host)

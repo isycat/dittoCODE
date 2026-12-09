@@ -24,6 +24,8 @@ class IdeModule : EditorExtension {
 
     override val name: SourceText = "Code"
 
+    override val apiVersion: String = com.isycat.editormodule.extension.EditorModuleApi.VERSION
+
     override fun install(host: EditorExtensionHost) {
         // The code theme and its colouring of every language made ready as the host starts, off the interface's thread,
         // so the first code document shows in it already coloured.
