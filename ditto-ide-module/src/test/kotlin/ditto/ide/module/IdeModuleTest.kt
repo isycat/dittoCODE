@@ -36,7 +36,10 @@ class IdeModuleTest {
     fun aHostFindsTheIdeAndOpensATextFileAsCode() {
         val modules = ServiceLoader.load(EditorExtension::class.java).toList()
         assertTrue(modules.any { it is IdeModule }, "the module is found on the class path: $modules")
-        val host = HostDocuments("Notes", HostExtensions.of(modules), Log(), dialogs, CoroutineScope(Dispatchers.Unconfined), platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined))
+        val extensions = HostExtensions.of(modules)
+        // The presets of the programs a person may be used to come with the module, for any host's first start.
+        assertEquals(listOf(ditto.ide.keys.KeyPresets.INTELLIJ, ditto.ide.keys.KeyPresets.VS_CODE), extensions.keyPresets.map { it.name })
+        val host = HostDocuments("Notes", extensions, Log(), dialogs, CoroutineScope(Dispatchers.Unconfined), platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined))
         val file = scratch.resolve("Bag.kt").also { Files.writeString(it, "class Bag\n") }
         host.open(file.filePath)
         val tab = host.front as IdeTab
