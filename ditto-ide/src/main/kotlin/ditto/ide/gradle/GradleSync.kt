@@ -19,6 +19,8 @@ internal object GradleSync {
     /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails. */
     fun read(root: Path, cancel: CancellationTokenSource): GradleModel {
         val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
+        // No wrapper: the Gradle `gradle` runs in a terminal at the project, where one is on its PATH.
+        terminalGradle(root, toolkit.shell.PersonsEnvironment.of())?.let(connector::useInstallation)
         connector.connect().use { connection ->
             val output = ByteArrayOutputStream()
             val java = terminalJava(root)
@@ -70,6 +72,26 @@ internal object GradleSync {
             val found = File(directory.trim('"'), name)
             // The home of the Java the command runs: links followed (`/usr/bin/java`), the directory above its `bin`.
             if (found.isFile) return runCatching { found.toPath().toRealPath().parent.parent.toFile() }.getOrNull()?.takeIf { File(it, "bin").isDirectory }
+        }
+        return null
+    }
+
+    /**
+     * The Gradle installation `gradle` runs in a terminal at [root] where the build has no wrapper
+     * (`gradle/wrapper/gradle-wrapper.properties`): the first `gradle` on [environment]'s `PATH`, links followed, the
+     * directory above its `bin`. Null where the build has a wrapper, which the Tooling API runs as `./gradlew` does, or
+     * where no `gradle` is on the `PATH`, where the Tooling API runs its own Gradle's version.
+     */
+    internal fun terminalGradle(root: Path, environment: Map<String, String>): File? {
+        if (root.resolve("gradle").resolve("wrapper").resolve("gradle-wrapper.properties").toFile().isFile) return null
+        val names = if (System.getProperty("os.name").startsWith("Windows")) listOf("gradle.bat", "gradle.cmd") else listOf("gradle")
+        val path = environment.entries.firstOrNull { it.key.equals("PATH", ignoreCase = true) }?.value ?: return null
+        for (directory in path.split(File.pathSeparator)) for (name in names) {
+            val found = File(directory.trim('"'), name)
+            if (!found.isFile) continue
+            val home = runCatching { found.toPath().toRealPath().parent.parent.toFile() }.getOrNull() ?: continue
+            // An installation: its launcher in bin, its jars in lib (a script named gradle elsewhere is not one).
+            if (File(home, "lib").isDirectory) return home
         }
         return null
     }
