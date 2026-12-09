@@ -1302,6 +1302,11 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             }
             else -> null
         }
+        val checkMemory = when {
+            toml -> ditto.ide.code.CheckMemory.TOML
+            json -> ditto.ide.code.CheckMemory.JSON
+            else -> ditto.ide.code.CheckMemory.YAML
+        }
         if (checks != null) LaunchedEffect(editor, document.file) {
             try {
                 var first = true
@@ -1310,6 +1315,11 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     first = false
                     val lines = editor.buffer.snapshot()
                     val length = editor.buffer.length
+                    if (!ditto.ide.code.CheckMemory.fits(length, checkMemory)) {
+                        problems = ditto.ide.code.Anchored.none()
+                        document.hasErrors = false
+                        return@collectLatest
+                    }
                     val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         checks(ditto.ide.code.LinesText(lines, length, coroutineContext[Job]))
                     }

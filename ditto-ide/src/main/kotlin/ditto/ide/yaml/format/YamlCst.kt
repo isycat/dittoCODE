@@ -443,15 +443,17 @@ internal class YamlLexer(private val buffer: String, private val emit: (String) 
                 end = buffer.indexOf('"', end + 1)
             }
         }
-        val qb = buffer.substring(0, maxOf(0, end))
-        var nl = qb.indexOf('\n', pos)
+        // Line breaks are looked for before the closing quote only.
+        val until = maxOf(0, end)
+        fun breakFrom(from: Int): Int = buffer.indexOf('\n', from).let { if (it in 0 until until) it else -1 }
+        var nl = breakFrom(pos)
         if (nl != -1) {
             while (nl != -1) {
                 val cs = continueScalar(nl + 1)
                 if (cs == -1) break
-                nl = qb.indexOf('\n', cs)
+                nl = breakFrom(cs)
             }
-            if (nl != -1) end = nl - (if (qb.getOrNull(nl - 1) == '\r') 2 else 1)
+            if (nl != -1) end = nl - (if (nl > 0 && buffer[nl - 1] == '\r') 2 else 1)
         }
         if (end == -1) end = buffer.length
         pushToIndex(end + 1, false)
@@ -679,7 +681,11 @@ internal class YamlParser(private val lines: LineCounter) {
         return out
     }
 
-    private fun next(source: String) {
+    // One copy of each short lexeme that is not a scalar (spaces, line breaks, indicators): a text holds millions of each.
+    private val lexemes = HashMap<String, String>()
+
+    private fun next(lexeme: String) {
+        val source = if (atScalar || lexeme.length > 8 || lexemes.size >= 4096) lexeme else lexemes.getOrPut(lexeme) { lexeme }
         this.source = source
         if (atScalar) {
             atScalar = false
