@@ -247,6 +247,7 @@ starts, blocks and lands.
   model: sonnet
   spec: 'Isabella 12-06 18:25: "Default bindings experience: missing config in user dir, aka new user, should prompt for a preset to start with (moonshine, IDEA, vscode). moonshine defaults need to look more like MY (ella/isycat''s) intellij bindings rather than stock intellij, e.g. search etc. with more windowsy binds, not complex obscure alt+f7 shit". Keymap in the shared PersonKeymap (ED-15).'
   accept: 'With no keymap file the first start asks for a preset; moonshine preset''s find, find usages, search everywhere and navigation on Windows-style keys; test per preset.'
+  notes: '12-09 dittoCODE part done: f347fb5 (IntelliJ IDEA and VS Code presets per system, made from their own keymap files and checked by KeyPresetsTest; first start asks which keys; docs/keymap-presets.md), on host 0.8.0 (02ccda2, 1c58a81, f743196, 26a47db). Left: the third preset, her Windows-style IntelliJ keys, is the other program''s own standard scheme and is made in its own repository (this one names no product).'
 - id: IDE-40
   title: 'Giant YAML, JSON, TOML and Markdown files open and edit fast (measured)'
   area: perf
