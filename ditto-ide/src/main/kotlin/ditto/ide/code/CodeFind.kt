@@ -88,6 +88,20 @@ object CodeFind {
         return Found(starts.toArray(), ends.toArray())
     }
 
+    /**
+     * Whether [query] matches anywhere in a text, made once for many short texts (a table's cells); null for an empty
+     * query. Throws [PatternSyntaxException] where a regular expression does not read.
+     */
+    fun matches(query: FindQuery): ((CharSequence) -> Boolean)? {
+        val matcher = (pattern(query) ?: return null).matcher("")
+        return { text ->
+            matcher.reset(text)
+            var found = false
+            while (!found && matcher.find()) found = !query.words || wholeWord(text, matcher.start(), matcher.end())
+            found
+        }
+    }
+
     /** Whether [start] to [end] of [text] stands alone as a word: no part of a name runs on into it either side. */
     private fun wholeWord(text: CharSequence, start: Int, end: Int): Boolean {
         if (start > 0 && start < text.length && Character.isJavaIdentifierPart(text[start - 1]) && Character.isJavaIdentifierPart(text[start])) return false
