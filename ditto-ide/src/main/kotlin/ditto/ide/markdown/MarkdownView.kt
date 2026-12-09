@@ -1,6 +1,11 @@
 package ditto.ide.markdown
 
+import androidx.compose.foundation.HorizontalScrollbar
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +30,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -519,19 +525,59 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
     val below = max(look.lineHeight - strutAbove, look.codeLineHeight - codeBaseline)
     val sink = above - blockAbove
     val under = above + below - (blockAbove + look.codeLineHeight - codeBaseline) - sink
+    // A line longer than the block stays inside it: the block scrolls sideways, its padding with it, as a browser's pre
+    // with `overflow: auto` does (GitHub's and VS Code's), and shows a scrollbar while it can.
+    val sideways = remember(node) { ScrollState(0) }
+    if (leaf != null) CaretInSight(leaf, sideways, (16f + border) * LocalDensity.current.density)
     Box(
         Modifier.fillMaxWidth()
             .drawBehind {
                 drawRoundRect(look.codeBlockBackground, cornerRadius = CornerRadius(3.dp.toPx()))
                 look.codeBlockBorder?.let { insetStroke(it, CornerRadius(3.dp.toPx())) }
-            }
-            .padding(start = (16f + border).dp, end = (16f + border).dp, top = (16f + border + sink).dp, bottom = (16f + border + under).dp),
+            },
     ) {
-        TextLines(
-            coloured, style, look.codeLineHeight, codeBaseline,
-            place = exact, report = exact, inset = 16f + border + sink, extra = 2 * (16f + border) + sink + under, softWrap = false,
-            leaf = leaf,
-        )
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(3.dp))
+                .horizontalScroll(sideways)
+                .padding(start = (16f + border).dp, end = (16f + border).dp, top = (16f + border + sink).dp, bottom = (16f + border + under).dp),
+        ) {
+            TextLines(
+                coloured, style, look.codeLineHeight, codeBaseline,
+                place = exact, report = exact, inset = 16f + border + sink, extra = 2 * (16f + border) + sink + under, softWrap = false,
+                leaf = leaf,
+            )
+        }
+        if (sideways.maxValue > 0) {
+            HorizontalScrollbar(
+                rememberScrollbarAdapter(sideways),
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = (3f + border).dp, end = (3f + border).dp, bottom = (2f + border).dp),
+            )
+        }
+    }
+}
+
+/**
+ * Keeps the caret of [leaf], a code block's text, inside the block as it moves along a line longer than the block:
+ * [sideways] scrolls just enough to bring it [margin] pixels inside the block's edge, as an editor scrolls to its caret.
+ */
+@Composable
+private fun CaretInSight(leaf: Leaf, sideways: ScrollState, margin: Float) {
+    val editor = leaf.block.state.editor
+    LaunchedEffect(leaf, sideways) {
+        androidx.compose.runtime.snapshotFlow { editor.primary.caret to editor.revision }.collect { (caret, _) ->
+            androidx.compose.runtime.withFrameNanos { }
+            val offset = editor.buffer.offsetOf(caret)
+            if (leaf.block.state.ownerOf(offset) !== leaf || !leaf.attached) return@collect
+            val x = margin + leaf.hits.caret(leaf.toDisplay(offset).coerceIn(0, leaf.length), 1f).left
+            val view = sideways.viewportSize.toFloat()
+            val target = when {
+                x - margin < sideways.value -> x - margin
+                x + margin > sideways.value + view -> x + margin - view
+                else -> return@collect
+            }
+            sideways.scrollTo(target.toInt().coerceIn(0, sideways.maxValue))
+        }
     }
 }
 

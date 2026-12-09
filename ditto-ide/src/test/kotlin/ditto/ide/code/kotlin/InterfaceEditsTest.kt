@@ -14,9 +14,9 @@ class InterfaceEditsTest {
         import androidx.compose.foundation.layout.Row
         import androidx.compose.material3.Text
         import androidx.compose.runtime.Composable
-        import moonshine.compose.game.UiBehaviour
+        import moonshine.compose.game.UiBehavior
 
-        class Hud : UiBehaviour() {
+        class Hud : UiBehavior() {
             @Composable
             override fun Content() {
                 Column {

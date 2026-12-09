@@ -139,6 +139,11 @@ val jdkParameterNamesJar by tasks.registering(Jar::class) {
     isReproducibleFileOrder = true
 }
 
+// Published beside the jar, for a distribution that packages the IDE from repo.isycat.com (moonshine's moonshine-ide-dist).
+extensions.configure<PublishingExtension> {
+    publications.named<MavenPublication>("maven") { artifact(jdkParameterNamesJar) { classifier = "jdk-parameter-names" } }
+}
+
 /** The pinned Slang compiler, which shaders are checked with; the IDE's tests read none of the engine's shader modules. */
 val slangProperties = ditto.code.gradle.SlangCompilerProperties(gradle.gradleUserHomeDir)
 
