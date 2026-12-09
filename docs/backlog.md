@@ -167,7 +167,7 @@ starts, blocks and lands.
 - id: IDE-90
   title: 'Slang errors in the editor, from Slang''s own language server (slangd) bundled'
   area: ide
-  status: in-progress
+  status: done (9fac22a; smokeSlangd runs locally on each system, CI left as it is, her choice 12-09)
   owner: 'IDE start thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJwGJ9nsuSYi6ABx3snABhV)'
   priority: P1
   roadmap: P2 IDE (code editors)
