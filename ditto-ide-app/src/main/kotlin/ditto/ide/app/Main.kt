@@ -82,9 +82,6 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     if ("--off-screen" in args) System.setProperty("toolkit.offScreen", "true").also { toolkit.ui.OffScreen.install() }
     if (timed) startStep("main entered")
     val program = ideProgram(product)
-    // The person's keys read and the modules on the class path installed while the interface is set up and the card
-    // shows: the window's first composition then finds them made.
-    val parts = java.util.concurrent.CompletableFuture.supplyAsync { IdeParts.of(program) }
     val paths = args.filter { !it.startsWith("--") }.mapNotNull { runCatching { Path.of(it).toAbsolutePath().normalize() }.getOrNull() }
     val given = paths.firstOrNull()
     // A file opens with its build's root where its path shows one (ProjectRoot), else with its own directory.
@@ -93,6 +90,13 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // A directory given with a file after it (`ditto-ide <dir> <file>`, as `code <dir> <file>`): the directory opens as
     // it alone does (its README's preview), and the file once the window has drawn, as the person opening it then.
     val then = paths.getOrNull(1)?.takeIf { file == null && Files.isRegularFile(it) }
+    // The chosen code theme made ready while the window opens, the language of the file it opens with (a directory's
+    // README) first, so that file shows in it coloured without waiting on every other language's grammar. Before the
+    // modules install, as the IDE's module asks for the theme too.
+    CodeThemes.ensureLoaded(listOfNotNull((file ?: then ?: dir?.let(IdeDirectory::readmeOf))?.let { ditto.ide.code.Language.forFile(it.fileName.toString()) }))
+    // The person's keys read and the modules on the class path installed while the interface is set up and the card
+    // shows: the window's first composition then finds them made.
+    val parts = java.util.concurrent.CompletableFuture.supplyAsync { IdeParts.of(program) }
     // A Kotlin file's compiler made ready while the window opens: its first colours come seconds sooner.
     val kotlinFile = (file ?: then)?.takeIf { ditto.ide.code.kotlin.KotlinColouring.colours(it) }
     // Gradle read once the start is shown (its window drawn, and the file it opened with analysed), which its daemon
@@ -120,9 +124,6 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     javax.swing.SwingUtilities.invokeAndWait(SwingPainting::tiled)
     // What the first picture does not need waits until the window has drawn (toolkit.ui.FirstPicture).
     toolkit.ui.FirstPicture.hold()
-    // The chosen code theme made ready while the window opens, so the first file shows in it already coloured.
-    CodeThemes.ensureLoaded()
-    if (timed) startStep("code theme loaded")
     val preferences = if (OffScreen.running) null else Preferences(toolkit.files.Product.home().resolve(program.id))
     toolkit.ui.host.runApplication {
         val scope = androidx.compose.runtime.rememberCoroutineScope()

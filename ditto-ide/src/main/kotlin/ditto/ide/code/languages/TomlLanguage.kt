@@ -17,7 +17,6 @@ import ditto.ide.toml.TomlLines
  */
 object TomlLanguage : Language("toml", "TOML", "toml") {
     override val folding: FoldingProvider get() = ditto.ide.toml.TomlFolding
-    override val structure: ditto.ide.structure.StructureProvider get() = ditto.ide.structure.TomlStructure
 
     val KEY = HighlightKey.of("org.toml.KEY", DefaultKeys.KEYWORD)
     val COMMENT = HighlightKey.of("org.toml.COMMENT", DefaultKeys.LINE_COMMENT)

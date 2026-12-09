@@ -109,10 +109,6 @@ class CodeDocument internal constructor(
     var hasErrors by mutableStateOf(false)
         internal set
 
-    /** Its problems as its view marks them, moving with each edit; none while no view shows it. */
-    var problems: ditto.ide.code.Anchored<ditto.ide.code.CodeMark> by mutableStateOf(ditto.ide.code.Anchored.none())
-        internal set
-
     /** What the Markdown selection bar over its text shows of the keyboard, and the menu it has open. */
     val bar = ditto.ide.markdown.MarkdownBarState()
 
@@ -1247,9 +1243,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         // A Gradle version catalog: its references resolve, complete and are found, as IntelliJ's Gradle plugin has them.
         val catalog = toml && ditto.ide.toml.TomlCatalog.isCatalog(document.file.fileName.toString())
         // The compiler's errors and warnings in Kotlin, from the last analysis.
-        // Kept on the document, where its structure view reads them; they go with its view, as they always have.
-        var problems by document::problems
-        DisposableEffect(document) { onDispose { document.problems = ditto.ide.code.Anchored.none() } }
+        var problems by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<CodeMark>()) }
         // The parameters' names to draw before arguments, from the last analysis.
         var hints by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeHint>()) }
         // How many usages each declaration has, said above it, from the last count.
@@ -1689,7 +1683,15 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 else null,
                 documentation = if (kotlin) { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) }
                 else if (rust) { place -> ditto.ide.code.rust.RustAnalyzer.running(document.file)?.hover(document.file.toAbsolutePath().normalize(), place) }
-                else if (toml && !catalog) { place -> ditto.ide.toml.TomlSchemas.of(documents.host.root).hover(editor.text, editor.buffer.offsetOf(place), document.file) }
+                else if (toml && !catalog) { place ->
+                    // Read off the interface's thread from a snapshot of the lines, as completion reads.
+                    val lines = editor.buffer.snapshot()
+                    val length = editor.buffer.length
+                    val offset = editor.buffer.offsetOf(place)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        ditto.ide.toml.TomlSchemas.of(documents.host.root).hover(ditto.ide.code.LinesText(lines, length, coroutineContext[kotlinx.coroutines.Job]), offset, document.file)
+                    }
+                }
                 else null,
                 linkable = if (kotlin) { place -> KotlinColouring.hasDefinition(editor, document.file, editor.text, editor.buffer.offsetOf(place)) }
                 else if (rust) { place -> ditto.ide.code.rust.RustAnalyzer.running(document.file)?.definition(document.file.toAbsolutePath().normalize(), place) != null }

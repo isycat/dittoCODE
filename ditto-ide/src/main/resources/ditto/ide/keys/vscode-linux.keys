@@ -1,4 +1,4 @@
-# Made from VS Code 1.149.0's linux keybindings by KeyPresetsTest (src/test/resources/keymaps). Do not edit.
+# Made from VS Code 1.149.0's linux keybindings by KeyPresetsTest (src/test/resources/keymaps, IntelliJKeys). Do not edit.
 undo = Ctrl+Z
 redo = Ctrl+Y, Ctrl+Shift+Z
 cut = Ctrl+X

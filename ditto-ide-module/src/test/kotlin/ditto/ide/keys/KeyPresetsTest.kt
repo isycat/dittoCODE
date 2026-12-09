@@ -81,4 +81,27 @@ class KeyPresetsTest {
     }
 
     private fun shipped(file: String): String? = KeyPresets::class.java.getResourceAsStream("$file.keys")?.use { it.readBytes().decodeToString() }
+    @Test
+    fun aPersonsOwnIntelliJKeymapGoesOverIntelliJs() {
+        val own = IntelliJKeys.read(
+            """<keymap version="1" name="Default copy" parent="${'$'}default">
+              <action id="FindUsages"><keyboard-shortcut first-keystroke="alt f7" /><keyboard-shortcut first-keystroke="f4" /></action>
+              <action id="CodeCompletion" />
+              <action id="EditorDuplicate" />
+              <action id="Inline"><keyboard-shortcut first-keystroke="ctrl d" /></action>
+              <action id="EditorDeleteLine"><keyboard-shortcut first-keystroke="ctrl d" second-keystroke="ctrl d" /></action>
+            </keymap>""",
+        )
+        val (windows, _) = IntelliJKeys.bound(listOf(own) + IntelliJKeys.chain("windows"), mac = false, inheritedFrom = Int.MAX_VALUE)
+        assertEquals(listOf(KeyChord(KeyCodes.F7, alt = true), KeyChord(KeyCodes.F4)), windows["code/find-usages"])
+        assertEquals(emptyList(), windows["code/complete"], "an action the keymap lists with no keys has none")
+        val ctrlD = KeyChord(KeyCodes.D, control = true)
+        assertEquals(listOf(ctrlD.copy(then = ctrlD)), windows["code/delete-lines"])
+        val preset = IntelliJKeys.preset(windows, IntelliJKeys.ditto, mac = false)
+        assertEquals(emptyList(), preset["code/duplicate-lines"])
+        assertEquals(listOf(ctrlD), preset["code/inline"], "as the keymap says, though a two-key chord starts with it: ${preset["code/inline"]}")
+        // On macOS, over IntelliJ's own Windows keys, Ctrl becomes Cmd as IntelliJ's macOS keymap takes them.
+        val (mac, _) = IntelliJKeys.bound(listOf(own) + IntelliJKeys.chain("windows"), mac = true, inheritedFrom = 0)
+        assertEquals(listOf(ctrlD.copy(then = ctrlD)), mac["code/delete-lines"])
+    }
 }

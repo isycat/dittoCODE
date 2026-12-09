@@ -14,7 +14,6 @@ import ditto.ide.code.LineTokens
 object YamlLanguage : Language("yaml", "YAML", "yaml", "yml") {
     /** As IntelliJ IDEA folds it, over its own YAML parser. */
     override val folding: ditto.ide.code.FoldingProvider = ditto.ide.yaml.YamlFolding
-    override val structure: ditto.ide.structure.StructureProvider get() = ditto.ide.structure.YamlStructure
 
     val SCALAR_KEY = HighlightKey.of("YAML_SCALAR_KEY", DefaultKeys.KEYWORD)
     val SCALAR_TEXT = HighlightKey.of("YAML_SCALAR_VALUE", DefaultKeys.TEXT)
