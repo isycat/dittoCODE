@@ -21,17 +21,22 @@ import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.toml.TomlCatalog
+import ditto.ide.toml.TomlSchema
 import toolkit.ui.EditorPopup
 
 /**
- * Completion in a Gradle version catalog, working as Kotlin's and Rust's do: in a `version.ref` string the versions'
- * aliases, in a bundle the libraries', in a library's, plugin's or version's table its keys, in a header the sections
- * not there yet ([TomlCatalog.offers]). It opens as such a word is typed, or with Ctrl+Space; ↑↓ choose, Enter or Tab
+ * Completion in TOML, working as Kotlin's and Rust's do, from [find]: in a Gradle version catalog ([catalog]) in a
+ * `version.ref` string the versions' aliases, in a bundle the libraries', in a library's, plugin's or version's table
+ * its keys, in a header the sections not there yet ([TomlCatalog.offers]); in a file with a JSON Schema the keys and
+ * values it names ([TomlSchema.offers]). It opens as such a word is typed, or with Ctrl+Space; ↑↓ choose, Enter or Tab
  * completes, Esc closes. The word typed picks out the offers it matches (its letters in order, case ignored).
  */
-class TomlCompletion(private val editor: CodeEditor) {
+class TomlCompletion(private val editor: CodeEditor, private val find: (String, Int) -> Found?) {
+    /** What completes at an offset: the offers from where their word starts, marked in the list by [letter] in [tint]. */
+    class Found(val from: Int, val offers: List<TomlSchema.Offer>, val letter: String, val tint: Color)
+
     /** Completion open at the caret: the offers that match, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<String>, val kind: TomlCatalog.Section?, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    class Open(val offers: List<TomlSchema.Offer>, val letter: String, val tint: Color, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -43,12 +48,12 @@ class TomlCompletion(private val editor: CodeEditor) {
         val caret = primary.caret
         val text = editor.text
         val offset = editor.buffer.offsetOf(caret)
-        val found = TomlCatalog.offers(text, offset) ?: return close()
+        val found = find(text, offset) ?: return close()
         val typed = text.substring(found.from, offset)
-        val offers = found.words.filter { RustCompletion.matches(it, typed) && it != typed }
+        val offers = found.offers.filter { RustCompletion.matches(it.label, typed) && it.insert != typed }
         if (offers.isEmpty()) return close()
-        val chosen = open?.let { old -> offers.indexOf(old.offers.getOrNull(old.chosen)) }?.takeIf { it >= 0 } ?: 0
-        open = Open(offers, found.kind, editor.buffer.placeOf(found.from), editor.revision, caret, chosen)
+        val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
+        open = Open(offers, found.letter, found.tint, editor.buffer.placeOf(found.from), editor.revision, caret, chosen)
     }
 
     fun close() {
@@ -56,14 +61,16 @@ class TomlCompletion(private val editor: CodeEditor) {
     }
 
     /** Puts [offer] in place of the word, up to its end with [wholeWord]. */
-    fun accept(offer: String, wholeWord: Boolean = false) {
+    fun accept(offer: TomlSchema.Offer, wholeWord: Boolean = false) {
         val now = open ?: return
         val caret = editor.primary.caret
         val line = editor.buffer.line(caret.line)
         var to = caret.column
-        if (wholeWord) while (to < line.length && (line[to].isLetterOrDigit() || line[to] in "_.-")) to++
-        val end = Place(caret.line, now.starts.column + offer.length)
-        editor.change(EditKind.COMPLETE, listOf(CodeEditor.Replacement(now.starts, Place(caret.line, to), offer)), listOf(Selection(end, end)))
+        // A quoted value's closing quote goes with it; a bare word (a catalog's alias) leaves its string's quote.
+        val word = if (offer.insert.endsWith('"')) "_.-\"" else "_.-"
+        if (wholeWord) while (to < line.length && (line[to].isLetterOrDigit() || line[to] in word)) to++
+        val end = Place(caret.line, now.starts.column + offer.insert.length)
+        editor.change(EditKind.COMPLETE, listOf(CodeEditor.Replacement(now.starts, Place(caret.line, to), offer.insert)), listOf(Selection(end, end)))
         close()
     }
 
@@ -80,8 +87,15 @@ class TomlCompletion(private val editor: CodeEditor) {
     /** What text typed does: opens completion on a name's character, a quote, `{`, `,` or `[`; closes it on anything else. */
     fun typed(text: String) {
         val c = text.singleOrNull()
-        val opens = c != null && (c.isLetterOrDigit() || c in "_.-\"[{, ")
+        val opens = c != null && (c.isLetterOrDigit() || c in "_.-\"[{," || (c == ' ' && afterSign()))
         if (open != null && !opens) close() else if (opens) offer()
+    }
+
+    /** Whether the space just typed follows `=`, `,`, `{` or `[`: where a value or key starts, not in indentation or a word's gap. */
+    private fun afterSign(): Boolean {
+        val caret = editor.primary.caret
+        val before = editor.buffer.line(caret.line).subSequence(0, caret.column).trimEnd()
+        return before.isNotEmpty() && before.last() in "=,{["
     }
 
     /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
@@ -98,7 +112,7 @@ class TomlCompletion(private val editor: CodeEditor) {
                 else -> 0
             }
             if (step != 0) {
-                open = Open(now.offers, now.kind, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
+                open = Open(now.offers, now.letter, now.tint, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
                 return true
             }
             when (event.key) {
@@ -120,13 +134,27 @@ class TomlCompletion(private val editor: CodeEditor) {
     fun Popup(layout: CodeLayoutInfo) {
         val now = open ?: return
         val under = layout.caretRect(now.starts)
-        val (letter, tint, detail) = when (now.kind) {
-            TomlCatalog.Section.VERSIONS -> Triple("v", Color(0xFF8AB4FF), "version")
-            TomlCatalog.Section.LIBRARIES -> Triple("l", Color(0xFF6FD0C5), "library")
-            else -> Triple("k", Color(0xFFA3A7B3), "")
-        }
         EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            CompletionList(now.offers.map { CompletionItem(it, letter, tint, detail) }, now.chosen) { accept(now.offers[it]) }
+            CompletionList(now.offers.map { CompletionItem(it.label, now.letter, now.tint, it.detail) }, now.chosen) { accept(now.offers[it]) }
         }
+    }
+
+    companion object {
+        private val KEY = Color(0xFFA3A7B3)
+        private val VALUE = Color(0xFF8AB4FF)
+
+        /** A version catalog's offers ([TomlCatalog.offers]), marked as before: versions "v", libraries "l", keys "k". */
+        fun catalog(text: String, offset: Int): Found? {
+            val found = TomlCatalog.offers(text, offset) ?: return null
+            val (letter, tint, detail) = when (found.kind) {
+                TomlCatalog.Section.VERSIONS -> Triple("v", Color(0xFF8AB4FF), "version")
+                TomlCatalog.Section.LIBRARIES -> Triple("l", Color(0xFF6FD0C5), "library")
+                else -> Triple("k", KEY, "")
+            }
+            return Found(found.from, found.words.map { TomlSchema.Offer(it, it, detail) }, letter, tint)
+        }
+
+        /** A schema's offers: keys "k", values "v". */
+        fun schema(found: TomlSchema.Offers?): Found? = found?.let { Found(it.from, it.offers, if (it.keys) "k" else "v", if (it.keys) KEY else VALUE) }
     }
 }

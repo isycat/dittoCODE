@@ -1,0 +1,1344 @@
+{
+ "$schema": "https://www.schemastore.org/schema-catalog.json",
+ "version": 1,
+ "schemas": [
+  {
+   "name": "glslint config",
+   "description": "glslint project config and shader-dialect preset (glslint.toml): ecosystem detection, #pragma expansion, shared-library and injected-define declarations",
+   "fileMatch": [
+    "glslint.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/johncarmack1984/glslint/main/schema/glslint.schema.json"
+  },
+  {
+   "name": "Releasaurus Config",
+   "description": "Configuration file for Releasaurus",
+   "fileMatch": [
+    "releasaurus.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/robgonnella/releasaurus/refs/heads/main/schema/schema.json"
+  },
+  {
+   "name": "Bacon config",
+   "description": "Bacon configuration file",
+   "fileMatch": [
+    "bacon.toml",
+    "**/bacon/prefs.toml"
+   ],
+   "url": "https://dystroy.org/bacon/.bacon.schema.json"
+  },
+  {
+   "name": "1Password SSH Agent Config",
+   "description": "Configuration file for the 1Password SSH agent",
+   "fileMatch": [
+    "**/1password/ssh/agent.toml"
+   ],
+   "url": "https://developer.1password.com/schema/ssh-agent-config.json"
+  },
+  {
+   "name": "Air",
+   "description": "R formatter and language server",
+   "fileMatch": [
+    "air.toml",
+    ".air.toml"
+   ],
+   "url": "https://github.com/posit-dev/air/releases/latest/download/air.schema.json"
+  },
+  {
+   "name": "abtop",
+   "description": "abtop configuration file",
+   "fileMatch": [
+    "**/abtop/config.toml"
+   ],
+   "url": "https://www.schemastore.org/abtop.json"
+  },
+  {
+   "name": "arch-lint.toml",
+   "description": "Configuration file for arch-lint, an architecture linter for Rust and multi-language projects",
+   "fileMatch": [
+    "arch-lint.toml",
+    ".arch-lint.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/ynishi/arch-lint/main/schema/arch-lint.schema.json"
+  },
+  {
+   "name": "Archival editor configuration",
+   "description": "Per-object editor configuration for an archival site",
+   "fileMatch": [
+    "archival_editor.toml"
+   ],
+   "url": "https://archival.dev/schemas/archival_editor.schema.json"
+  },
+  {
+   "name": "Archival object definitions",
+   "description": "Object definitions for an archival site",
+   "fileMatch": [
+    "archival_objects.toml"
+   ],
+   "url": "https://archival.dev/schemas/objects.schema.json"
+  },
+  {
+   "name": "Archival site configuration",
+   "description": "Site configuration for an archival site",
+   "fileMatch": [
+    "archival.toml"
+   ],
+   "url": "https://archival.dev/schemas/manifest.schema.json"
+  },
+  {
+   "name": "Archival template definition",
+   "description": "Metadata describing an archival site template",
+   "fileMatch": [
+    "archival_template.toml"
+   ],
+   "url": "https://archival.dev/schemas/archival_template.schema.json"
+  },
+  {
+   "name": "Arity",
+   "description": "Configuration file for Arity, a language server, formatter, and linter for R",
+   "fileMatch": [
+    "arity.toml"
+   ],
+   "url": "https://arity.cc/arity.schema.json"
+  },
+  {
+   "name": "asm-lsp",
+   "description": "Configuration file for asm-lsp",
+   "fileMatch": [
+    ".asm-lsp.toml",
+    "asm-lsp.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/bergercookie/asm-lsp/master/asm-lsp_config_schema.json"
+  },
+  {
+   "name": "bottom configuration",
+   "description": "Configuration file for bottom",
+   "fileMatch": [
+    "bottom.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.10/bottom.json",
+   "versions": {
+    "nightly": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/nightly/bottom.json",
+    "0.15.0": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.15.0/bottom.json",
+    "0.14.9": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.14.9/bottom.json",
+    "0.14.7": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.14.7/bottom.json",
+    "0.14.0": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.14.0/bottom.json",
+    "0.13.0": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.13.0/bottom.json",
+    "0.12.0": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.12.0/bottom.json",
+    "0.11": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.11/bottom.json",
+    "0.10": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.10/bottom.json",
+    "0.9": "https://raw.githubusercontent.com/ClementTsang/bottom/main/schema/v0.9/bottom.json"
+   }
+  },
+  {
+   "name": "cargo-mutants-config.yaml",
+   "description": "cargo-mutants configuration file",
+   "fileMatch": [
+    "**/.cargo/mutants.toml"
+   ],
+   "url": "https://www.schemastore.org/cargo-mutants-config.json"
+  },
+  {
+   "name": "CodeCV",
+   "description": "CV format specification",
+   "fileMatch": [
+    "cv.json",
+    "cv.yaml",
+    "cv.yml",
+    "cv.toml",
+    "*.cv.json",
+    "*.cv.yaml",
+    "*.cv.yml",
+    "*.cv.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/codecv-co/codecv/master/cv.schema.json",
+   "versions": {
+    "0.9.24": "https://raw.githubusercontent.com/codecv-co/codecv/0.9.24/cv.schema.json"
+   }
+  },
+  {
+   "name": "Fatou",
+   "description": "Configuration file for Fatou, a language server, formatter, and linter for Julia",
+   "fileMatch": [
+    "fatou.toml"
+   ],
+   "url": "https://fatou.dev/fatou.schema.json"
+  },
+  {
+   "name": "fly.io Configuration",
+   "description": "fly.io, a cloud provider, configuration",
+   "fileMatch": [
+    "fly.toml"
+   ],
+   "url": "https://www.schemastore.org/fly.json"
+  },
+  {
+   "name": "Badness",
+   "description": "Configuration file for Badness, a language server, formatter, and linter for LaTeX",
+   "fileMatch": [
+    "badness.toml"
+   ],
+   "url": "https://badness.dev/badness.schema.json"
+  },
+  {
+   "name": "browsh configuration",
+   "description": "Configuration file for browsh",
+   "fileMatch": [
+    "**/browsh/config.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/browsh-org/browsh/master/webext/assets/browsh-schema.json"
+  },
+  {
+   "name": "build-changelog",
+   "description": "Changelog files for build-changelog action",
+   "fileMatch": [
+    "**/build-changelog/*.yml",
+    "**/build-changelog/*.yaml",
+    "**/build-changelog/*.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/jelmore1674/build-changelog/refs/tags/v1/schemas/changlelog.json"
+  },
+  {
+   "name": "bunfig.toml",
+   "description": "bunfig.toml file",
+   "fileMatch": [
+    "bunfig.toml"
+   ],
+   "url": "https://www.schemastore.org/bunfig.json"
+  },
+  {
+   "name": "Cannon TOML",
+   "description": "Deployment configuration for Cannon, a DevOps tool for Ethereum",
+   "fileMatch": [
+    "cannonfile.json",
+    "*.cannonfile.json",
+    "cannonfile.yaml",
+    "*.cannonfile.yaml",
+    "cannonfile.toml",
+    "*.cannonfile.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/usecannon/cannon/main/packages/lsp/src/schema.json"
+  },
+  {
+   "name": "Cargo Config",
+   "description": "Configuration for Cargo, the Rust package manager and build tool",
+   "fileMatch": [
+    "**/.cargo/config",
+    "**/.cargo/config.toml"
+   ],
+   "url": "https://www.schemastore.org/cargo-config.json"
+  },
+  {
+   "name": "Cargo Manifest",
+   "description": "Manifest for Cargo, the Rust package manager and build tool",
+   "fileMatch": [
+    "Cargo.toml"
+   ],
+   "url": "https://www.schemastore.org/cargo.json"
+  },
+  {
+   "name": "Cargo Make",
+   "description": "cargo-make, a Rust task runner and build tool",
+   "fileMatch": [
+    "Makefile.toml"
+   ],
+   "url": "https://www.schemastore.org/cargo-make.json"
+  },
+  {
+   "name": "chezmoi configuration",
+   "description": "JSON, JSONC, TOML, and YAML configuration for chezmoi",
+   "fileMatch": [
+    "chezmoi.json",
+    "chezmoi.jsonc",
+    "chezmoi.toml",
+    "chezmoi.yaml",
+    "chezmoi.yml"
+   ],
+   "url": "https://www.schemastore.org/chezmoi.json"
+  },
+  {
+   "name": "cibuildwheel",
+   "description": "cibuildwheel, a Python redistributable wheel builder",
+   "fileMatch": [
+    "cibuildwheel.toml",
+    ".cibuildwheel.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/cibuildwheel.json"
+  },
+  {
+   "name": "cmakefmt",
+   "description": "Configuration file for cmakefmt, a fast native CMake formatter",
+   "fileMatch": [
+    ".cmakefmt.yaml",
+    ".cmakefmt.yml",
+    ".cmakefmt.toml"
+   ],
+   "url": "https://cmakefmt.dev/schemas/latest/schema.json"
+  },
+  {
+   "name": "Dein Config",
+   "description": "Dein.vim, a Vim/Neovim plugin manager",
+   "fileMatch": [
+    "dein.toml"
+   ],
+   "url": "https://www.schemastore.org/dein.json"
+  },
+  {
+   "name": "devconcurrent",
+   "description": "Easily manage multiple, isolated development environments",
+   "fileMatch": [
+    "**/devconcurrent/config.toml"
+   ],
+   "url": "https://devconcurrent.paholg.com/devconcurrent.schema.json"
+  },
+  {
+   "name": "Codex",
+   "description": "OpenAI Codex configuration file",
+   "fileMatch": [
+    "**/.codex/config.toml"
+   ],
+   "url": "https://developers.openai.com/codex/config-schema.json"
+  },
+  {
+   "name": "complexipy",
+   "description": "complexipy cognitive complexity analyzer configuration file",
+   "fileMatch": [
+    "complexipy.toml",
+    ".complexipy.toml"
+   ],
+   "url": "https://www.schemastore.org/complexipy.json"
+  },
+  {
+   "name": "AWS SAM CLI Samconfig",
+   "description": "AWS SAM CLI samconfig configuration file",
+   "fileMatch": [
+    "samconfig.toml",
+    "samconfig.yaml",
+    "samconfig.yml"
+   ],
+   "url": "https://raw.githubusercontent.com/aws/aws-sam-cli/master/schema/samcli.json"
+  },
+  {
+   "name": "commit-check",
+   "description": "Configuration for commit-check, a commit message, branch naming, and push linter",
+   "fileMatch": [
+    "cchk.toml",
+    "commit-check.toml",
+    "**/.github/cchk.toml",
+    "**/.github/commit-check.toml"
+   ],
+   "url": "https://www.schemastore.org/commit-check.json"
+  },
+  {
+   "name": "committed.toml",
+   "description": "committed configuration file",
+   "fileMatch": [
+    "committed.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/crate-ci/committed/master/config.schema.json"
+  },
+  {
+   "name": "Dagger module (dagger-module.toml)",
+   "description": "Module manifest for the Dagger CI/CD engine: runtime, dependencies, and engine version",
+   "fileMatch": [
+    "dagger-module.toml"
+   ],
+   "url": "https://docs.dagger.io/reference/dagger-module.schema.json"
+  },
+  {
+   "name": "Dagger workspace (dagger.toml)",
+   "description": "Workspace configuration for the Dagger CI/CD engine: installed modules, their settings, and SDKs",
+   "fileMatch": [
+    "dagger.toml"
+   ],
+   "url": "https://docs.dagger.io/reference/dagger-workspace.schema.json"
+  },
+  {
+   "name": "Dust configuration",
+   "description": "TOML configuration for Dust",
+   "fileMatch": [
+    ".dust.toml",
+    "**/.config/dust/config.toml"
+   ],
+   "url": "https://www.schemastore.org/dust.json"
+  },
+  {
+   "name": "estampo.toml",
+   "description": "Configuration for estampo, the build system for reproducible 3D prints",
+   "fileMatch": [
+    "estampo.toml",
+    "estampo.*.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/estampo/estampo/main/docs/estampo.schema.json"
+  },
+  {
+   "name": "Garage",
+   "description": "Garage S3-compatible object storage configuration file. Documentation: https://garagehq.deuxfleurs.fr/documentation/reference-manual/configuration/",
+   "fileMatch": [
+    "garage.toml"
+   ],
+   "url": "https://www.schemastore.org/garage.json"
+  },
+  {
+   "name": "Gitleaks",
+   "description": "Gitleaks configuration file",
+   "fileMatch": [
+    "gitleaks.toml",
+    ".gitleaks.toml"
+   ],
+   "url": "https://www.schemastore.org/gitleaks.json"
+  },
+  {
+   "name": "git-cliff",
+   "description": "git-cliff configuration file",
+   "fileMatch": [
+    "cliff.toml",
+    ".cliff.toml",
+    "**/.config/cliff.toml",
+    "cliff.yaml",
+    "cliff.yml",
+    ".cliff.yaml",
+    ".cliff.yml",
+    "**/.config/cliff.yaml",
+    "**/.config/cliff.yml"
+   ],
+   "url": "https://www.schemastore.org/git-cliff.json"
+  },
+  {
+   "name": "Golangci-lint Configuration",
+   "description": "golangci-lint configuration file",
+   "fileMatch": [
+    ".golangci.yml",
+    ".golangci.yaml",
+    ".golangci.toml",
+    ".golangci.json"
+   ],
+   "url": "https://golangci-lint.run/jsonschema/golangci.jsonschema.json",
+   "versions": {
+    "1": "https://golangci-lint.run/jsonschema/golangci.v1.jsonschema.json",
+    "2": "https://golangci-lint.run/jsonschema/golangci.v2.jsonschema.json"
+   }
+  },
+  {
+   "name": "go-feature-flag Flag Configuration",
+   "description": "go-feature-flag flag configuration file",
+   "fileMatch": [
+    "*.goff.yml",
+    "*.goff.yaml",
+    "*.goff.json",
+    "*.goff.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/thomaspoignant/go-feature-flag/main/.schema/flag-schema.json"
+  },
+  {
+   "name": "Treefmt",
+   "description": "Treefmt configuration file",
+   "fileMatch": [
+    "treefmt.toml"
+   ],
+   "url": "https://www.schemastore.org/treefmt.json"
+  },
+  {
+   "name": "gspot",
+   "description": "gspot settings file that selects linters and agent rules for a repository",
+   "fileMatch": [
+    "gspot.toml"
+   ],
+   "url": "https://generativespotting.com/gspot.schema.json"
+  },
+  {
+   "name": "hassette.toml",
+   "description": "Configuration file for Hassette, an async Python framework for Home Assistant automations",
+   "fileMatch": [
+    "hassette.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/NodeJSmith/hassette/main/hassette.schema.json"
+  },
+  {
+   "name": "Ory Hydra configuration",
+   "description": "Ory Hydra configuration file",
+   "fileMatch": [
+    "hydra.json",
+    "hydra.yml",
+    "hydra.yaml",
+    "hydra.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/ory/hydra/master/.schema/version.schema.json"
+  },
+  {
+   "name": "intlayer",
+   "description": "Intlayer dictionary content declaration file",
+   "fileMatch": [
+    "*.content.json",
+    "*.content.yaml",
+    "*.content.yml",
+    "*.content.toml"
+   ],
+   "url": "https://www.schemastore.org/intlayer.json"
+  },
+  {
+   "name": "JevGate",
+   "description": "JevGate code-review gate configuration",
+   "fileMatch": [
+    "jevgate.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/Tech-Byte-Frontier/jevgate/main/jevgate.schema.json"
+  },
+  {
+   "name": "KrakenD",
+   "description": "KrakenD API Gateway configuration file",
+   "fileMatch": [
+    "krakend.yaml",
+    "krakend.yml",
+    "krakend.json",
+    "krakend.toml"
+   ],
+   "url": "https://www.krakend.io/schema/krakend.json"
+  },
+  {
+   "name": "Ory Keto configuration",
+   "description": "Ory Keto configuration file",
+   "fileMatch": [
+    "keto.json",
+    "keto.yml",
+    "keto.yaml",
+    "keto.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/ory/keto/master/.schema/version.schema.json"
+  },
+  {
+   "name": "Lefthook",
+   "description": "Fast and powerful Git hooks manager",
+   "fileMatch": [
+    ".lefthook.json",
+    ".lefthook.jsonc",
+    ".lefthook.toml",
+    ".lefthook.yaml",
+    ".lefthook.yml",
+    ".lefthook-local.json",
+    ".lefthook-local.jsonc",
+    ".lefthook-local.toml",
+    ".lefthook-local.yaml",
+    ".lefthook-local.yml",
+    "lefthook.json",
+    "lefthook.jsonc",
+    "lefthook.toml",
+    "lefthook.yaml",
+    "lefthook.yml",
+    "lefthook-local.json",
+    "lefthook-local.jsonc",
+    "lefthook-local.toml",
+    "lefthook-local.yaml",
+    "lefthook-local.yml"
+   ],
+   "url": "https://raw.githubusercontent.com/evilmartians/lefthook/master/schema.json"
+  },
+  {
+   "name": "Mado configuration",
+   "description": "Mado markdown linter configuration file",
+   "fileMatch": [
+    ".mado.toml",
+    "mado.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/akiomik/mado/refs/heads/main/pkg/json-schema/mado.json"
+  },
+  {
+   "name": "MS2Rescore Configuration",
+   "description": "MS2Rescore configuration file",
+   "fileMatch": [
+    "ms2rescore.json",
+    "ms2rescore.toml",
+    ".*-ms2rescore.json",
+    ".*-ms2rescore.toml",
+    ".*-ms2rescore-config.json",
+    ".*-ms2rescore-config.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/compomics/ms2rescore/main/ms2rescore/package_data/config_schema.json"
+  },
+  {
+   "name": "cargo-nextest repository configuration",
+   "description": "Repository configuration for cargo-nextest. Documentation: https://nexte.st/docs/configuration/",
+   "fileMatch": [
+    "**/.config/nextest.toml"
+   ],
+   "url": "https://nexte.st/schemas/repo-config.json"
+  },
+  {
+   "name": "cargo-nextest user configuration",
+   "description": "User configuration for cargo-nextest. Documentation: https://nexte.st/docs/user-config/",
+   "fileMatch": [
+    "**/nextest/config.toml"
+   ],
+   "url": "https://nexte.st/schemas/user-config.json"
+  },
+  {
+   "name": "Ory Oathkeeper configuration",
+   "description": "Ory Oathkeeper configuration file",
+   "fileMatch": [
+    "oathkeeper.json",
+    "oathkeeper.yml",
+    "oathkeeper.yaml",
+    "oathkeeper.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/ory/oathkeeper/master/.schema/version.schema.json"
+  },
+  {
+   "name": "Oh My Posh",
+   "description": "Oh My Posh configuration file",
+   "fileMatch": [
+    "*.omp.json",
+    "*.omp.toml",
+    "*.omp.yaml",
+    "*.omp.yml"
+   ],
+   "url": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json"
+  },
+  {
+   "name": "Ory Kratos configuration",
+   "description": "Ory Kratos configuration file",
+   "fileMatch": [
+    "kratos.json",
+    "kratos.yml",
+    "kratos.yaml",
+    "kratos.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/ory/kratos/master/.schema/version.schema.json"
+  },
+  {
+   "name": "Panache",
+   "description": "Configuration file for Panache, a language server, formatter, and linter for Markdown, Quarto, and R Markdown documents",
+   "fileMatch": [
+    "panache.toml",
+    ".panache.toml"
+   ],
+   "url": "https://panache.bz/panache.schema.json"
+  },
+  {
+   "name": "PDM",
+   "description": "A modern Python package and dependency manager supporting the latest PEP standard (pdm.toml config file)",
+   "fileMatch": [
+    "pdm.toml"
+   ],
+   "url": "https://www.schemastore.org/pdm.json"
+  },
+  {
+   "name": "pgrls",
+   "description": "Configuration for pgrls, the Postgres Row-Level Security linter (pgrls.toml)",
+   "fileMatch": [
+    "pgrls.toml"
+   ],
+   "url": "https://www.schemastore.org/pgrls.json"
+  },
+  {
+   "name": "pixi.toml",
+   "description": "Pixi configuration file",
+   "fileMatch": [
+    "pixi.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/prefix-dev/pixi/main/schema/schema.json"
+  },
+  {
+   "name": "prefect.toml",
+   "description": "Prefect configuration file",
+   "fileMatch": [
+    "prefect.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/PrefectHQ/prefect/refs/heads/main/schemas/settings.schema.json"
+  },
+  {
+   "name": "prek",
+   "description": "Configuration file for prek, a tool for managing git hooks",
+   "fileMatch": [
+    "prek.toml"
+   ],
+   "url": "https://www.schemastore.org/prek.json"
+  },
+  {
+   "name": "PyProject",
+   "description": "Python project metadata and configuration",
+   "fileMatch": [
+    "pyproject.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/pyproject.json"
+  },
+  {
+   "name": "Railway",
+   "description": "Use Railway config as code to define settings for building and deploying your services",
+   "fileMatch": [
+    "railway.toml",
+    "railway.json"
+   ],
+   "url": "https://railway.com/railway.schema.json"
+  },
+  {
+   "name": "release-plz.toml",
+   "description": "Release-plz configuration file",
+   "fileMatch": [
+    "release-plz.toml",
+    ".release-plz.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/MarcoIeni/release-plz/main/.schema/latest.json"
+  },
+  {
+   "name": "Replit config",
+   "description": "replit.com, a cloud IDE and code runner",
+   "fileMatch": [
+    "replit.toml"
+   ],
+   "url": "https://www.schemastore.org/replit.json"
+  },
+  {
+   "name": "reposets.config.toml",
+   "description": "Configuration for the reposets CLI tool for syncing GitHub repository settings",
+   "fileMatch": [
+    "reposets.config.toml",
+    "reposets.config.json"
+   ],
+   "url": "https://raw.githubusercontent.com/spencerbeggs/reposets/main/schemas/3.0/config.json",
+   "versions": {
+    "3.0": "https://raw.githubusercontent.com/spencerbeggs/reposets/main/schemas/3.0/config.json"
+   }
+  },
+  {
+   "name": "reposets.credentials.toml",
+   "description": "Authentication profiles for the reposets CLI tool",
+   "fileMatch": [
+    "reposets.credentials.toml",
+    "reposets.credentials.json"
+   ],
+   "url": "https://raw.githubusercontent.com/spencerbeggs/reposets/main/schemas/3.0/credentials.json",
+   "versions": {
+    "3.0": "https://raw.githubusercontent.com/spencerbeggs/reposets/main/schemas/3.0/credentials.json"
+   }
+  },
+  {
+   "name": "Ruff",
+   "description": "Ruff, a fast Python linter",
+   "fileMatch": [
+    "ruff.toml",
+    ".ruff.toml"
+   ],
+   "url": "https://www.schemastore.org/ruff.json"
+  },
+  {
+   "name": "rumdl",
+   "description": "Configuration file for rumdl, a fast Markdown linter and formatter",
+   "fileMatch": [
+    ".rumdl.toml",
+    "rumdl.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/rumdl.json"
+  },
+  {
+   "name": "rustfmt",
+   "description": "rustfmt, a tool to format Rust code. Documentation: https://rust-lang.github.io/rustfmt",
+   "fileMatch": [
+    "rustfmt.toml",
+    ".rustfmt.toml"
+   ],
+   "url": "https://www.schemastore.org/rustfmt.json"
+  },
+  {
+   "name": "ryl",
+   "description": "ryl, a fast YAML linter written in Rust",
+   "fileMatch": [
+    "ryl.toml",
+    ".ryl.toml"
+   ],
+   "url": "https://www.schemastore.org/ryl.json"
+  },
+  {
+   "name": "Rust toolchain",
+   "description": "A declarative managing the Rust toolchain",
+   "fileMatch": [
+    "rust-toolchain.toml"
+   ],
+   "url": "https://www.schemastore.org/rust-toolchain.json"
+  },
+  {
+   "name": "Scarb",
+   "description": "Scarb manifest file (Scarb.toml)",
+   "fileMatch": [
+    "Scarb.toml"
+   ],
+   "url": "https://www.schemastore.org/scarb.json"
+  },
+  {
+   "name": "snowflake-config",
+   "description": "Configuration file for Snowflake",
+   "fileMatch": [
+    "**/.snowflake/config.toml",
+    "**/snowflake/config.toml"
+   ],
+   "url": "https://www.schemastore.org/snowflake-config.json"
+  },
+  {
+   "name": "snowflake-connections",
+   "description": "Configuration file for Snowflake connections",
+   "fileMatch": [
+    "**/.snowflake/connections.toml",
+    "**/snowflake/connections.toml"
+   ],
+   "url": "https://www.schemastore.org/snowflake-connections.json"
+  },
+  {
+   "name": "Solarxy project config",
+   "description": "Solarxy 3D model viewer and validator project configuration",
+   "fileMatch": [
+    "solarxy.toml"
+   ],
+   "url": "https://www.schemastore.org/solarxy-config.json"
+  },
+  {
+   "name": "Starship",
+   "description": "Configuration file for Starship. Documentation: https://starship.rs",
+   "fileMatch": [
+    "starship.toml"
+   ],
+   "url": "https://starship.rs/config-schema.json"
+  },
+  {
+   "name": "Streamlit configuration file",
+   "description": "Streamlit configuration file",
+   "fileMatch": [
+    "**/.streamlit/config.toml"
+   ],
+   "url": "https://www.schemastore.org/streamlit-config.json"
+  },
+  {
+   "name": "Supabase CLI config",
+   "description": "Configuration file for the Supabase CLI",
+   "fileMatch": [
+    "**/supabase/config.toml",
+    "**/supabase/config.json",
+    "**/supabase/config.jsonc"
+   ],
+   "url": "https://supabase.com/schemas/config/v1.json"
+  },
+  {
+   "name": "Tach",
+   "description": "Tach configuration file",
+   "fileMatch": [
+    "tach.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/gauge-sh/tach/refs/heads/main/public/tach-toml-schema.json"
+  },
+  {
+   "name": "Tach Domain",
+   "description": "Tach domain configuration file",
+   "fileMatch": [
+    "tach.domain.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/gauge-sh/tach/refs/heads/main/public/tach-domain-toml-schema.json"
+  },
+  {
+   "name": "Tombi",
+   "description": "Tombi (鳶) is a toolkit for TOML; providing a formatter/linter and language server",
+   "fileMatch": [
+    "tombi.toml",
+    "**/tombi/config.toml"
+   ],
+   "url": "https://www.schemastore.org/tombi.json"
+  },
+  {
+   "name": "tox",
+   "description": "tox configuration for automating Python testing and task management",
+   "fileMatch": [
+    "tox.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/tox-dev/tox/main/src/tox/tox.schema.json"
+  },
+  {
+   "name": "ttheme marketplace",
+   "description": "Marketplace file of ttheme, which names a repository of terminal palettes",
+   "fileMatch": [
+    "ttheme-marketplace.toml"
+   ],
+   "url": "https://www.schemastore.org/ttheme-marketplace.json"
+  },
+  {
+   "name": "typos.toml",
+   "description": "typos configuration file",
+   "fileMatch": [
+    "typos.toml",
+    "_typos.toml",
+    ".typos.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/crate-ci/typos/master/config.schema.json"
+  },
+  {
+   "name": "uv",
+   "description": "uv, a fast Python package installer",
+   "fileMatch": [
+    "uv.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/uv.json"
+  },
+  {
+   "name": "Vector",
+   "description": "Configuration file for Vector, an observability data pipeline agent and aggregator",
+   "fileMatch": [
+    "vector.json",
+    "vector.toml",
+    "vector.yaml"
+   ],
+   "url": "https://www.schemastore.org/vector.json"
+  },
+  {
+   "name": "Wrangler CLI",
+   "description": "Wrangler is a command-line tool for building with Cloudflare developer products",
+   "fileMatch": [
+    "wrangler.json",
+    "wrangler.jsonc",
+    "wrangler.toml"
+   ],
+   "url": "https://www.unpkg.com/wrangler/config-schema.json"
+  },
+  {
+   "name": "lychee",
+   "description": "lychee link checker configuration file",
+   "fileMatch": [
+    "lychee.toml",
+    ".lychee.toml"
+   ],
+   "url": "https://github.com/lycheeverse/lychee/releases/latest/download/schema.json"
+  },
+  {
+   "name": "mirrord config",
+   "description": "mirrord",
+   "fileMatch": [
+    "*.mirrord.json",
+    "*.mirrord.toml",
+    "*.mirrord.yaml",
+    "*.mirrord.yml"
+   ],
+   "url": "https://raw.githubusercontent.com/metalbear-co/mirrord/main/mirrord-schema.json"
+  },
+  {
+   "name": "fnox",
+   "description": "fnox config, encrypted/remote secret manager",
+   "fileMatch": [
+    ".fnox.toml",
+    ".fnox.*.toml",
+    "fnox.toml",
+    "fnox.*.toml",
+    "**/.config/fnox/config.toml"
+   ],
+   "url": "https://fnox.jdx.dev/schema.json"
+  },
+  {
+   "name": "mise",
+   "description": "mise config, a polyglot dev tool manager",
+   "fileMatch": [
+    ".mise.toml",
+    ".mise.*.toml",
+    "mise.toml",
+    "mise.*.toml",
+    "**/.mise/config.toml",
+    "**/.mise/config.*.toml",
+    "**/.mise/conf.d/*.toml",
+    "**/mise/config.toml",
+    "**/mise/config.*.toml",
+    "**/mise/conf.d/*.toml"
+   ],
+   "url": "https://mise.jdx.dev/schema/mise.json"
+  },
+  {
+   "name": "HEMTT",
+   "description": "HEMTT Project File",
+   "fileMatch": [
+    "hemtt.json",
+    "hemtt.toml"
+   ],
+   "url": "https://www.schemastore.org/hemtt-0.6.2.json",
+   "versions": {
+    "0.6.2": "https://www.schemastore.org/hemtt-0.6.2.json"
+   }
+  },
+  {
+   "name": "Hatch",
+   "description": "Python package build tool",
+   "fileMatch": [
+    "hatch.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/SchemaStore/schemastore/master/src/schemas/json/hatch.json"
+  },
+  {
+   "name": "djlint",
+   "description": "djLint configuration file",
+   "fileMatch": [
+    ".djlintrc",
+    "djlint.toml",
+    ".djlint.toml"
+   ],
+   "url": "https://www.schemastore.org/djlint.json"
+  },
+  {
+   "name": "maturin",
+   "description": "Build and publish crates with pyo3, cffi and uniffi bindings as well as rust binaries as python packages",
+   "fileMatch": [
+    "maturin.toml"
+   ],
+   "url": "https://www.schemastore.org/maturin.json"
+  },
+  {
+   "name": "Alacritty Configuration",
+   "description": "Alacritty configuration yaml file",
+   "fileMatch": [
+    ".alacritty.yml",
+    "alacritty.yml",
+    "alacritty.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/distinction-dev/alacritty-schema/main/alacritty/reference.json"
+  },
+  {
+   "name": "Hugo",
+   "description": "Hugo static site generator config file",
+   "fileMatch": [
+    "hugo.toml",
+    "hugo.json",
+    "hugo.yaml"
+   ],
+   "url": "https://www.schemastore.org/hugo.json"
+  },
+  {
+   "name": "ize.toml",
+   "description": "ize Infra Tool",
+   "fileMatch": [
+    "ize.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/hazelops/ize/1.1.5/internal/schema/ize-spec.json",
+   "versions": {
+    "1.1.5": "https://raw.githubusercontent.com/hazelops/ize/1.1.5/internal/schema/ize-spec.json",
+    "1.1.4": "https://raw.githubusercontent.com/hazelops/ize/1.1.4/internal/schema/ize-spec.json"
+   }
+  },
+  {
+   "name": "Pantsbuild",
+   "description": "Pantsbuild configuration file",
+   "fileMatch": [
+    "pants*.toml"
+   ],
+   "url": "https://www.schemastore.org/pantsbuild-2.32.0.json",
+   "versions": {
+    "2.14.0": "https://www.schemastore.org/pantsbuild-2.14.0.json",
+    "2.15.0": "https://www.schemastore.org/pantsbuild-2.15.0.json",
+    "2.16.0": "https://www.schemastore.org/pantsbuild-2.16.0.json",
+    "2.17.0": "https://www.schemastore.org/pantsbuild-2.17.0.json",
+    "2.18.0": "https://www.schemastore.org/pantsbuild-2.18.0.json",
+    "2.19.0": "https://www.schemastore.org/pantsbuild-2.19.0.json",
+    "2.20.0": "https://www.schemastore.org/pantsbuild-2.20.0.json",
+    "2.21.0": "https://www.schemastore.org/pantsbuild-2.21.0.json",
+    "2.24.0": "https://www.schemastore.org/pantsbuild-2.24.0.json",
+    "2.26.0": "https://www.schemastore.org/pantsbuild-2.26.0.json",
+    "2.30.0": "https://www.schemastore.org/pantsbuild-2.30.0.json",
+    "2.31.0": "https://www.schemastore.org/pantsbuild-2.31.0.json",
+    "2.32.0": "https://www.schemastore.org/pantsbuild-2.32.0.json"
+   }
+  },
+  {
+   "name": "ty",
+   "description": "ty, a fast Python type checker",
+   "fileMatch": [
+    "ty.toml"
+   ],
+   "url": "https://www.schemastore.org/ty.json"
+  },
+  {
+   "name": "rivet.yaml (legacy)",
+   "description": "Legacy Rivet game configuration file",
+   "fileMatch": [
+    "rivet.yaml",
+    "rivet.*.yaml",
+    "rivet.toml",
+    "rivet.*.toml"
+   ],
+   "url": "https://rivet.gg/rivet.schema.json"
+  },
+  {
+   "name": "changelogging",
+   "description": "changelogging configuration file",
+   "fileMatch": [
+    "**/changelogging.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/nekitdev/changelogging/main/changelogging.schema.json"
+  },
+  {
+   "name": "Tab list for a LinUtil",
+   "description": "Tab list for a LinUtil",
+   "fileMatch": [
+    "**/*linutil*/**/tabs.toml"
+   ],
+   "url": "https://www.schemastore.org/linutil-tabs.json"
+  },
+  {
+   "name": "Tab data for a LinUtil",
+   "description": "Tab data for a LinUtil",
+   "fileMatch": [
+    "**/*linutil*/**/tab_data.toml"
+   ],
+   "url": "https://www.schemastore.org/linutil-tab-data.json"
+  },
+  {
+   "name": "moon.yml",
+   "description": "moon (moonrepo) project configuration file",
+   "fileMatch": [
+    "moon.yml",
+    "moon.yaml",
+    "moon.json",
+    "moon.jsonc",
+    "moon.toml"
+   ],
+   "url": "https://moonrepo.dev/schemas/v2/project.json",
+   "versions": {
+    "1": "https://moonrepo.dev/schemas/v1/project.json",
+    "2": "https://moonrepo.dev/schemas/v2/project.json"
+   }
+  },
+  {
+   "name": "moon workspace",
+   "description": "moon (moonrepo) workspace configuration file",
+   "fileMatch": [
+    "**/.moon/workspace.yml",
+    "**/.moon/workspace.yaml",
+    "**/.moon/workspace.json",
+    "**/.moon/workspace.jsonc",
+    "**/.moon/workspace.toml",
+    "**/.config/moon/workspace.yml",
+    "**/.config/moon/workspace.yaml",
+    "**/.config/moon/workspace.json",
+    "**/.config/moon/workspace.jsonc",
+    "**/.config/moon/workspace.toml"
+   ],
+   "url": "https://moonrepo.dev/schemas/v2/workspace.json",
+   "versions": {
+    "1": "https://moonrepo.dev/schemas/v1/workspace.json",
+    "2": "https://moonrepo.dev/schemas/v2/workspace.json"
+   }
+  },
+  {
+   "name": "moon toolchains",
+   "description": "moon (moonrepo) toolchains configuration file",
+   "fileMatch": [
+    "**/.moon/toolchains.yml",
+    "**/.moon/toolchains.yaml",
+    "**/.moon/toolchains.json",
+    "**/.moon/toolchains.jsonc",
+    "**/.moon/toolchains.toml",
+    "**/.config/moon/toolchains.yml",
+    "**/.config/moon/toolchains.yaml",
+    "**/.config/moon/toolchains.json",
+    "**/.config/moon/toolchains.jsonc",
+    "**/.config/moon/toolchains.toml"
+   ],
+   "url": "https://moonrepo.dev/schemas/v2/toolchains.json"
+  },
+  {
+   "name": "moon extensions",
+   "description": "moon (moonrepo) extensions configuration file",
+   "fileMatch": [
+    "**/.moon/extensions.yml",
+    "**/.moon/extensions.yaml",
+    "**/.moon/extensions.json",
+    "**/.moon/extensions.jsonc",
+    "**/.moon/extensions.toml",
+    "**/.config/moon/extensions.yml",
+    "**/.config/moon/extensions.yaml",
+    "**/.config/moon/extensions.json",
+    "**/.config/moon/extensions.jsonc",
+    "**/.config/moon/extensions.toml"
+   ],
+   "url": "https://moonrepo.dev/schemas/v2/extensions.json"
+  },
+  {
+   "name": "moon tasks",
+   "description": "moon (moonrepo) inherited tasks configuration file",
+   "fileMatch": [
+    "**/.moon/tasks/**/*.yml",
+    "**/.moon/tasks/**/*.yaml",
+    "**/.moon/tasks/**/*.json",
+    "**/.moon/tasks/**/*.jsonc",
+    "**/.moon/tasks/**/*.toml",
+    "**/.config/moon/tasks/**/*.yml",
+    "**/.config/moon/tasks/**/*.yaml",
+    "**/.config/moon/tasks/**/*.json",
+    "**/.config/moon/tasks/**/*.jsonc",
+    "**/.config/moon/tasks/**/*.toml"
+   ],
+   "url": "https://moonrepo.dev/schemas/v2/tasks.json",
+   "versions": {
+    "1": "https://moonrepo.dev/schemas/v1/tasks.json",
+    "2": "https://moonrepo.dev/schemas/v2/tasks.json"
+   }
+  },
+  {
+   "name": "Wake",
+   "description": "Wake - development, testing, and static analysis framework for Solidity",
+   "fileMatch": [
+    "**/*wake.toml",
+    "**/*.wake.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/Ackee-Blockchain/wake/refs/heads/main/docs/wake-schema.json"
+  },
+  {
+   "name": "Trident",
+   "description": "Trident - Rust-based fuzzing framework for Solana programs to help ship secure code",
+   "fileMatch": [
+    "**/*Trident.toml",
+    "**/*.Trident.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/Ackee-Blockchain/trident/refs/heads/master/trident-spec.json"
+  },
+  {
+   "name": "Restate",
+   "description": "Restate Server configuration file",
+   "fileMatch": [
+    "**/restate.toml",
+    "**/restate-server.toml"
+   ],
+   "url": "https://docs.restate.dev/schemas/restate-server-configuration-schema.json"
+  },
+  {
+   "name": "Open Know-How",
+   "description": "Open Source Hardware project metadata",
+   "fileMatch": [
+    "okh.json",
+    "okh.toml",
+    "okh.yaml",
+    "okh.yml",
+    "*.okh.json",
+    "*.okh.toml",
+    "*.okh.yaml",
+    "*.okh.yml"
+   ],
+   "url": "https://www.schemastore.org/okh.json"
+  },
+  {
+   "name": "Pylock",
+   "description": "PEP 751 lock file",
+   "fileMatch": [
+    "pylock.toml",
+    "pylock.*.toml"
+   ],
+   "url": "https://www.schemastore.org/pylock.json"
+  },
+  {
+   "name": "Stylua Config",
+   "description": "Stylua configuration",
+   "fileMatch": [
+    ".stylua.toml",
+    "stylua.toml"
+   ],
+   "url": "https://www.schemastore.org/stylua.json"
+  },
+  {
+   "name": "Taplo",
+   "description": "Taplo configuration file",
+   "fileMatch": [
+    ".taplo.toml",
+    "taplo.toml"
+   ],
+   "url": "https://www.schemastore.org/taplo.json"
+  },
+  {
+   "name": "tm_devices configuration file",
+   "description": "Definition of the configuration file of the tm_devices Python package. Documentation: https://tm-devices.readthedocs.io/stable/configuration/",
+   "fileMatch": [
+    "tm_devices.yml",
+    "tm_devices.yaml",
+    "tm_devices.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/tektronix/tm_devices/main/src/tm_devices/tm_devices_config_schema.json"
+  },
+  {
+   "name": "OpenStatus",
+   "description": "OpenStatus configuration file",
+   "fileMatch": [
+    "openstatus.json",
+    "openstatus.yml",
+    "openstatus.yaml",
+    "openstatus.toml"
+   ],
+   "url": "https://github.com/openstatusHQ/json-schema/releases/download/v1.0.0/schema.json"
+  },
+  {
+   "name": "Jujutsu (jj) VCS config",
+   "description": "Jujutsu (jj) configuration file",
+   "fileMatch": [
+    "**/.jj/repo/config.toml",
+    "**/jj/config.toml"
+   ],
+   "url": "https://jj-vcs.github.io/jj/latest/config-schema.json"
+  },
+  {
+   "name": "Lake configuration file",
+   "description": "`lakefile.toml`, the .toml configuration file for Lake, the package manager of the Lean programming language and theorem prover",
+   "fileMatch": [
+    "lakefile.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/leanprover/lean4/refs/heads/master/src/lake/schemas/lakefile-toml-schema.json"
+  },
+  {
+   "name": "Evolving Resolutive Process notation",
+   "description": "For describing contradiction-based processes with storing changes and authors",
+   "fileMatch": [
+    "*.erpn.yml",
+    "*.erpn.yaml",
+    "*.erpn.toml",
+    "*.erpn.json"
+   ],
+   "url": "https://www.schemastore.org/evolving-resolutive-process-notation-1.0.json",
+   "versions": {
+    "1.0": "https://www.schemastore.org/evolving-resolutive-process-notation-1.0.json"
+   }
+  },
+  {
+   "name": "git-town.toml",
+   "description": "Git Town configuration file",
+   "fileMatch": [
+    "git-town.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/git-town/git-town/refs/heads/main/docs/git-town.schema.json"
+  },
+  {
+   "name": "Jarl",
+   "description": "Configuration for R linter",
+   "fileMatch": [
+    "jarl.toml"
+   ],
+   "url": "https://github.com/etiennebacher/jarl/releases/latest/download/jarl.schema.json"
+  },
+  {
+   "name": "Zola Configuration",
+   "description": "A fast static site generator in a single binary with everything built-in",
+   "fileMatch": [
+    "zola.toml"
+   ],
+   "url": "https://cscnk52.github.io/json-schemas/zola.schema.json"
+  },
+  {
+   "name": "Acton",
+   "description": "Configuration file for Acton projects",
+   "fileMatch": [
+    "Acton.toml"
+   ],
+   "url": "https://raw.githubusercontent.com/ton-blockchain/acton/master/crates/acton-config/schemas/acton.schema.json"
+  },
+  {
+   "name": "runspec",
+   "description": "Interface specification for anything runnable — scripts, apps, and MCP tools",
+   "fileMatch": [
+    "runspec.toml"
+   ],
+   "url": "https://runspec.app/runspec.schema.json"
+  },
+  {
+   "name": "QuikRun Configuration",
+   "description": "Configuration for QuikRun",
+   "fileMatch": [
+    "quikrun.toml"
+   ],
+   "url": "https://www.schemastore.org/quikrun.json"
+  }
+ ]
+}
