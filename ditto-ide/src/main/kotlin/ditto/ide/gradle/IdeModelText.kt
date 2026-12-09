@@ -30,6 +30,8 @@ internal object IdeModelText {
         val makes = ArrayList<String>()
         val sees = ArrayList<String>()
         val plugins = ArrayList<String>()
+        /** Whether it compiles tests (a `tests` line). */
+        var tests = false
         /** Its Kotlin/Native or wasm target, as the `target` line gives it. */
         var target: GradleModel.Platform? = null
         val jvm: Boolean get() = platform == "jvm" || platform == "androidJvm"
@@ -66,6 +68,7 @@ internal object IdeModelText {
                 "makes" -> compilation()?.makes?.add(fields[3])
                 "sees" -> compilation()?.sees?.add(fields[3])
                 "plugin" -> compilation()?.plugins?.add(fields[3])
+                "tests" -> compilation()?.tests = true
                 "target" -> compilation()?.target = GradleModel.Platform(fields[3], fields.getOrElse(4) { "" }, fields.getOrElse(5) { "" })
                 "failure" -> failures += "${fields[1]} ${fields[2]}: ${fields.getOrElse(3) { "" }}"
             }
@@ -108,6 +111,8 @@ internal object IdeModelText {
                 seen.flatMap { it.classpath }.distinct() - compilation.classpath.toSet(),
                 friends, sees, set.dependsOn.filter { it in compilation.sets }.map { id(project, it) }, set.filters, project.directory, compilation.plugins.distinct(),
                 platform, set.optIns.distinct(),
+                // A test set: compiled in test compilations alone (commonTest in each target's test).
+                test = project.compilations.values.filter { set.name in it.sets }.all { it.tests },
             )
         }
         return Read(sets, projects.values.flatMap { it.scripts }, failures)

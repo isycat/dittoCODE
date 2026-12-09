@@ -97,6 +97,8 @@ class GradleBuildsTest {
         assertTrue(root.resolve("lib/src").toString() in model.sourceSets.single { it.id == ":lib:main" }.roots)
         assertTrue(GradleBuilds.isCodeRoot(root.resolve("app/src")), "its source directory is a package root")
         assertTrue(!GradleBuilds.isCodeRoot(root.resolve("app")), "its project directory is not")
+        assertEquals(GradleBuilds.CodeRoot.SOURCE, GradleBuilds.codeRootOf(root.resolve("app/src")), "main's directory holds its code")
+        assertEquals(GradleBuilds.CodeRoot.TEST, GradleBuilds.codeRootOf(root.resolve("app/src/test/java")), "test's, which its Test task runs, holds tests")
 
         // The app's code resolves the library's annotation and the other project's object, with no directory named for it.
         assertEquals(emptyList(), errorsIn(app, code.toFile().readText()))

@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import ditto.ide.gradle.GradleBuilds.CodeRoot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.focusable
@@ -106,7 +107,7 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
     val visibility = toolkit.ui.FileVisibility.shared
     val ignore = remember(dir) { toolkit.files.GitIgnore.of(dir) }
     val shown = visibility.filter(ignore)
-    val rows = remember(dir, open.toList(), refresh, build, visibility.dotfiles, visibility.ignored) { rows(dir, open, shown, workspace::isSourceRoot) }
+    val rows = remember(dir, open.toList(), refresh, build, visibility.dotfiles, visibility.ignored) { rows(dir, open, shown, workspace::sourceRootOf) }
     val list = rememberLazyListState()
     fun startNaming(into: Path, directory: Boolean) {
         if (into != dir && into !in open) open.add(into)
@@ -262,22 +263,23 @@ private fun NameRow(naming: Naming, depth: Int, workspace: IdeDirectory, onDone:
 
 /**
  * A row of the tree: a file or directory, how deep it lies, and what it shows as: its name, or for a package holding nothing
- * but one package, the names down to the last such, joined by dots, [path] being that last directory.
+ * but one package, the names down to the last such, joined by dots, [path] being that last directory. A source root's row
+ * says which it is ([root]): its icon is a source or a test directory's.
  */
-class TreeRow(val path: Path, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name)
+class TreeRow(val path: Path, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name, val root: CodeRoot? = null)
 
 private val TOOLING by lazy { setOf(".git", ".gradle", ".idea", ".kotlin", ".${toolkit.files.Product.id}", "build", "out", "node_modules") }
 
 /**
  * The rows showing: [dir]'s contents that [filter] shows, and the contents of each directory in [open], beneath it. A
- * directory within a source root ([sourceRoot] says which directories are roots) is a package, and a package holding nothing
+ * directory within a source root ([sourceRoot] says which directories are roots, and of what) is a package, and a package holding nothing
  * but one package is joined with it, as IntelliJ's Compact Middle Packages does; no other directory is joined.
  */
 fun rows(
     dir: Path,
     open: List<Path>,
     filter: toolkit.ui.FileVisibility.Filter = toolkit.ui.FileVisibility.Filter.ALL,
-    sourceRoot: (Path) -> Boolean = { false },
+    sourceRoot: (Path) -> CodeRoot? = { null },
 ): List<TreeRow> {
     val out = ArrayList<TreeRow>()
     // Each entry's kind asked of the file system once (a stat each), not at every comparison of the sort, and git's
@@ -298,22 +300,29 @@ fun rows(
                 continue
             }
             // A package: down through each that holds nothing but one package.
-            val packaged = inRoot && !sourceRoot(child)
+            val root = sourceRoot(child)
+            val packaged = inRoot && root == null
             var last = child
             var label = child.name
             while (packaged) {
                 val only = listed(last, most = 2).singleOrNull()
-                if (only == null || !only.directory || sourceRoot(only.path)) break
+                if (only == null || !only.directory || sourceRoot(only.path) != null) break
                 last = only.path
                 label += "." + only.path.name
             }
-            out += TreeRow(last, depth, true, dim, label)
-            if (last in open) walk(last, depth + 1, dim, packaged || sourceRoot(child))
+            out += TreeRow(last, depth, true, dim, label, root)
+            if (last in open) walk(last, depth + 1, dim, packaged || root != null)
         }
     }
-    walk(dir, 0, false, sourceRoot(dir))
+    walk(dir, 0, false, sourceRoot(dir) != null)
     return out
 }
+
+// A source root's and a test root's directory icons: the directory with a code mark or a check mark inside, in the
+// row's own tint (no colour of their own).
+private const val DIRECTORY = "M3 7.5A2 2 0 0 1 5 5.5h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+private val SourceDirectory = Icons.line(DIRECTORY, "M10 10.5l-3 3 3 3", "M14 10.5l3 3-3 3")
+private val TestDirectory = Icons.line(DIRECTORY, "M8 13.6l2.7 2.7 5.4-5.4")
 
 @Composable
 private fun TreeRow(row: TreeRow, chosen: Boolean, expanded: Boolean, onSecondary: (IntOffset) -> Unit, onClick: () -> Unit) {
@@ -344,6 +353,8 @@ private fun TreeRow(row: TreeRow, chosen: Boolean, expanded: Boolean, onSecondar
             if (row.directory) Icon(if (expanded) Icons.ChevronDown else Icons.ChevronRight, size = 12.dp, tint = colors.textMuted)
         }
         val icon = when {
+            row.root == CodeRoot.SOURCE -> SourceDirectory
+            row.root == CodeRoot.TEST -> TestDirectory
             row.directory -> Icons.Directory
             ditto.ide.code.FileLanguages.shared.languageOf(row.path) !== Language.PLAIN -> Icons.Code
             else -> Icons.File

@@ -60,6 +60,6 @@ class FileVisibilityTest {
         val visibility = FileVisibility(kept = null)
         // In a source root, src holds main alone, and main holds kotlin alone once .keep is hidden: one row, src.main.kotlin.
         val open = mutableStateListOf(directory)
-        assertEquals(listOf("src.main.kotlin"), rows(directory, open, sourceRoot = { it == directory }, filter = visibility.filter(null)).map { it.label })
+        assertEquals(listOf("src.main.kotlin"), rows(directory, open, sourceRoot = { if (it == directory) ditto.ide.gradle.GradleBuilds.CodeRoot.SOURCE else null }, filter = visibility.filter(null)).map { it.label })
     }
 }
