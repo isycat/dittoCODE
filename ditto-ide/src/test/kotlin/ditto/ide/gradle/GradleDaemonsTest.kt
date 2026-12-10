@@ -45,6 +45,14 @@ class GradleDaemonsTest {
             while (ide.isAlive && System.nanoTime() < until) Thread.sleep(100)
             assertTrue(!ide.isAlive, "the read's daemon stopped")
             assertTrue(person.isAlive, "the person's daemon keeps running")
+            // A host that closed a project reads the next one: a read starts a daemon again, which stops as before.
+            GradleSync.read(ides, org.gradle.tooling.GradleConnector.newCancellationTokenSource())
+            val again = daemonOf(ides)
+            assertTrue(again.isAlive && again.pid() != ide.pid(), "a read after the stop starts a daemon again")
+            GradleBuilds.stopDaemons()
+            val until2 = System.nanoTime() + 30_000_000_000L
+            while (again.isAlive && System.nanoTime() < until2) Thread.sleep(100)
+            assertTrue(!again.isAlive, "it stops too")
         } finally {
             person?.destroy()
             dir.toFile().deleteRecursively()
