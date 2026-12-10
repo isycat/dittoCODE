@@ -8,6 +8,7 @@ embedded-kotlin = "2.3.20"
 gradle-tooling = "9.4.0"
 intellij-markdown = "0.7.2"
 joni = "2.2.1"
+atomicfu = "0.28.0"
 kotlin = "2.3.20"
 kotlinx-coroutines = "1.10.2"
 kotlinx-serialization = "1.9.0"
@@ -33,6 +34,7 @@ skiko-macos-arm64 = { module = "org.jetbrains.skiko:skiko-awt-runtime-macos-arm6
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 joni = { module = "org.jruby.joni:joni", version.ref = "joni" }
+atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 chicory-runtime = { module = "com.dylibso.chicory:runtime", version.ref = "chicory" }
 chicory-compiler = { module = "com.dylibso.chicory:compiler", version.ref = "chicory" }
 commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }

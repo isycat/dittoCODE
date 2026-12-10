@@ -1,19 +1,21 @@
 package ditto.ide.textmate
 
-import java.util.IdentityHashMap
-
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 /** Grammars by scope name, as VS Code's registry holds them, with the theme every grammar's tokens are styled by. */
 class Registry(var theme: TextMateTheme, private val load: (String) -> Map<String, Any?>?, private val injectionsOf: (String) -> List<String> = { emptyList() }) {
     private val raw = HashMap<String, Map<String, Any?>?>()
     private val grammars = HashMap<String, Grammar>()
+    private val rawLock = SynchronizedObject()
+    private val grammarsLock = SynchronizedObject()
 
     /** The raw grammar for [scope], read the first time it is asked for. */
-    fun lookup(scope: String): Map<String, Any?>? = synchronized(raw) { raw.getOrPut(scope) { load(scope) } }
+    fun lookup(scope: String): Map<String, Any?>? = synchronized(rawLock) { raw.getOrPut(scope) { load(scope) } }
 
     fun injections(scope: String): List<String> = injectionsOf(scope)
 
     /** The grammar for [scope], [embeddedLanguages] giving the language ids its embedded scopes stand for. */
-    fun grammar(scope: String, initialLanguage: Int = 1, embeddedLanguages: Map<String, Int> = emptyMap()): Grammar? = synchronized(grammars) {
+    fun grammar(scope: String, initialLanguage: Int = 1, embeddedLanguages: Map<String, Int> = emptyMap()): Grammar? = synchronized(grammarsLock) {
         grammars[scope] ?: lookup(scope)?.let { Grammar(scope, it, initialLanguage, embeddedLanguages, this) }?.also { grammars[scope] = it }
     }
 }
@@ -33,7 +35,7 @@ class Grammar internal constructor(
 ) {
     private val grammar: Map<String, Any?> = withRepository(rawGrammar, null)
     private val rules = ArrayList<Rule?>().apply { add(null) }
-    private val ruleIds = IdentityHashMap<Any, Int>()
+    private val ruleIds = HashMap<Identity, Int>()
     private val includedGrammars = HashMap<String, Map<String, Any?>>()
     private var rootId = -1
     private var injections: List<Injection>? = null
@@ -65,9 +67,9 @@ class Grammar internal constructor(
         return withRepository(raw, base).also { includedGrammars[scope] = it }
     }
 
-    internal fun ruleIdOf(desc: Any): Int? = ruleIds[desc]
+    internal fun ruleIdOf(desc: Any): Int? = ruleIds[Identity(desc)]
     internal fun setRuleId(desc: Any, id: Int) {
-        ruleIds[desc] = id
+        ruleIds[Identity(desc)] = id
     }
 
     fun scopeAttributes(scope: String?): BasicScopeAttributes {
@@ -632,4 +634,10 @@ object Matchers {
         }
         return results
     }
+}
+
+/** [value] as a key by identity, as a rule's description is: two equal descriptions in different places are two rules. */
+private class Identity(val value: Any) {
+    override fun equals(other: Any?): Boolean = other is Identity && other.value === value
+    override fun hashCode(): Int = identityHash(value)
 }

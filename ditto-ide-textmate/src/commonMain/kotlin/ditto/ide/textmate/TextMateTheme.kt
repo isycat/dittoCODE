@@ -1,5 +1,8 @@
 package ditto.ide.textmate
 
+import kotlin.jvm.JvmField
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlin.math.sign
 
 /**
@@ -128,6 +131,7 @@ private class TrieElement(private val mainRule: TrieRule, private val rulesWithP
  */
 class TextMateTheme private constructor(private val colors: ColorMap, val defaults: StyleAttributes, private val root: TrieElement) {
     private val cachedMatch = HashMap<String, List<TrieRule>>()
+    private val cachedMatchLock = SynchronizedObject()
 
     /** The colours tokens name by id, id 0 standing for none. */
     val colorMap: List<String?> get() = colors.list()
@@ -135,7 +139,7 @@ class TextMateTheme private constructor(private val colors: ColorMap, val defaul
     /** The style the innermost scope of [scopePath] takes, or null where no rule matches it. */
     fun match(scopePath: ScopeStack?): StyleAttributes? {
         if (scopePath == null) return defaults
-        val rules = synchronized(cachedMatch) { cachedMatch.getOrPut(scopePath.scopeName) { root.match(scopePath.scopeName) } }
+        val rules = synchronized(cachedMatchLock) { cachedMatch.getOrPut(scopePath.scopeName) { root.match(scopePath.scopeName) } }
         val rule = rules.firstOrNull { matchesParents(scopePath.parent, it.parentScopes) } ?: return null
         return StyleAttributes(rule.fontStyle, rule.foreground, rule.background)
     }
@@ -264,7 +268,7 @@ class TextMateTheme private constructor(private val colors: ColorMap, val defaul
 class RawThemeRule(val scope: Any?, val foreground: String?, val background: String?, val fontStyle: String?)
 
 /** Whether [scope] is [pattern] or lies under it (`keyword.control` under `keyword`). */
-internal fun matchesScope(scope: String, pattern: String): Boolean =
+fun matchesScope(scope: String, pattern: String): Boolean =
     pattern == scope || (scope.startsWith(pattern) && scope.length > pattern.length && scope[pattern.length] == '.')
 
 /** vscode-textmate's `strArrCmp`: null first, then shorter first, then element by element. */

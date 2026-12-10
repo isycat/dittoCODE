@@ -23,11 +23,10 @@ dependencies {
     api(libs.toolkit.app.shell)
     implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.swing)
-    // VS Code's grammars and themes, read as VS Code reads them: JSON, and Oniguruma's regular expressions (joni, MIT).
+    // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.joni)
-    // Oniguruma itself, as VS Code runs it, for the expressions joni cannot read (ditto-ide-oniguruma).
-    implementation(project(":ditto-ide-oniguruma"))
+    // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
+    api(project(":ditto-ide-textmate"))
     implementation(libs.commonmark)
     implementation(libs.commonmark.gfm.tables)
     implementation(libs.commonmark.gfm.strikethrough)

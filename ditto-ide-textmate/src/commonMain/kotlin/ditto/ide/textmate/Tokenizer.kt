@@ -21,9 +21,9 @@ internal class Tokenizer(private val grammar: Grammar) {
             isFirstLine = checked.isFirstLine
             anchorPosition = checked.anchorPosition
         }
-        val started = System.currentTimeMillis()
+        val started = kotlin.time.TimeSource.Monotonic.markNow()
         while (true) {
-            if (timeLimitMillis != 0L && System.currentTimeMillis() - started > timeLimitMillis) return Result(stack, true)
+            if (timeLimitMillis != 0L && started.elapsedNow().inWholeMilliseconds > timeLimitMillis) return Result(stack, true)
             val r = matchRuleOrInjections(line, isFirstLine, linePos, stack, anchorPosition)
             if (r == null) {
                 tokens.produce(stack, lineLength)
