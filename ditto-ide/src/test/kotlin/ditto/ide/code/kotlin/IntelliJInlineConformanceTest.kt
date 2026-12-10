@@ -40,9 +40,11 @@ class IntelliJInlineConformanceTest {
         val sources = cases.associateWith { it.readText().replace("\r\n", "\n") }
         // One analysis for every set of language features the cases are compiled with (`// COMPILER_ARGUMENTS:`), as the
         // IDE keeps one for a project, one held at a time; IntelliJ's test project has the standard library.
-        val groups = cases.groupBy { features(sources.getValue(it)) }
-        for ((features, group) in groups.entries.sortedBy { it.key.size }) {
-            KotlinAnalysis(stdlib(), features).use { analysis -> for (case in group) {
+        // A case with Java beside it has an analysis of its own, its Java its module's ([ConformanceJava]).
+        val groups = cases.groupBy { features(sources.getValue(it)) to ConformanceJava.of(it).takeIf { java -> java.isNotEmpty() } }
+        for ((key, group) in groups.entries.sortedBy { it.key.first.size + (if (it.key.second != null) 100 else 0) }) {
+            val (features, java) = key
+            KotlinAnalysis(ConformanceJava.classpath(java != null), features, javaSources = ConformanceJava.root(java.orEmpty())).use { analysis -> for (case in group) {
                 val name = corpus.relativize(case).toString()
                 val source = sources.getValue(case)
                 // IntelliJ's test skips a case whose last line says `// IGNORE_K2`.
@@ -141,6 +143,4 @@ class IntelliJInlineConformanceTest {
 
     private fun lines(s: String) = s.trim().lines().joinToString("\n") { it.trimEnd() }
 
-    private fun stdlib() = System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(Path::of)
-        .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }.map { it.toFile() }
 }

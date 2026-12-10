@@ -47,9 +47,13 @@ class IntelliJExtractFunctionConformanceTest {
         // (`// COMPILER_ARGUMENTS: -Xcontext-parameters`) after, with one of their own, one analysis held at a time.
         val sources = cases.associateWith { it.readText().replace("\r\n", "\n") }
         fun contextual(case: Path) = sources.getValue(case).lines().any { it.startsWith("// COMPILER_ARGUMENTS:") && "-Xcontext-parameters" in it }
-        for ((features, group) in cases.partition { !contextual(it) }.let { listOf(emptySet<LanguageFeature>() to it.first, setOf(LanguageFeature.ContextParameters) to it.second) }) {
-            if (group.isEmpty()) continue
-            KotlinAnalysis(stdlib(), features).use { analysis -> for (case in group) {
+        // A case with Java beside it has an analysis of its own, its Java its module's ([ConformanceJava]).
+        val groups = cases.groupBy { case ->
+            (if (contextual(case)) setOf(LanguageFeature.ContextParameters) else emptySet()) to ConformanceJava.of(case).takeIf { it.isNotEmpty() }
+        }
+        for ((key, group) in groups.entries.sortedBy { it.key.first.size + (if (it.key.second != null) 100 else 0) }) {
+            val (features, java) = key
+            KotlinAnalysis(ConformanceJava.classpath(java != null), features, javaSources = ConformanceJava.root(java.orEmpty())).use { analysis -> for (case in group) {
                 val name = corpus.relativize(case).toString()
                 val source = sources.getValue(case)
                 if (source.lines().any { it.startsWith("// IGNORE_K2") }) continue
@@ -141,6 +145,4 @@ class IntelliJExtractFunctionConformanceTest {
             resolved.diagnostics.filter { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }.map { it.name }
     }
 
-    private fun stdlib() = System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(Path::of)
-        .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }.map { it.toFile() }
 }

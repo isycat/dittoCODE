@@ -666,8 +666,11 @@ internal class KotlinExtraction(
     /** `approximateWithResolvableType`: [type], or its nearest supertype the scope can write. */
     private fun approximateResolvable(original: ConeKotlinType?, scope: PsiElement): ConeKotlinType? {
         if (original == null) return null
-        // An expression's type as the analysis API gives it: its captured types approximated (`KClass<out Any>`).
-        val type = session.typeApproximator.approximateToSuperType(original, TypeApproximatorConfiguration.PublicDeclaration.SaveAnonymousTypes) ?: original
+        // An expression's type as the analysis API gives it: its captured types approximated (`KClass<out Any>`), and a
+        // Java platform type (`String!`) as its nullable bound, as IntelliJ writes what a Java method of unknown
+        // nullability returns (`String?`); its type arguments stay as they are written (`Map.Entry<Boolean, Boolean>`).
+        val approximated = session.typeApproximator.approximateToSuperType(original, TypeApproximatorConfiguration.PublicDeclaration.SaveAnonymousTypes) ?: original
+        val type = (approximated as? ConeFlexibleType)?.upperBound ?: approximated
         if (!isAnonymous(type) && resolvable(type, scope, null)) return type
         return supertypes(type).firstOrNull { resolvable(it, scope, null) }
     }
