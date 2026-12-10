@@ -88,36 +88,36 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.commonmark.ext.footnotes.FootnoteDefinition
-import org.commonmark.ext.footnotes.FootnoteReference
-import org.commonmark.ext.gfm.strikethrough.Strikethrough
-import org.commonmark.ext.gfm.tables.TableBlock
-import org.commonmark.ext.gfm.tables.TableCell
-import org.commonmark.ext.gfm.tables.TableHead
-import org.commonmark.ext.gfm.tables.TableRow
-import org.commonmark.ext.task.list.items.TaskListItemMarker
-import org.commonmark.node.BlockQuote
-import org.commonmark.node.BulletList
-import org.commonmark.node.Code
-import org.commonmark.node.Emphasis
-import org.commonmark.node.FencedCodeBlock
-import org.commonmark.node.HardLineBreak
-import org.commonmark.node.Heading
-import org.commonmark.node.HtmlBlock
-import org.commonmark.node.HtmlInline
-import org.commonmark.node.Image as ImageNode
-import org.commonmark.node.IndentedCodeBlock
-import org.commonmark.node.Link
-import org.commonmark.node.LinkReferenceDefinition
-import org.commonmark.node.ListBlock
-import org.commonmark.node.ListItem
-import org.commonmark.node.Node
-import org.commonmark.node.OrderedList
-import org.commonmark.node.Paragraph
-import org.commonmark.node.SoftLineBreak
-import org.commonmark.node.StrongEmphasis
-import org.commonmark.node.Text as TextNode
-import org.commonmark.node.ThematicBreak
+import ditto.commonmark.ext.footnotes.FootnoteDefinition
+import ditto.commonmark.ext.footnotes.FootnoteReference
+import ditto.commonmark.ext.gfm.strikethrough.Strikethrough
+import ditto.commonmark.ext.gfm.tables.TableBlock
+import ditto.commonmark.ext.gfm.tables.TableCell
+import ditto.commonmark.ext.gfm.tables.TableHead
+import ditto.commonmark.ext.gfm.tables.TableRow
+import ditto.commonmark.ext.task.list.items.TaskListItemMarker
+import ditto.commonmark.node.BlockQuote
+import ditto.commonmark.node.BulletList
+import ditto.commonmark.node.Code
+import ditto.commonmark.node.Emphasis
+import ditto.commonmark.node.FencedCodeBlock
+import ditto.commonmark.node.HardLineBreak
+import ditto.commonmark.node.Heading
+import ditto.commonmark.node.HtmlBlock
+import ditto.commonmark.node.HtmlInline
+import ditto.commonmark.node.Image as ImageNode
+import ditto.commonmark.node.IndentedCodeBlock
+import ditto.commonmark.node.Link
+import ditto.commonmark.node.LinkReferenceDefinition
+import ditto.commonmark.node.ListBlock
+import ditto.commonmark.node.ListItem
+import ditto.commonmark.node.Node
+import ditto.commonmark.node.OrderedList
+import ditto.commonmark.node.Paragraph
+import ditto.commonmark.node.SoftLineBreak
+import ditto.commonmark.node.StrongEmphasis
+import ditto.commonmark.node.Text as TextNode
+import ditto.commonmark.node.ThematicBreak
 
 /** What a [MarkdownView] has read: its [document], and the text it is of ([readText]); null for both until the first is read. */
 class MarkdownViewState {
@@ -267,7 +267,7 @@ internal fun footnoteTarget(blocks: List<Node>, link: String): Pair<Int, Node>? 
 }
 
 /** The footnotes' section, drawn after the rest. */
-internal class Footnotes(val definitions: List<FootnoteDefinition>) : org.commonmark.node.CustomBlock()
+internal class Footnotes(val definitions: List<FootnoteDefinition>) : ditto.commonmark.node.CustomBlock()
 
 private fun children(node: Node): List<Node> = generateSequence(node.firstChild) { it.next }.toList()
 
@@ -694,7 +694,7 @@ private fun codeText(node: Node, literal: String, language: Language?, context: 
     val lines = code.split('\n')
     val muted = SpanStyle(color = live.state.markupColour)
     val text = buildAnnotatedString {
-        fun spanText(span: org.commonmark.node.SourceSpan) = source.subSequence(span.inputIndex, span.inputIndex + span.length)
+        fun spanText(span: ditto.commonmark.node.SourceSpan) = source.subSequence(span.inputIndex, span.inputIndex + span.length)
         if (fences && opening != null) {
             map.add(length, opening.length, opening.inputIndex, opening.length)
             withStyle(muted) { append(spanText(opening)) }

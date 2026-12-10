@@ -1,22 +1,22 @@
 package ditto.ide.markdown
 
-import org.commonmark.Extension
-import org.commonmark.ext.autolink.AutolinkExtension
-import org.commonmark.ext.footnotes.FootnotesExtension
-import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
-import org.commonmark.ext.gfm.tables.TablesExtension
-import org.commonmark.ext.task.list.items.TaskListItemsExtension
-import org.commonmark.node.Node
-import org.commonmark.parser.IncludeSourceSpans
-import org.commonmark.parser.Parser
+import ditto.commonmark.Extension
+import ditto.commonmark.ext.autolink.AutolinkExtension
+import ditto.commonmark.ext.footnotes.FootnotesExtension
+import ditto.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import ditto.commonmark.ext.gfm.tables.TablesExtension
+import ditto.commonmark.ext.task.list.items.TaskListItemsExtension
+import ditto.commonmark.node.Node
+import ditto.commonmark.parser.IncludeSourceSpans
+import ditto.commonmark.parser.Parser
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Markdown as the IDE reads it: CommonMark (commonmark-java, which passes all of the CommonMark specification) with
- * GitHub's tables, strikethrough, task lists and links found in text, and footnotes, each node knowing where in the
- * source it stands, which the live view edits by.
+ * Markdown as the IDE reads it: CommonMark (ditto-commonmark, commonmark-java's parser in common Kotlin, which passes all
+ * of the CommonMark specification) with GitHub's tables, strikethrough, task lists and links found in text, and
+ * footnotes, each node knowing where in the source it stands, which the live view edits by.
  */
 object Markdown {
     private val extensions: List<Extension> = listOf(

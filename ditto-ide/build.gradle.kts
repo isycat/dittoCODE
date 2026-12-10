@@ -27,12 +27,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
     api(project(":ditto-ide-textmate"))
-    implementation(libs.commonmark)
-    implementation(libs.commonmark.gfm.tables)
-    implementation(libs.commonmark.gfm.strikethrough)
-    implementation(libs.commonmark.task.list.items)
-    implementation(libs.commonmark.autolink)
-    implementation(libs.commonmark.footnotes)
+    // Markdown parsed as commonmark-java parses it, ported to common Kotlin (ditto-commonmark), for the native view.
+    implementation(project(":ditto-commonmark"))
     // Markdown parsed as IntelliJ IDEA parses it (intellij-markdown, Apache 2.0), for its colours under JetBrains schemes.
     implementation(libs.intellij.markdown)
     // Kotlin resolved by the Kotlin compiler's K2 frontend, for IntelliJ's semantic colours (the editor ships it already).

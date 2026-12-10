@@ -1,6 +1,6 @@
 package ditto.ide.markdown
 
-import org.commonmark.node.Node
+import ditto.commonmark.node.Node
 import java.nio.file.Path
 import kotlin.io.path.readText
 import org.junit.jupiter.api.Test
@@ -83,7 +83,7 @@ class LiveReadingTest {
             val from = startOf(node)
             val to = endOf(node)
             if (from != null && to != null) append(' ').append(from + shift).append('-').append(to + shift)
-            if (node is org.commonmark.node.Text) append(" '").append(node.literal).append('\'')
+            if (node is ditto.commonmark.node.Text) append(" '").append(node.literal).append('\'')
             append('\n')
             var child = node.firstChild
             while (child != null) {

@@ -1,7 +1,7 @@
 package ditto.ide.markdown
 
 import ditto.ide.CodeDocuments
-import org.commonmark.node.Node
+import ditto.commonmark.node.Node
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
