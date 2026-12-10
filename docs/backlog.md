@@ -155,15 +155,39 @@ blocks, lands and is built.
 - id: IDE-NATIVE-START-c
   title: dittoCODE's native main on the host's native frame, packaged as ditto-ide.exe by the single-file launcher
   area: ide
-  status: open
-  owner: 'JwGJ (dittoCODE side); launcher starting a native program: Jfx2'
+  status: in-progress
+  owner: 'thread "Start dittoCODE natively on the host frame" (12-10); launcher starting a native program: Jfx2'
   priority: P0
   difficulty: 4
   model: opus
   deps: IDE-NATIVE-START-a1, IDE-NATIVE-START-a2, IDE-NATIVE-START-b; host native frame releases (Jfx2)
   spec: 'Step (3) of IDE-NATIVE-START: ditto-ide-app gets a Kotlin/Native main on runEditor (host native frame); the single-file launcher packages and starts it as ditto-ide.exe. Views are the common code; anything JVM-only stays behind IDE-NATIVE-START-d.'
   accept: 'Her installed ditto-ide.exe is the native program; it opens a real directory with files, README and typing working; every view pixel-identical to the JVM build.'
-  progress: 'Pushed by JwGJ (none yet in a native exe): ditto-ide-oniguruma 981fcce (expect object Oniguruma {warm, compile, search}, OnigurumaExpression freed by a Cleaner; JVM = onig.wasm via Chicory, generator moved here; native = Oniguruma 6.9.5_rev1 C, VS Code''s version, vendored in src/nativeInterop/oniguruma with a hand config.h, compiled by CompileOniguruma with run_konan clang + llvm-ar, cinterop oniguruma.def). Fixes: 0379e3d (native side in src/onigurumaNative, added to each target''s main, not nativeMain), 8af261a (C compiled only where the host builds the target; the target''s toolchain fetched first by PlatformManager.platform(t).downloadDependencies()); CI on 8af261a green (run 48594442190); the run before it failed on compileOnigurumaMacosArm64 on Linux, which 8af261a skips. ditto-ide-textmate b45a67d: the TextMate engine (Grammar, Rules, Tokenizer, TextMateTheme, Scanner, RawGrammar) in common code for jvm, linuxX64, mingwX64, macosArm64; Joni seam (joni on the JVM, none on native: every expression to Oniguruma); plist read by a common XML reader (PlistReadTest compares it with the DOM); atomicfu locks; TokenizeTest passes on JVM and linuxX64. Next, in order: (2) code view to common once IDE-NATIVE-START-a2 (Jfx2) has moved ditto/ide/code off java.nio; TextMateLexer needs the code package types; (3) Markdown view on ditto-commonmark (row b); (4) ditto-ide-app native main on runEditor opening a directory (file tree, README, typing), packaged by the launcher, measured on her PC.'
+  progress: '12-10 thread "Start dittoCODE natively on the host frame" (owner from 12-10 21:45Z): Kotlin/Native set up in the cloud (linuxX64 compiles). Measured: every jvmMain file outside code/kotlin and gradle moved to commonMain as it is fails the native compile with 2,561 errors over 57 files (java.nio Path 300, other java.* 220, the Java YAML lexer 120, Kotlin analysis types 90). Split: -c1 (YAML) and -c2 (tables, TOML, schemas, Find, settings) are mechanical, for cheaper threads; this thread does the rest: the language services seam (Kotlin analysis, completion, refactorings, ktlint, rust-analyzer, slangd as services the JVM gives and native lacks until -d), CodeDocuments on FilePath and the seams, FindBar, IdeKeys, the module, the native main, its packaging and the measure. Earlier, by JwGJ (none yet in a native exe): ditto-ide-oniguruma 981fcce (expect object Oniguruma {warm, compile, search}, OnigurumaExpression freed by a Cleaner; JVM = onig.wasm via Chicory, generator moved here; native = Oniguruma 6.9.5_rev1 C, VS Code''s version, vendored in src/nativeInterop/oniguruma with a hand config.h, compiled by CompileOniguruma with run_konan clang + llvm-ar, cinterop oniguruma.def). Fixes: 0379e3d (native side in src/onigurumaNative, added to each target''s main, not nativeMain), 8af261a (C compiled only where the host builds the target; the target''s toolchain fetched first by PlatformManager.platform(t).downloadDependencies()); CI on 8af261a green (run 48594442190); the run before it failed on compileOnigurumaMacosArm64 on Linux, which 8af261a skips. ditto-ide-textmate b45a67d: the TextMate engine (Grammar, Rules, Tokenizer, TextMateTheme, Scanner, RawGrammar) in common code for jvm, linuxX64, mingwX64, macosArm64; Joni seam (joni on the JVM, none on native: every expression to Oniguruma); plist read by a common XML reader (PlistReadTest compares it with the DOM); atomicfu locks; TokenizeTest passes on JVM and linuxX64. Next, in order: (2) code view to common once IDE-NATIVE-START-a2 (Jfx2) has moved ditto/ide/code off java.nio; TextMateLexer needs the code package types; (3) Markdown view on ditto-commonmark (row b); (4) ditto-ide-app native main on runEditor opening a directory (file tree, README, typing), packaged by the launcher, measured on her PC.'
+- id: IDE-NATIVE-START-c1
+  title: YAML's lexer, tree, folding, checks and formatter in common code
+  area: ide
+  status: open
+  priority: P0
+  difficulty: 2
+  model: sonnet
+  risk: Mechanical; the JFlex lexer's tables must stay exactly as generated, so the YAML tests are the judge.
+  deps: none
+  files: 'ditto-ide src/jvmMain/java/ditto/ide/yaml (YamlLexer.java, YamlTokenTypes.java, YamlType.java) to Kotlin in commonMain; ditto/ide/yaml/*.kt and ditto/ide/yaml/format/*.kt from jvmMain to commonMain'
+  spec: 'Part of IDE-NATIVE-START-c. Port the three Java files to Kotlin line for line (same tables, same states, same token types) and move the YAML Kotlin files to commonMain. java.* goes through the seams db443d2 made (ditto.ide.code Platform.kt, Concurrency.kt, Unicode; ditto.ide.Disk); a file read takes a toolkit.files.FilePath. No behaviour change. Measured 12-10: moved as they are, they fail the native compile with about 280 errors, most of them the Java lexer missing.'
+  accept: ':ditto-ide:jvmTest passes unchanged (YAML tests included); :ditto-ide:compileKotlinLinuxX64 passes; no .java left under ditto/ide/yaml; CI green.'
+- id: IDE-NATIVE-START-c2
+  title: Tables, TOML, JSON schemas, Find and the IDE's settings in common code
+  area: ide
+  status: open
+  priority: P0
+  difficulty: 3
+  model: sonnet
+  risk: Mechanical; JSON schemas are fetched over HTTP (SchemaSource) and need a seam with the JVM's client kept as it is.
+  deps: none
+  files: 'ditto-ide jvmMain to commonMain: ditto/ide/table/*, ditto/ide/toml/*, ditto/ide/schema/*, ditto/ide/code/CodeFind.kt, code/FileLanguages.kt, code/CheckMemory.kt, code/rust/RustSyntax.kt, code/languages/JsonFormat.kt, IdeSettings.kt, CodeThemePreferences.kt, keys/KeyPresets.kt, LanguagePicker.kt, Navigation.kt, OpenTrail.kt, WordCompletion.kt, CodeCompletion.kt, TomlCompletion.kt, EditorMenu.kt, RefactoringChoice.kt'
+  spec: 'Part of IDE-NATIVE-START-c. Move each to commonMain as it is; java.nio paths become toolkit.files.FilePath, reads and writes go through ditto.ide.Disk or toolkit.files.systemFiles, threads and maps through ditto.ide.code Concurrency.kt, System.* through Disk/Platform; java.util.regex.Pattern through kotlin.text.Regex where they match the same (CodeFind: Find''s regex mode is Java''s regex on the JVM, kept so behind an expect where Kotlin''s differs). A seam that needs a host API goes to the coordinator, never a local copy. No behaviour change.'
+  accept: ':ditto-ide:jvmTest passes unchanged; :ditto-ide:compileKotlinLinuxX64 passes; CI green.'
 - id: IDE-NATIVE-START-d
   title: Kotlin analysis and the Gradle model served to native dittoCODE from the JVM worker
   area: ide
