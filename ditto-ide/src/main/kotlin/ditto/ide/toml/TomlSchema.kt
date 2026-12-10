@@ -299,27 +299,27 @@ object TomlSchema {
 
     /** [markdown] as the text it renders to: soft line breaks as spaces, blocks apart by a blank line, links by their text. */
     private fun plain(markdown: String): String {
-        val document = org.commonmark.parser.Parser.builder().build().parse(markdown)
+        val document = ditto.commonmark.parser.Parser.builder().build().parse(markdown)
         val out = StringBuilder()
-        document.accept(object : org.commonmark.node.AbstractVisitor() {
-            private fun block(node: org.commonmark.node.Node) {
+        document.accept(object : ditto.commonmark.node.AbstractVisitor() {
+            private fun block(node: ditto.commonmark.node.Node) {
                 if (out.isNotEmpty()) out.append("\n\n")
                 visitChildren(node)
             }
-            override fun visit(paragraph: org.commonmark.node.Paragraph) {
-                if (paragraph.parent is org.commonmark.node.ListItem && paragraph.previous == null) visitChildren(paragraph) else block(paragraph)
+            override fun visit(paragraph: ditto.commonmark.node.Paragraph) {
+                if (paragraph.parent is ditto.commonmark.node.ListItem && paragraph.previous == null) visitChildren(paragraph) else block(paragraph)
             }
-            override fun visit(heading: org.commonmark.node.Heading) = block(heading)
-            override fun visit(listItem: org.commonmark.node.ListItem) {
+            override fun visit(heading: ditto.commonmark.node.Heading) = block(heading)
+            override fun visit(listItem: ditto.commonmark.node.ListItem) {
                 out.append(if (out.isEmpty()) "" else if (listItem.previous == null) "\n\n" else "\n").append("• ")
                 visitChildren(listItem)
             }
-            override fun visit(code: org.commonmark.node.FencedCodeBlock) { block(code); out.append(code.literal.trimEnd()) }
-            override fun visit(code: org.commonmark.node.IndentedCodeBlock) { block(code); out.append(code.literal.trimEnd()) }
-            override fun visit(text: org.commonmark.node.Text) { out.append(text.literal) }
-            override fun visit(code: org.commonmark.node.Code) { out.append(code.literal) }
-            override fun visit(softLineBreak: org.commonmark.node.SoftLineBreak) { out.append(' ') }
-            override fun visit(hardLineBreak: org.commonmark.node.HardLineBreak) { out.append('\n') }
+            override fun visit(code: ditto.commonmark.node.FencedCodeBlock) { block(code); out.append(code.literal.trimEnd()) }
+            override fun visit(code: ditto.commonmark.node.IndentedCodeBlock) { block(code); out.append(code.literal.trimEnd()) }
+            override fun visit(text: ditto.commonmark.node.Text) { out.append(text.literal) }
+            override fun visit(code: ditto.commonmark.node.Code) { out.append(code.literal) }
+            override fun visit(softLineBreak: ditto.commonmark.node.SoftLineBreak) { out.append(' ') }
+            override fun visit(hardLineBreak: ditto.commonmark.node.HardLineBreak) { out.append('\n') }
         })
         return out.toString().trim()
     }

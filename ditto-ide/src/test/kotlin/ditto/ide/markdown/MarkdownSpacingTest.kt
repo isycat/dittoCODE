@@ -1,8 +1,8 @@
 package ditto.ide.markdown
 
 import ditto.ide.code.VsCodeThemes
-import org.commonmark.node.ListBlock
-import org.commonmark.node.Node
+import ditto.commonmark.node.ListBlock
+import ditto.commonmark.node.Node
 import java.nio.file.Path
 import kotlin.io.path.readText
 import kotlin.test.assertEquals
@@ -66,10 +66,10 @@ class MarkdownSpacingTest {
     fun aFootnotesReferenceAndItsBackLinkPointAtEachOther() {
         val (definitionAt, definition) = footnoteTarget(sample, footnoteAnchor("1"))!!
         assertEquals(sample.lastIndex, definitionAt)
-        assertEquals("1", (definition as org.commonmark.ext.footnotes.FootnoteDefinition).label)
+        assertEquals("1", (definition as ditto.commonmark.ext.footnotes.FootnoteDefinition).label)
         val (referenceAt, reference) = footnoteTarget(sample, referenceAnchor("1"))!!
         assertEquals(sample.lastIndex - 1, referenceAt)
-        assertEquals("1", (reference as org.commonmark.ext.footnotes.FootnoteReference).label)
+        assertEquals("1", (reference as ditto.commonmark.ext.footnotes.FootnoteReference).label)
         assertEquals(null, footnoteTarget(sample, "https://example.com"))
     }
 
