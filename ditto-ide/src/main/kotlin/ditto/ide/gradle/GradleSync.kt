@@ -16,51 +16,71 @@ import kotlin.io.path.isDirectory
  * build's own Gradle (its wrapper's). Blocking: called on [GradleBuilds]' thread only.
  */
 internal object GradleSync {
+    /** A build's root and the Gradle it is read with (its wrapper's distribution, or the installation a terminal runs). */
+    private data class Connected(val root: Path, val gradle: Any?)
+
+    /**
+     * The connections the reads go through, one per build and Gradle, open while the IDE runs, as IntelliJ IDEA keeps
+     * them: Gradle's Tooling API stops the daemons a connector started only while its connections are open ([stopDaemons]).
+     * A build whose Gradle changed gets a new one; the one before stays open, so its daemon is still stopped.
+     */
+    private val connections = java.util.concurrent.ConcurrentHashMap<Connected, Pair<GradleConnector, org.gradle.tooling.ProjectConnection>>()
+
+    /**
+     * Stops the daemons the reads started, as the IDE ends: those a terminal (or another program) started, which a read
+     * only used, keep running. Any read still running is cancelled. Not from a shutdown hook: the Tooling API refuses then.
+     */
+    fun stopDaemons() {
+        for (key in connections.keys.toList()) connections.remove(key)?.let { (connector, _) -> runCatching { connector.disconnect() } }
+    }
+
     /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails. */
     fun read(root: Path, cancel: CancellationTokenSource): GradleModel {
-        val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
         // The Gradle the build is run with: its own wrapper's (which the Tooling API takes by itself); else, for a build
         // inside another's directory (a buildSrc, an included build, an example), the wrapper of the nearest directory
         // above that has one, as the repository runs it; else the `gradle` on the PATH, as a terminal at it runs.
         val wrapper = wrapperAbove(root)
-        if (wrapper != null) { if (wrapper != root) wrapperDistribution(wrapper)?.let(connector::useDistribution) }
-        else terminalGradle(root, toolkit.shell.PersonsEnvironment.of())?.let(connector::useInstallation)
+        val gradle: Any? = if (wrapper != null) wrapperDistribution(wrapper) else terminalGradle(root, toolkit.shell.PersonsEnvironment.of())
+        val connection = connections.computeIfAbsent(Connected(root, gradle)) {
+            val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
+            if (wrapper != null) { if (wrapper != root && gradle is java.net.URI) connector.useDistribution(gradle) }
+            else if (gradle is File) connector.useInstallation(gradle)
+            connector to connector.connect()
+        }.second
         // A buildSrc runs with the Java of the build around it.
         val outer = if (GradleBuilds.isBuildSrc(root)) root.parent else root
-        connector.connect().use { connection ->
-            val output = ByteArrayOutputStream()
-            val java = terminalJava(outer)
-            fun <T> model(type: Class<T>, vararg arguments: String): T = connection.model(type)
-                .withCancellationToken(cancel.token())
+        val output = ByteArrayOutputStream()
+        val java = terminalJava(outer)
+        fun <T> model(type: Class<T>, vararg arguments: String): T = connection.model(type)
+            .withCancellationToken(cancel.token())
+            .apply { if (java != null) setJavaHome(java) }
+            // Gradle runs as from a terminal at the project, with nothing of the IDE's launcher.
+            .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
+            .setStandardOutput(output).setStandardError(output)
+            .withArguments(*arguments)
+            .get()
+        // One Gradle run: the IDE's own model, asked of each project (its source sets, multiplatform ones too, each
+        // configuration resolved alone), the builds the build includes, and the classpath of every script, as the
+        // run configured them. Not in classpath mode, which configures a broken build leniently, as if it were whole.
+        val ide = runCatching {
+            connection.action(IdeModelAction()).withCancellationToken(cancel.token())
                 .apply { if (java != null) setJavaHome(java) }
-                // Gradle runs as from a terminal at the project, with nothing of the IDE's launcher.
                 .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
                 .setStandardOutput(output).setStandardError(output)
-                .withArguments(*arguments)
-                .get()
-            // One Gradle run: the IDE's own model, asked of each project (its source sets, multiplatform ones too, each
-            // configuration resolved alone), the builds the build includes, and the classpath of every script, as the
-            // run configured them. Not in classpath mode, which configures a broken build leniently, as if it were whole.
-            val ide = runCatching {
-                connection.action(IdeModelAction()).withCancellationToken(cancel.token())
-                    .apply { if (java != null) setJavaHome(java) }
-                    .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
-                    .setStandardOutput(output).setStandardError(output)
-                    .withArguments("--init-script", initScript(root).path)
-                    .run()
-            }
-            val read = ide.getOrElse { failure ->
-                // As IntelliJ asks for it, in classpath mode, Gradle gives the scripts' model where the build fails to
-                // configure too, each script with what it compiles against up to the failure: a broken build's scripts
-                // still resolve the Gradle API and their plugins.
-                val scripts = runCatching { model(KotlinDslScriptsModel::class.java, CLASSPATH_MODE) }.getOrNull()
-                throw GradleFailure(failure, output, scripts?.let(::scriptsOf).orEmpty())
-            }
-            // Where the run gave no scripts' model, it is asked for alone, as where the build fails.
-            val scripts = read.scripts?.map { GradleModel.Script(it.file, it.classpath, it.imports) }
-                ?: runCatching { model(KotlinDslScriptsModel::class.java, CLASSPATH_MODE) }.getOrNull()?.let(::scriptsOf)
-            return model(root, IdeModelText.read(read.lines.joinToString("\n")), read.included, scripts)
+                .withArguments("--init-script", initScript(root).path)
+                .run()
         }
+        val read = ide.getOrElse { failure ->
+            // As IntelliJ asks for it, in classpath mode, Gradle gives the scripts' model where the build fails to
+            // configure too, each script with what it compiles against up to the failure: a broken build's scripts
+            // still resolve the Gradle API and their plugins.
+            val scripts = runCatching { model(KotlinDslScriptsModel::class.java, CLASSPATH_MODE) }.getOrNull()
+            throw GradleFailure(failure, output, scripts?.let(::scriptsOf).orEmpty())
+        }
+        // Where the run gave no scripts' model, it is asked for alone, as where the build fails.
+        val scripts = read.scripts?.map { GradleModel.Script(it.file, it.classpath, it.imports) }
+            ?: runCatching { model(KotlinDslScriptsModel::class.java, CLASSPATH_MODE) }.getOrNull()?.let(::scriptsOf)
+        return model(root, IdeModelText.read(read.lines.joinToString("\n")), read.included, scripts)
     }
 
     /**

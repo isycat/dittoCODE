@@ -189,6 +189,15 @@ object GradleBuilds {
         executor.scheduleWithFixedDelay(::checkAll, CHECK_SECONDS, CHECK_SECONDS, TimeUnit.SECONDS)
     }
 
+    /**
+     * As the program ends: no build is read again, and the Gradle daemons the IDE's reads started are stopped (the
+     * person's own, which a read only used, keep running), so none outlives the IDE.
+     */
+    fun stopDaemons() {
+        reads = false
+        GradleSync.stopDaemons()
+    }
+
     /** The kept model, then Gradle's where the build's files changed since or none is kept. */
     private fun load(build: Build) {
         try {

@@ -63,6 +63,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
         val result = ditto.ide.code.kotlin.ResolutionCheck.check(dir, IdeDirectory.sourceDirectoryOf(dir), out)
         ditto.ide.code.kotlin.ResolutionCheck.report(dir, result, out)
         out.flush()
+        ditto.ide.gradle.GradleBuilds.stopDaemons()
         kotlin.system.exitProcess(if (result.errors == 0 && result.buildFailures.isEmpty()) 0 else 1)
     }
     if (args.firstOrNull() == "--write-splash") {
@@ -188,6 +189,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     }
     // Ended as Compose's own application ends its process, with every window closed: the run ended well.
     toolkit.crash.Crashes.ended()
+    ditto.ide.gradle.GradleBuilds.stopDaemons()
     kotlin.system.exitProcess(0)
 }
 
@@ -310,6 +312,7 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         System.err.println("${product.program} smoke failed: ${it.message}")
         1
     }
+    ditto.ide.gradle.GradleBuilds.stopDaemons()
     kotlin.system.exitProcess(code)
 }
 
