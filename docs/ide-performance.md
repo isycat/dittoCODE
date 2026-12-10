@@ -83,18 +83,18 @@ Targets, written down 12-09 before the work:
 | Markdown Live view | opens and edits at the same targets: the view reads only what it shows |
 | Sizes | every file up to 1 GB opens (64 MB was the limit before 12-09) |
 
-Results, 12-09 evening (dittoCODE dev 63a09ee; first frame after each key; memory as the packaged program runs, with its
-periodic collection):
+Results, 12-09 evening (dittoCODE dev 63a09ee; open and YAML folds 12-10, 10c726b and 274e397; first frame after each key;
+memory as the packaged program runs, with its periodic collection):
 
 | What | Before (12-09) | Now | VS Code 1.150 | Target |
 |---|---|---|---|---|
-| Open JSON / YAML / TOML / Markdown, to the last frame | 3.0 / 3.1 / 3.2 s / never | 3.5 / 3.8 / 3.6 / 3.7 s | 4.5 / 3.2 / 2.8 / 3.0 s, plain | JSON met; YAML, TOML, Markdown missed by 0.6 to 0.8 s |
+| Open JSON / YAML / TOML / Markdown, to the last frame | 3.0 / 3.1 / 3.2 s / never | 2.5-2.7 / 2.7-2.9 / 2.4-2.5 / 2.9-3.1 s, coloured (small JSON 1.9-2.0 s) | 4.5 / 3.2 / 2.8 / 3.0 s, plain | met (Markdown level) |
 | Typing median / p99, JSON | 171 / 459 ms | 11.8 / 25.8 ms (200 lines: 16.0 / 21 ms) | 7.5 / 12.4 ms | no cost from size: met; VS Code: missed |
 | Typing median / p99, YAML / Markdown Live | not timed; Markdown never opened | 13.3 / 20.4, 19.2 / 33.8 ms | 7.5 to 8.9 ms | VS Code: missed |
 | Typing median / p99, TOML | not timed | 15.4 / 30.1 ms (after IDE-35's completion fix 36b5687; before it, typing froze) | 7.5 to 8.9 ms | VS Code: missed |
 | Page Down median, JSON / YAML / TOML / Markdown Live | | 20 / 30 / 20 / 56 ms (Markdown Live on an 84 KB file: 46 ms) | | JSON, YAML, TOML within a frame past small; Live view's cost is not size |
 | Ctrl+End, JSON / YAML / TOML / Markdown | | 40 / 52 / 32 / 21 ms | | |
-| Fold regions, JSON / YAML / Markdown source view | 0.95 s / never (heap full) / never (heap full) | 0.6 / 5.3 / 2.1 s (5.5 s cold), off the interface's thread; taking them in 0 ms | none (off past 20 MB) | 2 s: JSON met, Markdown level, YAML missed |
+| Fold regions, JSON / YAML / Markdown source view | 0.95 s / never (heap full) / never (heap full) | 0.6 / 1.9-2.4 / 2.1 s off the interface's thread (YAML in the program: 2.5 s after an edit, 4.1 s the first, cold pass; was 5.3 s); taking them in 0 ms | none (off past 20 MB) | 2 s: JSON met; Markdown, YAML level |
 | Problem checks, YAML / TOML / JSON | YAML: more than 6 GB, the heap full, keys stalled (1.3 s) | run where they fit a quarter of the heap: up to about 11 / 18 MB, JSON every size (0.5 s on 100 MB) | none past 50 MB (files that large are not given to extensions) | no stalls: met |
 | Whole-file undo | 75 ms | 8 ms with the editor (0.2 ms the buffer) | | met |
 | Memory settled (PSS), JSON / YAML / TOML / Markdown | 1,947 / 2,465 / 1,856 / 2,516 MB | 960 / 1,261 / 1,042 / 869 MB | 992 / 1,091 / 1,098 / 1,093 MB | JSON, TOML, Markdown met; YAML missed |
@@ -121,9 +121,16 @@ Causes found and fixed:
 - YAML's key stalls were its problem check: its lexer copied the text up to each quoted scalar's end (115 GB allocated
   on 100 MB) and its tree needs more than 6 GB there. The copy is gone, short lexemes are kept once (a 28% smaller tree),
   and a check runs only where its measured memory fits a quarter of the heap (63a09ee).
+- Opening, the code theme was published only once every language's grammar was ready (all ten, after the first frame),
+  and the IDE's module asked for the theme before the program could say which file it opens. The theme now loads from
+  `main` first, makes the opened file's language ready, shows, then readies the rest: 0.4 to 0.9 s sooner (10c726b).
+- YAML's fold pass parsed 100 MB on one thread. It now cuts the largest block collection between its children and
+  reads the parts side by side, each with the next cut's line, plus the text around them; a cut stands only where a
+  lexer starting there reads as the lexer reading on, and any part that does not hold falls back to the whole parse.
+  Identical regions on the YAML test suite, 466 generated edge cases and the 100 MB file (274e397). 4 vCPU: 5.3 to
+  about 2 s; more cores, less.
 
-What remains, to reach the targets missed: open (0.6 to 0.8 s over VS Code's plain text for YAML, TOML and Markdown);
-typing against VS Code's 8 ms; YAML's fold pass (5.3 s: its parse, 3.4 s, runs on one thread) and memory (YAML keeps
-530 MB live against JSON's 360); problem checks past 11 MB of YAML and 18 MB of TOML (their trees take 40 and 25 bytes a
+What remains, to reach the targets missed: typing against VS Code's 8 ms (the whole window is drawn each frame: IDE-77);
+YAML's first, cold fold pass (4.1 s beside the start's own work) and memory (YAML keeps 530 MB live against JSON's 360); problem checks past 11 MB of YAML and 18 MB of TOML (their trees take 40 and 25 bytes a
 character; a check that streams would take them to every size); Markdown Live view's
 Page Down (46 ms on a small file too); sizes past 100 MB.

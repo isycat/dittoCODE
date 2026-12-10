@@ -52,47 +52,98 @@ internal object YamlElements {
 
 /** A kind's number in [YamlKinds]: tokens and nodes are kept as numbers, not objects, so a huge file's tree fits. */
 internal object YamlKinds {
-    // Replaced whole as a kind is added, so a reader on any thread sees a complete table.
+    // Each kind by its number; replaced whole as a kind is added, so a reader on any thread sees a complete table.
     @Volatile
-    private var kinds = emptyArray<YamlType>()
-    private val numbers = java.util.IdentityHashMap<YamlType, Int>()
+    private var kinds = arrayOfNulls<YamlType>(64)
 
-    @Synchronized
-    fun of(type: YamlType): Int = numbers.getOrPut(type) {
-        // Kept in a byte.
-        check(kinds.size < Byte.MAX_VALUE) { "too many YAML kinds" }
-        kinds += type
-        kinds.size - 1
+    /** [type]'s number (YamlType.number), below 64, so it is kept in a byte. */
+    fun of(type: YamlType): Int {
+        val number = type.number
+        if (kinds[number] !== type) add(type)
+        return number
     }
 
-    fun type(number: Int): YamlType = kinds[number]
+    @Synchronized
+    private fun add(type: YamlType) {
+        kinds = kinds.copyOf().also { it[type.number] = type }
+    }
+
+    fun type(number: Int): YamlType = kinds[number]!!
 }
 
 /**
  * The tokens of [text] as IntelliJ's YAML lexer reads it (YAMLFlexLexer: runs of TEXT made one), in arrays of
  * [CHUNK] that are never copied as they grow. The lexer reads every character into a token, so each ends where the
  * next starts (YamlTreeTest). [cancelled] is called now and then, to stop a reading no longer wanted.
+ *
+ * Read up to [length] alone, it is the text before it as the lexer reads the whole text (the lexer still looks past
+ * [length]). Given a line's start [checkAt], [readsOn] says whether a lexer that starts there reads the text after it as
+ * this one does: both read the same tokens until they come to the same state, and from there on read alike.
  */
-internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}) {
-    private val length = text.length
+internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}, val length: Int = text.length, checkAt: Int = -1) {
     var count = 0
         private set
     private val kinds = ArrayList<ByteArray>()
     private val starts = ArrayList<IntArray>()
+
+    /**
+     * Whether a lexer starting at [checkAt] reads on as this one; false where no line break ends there, or
+     * a token runs past [length].
+     */
+    val readsOn: Boolean get() = converged && !crossed
+    private var converged = false
+    private var crossed = false
+
+    /** The lexer's state just after the line break that ends at [checkAt]; null where none does. */
+    var atCheck: YamlLexer? = null
+        private set
+
+    /** Whether the tokens before [offset] are [other]'s before it, each of the same kind and from the same start. */
+    fun sameBefore(other: YamlTokens, offset: Int): Boolean {
+        var i = 0
+        while (i < count && start(i) < offset) {
+            if (i >= other.count || other.start(i) != start(i) || other.kind(i) != kind(i)) return false
+            i++
+        }
+        return i == other.count || other.start(i) >= offset
+    }
 
     init {
         val lexer = YamlLexer(null as java.io.Reader?)
         lexer.cleanMyState()
         lexer.reset(text, 0, text.length, 0)
         val textKind = YamlKinds.of(TEXT)
-        val known = java.util.IdentityHashMap<YamlType, Int>()
         var end = 0
         var last = -1
-        while (true) {
-            val type = lexer.advance() ?: break
-            val kind = known.getOrPut(type) { YamlKinds.of(type) }
+        // From the check: a lexer that starts there, read beside this one until both are in the same state.
+        var fresh: YamlLexer? = null
+        var compared = 0
+        while (end < length || fresh != null) {
+            val type = lexer.advance()
+            if (fresh != null) {
+                if (type !== fresh.advance() || type != null && (lexer.tokenStart != fresh.tokenStart || lexer.tokenEnd != fresh.tokenEnd)) {
+                    fresh = null
+                    if (end >= length) break
+                } else if (type == null || lexer.sameState(fresh)) {
+                    converged = true
+                    fresh = null
+                } else if (++compared == CONVERGE) {
+                    fresh = null
+                }
+            }
+            type ?: break
+            val kind = YamlKinds.of(type)
             check(lexer.tokenStart == end) { "a YAML token does not start where the last ended" }
             end = lexer.tokenEnd
+            if (lexer.tokenStart < length && end > length) crossed = true
+            if (end == checkAt && type === EOL) {
+                atCheck = lexer.stateCopy()
+                fresh = YamlLexer(null as java.io.Reader?).also {
+                    it.cleanMyState()
+                    it.reset(text, checkAt, text.length, 0)
+                }
+            }
+            if (end > length) continue
             if (kind == textKind && last == textKind) continue
             if (count and MASK == 0) {
                 cancelled()
@@ -104,7 +155,7 @@ internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}) {
             last = kind
             count++
         }
-        check(end == length) { "the YAML tokens do not reach the text's end" }
+        check(end >= length) { "the YAML tokens do not reach the text's end" }
     }
 
     fun kind(token: Int): Int = kinds[token ushr SHIFT][token and MASK].toInt()
@@ -128,6 +179,8 @@ internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}) {
         const val SHIFT = 16
         const val CHUNK = 1 shl SHIFT
         const val MASK = CHUNK - 1
+        // Tokens two lexers may read alike before coming to the same state.
+        const val CONVERGE = 4096
     }
 }
 
@@ -147,7 +200,7 @@ internal class YamlTree(val text: CharSequence, val tokens: YamlTokens, count: I
     /** The root: the first composite node. */
     val root: YamlNode get() = YamlNode.Composite(this, 0, null)
 
-    fun offset(token: Int) = if (token < tokens.count) tokens.start(token) else text.length
+    fun offset(token: Int) = if (token < tokens.count) tokens.start(token) else tokens.length
 
     /** [node]'s first composite child, or -1. */
     fun firstChild(node: Int): Int = if (node + 1 < pasts[node]) node + 1 else -1
@@ -315,8 +368,7 @@ internal sealed class YamlNode {
  * before them, unless told otherwise). The production is kept in arrays: each entry a marker's number (its start) or
  * its number's complement (its end), and the token it stands before.
  */
-internal class YamlBuilder(private val text: CharSequence, private val cancelled: () -> Unit = {}) {
-    private val tokens = YamlTokens(text, cancelled)
+internal class YamlBuilder(private val text: CharSequence, private val cancelled: () -> Unit = {}, private val tokens: YamlTokens = YamlTokens(text, cancelled)) {
     private val count = tokens.count
     private var current = 0
     private val whitespace = YamlKinds.of(WHITESPACE)
@@ -418,8 +470,13 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
         }
     }
 
+    // Where skip last stopped: past white space and comments there already.
+    private var skipped = -1
+
     private fun skip() {
+        if (current == skipped) return
         while (current < count && ignored(current)) current++
+        skipped = current
     }
 
     fun eof(): Boolean {
@@ -460,11 +517,11 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
     fun rawTokenTypeStart(steps: Int): Int {
         val cur = current + steps
         if (cur < 0) return -1
-        if (cur >= count) return text.length
+        if (cur >= count) return tokens.length
         return tokens.start(cur)
     }
 
-    fun currentOffset(): Int = if (eof()) text.length else tokens.start(current)
+    fun currentOffset(): Int = if (eof()) tokens.length else tokens.start(current)
 
     /** The tree the production makes, its edges balanced over white space and comments. */
     fun tree(): YamlNode {

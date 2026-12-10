@@ -9,11 +9,15 @@ public final class YamlType {
   /** Its own bit, so a set of kinds is a mask (YamlTypes): there are fewer than 64. */
   public final long bit;
 
+  /** Its number, below 64: which tokens and nodes are kept as (YamlKinds). */
+  public final int number;
+
   public YamlType(String name) {
     this.name = name;
     synchronized (YamlType.class) {
       if (made == 64) throw new IllegalStateException("more than 64 YAML kinds");
-      bit = 1L << made++;
+      number = made++;
+      bit = 1L << number;
     }
   }
 

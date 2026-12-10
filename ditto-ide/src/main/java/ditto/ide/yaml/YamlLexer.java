@@ -625,6 +625,40 @@ public class YamlLexer implements YamlTokenTypes {
 
   //-------------------------------------------------------------------------------------------------------------------
 
+  /**
+   * Whether {@code other} is in this lexer's state: given the same text from here, both read the same tokens. The block
+   * scalar's kind and the state to return to count only in the states that read them: every way into those states
+   * sets them first.
+   */
+  public boolean sameState(YamlLexer other) {
+    if (zzLexicalState != other.zzLexicalState) return false;
+    boolean inner = zzLexicalState == ANCHOR_MODE || zzLexicalState == ALIAS_MODE || zzLexicalState == KEY_MODE
+                    || zzLexicalState == BS_HEADER_TAIL_STATE || zzLexicalState == BS_BODY_STATE;
+    return myBraceCount == other.myBraceCount
+           && (!inner || myBlockScalarType == other.myBlockScalarType && myReturnState == other.myReturnState)
+           && myPrevElementIndent == other.myPrevElementIndent
+           && myPossiblePlainTextScalarContinue == other.myPossiblePlainTextScalarContinue
+           && yycolumn == other.yycolumn
+           && zzAtEOF == other.zzAtEOF
+           && zzMarkedPos - zzStartRead == other.zzMarkedPos - other.zzStartRead;
+  }
+
+  /** A lexer in this one's state, as {@link #sameState} compares it, to compare with later. */
+  public YamlLexer stateCopy() {
+    YamlLexer copy = new YamlLexer((java.io.Reader) null);
+    copy.zzLexicalState = zzLexicalState;
+    copy.myBraceCount = myBraceCount;
+    copy.myBlockScalarType = myBlockScalarType;
+    copy.myReturnState = myReturnState;
+    copy.myPrevElementIndent = myPrevElementIndent;
+    copy.myPossiblePlainTextScalarContinue = myPossiblePlainTextScalarContinue;
+    copy.yycolumn = yycolumn;
+    copy.zzAtEOF = zzAtEOF;
+    copy.zzMarkedPos = zzMarkedPos - zzStartRead;
+    copy.zzStartRead = 0;
+    return copy;
+  }
+
   public boolean isCleanState() {
     return yystate() == YYINITIAL
            && myBraceCount == 0
