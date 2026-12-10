@@ -15,6 +15,6 @@ object CheckMemory {
     /** JSON's checks (3 measured). */
     const val JSON = 4
 
-    fun fits(chars: Int, bytesPerChar: Int, heap: Long = Runtime.getRuntime().maxMemory()): Boolean =
+    fun fits(chars: Int, bytesPerChar: Int, heap: Long = maxHeapBytes()): Boolean =
         chars.toLong() * bytesPerChar <= heap / 4
 }

@@ -1,5 +1,7 @@
 package ditto.ide.table
 
+import ditto.ide.code.codePointText
+import ditto.ide.code.nanoTime
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
@@ -78,8 +80,8 @@ import org.jetbrains.skia.Rect
 import toolkit.text.loc
 import toolkit.ui.TextInput
 import toolkit.ui.Theme
+import toolkit.ui.widgetPlatform
 import toolkit.ui.wheelLines
-import java.awt.Cursor
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -138,17 +140,24 @@ private const val EDIT_SETTLE_MS = 150L
 
 /** Shaped values, by their text, kept while drawn often: a frame shapes only what scrolled into sight. */
 private class ShapedCache(private val faces: CodeFaces) : AutoCloseable {
-    private val shaped = object : LinkedHashMap<String, ShapedText>(1024, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ShapedText>): Boolean {
-            if (size <= LIMIT) return false
-            eldest.value.close()
-            return true
-        }
-    }
+    // Least recently used first: a value shown again moves to the end; past [LIMIT] the first is closed and dropped.
+    private val shaped = LinkedHashMap<String, ShapedText>()
     private val bold = HashMap<String, ShapedText>()
 
     fun of(text: String, strong: Boolean = false): ShapedText =
-        if (strong) bold.getOrPut(text) { faces.shape(text, bold = true, italic = false) } else shaped.getOrPut(text) { faces.shape(text, bold = false, italic = false) }
+        if (strong) bold.getOrPut(text) { faces.shape(text, bold = true, italic = false) } else plain(text)
+
+    private fun plain(text: String): ShapedText {
+        shaped.remove(text)?.let { return it.also { kept -> shaped[text] = kept } }
+        val made = faces.shape(text, bold = false, italic = false)
+        shaped[text] = made
+        if (shaped.size > LIMIT) {
+            val eldest = shaped.entries.iterator().next()
+            eldest.value.close()
+            shaped.remove(eldest.key)
+        }
+        return made
+    }
 
     override fun close() {
         shaped.values.forEach { it.close() }
@@ -172,8 +181,14 @@ private class TableLayout(
     val contentWidth: Float get() = lefts.last()
 
     fun columnAt(x: Float): Int {
-        val at = java.util.Arrays.binarySearch(lefts, x)
-        return (if (at >= 0) at else -at - 2).coerceIn(0, lefts.size - 2)
+        // The last column that begins at or before x.
+        var low = 0
+        var high = lefts.size - 1
+        while (low < high) {
+            val middle = (low + high + 1) ushr 1
+            if (lefts[middle] <= x) low = middle else high = middle - 1
+        }
+        return low.coerceIn(0, lefts.size - 2)
     }
 }
 
@@ -296,7 +311,7 @@ fun TableView(
                                         cellAt(state, shown, point)?.let { state.select(it, extend = true) }
                                     } else {
                                         val inHeader = point.y < shown.headerHeight && point.x >= shown.gutter
-                                        pointerIcon = if (inHeader && edgeAt(state, shown, point.x) >= 0) PointerIcon(Cursor(Cursor.E_RESIZE_CURSOR)) else PointerIcon.Default
+                                        pointerIcon = if (inHeader && edgeAt(state, shown, point.x) >= 0) widgetPlatform.acrossPointer else PointerIcon.Default
                                         hovered = if (inHeader) shown.columnAt(point.x - shown.gutter + state.scrollX) else -1
                                     }
                                 }
@@ -304,7 +319,7 @@ fun TableView(
                                     if (!event.buttons.isPrimaryPressed) continue
                                     focusRequester.requestFocus()
                                     state.stopEditing(commit = true)
-                                    val now = System.currentTimeMillis()
+                                    val now = nanoTime() / 1_000_000
                                     val edge = if (point.y < shown.headerHeight) edgeAt(state, shown, point.x) else -1
                                     if (edge >= 0) {
                                         if (now - lastClick < DOUBLE_CLICK_MS && lastCell == Cell(-1, edge)) {
@@ -499,8 +514,8 @@ private fun tableKey(state: TableState, event: KeyEvent, page: Int, work: Corout
         else -> {
             // A character typed starts typing into the cell, over what it held, as spreadsheets do.
             val code = event.utf16CodePoint
-            if (code < 32 || code == 127 || Character.isISOControl(code)) return false
-            state.startEditing(String(Character.toChars(code)))
+            if (code < 32 || code in 0x7F..0x9F) return false
+            state.startEditing(codePointText(code))
         }
     }
     return true

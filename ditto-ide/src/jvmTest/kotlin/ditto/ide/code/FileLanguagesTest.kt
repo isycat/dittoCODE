@@ -7,6 +7,9 @@ import ditto.ide.code.languages.KotlinLanguage
 import ditto.ide.code.languages.YamlLanguage
 import java.nio.file.Files
 import java.nio.file.Path
+import toolkit.files.FilePath
+import toolkit.files.filePath
+import toolkit.files.path
 import kotlin.io.path.writeText
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -15,10 +18,11 @@ import kotlin.test.assertSame
 
 /** A file's language set by hand from the status bar: kept per file, across editors, following the file, and found by search. */
 class FileLanguagesTest {
-    private val directory: Path = Files.createTempDirectory("file-languages")
-    private val preferences = Preferences(directory.resolve("preferences"))
+    private val root: Path = Files.createTempDirectory("file-languages")
+    private val directory = root.filePath
+    private val preferences = Preferences(root.resolve("preferences"))
 
-    private fun file(name: String, text: String = "a: 1\n"): Path = directory.resolve(name).also { it.writeText(text) }
+    private fun file(name: String, text: String = "a: 1\n"): FilePath = root.resolve(name).also { it.writeText(text) }.filePath
 
     @Test
     fun aFileReadsInItsNamesLanguageUntilOneIsChosen() {
@@ -57,15 +61,15 @@ class FileLanguagesTest {
     @Test
     fun aMovedFileOrDirectoryKeepsItsFilesChoices() {
         val from = file("old.conf")
-        Files.createDirectories(directory.resolve("deploy"))
+        Files.createDirectories(root.resolve("deploy"))
         val inDirectory = file("deploy/app.conf")
         val languages = FileLanguages(preferences)
         languages.choose(from, YamlLanguage)
         languages.choose(inDirectory, JsonLanguage)
         val to = directory.resolve("new.conf")
-        Files.move(from, to)
+        Files.move(from.path, to.path)
         languages.moved(from, to)
-        Files.move(directory.resolve("deploy"), directory.resolve("release"))
+        Files.move(root.resolve("deploy"), root.resolve("release"))
         languages.moved(directory.resolve("deploy"), directory.resolve("release"))
         val read = FileLanguages(preferences)
         assertSame(YamlLanguage, read.chosen(to))

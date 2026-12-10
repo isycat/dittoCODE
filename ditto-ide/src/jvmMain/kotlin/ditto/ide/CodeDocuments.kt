@@ -73,6 +73,7 @@ import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.markdown.MarkdownLive
 import ditto.ide.markdown.MarkdownView
 import toolkit.files.AtomicFiles
+import toolkit.files.filePath
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -133,7 +134,7 @@ class CodeDocument internal constructor(
     var untitled by mutableStateOf(false)
         internal set
 
-    val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
+    val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file.toAbsolutePath().filePath), readOnly)
 
     init {
         editor.buffer.listen { change ->
@@ -190,7 +191,7 @@ class CodeDocument internal constructor(
     }
 
     /** Whether its language was set by hand ([FileLanguages]), not found from its name. */
-    var languageChosen by mutableStateOf(FileLanguages.shared.chosen(this.file) != null)
+    var languageChosen by mutableStateOf(FileLanguages.shared.chosen(this.file.toAbsolutePath().filePath) != null)
         private set
 
     /**
@@ -202,20 +203,20 @@ class CodeDocument internal constructor(
         val languages = FileLanguages.shared
         val extension = FileLanguages.extensionOf(file.fileName.toString())
         if (everyFile && extension != null) {
-            languages.choose(file, null)
+            languages.choose(file.toAbsolutePath().filePath, null)
             languages.associate(extension, language)
             documents.languagesChanged()
         } else {
-            languages.choose(file, language)
+            languages.choose(file.toAbsolutePath().filePath, language)
         }
-        languageChosen = languages.chosen(file) != null
-        editor.language = languages.languageOf(file)
+        languageChosen = languages.chosen(file.toAbsolutePath().filePath) != null
+        editor.language = languages.languageOf(file.toAbsolutePath().filePath)
     }
 
     /** Reads it again in the language [FileLanguages] gives it, as one chosen for its whole extension changes. */
     internal fun relanguage() {
-        languageChosen = FileLanguages.shared.chosen(file) != null
-        editor.language = FileLanguages.shared.languageOf(file)
+        languageChosen = FileLanguages.shared.chosen(file.toAbsolutePath().filePath) != null
+        editor.language = FileLanguages.shared.languageOf(file.toAbsolutePath().filePath)
     }
 
     /** How a Markdown file shows: Live (WYSIWYG) by default, or its source, or rendered. */
@@ -1462,7 +1463,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             Spacer(Modifier.width(9.dp))
             // A dialect's file is named by its own language, which is read as Kotlin.
             val dialect = ditto.ide.code.kotlin.KotlinDialects.of(document.file.name).takeIf { editor.language === KotlinLanguage }
-            LanguageStatus(dialect?.displayName ?: editor.language.displayName, editor.language, document.languageChosen, document.file, document::chooseLanguage)
+            LanguageStatus(dialect?.displayName ?: editor.language.displayName, editor.language, document.languageChosen, document.file.toAbsolutePath().filePath, document::chooseLanguage)
         }
     }
 }

@@ -1,5 +1,6 @@
 package ditto.ide
 
+import toolkit.files.filePath
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -305,7 +306,7 @@ private fun line(hit: ProjectFind.Hit, match: Color): AnnotatedString {
 /** The chosen match in its file holding [text], read only, the file's matches among [hits] shown, scrolled to it. */
 @Composable
 internal fun HitPreview(hit: ProjectFind.Hit, text: String, hits: List<ProjectFind.Hit>, root: Path, modifier: Modifier) {
-    val editor = remember(hit.file, text) { CodeEditor(text, ditto.ide.code.FileLanguages.shared.languageOf(hit.file), readOnly = true) }
+    val editor = remember(hit.file, text) { CodeEditor(text, ditto.ide.code.FileLanguages.shared.languageOf(hit.file.toAbsolutePath().filePath), readOnly = true) }
     DisposableEffect(editor) { onDispose { editor.close() } }
     LaunchedEffect(editor, hit) {
         val inFile = hits.filter { it.file == hit.file }

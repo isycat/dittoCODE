@@ -76,7 +76,7 @@ object ProjectFind {
         if (query.text.isEmpty()) return Result.NONE
         try {
             CodeFind.pattern(query)
-        } catch (failure: java.util.regex.PatternSyntaxException) {
+        } catch (failure: FindSyntaxException) {
             return Result(emptyList(), 0, error = failure.description)
         }
         val hits = ArrayList<Hit>()

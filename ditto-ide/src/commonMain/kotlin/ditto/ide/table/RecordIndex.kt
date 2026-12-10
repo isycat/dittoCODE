@@ -1,5 +1,6 @@
 package ditto.ide.table
 
+import ditto.ide.code.parallelMap
 import ditto.ide.code.TextBuffer
 import ditto.ide.code.TextChange
 
@@ -52,7 +53,7 @@ class RecordIndex(val buffer: TextBuffer, format: DelimitedFormat) : AutoCloseab
     /** The record the line [line] is part of. */
     fun recordAt(line: Int): Int {
         if (size == 0) return 0
-        val at = java.util.Arrays.binarySearch(starts, 0, size, line)
+        val at = starts.search(line, 0, size)
         return (if (at >= 0) at else -at - 2).coerceIn(0, size - 1)
     }
 
@@ -119,7 +120,7 @@ class RecordIndex(val buffer: TextBuffer, format: DelimitedFormat) : AutoCloseab
         val chunks = (out.size + PARALLEL_CHUNK - 1) / PARALLEL_CHUNK
         // A view of the lines for each core: each finds its next line from the one before, as one reader does.
         val views = Array(chunks) { buffer.snapshot() }
-        java.util.stream.IntStream.range(0, chunks).parallel().forEach { chunk ->
+        parallelMap(chunks) { chunk ->
             val lines = views[chunk]
             for (i in chunk * PARALLEL_CHUNK until minOf(out.size, (chunk + 1) * PARALLEL_CHUNK)) {
                 val line = lines[from + i]
@@ -149,12 +150,12 @@ class RecordIndex(val buffer: TextBuffer, format: DelimitedFormat) : AutoCloseab
         val inserted = made.size
         if (inserted == removed) {
             // As many records as before: kept in place, those after moved by the lines the edit added or took.
-            System.arraycopy(made.array, 0, starts, first, inserted)
+            made.array.copyInto(starts, first, 0, inserted)
             if (delta != 0) for (i in kept until size) starts[i] += delta
         } else {
             val next = IntArray(first + inserted + (size - kept))
-            System.arraycopy(starts, 0, next, 0, first)
-            System.arraycopy(made.array, 0, next, first, inserted)
+            starts.copyInto(next, 0, 0, first)
+            made.array.copyInto(next, first, 0, inserted)
             for (i in kept until size) next[first + inserted + i - kept] = starts[i] + delta
             starts = next
             size = next.size

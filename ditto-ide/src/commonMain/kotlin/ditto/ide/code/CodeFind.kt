@@ -1,8 +1,5 @@
 package ditto.ide.code
 
-import java.util.regex.Pattern
-import java.util.regex.PatternSyntaxException
-
 /**
  * What the find bar looks for: [text] as written, or as a regular expression (Java's, as IntelliJ's find takes, `^` and
  * `$` at each line); its letters' case as written or not; and whole words only, a match standing between characters
@@ -58,22 +55,21 @@ object CodeFind {
         }
     }
 
-    /** [query]'s pattern; null for an empty query; a [PatternSyntaxException] where a regular expression does not read. */
-    fun pattern(query: FindQuery): Pattern? {
+    /** [query]'s pattern; null for an empty query; a [FindSyntaxException] where a regular expression does not read. */
+    internal fun pattern(query: FindQuery): FindPattern? {
         if (query.text.isEmpty()) return null
-        val flags = Pattern.MULTILINE or (if (query.matchCase) 0 else Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE)
-        return Pattern.compile(if (query.regex) query.text else Pattern.quote(query.text), flags)
+        return findPattern(if (query.regex) query.text else quotedPattern(query.text), ignoreCase = !query.matchCase)
     }
 
     /** Where [query] matches in [text], between [from] and [to] where only part of it is searched. */
     fun search(text: CharSequence, query: FindQuery, from: Int = 0, to: Int = text.length): Found {
         val pattern = try {
             pattern(query) ?: return Found.NONE
-        } catch (failure: PatternSyntaxException) {
+        } catch (failure: FindSyntaxException) {
             return Found(IntArray(0), IntArray(0), error = failure.description)
         }
         // Its bounds see past the part searched, so `^`, `$`, `\b` and look-arounds read the text as it stands.
-        val matcher = pattern.matcher(text).region(from, to).useTransparentBounds(true).useAnchoringBounds(false)
+        val matcher = pattern.matcher(text).region(from, to)
         val starts = IntArrayBuilder()
         val ends = IntArrayBuilder()
         // After an empty match the next search starts a character on, as Matcher.find does, so it is not found again.
@@ -90,7 +86,7 @@ object CodeFind {
 
     /**
      * Whether [query] matches anywhere in a text, made once for many short texts (a table's cells); null for an empty
-     * query. Throws [PatternSyntaxException] where a regular expression does not read.
+     * query. Throws [FindSyntaxException] where a regular expression does not read.
      */
     fun matches(query: FindQuery): ((CharSequence) -> Boolean)? {
         val matcher = (pattern(query) ?: return null).matcher("")
@@ -105,11 +101,11 @@ object CodeFind {
     /**
      * Replaces every match of [query] in a text by [replacement] (as [replacement] reads it for one match), made once
      * for many short texts (a table's cells): the text replaced, or null where nothing in it matches. Null for an
-     * empty query; throws [PatternSyntaxException] where a regular expression does not read.
+     * empty query; throws [FindSyntaxException] where a regular expression does not read.
      */
     fun replacer(query: FindQuery, replacement: String): ((String) -> String?)? {
         val matcher = (pattern(query) ?: return null).matcher("")
-        val put = if (query.regex) escapes(replacement) else java.util.regex.Matcher.quoteReplacement(replacement)
+        val put = if (query.regex) escapes(replacement) else quotedReplacement(replacement)
         return { text ->
             matcher.reset(text)
             var out: StringBuilder? = null
@@ -136,7 +132,7 @@ object CodeFind {
     fun replacement(text: CharSequence, query: FindQuery, start: Int, end: Int, replacement: String): String {
         if (!query.regex) return replacement
         val pattern = pattern(query) ?: return replacement
-        val matcher = pattern.matcher(text).region(start, text.length).useTransparentBounds(true).useAnchoringBounds(false)
+        val matcher = pattern.matcher(text).region(start, text.length)
         if (!matcher.lookingAt() || matcher.end() != end) return replacement
         // appendReplacement writes the text before the match first, from the text's start.
         val out = StringBuilder()

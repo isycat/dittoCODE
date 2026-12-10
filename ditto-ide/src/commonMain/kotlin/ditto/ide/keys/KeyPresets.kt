@@ -1,5 +1,8 @@
 package ditto.ide.keys
 
+import ditto.ide.Bundled
+import ditto.ide.Disk
+import ditto.ide.text
 import toolkit.appshell.keys.KeyChord
 import toolkit.appshell.keys.KeyPreset
 
@@ -13,7 +16,7 @@ object KeyPresets {
     const val VS_CODE = "VS Code"
 
     /** The presets for the system this runs on. */
-    val forThisSystem: List<KeyPreset> by lazy { of(System.getProperty("os.name").orEmpty(), System::getenv) }
+    val forThisSystem: List<KeyPreset> by lazy { of(if (Disk.mac) "Mac" else if (Disk.windows) "Windows" else "Linux", Disk::environment) }
 
     /** The presets for the system named [os], its desktop read from [env] on Linux, as IntelliJ picks its keymap there. */
     fun of(os: String, env: (String) -> String?): List<KeyPreset> {
@@ -50,8 +53,7 @@ object KeyPresets {
 
     /** The preset [name] from its file, `<file>.keys` beside this class: keymap lines, "id = chord, chord". */
     fun load(name: String, file: String): KeyPreset {
-        val text = KeyPresets::class.java.getResourceAsStream("$file.keys")?.use { it.readBytes().decodeToString() }
-            ?: error("no key preset $file")
+        val text = Bundled.text("keys/$file.keys") ?: error("no key preset $file")
         return KeyPreset(name, parse(text))
     }
 

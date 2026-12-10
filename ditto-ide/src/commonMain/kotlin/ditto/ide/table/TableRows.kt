@@ -1,5 +1,6 @@
 package ditto.ide.table
 
+import ditto.ide.code.parallelMap
 import ditto.ide.code.CodeFind
 import ditto.ide.code.FindQuery
 
@@ -71,7 +72,7 @@ class TableRows(
     val error: String? = null,
 ) {
     /** Whether [record]'s cell in [column] matches the find query. */
-    fun matches(record: Int, column: Int): Boolean = java.util.Arrays.binarySearch(matches, pack(record, column)) >= 0
+    fun matches(record: Int, column: Int): Boolean = matches.search(pack(record, column)) >= 0
 
     /** How many matches lie in the rows shown above [row], in the order they show; null where there are none. */
     fun matchesBefore(row: Int): Int? = before?.getOrNull(row)
@@ -88,7 +89,7 @@ class TableRows(
 
     /** Whether any of [record]'s cells match the find query. */
     fun anyIn(record: Int): Boolean {
-        val at = java.util.Arrays.binarySearch(matches, pack(record, 0))
+        val at = matches.search(pack(record, 0))
         val next = if (at >= 0) at else -at - 1
         return next < matches.size && (matches[next] ushr 32).toInt() == record
     }
@@ -111,7 +112,7 @@ class TableRows(
             val parsed = filters.mapNotNull { (column, typed) -> CellFilter.of(typed)?.let { column to it } }
             try {
                 CodeFind.matches(find)
-            } catch (failure: java.util.regex.PatternSyntaxException) {
+            } catch (failure: ditto.ide.code.FindSyntaxException) {
                 return TableRows(IntArray(0), LongArray(0), failure.description)
             }
             // Read in chunks of records side by side on every core, each with its own matcher, then put in order.
@@ -119,11 +120,11 @@ class TableRows(
             val chunks = (records.size - first + CHUNK - 1) / CHUNK
             val shownParts = arrayOfNulls<IntArray>(chunks)
             val matchParts = arrayOfNulls<LongArray>(chunks)
-            val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
-            java.util.stream.IntStream.range(0, chunks).parallel().forEach { chunk ->
-                if (stopped.get() || cancelled()) {
-                    stopped.set(true)
-                    return@forEach
+            val stopped = Flag()
+            parallelMap(chunks) { chunk ->
+                if (stopped.raised || cancelled()) {
+                    stopped.raise()
+                    return@parallelMap
                 }
                 val matcher = CodeFind.matches(find)
                 val from = first + chunk * CHUNK
@@ -148,7 +149,7 @@ class TableRows(
                 shownParts[chunk] = order.copyOf(count)
                 matchParts[chunk] = matches.copyOf(matched)
             }
-            if (stopped.get()) return null
+            if (stopped.raised) return null
             val shown = concat(shownParts.map { it!! })
             val matches = concatLongs(matchParts.map { it!! })
             if (sort.isNotEmpty()) sortRows(records, shown, sort, cancelled) ?: return null
@@ -162,7 +163,7 @@ class TableRows(
         private class SortKey(size: Int, val sign: Int) {
             val text = arrayOfNulls<String>(size)
             val numbers = DoubleArray(size)
-            val notNumbers = java.util.concurrent.atomic.AtomicBoolean(false)
+            val notNumbers = Flag()
             var numeric = false
 
             fun compare(a: Int, b: Int): Int {
@@ -179,25 +180,25 @@ class TableRows(
         /** Sorts [shown] by [sort]'s columns in turn; null where [cancelled] stopped it. */
         private fun sortRows(records: RecordsSnapshot, shown: IntArray, sort: List<TableSort>, cancelled: () -> Boolean): Unit? {
             val keys = sort.map { SortKey(shown.size, if (it.descending) -1 else 1) }
-            java.util.stream.IntStream.range(0, (shown.size + CHUNK - 1) / CHUNK).parallel().forEach { chunk ->
-                if (cancelled()) return@forEach
+            parallelMap((shown.size + CHUNK - 1) / CHUNK) { chunk ->
+                if (cancelled()) return@parallelMap
                 for (i in chunk * CHUNK until minOf(shown.size, (chunk + 1) * CHUNK)) {
                     for (k in keys.indices) {
                         val key = keys[k]
                         val value = records.value(shown[i], sort[k].column)?.takeIf { it.isNotEmpty() } ?: continue
                         key.text[i] = value
-                        if (!key.notNumbers.get()) {
+                        if (!key.notNumbers.raised) {
                             val number = value.trim().toDoubleOrNull()
-                            if (number == null) key.notNumbers.set(true) else key.numbers[i] = number
+                            if (number == null) key.notNumbers.raise() else key.numbers[i] = number
                         }
                     }
                 }
             }
             if (cancelled()) return null
-            for (key in keys) key.numeric = !key.notNumbers.get()
+            for (key in keys) key.numeric = !key.notNumbers.raised
             // Positions into [shown], sorted side by side; rows equal in every column kept in the file's order by their positions.
             val positions = Array(shown.size) { it }
-            java.util.Arrays.parallelSort(positions) { a, b ->
+            positions.parallelSort { a, b ->
                 for (key in keys) {
                     val order = key.compare(a, b)
                     if (order != 0) return@parallelSort order
@@ -205,7 +206,7 @@ class TableRows(
                 a.compareTo(b)
             }
             val sorted = IntArray(shown.size) { shown[positions[it]] }
-            System.arraycopy(sorted, 0, shown, 0, shown.size)
+            sorted.copyInto(shown, 0, 0, shown.size)
             return Unit
         }
 
@@ -213,7 +214,7 @@ class TableRows(
             val out = IntArray(parts.sumOf { it.size })
             var at = 0
             for (part in parts) {
-                System.arraycopy(part, 0, out, at, part.size)
+                part.copyInto(out, at, 0, part.size)
                 at += part.size
             }
             return out
@@ -223,7 +224,7 @@ class TableRows(
             val out = LongArray(parts.sumOf { it.size })
             var at = 0
             for (part in parts) {
-                System.arraycopy(part, 0, out, at, part.size)
+                part.copyInto(out, at, 0, part.size)
                 at += part.size
             }
             return out

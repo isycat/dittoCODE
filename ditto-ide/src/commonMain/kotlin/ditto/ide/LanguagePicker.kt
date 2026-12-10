@@ -60,7 +60,7 @@ import toolkit.ui.matchPositions
 import toolkit.ui.matchScore
 import toolkit.ui.popupShadow
 import toolkit.ui.rememberHover
-import java.nio.file.Path
+import toolkit.files.FilePath
 
 /** One entry of the language picker: a language to read the file in, or, for a null [language], auto detect. */
 class LanguageOption(val language: Language?, val title: String, val detail: String)
@@ -89,7 +89,7 @@ fun languageOptions(query: String, detects: String): List<LanguageOption> {
  * what it shows; [chosen] says whether the file's language was set by hand.
  */
 @Composable
-fun LanguageStatus(label: String, current: Language, chosen: Boolean, file: Path, onChoose: (Language?, Boolean) -> Unit) {
+fun LanguageStatus(label: String, current: Language, chosen: Boolean, file: FilePath, onChoose: (Language?, Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val hover = rememberHover()
     Box {
@@ -114,9 +114,9 @@ fun LanguageStatus(label: String, current: Language, chosen: Boolean, file: Path
  * Down move the choice, Enter or a click picks it, Alt+E turns "every file" on and off, Escape closes.
  */
 @Composable
-fun LanguagePicker(current: Language, chosen: Boolean, file: Path, onPick: (Language?, Boolean) -> Unit, onDismiss: () -> Unit) {
+fun LanguagePicker(current: Language, chosen: Boolean, file: FilePath, onPick: (Language?, Boolean) -> Unit, onDismiss: () -> Unit) {
     val languages = FileLanguages.shared
-    val name = file.fileName?.toString().orEmpty()
+    val name = file.name
     val extension = remember(name) { FileLanguages.extensionOf(name) }
     val associated = extension?.let(languages::associated)
     var everyFile by remember { mutableStateOf(!chosen && associated != null) }

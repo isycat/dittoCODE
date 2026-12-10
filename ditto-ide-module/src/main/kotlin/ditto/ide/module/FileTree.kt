@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import toolkit.files.filePath
 import ditto.ide.gradle.GradleBuilds.CodeRoot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -356,7 +357,7 @@ private fun TreeRow(row: TreeRow, chosen: Boolean, expanded: Boolean, onSecondar
             row.root == CodeRoot.SOURCE -> SourceDirectory
             row.root == CodeRoot.TEST -> TestDirectory
             row.directory -> Icons.Directory
-            ditto.ide.code.FileLanguages.shared.languageOf(row.path) !== Language.PLAIN -> Icons.Code
+            ditto.ide.code.FileLanguages.shared.languageOf(row.path.toAbsolutePath().filePath) !== Language.PLAIN -> Icons.Code
             else -> Icons.File
         }
         Icon(icon, size = 14.dp, tint = if (row.tooling) colors.textDisabled else colors.textSecondary)

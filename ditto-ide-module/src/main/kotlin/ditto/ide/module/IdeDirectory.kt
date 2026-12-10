@@ -100,7 +100,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
         return try {
             Files.move(path, to)
             // The languages its files were set to follow them.
-            ditto.ide.code.FileLanguages.shared.moved(path, to)
+            ditto.ide.code.FileLanguages.shared.moved(path.toAbsolutePath().filePath, to.toAbsolutePath().filePath)
             for (tab in under) {
                 val moved = to.resolve(path.relativize(tab.file.path))
                 code.open(moved)?.let { context.replace(tab, it) } ?: context.close(tab)

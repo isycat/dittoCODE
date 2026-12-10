@@ -1,5 +1,6 @@
 package ditto.ide.table
 
+import ditto.ide.code.parallelMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -12,6 +13,7 @@ import ditto.ide.code.EditKind
 import ditto.ide.code.FindQuery
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
+import ditto.ide.code.Unicode
 import ditto.ide.code.languages.DelimitedLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -470,7 +472,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     private fun everyRecord(records: RecordsSnapshot, each: (record: Int, out: MutableList<CodeEditor.Replacement>) -> Unit): List<CodeEditor.Replacement> {
         val chunks = (records.size + CHUNK - 1) / CHUNK
         val parts = arrayOfNulls<List<CodeEditor.Replacement>>(chunks)
-        java.util.stream.IntStream.range(0, chunks).parallel().forEach { chunk ->
+        parallelMap(chunks) { chunk ->
             val out = ArrayList<CodeEditor.Replacement>()
             for (record in chunk * CHUNK until minOf(records.size, (chunk + 1) * CHUNK)) each(record, out)
             parts[chunk] = out
@@ -771,7 +773,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
 
     private fun replacer(query: FindQuery = find, replacement: String = this.replacement): ((String) -> String?)? = try {
         ditto.ide.code.CodeFind.replacer(query, replacement)
-    } catch (failure: java.util.regex.PatternSyntaxException) {
+    } catch (failure: ditto.ide.code.FindSyntaxException) {
         null
     }
 
@@ -779,7 +781,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     fun matchPosition(): Pair<Int, Int> {
         val found = rows ?: return 0 to 0
         val record = recordOf(caret.row)
-        val at = java.util.Arrays.binarySearch(found.matches, TableRows.pack(record, caret.column))
+        val at = found.matches.search(TableRows.pack(record, caret.column))
         if (at < 0) return found.matches.size to 0
         // Counted in the order the rows show: the matches of the rows above, then those left of the caret in its row.
         val before = found.matchesBefore(caret.row) ?: return found.matches.size to 0
@@ -822,6 +824,8 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
 
     companion object {
         /** How many records are read to guess the header, the columns and their widths. */
+        private val WIDE_SCRIPTS = setOf("HAN", "HIRAGANA", "KATAKANA", "HANGUL")
+
         const val SAMPLE = 200
 
         /** How many replacements one edit makes field by field; more go as one change over their lines. */
@@ -871,7 +875,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         /** How many characters wide [value] shows, wide (East Asian) characters as two. */
         fun displayLength(value: String): Int {
             var n = 0
-            for (c in value) n += if (c.code in 0x1100..0xFFDC && Character.UnicodeScript.of(c.code).let { it == Character.UnicodeScript.HAN || it == Character.UnicodeScript.HIRAGANA || it == Character.UnicodeScript.KATAKANA || it == Character.UnicodeScript.HANGUL }) 2 else 1
+            for (c in value) n += if (c.code in 0x1100..0xFFDC && Unicode.script(c.code) in WIDE_SCRIPTS) 2 else 1
             return n
         }
 

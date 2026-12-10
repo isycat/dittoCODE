@@ -160,8 +160,8 @@ internal class TableInputRequest(private val table: TableState, private val care
         }
 
         override fun deleteSurroundingTextInCodePoints(lengthBeforeCursor: Int, lengthAfterCursor: Int) {
-            val from = text.offsetByCodePoints(selected.min, -minOf(lengthBeforeCursor, text.codePointCount(0, selected.min)))
-            val to = text.offsetByCodePoints(selected.max, minOf(lengthAfterCursor, text.codePointCount(selected.max, text.length)))
+            val from = text.stepCodePoints(selected.min, -minOf(lengthBeforeCursor, text.codePointsIn(0, selected.min)))
+            val to = text.stepCodePoints(selected.max, minOf(lengthAfterCursor, text.codePointsIn(selected.max, text.length)))
             text = text.substring(0, from) + text.substring(to)
             selected = TextRange(from)
             composed = null

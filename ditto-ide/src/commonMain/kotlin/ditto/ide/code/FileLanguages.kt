@@ -3,8 +3,8 @@ package ditto.ide.code
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import toolkit.files.FilePath
 import toolkit.files.Preferences
-import java.nio.file.Path
 
 /**
  * The language each file was set to by hand, from the status bar's language picker, as IntelliJ IDEA's Override File
@@ -20,23 +20,23 @@ class FileLanguages(private val store: () -> Preferences?, private val limit: In
 
     // The choices as last read or written, oldest first: each file's absolute path, normalized, to its language's id.
     // Compose state, so what shows a file's language (the file tree's icons) follows a choice as it is made.
-    private var chosen: Map<Path, String> by mutableStateOf(read())
+    private var chosen: Map<FilePath, String> by mutableStateOf(read())
 
     // Each extension set to a language, lowercase and without the dot, to its language's id.
     private var associations: Map<String, String> by mutableStateOf(readAssociations())
 
     /** The language [file] was set to by hand, as last read, or null where it was not, or its language is no longer known. */
-    fun chosen(file: Path): Language? = chosen[key(file)]?.let(::byId)
+    fun chosen(file: FilePath): Language? = chosen[file]?.let(::byId)
 
     /** The language [file] is read in: the one it was set to, else the one its name says ([detected]). */
-    fun languageOf(file: Path): Language = chosen(file) ?: detected(file)
+    fun languageOf(file: FilePath): Language = chosen(file) ?: detected(file)
 
     /**
      * The language [file] is read in where it was not set to one itself: the one every file with its extension was set
      * to ([associated]), else the one its name says ([Language.forFile]).
      */
-    fun detected(file: Path): Language {
-        val name = file.fileName?.toString().orEmpty()
+    fun detected(file: FilePath): Language {
+        val name = file.name
         return extensionOf(name)?.let(::associated) ?: Language.forFile(name)
     }
 
@@ -62,41 +62,39 @@ class FileLanguages(private val store: () -> Preferences?, private val limit: In
     }
 
     /** Sets [file] to [language] from now on; null sets it back to the language it is [detected] in. */
-    fun choose(file: Path, language: Language?) = change { choices ->
-        choices.remove(key(file))
-        if (language != null) choices[key(file)] = language.id
+    fun choose(file: FilePath, language: Language?) = change { choices ->
+        choices.remove(file)
+        if (language != null) choices[file] = language.id
     }
 
     /** [from], a file or a directory, moved to [to]: the choices of it and of every file under it are those of their new places. */
-    fun moved(from: Path, to: Path) {
-        val source = key(from)
-        if (chosen.keys.none { it.startsWith(source) }) return
-        val target = key(to)
+    fun moved(from: FilePath, to: FilePath) {
+        if (chosen.keys.none { it.startsWith(from) }) return
         change { choices ->
-            val under = choices.keys.filter { it.startsWith(source) }
-            for (file in under) choices[target.resolve(source.relativize(file))] = choices.remove(file)!!
+            val under = choices.keys.filter { it.startsWith(from) }
+            for (file in under) choices[to.resolve(file.relativeTo(from))] = choices.remove(file)!!
         }
     }
 
     // Read again first, so a choice another window kept meanwhile stays. The newest [limit] are kept, so files gone are
     // forgotten in time without a look at each; a path with a line break in it, which one line cannot hold, is not kept.
-    private fun change(edit: (MutableMap<Path, String>) -> Unit) {
+    private fun change(edit: (MutableMap<FilePath, String>) -> Unit) {
         val choices = LinkedHashMap(read())
         edit(choices)
-        choices.keys.removeAll { file -> file.toString().any { it == '\n' || it == '\r' } }
+        choices.keys.removeAll { file -> file.text.any { it == '\n' || it == '\r' } }
         while (choices.size > limit) choices.remove(choices.keys.first())
         chosen = choices
         preferences?.write(KEY, choices.entries.joinToString("") { (file, id) -> "$id\t$file\n" })
     }
 
     // One choice a line: the language's id, a tab, then the file's path, which runs to the line's end.
-    private fun read(): Map<Path, String> {
+    private fun read(): Map<FilePath, String> {
         val text = preferences?.read(KEY) ?: return emptyMap()
-        val choices = LinkedHashMap<Path, String>()
+        val choices = LinkedHashMap<FilePath, String>()
         for (line in text.lineSequence()) {
             val tab = line.indexOf('\t')
             if (tab <= 0 || tab == line.lastIndex) continue
-            val file = runCatching { Path.of(line.substring(tab + 1)) }.getOrNull() ?: continue
+            val file = runCatching { FilePath.of(line.substring(tab + 1)) }.getOrNull() ?: continue
             choices[file] = line.substring(0, tab)
         }
         return choices
@@ -125,11 +123,9 @@ class FileLanguages(private val store: () -> Preferences?, private val limit: In
         const val LIMIT = 2000
 
         /** The choices every code editor keeps, in the editor's preferences. */
-        val shared: FileLanguages by lazy { FileLanguages({ ditto.ide.IdeSettings.store }) }
+        val shared: FileLanguages by lazy { FileLanguages({ ditto.ide.EditorSettings.store }) }
 
         /** The language whose [Language.id] is [id], or null where none is. */
         fun byId(id: String): Language? = Language.all.firstOrNull { it.id == id }
-
-        private fun key(file: Path): Path = file.toAbsolutePath().normalize()
     }
 }
