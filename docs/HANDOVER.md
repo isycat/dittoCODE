@@ -227,14 +227,21 @@ analysis and the Gradle model stay on the JVM, behind the module bridge. Not a s
 - Steps (rows IDE-NATIVE-START-a..d):
   - a1 keys as the host's KeyChord/KeyCodes: done (9534095), built in her exe 28e06752.
   - a2 paths and file I/O through `toolkit-files` FileStore with suspend callers: open. Host side added
-    modified/realPath/temporaryDirectory/copy/walk on every store (host 1136b6d, 705a949, caf4db8 → 0.12.0). Next:
+    modified/realPath/temporaryDirectory/copy/walk on every store (host 1136b6d, 705a949, caf4db8; 0.12.0 publish run
+    48593190016 dispatched 12-10 16:28Z, check it is served). Next:
     raise the catalog to 0.12.0 and port `ditto/ide/code` first, then the rest (about 60 files use java.nio/java.io;
     `code/kotlin` and `gradle` stay JVM). Trap: `FilePath == Path` compiles and is always false; grep comparisons.
   - b commonmark-java ported to common Kotlin (`ditto-commonmark`): core 04a5638 (all 652 spec examples match) and
     extensions 7342e88 on dev; switching ditto-ide onto the port is in progress.
   - c the native main on the host's `runEditor`, packaged as `ditto-ide.exe` by the single-file launcher: open.
   - d Kotlin analysis and the Gradle model served from the JVM through the bridge: open.
-  - Done for c/d's base: TextMate engine common (b45a67de), Oniguruma native (981fcce, 0379e3d4).
+  - Done for c/d's base: TextMate engine common (`ditto-ide-textmate`, b45a67de, runs on JVM and linuxX64),
+    Oniguruma (`ditto-ide-oniguruma` 981fcce, fixes 0379e3d4 and 8af261a: its macOS C compile runs only on a Mac).
+    CI on 8af261a: green (Build on Linux, rust-analyzer check on all 3 systems), checked 12-10.
+  - State at the 12-10 handover, numbers and traps: rows IDE-NATIVE-START (fields numbers, traps) and
+    IDE-NATIVE-START-c (progress: what is pushed, next steps in order). Next in order: the code view to common after
+    a2's path work, the Markdown view on `ditto-commonmark`, then the native `ditto-ide-app` main packaged into her exe
+    and measured on her PC.
 - Host work it needs (rows IDE-71, IDE-72, IDE-74, IDE-75c in this backlog): a frame on every target, DPI change when a
   window moves between monitors on Windows (compose-native revision 3; Win32 scale is global today), native file
   dialogs (Linux xdg-desktop-portal `PortalDialogs`, untested; Windows), the single-file launcher starting a native
