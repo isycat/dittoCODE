@@ -29,7 +29,7 @@ class DirtyTest {
             override fun error(message: String, failure: Throwable?) = Unit
         }
         override fun show(document: CodeDocument) = Unit
-        override val projectFind: ProjectFindState = ProjectFindState({ directory }, { emptyMap() }, { null })
+        override val projectFind: ProjectFindState = ProjectFindState({ directory.filePath }, { emptyMap() }, { null })
     })
 
     @AfterEach

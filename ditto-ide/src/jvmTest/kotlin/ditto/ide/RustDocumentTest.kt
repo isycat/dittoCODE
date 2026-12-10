@@ -41,7 +41,7 @@ class RustDocumentTest {
                 override fun error(message: String, failure: Throwable?) = Unit
             }
             override fun show(document: CodeDocument) = Unit
-            override val projectFind: ProjectFindState = ProjectFindState({ dir }, { emptyMap() }, { null })
+            override val projectFind: ProjectFindState = ProjectFindState({ dir.filePath }, { emptyMap() }, { null })
         })
     }
 

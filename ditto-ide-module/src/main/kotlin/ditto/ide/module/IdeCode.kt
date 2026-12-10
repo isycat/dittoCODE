@@ -49,9 +49,9 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 
     /** Find in Files over the workspace. */
     val projectFind: ProjectFindState = ProjectFindState(
-        { root.path },
-        { (documents.openTexts() + hosting?.otherTexts().orEmpty()).mapKeys { it.key.path } },
-        { hit -> hosting?.openMatch(hit.file.filePath, hit.line + 1, hit.column + 1) ?: codeOf(hit.file.filePath)?.editor },
+        { root },
+        { documents.openTexts() + hosting?.otherTexts().orEmpty() },
+        { hit -> hosting?.openMatch(hit.file, hit.line + 1, hit.column + 1) ?: codeOf(hit.file)?.editor },
     ) { jump ->
         documents.navigation.jump(jump)
     }

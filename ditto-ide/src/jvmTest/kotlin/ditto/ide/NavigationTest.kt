@@ -29,7 +29,7 @@ class NavigationTest {
         override fun show(document: CodeDocument) {
             front = document
         }
-        override val projectFind: ProjectFindState = ProjectFindState({ directory }, { emptyMap() }, { null })
+        override val projectFind: ProjectFindState = ProjectFindState({ directory.filePath }, { emptyMap() }, { null })
     })
 
     @AfterEach

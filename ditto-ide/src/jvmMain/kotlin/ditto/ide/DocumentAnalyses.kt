@@ -250,7 +250,7 @@ private class KotlinDocumentAnalysis(
             }
             // Text typed meanwhile moved what was found.
             if (editor.revision != revision) return@launch
-            if (uses == null || !documents.usages.show(uses)) {
+            if (uses == null || !documents.usages.show(uses.listed())) {
                 editor.hint = if (uses == null) "Nothing here to find the usages of" else "No usages of ${uses.name} found in the project"
             }
         }
@@ -431,3 +431,7 @@ private class SlangDocumentAnalysis(
     @Composable
     override fun Status() {}
 }
+
+/** The uses as Find Usages lists them. */
+internal fun KotlinColouring.Uses.listed(): Usages =
+    Usages(name, byFile.mapKeys { it.key.filePath }, declared.mapKeys { it.key.filePath }, texts.mapKeys { it.key.filePath })

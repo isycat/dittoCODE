@@ -2,12 +2,12 @@ package ditto.ide.code
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import java.nio.file.FileVisitResult
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.attribute.BasicFileAttributes
-import kotlin.io.path.name
+import toolkit.files.FileKind
+import toolkit.files.FilePath
+import toolkit.files.FileProblem
+import toolkit.files.FileStore
+import toolkit.files.systemFiles
+import toolkit.files.walk
 
 /**
  * Searching every text file of a project for a [FindQuery], as IntelliJ's Find in Files searches a project: its own
@@ -22,7 +22,7 @@ object ProjectFind {
     const val MAX_BYTES = 8L shl 20
 
     /** One match: in [file], from [start] to [end] of its text, on [line] (from 0) at [column], with its line's [lineText]. */
-    class Hit(val file: Path, val start: Int, val end: Int, val line: Int, val column: Int, val lineText: String)
+    class Hit(val file: FilePath, val start: Int, val end: Int, val line: Int, val column: Int, val lineText: String)
 
     /** What a search found: its [hits] in the order of the files and their text, of [files] files; [more] past the limit. */
     class Result(val hits: List<Hit>, val files: Int, val more: Boolean = false, val error: String? = null) {
@@ -35,22 +35,14 @@ object ProjectFind {
     private val SKIPPED by lazy { setOf(".git", ".gradle", ".idea", ".kotlin", ".${toolkit.files.Product.id}", "build", "out", "node_modules") }
 
     /** [root]'s files to search, in path order. */
-    fun files(root: Path): List<Path> {
-        val out = ArrayList<Path>()
-        if (!Files.isDirectory(root)) return out
-        Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
-            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult =
-                if (dir != root && dir.name in SKIPPED) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
-
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                if (attrs.isRegularFile && attrs.size() <= MAX_BYTES) out.add(file)
-                return FileVisitResult.CONTINUE
-            }
-
-            override fun visitFileFailed(file: Path, exc: java.io.IOException): FileVisitResult = FileVisitResult.CONTINUE
-        })
-        out.sortBy { root.relativize(it).joinToString("/") }
-        return out
+    suspend fun files(root: FilePath, store: FileStore = systemFiles): List<FilePath> {
+        if (store.kind(root) != FileKind.DIRECTORY) return emptyList()
+        val entries = try {
+            store.walk(root) { it.path.name !in SKIPPED }
+        } catch (_: FileProblem) {
+            return emptyList()
+        }
+        return entries.filter { it.kind == FileKind.FILE && it.size <= MAX_BYTES }.map { it.path }.sortedBy { it.relativeTo(root) }
     }
 
     /**
@@ -72,7 +64,7 @@ object ProjectFind {
      * Searches [root]'s files (those passing [mask]) for [query], reading each from disk unless [open] holds its
      * unsaved text; [decode] reads a file's bytes as text, null where they are not text.
      */
-    suspend fun search(root: Path, query: FindQuery, mask: String, open: Map<Path, String>, decode: (ByteArray) -> String?): Result {
+    suspend fun search(root: FilePath, query: FindQuery, mask: String, open: Map<FilePath, String>, store: FileStore = systemFiles, decode: (ByteArray) -> String?): Result {
         if (query.text.isEmpty()) return Result.NONE
         try {
             CodeFind.pattern(query)
@@ -81,11 +73,14 @@ object ProjectFind {
         }
         val hits = ArrayList<Hit>()
         var fileCount = 0
-        val opened = open.mapKeys { it.key.toAbsolutePath().normalize() }
         for (file in files(root)) {
             currentCoroutineContext().ensureActive()
             if (!masked(mask, file.name)) continue
-            val text = opened[file.toAbsolutePath().normalize()] ?: runCatching { Files.readAllBytes(file) }.getOrNull()?.let(decode) ?: continue
+            val text = open[file] ?: try {
+                store.read(file)
+            } catch (_: FileProblem) {
+                null
+            }?.let(decode) ?: continue
             val found = CodeFind.search(text, query)
             if (found.size == 0) continue
             fileCount++

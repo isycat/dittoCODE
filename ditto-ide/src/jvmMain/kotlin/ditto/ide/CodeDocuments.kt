@@ -64,7 +64,6 @@ import ditto.ide.code.CodeView
 import ditto.ide.code.EditKind
 import ditto.ide.code.FileLanguages
 import ditto.ide.code.Language
-import ditto.ide.code.kotlin.KotlinColouring
 import ditto.ide.code.CodeFormat
 import ditto.ide.code.kotlin.KotlinFormat
 import ditto.ide.code.languages.KotlinLanguage
@@ -428,7 +427,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     val navigation = Navigation(this)
 
     /** Find Usages (Alt+F7), which every code editor here shares. */
-    val usages = FindUsagesState({ host.root.path }, { file -> openFile(file.filePath)?.editor }) { jump -> navigation.jump(jump) }
+    val usages = FindUsagesState({ host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) }
 
     /** [document] has the keyboard, as its code is clicked into. */
     fun focused(document: CodeDocument) {
@@ -1297,7 +1296,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             val key = read.aliases(section)[alias]
             val file = document.file
             val ranges = listOfNotNull(key?.let { it.start until it.end }) + read.usages(section, alias).map { it.start + 1 until it.end - 1 }
-            val uses = KotlinColouring.Uses(alias, mapOf(file.path to ranges), mapOf(file.path to setOfNotNull(key?.start)), mapOf(file.path to editor.text))
+            val uses = Usages(alias, mapOf(file to ranges), mapOf(file to setOfNotNull(key?.start)), mapOf(file to editor.text))
             if (!documents.usages.show(uses)) editor.hint = "No usages of $alias found in this catalog"
         }
         // Go to definition: the analysis's, else what the language itself names (a catalog's alias, a Slang name, a YAML anchor).

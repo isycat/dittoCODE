@@ -1,7 +1,7 @@
 package ditto.ide
 
-import toolkit.files.filePath
-import toolkit.files.path
+import toolkit.files.FilePath
+import toolkit.files.shown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -67,8 +67,6 @@ import ditto.ide.code.CodeView
 import ditto.ide.code.FindQuery
 import ditto.ide.code.FoundMatches
 import ditto.ide.code.ProjectFind
-import java.nio.file.Path
-import kotlin.io.path.name
 
 /**
  * Find in Files for a project, as IntelliJ's (Ctrl+Shift+F): what to look for, with case, words and regular expression
@@ -76,9 +74,9 @@ import kotlin.io.path.name
  * one shown in its file below; Up and Down choose, Enter opens it there, Escape closes.
  */
 class ProjectFindState(
-    private val directory: () -> Path,
+    private val directory: () -> FilePath,
     /** The files open, each with its text as it stands, unsaved edits included. */
-    private val openTexts: () -> Map<Path, String>,
+    private val openTexts: () -> Map<FilePath, String>,
     /** Opens a file at a match: its editor, where it opened. */
     private val opener: (ProjectFind.Hit) -> CodeEditor?,
     /** Runs a jump to a match, kept for going back from ([Navigation.jump]). */
@@ -106,13 +104,13 @@ class ProjectFindState(
     val focus = FocusRequester()
 
     // The open files' texts the last search read, which the preview shows as they were searched.
-    private var texts: Map<Path, String> = emptyMap()
+    private var texts: Map<FilePath, String> = emptyMap()
 
     /** [file]'s text as the last search read it. */
-    fun textOf(file: Path): String? = texts[file.toAbsolutePath().normalize()] ?: CodeDocuments.decodeFile(file.filePath)
+    fun textOf(file: FilePath): String? = texts[file] ?: CodeDocuments.decodeFile(file)
 
     /** The project's directory, all of whose text files are searched. */
-    val root: Path get() = directory()
+    val root: FilePath get() = directory()
 
     /** Opens it, [selected] text (on one line) as what to look for. */
     fun open(selected: String?) {
@@ -130,7 +128,7 @@ class ProjectFindState(
         val query = query
         val mask = mask
         val open = openTexts()
-        texts = open.mapKeys { it.key.toAbsolutePath().normalize() }
+        texts = open
         searching = true
         try {
             val found = withContext(Dispatchers.IO) { ProjectFind.search(root, query, mask, open) { CodeDocuments.decode(it)?.text } }
@@ -272,7 +270,7 @@ fun ProjectFindContent(state: ProjectFindState) {
  * click opens it, as IntelliJ's Find in Files list; with [openOnClick] a click opens it, as its usages popup.
  */
 @Composable
-internal fun HitRow(hit: ProjectFind.Hit, root: Path, chosen: Boolean, onChoose: () -> Unit, openOnClick: Boolean = false, onOpen: () -> Unit) {
+internal fun HitRow(hit: ProjectFind.Hit, root: FilePath, chosen: Boolean, onChoose: () -> Unit, openOnClick: Boolean = false, onOpen: () -> Unit) {
     val colors = Theme.colors
     val match = CodeThemes.current.palette.searchMatch
     Row(
@@ -285,7 +283,7 @@ internal fun HitRow(hit: ProjectFind.Hit, root: Path, chosen: Boolean, onChoose:
     ) {
         BasicText(line(hit, match), Modifier.weight(1f), style = Theme.type.mono.copy(color = colors.text), maxLines = 1, softWrap = false)
         Spacer(Modifier.width(10.dp))
-        val relative = runCatching { root.relativize(hit.file).joinToString("/") }.getOrDefault(hit.file.toString())
+        val relative = relativePath(hit.file, root)
         Label("${relative.substringAfterLast('/')} ${hit.line + 1}", style = Theme.type.small, color = colors.textMuted)
     }
 }
@@ -306,8 +304,8 @@ private fun line(hit: ProjectFind.Hit, match: Color): AnnotatedString {
 
 /** The chosen match in its file holding [text], read only, the file's matches among [hits] shown, scrolled to it. */
 @Composable
-internal fun HitPreview(hit: ProjectFind.Hit, text: String, hits: List<ProjectFind.Hit>, root: Path, modifier: Modifier) {
-    val editor = remember(hit.file, text) { CodeEditor(text, ditto.ide.code.FileLanguages.shared.languageOf(hit.file.toAbsolutePath().filePath), readOnly = true) }
+internal fun HitPreview(hit: ProjectFind.Hit, text: String, hits: List<ProjectFind.Hit>, root: FilePath, modifier: Modifier) {
+    val editor = remember(hit.file, text) { CodeEditor(text, ditto.ide.code.FileLanguages.shared.languageOf(hit.file), readOnly = true) }
     DisposableEffect(editor) { onDispose { editor.close() } }
     LaunchedEffect(editor, hit) {
         val inFile = hits.filter { it.file == hit.file }
@@ -320,8 +318,18 @@ internal fun HitPreview(hit: ProjectFind.Hit, text: String, hits: List<ProjectFi
     }
     Column(modifier) {
         Spacer(Modifier.height(6.dp))
-        Label(runCatching { root.relativize(hit.file).joinToString("/") }.getOrDefault(hit.file.toString()), style = Theme.type.small, color = Theme.colors.textSecondary)
+        Label(relativePath(hit.file, root), style = Theme.type.small, color = Theme.colors.textSecondary)
         Spacer(Modifier.height(4.dp))
         CodeView(editor, CodeThemes.current, Modifier.fillMaxSize())
     }
+}
+
+/** [file] from [root], `/` between names and `..` for each name it lies outside [root]; where they share no root, [file] whole. */
+internal fun relativePath(file: FilePath, root: FilePath): String {
+    if (file.root != root.root) return file.shown
+    val from = root.names
+    val to = file.names
+    var common = 0
+    while (common < from.size && common < to.size && from[common] == to[common]) common++
+    return (List(from.size - common) { ".." } + to.drop(common)).joinToString("/")
 }

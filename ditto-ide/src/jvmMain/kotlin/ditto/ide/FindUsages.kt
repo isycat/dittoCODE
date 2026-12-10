@@ -36,24 +36,24 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.ProjectFind
-import ditto.ide.code.kotlin.KotlinColouring
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
 import toolkit.ui.Label
 import toolkit.ui.Separator
 import toolkit.ui.Theme
-import java.nio.file.Path
+import toolkit.files.FilePath
+import toolkit.files.shown
 
 /**
  * Find Usages, as IntelliJ's (Alt+F7): every use across the module of what the name at the caret stands for, its
  * declaration left out, each listed with its line and file, in the order of the files and their text; the chosen one
  * shown in its file below. Up and Down choose, Enter or a click opens it there, Escape closes. The uses are rename's
- * ([KotlinColouring.uses]).
+ * (a language's [Usages]).
  */
 class FindUsagesState(
-    private val directory: () -> Path,
+    private val directory: () -> FilePath,
     /** Opens a file: its editor, where it opened. */
-    private val opener: (Path) -> CodeEditor?,
+    private val opener: (FilePath) -> CodeEditor?,
     /** Runs a jump to a use, kept for going back from ([Navigation.jump]). */
     private val jump: (() -> Unit) -> Unit = { it() },
 ) {
@@ -76,16 +76,16 @@ class FindUsagesState(
     internal val focus = FocusRequester()
 
     // The texts the uses were found in, which the preview shows as they were.
-    private var texts: Map<Path, String> = emptyMap()
+    private var texts: Map<FilePath, String> = emptyMap()
 
     /** The project's directory, which the files' paths are shown from. */
-    val root: Path get() = directory()
+    val root: FilePath get() = directory()
 
     /** [file]'s text as the uses were found in it. */
-    fun textOf(file: Path): String? = texts[file.toAbsolutePath().normalize()]
+    fun textOf(file: FilePath): String? = texts[file]
 
     /** Shows [uses], as the texts they were found in hold them: whether there are any besides the declaration, where there are none nothing shows. */
-    fun show(uses: KotlinColouring.Uses): Boolean {
+    fun show(uses: Usages): Boolean {
         val found = hits(uses) { uses.texts[it] }
         if (found.isEmpty()) return false
         texts = uses.texts
@@ -136,9 +136,9 @@ class FindUsagesState(
          * [uses] as the list shows them: each use but the declaration's own name, with its line, in the order of the
          * files' paths and then of their text; [textOf] gives a file's text, null where it cannot be read (its uses left out).
          */
-        fun hits(uses: KotlinColouring.Uses, textOf: (Path) -> String?): List<ProjectFind.Hit> {
+        fun hits(uses: Usages, textOf: (FilePath) -> String?): List<ProjectFind.Hit> {
             val hits = ArrayList<ProjectFind.Hit>()
-            for ((file, ranges) in uses.byFile.entries.sortedBy { it.key.toString() }) {
+            for ((file, ranges) in uses.byFile.entries.sortedBy { it.key.shown }) {
                 val text = textOf(file) ?: continue
                 val declared = uses.declared[file].orEmpty()
                 var line = 0
