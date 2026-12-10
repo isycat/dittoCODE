@@ -4,6 +4,7 @@ import demo.shared.Affection
 import demo.shared.jvmOnly
 import demo.shared.platformName
 
+@org.jspecify.annotations.NullMarked
 fun main() {
     val affection = Affection(0)
     affection.raise(5)

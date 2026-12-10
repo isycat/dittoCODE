@@ -22,7 +22,16 @@ class GradleModel(
     val scripts: List<Script>,
     /** The configurations Gradle could not resolve all of, each with why: the rest of the build is read. */
     val failures: List<String> = emptyList(),
+    /**
+     * The files on the analysed compilations' classpaths that a task of the build makes, which are not code of the
+     * build's (generated classes, a cinterop's klib): made after the model is read ([GradleBuilds]), as a terminal's
+     * build makes them before compiling.
+     */
+    val made: List<Made> = emptyList(),
 ) {
+    /** A [file] the task at [task] (`:project:task`) makes. */
+    class Made(val task: String, val file: String)
+
     /**
      * A source set, by its [id] (`:app:main`, `:shared:jvmMain`) of its project [module]: [roots] are its code's directories
      * and [resources] its resources'; [classpath] what its code compiles against (in its JVM compilation, for a
@@ -160,18 +169,20 @@ class GradleModel(
 
     /**
      * The source set [file] is code of: the one with the deepest root where roots nest, and where sets share that
-     * root, that of the project whose directory holds it (a project's, of a file an included build compiles too).
+     * root, that of the project whose directory holds it (a project's, of a file an included build compiles too), then
+     * one Gradle builds here (a directory given to several native targets' sets is read as the host's target's).
      */
     fun sourceSetOf(file: Path): SourceSet? = sourceSets.filter { it.holds(file) }.maxWithOrNull(
         compareBy<SourceSet> { set -> set.roots.filter { file.startsWith(it) }.maxOf { it.length } }
-            .thenBy { set -> if (file.startsWith(set.directory)) set.directory.length else -1 },
+            .thenBy { set -> if (file.startsWith(set.directory)) set.directory.length else -1 }
+            .thenBy { set -> set.platform.kind != Platform.NATIVE || set.platform.target.startsWith(Platform.HOST_FAMILY) },
     )
 
     /** The build script [file] is, where Gradle compiles it. */
     fun scriptOf(file: Path): Script? = scripts.firstOrNull { Path.of(it.file) == file }
 
     /** The same model under [fingerprint]. */
-    fun withFingerprint(fingerprint: String) = GradleModel(root, fingerprint, buildFiles, buildCode, sourceSets, scripts, failures)
+    fun withFingerprint(fingerprint: String) = GradleModel(root, fingerprint, buildFiles, buildCode, sourceSets, scripts, failures, made)
 
     /**
      * Every code directory of the build's source sets, their packages' roots, each with whether it holds tests: a
@@ -225,6 +236,8 @@ class GradleModel(
             out.strings(script.imports)
         }
         out.strings(failures)
+        out.strings(made.map { it.task })
+        out.strings(made.map { it.file })
     }
 
     /**
@@ -239,12 +252,21 @@ class GradleModel(
             val JVM = Platform("jvm")
             const val NATIVE = "native"
             const val WASM = "wasm"
+
+            /** The prefix of the Kotlin/Native targets of the system the IDE runs on: Gradle builds those here. */
+            internal val HOST_FAMILY = System.getProperty("os.name").lowercase().let {
+                when {
+                    it.startsWith("windows") -> "mingw_"
+                    it.startsWith("mac") -> "macos_"
+                    else -> "linux_"
+                }
+            }
         }
     }
 
     companion object {
         /** The version of [write]'s format: a model written in another is read again from Gradle. */
-        private const val FORMAT = 11
+        private const val FORMAT = 12
 
         /** The model [write] wrote, or null where it was written in another format. */
         fun read(input: DataInputStream): GradleModel? {
@@ -267,7 +289,9 @@ class GradleModel(
                 )
             }
             val scripts = List(input.readInt()) { Script(input.readUTF(), input.strings(), input.strings()) }
-            return GradleModel(root, fingerprint, buildFiles, buildCode, sets, scripts, input.strings())
+            val failures = input.strings()
+            val made = input.strings().zip(input.strings(), ::Made)
+            return GradleModel(root, fingerprint, buildFiles, buildCode, sets, scripts, failures, made)
         }
 
         private fun DataOutputStream.strings(strings: List<String>) {

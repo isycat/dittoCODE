@@ -74,6 +74,13 @@ object GradleBuilds {
             internal set
         @Volatile var failure: String? = null
             internal set
+        /** Whether Gradle is making (or is to make) the files its model names as made by its tasks ([GradleModel.made]). */
+        val making: Boolean get() = makes.get() > 0
+        // The makes asked for and not yet done.
+        internal val makes = java.util.concurrent.atomic.AtomicInteger()
+        /** How many times those files were made since the IDE started: code compiled against them is analysed again after each. */
+        @Volatile var made = 0L
+            internal set
         /**
          * Where Gradle could not read the build, the classpath of each script Gradle gave all the same
          * (GradleSync.GradleFailure.scripts): what a script the model before does not name (every script, where none was
@@ -117,6 +124,20 @@ object GradleBuilds {
 
     /** The source set [file] is code of, where its build says ([keptModelOf]). */
     fun sourceSetOf(file: Path): GradleModel.SourceSet? = keptBuildOf(file)?.let { build -> build.model?.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) }
+
+    /**
+     * Where [file]'s code is compiled against files a task of its build makes ([GradleModel.made]): whether Gradle is
+     * making them now, and how many times it made them. Null where it is compiled against none.
+     */
+    fun madeFor(file: Path): Pair<Boolean, Long>? {
+        val build = keptBuildOf(file) ?: return null
+        val model = build.model ?: return null
+        if (model.made.isEmpty()) return null
+        val set = model.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) ?: return null
+        val made = model.made.mapTo(HashSet()) { it.file }
+        if (set.classpath.none { it in made } && set.friendsClasspath.none { it in made }) return null
+        return build.making to build.made
+    }
 
     /** What Gradle compiles the build script [file] with, where it is one ([keptModelOf]). */
     fun scriptOf(file: Path): GradleModel.Script? =
@@ -235,7 +256,12 @@ object GradleBuilds {
         val stamp = stampOf(build)
         if (!force && stamp == build.stamp) return
         build.stamp = stamp
-        if (model != null && BuildFiles.fingerprint(model.buildFiles, model.buildCode) == model.fingerprint && !(force && model.failures.isNotEmpty())) return
+        if (model != null && BuildFiles.fingerprint(model.buildFiles, model.buildCode) == model.fingerprint && !(force && model.failures.isNotEmpty())) {
+            // A build first asked for whose model is current: what its tasks make, where any of it is missing (a checkout
+            // not built yet, a build directory cleaned).
+            if (force && model.made.any { !Files.exists(Path.of(it.file)) }) make(build, model)
+            return
+        }
         sync(build)
     }
 
@@ -259,6 +285,9 @@ object GradleBuilds {
             build.failedScripts = emptyList()
             writeCache(build.root, model)
             publish(build, model)
+            // What its tasks make, made again after each read, as a terminal's build makes it before compiling: up to
+            // date where nothing it is made of changed.
+            make(build, model)
         } catch (failure: Exception) {
             // The model before stays: a build broken while edited is analysed as it last built.
             build.failure = failure.message ?: failure.toString()
@@ -270,6 +299,36 @@ object GradleBuilds {
             build.stamp = stampBefore
         }
     }
+
+    /**
+     * Has Gradle make what [model]'s tasks make ([GradleModel.made]), on a thread of its own, after the reads begin, so
+     * no read of another build waits for it: the code compiled against it waits meanwhile ([madeFor]), then is analysed
+     * again with it. Where Gradle fails, why is shown as a read's failure is.
+     */
+    private fun make(build: Build, model: GradleModel) {
+        val tasks = model.made.map { it.task }.distinct()
+        if (tasks.isEmpty() || !reads) return
+        build.makes.incrementAndGet()
+        revision++
+        maker.execute {
+            val cancel = GradleConnector.newCancellationTokenSource()
+            val stop = executorTimer.schedule({ cancel.cancel() }, SYNC_MINUTES, TimeUnit.MINUTES)
+            try {
+                GradleSync.make(build.root, tasks, cancel)
+                build.failure = null
+            } catch (failure: Exception) {
+                build.failure = failure.message ?: failure.toString()
+            } finally {
+                stop.cancel(false)
+                build.made++
+                build.makes.decrementAndGet()
+                // The same model given again, so what was analysed without the files is analysed with them.
+                build.model?.let { publish(build, it.withFingerprint(it.fingerprint)) } ?: revision++
+            }
+        }
+    }
+
+    private val maker = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto Gradle make").apply { isDaemon = true } }
 
     private val executorTimer = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "ditto Gradle time limit").apply { isDaemon = true } }
 
@@ -333,7 +392,7 @@ object GradleBuilds {
         roots.clear()
     }
 
-    /** Waits until no build is being read, at most [millis], for tests and measures. True where none is. */
+    /** Waits until no build is being read or made, at most [millis], for tests and measures. True where none is. */
     fun awaitIdle(millis: Long): Boolean {
         val until = System.currentTimeMillis() + millis
         runCatching { keptReader.submit {}.get(millis, TimeUnit.MILLISECONDS) }
@@ -341,7 +400,7 @@ object GradleBuilds {
             val done = java.util.concurrent.CompletableFuture<Unit>()
             executor.execute { done.complete(Unit) }
             runCatching { done.get(until - System.currentTimeMillis(), TimeUnit.MILLISECONDS) }
-            if (done.isDone && builds.values.none { it.syncing }) return true
+            if (done.isDone && builds.values.none { it.syncing || it.making }) return true
         }
         return false
     }
