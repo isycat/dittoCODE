@@ -53,6 +53,7 @@ dependencyResolutionManagement {
 
 // The code editors (ditto-ide), their native library (ditto-ide-native), the editor module any host program embeds
 // (ditto-ide-module), and the standalone dittoCODE (ditto-ide-app).
+include(":ditto-commonmark")
 include(":ditto-ide")
 include(":ditto-ide-native")
 // What a host in another runtime calls of ditto-ide: Kotlin checked in the JVM (docs/module-bridge.md in the host).
