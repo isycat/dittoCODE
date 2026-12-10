@@ -192,6 +192,42 @@ blocks, lands and is built.
   spec: 'Part of IDE-NATIVE-START-c. Move each to commonMain as it is; java.nio paths become toolkit.files.FilePath, reads and writes go through ditto.ide.Disk or toolkit.files.systemFiles, threads and maps through ditto.ide.code Concurrency.kt, System.* through Disk/Platform; java.util.regex.Pattern through kotlin.text.Regex where they match the same (CodeFind: Find''s regex mode is Java''s regex on the JVM, kept so behind an expect where Kotlin''s differs). A seam that needs a host API goes to the coordinator, never a local copy. No behaviour change.'
   progress: '12-10 (thread "Port tables, TOML and settings to common"): pushed b978382, 9a2d856, 63a3235; :ditto-ide:jvmTest and compileKotlinLinuxX64 pass on each (jvmTest changed only where Path became FilePath and URI became SchemaUri). In commonMain now: table/*, toml/* but TomlFormat, schema/*, CodeFind, FileLanguages, CheckMemory, JsonFormat, KeyPresets, LanguagePicker, TomlCompletion. Seams made: FindPattern (Java Matcher on the JVM, Kotlin Regex natively), Heap, Disk.write/windows, EditorSettings.productId, schema Identity/Download/StackOverflow, tomlConfigSchema (Taplo, JVM only). Own common code tested against Java on the JVM (JavaEquivalenceTest): SchemaUri vs java.net.URI, Decimal vs BigDecimal, sha256Hex vs MessageDigest, globRegex vs PathMatcher. Natively not run (no linuxX64 tests in ditto-ide): FindMatcher, the schema seams. Native gaps: no HTTP client (schemas come from the cache), no Taplo, no heap limit (CheckMemory always fits). Still in jvmMain, waiting on: WordCompletion (SlangIndex, YamlAnchors), IdeSettings (toolkit.files.Product is JVM only), CodeThemePreferences (toolkit.ui.LocalFileDialogs is JVM only), Navigation (CodeDocuments), RustSyntax and TomlFormat (JNI: toolkit.libraries is JVM only), RefactoringChoice (ChoiceList), OpenTrail (toolkit.crash is JVM only; now -c3).'
   accept: ':ditto-ide:jvmTest passes unchanged; :ditto-ide:compileKotlinLinuxX64 passes; CI green.'
+- id: IDE-NATIVE-START-h1
+  title: Native file dialogs in the host (toolkit.ui LocalFileDialogs in common code)
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 4
+  model: opus
+  risk: 'FileDialogs is java.nio.Path and LWJGL nfd on the JVM; a native implementation per system, behind one interface, with FilePath as the type. Callers in ditto-ide (CodeThemePreferences) and the host change with it.'
+  deps: IDE-NATIVE-START-c2 (waits on it)
+  files: 'ditto-editor-module-host'
+  spec: 'Host: move toolkit.ui FileDialogs, LocalFileDialogs and FilePicker to common code on FilePath, with a real native implementation for Windows, Linux and macOS (each run on its system). dittoCODE then moves CodeThemePreferences to commonMain.'
+  accept: 'The host publishes it; dittoCODE raises its catalog and the named files compile on linuxX64; CI green.'
+- id: IDE-NATIVE-START-h2
+  title: Crash handler (toolkit.crash) with a native implementation
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 4
+  model: opus
+  risk: 'toolkit-crash is a JVM module (JNI handler from toolkit-crash-native, Zig built, Java 22 MappedFile); native needs its own handler and trail. ziglang.org is blocked in the cloud container.'
+  deps: IDE-NATIVE-START-c2 (waits on it)
+  files: 'ditto-editor-module-host'
+  spec: 'Host: toolkit.crash gets a Kotlin/Native implementation of Crashes (the trail the crash handler writes), real on Windows, Linux and macOS. dittoCODE then moves OpenTrail to commonMain (IDE-NATIVE-START-c3 takes it).'
+  accept: 'The host publishes it; dittoCODE raises its catalog and the named files compile on linuxX64; CI green.'
+- id: IDE-NATIVE-START-h3
+  title: Library loading (toolkit.libraries) for native programs
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 4
+  model: opus
+  risk: 'NativeLibraries loads JNI libraries (Taplo, Rust syntax); natively the same code is linked in or called through cinterop, so the seam is the work.'
+  deps: IDE-NATIVE-START-c2 (waits on it)
+  files: 'ditto-editor-module-host'
+  spec: 'Host: toolkit.libraries gets a native actual; dittoCODE then moves RustSyntax and TomlFormat (Taplo) to commonMain behind it.'
+  accept: 'The host publishes it; dittoCODE raises its catalog and the named files compile on linuxX64; CI green.'
 - id: IDE-NATIVE-START-c3
   title: The Markdown views (Preview, Live, the selection bar) in common code
   area: ide
