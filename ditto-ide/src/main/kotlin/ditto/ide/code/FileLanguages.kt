@@ -13,7 +13,11 @@ import java.nio.file.Path
  * name says ([Language.forFile]). Both are kept among the editor's preferences: a file's by its absolute path, the
  * newest [LIMIT], following a file or directory the IDE renames.
  */
-class FileLanguages(private val preferences: Preferences?, private val limit: Int = LIMIT) {
+class FileLanguages(private val store: () -> Preferences?, private val limit: Int = LIMIT) {
+    constructor(preferences: Preferences?, limit: Int = LIMIT) : this({ preferences }, limit)
+
+    private val preferences: Preferences? get() = store()
+
     // The choices as last read or written, oldest first: each file's absolute path, normalized, to its language's id.
     // Compose state, so what shows a file's language (the file tree's icons) follows a choice as it is made.
     private var chosen: Map<Path, String> by mutableStateOf(read())
@@ -121,7 +125,7 @@ class FileLanguages(private val preferences: Preferences?, private val limit: In
         const val LIMIT = 2000
 
         /** The choices every code editor keeps, in the editor's preferences. */
-        val shared: FileLanguages by lazy { FileLanguages(runCatching { Preferences.shared() }.getOrNull()) }
+        val shared: FileLanguages by lazy { FileLanguages({ ditto.ide.IdeSettings.store }) }
 
         /** The language whose [Language.id] is [id], or null where none is. */
         fun byId(id: String): Language? = Language.all.firstOrNull { it.id == id }
