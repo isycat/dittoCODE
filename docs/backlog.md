@@ -14,6 +14,20 @@ starts, blocks and lands.
 
 ```yaml
 
+- id: IDE-NATIVE-START
+  title: dittoCODE runs as a native program; its usable window in under 0.5 s on her PC
+  area: ide
+  status: in-progress
+  owner: JwGJ (dittoCODE side); host side IDE-74, IDE-71 and launcher: Jfx2
+  priority: P0
+  difficulty: 5
+  model: opus
+  risk: Large port; every language and view must keep its looks pixel-identical and its behaviour; the Kotlin and Gradle parts move behind a process boundary.
+  deps: IDE-74 (host, Jfx2) for the JVM worker and its service protocol; com.isycat.compose native releases
+  files: ditto-ide, ditto-ide-module, ditto-ide-app, ditto-ide-services
+  spec: 'Isabella 12-10: "we need to beat 0.5s", "and actually deliver that in the exe", "we shouldn''t be scared of native. If native solves the launch then wtf are we doing". Measured 12-10: JVM to main 0.3-0.6 s, window 1.4-1.8 s on a real directory (README +0.2-0.35 s), her real start Starting 1511 + Opening 667 ms (new exe each install: AV scan + 0.8 s unpack). dittoCODE becomes a Kotlin/Native program on the host native frame (runEditor); its views are common code built native; only Kotlin analysis and the Gradle model stay on the JVM, in a worker process the program starts beside its first frame (IDE-74), their results crossing as data. Steps: (1) ditto-ide split into common text, languages, Markdown, files and views, JVM-only parts (Kotlin Analysis API, Gradle Tooling, JVM regex TextMate) behind interfaces; (2) native file, clipboard and key access through the host seams; (3) ditto-ide-app native main on runEditor, packaged as ditto-ide.exe by the single-file launcher; (4) Kotlin analysis and Gradle reads served from the worker; (5) start report and the PC check.'
+  accept: Her installed ditto-ide.exe, started warm on her PC with a real project (moonshine-engine or roshandatingsim), shows a usable window (files, README or file drawn, typing works) under 500 ms from launch, measured by the launcher's start report and the card's timings, 5 starts; every view pixel-identical to the JVM build's; Kotlin colours and problems arrive from the worker.
+  progress: '12-10: split agreed with Jfx2 (host: worker process bridge, native frame releases, Windows GUI and DPI, dialogs, launcher starting a native program). Installs start each new exe once after install, so AV scan and unpack leave her click.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide
