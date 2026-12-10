@@ -67,7 +67,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
         override val projectFind: ProjectFindState get() = this@IdeCode.projectFind
         override fun kept(document: CodeDocument) = context.keep(document.file)
         // The documents' keys run from the person's keymap, as they bound them.
-        override val keys = ditto.ide.DocumentKeys(context::keys) { action, event -> toolkit.appshell.keys.KeyChord.of(event)?.let { context.runs(action, it) } ?: false }
+        override val keys = ditto.ide.DocumentKeys(context::keys) { action, chord -> context.runs(action, chord) }
     })
 
     /**

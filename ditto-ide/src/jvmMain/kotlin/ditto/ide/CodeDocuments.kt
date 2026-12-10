@@ -1,6 +1,6 @@
 package ditto.ide
 
-import androidx.compose.ui.awt.awtEventOrNull
+import toolkit.appshell.keys.chordOf
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -1118,12 +1118,12 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
             if (editor.language === MarkdownLanguage) document.bar.altHeld = event.isAltPressed
             val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
-            val awt = awtKeyOf(event)
+            val chord = chordOf(event)
             // Reformat Code as IntelliJ binds it: Ctrl+Alt+L, Cmd+Option+L; not AltGr+L, which types on some keyboards.
             val altGraph = (event.nativeKeyEvent as? java.awt.event.KeyEvent)?.isAltGraphDown == true
             val reformat = (event.isCtrlPressed || event.isMetaPressed) && event.isAltPressed && !event.isShiftPressed && !altGraph
             // A Markdown tab's formatting keys come first, as the keys page has them.
-            if (event.type == KeyEventType.KeyDown && awt != null && documents.host.keys?.press(document, awt) == true) {
+            if (event.type == KeyEventType.KeyDown && chord != null && documents.host.keys?.press(document, chord) == true) {
                 true
             } else if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S && !document.untitled) {
                 documents.saveSoon(document)
@@ -1307,7 +1307,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val searchable = markdown == MarkdownMode.SOURCE && !(table != null && document.tableShown)
         androidx.compose.runtime.SideEffect {
             editor.keymapCommands = documents.host.keys?.keymapCommands.orEmpty()
-            find.keys = documents.host.keys?.let { keys -> { id, event -> event.awtEventOrNull?.let { keys.runsCode(id, it) } == true } }
+            find.keys = documents.host.keys?.let { keys -> { id, event -> chordOf(event)?.let { keys.runsCode(id, it) } == true } }
             document.commands = CodeCommands(
                 goToDefinition = goToDefinition, rename = analysis?.rename,
                 findUsages = analysis?.findUsages?.let { f -> { place -> f(place, false) } } ?: if (catalog) ::findCatalogUsages else null,
@@ -1418,12 +1418,6 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
 enum class MarkdownMode { SOURCE, LIVE, PREVIEW }
 
 
-private val KEY_SOURCE = object : java.awt.Component() {}
-
-/**
- * [event] as the AWT key the keymap reads: the one the window gave, or, for a key made without one (automation, a
- * test), one built from the key and the modifiers held.
- */
 /** What IntelliJ's code vision says of [count] usages: "no usages", "1 usage", "4 usages". */
 internal fun usagesText(count: Int): String = when (count) {
     0 -> "no usages"
@@ -1431,14 +1425,3 @@ internal fun usagesText(count: Int): String = when (count) {
     else -> "$count usages"
 }
 
-internal fun awtKeyOf(event: androidx.compose.ui.input.key.KeyEvent): java.awt.event.KeyEvent? {
-    (event.nativeKeyEvent as? java.awt.event.KeyEvent)?.let { return it }
-    val code = event.key.nativeKeyCode
-    if (code == 0) return null
-    val modifiers = (if (event.isCtrlPressed) java.awt.event.InputEvent.CTRL_DOWN_MASK else 0) or
-        (if (event.isShiftPressed) java.awt.event.InputEvent.SHIFT_DOWN_MASK else 0) or
-        (if (event.isAltPressed) java.awt.event.InputEvent.ALT_DOWN_MASK else 0) or
-        (if (event.isMetaPressed) java.awt.event.InputEvent.META_DOWN_MASK else 0)
-    val id = if (event.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) java.awt.event.KeyEvent.KEY_RELEASED else java.awt.event.KeyEvent.KEY_PRESSED
-    return java.awt.event.KeyEvent(KEY_SOURCE, id, 0L, modifiers, code, java.awt.event.KeyEvent.CHAR_UNDEFINED)
-}

@@ -1,6 +1,5 @@
 package ditto.ide
 
-import toolkit.appshell.keys.matches
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeKeyCommands
 import ditto.ide.code.StringManipulation
@@ -10,6 +9,7 @@ import ditto.ide.markdown.MarkdownAction
 import ditto.ide.markdown.MarkdownEdits
 import toolkit.appshell.keys.KeyAction
 import toolkit.appshell.keys.KeyChord
+import toolkit.appshell.keys.KeyCodes
 import toolkit.appshell.keys.KeyContext
 import toolkit.appshell.keys.KeyDeclaration
 import toolkit.appshell.keys.Keymap
@@ -90,10 +90,10 @@ object IdeKeys {
  */
 class DocumentKeys(
     private val label: (KeyDeclaration) -> String?,
-    private val runs: (KeyDeclaration, java.awt.event.KeyEvent) -> Boolean,
+    private val runs: (KeyDeclaration, KeyChord) -> Boolean,
 ) {
     /** The keys of a host with [keymap] in hand. */
-    constructor(keymap: Keymap<*>) : this(keymap::label, { action, event -> keymap.chords(action).any { it.matches(event) } })
+    constructor(keymap: Keymap<*>) : this(keymap::label, { action, chord -> chord in keymap.chords(action) })
 
     /** The code editor's commands the keymap answers in its place: every one of them, so a key rebound leaves its old one. */
     val keymapCommands: Set<String> get() = CODE_COMMANDS
@@ -104,8 +104,8 @@ class DocumentKeys(
     /** The keys of [document]'s code command [id] (a code editor or string manipulation command), or null where none. */
     fun ofCode(document: CodeDocument, id: String): String? = labelOf(document, id) { it == CODE_KEYS || it == STRING_KEYS }
 
-    /** Whether [event] presses the keys of the code command [id], where a key reaches a field of the editor's (the find bar's). */
-    fun runsCode(id: String, event: java.awt.event.KeyEvent): Boolean = runs(IdeKeys.of(CODE_KEYS, id), event)
+    /** Whether [chord] presses the keys of the code command [id], where a key reaches a field of the editor's (the find bar's). */
+    fun runsCode(id: String, chord: KeyChord): Boolean = runs(IdeKeys.of(CODE_KEYS, id), chord)
 
     /** The keys of [document]'s selection bar button [id], or null where none. */
     fun ofBar(document: CodeDocument, id: String): String? = labelOf(document, id) { it == MARKDOWN_BAR_KEYS }
@@ -114,11 +114,11 @@ class DocumentKeys(
         document.keyActions.firstOrNull { it.id == id && context(it.context) }?.let(label)
 
     /**
-     * Runs the action of [document]'s that [event], a key that reached its text, presses; whether one took it. A code
+     * Runs the action of [document]'s that [chord], a key that reached its text, presses; whether one took it. A code
      * editor command that did nothing (no fold at the caret) lets its key go on, to the window's commands.
      */
-    fun press(document: CodeDocument, event: java.awt.event.KeyEvent): Boolean {
-        val action = document.keyActions.firstOrNull { it.enabled() && runs(it, event) } ?: return false
+    fun press(document: CodeDocument, chord: KeyChord): Boolean {
+        val action = document.keyActions.firstOrNull { it.enabled() && runs(it, chord) } ?: return false
         if (action.context == CODE_KEYS) CodeKeyCommands.find(action.id)?.let { return it.perform(document.editor) }
         action.run()
         return true
@@ -150,7 +150,7 @@ fun codeChords(id: String, mac: Boolean = MAC): List<KeyChord> {
 }
 
 /** Whether this runs on macOS, where a command's own keys may differ ([DocumentCommand.macChords]). */
-private val MAC = System.getProperty("os.name").orEmpty().startsWith("Mac")
+private val MAC = Disk.mac
 
 /** The formatting actions the bar has a button for. */
 private val BAR_FORMATS = setOf(
@@ -171,19 +171,19 @@ private val BAR_MENUS = listOf(
 /** The Alt key each bar button has until the person chooses another: its letter, 1 for numbers, - for bullets, X for the checklist. */
 fun barChords(id: String): List<KeyChord> {
     val key = when (id) {
-        "bold" -> java.awt.event.KeyEvent.VK_B
-        "italic" -> java.awt.event.KeyEvent.VK_I
-        "underline" -> java.awt.event.KeyEvent.VK_U
-        "strikethrough" -> java.awt.event.KeyEvent.VK_S
-        "code" -> java.awt.event.KeyEvent.VK_C
-        "link" -> java.awt.event.KeyEvent.VK_K
-        "quote" -> java.awt.event.KeyEvent.VK_Q
-        "bullets" -> java.awt.event.KeyEvent.VK_MINUS
-        "numbers" -> java.awt.event.KeyEvent.VK_1
-        "task" -> java.awt.event.KeyEvent.VK_X
-        "emoji" -> java.awt.event.KeyEvent.VK_E
-        "text-size" -> java.awt.event.KeyEvent.VK_H
-        "list" -> java.awt.event.KeyEvent.VK_L
+        "bold" -> KeyCodes.B
+        "italic" -> KeyCodes.I
+        "underline" -> KeyCodes.U
+        "strikethrough" -> KeyCodes.S
+        "code" -> KeyCodes.C
+        "link" -> KeyCodes.K
+        "quote" -> KeyCodes.Q
+        "bullets" -> KeyCodes.MINUS
+        "numbers" -> KeyCodes.DIGIT_1
+        "task" -> KeyCodes.X
+        "emoji" -> KeyCodes.E
+        "text-size" -> KeyCodes.H
+        "list" -> KeyCodes.L
         else -> error("no bar button $id")
     }
     return listOf(KeyChord(key, alt = true))
@@ -194,24 +194,24 @@ fun markdownChords(action: MarkdownAction): List<KeyChord> {
     fun ctrl(key: Int) = KeyChord(key, control = true)
     return listOf(
         when (action) {
-            MarkdownAction.BOLD -> ctrl(java.awt.event.KeyEvent.VK_B)
-            MarkdownAction.ITALIC -> ctrl(java.awt.event.KeyEvent.VK_I)
-            MarkdownAction.UNDERLINE -> ctrl(java.awt.event.KeyEvent.VK_U)
-            MarkdownAction.STRIKETHROUGH -> KeyChord(java.awt.event.KeyEvent.VK_S, control = true, shift = true)
-            MarkdownAction.CODE -> ctrl(java.awt.event.KeyEvent.VK_BACK_QUOTE)
+            MarkdownAction.BOLD -> ctrl(KeyCodes.B)
+            MarkdownAction.ITALIC -> ctrl(KeyCodes.I)
+            MarkdownAction.UNDERLINE -> ctrl(KeyCodes.U)
+            MarkdownAction.STRIKETHROUGH -> KeyChord(KeyCodes.S, control = true, shift = true)
+            MarkdownAction.CODE -> ctrl(KeyCodes.BACK_QUOTE)
             // Ctrl+K and Ctrl+0 are quick search and the interface's usual size, which a text keeps.
-            MarkdownAction.LINK -> KeyChord(java.awt.event.KeyEvent.VK_K, control = true, shift = true)
-            MarkdownAction.HEADING_1 -> ctrl(java.awt.event.KeyEvent.VK_1)
-            MarkdownAction.HEADING_2 -> ctrl(java.awt.event.KeyEvent.VK_2)
-            MarkdownAction.HEADING_3 -> ctrl(java.awt.event.KeyEvent.VK_3)
-            MarkdownAction.HEADING_4 -> ctrl(java.awt.event.KeyEvent.VK_4)
-            MarkdownAction.HEADING_5 -> ctrl(java.awt.event.KeyEvent.VK_5)
-            MarkdownAction.HEADING_6 -> ctrl(java.awt.event.KeyEvent.VK_6)
-            MarkdownAction.PARAGRAPH -> KeyChord(java.awt.event.KeyEvent.VK_0, control = true, shift = true)
-            MarkdownAction.TASK -> KeyChord(java.awt.event.KeyEvent.VK_X, alt = true)
-            MarkdownAction.QUOTE -> KeyChord(java.awt.event.KeyEvent.VK_Q, control = true, shift = true)
-            MarkdownAction.BULLETS -> KeyChord(java.awt.event.KeyEvent.VK_CLOSE_BRACKET, control = true, shift = true)
-            MarkdownAction.NUMBERS -> KeyChord(java.awt.event.KeyEvent.VK_OPEN_BRACKET, control = true, shift = true)
+            MarkdownAction.LINK -> KeyChord(KeyCodes.K, control = true, shift = true)
+            MarkdownAction.HEADING_1 -> ctrl(KeyCodes.DIGIT_1)
+            MarkdownAction.HEADING_2 -> ctrl(KeyCodes.DIGIT_2)
+            MarkdownAction.HEADING_3 -> ctrl(KeyCodes.DIGIT_3)
+            MarkdownAction.HEADING_4 -> ctrl(KeyCodes.DIGIT_4)
+            MarkdownAction.HEADING_5 -> ctrl(KeyCodes.DIGIT_5)
+            MarkdownAction.HEADING_6 -> ctrl(KeyCodes.DIGIT_6)
+            MarkdownAction.PARAGRAPH -> KeyChord(KeyCodes.DIGIT_0, control = true, shift = true)
+            MarkdownAction.TASK -> KeyChord(KeyCodes.X, alt = true)
+            MarkdownAction.QUOTE -> KeyChord(KeyCodes.Q, control = true, shift = true)
+            MarkdownAction.BULLETS -> KeyChord(KeyCodes.CLOSE_BRACKET, control = true, shift = true)
+            MarkdownAction.NUMBERS -> KeyChord(KeyCodes.OPEN_BRACKET, control = true, shift = true)
         },
     )
 }
