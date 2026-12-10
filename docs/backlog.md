@@ -168,7 +168,7 @@ blocks, lands and is built.
 - id: IDE-NATIVE-START-c1
   title: YAML's lexer, tree, folding, checks and formatter in common code
   area: ide
-  status: pushed
+  status: done
   priority: P0
   difficulty: 2
   model: sonnet
@@ -178,6 +178,7 @@ blocks, lands and is built.
   spec: 'Part of IDE-NATIVE-START-c. Port the three Java files to Kotlin line for line (same tables, same states, same token types) and move the YAML Kotlin files to commonMain. java.* goes through the seams db443d2 made (ditto.ide.code Platform.kt, Concurrency.kt, Unicode; ditto.ide.Disk); a file read takes a toolkit.files.FilePath. No behaviour change. Measured 12-10: moved as they are, they fail the native compile with about 280 errors, most of them the Java lexer missing.'
   accept: ':ditto-ide:jvmTest passes unchanged (YAML tests included); :ditto-ide:compileKotlinLinuxX64 passes; no .java left under ditto/ide/yaml; CI green.'
   progress: '12-10 (Sonnet thread): pushed ff744fe. YamlLexer, YamlTokenTypes and YamlType are Kotlin (generated tables kept; octal escapes written as \u escapes); ditto/ide/yaml/** is in commonMain. Lexer output checked against the original Java lexer on a sample (YamlPortTest). java.* gone from it: parallel folding through parallelMap, the emoji width through Bundled yaml/emoji-regex.txt and Kotlin Regex, number parsing without BigInteger, @Synchronized through an atomicfu lock, two seams in yaml/ (availableProcessors, isStackOverflow). The formatter core is formatYaml (commonMain); YamlFormat, the CodeFormat.Formatter adapter, stays in jvmMain until CodeFormat is common. :ditto-ide:compileKotlinLinuxX64 passes; :ditto-ide:jvmTest 661 run, 0 failed (20 skipped as before). Open: (1) native run of the lexer, formatter and emoji widths not tested (a ditto-ide native test executable does not link here: skia symbols), so Kotlin/Native Regex on emoji-regex.txt is unchecked; (2) yaml/emoji-regex.txt must be shipped beside the native program for Bundled; (3) a stack overflow on deeply nested YAML is not caught natively. Not built or installed yet.'
+  built: 'installed b00f2a9e, 12-11 00:14:47 (her PC, local time), exe 00:13:43; the commit is in it (ff744fe and b00f2a9 are ancestors)'
 - id: IDE-NATIVE-START-c2
   title: Tables, TOML, JSON schemas, Find and the IDE's settings in common code
   area: ide
@@ -194,7 +195,7 @@ blocks, lands and is built.
 - id: IDE-NATIVE-START-c3
   title: The Markdown views (Preview, Live, the selection bar) in common code
   area: ide
-  status: pushed
+  status: done
   priority: P0
   difficulty: 3
   model: sonnet
@@ -204,6 +205,7 @@ blocks, lands and is built.
   spec: 'Part of IDE-NATIVE-START-c (split 12-10). Move each to commonMain as it is: paths as toolkit.files.FilePath, files through ditto.ide.Disk, threads through ditto.ide.code Concurrency.kt, the interface thread through ditto.ide.interfaceThread, java.* through the seams that exist; a missing host API goes to the coordinator. No behaviour change, no look change.'
   accept: ':ditto-ide:jvmTest passes unchanged (Markdown picture tests included); :ditto-ide:compileKotlinLinuxX64 passes; CI green.'
   progress: '12-10 (Sonnet thread): the four views plus their leaves (MarkdownLook, CssText, SourceMap, TextLines, MarkdownEdits, MarkdownFormat, Squiggle, OpenTrail) are in commonMain; :ditto-ide:compileKotlinLinuxX64 passes, Markdown jvmTest (65 tests, picture tests included) passes, ditto-ide-app and ditto-ide-module compile. Seams: WebFetch (JVM HttpClient; native none yet: web images not read natively until IDE-NATIVE-START-d), WeakKeyMap, Unicode.isFormat, OpenTrail (native keeps no trail until a native crash reporter), Markdown.preparse (the file read-ahead stays JVM in markdown/MarkdownReadAhead.kt until CodeDocuments is common). Pictures decode through Skia Codec in common; images read through Disk.bytes. Native formatterOf now returns MarkdownFormat. Not yet in an exe on her PC.'
+  built: 'installed b00f2a9e, 12-11 00:14:47 (her PC, local time), exe 00:13:43; the commit is in it (ff744fe and b00f2a9 are ancestors)'
 - id: HOST-NATIVE-SERVICES
   title: File dialogs, crash reports, native libraries, links and AltGr in a native program
   area: host
