@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-94 on 12-10), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-95 on 12-10), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,21 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+
+- id: IDE-95
+  title: Publish ditto-ide-module 0.7.0 on editor module host 0.12.0
+  area: ide
+  status: in-progress
+  owner: this project
+  priority: P1
+  difficulty: 1
+  model: sonnet
+  risk: Host 0.12.0 changed KeyDeclaration (key scopes); dittoCODE's positional calls stay valid, CI proves it.
+  deps: host 0.12.0 (published)
+  files: gradle/libs.versions.toml
+  spec: 'Moonshine needs a ditto-ide built on host 0.12.0: ditto-ide 0.6.0 fails 157 moonshine tests there. Raise the catalog to 0.12.0, CI green, publish 0.7.0 only after the exe from that commit (or later) is installed on her PC, then tell moonshine.'
+  accept: 'repo.isycat.com serves com.isycat:ditto-ide, ditto-ide-module and ditto-ide-native 0.7.0 built from a commit whose exe is installed on her PC.'
+  progress: '12-10: catalog raised 0.11.1 to 0.12.0.'
 
 - id: IDE-NATIVE-START
   title: dittoCODE runs as a native program; its usable window in under 0.5 s on her PC
