@@ -35,6 +35,8 @@ class CodeCommands(
     val findShown: () -> Boolean = { false },
     /** Whether intentions can be listed now: one caret, a writable file, nothing else under way. */
     val intentionsUsable: () -> Boolean = { true },
+    /** What the completion list offers now, as shown; null while none is open. */
+    val offered: () -> List<String>? = { null },
 )
 
 /**

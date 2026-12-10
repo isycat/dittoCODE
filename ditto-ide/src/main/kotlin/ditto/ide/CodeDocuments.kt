@@ -1640,6 +1640,10 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     ?: tomlCompletion?.let { c -> { c.offer() } } ?: wordCompletion?.let { c -> { c.offer() } },
                 showIntentions = intentions?.let { i -> { i.show() } }, intentionsUsable = { intentions?.usable == true },
                 findShown = { find.visible },
+                offered = {
+                    completion?.open?.offers?.map { it.text } ?: rustCompletion?.open?.offers?.map { it.label }
+                        ?: tomlCompletion?.open?.offers?.map { it.label } ?: wordCompletion?.open?.offers?.map { it.text }
+                },
             )
         }
         val tableShown = table != null && document.tableShown
