@@ -14,10 +14,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -46,6 +46,8 @@ private const val INLINE_CONTENT_TAG = "androidx.compose.foundation.text.inlineC
  * Chromium lets a word overflow. The first line starts [firstLine] CSS pixels right of the others (CSS `text-indent`,
  * negative to the left).
  *
+ * [families] names the text's fonts as the system knows them, to find the pixel row each line's glyphs are drawn on.
+ *
  * [decorate] draws behind a line, given the line's layout and its start offset in the whole text. With a [leaf] (live
  * view), line geometry is recorded in [TextHits], and the leaf draws selections behind the text and carets over it.
  */
@@ -55,6 +57,7 @@ internal fun TextLines(
     style: TextStyle,
     lineHeight: Float,
     baseline: Float,
+    families: Map<FontFamily, String>,
     place: Exact,
     report: Exact?,
     modifier: Modifier = Modifier,
@@ -178,7 +181,7 @@ internal fun TextLines(
             }
             widths = IntArray(lines.size) { laidOut[it]!!.size.width }
             heights = IntArray(lines.size) { laidOut[it]!!.size.height }
-            firsts = IntArray(lines.size) { laidOut[it]!!.firstBaseline.roundToInt() }
+
         } else {
             placeables = subcompose(Unit) {
                 for ((index, line) in lines.withIndex()) Line(text, line.first, line.second, style, inlineContent, decorate) {
@@ -188,8 +191,10 @@ internal fun TextLines(
             }.map { it.measure(Constraints()) }
             widths = IntArray(placeables.size) { placeables[it].width }
             heights = IntArray(placeables.size) { placeables[it].height }
-            firsts = IntArray(placeables.size) { i -> placeables[i][FirstBaseline].takeIf { it != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: 0 }
         }
+        // Where each line's glyphs stand in it, as Skia draws them.
+        val scale = density * fontScale
+        firsts = IntArray(lines.size) { i -> CssText.glyphBaseline(text, lines[i].first, lines[i].second, style, families, placeholders, scale) }
         // How wide each line's text is without those spaces, which hang past it as a browser's do: what it is aligned by.
         fun shownWidth(i: Int): Int {
             val layout = laidOut[i] ?: return widths[i]

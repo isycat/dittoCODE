@@ -525,7 +525,7 @@ private fun Number(number: String, look: MarkdownLook, indent: Float, item: Exac
         TextLines(
             // Figures of one width, as the browser's own markers have them (`::marker { font-variant-numeric: tabular-nums }`).
             AnnotatedString(number), bodyStyle(look).copy(textAlign = TextAlign.End, fontFeatureSettings = "tnum"), look.lineHeight,
-            CssText.metrics(look.bodyFamilyName, look.fontSize).baseline(look.lineHeight), place = item, report = null,
+            CssText.metrics(look.bodyFamilyName, look.fontSize).baseline(look.lineHeight), look.families, place = item, report = null,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -629,7 +629,7 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
                 .padding(padding.dp),
         ) {
             TextLines(
-                coloured, style, look.codeLineHeight, codeBaseline,
+                coloured, style, look.codeLineHeight, codeBaseline, look.families,
                 place = exact, report = exact, inset = padding, extra = 2 * padding, softWrap = false,
                 leaf = leaf,
             )
@@ -952,7 +952,7 @@ private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: 
         kept
     }
     TextLines(
-        built.text, style, lineHeight, baseline, place = exact, report = exact,
+        built.text, style, lineHeight, baseline, look.families, place = exact, report = exact,
         modifier = Modifier.fillMaxWidth(), inset = inset, extra = extra, boxes = codeBoxes, kept = kept, firstLine = firstLine,
         inlineContent = inlineContent(built, look), blank = BLANK_INLINE,
         decorate = { layout, start -> drawBoxes(layout, start, built.boxes, look, CodeSet.of(node)) },
@@ -991,7 +991,7 @@ private fun SourceBlock(node: Node, context: RenderContext, exact: Exact, code: 
     val style = if (code) codeStyle(look) else bodyStyle(look)
     val lineHeight = if (code) look.codeLineHeight else look.lineHeight
     val baseline = if (code) CssText.metrics(look.codeFamilyName, look.codeFontSize).baseline(lineHeight) else CssText.metrics(look.bodyFamilyName, look.fontSize).baseline(lineHeight)
-    TextLines(text, style, lineHeight, baseline, place = exact, report = exact, modifier = Modifier.fillMaxWidth(), softWrap = !code, leaf = leaf)
+    TextLines(text, style, lineHeight, baseline, look.families, place = exact, report = exact, modifier = Modifier.fillMaxWidth(), softWrap = !code, leaf = leaf)
 }
 
 /** The placeholders a block's text holds: the padding of code and keys, and its images. */
@@ -1056,9 +1056,10 @@ private fun DrawScope.drawBoxes(layout: TextLayoutResult, start: Int, boxes: Lis
     val pad = set.above * codeSize
     val keyHalf = (KEY_LINE + 2f * KEY_PADDING) / 2f
     val keyMiddle = CssText.metrics(look.bodyFamilyName, size).xHeight / 2f
-    // The line's glyphs stand on the whole pixel nearest its baseline.
-    val baseline = layout.firstBaseline.roundToInt().toFloat()
     val scale = density
+    // The pixel row the line's glyphs stand on.
+    val input = layout.layoutInput
+    val baseline = CssText.glyphBaseline(input.text, 0, length, input.style, look.families, input.placeholders, scale * fontScale).toFloat()
     for ((from, to, kind) in boxes) {
         val a = (from - start).coerceIn(0, length)
         val b = (to - start).coerceIn(0, length)
