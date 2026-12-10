@@ -160,7 +160,7 @@ class LanguageServicesTest {
     @Test
     fun aTomlFilesSchemaMarksItsProblemsAndCompletesItsKeysAndValues() {
         // SchemaStore's Cargo manifest schema, as ditto-ide's tests carry it, named by the file's directive (no web).
-        val cargo = Path.of(System.getProperty("user.dir")).resolve("../ditto-ide/src/test/resources/schemastore/cargo.json").normalize()
+        val cargo = Path.of(System.getProperty("user.dir")).resolve("../ditto-ide/src/jvmTest/resources/schemastore/cargo.json").normalize()
         Files.copy(cargo, directory.resolve("cargo.json"))
         val manifest = write("Cargo.toml", "#:schema ./cargo.json\n[package]\nname = \"demo\"\nedition = \"2077\"\n\n\n")
         val workspace = IdeTestWindow(directory)

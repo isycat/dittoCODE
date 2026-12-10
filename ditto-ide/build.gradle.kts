@@ -1,63 +1,73 @@
 
 plugins {
-    kotlin("jvm")
+    kotlin("multiplatform")
     kotlin("plugin.compose")
-    // The off-screen scene code views are tested in, which the editor's IDE module tests with too.
-    `java-test-fixtures`
+    id("com.isycat.native")
 }
 
+// The code editors: what the IDE as an editor module (ditto-ide-module) and dittoCODE (ditto-ide-app) are built on.
+// Common code builds for the JVM and natively (Linux, Windows, macOS), so dittoCODE can run as a native program
+// (IDE-NATIVE-START); the JVM-only parts (the Kotlin analysis, the Gradle model, ktlint, the language servers' processes)
+// stay in jvmMain, which a native program reaches through the module bridge.
 kotlin {
     jvmToolchain(21)
+    jvm()
+    linuxX64()
+    mingwX64()
+    macosArm64()
+
+    sourceSets {
+        commonMain.dependencies {
+            api("org.jetbrains.compose.foundation:foundation:${libs.versions.compose.get()}")
+            api(libs.toolkit.files)
+            // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
+            api(libs.toolkit.app.shell)
+            // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
+            api(project(":ditto-ide-textmate"))
+            // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
+            implementation(libs.kotlinx.serialization.json)
+            // Markdown parsed as commonmark-java parses it, ported to common Kotlin (ditto-commonmark).
+            implementation(project(":ditto-commonmark"))
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.atomicfu)
+        }
+        jvmMain.dependencies {
+            // The services a host in another runtime calls (KotlinChecks), implemented here (JvmKotlinChecks).
+            implementation(project(":ditto-ide-services"))
+            api(libs.toolkit.ui)
+            implementation(libs.compose.foundation)
+            implementation(libs.kotlinx.coroutines.swing)
+            // Markdown parsed as IntelliJ IDEA parses it (intellij-markdown, Apache 2.0), for its colours under JetBrains schemes.
+            implementation(libs.intellij.markdown)
+            // Kotlin resolved by the Kotlin compiler's K2 frontend, for IntelliJ's semantic colours.
+            implementation(libs.kotlin.compiler)
+            // Particle effects are Kotlin scripts, which the frontend reads through its scripting plugin.
+            implementation(libs.kotlin.scripting.compiler)
+            // Gradle builds read as IntelliJ reads them, through Gradle's Tooling API (ditto.ide.gradle), and their Kotlin
+            // scripts analysed as Gradle compiles them: with the SAM-with-receiver and assignment plugins its Kotlin DSL turns on.
+            implementation(libs.gradle.tooling.api)
+            implementation(libs.kotlin.sam.with.receiver.compiler)
+            implementation(libs.kotlin.assignment.compiler)
+            // Rust read as rust-analyzer reads it (its parser and folding, MIT or Apache 2.0), in dittoCODE's native IDE library.
+            runtimeOnly(project(":ditto-ide-native"))
+            // Where it loads from.
+            implementation(libs.toolkit.libraries)
+            // Kotlin formatted by ktlint (MIT), the Kotlin standard formatter: Reformat Code, and on save where chosen.
+            implementation(libs.ktlint.rule.engine)
+            implementation(libs.ktlint.ruleset.standard)
+            runtimeOnly(libs.slf4j.nop)
+        }
+        jvmTest.dependencies {
+            // The off-screen scene code views are tested in, which the IDE module and the program test with too.
+            implementation(project(":ditto-ide-testing"))
+            implementation(kotlin("test"))
+            implementation(libs.compose.ui.test)
+            runtimeOnly("org.junit.platform:junit-platform-launcher")
+            runtimeOnly(libs.skiko.windows)
+            runtimeOnly(libs.skiko.linux)
+        }
+    }
 }
-
-
-// The editor's IDE module: code edited in the editor, shaders in Slang first. It knows the editor only through its
-// extension API (docs/editor.md, Modules), and the editor knows it not at all; the editor ships it as a bundled module.
-// The code editors: what the IDE as an editor module (ditto-ide-module) and dittoCODE (ditto-ide-app) are built on.
-dependencies {
-    // The services a host in another runtime calls (KotlinChecks), implemented here (JvmKotlinChecks).
-    implementation(project(":ditto-ide-services"))
-    api(libs.toolkit.ui)
-    api(libs.toolkit.files)
-    // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
-    api(libs.toolkit.app.shell)
-    implementation(libs.compose.foundation)
-    implementation(libs.kotlinx.coroutines.swing)
-    // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
-    implementation(libs.kotlinx.serialization.json)
-    // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
-    api(project(":ditto-ide-textmate"))
-    // Markdown parsed as commonmark-java parses it, ported to common Kotlin (ditto-commonmark), for the native view.
-    implementation(project(":ditto-commonmark"))
-    // Markdown parsed as IntelliJ IDEA parses it (intellij-markdown, Apache 2.0), for its colours under JetBrains schemes.
-    implementation(libs.intellij.markdown)
-    // Kotlin resolved by the Kotlin compiler's K2 frontend, for IntelliJ's semantic colours (the editor ships it already).
-    implementation(libs.kotlin.compiler)
-    // Particle effects are Kotlin scripts, which the frontend reads through its scripting plugin.
-    implementation(libs.kotlin.scripting.compiler)
-    // Gradle builds read as IntelliJ reads them, through Gradle's Tooling API (ditto.ide.gradle), and their Kotlin
-    // scripts analysed as Gradle compiles them: with the SAM-with-receiver and assignment plugins its Kotlin DSL turns on.
-    implementation(libs.gradle.tooling.api)
-    implementation(libs.kotlin.sam.with.receiver.compiler)
-    implementation(libs.kotlin.assignment.compiler)
-    // Rust read as rust-analyzer reads it (its parser and folding, MIT or Apache 2.0), in dittoCODE's native IDE library.
-    runtimeOnly(project(":ditto-ide-native"))
-    // Where it loads from.
-    implementation(libs.toolkit.libraries)
-    // Kotlin formatted by ktlint (MIT), the Kotlin standard formatter: Reformat Code, and on save where chosen.
-    implementation(libs.ktlint.rule.engine)
-    implementation(libs.ktlint.ruleset.standard)
-    runtimeOnly(libs.slf4j.nop)
-    testFixturesImplementation(libs.compose.foundation)
-    testFixturesImplementation(libs.kotlinx.coroutines.swing)
-    testFixturesImplementation(kotlin("test"))
-    testImplementation(kotlin("test"))
-    testImplementation(libs.compose.ui.test)
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    testRuntimeOnly(libs.skiko.windows)
-    testRuntimeOnly(libs.skiko.linux)
-}
-
 
 /** Gradle's service for running programs, for a task that runs one only where what it makes is not kept already. */
 interface JdkNamesExec {
@@ -75,7 +85,8 @@ interface JdkNamesExec {
 val jdkParameterNamesIndex by tasks.registering {
     description = "Makes the index of the JDK's parameter names the packaged IDE carries."
     val launcher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
-    val classpath = sourceSets.main.get().runtimeClasspath
+    val main = kotlin.jvm().compilations.getByName("main")
+    val classpath = files(main.output.allOutputs, main.runtimeDependencyFiles)
     val kept = gradle.gradleUserHomeDir.resolve("caches/dittocode/jdk-parameter-names/1")
     val out = layout.buildDirectory.dir("jdk-parameter-names")
     val execs = objects.newInstance<JdkNamesExec>().operations
@@ -116,7 +127,7 @@ val jdkParameterNamesJar by tasks.registering(Jar::class) {
 
 // Published beside the jar, for a host program that packages the IDE module from repo.isycat.com with its own Java runtime.
 extensions.configure<PublishingExtension> {
-    publications.named<MavenPublication>("maven") { artifact(jdkParameterNamesJar) { classifier = "jdk-parameter-names" } }
+    publications.named<MavenPublication>("jvm") { artifact(jdkParameterNamesJar) { classifier = "jdk-parameter-names" } }
 }
 
 /** The pinned Slang compiler, which shaders are checked with; the IDE's tests read none of the engine's shader modules. */
@@ -154,14 +165,14 @@ tasks.withType<Test>().configureEach {
 }
 
 // On the JUnit Platform, whose Jupiter engine runs a class marked to run concurrently on threads of its own beside the
-// rest (src/test/resources/junit-platform.properties): the conformance corpora and the Gradle reads, which hold no
+// rest (src/jvmTest/resources/junit-platform.properties): the conformance corpora and the Gradle reads, which hold no
 // window and share nothing with any other test, run beside the tests that draw, which the process otherwise ran on
 // one thread at about one core (12-02: 178 s of processor time in 277 s).
-tasks.test { useJUnitPlatform() }
+tasks.named<Test>("jvmTest") { useJUnitPlatform() }
 
 /*
  * The timed tests: they measure, so they mean something only alone on the machine, never beside the other tests.
- * `test` leaves them out; `timingBudgets` runs them by themselves.
+ * `jvmTest` leaves them out; `timingBudgets` runs them by themselves.
  */
 val TIMED = listOf(
     // The median completion within half a second once warm.
@@ -171,13 +182,13 @@ val TIMED = listOf(
     // How long ktlint takes on a file of the IDE's own code, warm.
     "ditto.ide.code.KotlinFormatTest.timesKtlintOnDittocodesOwnCode",
 )
-tasks.named<Test>("test") { filter { TIMED.forEach { excludeTestsMatching(it) } } }
+tasks.named<Test>("jvmTest") { filter { TIMED.forEach { excludeTestsMatching(it) } } }
 val timingBudgets by tasks.registering(Test::class) {
     description = "Runs the timed tests alone: how long completion, analysis, Find Usages and formatting take, warm."
     group = "verification"
-    val test = sourceSets.test.get()
+    val test = kotlin.jvm().compilations.getByName("test")
     testClassesDirs = test.output.classesDirs
-    classpath = test.runtimeClasspath
+    classpath = files(test.output.allOutputs, test.runtimeDependencyFiles)
     filter { TIMED.forEach { includeTestsMatching(it) } }
     useJUnitPlatform()
 }

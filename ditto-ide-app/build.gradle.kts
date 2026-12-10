@@ -35,7 +35,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.swing)
     testImplementation(kotlin("test"))
-    testImplementation(testFixtures(project(":ditto-ide")))
+    testImplementation(project(":ditto-ide-testing"))
     runtimeOnly(libs.skiko.windows)
     runtimeOnly(libs.skiko.linux)
     runtimeOnly(libs.skiko.macos.x64)
@@ -50,6 +50,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("dittocode.preferences.home", preferences.absolutePath)
     // Builds a test opens are never read from Gradle: a test that reads one says so (GradleBuilds.reads).
     systemProperty("ditto.ide.gradle.read", "false")
+    systemProperty("ditto.ide.vscode.read", "false")
     systemProperty("sun.java2d.d3d", "false")
     providers.gradleProperty("ditto.ide.captures").orNull?.let { systemProperty("ditto.ide.captures", it) }
     // The start measures, run when asked (StartInteractionBenchmark).

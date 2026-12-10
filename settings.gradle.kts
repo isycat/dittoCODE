@@ -55,6 +55,8 @@ dependencyResolutionManagement {
 // (ditto-ide-module), and the standalone dittoCODE (ditto-ide-app).
 include(":ditto-commonmark")
 include(":ditto-ide")
+// What the code editors' tests share (the off-screen scene a code view is tested in).
+include(":ditto-ide-testing")
 include(":ditto-ide-native")
 // What a host in another runtime calls of ditto-ide: Kotlin checked in the JVM (docs/module-bridge.md in the host).
 include(":ditto-ide-services")

@@ -12,7 +12,7 @@ Measured by `StartInteractionBenchmark` (ditto-ide-app), on the 4-core cloud con
 ```
 ./gradlew :ditto-ide-app:test --tests ditto.ide.app.StartInteractionBenchmark --rerun -Pditto.ide.bench=true \
   -Pditto.ide.bench.project=<a fresh copy of dittoCODE> \
-  -Pditto.ide.bench.file=ditto-ide/src/main/kotlin/ditto/ide/code/kotlin/KotlinFolding.kt
+  -Pditto.ide.bench.file=ditto-ide/src/jvmMain/kotlin/ditto/ide/code/kotlin/KotlinFolding.kt
 ```
 
 The project is a fresh copy of dittoCODE (`git archive`), so no model is kept and Gradle is asked. The file is in

@@ -10,7 +10,7 @@ import toolkit.appshell.keys.KeyCodes
 
 /**
  * The presets dittoCODE ships are IntelliJ IDEA's and VS Code's own keys: made again from their keymap files, each
- * must be as shipped (`-Pditto.ide.keys.write=<ditto-ide/src/main/resources/ditto/ide/keys>` writes them anew).
+ * must be as shipped (`-Pditto.ide.keys.write=<ditto-ide/src/jvmMain/resources/ditto/ide/keys>` writes them anew).
  */
 class KeyPresetsTest {
     private val made = KeyPresetSources.all()

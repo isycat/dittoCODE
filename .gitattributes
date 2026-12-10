@@ -2,4 +2,4 @@
 *.bat text eol=crlf
 *.jar binary
 # toml-test files as written: some test CRLF line ends and invalid bytes.
-ditto-ide/src/test/resources/toml-test/** -text
+ditto-ide/src/jvmTest/resources/toml-test/** -text

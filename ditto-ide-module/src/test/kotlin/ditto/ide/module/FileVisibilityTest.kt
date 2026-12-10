@@ -25,7 +25,9 @@ class FileVisibilityTest {
 
     private fun names(visibility: FileVisibility): List<String> {
         val open = mutableStateListOf(directory, directory.resolve("src"))
-        return rows(directory, open, filter = visibility.filter(GitIgnore.of(directory))).map { directory.relativize(it.path).joinToString("/") }
+        // Git's rules for the directory alone: the person's own excludes file (core.excludesFile) is theirs, not the test's.
+        val ignore = GitIgnore.of(directory, home = directory, environment = { null })
+        return rows(directory, open, filter = visibility.filter(ignore)).map { directory.relativize(it.path).joinToString("/") }
     }
 
     @Test
