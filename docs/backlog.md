@@ -275,8 +275,9 @@ starts, blocks and lands.
 - id: IDE-92
   title: 'Markdown Live view: Page Down and every key within one frame'
   area: perf
-  status: open
-  owner: 'Giant data files thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQKibaBMNtYuSqeAxbsZWg5e)'
+  status: blocked
+  blocked: 'On IDE-92b (Jfx2): the lazy-list prefetch it builds is the fix for Page Down''s scroll part; the redraw part is IDE-77''s. Re-time with MarkdownBenchmark (3f17216) once both land.'
+  owner: ''
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 3
