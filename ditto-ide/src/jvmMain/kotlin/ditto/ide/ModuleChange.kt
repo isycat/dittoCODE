@@ -48,7 +48,7 @@ internal object ModuleChange {
             if (made) histories += SharedStep.History(open.name, editor.undo)
         }
         val written = withContext(Dispatchers.IO) { onDisk.mapNotNull { (path, change) -> write(documents, path, change.first, change.second, title, skipped) } }
-        SharedStep.tie(title, histories, written.map { it.path.fileName.toString() to it }, documents.log::info)
+        SharedStep.tie(title, histories, written.map { it.file.name to it }, documents.log::info)
         return skipped
     }
 
@@ -57,7 +57,7 @@ internal object ModuleChange {
      * order mark), in its own encoding and line ends, where it still holds [text]; what was written, to undo with the
      * change.
      */
-    private fun write(documents: CodeDocuments, path: Path, text: String, edits: List<KotlinIntentions.Edit>, title: String, skipped: MutableList<String>): Written? {
+    private fun write(documents: CodeDocuments, path: Path, text: String, edits: List<KotlinIntentions.Edit>, title: String, skipped: MutableList<String>): WrittenFile? {
         val bytes = runCatching { Files.readAllBytes(path) }.getOrNull() ?: return null
         val read = runCatching { CodeDocuments.decode(bytes) }.getOrNull() ?: return null
         val raw = read.text
@@ -73,29 +73,6 @@ internal object ModuleChange {
         val made = StringBuilder(text)
         for (edit in edits.sortedByDescending { it.start }) made.replace(edit.start, edit.end, edit.text)
         val out = if (lineEnd == "\n") made.toString() else made.toString().replace("\n", lineEnd)
-        return written(documents, path, bytes, read.encoding, out, title)
-    }
-
-    /** Writes [out] over the file at [path], which held [before], in [encoding] (UTF-8 where it cannot hold it, as a document saves it). */
-    fun written(documents: CodeDocuments, path: Path, before: ByteArray, encoding: TextEncoding, out: String, title: String): Written? {
-        val kept = if (encoding.charset != TextCharset.UTF_8 && !encoding.charset.canEncode(out)) TextEncoding.UTF_8 else encoding
-        val after = kept.encode(out)
-        return runCatching { CodeDocuments.writeWhole(path.filePath, after) }
-            .onFailure { documents.log.error("Could not write ${path.fileName}: ${it.message}", it) }
-            .map { Written(path, before, after, title) }.getOrNull()
-    }
-
-    /**
-     * A file not open that a change wrote, [before] to [after], undone and redone with the change's step in the files
-     * open: only where the file holds what the change left (or, redone, what it found), never over a change made since.
-     */
-    class Written(val path: Path, private val before: ByteArray, private val after: ByteArray, override val name: String) : Edit {
-        override fun apply() = swap(before, after)
-        override fun revert() = swap(after, before)
-
-        private fun swap(from: ByteArray, to: ByteArray) {
-            check(Files.readAllBytes(path).contentEquals(from)) { "it changed since" }
-            CodeDocuments.writeWhole(path.filePath, to)
-        }
+        return WrittenFile.write(documents, path.filePath, bytes, read.encoding, out, title)
     }
 }

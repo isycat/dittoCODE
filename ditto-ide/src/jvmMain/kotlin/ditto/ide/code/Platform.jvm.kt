@@ -22,6 +22,9 @@ internal actual val systemClipboard: CodeClipboard = object : CodeClipboard {
 internal actual val KeyEvent.millis: Long
     get() = (nativeKeyEvent as? java.awt.event.KeyEvent)?.`when` ?: System.currentTimeMillis()
 
+internal actual val KeyEvent.altGraph: Boolean
+    get() = (nativeKeyEvent as? java.awt.event.KeyEvent)?.isAltGraphDown == true
+
 internal actual fun warn(message: String) {
     java.util.logging.Logger.getLogger("ditto.ide").warning(message)
 }

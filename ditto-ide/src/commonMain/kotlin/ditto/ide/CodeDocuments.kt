@@ -62,21 +62,18 @@ import ditto.ide.code.Selection
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.CodeView
 import ditto.ide.code.EditKind
+import ditto.ide.code.altGraph
 import ditto.ide.code.FileLanguages
 import ditto.ide.code.Language
 import ditto.ide.code.CodeFormat
-import ditto.ide.code.kotlin.KotlinFormat
 import ditto.ide.code.languages.KotlinLanguage
 import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.markdown.MarkdownLive
 import ditto.ide.markdown.MarkdownView
 import toolkit.files.FilePath
-import toolkit.files.filePath
-import toolkit.files.path
 import toolkit.files.shown
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.isActive
-import toolkit.ui.spell.learnProject
 
 /** A problem a language's own checks find in its text (TOML's, JSON's): from [start] to [end], offsets of the text. */
 private class TextProblem(val start: Int, val end: Int, val error: Boolean, val message: String)
@@ -556,7 +553,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * [readOnly], it is read and not edited: a library's source always is, however it is opened. A file the host keeps
      * from view ([CodeHost.keptFromView]) does not open.
      */
-    fun openFile(file: FilePath, readOnly: Boolean = ditto.ide.code.kotlin.LibrarySources.isLibrarySource(file.path), takeKeys: Boolean = true): CodeDocument? {
+    fun openFile(file: FilePath, readOnly: Boolean = LanguageServices.isLibrarySource(file), takeKeys: Boolean = true): CodeDocument? {
         val wanted = file
         OpenTrail.step("open requested", wanted.name)
         val document = documents.firstOrNull { it.file == wanted } ?: run {
@@ -611,7 +608,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         }
         val text = read.text.replace("\r\n", "\n").replace('\r', '\n')
         val next = change(text)?.takeIf { it != text } ?: return null
-        val written = ModuleChange.written(this, wanted.path, bytes, read.encoding, if (lineEnd == "\n") next else next.replace("\n", lineEnd), title) ?: return null
+        val written = WrittenFile.write(this, wanted, bytes, read.encoding, if (lineEnd == "\n") next else next.replace("\n", lineEnd), title) ?: return null
         return FileChange(wanted.name, null, written)
     }
 
@@ -738,7 +735,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                     }
                     document.savedAs(result.saved, save)
                     // ktlint keeps what it read of an .editorconfig: one saved here is read again.
-                    if (document.name == ".editorconfig") KotlinFormat.reloadEditorConfig(document.file.path)
+                    if (document.name == ".editorconfig") LanguageServices.editorConfigSaved(document.file)
                     log.info("Saved ${document.path}")
                 }
             }
@@ -846,7 +843,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (link.startsWith("#")) return
         val web = Regex("""^(https?|mailto):""", RegexOption.IGNORE_CASE)
         if (web.containsMatchIn(link)) {
-            val opened = runCatching { toolkit.shell.Outside.browse(java.net.URI(link)) }.getOrDefault(false)
+            val opened = openOutside(link)
             if (!opened) log.warning("Could not open $link")
             return
         }
@@ -1120,7 +1117,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
             val chord = chordOf(event)
             // Reformat Code as IntelliJ binds it: Ctrl+Alt+L, Cmd+Option+L; not AltGr+L, which types on some keyboards.
-            val altGraph = (event.nativeKeyEvent as? java.awt.event.KeyEvent)?.isAltGraphDown == true
+            val altGraph = event.altGraph
             val reformat = (event.isCtrlPressed || event.isMetaPressed) && event.isAltPressed && !event.isShiftPressed && !altGraph
             // A Markdown tab's formatting keys come first, as the keys page has them.
             if (event.type == KeyEventType.KeyDown && chord != null && documents.host.keys?.press(document, chord) == true) {
@@ -1170,7 +1167,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 val tables = ditto.ide.toml.TomlTables.of(syntax)
                 // Its schema read (from the web the first time, as Taplo reads it) on the IO threads, a download
                 // stopped once the text changes again.
-                val schema = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { schemas.problems(syntax, tables, document.file) }
+                val schema = interruptible { schemas.problems(syntax, tables, document.file) }
                 ditto.ide.toml.TomlChecks.problems(syntax, tables, catalog, schema).map { TextProblem(it.start, it.end, it.error, it.message) }
             }
             json -> { text ->
@@ -1226,7 +1223,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         // The project's own words (its names, and its libraries' classes) are right in its prose: read once per project, away from the interface's thread.
         LaunchedEffect(documents.host.root, toolkit.ui.spell.SpellChecking.enabled) {
             if (toolkit.ui.spell.SpellChecking.enabled) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                toolkit.ui.spell.SpellChecking.learnProject(documents.host.root.path, runCatching { ditto.ide.code.kotlin.KotlinColouring.classpath() }.getOrDefault(emptyList()))
+                LanguageServices.learnProjectWords(documents.host.root)
             }
         }
         // The words misspelled stand only while the text is as it was checked, so the marks with them are made only then.
@@ -1235,7 +1232,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val shown = remember(problems, misspelled) { if (misspelled.isEmpty()) problems else ditto.ide.code.anchoredMarks(problems.toList() + misspelled) }
         val scope = rememberCoroutineScope()
         // Its language's analysis, where it has one here: Kotlin's, Rust's, Slang's.
-        val analysis = remember(document, editor.language) { analysisOf(document, documents, scope, marks) }
+        val analysis = remember(document, editor.language) { LanguageServices.analysisOf(document, documents, scope, marks) }
         analysis?.Run()
         // TOML: a version catalog's names, or the keys and values of the file's JSON Schema, from schemas read already.
         val tomlCompletion = if (toml) remember(document) {
@@ -1408,8 +1405,8 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             Label(if (editor.buffer.lineSeparator == "\r\n") "CRLF" else "LF", style = Theme.type.small, color = Theme.colors.textMuted)
             Spacer(Modifier.width(9.dp))
             // A dialect's file is named by its own language, which is read as Kotlin.
-            val dialect = ditto.ide.code.kotlin.KotlinDialects.of(document.file.name).takeIf { editor.language === KotlinLanguage }
-            LanguageStatus(dialect?.displayName ?: editor.language.displayName, editor.language, document.languageChosen, document.file, document::chooseLanguage)
+            val dialect = LanguageServices.dialectName(document.file.name).takeIf { editor.language === KotlinLanguage }
+            LanguageStatus(dialect ?: editor.language.displayName, editor.language, document.languageChosen, document.file, document::chooseLanguage)
         }
     }
 }

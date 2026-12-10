@@ -30,20 +30,40 @@ import kotlinx.coroutines.launch
 import toolkit.text.loc
 import toolkit.ui.Label
 import toolkit.ui.Theme
+import toolkit.files.FilePath
+import toolkit.ui.spell.learnProject
 import toolkit.files.filePath
 import toolkit.files.path
 
-/**
- * [document]'s analysis, by its language: Kotlin's by the Kotlin compiler, Rust's by rust-analyzer, Slang's problems by
- * slangd, each running beside the program on the JVM; null for a language with none. Its problems and hints go to [marks].
- */
-internal fun analysisOf(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
-    when (document.editor.language) {
-        KotlinLanguage -> KotlinDocumentAnalysis(document, documents, scope, marks)
-        RustLanguage -> RustDocumentAnalysis(document, documents, scope, marks)
-        SlangLanguage -> SlangDocumentAnalysis(document, documents, marks)
-        else -> null
+internal actual object LanguageServices {
+    /**
+     * Kotlin's analysis by the Kotlin compiler, Rust's by rust-analyzer, Slang's problems by slangd, each running beside
+     * the program.
+     */
+    actual fun analysisOf(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
+        when (document.editor.language) {
+            KotlinLanguage -> KotlinDocumentAnalysis(document, documents, scope, marks)
+            RustLanguage -> RustDocumentAnalysis(document, documents, scope, marks)
+            SlangLanguage -> SlangDocumentAnalysis(document, documents, marks)
+            else -> null
+        }
+
+    actual fun isLibrarySource(file: FilePath): Boolean = ditto.ide.code.kotlin.LibrarySources.isLibrarySource(file.path)
+
+    actual fun editorConfigSaved(file: FilePath) {
+        ditto.ide.code.kotlin.KotlinFormat.reloadEditorConfig(file.path)
     }
+
+    actual fun dialectName(fileName: String): String? = ditto.ide.code.kotlin.KotlinDialects.of(fileName)?.displayName
+
+    actual fun learnProjectWords(root: FilePath) {
+        toolkit.ui.spell.SpellChecking.learnProject(root.path, runCatching { KotlinColouring.classpath() }.getOrDefault(emptyList()))
+    }
+}
+
+internal actual fun openOutside(link: String): Boolean = runCatching { toolkit.shell.Outside.browse(java.net.URI(link)) }.getOrDefault(false)
+
+internal actual suspend fun <T> interruptible(block: () -> T): T = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { block() }
 
 /** The Kotlin files and dialects' files of declarations open in [this], each with its text as it stands, unsaved edits included. */
 internal fun CodeDocuments.openKotlin(): Map<java.nio.file.Path, String> =
