@@ -29,8 +29,10 @@ These rules apply to every change, by people and agents alike. Read this file be
   (`editor-module-host`). A change the host needs goes to isycat/ditto-editor-module-host `dev`, is published there,
   and the catalog is raised here. Never copy host code into this repository.
 - Done means in Isabella's installed exe: "If it's not in a user-testable binary, it has NOT been delivered AT ALL"
-  (Isabella). After landing, the thread confirms its commit was built and installed on her PC and checks it there; until
-  then the task stays open and the thread drives it. A backlog row is marked done only with the installed commit.
+  (Isabella). Pushing to `dev` is only how code reaches the exe, never progress or a status. The only status is: in
+  her installed exe (commit, time), checked there. The thread confirms its commit was built and installed on her PC and
+  checks it there; until then the task stays open and the thread drives it. A backlog row is marked done only with the
+  installed commit.
 
 ## Publishing
 
