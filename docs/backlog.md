@@ -167,7 +167,7 @@ blocks, lands and is built.
 - id: IDE-NATIVE-START-c1
   title: YAML's lexer, tree, folding, checks and formatter in common code
   area: ide
-  status: in-progress
+  status: pushed
   priority: P0
   difficulty: 2
   model: sonnet
