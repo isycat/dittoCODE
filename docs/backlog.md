@@ -84,6 +84,28 @@ starts, blocks and lands.
   spec: 'Step toward IDE-NATIVE-START: the README live view (MarkdownLive, MarkdownView) parses with commonmark-java 0.32.0, which is JVM only. Port to common Kotlin, same behaviour line for line: org.commonmark core (node, parser, parser.beta, parser.block, parser.delimiter, text, internal, internal.inline, internal.util incl. Html5Entities and its entities file) and the extensions the IDE uses (gfm-tables, gfm-strikethrough, task-list-items, autolink with its org.nibor.autolink 0.12.0 dependency, footnotes). Renderers (html, markdown, text) are not ported: the IDE uses none. Package ditto.commonmark (keep sub-package names). Sources: the 0.32.0 -sources.jars on Maven Central (BSD-2-Clause; autolink MIT): keep their licence headers and add both to the third-party notices. No java.* in commonMain: regex via kotlin.text.Regex where the Java code uses Pattern, BitSet as a LongArray, Character.* via the Kotlin stdlib (code points by hand where needed).'
   accept: 'commonmark''s own spec tests (spec.txt of commonmark-test-util 0.32.0, and the extensions'' tests) pass on jvm and linuxX64; :ditto-ide:test (Markdown picture tests included) passes unchanged with ditto-ide on the port; ./gradlew build and CI green on 3 OSes; no commonmark-java jar left in the IDE.'
   notes: '12-10 B1mq: intellij-markdown 0.7.2 checked first, as asked (same crude HTML comparison for both parsers): commonmark spec.txt 569 of 652 examples pass against commonmark-java''s 637; gfm-spec.txt 574 of 670 against 637 (fails most in links, emphasis, autolinks, lists, raw HTML, tables). Its tree differs from cmark-gfm''s, which the GitHub looks follow, so the port goes line for line.'
+- id: IDE-NATIVE-START-c
+  title: dittoCODE's native main on the host's native frame, packaged as ditto-ide.exe by the single-file launcher
+  area: ide
+  status: open
+  owner: JwGJ (dittoCODE side); launcher starting a native program: Jfx2
+  priority: P0
+  difficulty: 4
+  model: opus
+  deps: IDE-NATIVE-START-a1, IDE-NATIVE-START-a2, IDE-NATIVE-START-b; host native frame releases (Jfx2)
+  spec: 'Step (3) of IDE-NATIVE-START: ditto-ide-app gets a Kotlin/Native main on runEditor (host native frame); the single-file launcher packages and starts it as ditto-ide.exe. Views are the common code; anything JVM-only stays behind IDE-NATIVE-START-d.'
+  accept: 'Her installed ditto-ide.exe is the native program; it opens a real directory with files, README and typing working; every view pixel-identical to the JVM build.'
+- id: IDE-NATIVE-START-d
+  title: Kotlin analysis and the Gradle model served to native dittoCODE from the JVM worker
+  area: ide
+  status: open
+  owner: JwGJ (dittoCODE side); worker process bridge IDE-74: Jfx2
+  priority: P0
+  difficulty: 4
+  model: opus
+  deps: IDE-74 (host worker process and service protocol), IDE-NATIVE-START-c
+  spec: 'Step (4) of IDE-NATIVE-START: ditto/ide/code/kotlin and ditto/ide/gradle run in the worker process the program starts beside its first frame; their results (colours, problems, completions, the Gradle model) cross as data.'
+  accept: 'In her installed native ditto-ide.exe, Kotlin colours and problems and the Gradle model arrive from the worker, the same as the JVM build shows them; the first frame does not wait for the worker.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide
