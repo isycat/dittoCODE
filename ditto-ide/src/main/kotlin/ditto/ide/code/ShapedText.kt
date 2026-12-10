@@ -23,6 +23,8 @@ class ShapedText internal constructor(
     val blob: TextBlob?, val width: Float, private val edges: FloatArray,
     /** Where it was shaped with cuts ([CodeShaper.shape]): the glyphs of each part between them, in place, instead of [blob]. */
     val parts: Array<TextBlob?>? = null,
+    /** How many glyphs and characters were gone over to place it: in step with its length, as a test counts it. */
+    internal val work: Int = 0,
 ) : AutoCloseable {
     /** How far across [offset] (in UTF-16 units) begins. */
     fun coordAt(offset: Int): Float = edges[offset.coerceIn(0, edges.size - 1)]
@@ -165,21 +167,23 @@ internal class CodeShaper : AutoCloseable {
         // Where there are cuts, a builder a part, and whether each was given glyphs.
         private val partBuilders = cuts?.let { Array(it.size + 1) { TextBlobBuilder() } }
         private val partGlyphs = cuts?.let { BooleanArray(it.size + 1) }
-        private var x = 0f
+        // Where the next run begins, summed in doubles ([placed]).
+        private var x = 0.0
         private val runs = ArrayList<Placed>(1)
+        private var work = 0
 
         class Placed(val start: Int, val end: Int, val level: Int, val left: Float, val right: Float, val xs: FloatArray, val clusters: IntArray)
 
         override fun beginLine() = Unit
         override fun runInfo(info: RunInfo?) = Unit
         override fun commitRunInfo() = Unit
-        override fun runOffset(info: RunInfo?): Point = Point(x, 0f)
+        override fun runOffset(info: RunInfo?): Point = Point(x.toFloat(), 0f)
 
         override fun commitRun(info: RunInfo?, glyphs: ShortArray?, positions: Array<Point?>?, clusters: IntArray?) {
             if (info == null || glyphs == null || positions == null || clusters == null) return
             val start = info.rangeBegin
             val font = fonts.first { start < it.first }.second
-            val xs = FloatArray(glyphs.size) { positions[it]!!.x }
+            val (xs, advance) = placed(font, glyphs, positions, info.advanceX)
             if (partBuilders != null) {
                 // Each glyph to the part its character lies in, runs of glyphs in one part appended together.
                 var g = 0
@@ -194,8 +198,31 @@ internal class CodeShaper : AutoCloseable {
             } else if (glyphs.isNotEmpty()) {
                 builder.appendRunPosH(font, glyphs, xs, 0f)
             }
-            runs += Placed(start, info.rangeEnd, info.bidiLevel, x, x + info.advanceX, xs, clusters)
-            x += info.advanceX
+            runs += Placed(start, info.rangeEnd, info.bidiLevel, x.toFloat(), (x + advance).toFloat(), xs, clusters)
+            x += advance
+        }
+
+        /**
+         * Where the shaper put a run's glyphs, without the drift of its float sums, and how far the run reaches. Skia adds
+         * each glyph's advance to a float from where the run begins: past a few hundred glyphs that drifts by hundredths
+         * of a pixel, so the same text shaped whole and shaped in pieces would put its characters apart. Each glyph is
+         * placed here at its advances summed in doubles, with what the shaper moved it by beyond them (its offset, a
+         * kern) kept: that is where the shaper's float sum stands from the same advances added as it adds them. One pass.
+         */
+        private fun placed(font: Font, glyphs: ShortArray, positions: Array<Point?>, runAdvance: Float): Pair<FloatArray, Double> {
+            val widths = font.getWidths(glyphs)
+            var summed = x.toFloat()
+            var exact = x
+            val xs = FloatArray(glyphs.size)
+            work += glyphs.size
+            for (g in glyphs.indices) {
+                xs[g] = (exact + (positions[g]!!.x - summed)).toFloat()
+                // The advance as the shaper is given it, rounded to 16.16 fixed point.
+                val advance = kotlin.math.round(widths[g] * FIXED_ONE) / FIXED_ONE
+                summed += advance
+                exact += advance
+            }
+            return xs to (exact - x) + (x.toFloat() + runAdvance - summed)
         }
 
         override fun commitLine() = Unit
@@ -213,7 +240,7 @@ internal class CodeShaper : AutoCloseable {
         }
 
         fun finish(levels: ByteArray?): ShapedText {
-            val edges = FloatArray(text.length + 1) { x }
+            val edges = FloatArray(text.length + 1) { x.toFloat() }
             for (run in runs) {
                 val rtl = run.level and 1 == 1
                 // The glyphs of each cluster, from the character it begins at to the next cluster's.
@@ -221,6 +248,7 @@ internal class CodeShaper : AutoCloseable {
                 // Each glyph is placed in its cluster once: a line of many clusters takes time in step with its length.
                 val lefts = FloatArray(starts.size) { Float.MAX_VALUE }
                 val rights = FloatArray(starts.size) { -Float.MAX_VALUE }
+                work += run.clusters.size
                 for (g in run.clusters.indices) {
                     val k = starts.binarySearch(run.clusters[g])
                     lefts[k] = minOf(lefts[k], run.xs[g])
@@ -233,6 +261,7 @@ internal class CodeShaper : AutoCloseable {
                     val right = rights[k]
                     if (left == Float.MAX_VALUE) continue
                     val count = (end - cluster).coerceAtLeast(1)
+                    work += minOf(end, text.length) - cluster
                     for (j in cluster until minOf(end, text.length)) {
                         val share = (j - cluster).toFloat() / count * (right - left)
                         edges[j] = if (rtl) right - share else left + share
@@ -245,9 +274,9 @@ internal class CodeShaper : AutoCloseable {
                 val parts = Array(partBuilders.size) { if (partGlyphs!![it]) partBuilders[it].build() else null }
                 partBuilders.forEach { it.close() }
                 builder.close()
-                return ShapedText(null, x, edges, parts)
+                return ShapedText(null, x.toFloat(), edges, parts, work)
             }
-            return ShapedText(if (runs.any { it.xs.isNotEmpty() }) builder.build() else null, x, edges).also { builder.close() }
+            return ShapedText(if (runs.any { it.xs.isNotEmpty() }) builder.build() else null, x.toFloat(), edges, work = work).also { builder.close() }
         }
     }
 
@@ -280,3 +309,6 @@ internal class CodeShaper : AutoCloseable {
         fun tag(script: Character.UnicodeScript): String = TAGS[script.name] ?: "Zyyy"
     }
 }
+
+/** One in 16.16 fixed point, as HarfBuzz is given a glyph's advance. */
+private const val FIXED_ONE = 65536f

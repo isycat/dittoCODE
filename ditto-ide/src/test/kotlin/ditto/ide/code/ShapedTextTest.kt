@@ -117,6 +117,22 @@ class ShapedTextTest {
     }
 
     @Test
+    fun placingALinesGlyphsGoesOverEachGlyphAndCharacterOnce() {
+        faces().use { faces ->
+            // Long enough that the shaper's float sums drift, which placing them without it must not walk back over.
+            for (length in listOf(1_000, 4_000)) {
+                val text = "x".repeat(length)
+                faces.shape(text, bold = false, italic = false).use { shaped ->
+                    // A glyph a character: each glyph placed once, then once in its cluster, and each character given its edge once.
+                    assertEquals(3 * length, shaped.work, "work placing $length characters")
+                    // The last character where its advances, summed exactly, put it.
+                    assertEquals(shaped.coordAt(1).toDouble() * (length - 1), shaped.coordAt(length - 1).toDouble(), 0.01, "no drift")
+                }
+            }
+        }
+    }
+
+    @Test
     fun aLongLineInPiecesIsLaidOutAsTheWholeLineIs() {
         faces().use { faces ->
             // Spaces, a run with none, tabs, characters the face lacks: every kind of place a piece can be cut.
