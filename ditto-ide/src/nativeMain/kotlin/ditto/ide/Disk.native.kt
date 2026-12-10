@@ -28,6 +28,8 @@ internal actual object Disk {
 
     actual fun makeDirectories(directory: FilePath) = runBlocking { systemFiles.makeDirectories(directory) }
 
+    actual fun write(file: FilePath, text: String) = runBlocking { systemFiles.write(file, text.encodeToByteArray()) }
+
     actual fun copy(from: FilePath, to: FilePath) = runBlocking { systemFiles.write(to, systemFiles.read(from)) }
 
     actual val home: FilePath

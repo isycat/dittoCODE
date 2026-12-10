@@ -43,7 +43,7 @@ object TomlFormat : CodeFormat.Formatter {
     private external fun schema(path: ByteArray, config: ByteArray, configDir: ByteArray): ByteArray?
 
     /** What a Taplo configuration says of a file's schema: [off], or the schema it names ([uri]; null where none). */
-    class ConfigSchema(val off: Boolean, val uri: java.net.URI?)
+    class ConfigSchema(val off: Boolean, val uri: ditto.ide.schema.SchemaUri?)
 
     private class Read(val modified: Long, val answer: ConfigSchema?)
 
@@ -64,7 +64,7 @@ object TomlFormat : CodeFormat.Formatter {
             when (it[0].toInt().toChar()) {
                 'n' -> ConfigSchema(false, null)
                 'o' -> ConfigSchema(true, null)
-                'u' -> ConfigSchema(false, runCatching { java.net.URI(rest) }.getOrNull())
+                'u' -> ConfigSchema(false, runCatching { ditto.ide.schema.SchemaUri(rest) }.getOrNull())
                 'p' -> ConfigSchema(false, TomlSchema.reference(rest, config))
                 else -> null
             }

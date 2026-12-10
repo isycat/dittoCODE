@@ -1,20 +1,16 @@
 package ditto.ide.schema
 
+import ditto.ide.Disk
+import ditto.ide.code.SharedMap
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.nio.file.FileSystems
-import java.nio.file.Files
-import java.nio.file.Path
-import java.security.MessageDigest
-import java.time.Duration
-import java.util.Optional
-import java.util.concurrent.ConcurrentHashMap
+import toolkit.files.FilePath
+import kotlin.concurrent.Volatile
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Where schemas come from, as Taplo fetches them: the releases' meta-schemas, carried; a file's from disk; one on the
@@ -22,36 +18,37 @@ import java.util.concurrent.ConcurrentHashMap
  * (Taplo's ten minutes), and read from [cache] where the web cannot be reached. Every call may block on the network:
  * never on the interface's thread. [web] reads a URL's text (tests give their own); null where it cannot.
  */
-class SchemaSource(private val cache: Path?, private val web: (URI) -> String? = ::download) {
+class SchemaSource(private val cache: FilePath?, private val web: (SchemaUri) -> String? = ::download) {
     /** A schema of SchemaStore's catalog: its name, where it is, and the file names it is for (`fileMatch`). */
-    class Entry(val name: String, val description: String, val url: URI, val fileMatch: List<String>)
+    class Entry(val name: String, val description: String, val url: SchemaUri, val fileMatch: List<String>)
 
-    private val read = ConcurrentHashMap<URI, Kept>()
+    private val read = SharedMap<SchemaUri, Kept>()
 
     /** A schema read (null where it could not be): when, from the web; its file's time, from disk. */
     private class Kept(val schema: JsonElement?, val at: Long)
 
     /** How many schemas have been read so far: what was read without [get]'s `fetch` may have changed once it grows. */
-    val reads: Int get() = count.get()
-    private val count = java.util.concurrent.atomic.AtomicInteger()
+    val reads: Int get() = synchronized(lock) { count }
+    private var count = 0
+    private val lock = SynchronizedObject()
 
     /** The schema at [uri] (without fragment); null where it cannot be had. Without [fetch], only one already read. */
-    fun get(uri: URI, fetch: Boolean = true): JsonElement? {
+    fun get(uri: SchemaUri, fetch: Boolean = true): JsonElement? {
         SchemaRegistry.metaSchema(uri)?.let { return it }
         val old = read[uri]
         if (!fetch) return old?.schema
         when (uri.scheme) {
             "file" -> {
                 // Read again whenever the file changed, as an editor's own schema file does as it is edited.
-                val path = runCatching { Path.of(uri) }.getOrNull() ?: return null
-                val modified = runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrDefault(-1L)
+                val path = uri.filePath() ?: return null
+                val modified = if (Disk.exists(path)) Disk.modified(path) else -1L
                 if (old != null && old.at == modified) return old.schema
-                val schema = if (modified < 0) null else runCatching { SchemaRegistry.parse(Files.readString(path)) }.getOrNull()
+                val schema = if (modified < 0) null else runCatching { SchemaRegistry.parse(Disk.text(path) ?: return@runCatching null) }.getOrNull()
                 return keep(uri, Kept(schema, modified), old)
             }
             "http", "https" -> {
-                val now = System.currentTimeMillis()
-                if (old != null && now - old.at < (if (old.schema != null) FRESH else RETRY).toMillis()) return old.schema
+                val now = wallClockMillis()
+                if (old != null && now - old.at < (if (old.schema != null) FRESH else RETRY).inWholeMilliseconds) return old.schema
                 // A refetch that fails keeps the copy read before; one never had is asked again after [RETRY].
                 return keep(uri, Kept(fetched(uri) ?: old?.schema, now), old)
             }
@@ -59,9 +56,9 @@ class SchemaSource(private val cache: Path?, private val web: (URI) -> String? =
         }
     }
 
-    private fun keep(uri: URI, kept: Kept, old: Kept?): JsonElement? {
+    private fun keep(uri: SchemaUri, kept: Kept, old: Kept?): JsonElement? {
         read[uri] = kept
-        if (kept.schema != null && kept.schema !== old?.schema) count.incrementAndGet()
+        if (kept.schema != null && kept.schema !== old?.schema) synchronized(lock) { count++ }
         return kept.schema
     }
 
@@ -74,73 +71,68 @@ class SchemaSource(private val cache: Path?, private val web: (URI) -> String? =
     }
 
     /** The catalog's entries, with the catalog they were read from. */
-    @Volatile private var entries: Pair<JsonObject, List<Entry>>? = null
+    @Volatile
+    private var entries: Pair<JsonObject, List<Entry>>? = null
 
     private fun entriesOf(catalog: JsonObject): List<Entry> =
         (catalog["schemas"] as? JsonArray).orEmpty().mapNotNull { entry ->
             val o = entry as? JsonObject ?: return@mapNotNull null
-            val url = o.string("url")?.let { runCatching { URI(it) }.getOrNull() } ?: return@mapNotNull null
+            val url = o.string("url")?.let { runCatching { SchemaUri(it) }.getOrNull() } ?: return@mapNotNull null
             val matches = (o["fileMatch"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
             Entry(o.string("name").orEmpty(), o.string("description").orEmpty(), url, matches)
         }
 
     /** The catalog's schema for [file], by its `fileMatch` globs, each under any directory, as Taplo matches them. */
-    fun forFile(file: Path, kind: String = ".toml", fetch: Boolean = true): Entry? {
-        val path = file.toAbsolutePath().normalize().toString().replace('\\', '/')
+    fun forFile(file: FilePath, kind: String = ".toml", fetch: Boolean = true): Entry? {
+        val path = file.text
         val entries = catalog(fetch)
         return matched.getOrPut(path + kind) {
-            Optional.ofNullable(entries.firstOrNull { entry ->
-                entry.fileMatch.any { pattern -> (pattern.endsWith(kind) || kind.isEmpty()) && glob(if (pattern.startsWith("**/")) pattern else "**/$pattern").matches(Path.of(path)) }
+            Matched(entries.firstOrNull { entry ->
+                entry.fileMatch.any { pattern -> (pattern.endsWith(kind) || kind.isEmpty()) && glob(if (pattern.startsWith("**/")) pattern else "**/$pattern").matches(path) }
             })
-        }.orElse(null)
+        }.entry
     }
 
+    /** The entry a file got, or none. */
+    private class Matched(val entry: Entry?)
+
     /** Each file's entry, by its path and kind, for the catalog read last. */
-    private val matched = ConcurrentHashMap<String, Optional<Entry>>()
+    private val matched = SharedMap<String, Matched>()
 
-    private val globs = ConcurrentHashMap<String, java.nio.file.PathMatcher>()
+    private val globs = SharedMap<String, Regex>()
 
-    private fun glob(pattern: String) = globs.getOrPut(pattern) { FileSystems.getDefault().getPathMatcher("glob:$pattern") }
+    private fun glob(pattern: String) = globs.getOrPut(pattern) { globRegex(pattern) }
 
     /** [uri] from the web, kept in [cache]; the kept copy where the web cannot be reached. */
-    private fun fetched(uri: URI): JsonElement? {
+    private fun fetched(uri: SchemaUri): JsonElement? {
         val kept = cache?.resolve(name(uri))
-        if (kept != null && Files.isRegularFile(kept) && System.currentTimeMillis() - Files.getLastModifiedTime(kept).toMillis() < FRESH.toMillis()) {
-            runCatching { return SchemaRegistry.parse(Files.readString(kept)) }
+        if (kept != null && isFile(kept) && wallClockMillis() - Disk.modified(kept) < FRESH.inWholeMilliseconds) {
+            runCatching { return SchemaRegistry.parse(Disk.text(kept) ?: error("not read")) }
         }
         val text = web(uri)
         val parsed = text?.let { runCatching { SchemaRegistry.parse(it) }.getOrNull() }
         if (parsed != null && kept != null) runCatching {
-            Files.createDirectories(kept.parent)
-            Files.writeString(kept, text)
+            kept.parent?.let(Disk::makeDirectories)
+            Disk.write(kept, text)
         }
-        return parsed ?: kept?.takeIf { Files.isRegularFile(it) }?.let { runCatching { SchemaRegistry.parse(Files.readString(it)) }.getOrNull() }
+        return parsed ?: kept?.takeIf(::isFile)?.let { runCatching { SchemaRegistry.parse(Disk.text(it) ?: error("not read")) }.getOrNull() }
     }
 
-    private fun name(uri: URI): String =
-        MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray()).joinToString("") { "%02x".format(it) }.take(32) + ".json"
+    private fun isFile(path: FilePath): Boolean = Disk.exists(path) && !Disk.isDirectory(path)
+
+    private fun name(uri: SchemaUri): String = sha256Hex(uri.toString().encodeToByteArray()).take(32) + ".json"
 
     companion object {
         /** SchemaStore's catalog, Taplo's default (`DEFAULT_CATALOGS`). */
-        val CATALOG: URI = URI("https://www.schemastore.org/api/json/catalog.json")
+        val CATALOG: SchemaUri = SchemaUri("https://www.schemastore.org/api/json/catalog.json")
 
         /** How long a schema read from the web is used before it is read again: Taplo's `DEFAULT_CACHE_EXPIRATION_TIME`. */
-        val FRESH: Duration = Duration.ofMinutes(10)
+        val FRESH: kotlin.time.Duration = 10.minutes
 
         /** How long a schema that could not be had is not asked for again. */
-        val RETRY: Duration = Duration.ofMinutes(1)
-
-        private val TIMEOUT: Duration = Duration.ofSeconds(10)
+        val RETRY: kotlin.time.Duration = 1.minutes
 
         /** [uri]'s text from the web; null where it cannot be had (offline, not found). */
-        fun download(uri: URI): String? = runCatching {
-            val response = http.send(HttpRequest.newBuilder(uri).timeout(TIMEOUT).GET().build(), HttpResponse.BodyHandlers.ofString())
-            response.body().takeIf { response.statusCode() == 200 }
-        }.getOrNull()
-
-        private val http: HttpClient by lazy { HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(TIMEOUT).build() }
-
-        /** The cache of the project at [root]: `.<product id>/cache/schemas`. */
-        fun cacheOf(root: Path): Path = root.resolve(".${toolkit.files.Product.id}").resolve("cache").resolve("schemas")
+        fun download(uri: SchemaUri): String? = downloadText(uri.toString())
     }
 }

@@ -1,7 +1,8 @@
 package ditto.ide.toml
 
+import toolkit.files.filePath
 import ditto.ide.schema.SchemaSource
-import java.net.URI
+import ditto.ide.schema.SchemaUri
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
@@ -20,10 +21,10 @@ class TomlSchemaTest {
     /** SchemaStore as the tests serve it: the catalog's TOML entries and the Cargo manifest's schema; every other URL missing. */
     private val web = mutableMapOf(
         SchemaSource.CATALOG to resource("catalog-toml.json"),
-        URI("https://www.schemastore.org/cargo.json") to resource("cargo.json"),
+        SchemaUri("https://www.schemastore.org/cargo.json") to resource("cargo.json"),
     )
-    private val asked = ArrayList<URI>()
-    private fun schemas(cache: Path? = null) = TomlSchemas(SchemaSource(cache) { uri -> asked += uri; web[uri] })
+    private val asked = ArrayList<SchemaUri>()
+    private fun schemas(cache: Path? = null) = TomlSchemas(SchemaSource(cache?.filePath) { uri -> asked += uri; web[uri] })
 
     private fun marks(text: String, file: Path?, schemas: TomlSchemas = schemas()): List<Pair<String, String>> =
         TomlSyntax.read(text).let { syntax ->
@@ -34,7 +35,7 @@ class TomlSchemaTest {
     @Test fun ownCargoManifestHasNoProblems() {
         val manifest = Path.of(System.getProperty("user.dir")).resolve("../ditto-ide-native/src/native/Cargo.toml").normalize()
         assertEquals(emptyList(), marks(Files.readString(manifest), manifest))
-        assertTrue(URI("https://www.schemastore.org/cargo.json") in asked)
+        assertTrue(SchemaUri("https://www.schemastore.org/cargo.json") in asked)
     }
 
     @Test fun brokenCargoManifestIsMarked() {

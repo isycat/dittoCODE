@@ -6,9 +6,12 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.math.BigDecimal
-import java.net.URI
-import java.util.IdentityHashMap
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import ditto.ide.Bundled
+import ditto.ide.code.codePointsIn
+import ditto.ide.code.hex
+import ditto.ide.text
 
 /** A JSON Schema dialect: the release whose keywords a schema is read by. */
 enum class Dialect(val release: Int, val uri: String) {
@@ -36,51 +39,53 @@ class SchemaError(val path: List<Any>, val keyword: String, val message: String)
  * by default and the earlier releases allow. Its methods are synchronized: one check at a time. A URI [load] gave
  * nothing for is not asked again; a registry made anew asks again.
  */
-class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, private val load: (URI) -> JsonElement? = { null }) {
+class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, private val load: (SchemaUri) -> JsonElement? = { null }) {
     /** A schema resource: the element at a URI, the base its relative references resolve against, its dialect. */
-    private class Resource(val schema: JsonElement, val base: URI, val dialect: Dialect, val root: JsonElement)
+    private class Resource(val schema: JsonElement, val base: SchemaUri, val dialect: Dialect, val root: JsonElement)
 
     /** Where a schema object stands: its base URI and dialect, set as its document was read. */
-    private class Place(val base: URI, val dialect: Dialect, val resource: JsonElement)
+    private class Place(val base: SchemaUri, val dialect: Dialect, val resource: JsonElement)
 
-    private val resources = HashMap<URI, Resource>()
-    private val anchors = HashMap<URI, Resource>()
-    private val dynamicAnchors = HashMap<URI, Resource>()
-    private val places = IdentityHashMap<JsonElement, Place>()
-    private val tried = HashSet<URI>()
+    private val lock = SynchronizedObject()
+    private val resources = HashMap<SchemaUri, Resource>()
+    private val anchors = HashMap<SchemaUri, Resource>()
+    private val dynamicAnchors = HashMap<SchemaUri, Resource>()
+    private val places = identityMap<JsonElement, Place>()
+    private val tried = HashSet<SchemaUri>()
 
     /** Resources whose meta-schema leaves out the validation vocabulary (2019-09 on): their validation keywords are not read. */
-    private val withoutValidation = java.util.Collections.newSetFromMap(IdentityHashMap<JsonElement, Boolean>())
+    private val withoutValidation = identitySet<JsonElement>()
 
     /** Whether the meta-schema at [uri] names its vocabularies and the validation vocabulary is not among them. */
     private fun leavesOutValidation(uri: String): Boolean {
         if (Dialect.of(uri) != null) return false
-        val vocabularies = (runCatching { resource(URI(uri)) }.getOrNull()?.schema as? JsonObject)?.get("\$vocabulary") as? JsonObject ?: return false
+        val vocabularies = (runCatching { resource(SchemaUri(uri)) }.getOrNull()?.schema as? JsonObject)?.get("\$vocabulary") as? JsonObject ?: return false
         return vocabularies.keys.none { it.endsWith("/vocab/validation") }
     }
 
     /** The documents kept, by the URI each was added at. */
-    private val documents = LinkedHashMap<URI, JsonElement>()
+    private val documents = LinkedHashMap<SchemaUri, JsonElement>()
 
     /**
      * Keeps [schema] at [uri], with its embedded resources and anchors. A schema added again at a URI already kept
      * replaces it: every document is then read again, so nothing of the old one stays.
      */
-    @Synchronized
-    fun add(uri: URI, schema: JsonElement): JsonElement {
-        val bare = withoutFragment(uri)
-        val old = documents.put(bare, schema)
-        if (old == null) read(bare, schema)
-        else if (old !== schema) {
-            resources.clear(); anchors.clear(); dynamicAnchors.clear(); places.clear(); withoutValidation.clear()
-            for ((at, document) in documents.entries.toList()) read(at, document)
+    fun add(uri: SchemaUri, schema: JsonElement): JsonElement {
+        return synchronized(lock) {
+            val bare = uri.withoutFragment()
+            val old = documents.put(bare, schema)
+            if (old == null) read(bare, schema)
+            else if (old !== schema) {
+                resources.clear(); anchors.clear(); dynamicAnchors.clear(); places.clear(); withoutValidation.clear()
+                for ((at, document) in documents.entries.toList()) read(at, document)
+            }
+            return schema
         }
-        return schema
     }
 
-    private fun read(bare: URI, schema: JsonElement) {
+    private fun read(bare: SchemaUri, schema: JsonElement) {
         val dialect = (schema as? JsonObject)?.string("\$schema")?.let { metaDialect(it) } ?: defaultDialect
-        if (dialect.release >= 2019) (schema as? JsonObject)?.string("\$schema")?.let { if (leavesOutValidation(it)) withoutValidation += schema }
+        if (dialect.release >= 2019) (schema as? JsonObject)?.string("\$schema")?.let { if (leavesOutValidation(it)) withoutValidation.add(schema) }
         index(schema, bare, dialect, schema, root = true)
         if (bare !in resources) resources[bare] = Resource(schema, bare, dialect, schema)
     }
@@ -89,12 +94,12 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
     private fun metaDialect(uri: String, seen: MutableSet<String> = HashSet()): Dialect? {
         Dialect.of(uri)?.let { return it }
         if (!seen.add(uri)) return null
-        val meta = runCatching { resource(URI(uri)) }.getOrNull() ?: return null
+        val meta = runCatching { resource(SchemaUri(uri)) }.getOrNull() ?: return null
         val named = (meta.schema as? JsonObject)?.string("\$schema") ?: return meta.dialect
         return if (named.removeSuffix("#") == uri.removeSuffix("#")) meta.dialect else metaDialect(named, seen) ?: meta.dialect
     }
 
-    private fun index(schema: JsonElement, inheritedBase: URI, inheritedDialect: Dialect, resource: JsonElement, root: Boolean) {
+    private fun index(schema: JsonElement, inheritedBase: SchemaUri, inheritedDialect: Dialect, resource: JsonElement, root: Boolean) {
         if (schema !is JsonObject) {
             places[schema] = Place(inheritedBase, inheritedDialect, resource)
             return
@@ -114,7 +119,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                 // A plain-name fragment as an id, an anchor (draft-04 to -07).
                 anchors[resolved] = Resource(schema, base, dialect, res)
             } else if (!id.startsWith("#")) {
-                base = withoutFragment(resolved)
+                base = resolved.withoutFragment()
                 res = schema
                 resources[base] = Resource(schema, base, dialect, schema)
                 // An id with a plain-name fragment also names an anchor there (draft-06, -07).
@@ -146,7 +151,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
     }
 
     /** Values under keywords that hold no schema: places a JSON pointer may still reach, given the base about them. */
-    private fun walkLocation(value: JsonElement, base: URI, dialect: Dialect, res: JsonElement) {
+    private fun walkLocation(value: JsonElement, base: SchemaUri, dialect: Dialect, res: JsonElement) {
         if (value in places) return
         places[value] = Place(base, dialect, res)
         when (value) {
@@ -156,8 +161,8 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
         }
     }
 
-    private fun resource(uri: URI): Resource? {
-        val bare = withoutFragment(uri)
+    private fun resource(uri: SchemaUri): Resource? {
+        val bare = uri.withoutFragment()
         resources[bare]?.let { return it }
         if (!tried.add(bare)) return null
         val loaded = load(bare) ?: return null
@@ -166,7 +171,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
     }
 
     /** The schema [uri] names, with where it stands: a resource, its anchor or a JSON pointer into it. */
-    private fun target(uri: URI): Pair<JsonElement, Place>? {
+    private fun target(uri: SchemaUri): Pair<JsonElement, Place>? {
         val fragment = uri.rawFragment
         if (fragment != null && fragment.isNotEmpty() && !fragment.startsWith("/")) {
             val anchored = anchors[uri] ?: run { resource(uri); anchors[uri] } ?: return null
@@ -176,7 +181,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
         if (fragment.isNullOrEmpty()) return res.schema to placeOf(res.schema, res)
         var at: JsonElement = res.schema
         for (raw in fragment.removePrefix("/").split('/')) {
-            val token = java.net.URLDecoder.decode(raw.replace("+", "%2B"), Charsets.UTF_8).replace("~1", "/").replace("~0", "~")
+            val token = percentDecode(raw).replace("~1", "/").replace("~0", "~")
             at = when (at) {
                 is JsonObject -> at[token] ?: return null
                 is JsonArray -> token.toIntOrNull()?.let { at.getOrNull(it) } ?: return null
@@ -189,40 +194,41 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
     private fun placeOf(schema: JsonElement, res: Resource): Place = places[schema] ?: Place(res.base, res.dialect, res.root)
 
     /** [instance] checked against the schema at [uri]: what it breaks, in the instance's order; empty where it is valid. */
-    @Synchronized
-    fun validate(instance: JsonElement, uri: URI): List<SchemaError> {
-        val (schema, place) = target(uri) ?: throw IllegalArgumentException("no schema at $uri")
-        return Check().check(schema, place, instance, emptyList(), listOf(place.resource)).errors
+    fun validate(instance: JsonElement, uri: SchemaUri): List<SchemaError> {
+        return synchronized(lock) {
+            val (schema, place) = target(uri) ?: throw IllegalArgumentException("no schema at $uri")
+            return Check().check(schema, place, instance, emptyList(), listOf(place.resource)).errors
+        }
     }
 
     /** The schema [uri] names; null where none is known. */
-    @Synchronized
-    fun schemaAt(uri: URI): JsonElement? = target(uri)?.first
+    fun schemaAt(uri: SchemaUri): JsonElement? = synchronized(lock) { target(uri)?.first }
 
     /**
      * The subschemas that hold for [path] in [instance] under the schema at [uri], each with the dialect it is read
      * by: for completion and hover, those of every branch (`allOf`, `anyOf`, `oneOf`, `then`/`else`) and reference.
      */
-    @Synchronized
-    fun schemasAt(uri: URI, instance: JsonElement?, path: List<Any>): List<JsonObject> {
-        val (schema, place) = target(uri) ?: return emptyList()
-        var at = listOf(schema to place)
-        var value = instance
-        for (step in path) {
-            val next = ArrayList<Pair<JsonElement, Place>>()
-            for ((s, p) in at.flatMap { expand(it.first, it.second, identitySet()) }) next += childSchemas(s, p, step)
-            at = next
-            value = when (value) {
-                is JsonObject -> value[step as? String ?: ""]
-                is JsonArray -> (step as? Int)?.let { value.getOrNull(it) }
-                else -> null
+    fun schemasAt(uri: SchemaUri, instance: JsonElement?, path: List<Any>): List<JsonObject> {
+        return synchronized(lock) {
+            val (schema, place) = target(uri) ?: return emptyList()
+            var at = listOf(schema to place)
+            var value = instance
+            for (step in path) {
+                val next = ArrayList<Pair<JsonElement, Place>>()
+                for ((s, p) in at.flatMap { expand(it.first, it.second, identitySet()) }) next += childSchemas(s, p, step)
+                at = next
+                value = when (value) {
+                    is JsonObject -> value[step as? String ?: ""]
+                    is JsonArray -> (step as? Int)?.let { value.getOrNull(it) }
+                    else -> null
+                }
             }
+            return at.flatMap { expand(it.first, it.second, identitySet()) }.mapNotNull { it.first as? JsonObject }.let { found -> found.filter(identitySet<JsonObject>()::add) }
         }
-        return at.flatMap { expand(it.first, it.second, identitySet()) }.mapNotNull { it.first as? JsonObject }.let { found -> found.filter(java.util.Collections.newSetFromMap(IdentityHashMap<JsonObject, Boolean>())::add) }
     }
 
     /** [schema] with what it applies in place: its references and branches, each once. */
-    private fun expand(schema: JsonElement, place: Place, seen: MutableSet<JsonElement>): List<Pair<JsonElement, Place>> {
+    private fun expand(schema: JsonElement, place: Place, seen: IdentitySet<JsonElement>): List<Pair<JsonElement, Place>> {
         if (!seen.add(schema)) return emptyList()
         val obj = schema as? JsonObject ?: return listOf(schema to place)
         val out = ArrayList<Pair<JsonElement, Place>>().apply { add(schema to place) }
@@ -235,9 +241,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
         return out
     }
 
-    private fun identitySet(): MutableSet<JsonElement> = java.util.Collections.newSetFromMap(IdentityHashMap())
-
-    private fun placeOf(schema: JsonElement, around: Place): Place = places[schema] ?: around
+        private fun placeOf(schema: JsonElement, around: Place): Place = places[schema] ?: around
 
     private fun childSchemas(schema: JsonElement, place: Place, step: Any): List<Pair<JsonElement, Place>> {
         val obj = schema as? JsonObject ?: return emptyList()
@@ -268,7 +272,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
         /** A schema checked at an instance location: met again while it is still being checked, a reference loop. */
         private inner class Visit(val schema: JsonElement, val path: List<Any>) {
             override fun equals(other: Any?) = other is Visit && other.schema === schema && other.path == path
-            override fun hashCode() = System.identityHashCode(schema) * 31 + path.hashCode()
+            override fun hashCode() = identityHashOf(schema) * 31 + path.hashCode()
         }
 
         private val checking = HashSet<Visit>()
@@ -472,7 +476,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                 }
                 is JsonPrimitive -> if (instance.isString) {
                     val text = instance.content
-                    val length = text.codePointCount(0, text.length)
+                    val length = text.codePointsIn(0, text.length)
                     if (validates) (s["maxLength"] as? JsonPrimitive)?.long()?.let { if (length > it) errors += SchemaError(path, "maxLength", "String is longer than the maximum length of $it.") }
                     if (validates) (s["minLength"] as? JsonPrimitive)?.long()?.let { if (length < it) errors += SchemaError(path, "minLength", "String is shorter than the minimum length of $it.") }
                     if (validates) (s["pattern"] as? JsonPrimitive)?.content?.let {
@@ -498,7 +502,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                         exclusiveMax?.let(::number)?.let { if (n >= it) errors += SchemaError(path, "exclusiveMaximum", "Value is above the exclusive maximum of ${it.toPlainString()}.") }
                         exclusiveMin?.let(::number)?.let { if (n <= it) errors += SchemaError(path, "exclusiveMinimum", "Value is below the exclusive minimum of ${it.toPlainString()}.") }
                     }
-                    bound("multipleOf")?.let { by -> if (by.signum() > 0 && n.remainder(by).signum() != 0) errors += SchemaError(path, "multipleOf", "Value is not divisible by ${by.toPlainString()}.") }
+                    bound("multipleOf")?.let { by -> if (by.signum() > 0 && !n.isMultipleOf(by)) errors += SchemaError(path, "multipleOf", "Value is not divisible by ${by.toPlainString()}.") }
                 }
             }
             return Result(errors, properties, items, allItems, contained)
@@ -516,10 +520,10 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
      * [ref] resolved against [base], an opaque base (`urn:`) taking a fragment alone. Characters a URI may not hold
      * (spaces, `|`, `{`) are percent-encoded, as a browser does; null where it is still no URI (`http://[`).
      */
-    private fun resolve(base: URI, ref: String): URI? = runCatching {
-        val uri = URI(encoded(ref))
+    private fun resolve(base: SchemaUri, ref: String): SchemaUri? = runCatching {
+        val uri = SchemaUri(encoded(ref))
         if (uri.isAbsolute) return@runCatching uri
-        if (base.isOpaque) return@runCatching if (ref.startsWith("#")) URI(base.scheme, base.schemeSpecificPart, uri.fragment) else uri
+        if (base.isOpaque) return@runCatching if (ref.startsWith("#")) base.withFragment(uri.rawFragment) else uri
         base.resolve(uri)
     }.getOrNull()
 
@@ -527,8 +531,6 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
         if (found == Found.UNREADABLE) "The schema's pattern \"$pattern\" is no valid regular expression." else "The schema's pattern \"$pattern\" takes too many steps to match.")
 
     private fun unreadable(path: List<Any>, keyword: String, ref: String) = SchemaError(path, keyword, "The reference \"$ref\" is no URI.")
-
-    private fun withoutFragment(uri: URI): URI = URI(uri.scheme, uri.rawSchemeSpecificPart?.let { java.net.URLDecoder.decode(it.replace("+", "%2B"), Charsets.UTF_8) }, null)
 
     companion object {
         /** Checks nested deeper than this (an instance this deep, or references taking no step into it) stop: the thread's stack bounds them. */
@@ -543,8 +545,8 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                 val escape = c == '%' && i + 2 < text.length && text[i + 1].isHex() && text[i + 2].isHex()
                 when {
                     c == '%' && !escape -> out.append("%25")
-                    c == '%' || c in URI_CHARS || (c.isLetterOrDigit() && c.code <= 0x7f) || (c.code > 0x7f && !c.isISOControl() && !Character.isSpaceChar(c)) -> out.append(c)
-                    else -> c.toString().toByteArray().forEach { out.append('%').append("%02X".format(it.toInt() and 0xff)) }
+                    c == '%' || c in URI_CHARS || (c.isLetterOrDigit() && c.code <= 0x7f) || (c.code > 0x7f && !c.isISOControl() && !isSpaceChar(c)) -> out.append(c)
+                    else -> c.toString().encodeToByteArray().forEach { out.append('%').append(hex(it.toInt() and 0xff, 2)) }
                 }
             }
             return out.toString()
@@ -561,15 +563,14 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
         fun parse(text: String): JsonElement = Json.parseToJsonElement(text)
 
         /** The meta-schemas of the releases (and their vocabularies), carried: the schema at [uri], where it is one. */
-        fun metaSchema(uri: URI): JsonElement? {
+        fun metaSchema(uri: SchemaUri): JsonElement? {
             val text = uri.toString().removeSuffix("#")
             val name = when {
                 text.startsWith("http://json-schema.org/") -> text.removePrefix("http://json-schema.org/")
                 text.startsWith("https://json-schema.org/") -> text.removePrefix("https://json-schema.org/")
                 else -> return null
             }.replace('/', '_')
-            val stream = SchemaRegistry::class.java.getResourceAsStream("/ditto/ide/schema/meta/$name.json") ?: return null
-            return stream.use { parse(it.readBytes().decodeToString()) }
+            return parse(Bundled.text("schema/meta/$name.json") ?: return null)
         }
     }
 }
@@ -578,10 +579,10 @@ internal fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimit
 
 internal fun JsonPrimitive.booleanOrNull(): Boolean? = if (isString) null else when (content) { "true" -> true; "false" -> false; else -> null }
 
-private fun JsonPrimitive.long(): Long? = number(this)?.let { runCatching { it.toBigIntegerExact().toLong() }.getOrNull() ?: it.toLong() }
+private fun JsonPrimitive.long(): Long? = number(this)?.toLong()
 
 /** A JSON number's exact value; null for anything else. */
-internal fun number(value: JsonPrimitive): BigDecimal? = if (value.isString || value is JsonNull) null else value.content.toBigDecimalOrNull()
+internal fun number(value: JsonPrimitive): Decimal? = if (value.isString || value is JsonNull) null else Decimal.parseOrNull(value.content)
 
 /** Whether [instance] is of JSON Schema's [type], as [release] reads it (draft-04: an integer has no fraction part written). */
 private fun isType(instance: JsonElement, type: String, release: Int): Boolean = when (type) {
@@ -592,7 +593,7 @@ private fun isType(instance: JsonElement, type: String, release: Int): Boolean =
     "boolean" -> instance is JsonPrimitive && instance.booleanOrNull() != null
     "number" -> instance is JsonPrimitive && number(instance) != null
     "integer" -> instance is JsonPrimitive && number(instance)?.let { n ->
-        n.signum() == 0 || n.stripTrailingZeros().scale() <= 0
+        n.isWhole()
     } == true && (release != 4 || instance.content.none { it == '.' || it == 'e' || it == 'E' })
     else -> false
 }
@@ -625,24 +626,33 @@ internal object Patterns {
     private const val KEPT = 512
     private const val STEPS = 10_000L
 
-    private val compiled = object : LinkedHashMap<String, Result<Regex>>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Result<Regex>>) = size > KEPT
+    // Least recently used last: a pattern read again moves to the end; past [KEPT] the first goes.
+    private val compiled = LinkedHashMap<String, Result<Regex>>()
+    private val lock = SynchronizedObject()
+
+    private fun compiled(pattern: String): Result<Regex> = synchronized(lock) {
+        compiled.remove(pattern)?.let { return it.also { kept -> compiled[pattern] = kept } }
+        val made = runCatching { Regex(ecma(pattern)) }
+        compiled[pattern] = made
+        if (compiled.size > KEPT) compiled.remove(compiled.keys.first())
+        made
     }
 
     /** Whether [pattern] matches somewhere in [text]. */
     fun find(pattern: String, text: String): Found {
-        val regex = synchronized(compiled) { compiled.getOrPut(pattern) { runCatching { Regex(ecma(pattern)) } } }.getOrNull() ?: return Found.UNREADABLE
+        val regex = compiled(pattern).getOrNull() ?: return Found.UNREADABLE
         return try {
             if (regex.containsMatchIn(Counted(text, STEPS * (text.length + 1)))) Found.YES else Found.NO
         } catch (_: TooManySteps) {
             Found.ENDLESS
-        } catch (_: StackOverflowError) {
+        } catch (overflow: Throwable) {
+            if (!isStackOverflow(overflow)) throw overflow
             // Java's engine recurses once per repetition of a group: a long text can outrun the stack.
             Found.ENDLESS
         }
     }
 
-    private class TooManySteps : RuntimeException(null, null, false, false)
+    private class TooManySteps : RuntimeException()
 
     /** [text], counting the engine's reads of it. */
     private class Counted(private val text: String, private var left: Long) : CharSequence {

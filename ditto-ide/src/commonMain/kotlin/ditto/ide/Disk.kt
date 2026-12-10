@@ -23,6 +23,9 @@ internal expect object Disk {
 
     fun makeDirectories(directory: FilePath)
 
+    /** Writes [text] as UTF-8 to [file], over what it held; its directory is there. */
+    fun write(file: FilePath, text: String)
+
     /** Copies [from] to [to], over what [to] held. */
     fun copy(from: FilePath, to: FilePath)
 

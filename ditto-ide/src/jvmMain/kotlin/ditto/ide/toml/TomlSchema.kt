@@ -8,7 +8,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.net.URI
+import ditto.ide.schema.SchemaUri
+import ditto.ide.schema.fileUri
+import toolkit.files.filePath
 import java.nio.file.Path
 
 /**
@@ -19,7 +21,7 @@ import java.nio.file.Path
  */
 object TomlSchema {
     /** The schema [syntax] (of the file at [file], where it has one) names for itself; null where it names none. */
-    fun named(syntax: TomlSyntax, tables: TomlTables, file: Path?): URI? {
+    fun named(syntax: TomlSyntax, tables: TomlTables, file: Path?): SchemaUri? {
         val first = syntax.statements.firstOrNull()?.start ?: syntax.text.length
         for (comment in syntax.comments) {
             if (comment.start >= first) break
@@ -81,10 +83,10 @@ object TomlSchema {
     }
 
     /** [value] as Taplo reads a schema reference: a URL, else a path, absolute or from [file]'s directory. */
-    internal fun reference(value: String, file: Path?): URI? {
-        runCatching { URI(value) }.getOrNull()?.takeIf { it.isAbsolute && it.scheme.length > 1 }?.let { return it }
+    internal fun reference(value: String, file: Path?): SchemaUri? {
+        runCatching { SchemaUri(value) }.getOrNull()?.takeIf { it.isAbsolute && (it.scheme?.length ?: 0) > 1 }?.let { return it }
         val path = runCatching { Path.of(value) }.getOrNull() ?: return null
-        return (if (path.isAbsolute) path else file?.toAbsolutePath()?.parent?.resolve(path)?.normalize() ?: return null).toUri()
+        return fileUri((if (path.isAbsolute) path else file?.toAbsolutePath()?.parent?.resolve(path)?.normalize() ?: return null).filePath)
     }
 
     /**
@@ -92,10 +94,10 @@ object TomlSchema {
      * ([TomlFormat.configSchema]), else the catalog's for its name; null where there is none, or where its configuration
      * turns schemas off for it (`schema = { enabled = false }`, as `taplo lint` reads it).
      */
-    fun of(syntax: TomlSyntax, tables: TomlTables, file: Path?, source: SchemaSource, fetch: Boolean = true): URI? {
+    fun of(syntax: TomlSyntax, tables: TomlTables, file: Path?, source: SchemaSource, fetch: Boolean = true): SchemaUri? {
         val config = file?.let { runCatching { TomlFormat.configSchema(it) }.getOrNull() }
         if (config?.off == true) return null
-        return named(syntax, tables, file) ?: config?.uri ?: file?.let { source.forFile(it, fetch = fetch)?.url }
+        return named(syntax, tables, file) ?: config?.uri ?: file?.let { source.forFile(it.toAbsolutePath().filePath, fetch = fetch)?.url }
     }
 
     /** The document's JSON, as Taplo's DOM serializes: tables as objects, arrays, dates and times as their text. */
@@ -113,7 +115,7 @@ object TomlSchema {
     }
 
     /** What [tables] break of the schema at [uri], read by [registry], each at the key or value it is about. */
-    fun problems(tables: TomlTables, registry: SchemaRegistry, uri: URI): List<TomlError> {
+    fun problems(tables: TomlTables, registry: SchemaRegistry, uri: SchemaUri): List<TomlError> {
         val errors = runCatching { registry.validate(json(tables.root), uri) }.getOrElse { return emptyList() }
         return errors.mapNotNull { error -> place(tables.root, error)?.let { (start, end) -> TomlError(start, end, error.message) } }
     }
@@ -370,7 +372,7 @@ class TomlSchemas internal constructor(val source: SchemaSource) {
         if (!ditto.ide.code.CheckMemory.fits(text.length, ditto.ide.code.CheckMemory.TOML)) return false
         val config = file?.let { runCatching { TomlFormat.configSchema(it) }.getOrNull() }
         if (config?.off == true) return false
-        return config?.uri != null || file?.let { source.forFile(it, fetch = false) } != null || TomlSchema.mayName(text)
+        return config?.uri != null || file?.let { source.forFile(it.toAbsolutePath().filePath, fetch = false) } != null || TomlSchema.mayName(text)
     }
 
     /** What completes at [offset] of [text] by its schema ([TomlSchema.offers]); null where nothing does. Never reaches the web. */
@@ -392,7 +394,7 @@ class TomlSchemas internal constructor(val source: SchemaSource) {
     /** The registry, made again once it is older than [SchemaSource.FRESH]. */
     @Synchronized
     fun registry(): SchemaRegistry {
-        if (System.currentTimeMillis() - made > SchemaSource.FRESH.toMillis()) {
+        if (System.currentTimeMillis() - made > SchemaSource.FRESH.inWholeMilliseconds) {
             registry = SchemaRegistry(load = source::get)
             made = System.currentTimeMillis()
         }
@@ -402,7 +404,10 @@ class TomlSchemas internal constructor(val source: SchemaSource) {
     companion object {
         private val byRoot = java.util.concurrent.ConcurrentHashMap<Path, TomlSchemas>()
 
+        /** The cache of the project at [root]: `.<product id>/cache/schemas`. */
+        private fun cacheOf(root: Path) = root.resolve(".${toolkit.files.Product.id}").resolve("cache").resolve("schemas").filePath
+
         /** The schemas of the project at [root], kept for the run. */
-        fun of(root: Path): TomlSchemas = byRoot.getOrPut(root.toAbsolutePath().normalize()) { TomlSchemas(SchemaSource(SchemaSource.cacheOf(root))) }
+        fun of(root: Path): TomlSchemas = byRoot.getOrPut(root.toAbsolutePath().normalize()) { TomlSchemas(SchemaSource(cacheOf(root))) }
     }
 }

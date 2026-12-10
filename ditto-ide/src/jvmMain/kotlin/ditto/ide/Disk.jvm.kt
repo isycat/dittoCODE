@@ -27,6 +27,10 @@ internal actual object Disk {
         Files.createDirectories(directory.path)
     }
 
+    actual fun write(file: FilePath, text: String) {
+        Files.writeString(file.path, text)
+    }
+
     actual fun copy(from: FilePath, to: FilePath) {
         Files.copy(from.path, to.path, StandardCopyOption.REPLACE_EXISTING)
     }
