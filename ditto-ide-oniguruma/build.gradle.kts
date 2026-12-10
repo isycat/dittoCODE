@@ -1,6 +1,6 @@
-// Oniguruma 6.9.5 (the version VS Code's TextMate grammars run on, BSD-2-Clause, src/nativeInterop/oniguruma), built
-// into each native target as dittoCODE is built: the TextMate grammars' expressions in a native dittoCODE. The JVM
-// runs the same Oniguruma as WebAssembly (ditto-ide's textmate.Oniguruma).
+// Oniguruma 6.9.5, the version VS Code's TextMate grammars run on: on the JVM its WebAssembly build (vscode-oniguruma's
+// onig.wasm, MIT) compiled to the JVM's classes by Chicory; on each native target its sources (BSD-2-Clause,
+// src/nativeInterop/oniguruma) compiled by Kotlin/Native's clang and linked in.
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.konan.target.HostManager
 import javax.inject.Inject
@@ -30,11 +30,44 @@ val runKonan: Provider<String> = providers.provider {
 }
 
 kotlin {
+    jvmToolchain(21)
+    jvm()
     listOf(linuxX64(), mingwX64(), macosArm64()).forEach { target -> oniguruma(target) }
     sourceSets {
-        nativeTest.dependencies { implementation(kotlin("test")) }
+        jvmMain.dependencies { implementation(libs.chicory.runtime) }
+        commonTest.dependencies { implementation(kotlin("test")) }
     }
 }
+
+/*
+ * onig.wasm compiled to the JVM's classes by Chicory's compiler as dittoCODE is built (ditto.ide.textmate.OnigurumaMachine),
+ * in this module's jar: compiled as the IDE started, it cost a second of processor time and its compilers' C2 work beside
+ * the window opening, and 200 classes the class cache could not hold. The compiler runs from WasmClasses (src/wasm, Java:
+ * a build step's, outside the module's Kotlin).
+ */
+val wasmCompiler: Configuration by configurations.creating
+dependencies { wasmCompiler(libs.chicory.compiler) }
+val wasmClassesCompile by tasks.registering(JavaCompile::class) {
+    source(layout.projectDirectory.dir("src/wasm/java"))
+    classpath = wasmCompiler
+    destinationDirectory.set(layout.buildDirectory.dir("wasm-classes"))
+    javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+}
+val onigurumaMachine by tasks.registering(JavaExec::class) {
+    description = "Compiles Oniguruma's WebAssembly to the JVM's classes."
+    val module = layout.projectDirectory.file("src/jvmMain/resources/ditto/ide/textmate/onig.wasm")
+    val out = layout.buildDirectory.dir("oniguruma-machine")
+    inputs.file(module).withPropertyName("module")
+    outputs.dir(out)
+    classpath = files(wasmClassesCompile) + wasmCompiler
+    mainClass.set("ditto.ide.textmate.WasmClasses")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+    doFirst { out.get().asFile.deleteRecursively() }
+    argumentProviders += CommandLineArgumentProvider { listOf(module.asFile.absolutePath, "ditto.ide.textmate.OnigurumaMachine", out.get().asFile.absolutePath) }
+}
+kotlin.jvm().compilations.getByName("main").compileDependencyFiles += files(onigurumaMachine)
+tasks.named<Jar>("jvmJar") { from(onigurumaMachine) }
+tasks.named<Test>("jvmTest") { classpath += files(onigurumaMachine) }
 
 /** [target] links Oniguruma, compiled for it by Kotlin/Native's clang into a static library its interop names. */
 fun oniguruma(target: KotlinNativeTarget) {
@@ -47,6 +80,8 @@ fun oniguruma(target: KotlinNativeTarget) {
         sourceDir.set(onigurumaDir)
         sources.set(onigurumaSources)
         outputDir.set(out)
+        // Kotlin/Native (its clang among it) provisioned first, as the plugin does for its own native tasks.
+        dependsOn("downloadKotlinNativeDistribution")
     }
     target.compilations.getByName("main").cinterops.create("oniguruma") {
         definitionFile.set(project.file("src/nativeInterop/cinterop/oniguruma.def"))

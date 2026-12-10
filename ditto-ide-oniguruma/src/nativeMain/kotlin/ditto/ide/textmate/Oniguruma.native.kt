@@ -6,6 +6,7 @@ import ditto.ide.textmate.onig.ONIG_OPTION_CAPTURE_GROUP
 import ditto.ide.textmate.onig.ONIG_OPTION_NONE
 import ditto.ide.textmate.onig.ONIG_SYNTAX_DEFAULT
 import ditto.ide.textmate.onig.OnigErrorInfo
+import ditto.ide.textmate.onig.OnigRegex
 import ditto.ide.textmate.onig.OnigRegexVar
 import ditto.ide.textmate.onig.onig_free
 import ditto.ide.textmate.onig.onig_initialize
@@ -13,7 +14,6 @@ import ditto.ide.textmate.onig.onig_new
 import ditto.ide.textmate.onig.onig_region_free
 import ditto.ide.textmate.onig.onig_region_new
 import ditto.ide.textmate.onig.onig_search
-import ditto.ide.textmate.onig.OnigRegex
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
@@ -27,23 +27,27 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.ref.Cleaner
+import kotlin.native.ref.createCleaner
 
-/**
- * Oniguruma itself, as VS Code runs TextMate grammars' expressions (vscode-oniguruma: UTF-8, capture groups, Oniguruma's
- * default syntax), linked into the native program. A scanner is one compiled expression; its search gives each capture's
- * byte offsets, as the JVM's Oniguruma does.
- */
+@OptIn(ExperimentalForeignApi::class, ExperimentalNativeApi::class)
+actual class OnigurumaExpression internal constructor(internal val regex: OnigRegex) {
+    // Freed in Oniguruma's memory once nothing holds this.
+    @Suppress("unused")
+    private val cleaner: Cleaner = createCleaner(regex) { onig_free(it) }
+}
+
+/** Oniguruma built for this target (src/nativeInterop/oniguruma), linked in through its interop. */
 @OptIn(ExperimentalForeignApi::class)
-object NativeOniguruma {
+actual object Oniguruma {
     init {
         memScoped { onig_initialize(allocArrayOf(ONIG_ENCODING_UTF8), 1) }
     }
 
-    /** An expression [compile]d, in Oniguruma's memory until [release]d. */
-    class Expression internal constructor(internal val regex: OnigRegex)
+    actual fun warm() = Unit
 
-    /** [source] compiled; null where Oniguruma cannot read it. */
-    fun compile(source: String): Expression? {
+    actual fun compile(source: String): OnigurumaExpression? {
         val bytes = source.encodeToByteArray()
         if (bytes.isEmpty()) return compile("(?:)")
         return memScoped {
@@ -53,18 +57,11 @@ object NativeOniguruma {
                 val start = pinned.addressOf(0).reinterpret<UByteVar>()
                 onig_new(regex.ptr, start, start + bytes.size, ONIG_OPTION_CAPTURE_GROUP, ONIG_ENCODING_UTF8, ONIG_SYNTAX_DEFAULT, error.ptr)
             }
-            regex.value?.takeIf { result == ONIG_NORMAL }?.let(::Expression)
+            regex.value?.takeIf { result == ONIG_NORMAL }?.let(::OnigurumaExpression)
         }
     }
 
-    /** Lets go of [regex], made by [compile]. */
-    fun release(expression: Expression) = onig_free(expression.regex)
-
-    /**
-     * The first match of [regex] in [bytes] (UTF-8) from byte [start], as byte offsets of each capture (start and end,
-     * -1 for a capture that took nothing); null for none.
-     */
-    fun search(expression: Expression, bytes: ByteArray, start: Int): IntArray? =
+    actual fun search(expression: OnigurumaExpression, bytes: ByteArray, start: Int): IntArray? =
         if (bytes.isEmpty()) search(expression.regex, byteArrayOf(0), 0, 0) else search(expression.regex, bytes, start, bytes.size)
 
     private fun search(regex: OnigRegex, bytes: ByteArray, start: Int, length: Int): IntArray? {

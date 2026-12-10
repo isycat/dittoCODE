@@ -114,12 +114,10 @@ class OnigScanner(sources: List<String>) {
     private val regexes: Array<Regex?> = Array(sources.size) { i -> compile(sources[i]) }
 
     /**
-     * For each expression joni cannot read, Oniguruma's own compiled copy of it; 0 where joni reads it. They are let go
-     * in Oniguruma's memory once this scanner is, as the end expressions made for each text a rule began with are.
+     * For each expression joni cannot read, Oniguruma's own compiled copy of it; null where joni reads it. They are let
+     * go in Oniguruma's memory once this scanner is, as the end expressions made for each text a rule began with are.
      */
-    private val native: IntArray = IntArray(sources.size) { i -> if (regexes[i] == null) Oniguruma.compile(sources[i]) ?: 0 else 0 }.also { made ->
-        if (made.any { it != 0 }) Oniguruma.cleaner.register(this) { for (scanner in made) if (scanner != 0) Oniguruma.release(scanner) }
-    }
+    private val native: Array<OnigurumaExpression?> = Array(sources.size) { i -> if (regexes[i] == null) Oniguruma.compile(sources[i]) else null }
 
     /**
      * For each expression with alternatives that can never match (`(^|\G)` searched where `\G` is not allowed, which
@@ -144,7 +142,7 @@ class OnigScanner(sources: List<String>) {
         var bestCaptures: Array<Capture>? = null
         for (i in regexes.indices) {
             val regex = regexes[i]
-            if (regex == null && native[i] == 0) continue
+            if (regex == null && native[i] == null) continue
             // Only a match beginning before the best so far can win, an earlier expression winning a tie: the search
             // need look no further, which VS Code's scanner does not know and the IDE's does.
             val range = if (bestIndex >= 0) bestStart else bytes.size
@@ -173,7 +171,7 @@ class OnigScanner(sources: List<String>) {
                 captures = if (at >= 0) captures(string, matcher.eagerRegion, at, matcher.end) else null
                 limit = range
             } else {
-                val found = Oniguruma.search(native[i], bytes, start)
+                val found = Oniguruma.search(native[i]!!, bytes, start)
                 at = found?.get(0) ?: -1
                 captures = found?.let { pairs -> Array(pairs.size / 2) { g -> if (pairs[2 * g] < 0) Capture(0, 0) else Capture(string.charOffset(pairs[2 * g]), string.charOffset(pairs[2 * g + 1])) } }
                 limit = bytes.size
