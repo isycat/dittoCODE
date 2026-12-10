@@ -287,8 +287,8 @@ starts, blocks and lands.
 - id: IDE-92b
   title: 'Lazy lists prefetch their next rows in the idle time after a frame (host)'
   area: perf
-  status: open
-  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE), after IDE-77'
+  status: in-progress
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
   priority: P1
   roadmap: P2 IDE (code editors)
   difficulty: 3
@@ -346,7 +346,8 @@ starts, blocks and lands.
 - id: IDE-77
   title: 'An animated picture costs no more than in a browser'
   area: ide
-  status: in-progress
+  status: blocked
+  blocked: 'Exact damage needs skiko''s RenderNode to expose the bounds its recording measured (host docs/partial-redraw.md, 218e062). Upstream draft /mnt/project-files/ide/ide-77-skiko-proposal.md waits for her OK (coordinator 12-10).'
   owner: 'Moonshine IDE thread (Jfx2)'
   priority: P2
   roadmap: P2 IDE (code editors)
