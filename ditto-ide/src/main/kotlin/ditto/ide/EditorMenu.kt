@@ -73,7 +73,7 @@ class EditorMenuState(
         val word = current.word ?: return
         if (current.suggestions != null) return
         val session = SpellChecking.active ?: return close()
-        val found = withContext(Dispatchers.Default) { session.suggestions(word.text, SUGGESTIONS) }
+        val found = if (repeated(word)) emptyList() else withContext(Dispatchers.Default) { session.suggestions(word.text, SUGGESTIONS) }
         if (open?.word === word) open = Open(word, current.at, found, current.place)
     }
 
@@ -87,9 +87,32 @@ class EditorMenuState(
         editor.change(EditKind.REPLACE, listOf(CodeEditor.Replacement(from, to, text)), listOf(Selection(ditto.ide.code.TextChange.endOf(from, text))))
     }
 
+    /** Whether [word] is marked as the word before it written again (`the the`), read on its line. */
+    private fun repeated(word: SpellWord): Boolean {
+        val session = SpellChecking.active ?: return false
+        val text = editor.text
+        if (word.range.last >= text.length || text.substring(word.range) != word.text) return false
+        val line = text.lastIndexOf('\n', word.range.first - 1) + 1
+        return session.repeats(text.subSequence(line, word.range.last + 1), SpellWord(word.text, word.range.first - line..word.range.last - line))
+    }
+
+    /** Deletes a repeated [word] with the spaces before it, as one undo step, the caret where it was. */
+    internal fun deleteRepeated(word: SpellWord) {
+        val text = editor.text
+        if (word.range.last >= text.length || text.substring(word.range) != word.text) return
+        val start = (word.range.first downTo 1).firstOrNull { text[it - 1] != ' ' && text[it - 1] != '\t' } ?: 0
+        val buffer = editor.buffer
+        val from = buffer.placeOf(start)
+        editor.change(EditKind.REPLACE, listOf(CodeEditor.Replacement(from, buffer.placeOf(word.range.last + 1), "")), listOf(Selection(from)))
+    }
+
     internal fun items(open: Open): List<MenuItem> = buildList {
         val word = open.word
-        if (word != null) {
+        if (word != null && repeated(word)) {
+            // A word written twice running: the fix is deleting it, as Windows offers.
+            add(MenuItem("Delete repeated word".loc) { deleteRepeated(word) })
+            add(MenuItem.SEPARATOR)
+        } else if (word != null) {
             val suggestions = open.suggestions.orEmpty()
             if (suggestions.isEmpty()) add(MenuItem("No suggestions".loc, enabled = false))
             for (suggestion in suggestions) add(MenuItem(suggestion) { replace(word, suggestion) })
