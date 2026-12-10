@@ -69,25 +69,25 @@ import ditto.ide.code.Place
 import ditto.ide.code.RowMoves
 import ditto.ide.code.Selection
 import ditto.ide.code.TextBuffer
-import org.commonmark.ext.footnotes.FootnoteDefinition
-import org.commonmark.ext.gfm.tables.TableBlock
-import org.commonmark.ext.gfm.tables.TableCell
-import org.commonmark.node.Block
-import org.commonmark.node.BlockQuote
-import org.commonmark.node.CustomBlock
-import org.commonmark.node.Document
-import org.commonmark.node.FencedCodeBlock
-import org.commonmark.node.HardLineBreak
-import org.commonmark.node.Heading
-import org.commonmark.node.HtmlBlock
-import org.commonmark.node.HtmlInline
-import org.commonmark.node.IndentedCodeBlock
-import org.commonmark.node.LinkReferenceDefinition
-import org.commonmark.node.ListItem
-import org.commonmark.node.Node
-import org.commonmark.node.Paragraph
-import org.commonmark.node.SoftLineBreak
-import org.commonmark.node.SourceSpan
+import ditto.commonmark.ext.footnotes.FootnoteDefinition
+import ditto.commonmark.ext.gfm.tables.TableBlock
+import ditto.commonmark.ext.gfm.tables.TableCell
+import ditto.commonmark.node.Block
+import ditto.commonmark.node.BlockQuote
+import ditto.commonmark.node.CustomBlock
+import ditto.commonmark.node.Document
+import ditto.commonmark.node.FencedCodeBlock
+import ditto.commonmark.node.HardLineBreak
+import ditto.commonmark.node.Heading
+import ditto.commonmark.node.HtmlBlock
+import ditto.commonmark.node.HtmlInline
+import ditto.commonmark.node.IndentedCodeBlock
+import ditto.commonmark.node.LinkReferenceDefinition
+import ditto.commonmark.node.ListItem
+import ditto.commonmark.node.Node
+import ditto.commonmark.node.Paragraph
+import ditto.commonmark.node.SoftLineBreak
+import ditto.commonmark.node.SourceSpan
 import java.nio.file.Path
 import kotlin.math.abs
 import kotlin.math.max
@@ -601,7 +601,7 @@ internal class LiveState(
     private fun cutsBefore(index: Int): Boolean {
         if (index == 0) return true
         val previous = entries[index - 1].node
-        if (previous is org.commonmark.node.ListBlock) return false
+        if (previous is ditto.commonmark.node.ListBlock) return false
         var i = (startOf(entries[index].node) ?: return false) + entries[index].shift - 1
         if (i < 0 || text[i] != '\n') return false
         i--
@@ -699,7 +699,7 @@ internal class LiveState(
         if (sectioned && a < first && a < b && entries[a].node is Pending) a++
         if (sectioned && b > last && b > a && entries[b].node is Pending) b--
         fun freshAt(at: Int) = MarkdownSections.fresh(editor.buffer.line(editor.buffer.placeOf(at).line))
-        while (a > 0 && (!blankBefore(from(a)) || entries[a - 1].node is org.commonmark.node.ListBlock || entries[a - 1].node is Pending && !freshAt(from(a)))) a--
+        while (a > 0 && (!blankBefore(from(a)) || entries[a - 1].node is ditto.commonmark.node.ListBlock || entries[a - 1].node is Pending && !freshAt(from(a)))) a--
         if (sectioned && (first..last).any { it in entries.indices && (hasDefinition(entries[it].node) || entries[it].node is Pending) } && !sameDefinitions()) return null
         val links = definitions.orEmpty().let { if (it.isEmpty()) it else it + "\n" }
         repeat(4) {
@@ -714,7 +714,7 @@ internal class LiveState(
             val lastBlock = blocks.lastOrNull()
             val unclosed = lastBlock is FencedCodeBlock && lastBlock.closingFenceLength == null
             // Before a part not read, only an unclosed fence goes on: the part starts where nothing else does.
-            val open = unclosed || (lastBlock is org.commonmark.node.ListBlock || lastBlock is HtmlBlock) && !(sectioned && entries.getOrNull(b + 1)?.node is Pending)
+            val open = unclosed || (lastBlock is ditto.commonmark.node.ListBlock || lastBlock is HtmlBlock) && !(sectioned && entries.getOrNull(b + 1)?.node is Pending)
             if (open && b < entries.lastIndex) {
                 b++
                 return@repeat
@@ -1407,7 +1407,7 @@ internal object LiveKeys {
         if (shift) return if (block is Paragraph) insert(editor, "\\\n" + continuing(prefix)) else false
         if (block is ListItem) {
             // Caret on the marker of an item with content: plain newline.
-            if (generateSequence(block.firstChild) { it.next }.any { it !is org.commonmark.ext.task.list.items.TaskListItemMarker }) return false
+            if (generateSequence(block.firstChild) { it.next }.any { it !is ditto.commonmark.ext.task.list.items.TaskListItemMarker }) return false
             // Empty item: end the list by removing the marker.
             val kept = continuing(lineText.take(columnOn(block, blockShift, lineStart, lineEnd) ?: 0)).trimEnd()
             return editor.change(EditKind.NEW_LINE, listOf(CodeEditor.Replacement(Place(line, 0), Place(line, lineText.length), kept)), listOf(Selection(Place(line, kept.length))))
@@ -1481,7 +1481,7 @@ internal object LiveKeys {
         val leaf = state.ownerOf(offset)
         if (block !is Paragraph || leaf?.node !== block || leaf.toDisplay(offset) != 0) return false
         val parent = block.parent
-        if (parent is ListItem && parent.firstChild?.let { if (it is org.commonmark.ext.task.list.items.TaskListItemMarker) it.next else it } === block) {
+        if (parent is ListItem && parent.firstChild?.let { if (it is ditto.commonmark.ext.task.list.items.TaskListItemMarker) it.next else it } === block) {
             // At an item start: remove the marker.
             val from = buffer.placeOf((startOf(parent) ?: return false) + shift)
             return editor.grouped(EditKind.DELETE.title.loc) {
