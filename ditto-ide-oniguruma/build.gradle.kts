@@ -89,6 +89,9 @@ fun oniguruma(target: KotlinNativeTarget) {
         extraOpts("-libraryPath", out.get().asFile.path)
         tasks.named(interopProcessingTaskName) { dependsOn(compile) }
     }
+    // The interop is each target's own (a target's cinterop runs only on a system that can build it, so no shared
+    // nativeMain one): the native side that calls it is compiled into each target, not into nativeMain.
+    kotlin.sourceSets.getByName("${target.name}Main").kotlin.srcDir("src/onigurumaNative/kotlin")
 }
 
 /** Compiles Oniguruma's [sources] for [konanTarget] with Kotlin/Native's clang, into [outputDir]'s libonig.a. */
