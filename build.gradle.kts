@@ -14,8 +14,8 @@ allprojects {
     tasks.configureEach { if (this is org.gradle.process.ProcessForkOptions) ditto.gradle.Utf8Locale.apply(this) }
 }
 
-/** The standalone program, which ships as its packaged exe (`:ditto-ide-app:singleIde`) and is never published to Maven. */
-val programs = setOf("ditto-ide-app")
+/** The standalone program (its common code and native main, its JVM app), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */
+val programs = setOf("ditto-ide-program", "ditto-ide-app")
 
 /** Modules only this repository's tests use, never published. */
 val testOnly = setOf("ditto-ide-testing")

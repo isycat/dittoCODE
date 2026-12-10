@@ -1,6 +1,5 @@
 package ditto.ide.app
 
-import toolkit.text.loc
 import toolkit.ui.OpeningCard
 import java.awt.Color
 import java.awt.Font
@@ -14,17 +13,17 @@ fun main(args: Array<String>) = runIde(args, DittoCode.product())
 /** dittoCODE, the standalone IDE as its own product: settings in `~/.dittocode`, program `ditto-ide`. */
 object DittoCode {
     /** The colour its name's "CODE" and its mark draw in. */
-    val ACCENT = Color(0x90, 0x85, 0xE9)
+    val ACCENT = Color(DittoCodeBrand.ACCENT)
 
     /** Its tile, behind the mark. */
-    private val TILE = Color(0x22, 0x21, 0x2B)
+    private val TILE = Color(DittoCodeBrand.TILE)
 
     /** dittoCODE with [tagline] under its name on the start page, as a distribution words what it edits. */
-    fun product(tagline: () -> String = { "Kotlin, Rust, JSON, YAML and Markdown, coloured as your IDE colours them".loc }) = IdeProduct(
-        id = "dittocode",
-        company = "isycat",
-        name = "dittoCODE",
-        program = "ditto-ide",
+    fun product(tagline: () -> String = DittoCodeBrand::tagline) = IdeProduct(
+        id = DittoCodeBrand.ID,
+        company = DittoCodeBrand.COMPANY,
+        name = DittoCodeBrand.NAME,
+        program = DittoCodeBrand.PROGRAM,
         logo = ::logo,
         accent = ACCENT,
         tagline = tagline,
@@ -39,8 +38,8 @@ object DittoCode {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
             g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
             g.color = TILE
-            g.fill(RoundRectangle2D.Float(0f, 0f, size.toFloat(), size.toFloat(), size * 0.44f, size * 0.44f))
-            g.font = Font(Font.SANS_SERIF, Font.BOLD, (size * 0.72f).toInt())
+            g.fill(RoundRectangle2D.Float(0f, 0f, size.toFloat(), size.toFloat(), size * DittoCodeBrand.CORNER * 2, size * DittoCodeBrand.CORNER * 2))
+            g.font = Font(Font.SANS_SERIF, Font.BOLD, (size * DittoCodeBrand.LETTER).toInt())
             val metrics = g.fontMetrics
             g.color = ACCENT
             // Its one glyph as a glyph vector, not drawString: a string that large is laid out by HarfBuzz, whose first use

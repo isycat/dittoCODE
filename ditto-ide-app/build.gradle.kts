@@ -30,6 +30,8 @@ dependencies {
     // The IDE as an editor module (its code documents, file tree, Find in Files), on the editor-module host, which is
     // the standalone IDE's window, tabs, menu, Preferences and keys.
     implementation(project(":ditto-ide-module"))
+    // The program itself, the same natively: its start page and its brand.
+    implementation(project(":ditto-ide-program"))
     implementation(libs.editor.module.frame)
     // The tabs, the save prompt and the window's title, as every program on the host has them.
     implementation(libs.toolkit.app.shell)

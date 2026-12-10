@@ -1,0 +1,34 @@
+package ditto.ide.app
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import com.isycat.editormodule.frame.runEditor
+import ditto.ide.module.IdeModule
+import toolkit.files.Product
+
+/** dittoCODE as a native program on the host's frame ([runEditor]): `ditto-ide [--timed] [--quit-after <seconds>] [file ...]`. */
+fun main(args: Array<String>) {
+    Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
+    runEditor(ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it) }), args, listOf(IdeModule()))
+}
+
+/** Its mark at [size]: a bold C in the accent on its round-cornered tile. */
+@Composable
+private fun Logo(size: Dp) {
+    val text = rememberTextMeasurer()
+    Canvas(Modifier.size(size)) {
+        drawRoundRect(Color(0xFF000000 or DittoCodeBrand.TILE.toLong()), cornerRadius = CornerRadius(this.size.width * DittoCodeBrand.CORNER))
+        val letter = text.measure("C", TextStyle(color = Color(0xFF000000 or DittoCodeBrand.ACCENT.toLong()), fontSize = (this.size.width * DittoCodeBrand.LETTER).toSp(), fontWeight = FontWeight.Bold))
+        drawText(letter, topLeft = Offset((this.size.width - letter.size.width) / 2f, (this.size.height - letter.size.height) / 2f))
+    }
+}

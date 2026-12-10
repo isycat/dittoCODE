@@ -145,7 +145,8 @@ existing version (HTTP 400): bump the version.
   with NoSuchMethodError (seen 12-09).
 - Her rule (12-10 13:43): a ditto-ide release is published only after the dittoCODE exe built from that commit (or a
   later one) is installed on her PC.
-- The program (`ditto-ide-app`) is never published. `ditto-ide-program` 0.2.0 on the repository was a mistake, unused.
+- The program (`ditto-ide-program`, `ditto-ide-app`) is never published. `ditto-ide-program` 0.2.0 on the repository was
+  a mistake, unused; the module of that name now (12-11) is the program's common code and native main.
 
 ## 6. Her exe: build, install, measure
 
