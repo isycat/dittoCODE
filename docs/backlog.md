@@ -450,4 +450,18 @@ starts, blocks and lands.
   model: opus
   spec: 'Coordinator 12-09 20:47 (from IDE-35 "structure"): an IDE-wide panel, its own editor module (modularity rule), fed by every language. Bar against IntelliJ''s Structure and VS Code''s Outline: follow the caret, filtering, sort, instant updates while typing. Not requested by Isabella (12-09 22:31): dropped.'
   notes: 'Dropped 12-09: Isabella never asked for a structure view, and its tab strip brought back the Files title bar she had removed. Reverted on dev (2790caf, 1609f81, 3b1ad63, c1446aa; the TOML typing fix 36b5687 stays). The host panel-command work was not landed.'
+
+- id: IDE-MD-BASE
+  title: Markdown lines stand on Chromium's baseline pixel at every scale
+  area: ide
+  status: done
+  owner: 'CSV tables thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3CEswU4WREudktu8pJX7z2)'
+  priority: P2
+  difficulty: 2
+  model: opus
+  files: ditto-ide (markdown/CssText.kt, TextLines.kt, MarkdownView.kt drawBoxes)
+  spec: 'Compose reports a line''s first baseline from Skia''s line height rounded to whole pixels; Skia draws the glyphs on the line''s greatest run ascent plus half leading, snapped to the nearest pixel (measured: 72 of 72 font, size and scale cases). TextLines placed lines and drawBoxes drew code and key boxes from the reported value, a pixel off at many sizes.'
+  accept: 'MarkdownBaselineTest: text lines (plain, inline code, key) at 100 to 250% stand on Chromium''s rows and the code boxes round the glyphs; fails before the fix. CI runs it on Windows (Segoe UI), Linux and macOS.'
+  progress: 'Against GitHub''s rendering in Chromium, text baselines on GitHub''s rows: wraps 4 -> 21 of 24, sample 14 -> 26 of 29, project-tenets 3 -> 48 of 51 (the rest are pictures and code blocks, unchanged).'
+  landed: 8771896
 ```
