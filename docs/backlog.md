@@ -465,4 +465,17 @@ starts, blocks and lands.
   accept: 'MarkdownBaselineTest: text lines (plain, inline code, key) at 100 to 250% stand on Chromium''s rows and the code boxes round the glyphs; fails before the fix. CI runs it on Windows (Segoe UI), Linux and macOS.'
   progress: 'Against GitHub''s rendering in Chromium, text baselines on GitHub''s rows: wraps 4 -> 21 of 24, sample 14 -> 26 of 29, project-tenets 3 -> 48 of 51 (the rest are pictures and code blocks, unchanged).'
   landed: 8771896
+- id: IDE-JAVA-SECOND-CLASS
+  title: A package-private class in a .java file of another name resolves in Kotlin
+  area: ide
+  status: done
+  owner: 'CSV tables thread'
+  priority: P2
+  difficulty: 2
+  model: opus
+  files: ditto-ide (KotlinAnalysis)
+  spec: 'javac compiles a module''s Java together and IntelliJ resolves every top-level class of a file (`Circle` in `Shapes.java`); the analysis found a class by its file''s name alone. Give the compiler each .java file, as Gradle''s Kotlin compile does.'
+  accept: 'KotlinJavaSourcesTest: Kotlin using Circle (in Shapes.java) has no errors; the Java conformance cases match with their files as IntelliJ has them.'
+  progress: 'Cost measured on java.base (1,437 files): first check about 150 ms more, analysis creation unchanged.'
+  landed: 01964b0
 ```
