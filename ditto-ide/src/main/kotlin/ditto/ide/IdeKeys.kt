@@ -146,7 +146,7 @@ val CODE_COMMANDS: Set<String> = CodeKeyCommands.ALL.mapTo(LinkedHashSet()) { it
 /** The keys each code command has until the person chooses others, as IntelliJ has them. */
 fun codeChords(id: String, mac: Boolean = MAC): List<KeyChord> {
     DocumentCommands.find(id)?.macChords?.takeIf { mac }?.let { return it }
-    return (DocumentCommands.find(id)?.chords ?: CodeKeyCommands[id].chords).map { KeyChord(it.key, control = it.ctrl, shift = it.shift, alt = it.alt) }
+    return DocumentCommands.find(id)?.chords ?: CodeKeyCommands[id].chords
 }
 
 /** Whether this runs on macOS, where a command's own keys may differ ([DocumentCommand.macChords]). */

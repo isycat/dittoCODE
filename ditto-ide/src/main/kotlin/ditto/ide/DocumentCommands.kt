@@ -1,8 +1,8 @@
 package ditto.ide
 
-import ditto.ide.code.CodeChord
 import ditto.ide.code.CodeEditor
-import java.awt.event.KeyEvent
+import toolkit.appshell.keys.KeyChord
+import toolkit.appshell.keys.KeyCodes
 import toolkit.text.SourceText
 
 /**
@@ -14,7 +14,7 @@ class DocumentCommand internal constructor(
     val id: String,
     val title: SourceText,
     val explains: SourceText,
-    val chords: List<CodeChord>,
+    val chords: List<KeyChord>,
     val writes: Boolean,
     /** Its keys on macOS where they are not [chords] with Cmd for Ctrl: completion's Control+Space, as Cmd+Space is Spotlight's. */
     val macChords: List<toolkit.appshell.keys.KeyChord>? = null,
@@ -31,61 +31,61 @@ class DocumentCommand internal constructor(
 
 /** Every [DocumentCommand], in the order the keys page and the right-click menu list them. */
 object DocumentCommands {
-    private fun ctrlAlt(key: Int) = CodeChord(key, ctrl = true, alt = true)
+    private fun ctrlAlt(key: Int) = KeyChord(key, control = true, alt = true)
 
     val ALL: List<DocumentCommand> = listOf(
         DocumentCommand(
             CodeEditor.GO_TO_DEFINITION, "Go to definition", "Goes to where the name at the caret was declared",
-            listOf(CodeChord(KeyEvent.VK_F12), CodeChord(KeyEvent.VK_B, ctrl = true), CodeChord(KeyEvent.VK_ENTER, ctrl = true)), writes = false,
+            listOf(KeyChord(KeyCodes.F12), KeyChord(KeyCodes.B, control = true), KeyChord(KeyCodes.ENTER, control = true)), writes = false,
         ) { c -> c.goToDefinition?.let { go -> { d: CodeDocument -> go(d.editor.primary.caret) } } },
         DocumentCommand(
             CodeEditor.FIND_USAGES, "Find usages", "Lists every use of the name at the caret in the project",
-            listOf(CodeChord(KeyEvent.VK_F7, alt = true)), writes = false,
+            listOf(KeyChord(KeyCodes.F7, alt = true)), writes = false,
         ) { c -> c.findUsages?.let { find -> { d: CodeDocument -> find(d.editor.primary.caret) } } },
         DocumentCommand(
             CodeEditor.RENAME, "Rename", "Renames the name at the caret, everywhere it is used",
-            listOf(CodeChord(KeyEvent.VK_F2), CodeChord(KeyEvent.VK_F6, shift = true)), writes = true,
+            listOf(KeyChord(KeyCodes.F2), KeyChord(KeyCodes.F6, shift = true)), writes = true,
         ) { c -> c.rename?.let { rename -> { _: CodeDocument -> rename() } } },
         DocumentCommand(
             CodeEditor.INTRODUCE_VARIABLE, "Introduce variable", "Puts the selected expression, or one at the caret, in a new variable and uses it in its place",
-            listOf(ctrlAlt(KeyEvent.VK_V)), writes = true,
+            listOf(ctrlAlt(KeyCodes.V)), writes = true,
         ) { c -> c.introduceVariable?.let { make -> { _: CodeDocument -> make() } } },
         DocumentCommand(
             CodeEditor.EXTRACT_FUNCTION, "Extract function", "Puts the selected code, or an expression at the caret, in a new function and calls it in its place",
-            listOf(ctrlAlt(KeyEvent.VK_M)), writes = true,
+            listOf(ctrlAlt(KeyCodes.M)), writes = true,
         ) { c -> c.extractFunction?.let { make -> { _: CodeDocument -> make() } } },
         DocumentCommand(
             CodeEditor.INLINE, "Inline", "Puts what the variable, property or function at the caret stands for in place of its uses",
-            listOf(ctrlAlt(KeyEvent.VK_N)), writes = true,
+            listOf(ctrlAlt(KeyCodes.N)), writes = true,
         ) { c -> c.inline?.let { make -> { _: CodeDocument -> make() } } },
         DocumentCommand(
             CodeEditor.FIND, "Find", "Opens the find bar, what is selected on one line as what to look for",
-            listOf(CodeChord(KeyEvent.VK_F, ctrl = true)), writes = false,
+            listOf(KeyChord(KeyCodes.F, control = true)), writes = false,
         ) { c -> c.find?.let { find -> { _: CodeDocument -> find(false) } } },
         DocumentCommand(
             CodeEditor.REPLACE, "Replace", "Opens the find bar with what to put in place of each match",
-            listOf(CodeChord(KeyEvent.VK_R, ctrl = true)), writes = true,
+            listOf(KeyChord(KeyCodes.R, control = true)), writes = true,
         ) { c -> c.find?.let { find -> { _: CodeDocument -> find(true) } } },
         DocumentCommand(
             CodeEditor.FIND_NEXT, "Find next", "Selects the next match of what the find bar looks for",
-            listOf(CodeChord(KeyEvent.VK_F3)), writes = false,
+            listOf(KeyChord(KeyCodes.F3)), writes = false,
         ) { c -> c.findStep?.takeIf { c.findShown() }?.let { step -> { _: CodeDocument -> step(true) } } },
         DocumentCommand(
             CodeEditor.FIND_PREVIOUS, "Find previous", "Selects the match before, of what the find bar looks for",
-            listOf(CodeChord(KeyEvent.VK_F3, shift = true)), writes = false,
+            listOf(KeyChord(KeyCodes.F3, shift = true)), writes = false,
         ) { c -> c.findStep?.takeIf { c.findShown() }?.let { step -> { _: CodeDocument -> step(false) } } },
         DocumentCommand(
             CodeEditor.FIND_IN_FILES, "Find in files", "Looks for text in every file of the project, what is selected as what to look for",
-            listOf(CodeChord(KeyEvent.VK_F, ctrl = true, shift = true)), writes = false,
+            listOf(KeyChord(KeyCodes.F, control = true, shift = true)), writes = false,
         ) { c -> c.findInFiles?.let { find -> { _: CodeDocument -> find() } } },
         DocumentCommand(
             CodeEditor.COMPLETE, "Complete", "Lists what the word at the caret can be completed to",
-            listOf(CodeChord(KeyEvent.VK_SPACE, ctrl = true)), writes = true,
-            macChords = listOf(toolkit.appshell.keys.KeyChord(KeyEvent.VK_SPACE, macControl = true)),
+            listOf(KeyChord(KeyCodes.SPACE, control = true)), writes = true,
+            macChords = listOf(KeyChord(KeyCodes.SPACE, macControl = true)),
         ) { c -> c.complete?.let { complete -> { _: CodeDocument -> complete() } } },
         DocumentCommand(
             CodeEditor.SHOW_INTENTIONS, "Show intentions", "Lists the fixes and changes for the code at the caret",
-            listOf(CodeChord(KeyEvent.VK_ENTER, alt = true)), writes = true,
+            listOf(KeyChord(KeyCodes.ENTER, alt = true)), writes = true,
         ) { c -> c.showIntentions?.takeIf { c.intentionsUsable() }?.let { show -> { _: CodeDocument -> show() } } },
     )
 

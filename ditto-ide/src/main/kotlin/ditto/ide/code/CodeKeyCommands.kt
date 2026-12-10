@@ -1,50 +1,8 @@
 package ditto.ide.code
 
-import java.awt.event.KeyEvent.VK_ADD
-import java.awt.event.KeyEvent.VK_BACK_SPACE
-import java.awt.event.KeyEvent.VK_C
-import java.awt.event.KeyEvent.VK_D
-import java.awt.event.KeyEvent.VK_DELETE
-import java.awt.event.KeyEvent.VK_DOWN
-import java.awt.event.KeyEvent.VK_END
-import java.awt.event.KeyEvent.VK_ENTER
-import java.awt.event.KeyEvent.VK_EQUALS
-import java.awt.event.KeyEvent.VK_ESCAPE
-import java.awt.event.KeyEvent.VK_G
-import java.awt.event.KeyEvent.VK_HOME
-import java.awt.event.KeyEvent.VK_INSERT
-import java.awt.event.KeyEvent.VK_J
-import java.awt.event.KeyEvent.VK_K
-import java.awt.event.KeyEvent.VK_LEFT
-import java.awt.event.KeyEvent.VK_MINUS
-import java.awt.event.KeyEvent.VK_PAGE_DOWN
-import java.awt.event.KeyEvent.VK_PAGE_UP
-import java.awt.event.KeyEvent.VK_PERIOD
-import java.awt.event.KeyEvent.VK_PLUS
-import java.awt.event.KeyEvent.VK_RIGHT
-import java.awt.event.KeyEvent.VK_SLASH
-import java.awt.event.KeyEvent.VK_SUBTRACT
-import java.awt.event.KeyEvent.VK_TAB
-import java.awt.event.KeyEvent.VK_UP
-import java.awt.event.KeyEvent.VK_V
-import java.awt.event.KeyEvent.VK_X
-import java.awt.event.KeyEvent.VK_Y
-import java.awt.event.KeyEvent.VK_Z
+import toolkit.appshell.keys.KeyChord
+import toolkit.appshell.keys.KeyCodes
 import toolkit.text.SourceText
-
-/** A key with the modifiers held, as a code editor command's default: AWT's key code, Ctrl (Cmd on macOS), Shift and Alt. */
-class CodeChord(val key: Int, val ctrl: Boolean = false, val shift: Boolean = false, val alt: Boolean = false) {
-    override fun equals(other: Any?) = other is CodeChord && key == other.key && ctrl == other.ctrl && shift == other.shift && alt == other.alt
-
-    override fun hashCode() = ((key * 31 + ctrl.hashCode()) * 31 + shift.hashCode()) * 31 + alt.hashCode()
-
-    override fun toString() = buildString {
-        if (ctrl) append("Ctrl+")
-        if (alt) append("Alt+")
-        if (shift) append("Shift+")
-        append(java.awt.event.KeyEvent.getKeyText(key))
-    }
-}
 
 /**
  * One of a code editor's commands: what the keys page calls it ([title], [explains], [family]), the keys it has until
@@ -58,7 +16,7 @@ class CodeKeyCommand internal constructor(
     val title: SourceText,
     val explains: SourceText,
     val family: SourceText,
-    val chords: List<CodeChord>,
+    val chords: List<KeyChord>,
     val writes: Boolean = false,
     internal val extends: Boolean = false,
     internal val applies: (CodeEditor) -> Boolean = { true },
@@ -78,10 +36,10 @@ class CodeKeyCommand internal constructor(
  * twice and held (a gesture, not a chord) and going to a definition (the host's) are not among them.
  */
 object CodeKeyCommands {
-    private fun key(code: Int) = CodeChord(code)
-    private fun ctrl(code: Int, shift: Boolean = false, alt: Boolean = false) = CodeChord(code, ctrl = true, shift = shift, alt = alt)
-    private fun shift(code: Int) = CodeChord(code, shift = true)
-    private fun alt(code: Int, shift: Boolean = false) = CodeChord(code, alt = true, shift = shift)
+    private fun key(code: Int) = KeyChord(code)
+    private fun ctrl(code: Int, shift: Boolean = false, alt: Boolean = false) = KeyChord(code, control = true, shift = shift, alt = alt)
+    private fun shift(code: Int) = KeyChord(code, shift = true)
+    private fun alt(code: Int, shift: Boolean = false) = KeyChord(code, alt = true, shift = shift)
 
     private const val MOVE: SourceText = "Move and select"
     private const val CARETS: SourceText = "Carets"
@@ -106,168 +64,168 @@ object CodeKeyCommands {
     private val hasFolds: (CodeEditor) -> Boolean = { it.folds.all.isNotEmpty() }
 
     val ALL: List<CodeKeyCommand> = listOf(
-        CodeKeyCommand("caret-left", "Caret left", "Moves the carets a character left", MOVE, listOf(key(VK_LEFT))) { e, _ ->
+        CodeKeyCommand("caret-left", "Caret left", "Moves the carets a character left", MOVE, listOf(key(KeyCodes.LEFT))) { e, _ ->
             CodeActions.moveHorizontal(e, right = false, word = false, extend = false); true
         },
-        CodeKeyCommand("caret-right", "Caret right", "Moves the carets a character right", MOVE, listOf(key(VK_RIGHT))) { e, _ ->
+        CodeKeyCommand("caret-right", "Caret right", "Moves the carets a character right", MOVE, listOf(key(KeyCodes.RIGHT))) { e, _ ->
             CodeActions.moveHorizontal(e, right = true, word = false, extend = false); true
         },
-        CodeKeyCommand("caret-word-left", "Caret to the word before", "Moves the carets to the start of the word before", MOVE, listOf(ctrl(VK_LEFT))) { e, _ ->
+        CodeKeyCommand("caret-word-left", "Caret to the word before", "Moves the carets to the start of the word before", MOVE, listOf(ctrl(KeyCodes.LEFT))) { e, _ ->
             CodeActions.moveHorizontal(e, right = false, word = true, extend = false); true
         },
-        CodeKeyCommand("caret-word-right", "Caret to the word after", "Moves the carets to the end of the word after", MOVE, listOf(ctrl(VK_RIGHT))) { e, _ ->
+        CodeKeyCommand("caret-word-right", "Caret to the word after", "Moves the carets to the end of the word after", MOVE, listOf(ctrl(KeyCodes.RIGHT))) { e, _ ->
             CodeActions.moveHorizontal(e, right = true, word = true, extend = false); true
         },
-        CodeKeyCommand("caret-up", "Caret up", "Moves the carets a row up", MOVE, listOf(key(VK_UP))) { e, _ -> CodeActions.moveVertical(e, -1, extend = false); true },
-        CodeKeyCommand("caret-down", "Caret down", "Moves the carets a row down", MOVE, listOf(key(VK_DOWN))) { e, _ -> CodeActions.moveVertical(e, 1, extend = false); true },
-        CodeKeyCommand("line-start", "Line start", "Moves the carets to the line's first character, then to its start", MOVE, listOf(key(VK_HOME))) { e, _ ->
+        CodeKeyCommand("caret-up", "Caret up", "Moves the carets a row up", MOVE, listOf(key(KeyCodes.UP))) { e, _ -> CodeActions.moveVertical(e, -1, extend = false); true },
+        CodeKeyCommand("caret-down", "Caret down", "Moves the carets a row down", MOVE, listOf(key(KeyCodes.DOWN))) { e, _ -> CodeActions.moveVertical(e, 1, extend = false); true },
+        CodeKeyCommand("line-start", "Line start", "Moves the carets to the line's first character, then to its start", MOVE, listOf(key(KeyCodes.HOME))) { e, _ ->
             CodeActions.home(e, extend = false); true
         },
-        CodeKeyCommand("line-end", "Line end", "Moves the carets to the line's end", MOVE, listOf(key(VK_END))) { e, _ -> CodeActions.end(e, extend = false); true },
-        CodeKeyCommand("page-up", "Page up", "Moves the carets and the view a view's height up", MOVE, listOf(key(VK_PAGE_UP))) { e, v -> page(e, v, down = false, extend = false) },
-        CodeKeyCommand("page-down", "Page down", "Moves the carets and the view a view's height down", MOVE, listOf(key(VK_PAGE_DOWN))) { e, v ->
+        CodeKeyCommand("line-end", "Line end", "Moves the carets to the line's end", MOVE, listOf(key(KeyCodes.END))) { e, _ -> CodeActions.end(e, extend = false); true },
+        CodeKeyCommand("page-up", "Page up", "Moves the carets and the view a view's height up", MOVE, listOf(key(KeyCodes.PAGE_UP))) { e, v -> page(e, v, down = false, extend = false) },
+        CodeKeyCommand("page-down", "Page down", "Moves the carets and the view a view's height down", MOVE, listOf(key(KeyCodes.PAGE_DOWN))) { e, v ->
             page(e, v, down = true, extend = false)
         },
-        CodeKeyCommand("document-start", "Document start", "Moves the caret to the start of the text", MOVE, listOf(ctrl(VK_HOME))) { e, _ ->
+        CodeKeyCommand("document-start", "Document start", "Moves the caret to the start of the text", MOVE, listOf(ctrl(KeyCodes.HOME))) { e, _ ->
             CodeActions.documentEdge(e, end = false, extend = false); true
         },
-        CodeKeyCommand("document-end", "Document end", "Moves the caret to the end of the text", MOVE, listOf(ctrl(VK_END))) { e, _ ->
+        CodeKeyCommand("document-end", "Document end", "Moves the caret to the end of the text", MOVE, listOf(ctrl(KeyCodes.END))) { e, _ ->
             CodeActions.documentEdge(e, end = true, extend = false); true
         },
-        CodeKeyCommand("select-left", "Select left", "Selects a character more to the left, a column in column selection mode", MOVE, listOf(shift(VK_LEFT)), extends = true) { e, _ ->
+        CodeKeyCommand("select-left", "Select left", "Selects a character more to the left, a column in column selection mode", MOVE, listOf(shift(KeyCodes.LEFT)), extends = true) { e, _ ->
             select(e, 0, -1) { CodeActions.moveHorizontal(e, right = false, word = false, extend = true) }; true
         },
-        CodeKeyCommand("select-right", "Select right", "Selects a character more to the right, a column in column selection mode", MOVE, listOf(shift(VK_RIGHT)), extends = true) { e, _ ->
+        CodeKeyCommand("select-right", "Select right", "Selects a character more to the right, a column in column selection mode", MOVE, listOf(shift(KeyCodes.RIGHT)), extends = true) { e, _ ->
             select(e, 0, 1) { CodeActions.moveHorizontal(e, right = true, word = false, extend = true) }; true
         },
-        CodeKeyCommand("select-word-left", "Select to the word before", "Selects to the start of the word before", MOVE, listOf(ctrl(VK_LEFT, shift = true))) { e, _ ->
+        CodeKeyCommand("select-word-left", "Select to the word before", "Selects to the start of the word before", MOVE, listOf(ctrl(KeyCodes.LEFT, shift = true))) { e, _ ->
             CodeActions.moveHorizontal(e, right = false, word = true, extend = true); true
         },
-        CodeKeyCommand("select-word-right", "Select to the word after", "Selects to the end of the word after", MOVE, listOf(ctrl(VK_RIGHT, shift = true))) { e, _ ->
+        CodeKeyCommand("select-word-right", "Select to the word after", "Selects to the end of the word after", MOVE, listOf(ctrl(KeyCodes.RIGHT, shift = true))) { e, _ ->
             CodeActions.moveHorizontal(e, right = true, word = true, extend = true); true
         },
-        CodeKeyCommand("select-up", "Select up", "Selects a row more upwards, a row of the rectangle in column selection mode", MOVE, listOf(shift(VK_UP)), extends = true) { e, _ ->
+        CodeKeyCommand("select-up", "Select up", "Selects a row more upwards, a row of the rectangle in column selection mode", MOVE, listOf(shift(KeyCodes.UP)), extends = true) { e, _ ->
             select(e, -1, 0) { CodeActions.moveVertical(e, -1, extend = true) }; true
         },
-        CodeKeyCommand("select-down", "Select down", "Selects a row more downwards, a row of the rectangle in column selection mode", MOVE, listOf(shift(VK_DOWN)), extends = true) { e, _ ->
+        CodeKeyCommand("select-down", "Select down", "Selects a row more downwards, a row of the rectangle in column selection mode", MOVE, listOf(shift(KeyCodes.DOWN)), extends = true) { e, _ ->
             select(e, 1, 0) { CodeActions.moveVertical(e, 1, extend = true) }; true
         },
-        CodeKeyCommand("select-line-start", "Select to the line start", "Selects to the line's first character, then to its start", MOVE, listOf(shift(VK_HOME)), extends = true) { e, _ ->
+        CodeKeyCommand("select-line-start", "Select to the line start", "Selects to the line's first character, then to its start", MOVE, listOf(shift(KeyCodes.HOME)), extends = true) { e, _ ->
             CodeActions.home(e, extend = true); true
         },
-        CodeKeyCommand("select-line-end", "Select to the line end", "Selects to the line's end", MOVE, listOf(shift(VK_END)), extends = true) { e, _ -> CodeActions.end(e, extend = true); true },
-        CodeKeyCommand("select-page-up", "Select a page up", "Selects a view's height upwards", MOVE, listOf(shift(VK_PAGE_UP)), extends = true) { e, v -> page(e, v, down = false, extend = true) },
-        CodeKeyCommand("select-page-down", "Select a page down", "Selects a view's height downwards", MOVE, listOf(shift(VK_PAGE_DOWN)), extends = true) { e, v ->
+        CodeKeyCommand("select-line-end", "Select to the line end", "Selects to the line's end", MOVE, listOf(shift(KeyCodes.END)), extends = true) { e, _ -> CodeActions.end(e, extend = true); true },
+        CodeKeyCommand("select-page-up", "Select a page up", "Selects a view's height upwards", MOVE, listOf(shift(KeyCodes.PAGE_UP)), extends = true) { e, v -> page(e, v, down = false, extend = true) },
+        CodeKeyCommand("select-page-down", "Select a page down", "Selects a view's height downwards", MOVE, listOf(shift(KeyCodes.PAGE_DOWN)), extends = true) { e, v ->
             page(e, v, down = true, extend = true)
         },
-        CodeKeyCommand("select-document-start", "Select to the document start", "Selects to the start of the text", MOVE, listOf(ctrl(VK_HOME, shift = true))) { e, _ ->
+        CodeKeyCommand("select-document-start", "Select to the document start", "Selects to the start of the text", MOVE, listOf(ctrl(KeyCodes.HOME, shift = true))) { e, _ ->
             CodeActions.documentEdge(e, end = false, extend = true); true
         },
-        CodeKeyCommand("select-document-end", "Select to the document end", "Selects to the end of the text", MOVE, listOf(ctrl(VK_END, shift = true))) { e, _ ->
+        CodeKeyCommand("select-document-end", "Select to the document end", "Selects to the end of the text", MOVE, listOf(ctrl(KeyCodes.END, shift = true))) { e, _ ->
             CodeActions.documentEdge(e, end = true, extend = true); true
         },
-        CodeKeyCommand("select-all", "Select all", "Selects all the text", MOVE, listOf(ctrl(java.awt.event.KeyEvent.VK_A))) { e, _ -> CodeActions.selectAll(e); true },
-        CodeKeyCommand("scroll-up", "Scroll up", "Scrolls the view a line up, the carets staying", VIEW, listOf(ctrl(VK_UP))) { _, v ->
+        CodeKeyCommand("select-all", "Select all", "Selects all the text", MOVE, listOf(ctrl(KeyCodes.A))) { e, _ -> CodeActions.selectAll(e); true },
+        CodeKeyCommand("scroll-up", "Scroll up", "Scrolls the view a line up, the carets staying", VIEW, listOf(ctrl(KeyCodes.UP))) { _, v ->
             v?.let { it.scrollBy(0f, -it.lineHeight); true } ?: false
         },
-        CodeKeyCommand("scroll-down", "Scroll down", "Scrolls the view a line down, the carets staying", VIEW, listOf(ctrl(VK_DOWN))) { _, v ->
+        CodeKeyCommand("scroll-down", "Scroll down", "Scrolls the view a line down, the carets staying", VIEW, listOf(ctrl(KeyCodes.DOWN))) { _, v ->
             v?.let { it.scrollBy(0f, it.lineHeight); true } ?: false
         },
-        CodeKeyCommand("wrap", "Wrap long lines", "Wraps long lines at the view's width, or stops wrapping them", VIEW, listOf(alt(VK_Z))) { e, _ -> e.wrap = !e.wrap; true },
+        CodeKeyCommand("wrap", "Wrap long lines", "Wraps long lines at the view's width, or stops wrapping them", VIEW, listOf(alt(KeyCodes.Z))) { e, _ -> e.wrap = !e.wrap; true },
 
-        CodeKeyCommand("add-caret-above", "Add a caret above", "Adds a caret a row above each", CARETS, listOf(ctrl(VK_UP, alt = true), ctrl(VK_UP, shift = true, alt = true))) { e, _ ->
+        CodeKeyCommand("add-caret-above", "Add a caret above", "Adds a caret a row above each", CARETS, listOf(ctrl(KeyCodes.UP, alt = true), ctrl(KeyCodes.UP, shift = true, alt = true))) { e, _ ->
             CodeActions.addCaretVertically(e, down = false); true
         },
-        CodeKeyCommand("add-caret-below", "Add a caret below", "Adds a caret a row below each", CARETS, listOf(ctrl(VK_DOWN, alt = true), ctrl(VK_DOWN, shift = true, alt = true))) { e, _ ->
+        CodeKeyCommand("add-caret-below", "Add a caret below", "Adds a caret a row below each", CARETS, listOf(ctrl(KeyCodes.DOWN, alt = true), ctrl(KeyCodes.DOWN, shift = true, alt = true))) { e, _ ->
             CodeActions.addCaretVertically(e, down = true); true
         },
-        CodeKeyCommand("select-next-occurrence", "Add the next occurrence", "Selects the word at the caret, then each next place its text stands", CARETS, listOf(alt(VK_J))) { e, _ ->
+        CodeKeyCommand("select-next-occurrence", "Add the next occurrence", "Selects the word at the caret, then each next place its text stands", CARETS, listOf(alt(KeyCodes.J))) { e, _ ->
             CodeCarets.selectNextOccurrence(e); true
         },
-        CodeKeyCommand("unselect-occurrence", "Remove the last occurrence", "Takes away the occurrence added last", CARETS, listOf(alt(VK_J, shift = true))) { e, _ ->
+        CodeKeyCommand("unselect-occurrence", "Remove the last occurrence", "Takes away the occurrence added last", CARETS, listOf(alt(KeyCodes.J, shift = true))) { e, _ ->
             CodeCarets.unselectPreviousOccurrence(e); true
         },
-        CodeKeyCommand("select-all-occurrences", "Select all occurrences", "Selects every place the selection's text stands", CARETS, listOf(ctrl(VK_J, shift = true, alt = true))) { e, _ ->
+        CodeKeyCommand("select-all-occurrences", "Select all occurrences", "Selects every place the selection's text stands", CARETS, listOf(ctrl(KeyCodes.J, shift = true, alt = true))) { e, _ ->
             CodeCarets.selectAllOccurrences(e); true
         },
-        CodeKeyCommand("caret-per-line", "A caret on each line", "Puts a caret at the end of each line of the selection", CARETS, listOf(alt(VK_G, shift = true))) { e, _ ->
+        CodeKeyCommand("caret-per-line", "A caret on each line", "Puts a caret at the end of each line of the selection", CARETS, listOf(alt(KeyCodes.G, shift = true))) { e, _ ->
             CodeCarets.caretPerSelectedLine(e); true
         },
-        CodeKeyCommand("column-mode", "Column selection mode", "Turns selecting a rectangle of columns on or off", CARETS, listOf(alt(VK_INSERT, shift = true))) { e, _ ->
+        CodeKeyCommand("column-mode", "Column selection mode", "Turns selecting a rectangle of columns on or off", CARETS, listOf(alt(KeyCodes.INSERT, shift = true))) { e, _ ->
             e.columnMode = !e.columnMode; true
         },
         CodeKeyCommand(
-            "one-caret", "Back to one caret", "Keeps only the oldest caret, nothing selected", CARETS, listOf(key(VK_ESCAPE)),
+            "one-caret", "Back to one caret", "Keeps only the oldest caret, nothing selected", CARETS, listOf(key(KeyCodes.ESCAPE)),
             applies = { !(it.selections.size == 1 && it.primary.empty) },
         ) { e, _ -> CodeCarets.escape(e) },
 
-        CodeKeyCommand("move-lines-up", "Move lines up", "Moves the selected lines above the line before them", LINES, listOf(alt(VK_UP), alt(VK_UP, shift = true)), writes = true) { e, _ ->
+        CodeKeyCommand("move-lines-up", "Move lines up", "Moves the selected lines above the line before them", LINES, listOf(alt(KeyCodes.UP), alt(KeyCodes.UP, shift = true)), writes = true) { e, _ ->
             CodeActions.moveLines(e, down = false); true
         },
-        CodeKeyCommand("move-lines-down", "Move lines down", "Moves the selected lines below the line after them", LINES, listOf(alt(VK_DOWN), alt(VK_DOWN, shift = true)), writes = true) { e, _ ->
+        CodeKeyCommand("move-lines-down", "Move lines down", "Moves the selected lines below the line after them", LINES, listOf(alt(KeyCodes.DOWN), alt(KeyCodes.DOWN, shift = true)), writes = true) { e, _ ->
             CodeActions.moveLines(e, down = true); true
         },
-        CodeKeyCommand("duplicate-lines", "Duplicate", "Duplicates the selection, or the lines with carets", LINES, listOf(ctrl(VK_D)), writes = true) { e, _ -> CodeActions.duplicateLines(e); true },
-        CodeKeyCommand("delete-lines", "Delete lines", "Deletes the lines with carets or selections", LINES, listOf(ctrl(VK_K, shift = true)), writes = true) { e, _ -> CodeActions.deleteLines(e); true },
-        CodeKeyCommand("comment", "Comment lines", "Comments the lines out, or back in", LINES, listOf(ctrl(VK_SLASH)), writes = true) { e, _ -> CodeActions.toggleComment(e); true },
-        CodeKeyCommand("block-comment", "Comment a block", "Comments the selection out as a block, or back in", LINES, listOf(ctrl(VK_SLASH, shift = true)), writes = true) { e, _ ->
+        CodeKeyCommand("duplicate-lines", "Duplicate", "Duplicates the selection, or the lines with carets", LINES, listOf(ctrl(KeyCodes.D)), writes = true) { e, _ -> CodeActions.duplicateLines(e); true },
+        CodeKeyCommand("delete-lines", "Delete lines", "Deletes the lines with carets or selections", LINES, listOf(ctrl(KeyCodes.K, shift = true)), writes = true) { e, _ -> CodeActions.deleteLines(e); true },
+        CodeKeyCommand("comment", "Comment lines", "Comments the lines out, or back in", LINES, listOf(ctrl(KeyCodes.SLASH)), writes = true) { e, _ -> CodeActions.toggleComment(e); true },
+        CodeKeyCommand("block-comment", "Comment a block", "Comments the selection out as a block, or back in", LINES, listOf(ctrl(KeyCodes.SLASH, shift = true)), writes = true) { e, _ ->
             CodeActions.toggleBlockComment(e); true
         },
 
-        CodeKeyCommand("new-line", "New line", "Breaks the line, the new one indented as it", EDIT, listOf(key(VK_ENTER)), writes = true) { e, v ->
+        CodeKeyCommand("new-line", "New line", "Breaks the line, the new one indented as it", EDIT, listOf(key(KeyCodes.ENTER)), writes = true) { e, v ->
             v?.command(e, "new-line") == true || run { CodeActions.newLine(e); true }
         },
-        CodeKeyCommand("line-break", "Line break", "Breaks the line; in Markdown's live view, within the paragraph", EDIT, listOf(shift(VK_ENTER)), writes = true) { e, v ->
+        CodeKeyCommand("line-break", "Line break", "Breaks the line; in Markdown's live view, within the paragraph", EDIT, listOf(shift(KeyCodes.ENTER)), writes = true) { e, v ->
             v?.command(e, "line-break") == true || run { CodeActions.newLine(e); true }
         },
-        CodeKeyCommand("indent", "Indent", "Indents the selected lines, or puts an indent at the carets", EDIT, listOf(key(VK_TAB)), writes = true) { e, _ -> CodeActions.indent(e); true },
-        CodeKeyCommand("outdent", "Outdent", "Takes an indent off the selected lines", EDIT, listOf(shift(VK_TAB)), writes = true) { e, _ -> CodeActions.outdent(e); true },
-        CodeKeyCommand("backspace", "Delete before", "Deletes the selection, or the character before the carets", EDIT, listOf(key(VK_BACK_SPACE), shift(VK_BACK_SPACE)), writes = true) { e, v ->
+        CodeKeyCommand("indent", "Indent", "Indents the selected lines, or puts an indent at the carets", EDIT, listOf(key(KeyCodes.TAB)), writes = true) { e, _ -> CodeActions.indent(e); true },
+        CodeKeyCommand("outdent", "Outdent", "Takes an indent off the selected lines", EDIT, listOf(shift(KeyCodes.TAB)), writes = true) { e, _ -> CodeActions.outdent(e); true },
+        CodeKeyCommand("backspace", "Delete before", "Deletes the selection, or the character before the carets", EDIT, listOf(key(KeyCodes.BACK_SPACE), shift(KeyCodes.BACK_SPACE)), writes = true) { e, v ->
             v?.command(e, "backspace") == true || run { CodeActions.backspace(e, word = false); true }
         },
-        CodeKeyCommand("delete-word-before", "Delete the word before", "Deletes to the start of the word before the carets", EDIT, listOf(ctrl(VK_BACK_SPACE), ctrl(VK_BACK_SPACE, shift = true)), writes = true) { e, _ ->
+        CodeKeyCommand("delete-word-before", "Delete the word before", "Deletes to the start of the word before the carets", EDIT, listOf(ctrl(KeyCodes.BACK_SPACE), ctrl(KeyCodes.BACK_SPACE, shift = true)), writes = true) { e, _ ->
             CodeActions.backspace(e, word = true); true
         },
-        CodeKeyCommand("delete", "Delete after", "Deletes the selection, or the character after the carets", EDIT, listOf(key(VK_DELETE)), writes = true) { e, v ->
+        CodeKeyCommand("delete", "Delete after", "Deletes the selection, or the character after the carets", EDIT, listOf(key(KeyCodes.DELETE)), writes = true) { e, v ->
             v?.command(e, "delete") == true || run { CodeActions.delete(e, word = false); true }
         },
-        CodeKeyCommand("delete-word-after", "Delete the word after", "Deletes to the end of the word after the carets", EDIT, listOf(ctrl(VK_DELETE), ctrl(VK_DELETE, shift = true)), writes = true) { e, _ ->
+        CodeKeyCommand("delete-word-after", "Delete the word after", "Deletes to the end of the word after the carets", EDIT, listOf(ctrl(KeyCodes.DELETE), ctrl(KeyCodes.DELETE, shift = true)), writes = true) { e, _ ->
             CodeActions.delete(e, word = true); true
         },
-        CodeKeyCommand("cut", "Cut", "Cuts what is selected, or the line, to the clipboard", EDIT, listOf(ctrl(VK_X), shift(VK_DELETE)), writes = true) { e, _ -> CodeActions.cut(e); true },
-        CodeKeyCommand("copy", "Copy", "Copies what is selected, or the line, to the clipboard", EDIT, listOf(ctrl(VK_C), ctrl(VK_INSERT))) { e, _ -> CodeActions.copy(e); true },
-        CodeKeyCommand("paste", "Paste", "Puts the clipboard's text in place of what is selected", EDIT, listOf(ctrl(VK_V)), writes = true) { e, _ -> CodeActions.paste(e); true },
-        CodeKeyCommand("undo", "Undo", "Takes back the last change", EDIT, listOf(ctrl(VK_Z))) { e, _ -> e.undo.undo(); true },
-        CodeKeyCommand("redo", "Redo", "Makes the last change taken back again", EDIT, listOf(ctrl(VK_Z, shift = true), ctrl(VK_Y))) { e, _ -> e.undo.redo(); true },
+        CodeKeyCommand("cut", "Cut", "Cuts what is selected, or the line, to the clipboard", EDIT, listOf(ctrl(KeyCodes.X), shift(KeyCodes.DELETE)), writes = true) { e, _ -> CodeActions.cut(e); true },
+        CodeKeyCommand("copy", "Copy", "Copies what is selected, or the line, to the clipboard", EDIT, listOf(ctrl(KeyCodes.C), ctrl(KeyCodes.INSERT))) { e, _ -> CodeActions.copy(e); true },
+        CodeKeyCommand("paste", "Paste", "Puts the clipboard's text in place of what is selected", EDIT, listOf(ctrl(KeyCodes.V)), writes = true) { e, _ -> CodeActions.paste(e); true },
+        CodeKeyCommand("undo", "Undo", "Takes back the last change", EDIT, listOf(ctrl(KeyCodes.Z))) { e, _ -> e.undo.undo(); true },
+        CodeKeyCommand("redo", "Redo", "Makes the last change taken back again", EDIT, listOf(ctrl(KeyCodes.Z, shift = true), ctrl(KeyCodes.Y))) { e, _ -> e.undo.redo(); true },
 
-        CodeKeyCommand("collapse-fold", "Collapse", "Collapses the fold at the caret", FOLD, listOf(ctrl(VK_MINUS), ctrl(VK_SUBTRACT)), applies = hasFolds) { e, _ ->
+        CodeKeyCommand("collapse-fold", "Collapse", "Collapses the fold at the caret", FOLD, listOf(ctrl(KeyCodes.MINUS), ctrl(KeyCodes.SUBTRACT)), applies = hasFolds) { e, _ ->
             CodeFolding.act(e, collapse = true, all = false, recursive = false)
         },
-        CodeKeyCommand("expand-fold", "Expand", "Expands the fold at the caret", FOLD, listOf(ctrl(VK_EQUALS), ctrl(VK_PLUS), ctrl(VK_ADD)), applies = hasFolds) { e, _ ->
+        CodeKeyCommand("expand-fold", "Expand", "Expands the fold at the caret", FOLD, listOf(ctrl(KeyCodes.EQUALS), ctrl(KeyCodes.PLUS), ctrl(KeyCodes.ADD)), applies = hasFolds) { e, _ ->
             CodeFolding.act(e, collapse = false, all = false, recursive = false)
         },
-        CodeKeyCommand("collapse-all", "Collapse all", "Collapses every fold", FOLD, listOf(ctrl(VK_MINUS, shift = true), ctrl(VK_SUBTRACT, shift = true)), applies = hasFolds) { e, _ ->
+        CodeKeyCommand("collapse-all", "Collapse all", "Collapses every fold", FOLD, listOf(ctrl(KeyCodes.MINUS, shift = true), ctrl(KeyCodes.SUBTRACT, shift = true)), applies = hasFolds) { e, _ ->
             CodeFolding.act(e, collapse = true, all = true, recursive = false)
         },
         CodeKeyCommand(
-            "expand-all", "Expand all", "Expands every fold", FOLD, listOf(ctrl(VK_EQUALS, shift = true), ctrl(VK_PLUS, shift = true), ctrl(VK_ADD, shift = true)), applies = hasFolds,
+            "expand-all", "Expand all", "Expands every fold", FOLD, listOf(ctrl(KeyCodes.EQUALS, shift = true), ctrl(KeyCodes.PLUS, shift = true), ctrl(KeyCodes.ADD, shift = true)), applies = hasFolds,
         ) { e, _ -> CodeFolding.act(e, collapse = false, all = true, recursive = false) },
         // Ctrl+Alt is AltGr on many keyboards, so recursion takes the number pad's keys only.
         CodeKeyCommand(
             "collapse-recursively", "Collapse recursively", "Collapses the fold at the caret and those inside it", FOLD,
-            listOf(ctrl(VK_SUBTRACT, alt = true), ctrl(VK_SUBTRACT, shift = true, alt = true)), applies = hasFolds,
+            listOf(ctrl(KeyCodes.SUBTRACT, alt = true), ctrl(KeyCodes.SUBTRACT, shift = true, alt = true)), applies = hasFolds,
         ) { e, _ -> CodeFolding.act(e, collapse = true, all = false, recursive = true) },
         CodeKeyCommand(
             "expand-recursively", "Expand recursively", "Expands the fold at the caret and those inside it", FOLD,
-            listOf(ctrl(VK_ADD, alt = true), ctrl(VK_ADD, shift = true, alt = true)), applies = hasFolds,
+            listOf(ctrl(KeyCodes.ADD, alt = true), ctrl(KeyCodes.ADD, shift = true, alt = true)), applies = hasFolds,
         ) { e, _ -> CodeFolding.act(e, collapse = false, all = false, recursive = true) },
-        CodeKeyCommand("fold-selection", "Fold the selection", "Folds the selection, or unfolds one folded by hand at the caret", FOLD, listOf(ctrl(VK_PERIOD))) { e, _ ->
+        CodeKeyCommand("fold-selection", "Fold the selection", "Folds the selection, or unfolds one folded by hand at the caret", FOLD, listOf(ctrl(KeyCodes.PERIOD))) { e, _ ->
             CodeFolding.foldSelection(e)
         },
     )
 
     private val byId = ALL.associateBy { it.id }
-    private val byChord: Map<CodeChord, CodeKeyCommand> = buildMap { for (command in ALL) for (chord in command.chords) check(put(chord, command) == null) { "two code commands on $chord" } }
+    private val byChord: Map<KeyChord, CodeKeyCommand> = buildMap { for (command in ALL) for (chord in command.chords) check(put(chord, command) == null) { "two code commands on $chord" } }
 
     /** The command [id] names. */
     operator fun get(id: String): CodeKeyCommand = byId[id] ?: error("no code command $id")
@@ -276,5 +234,5 @@ object CodeKeyCommands {
     fun find(id: String): CodeKeyCommand? = byId[id]
 
     /** The command whose default is [chord], or null. */
-    fun of(chord: CodeChord): CodeKeyCommand? = byChord[chord]
+    fun of(chord: KeyChord): CodeKeyCommand? = byChord[chord]
 }
