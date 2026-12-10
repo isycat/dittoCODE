@@ -152,9 +152,9 @@ class KotlinAnalysis(
         // The JDK the editor runs on, which game code runs on.
         put(JVMConfigurationKeys.JDK_HOME, File(System.getProperty("java.home")))
         addJvmClasspathRoots(classpath)
-        // Each Java file, as Gradle gives the compiler its module's Java: a file's every top-level class is then found
-        // (`Circle` in `Shapes.java`, as javac compiles them together), where a directory finds a class by its file's name alone.
-        addJavaSourceRoots(javaSources.flatMap { root -> if (root.isDirectory) root.walk().filter { it.isFile && it.extension == "java" }.toList() else listOf(root) })
+        // The Java directories, and besides them each file declaring a top-level type not named as the file (`Circle` in
+        // `Shapes.java`, which javac compiles with the rest): a directory finds a class by its file's name alone.
+        addJavaSourceRoots(javaSources + JavaFileTypes.othersNamed(javaSources))
         // Particle effects are Kotlin scripts, which Kotlin reads through its scripting plugin: the project's script
         // definitions, which only its own (deprecated) registrar puts in the project, and the frontend's
         // extensions for them.
