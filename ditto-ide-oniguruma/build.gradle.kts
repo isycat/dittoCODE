@@ -3,6 +3,7 @@
 // src/nativeInterop/oniguruma) compiled by Kotlin/Native's clang and linked in.
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.konan.target.HostManager
+import org.jetbrains.kotlin.konan.target.PlatformManager
 import javax.inject.Inject
 
 plugins {
@@ -17,16 +18,15 @@ val onigurumaSources = listOf(
 )
 val onigurumaDir = layout.projectDirectory.dir("src/nativeInterop/oniguruma")
 
-/** Kotlin/Native's own tool runner (its clang and llvm-ar for each target), as the Kotlin Gradle plugin provisions it. */
-val runKonan: Provider<String> = providers.provider {
+/** Kotlin/Native's distribution (its run_konan runs its clang and llvm-ar for each target), as the Kotlin Gradle plugin provisions it. */
+val konanDistribution: Provider<String> = providers.provider {
     val host = when {
         HostManager.hostIsMingw -> "windows-x86_64"
         HostManager.hostIsMac -> "macos-aarch64"
         else -> "linux-x86_64"
     }
-    val home = providers.gradleProperty("kotlin.native.home").orNull
+    providers.gradleProperty("kotlin.native.home").orNull
         ?: "${System.getProperty("user.home")}/.konan/kotlin-native-prebuilt-$host-${libs.versions.kotlin.get()}"
-    "$home/bin/run_konan" + if (HostManager.hostIsMingw) ".bat" else ""
 }
 
 kotlin {
@@ -76,7 +76,10 @@ fun oniguruma(target: KotlinNativeTarget) {
     val compile = tasks.register<CompileOniguruma>("compileOniguruma${target.name.replaceFirstChar(Char::uppercase)}") {
         description = "Compiles Oniguruma for $konanTarget."
         this.konanTarget.set(konanTarget)
-        tool.set(runKonan)
+        konanHome.set(konanDistribution)
+        // Only where the host builds the target at all (no Apple target off macOS), as the plugin's own tasks.
+        val buildable = HostManager().isEnabled(target.konanTarget)
+        onlyIf { buildable }
         sourceDir.set(onigurumaDir)
         sources.set(onigurumaSources)
         outputDir.set(out)
@@ -97,7 +100,7 @@ fun oniguruma(target: KotlinNativeTarget) {
 /** Compiles Oniguruma's [sources] for [konanTarget] with Kotlin/Native's clang, into [outputDir]'s libonig.a. */
 abstract class CompileOniguruma @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:Input abstract val konanTarget: Property<String>
-    @get:Input abstract val tool: Property<String>
+    @get:Input abstract val konanHome: Property<String>
     @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sourceDir: DirectoryProperty
     @get:Input abstract val sources: ListProperty<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
@@ -106,13 +109,17 @@ abstract class CompileOniguruma @Inject constructor(private val exec: ExecOperat
     fun compile() {
         val dir = outputDir.get().asFile.apply { deleteRecursively(); mkdirs() }
         val names = sources.get()
+        // The target's toolchain (a cross target's sysroot) fetched as Kotlin/Native fetches it for its own compiles.
+        val platform = PlatformManager(konanHome.get()).let { it.platform(it.targetByName(konanTarget.get())) }
+        platform.downloadDependencies()
+        val tool = konanHome.get() + "/bin/run_konan" + if (HostManager.hostIsMingw) ".bat" else ""
         exec.exec {
             workingDir = dir
-            commandLine(listOf(tool.get(), "clang", "clang", konanTarget.get(), "-O2", "-fPIC", "-I", sourceDir.get().asFile.path, "-c") + names.map { sourceDir.get().file("$it.c").asFile.path })
+            commandLine(listOf(tool, "clang", "clang", konanTarget.get(), "-O2", "-fPIC", "-I", sourceDir.get().asFile.path, "-c") + names.map { sourceDir.get().file("$it.c").asFile.path })
         }
         exec.exec {
             workingDir = dir
-            commandLine(listOf(tool.get(), "llvm", "llvm-ar", "rcs", "libonig.a") + names.map { "$it.o" })
+            commandLine(listOf(tool, "llvm", "llvm-ar", "rcs", "libonig.a") + names.map { "$it.o" })
         }
     }
 }

@@ -1,6 +1,7 @@
 # Working on dittoCODE
 
-These rules apply to every change, by people and agents alike. Read this file before any other work.
+These rules apply to every change, by people and agents alike. Read this file before any other work, then
+[docs/HANDOVER.md](docs/HANDOVER.md): the repositories, building, publishing, her exe, the architecture and the open work.
 
 ## What it is
 
