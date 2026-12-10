@@ -79,6 +79,11 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     toolkit.shell.Outside.forPerson = true
     // Whatever ends the IDE is kept in a report, and shown as it next opens.
     toolkit.crash.Crashes.install("ide")
+    // An exception out of its start ends the IDE: kept as its crash report, then said as Java says it.
+    Thread.currentThread().uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { thread, failure ->
+        toolkit.crash.Crashes.exception(thread, failure)
+        thread.threadGroup?.uncaughtException(thread, failure) ?: failure.printStackTrace()
+    }
     if (timed) startStep("crash reports installed")
     if (args.firstOrNull() == "--smoke") return smoke(product, Path.of(args[1]), Path.of(args[2]))
     if ("--off-screen" in args) System.setProperty("toolkit.offScreen", "true").also { toolkit.ui.OffScreen.install() }
@@ -127,12 +132,15 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // What the first picture does not need waits until the window has drawn (toolkit.ui.FirstPicture).
     toolkit.ui.FirstPicture.hold()
     val preferences = if (OffScreen.running) null else Preferences(toolkit.files.Product.home().resolve(program.id))
+    // The keys and modules made before the first composition starts: Compose state made on another thread while that
+    // composition's snapshot is open cannot be read in it ("created after the snapshot was taken"), as on a busy machine.
+    val made = parts.join()
     toolkit.ui.host.runApplication {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val state = androidx.compose.runtime.remember {
             if (timed) startStep("composition started")
             card.step(OPENING)
-            ideDocuments(program, scope, preferences, parts.join(), onQuit = ::exitApplication).also { s ->
+            ideDocuments(program, scope, preferences, made, onQuit = ::exitApplication).also { s ->
                 dir?.let { s.openDirectory(it.filePath) }
                 file?.let { s.open(it.filePath) }
                 if (timed) startStep("directory opened")

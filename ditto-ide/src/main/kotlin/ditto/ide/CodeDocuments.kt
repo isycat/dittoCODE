@@ -82,6 +82,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.extension
 import kotlin.io.path.name
 import kotlin.io.path.readBytes
+import toolkit.ui.spell.learnProject
 
 /** A problem a language's own checks find in its text (TOML's, JSON's): from [start] to [end], offsets of the text. */
 private class TextProblem(val start: Int, val end: Int, val error: Boolean, val message: String)

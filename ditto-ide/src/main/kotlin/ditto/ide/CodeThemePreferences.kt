@@ -68,6 +68,11 @@ fun CodeThemePage(modifier: Modifier) {
             Label("How code is coloured in the code and shader editors, and formatted, in every project.".loc, Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
         }
         ScrollColumn(Modifier.weight(1f).fillMaxWidth(), Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            // In a program that embeds the code editors: whose settings and keys they use, its own or dittoCODE's.
+            if (!IdeSettings.inDitto) {
+                SettingsSource()
+                Spacer(Modifier.height(14.dp))
+            }
             Label("Colour theme".loc, style = Theme.type.heading)
             Spacer(Modifier.height(6.dp))
             PreferenceRow(
@@ -144,5 +149,29 @@ fun CodeThemePage(modifier: Modifier) {
                 Spacer(Modifier.weight(1f))
             }
         }
+    }
+}
+
+/** Where the code editors' settings and keys are kept: the program's own, or dittoCODE's, shared with it both ways. */
+@Composable
+private fun SettingsSource() {
+    val ownHome = toolkit.files.Preferences.home().toString().let { home ->
+        System.getProperty("user.home")?.takeIf { home.startsWith(it) }?.let { "~" + home.removePrefix(it) } ?: home
+    }
+    val choices = listOf(false, true)
+    fun name(ditto: Boolean) = if (ditto) "dittoCODE's, in ~/.dittocode".loc else "This program's, in {home}".loc("home" to ownHome)
+    Label("Settings and keys".loc, style = Theme.type.heading)
+    Spacer(Modifier.height(6.dp))
+    PreferenceRow(
+        "Code editor settings".loc, "The settings on this page, the languages files are read in and refactoring choices: this program's own, or dittoCODE's, which a change in either then changes in both".loc,
+        IdeSettings.dittoSettings, name(false), { IdeSettings.chooseDittoSettings(false) },
+    ) {
+        Dropdown(IdeSettings.dittoSettings, choices, ::name, IdeSettings::chooseDittoSettings, Modifier.weight(1f))
+    }
+    PreferenceRow(
+        "Code editor keys".loc, "The code editors' keyboard shortcuts: this program's own, or dittoCODE's, which a change in either then changes in both".loc,
+        IdeSettings.dittoKeys, name(false), { IdeSettings.chooseDittoKeys(false) },
+    ) {
+        Dropdown(IdeSettings.dittoKeys, choices, ::name, IdeSettings::chooseDittoKeys, Modifier.weight(1f))
     }
 }

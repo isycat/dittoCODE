@@ -57,16 +57,22 @@ object CodeFormat {
         else -> null
     }
 
-    private val preferences: Preferences? = runCatching { Preferences.shared() }.getOrNull()
+    /** Where the choice is kept: the program's preferences or dittoCODE's ([ditto.ide.IdeSettings]). */
+    private val preferences: Preferences? get() = ditto.ide.IdeSettings.store
     private const val ON_SAVE_KEY = "ide-format-on-save"
 
     /**
      * Whether each file is formatted as it is saved (Preferences ▸ Code), in every language with a formatter; off unless
      * chosen. Set, it holds for this run alone, as a test sets it; [chooseOnSave] keeps the choice.
      */
-    var onSave: Boolean by mutableStateOf(
-        (preferences?.read(ON_SAVE_KEY) ?: preferences?.read("ide-format-kotlin-on-save"))?.trim() == "true",
-    )
+    var onSave: Boolean by mutableStateOf(kept())
+
+    private fun kept(): Boolean = (preferences?.read(ON_SAVE_KEY) ?: preferences?.read("ide-format-kotlin-on-save"))?.trim() == "true"
+
+    /** Reads the choice again from where it is kept now ([ditto.ide.IdeSettings.store]). */
+    fun reload() {
+        onSave = kept()
+    }
 
     fun chooseOnSave(value: Boolean) {
         onSave = value

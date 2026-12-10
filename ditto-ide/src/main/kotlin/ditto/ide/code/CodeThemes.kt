@@ -31,12 +31,13 @@ object CodeThemes {
     /** A theme to choose: what names it where it is kept, what it is called, where it comes from, and how it is made. */
     class Choice(val id: String, val label: String, val detail: String, val load: () -> CodeTheme)
 
-    private val preferences: Preferences? = runCatching { Preferences.shared() }.getOrNull()
+    /** Where the choices are kept: the program's preferences or dittoCODE's ([ditto.ide.IdeSettings]). */
+    private val preferences: Preferences? get() = ditto.ide.IdeSettings.store
     private const val KEY = "ide-code-theme"
     private const val FONT_KEY = "ide-code-font"
 
     /** Where imported theme files are kept, beside the editor's preferences. */
-    private val imported: Path = toolkit.files.Preferences.home().resolve("code-themes")
+    private val imported: Path get() = ditto.ide.IdeSettings.home.resolve("code-themes")
 
     /** The theme chosen, as it came. */
     private var chosen: CodeTheme by mutableStateOf(Themes.DITTO_DARK)
@@ -112,21 +113,35 @@ object CodeThemes {
     fun ensureLoaded(first: Collection<Language> = emptyList()) {
         if (loaded) return
         loaded = true
-        later {
-            // The kept choice, else the default.
-            val kept = preferences?.read(KEY)?.trim()?.takeIf { it.isNotEmpty() }
-            // A kept choice no longer there (a theme taken out of the list, a deleted file) gives way to the default.
-            val (id, theme) = kept?.let { k -> runCatching { themeFor(k) }.getOrNull()?.let { k to it } }
-                ?: (DEFAULT_ID to runCatching { themeFor(DEFAULT_ID) }.getOrNull())
-            // Its font's faces found before the first view asks for them, off AWT's event thread (CodeFaces.find).
-            runCatching { CodeFaces.find(withChosenFamily(theme?.font ?: DEFAULT_FONT).families) }
-            if (theme != null) {
-                if (first.isEmpty()) colourReady(theme) else colourReady(theme, first)
-                publish { chosen = theme; currentId = id }
-                if (first.isNotEmpty()) colourReady(theme, Language.all - first.toSet(), settle = false)
-            }
-            look()
+        later { loadKept(first) }
+    }
+
+    /**
+     * Reads the choices again from where they are kept now ([ditto.ide.IdeSettings.store]), as the person switches
+     * between the program's settings and dittoCODE's: the background, the font and the theme, made ready off the
+     * interface's thread before it shows.
+     */
+    fun reload() {
+        themeBackground = preferences?.read(BACKGROUND_KEY)?.trim() == "true"
+        fontFamily = preferences?.read(FONT_KEY)?.trim()?.takeIf { it.isNotEmpty() }
+        if (!loaded) return
+        later { loadKept(emptyList()) }
+    }
+
+    private fun loadKept(first: Collection<Language>) {
+        // The kept choice, else the default.
+        val kept = preferences?.read(KEY)?.trim()?.takeIf { it.isNotEmpty() }
+        // A kept choice no longer there (a theme taken out of the list, a deleted file) gives way to the default.
+        val (id, theme) = kept?.let { k -> runCatching { themeFor(k) }.getOrNull()?.let { k to it } }
+            ?: (DEFAULT_ID to runCatching { themeFor(DEFAULT_ID) }.getOrNull())
+        // Its font's faces found before the first view asks for them, off AWT's event thread (CodeFaces.find).
+        runCatching { CodeFaces.find(withChosenFamily(theme?.font ?: DEFAULT_FONT).families) }
+        if (theme != null) {
+            if (first.isEmpty()) colourReady(theme) else colourReady(theme, first)
+            publish { chosen = theme; currentId = id }
+            if (first.isNotEmpty()) colourReady(theme, Language.all - first.toSet(), settle = false)
         }
+        look()
     }
 
     /**
