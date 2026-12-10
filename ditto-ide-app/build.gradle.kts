@@ -4,6 +4,7 @@ import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 import ditto.gradle.linuxFront
+import ditto.gradle.packagingToolJars
 import ditto.gradle.singleFileTask
 
 // dittoCODE: the code editors (ditto-ide) as an application of their own (runIde), run as `./gradlew :ditto-ide-app:run`.
@@ -256,6 +257,8 @@ val packageIde by tasks.registering(Exec::class) {
     // Its first start opens a window: on Linux, on a display of its own where the machine has none.
     val display = ditto.gradle.HeadlessDisplay.of(gradle)
     usesService(display)
+    // The toolkit's desktop program is in the packaging tool's jars: the first start runs on a private desktop of its own on Windows.
+    val tool = packagingToolJars()
     inputs.dir(lib).withPropertyName("jars")
     inputs.dir(icons).withPropertyName("icons")
     inputs.property("modules", javaModules)
@@ -315,7 +318,7 @@ val packageIde by tasks.registering(Exec::class) {
         // Its class cache (Java 25's AOT cache), from a first start off the screen opening this repository's directory
         // (its README's preview drawn, as a directory opens) and then this module's own Main.kt, which ends once the
         // file's first analysis is drawn too.
-        ditto.gradle.ClassArchive.train(image.asFile, "ditto-ide", temporaryDir.resolve("class-cache"), display.get().display()) {
+        ditto.gradle.ClassArchive.train(image.asFile, "ditto-ide", temporaryDir.resolve("class-cache"), display.get().display(), ditto.gradle.ClassArchive.desktopProgram(tool.files, temporaryDir.resolve("desktop"))) {
             listOf("--off-screen", "--timed", repository.asFile.absolutePath, sources.file("main/kotlin/ditto/ide/app/Main.kt").asFile.absolutePath)
         }
         // On macOS, the files it edits declared in its Info.plist, under Open With alone (IdeFiles reads the same table),
