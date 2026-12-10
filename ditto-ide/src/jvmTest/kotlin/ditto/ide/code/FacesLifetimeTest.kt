@@ -15,7 +15,11 @@ class FacesLifetimeTest {
     private val text = "let speed = 4.5; // sparks ".repeat(1_000)
 
     /** Waits until what [thread] was given before now has run: it runs its tasks in order. */
-    private fun drained(thread: java.util.concurrent.ExecutorService) = assertTrue(thread.submit {}.let { runCatching { it.get(60, TimeUnit.SECONDS) }.isSuccess }, "the thread went on")
+    private fun drained(thread: WorkThread) {
+        val done = java.util.concurrent.CountDownLatch(1)
+        thread.execute { done.countDown() }
+        assertTrue(done.await(60, TimeUnit.SECONDS), "the thread went on")
+    }
 
     @Test
     fun aLongLineStillShapingWhenItsFacesCloseStops() {

@@ -253,7 +253,7 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         val folds = kotlin?.let { ditto.ide.code.kotlin.KotlinFolding.regions(Files.readString(it)) }
         // A Rust file's folds, which rust-analyzer finds in the package's native library.
         val rust = Files.walk(dir).use { files -> files.filter { it.toString().endsWith(".rs") }.findFirst().orElse(null) }
-        val rustFolds = rust?.let { ditto.ide.code.languages.RustLanguage.folding.regions(Files.readString(it).replace("\r\n", "\n")) }
+        val rustFolds = rust?.let { ditto.ide.code.languages.RustLanguage.folding?.regions(Files.readString(it).replace("\r\n", "\n")) }
         // Drawn on the interface's thread, its work dispatched there, as the window draws: state other threads change
         // (the code theme made ready, the colouring) is then read on one thread only.
         var scene: androidx.compose.ui.ImageComposeScene? = null

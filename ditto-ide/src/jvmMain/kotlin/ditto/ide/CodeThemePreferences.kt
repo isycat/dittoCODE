@@ -29,6 +29,7 @@ import ditto.ide.code.BundledFonts
 import toolkit.ui.AutoSave
 import toolkit.ui.spell.SpellChecking
 import ditto.ide.code.CodeThemes
+import ditto.ide.code.import
 import ditto.ide.code.CodeFormat
 
 /**

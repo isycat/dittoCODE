@@ -43,7 +43,7 @@ commonmark-gfm-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-str
 commonmark-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
 commonmark-autolink = { module = "org.commonmark:commonmark-ext-autolink", version.ref = "commonmark" }
 commonmark-footnotes = { module = "org.commonmark:commonmark-ext-footnotes", version.ref = "commonmark" }
-intellij-markdown = { module = "org.jetbrains:markdown-jvm", version.ref = "intellij-markdown" }
+intellij-markdown = { module = "org.jetbrains:markdown", version.ref = "intellij-markdown" }
 ktlint-rule-engine = { module = "com.pinterest.ktlint:ktlint-rule-engine", version.ref = "ktlint" }
 ktlint-ruleset-standard = { module = "com.pinterest.ktlint:ktlint-ruleset-standard", version.ref = "ktlint" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
@@ -53,6 +53,7 @@ editor-module-api-ui = { module = "com.isycat:editor-module-api-ui", version.ref
 editor-module-host = { module = "com.isycat:editor-module-host", version.ref = "editor-module-host" }
 editor-module-frame = { module = "com.isycat:editor-module-frame", version.ref = "editor-module-host" }
 toolkit-ui = { module = "com.isycat:toolkit-ui", version.ref = "editor-module-host" }
+toolkit-widgets = { module = "com.isycat:toolkit-widgets", version.ref = "editor-module-host" }
 toolkit-files = { module = "com.isycat:toolkit-files", version.ref = "editor-module-host" }
 toolkit-app-shell = { module = "com.isycat:toolkit-app-shell", version.ref = "editor-module-host" }
 toolkit-libraries = { module = "com.isycat:toolkit-libraries", version.ref = "editor-module-host" }
