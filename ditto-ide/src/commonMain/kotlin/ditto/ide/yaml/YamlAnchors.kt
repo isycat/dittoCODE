@@ -1,5 +1,7 @@
 package ditto.ide.yaml
 
+import kotlin.concurrent.Volatile
+
 /**
  * YAML's anchors (`&name`) and the aliases that name them (`*name`), as IntelliJ IDEA's YAML plugin resolves them
  * (YAMLAnchorReference): an alias names the last anchor of that name before it, in its own document. Read from IntelliJ's

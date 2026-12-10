@@ -18,7 +18,7 @@ internal class YamlPrinter(private val original: String, private val tabWidth: I
     private class Frame(val node: YamlNode, val index: Int, val size: Int)
 
     private val stack = ArrayList<Frame>()
-    private val cache = java.util.IdentityHashMap<YamlNode, Doc>()
+    private val cache = HashMap<YamlNode, Doc>()
     private val printedEmptyLines = HashSet<Int>()
 
     fun print(root: Root): Doc = printChild(root)

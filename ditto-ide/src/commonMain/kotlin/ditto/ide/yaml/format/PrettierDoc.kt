@@ -4,6 +4,14 @@
 // Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide.yaml.format
 
+import ditto.ide.Bundled
+import ditto.ide.code.appendCodePointOf
+import ditto.ide.code.codePointAt
+import ditto.ide.code.codePointText
+import ditto.ide.code.search
+import ditto.ide.text
+import ditto.ide.yaml.charCount
+
 /** A Prettier doc: the layout-independent output of a printer, laid out by [printDocToString]. */
 internal sealed class Doc
 
@@ -78,7 +86,7 @@ private fun Doc.isEmptyText() = this is DText && text.isEmpty()
 
 /** Prettier's propagateBreaks: a hard break inside a group breaks it and every group around it. */
 private fun propagateBreaks(doc: Doc) {
-    val visited = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<DGroup, Boolean>())
+    val visited = HashSet<DGroup>()
     val groupStack = ArrayList<DGroup>()
     fun breakParentGroup() {
         val parent = groupStack.lastOrNull() ?: return
@@ -148,7 +156,7 @@ private class Command(val indent: Indent, val flat: Boolean, val doc: Doc)
 /** Prettier's printDocToString with `\n` line endings and space indentation. */
 internal fun printDocToString(doc: Doc, printWidth: Int): String {
     propagateBreaks(doc)
-    val groupModes = java.util.IdentityHashMap<GroupId, Boolean>()
+    val groupModes = HashMap<GroupId, Boolean>()
     var position = 0
     var shouldRemeasure = false
     val commands = ArrayList<Command>()
@@ -343,20 +351,19 @@ internal fun stringWidth(text: String): Int {
     if (text.all { it in '\u0020'..'\u007F' }) return text.length
     var width = 0
     val input = EmojiWidth.toPatternInput(text)
-    val matcher = EmojiWidth.pattern.matcher(input)
     val removed = StringBuilder()
     var last = 0
-    while (matcher.find()) {
-        removed.append(input, last, matcher.start())
-        width += if (EmojiWidth.isNarrow(EmojiWidth.fromPatternInput(matcher.group()))) 1 else 2
-        last = matcher.end()
+    for (match in EmojiWidth.pattern.findAll(input)) {
+        removed.append(input, last, match.range.first)
+        width += if (EmojiWidth.isNarrow(EmojiWidth.fromPatternInput(match.value))) 1 else 2
+        last = match.range.last + 1
     }
     removed.append(input, last, input.length)
     val rest = EmojiWidth.fromPatternInput(removed.toString())
     var i = 0
     while (i < rest.length) {
-        val cp = rest.codePointAt(i)
-        i += Character.charCount(cp)
+        val cp = codePointAt(rest, i)
+        i += charCount(cp)
         if (cp <= 0x1F || cp in 0x7F..0x9F || cp in 0x300..0x36F || cp in 0xFE00..0xFE0F) continue
         width += if (EmojiWidth.isWide(cp)) 2 else 1
     }
@@ -368,16 +375,15 @@ private object EmojiWidth {
      * emoji-regex is a JS pattern without the `u` flag, written over UTF-16 code units. Java matches code points, so
      * each surrogate unit, in the pattern and in the text, becomes a private-use code point (0xF0000 plus the unit).
      */
-    val pattern: java.util.regex.Pattern by lazy {
-        val source = checkNotNull(EmojiWidth::class.java.getResourceAsStream("/ditto/ide/yaml/emoji-regex.txt")) { "ditto-ide carries emoji-regex.txt" }
-            .use { it.readAllBytes().decodeToString() }.trim()
-        java.util.regex.Pattern.compile(Regex("\\\\u(D[89A-F][0-9A-F]{2})").replace(source) { "\\x{F${it.groupValues[1]}}" })
+    val pattern: Regex by lazy {
+        val source = checkNotNull(Bundled.text("yaml/emoji-regex.txt")) { "ditto-ide carries emoji-regex.txt" }.trim()
+        Regex(Regex("\\\\u(D[89A-F][0-9A-F]{2})").replace(source) { codePointText(0xF0000 + it.groupValues[1].toInt(16)) })
     }
 
     fun toPatternInput(text: String): String {
         if (text.none { it.isSurrogate() }) return text
         val sb = StringBuilder(text.length + 8)
-        for (c in text) if (c.isSurrogate()) sb.appendCodePoint(0xF0000 + c.code) else sb.append(c)
+        for (c in text) if (c.isSurrogate()) sb.appendCodePointOf(0xF0000 + c.code) else sb.append(c)
         return sb.toString()
     }
 
@@ -385,9 +391,9 @@ private object EmojiWidth {
         val sb = StringBuilder(text.length)
         var i = 0
         while (i < text.length) {
-            val cp = text.codePointAt(i)
-            i += Character.charCount(cp)
-            if (cp in 0xFD800..0xFDFFF) sb.append((cp - 0xF0000).toChar()) else sb.appendCodePoint(cp)
+            val cp = codePointAt(text, i)
+            i += charCount(cp)
+            if (cp in 0xFD800..0xFDFFF) sb.append((cp - 0xF0000).toChar()) else sb.appendCodePointOf(cp)
         }
         return sb.toString()
     }
@@ -412,8 +418,8 @@ private object EmojiWidth {
 
     /** Whether [emoji] is a single code point that narrow-emojis lists. */
     fun isNarrow(emoji: String): Boolean {
-        if (emoji.isEmpty() || emoji.codePointCount(0, emoji.length) != 1) return false
-        return NARROW.binarySearch(emoji.codePointAt(0)) >= 0
+        if (emoji.isEmpty() || emoji.length != charCount(codePointAt(emoji, 0))) return false
+        return NARROW.search(codePointAt(emoji, 0)) >= 0
     }
 
     /** get-east-asian-width's fullwidth and wide ranges, merged, as inclusive pairs. */

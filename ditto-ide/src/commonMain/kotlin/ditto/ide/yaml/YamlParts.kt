@@ -46,7 +46,7 @@ internal object YamlParts {
                 // A line ends the runs deeper than it.
                 var deeper = if (indent >= DEEPEST - 1) 0L else active and (-1L shl (indent + 1))
                 while (deeper != 0L) {
-                    end(java.lang.Long.numberOfTrailingZeros(deeper))
+                    end(deeper.countTrailingZeroBits())
                     deeper = deeper and (deeper - 1)
                 }
                 if (indent < DEEPEST) {
@@ -67,7 +67,7 @@ internal object YamlParts {
                 }
             }
         }
-        while (active != 0L) end(java.lang.Long.numberOfTrailingZeros(active))
+        while (active != 0L) end(active.countTrailingZeroBits())
         if (best < 0) return null
         val span = bestLast - bestFirst
         val count = minOf(parts, span / minPart)

@@ -2,6 +2,11 @@
 // Copyright Eemeli Aro <eemeli@gmail.com>. Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide.yaml.format
 
+import ditto.ide.code.appendCodePointOf
+import ditto.ide.code.hex
+import ditto.ide.yaml.isStackOverflow
+import kotlin.math.pow
+
 /** A composed node: yaml's Scalar, Alias, YAMLMap or YAMLSeq. */
 /** What a collection holds: a node, or a key and value. */
 internal sealed interface YItem
@@ -244,10 +249,36 @@ private fun jsParseInt(s: String, radix: Int): Double {
     var negative = false
     if (i < s.length && (s[i] == '+' || s[i] == '-')) negative = s[i++] == '-'
     val start = i
-    while (i < s.length && Character.digit(s[i], radix) >= 0) i++
+    while (i < s.length && s[i].digitToIntOrNull(radix) != null) i++
     if (i == start) return Double.NaN
-    val n = java.math.BigInteger(s.substring(start, i), radix).toDouble()
+    val n = digitsToDouble(s.substring(start, i), radix)
     return if (negative) -n else n
+}
+
+/**
+ * The number [digits] (all of [radix]) name, rounded to the nearest double, ties to even. Radix 10 is the text's own
+ * conversion; the others read as a power of two (2, 4, 8, 16, 32), whose bits are exact.
+ */
+private fun digitsToDouble(digits: String, radix: Int): Double {
+    if (radix == 10) return digits.toDouble()
+    require(radix and (radix - 1) == 0) { "radix $radix is not a power of two" }
+    val width = radix.countTrailingZeroBits()
+    val bits = BooleanArray(digits.length * width)
+    for ((n, c) in digits.withIndex()) {
+        val digit = c.digitToInt(radix)
+        for (b in 0 until width) bits[n * width + b] = (digit shr (width - 1 - b)) and 1 == 1
+    }
+    val first = bits.indexOf(true)
+    if (first < 0) return 0.0
+    val length = bits.size - first
+    var mantissa = 0L
+    for (b in first until first + minOf(length, 53)) mantissa = (mantissa shl 1) or (if (bits[b]) 1L else 0L)
+    if (length <= 53) return mantissa.toDouble()
+    val roundBit = bits[first + 53]
+    var sticky = false
+    for (b in first + 54 until bits.size) if (bits[b]) { sticky = true; break }
+    if (roundBit && (sticky || mantissa and 1L == 1L)) mantissa++
+    return mantissa.toDouble() * 2.0.pow(length - 53)
 }
 
 private val FLOAT_PREFIX = Regex("^[+-]?(?:Infinity|[0-9]+(?:\\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?)")
@@ -284,8 +315,8 @@ private fun decodeUriComponent(s: String): String {
     fun malformed(): Nothing = throw IllegalArgumentException("URIError: URI malformed")
     fun byteAt(i: Int): Int {
         if (i + 2 >= s.length || s[i] != '%') malformed()
-        val h = Character.digit(s[i + 1], 16)
-        val l = Character.digit(s[i + 2], 16)
+        val h = (s[i + 1].digitToIntOrNull(16) ?: -1)
+        val l = (s[i + 2].digitToIntOrNull(16) ?: -1)
         if (h < 0 || l < 0) malformed()
         return h * 16 + l
     }
@@ -316,7 +347,7 @@ private fun decodeUriComponent(s: String): String {
             i += 3
         }
         if (cp < intArrayOf(0, 0x80, 0x800, 0x10000)[n] || cp > 0x10FFFF || cp in 0xD800..0xDFFF) malformed()
-        out.appendCodePoint(cp)
+        out.appendCodePointOf(cp)
     }
     return out.toString()
 }
@@ -713,7 +744,8 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
                 if (anchor != null) node.anchor = anchor.source.substring(1)
             } catch (e: RuntimeException) {
                 error(token, e.message ?: e.toString())
-            } catch (e: StackOverflowError) {
+            } catch (e: Error) {
+                if (!isStackOverflow(e)) throw e
                 error(token, "Maximum call stack size exceeded")
             }
             else -> {
@@ -1197,9 +1229,9 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
                 } else if (next == 'x' || next == 'u' || next == 'U') {
                     val length = if (next == 'x') 2 else if (next == 'u') 4 else 8
                     val cc2 = source.substring(minOf(i + 1, source.length), minOf(i + 1 + length, source.length))
-                    val code = if (cc2.length == length && cc2.all { Character.digit(it, 16) >= 0 }) cc2.toLong(16) else -1L
+                    val code = if (cc2.length == length && cc2.all { it.digitToIntOrNull(16) != null }) cc2.toLong(16) else -1L
                     if (code in 0..0x10FFFF) {
-                        res.appendCodePoint(code.toInt())
+                        res.appendCodePointOf(code.toInt())
                     } else {
                         onError(i - 1, "Invalid escape sequence ${source.substring(i - 1, minOf(source.length, i + 1 + length))}")
                         res.append(source, i - 1, minOf(source.length, i + 1 + length))
@@ -1411,7 +1443,7 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
                 '\n' -> append("\\n")
                 '\r' -> append("\\r")
                 '\t' -> append("\\t")
-                else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
+                else -> if (c < ' ') append("\\u").append(hex(c.code, 4).lowercase()) else append(c)
             }
             append('"')
         }

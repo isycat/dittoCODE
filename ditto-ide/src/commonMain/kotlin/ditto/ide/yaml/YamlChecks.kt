@@ -35,7 +35,8 @@ object YamlChecks {
         } catch (_: RuntimeException) {
             // The server catches what its parser throws and gives nothing then.
             return emptyList()
-        } catch (_: StackOverflowError) {
+        } catch (failure: Error) {
+            if (!isStackOverflow(failure)) throw failure
             return emptyList()
         }
         val lines = Lines(source)

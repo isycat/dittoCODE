@@ -4,6 +4,7 @@ package ditto.ide.yaml
 
 import ditto.ide.code.FoldRegion
 import ditto.ide.code.FoldingProvider
+import ditto.ide.code.parallelMap
 import ditto.ide.yaml.YamlElements.COMPOUND
 import ditto.ide.yaml.YamlElements.EOL_ELEMENTS
 import ditto.ide.yaml.YamlElements.SCALARS
@@ -13,6 +14,7 @@ import ditto.ide.yaml.YamlTokenTypes.EOL
 import ditto.ide.yaml.YamlTokenTypes.INDENT
 import ditto.ide.yaml.YamlTokenTypes.SCALAR_EOL
 import ditto.ide.yaml.YamlTokenTypes.TEXT
+import kotlinx.atomicfu.atomic
 
 /**
  * YAML's fold regions as IntelliJ IDEA finds them (its YAMLFoldingBuilder, with its folding settings at their defaults,
@@ -70,10 +72,10 @@ object YamlFolding : FoldingProvider {
         var collection = -1
         // Once one part does not hold, the others stop.
         val given = cancelled
-        val abandoned = java.util.concurrent.atomic.AtomicBoolean()
+        val abandoned = Flag()
         val cancelled = {
             given()
-            if (abandoned.get()) throw Abandoned()
+            if (abandoned.raised) throw Abandoned()
         }
         fun part(task: Int): Part? {
             // Each part reads the text through a reader of its own.
@@ -118,14 +120,14 @@ object YamlFolding : FoldingProvider {
         part(0) ?: return null
         part(1) ?: return null
         val read = try {
-            java.util.stream.IntStream.range(2, at.size + 1).parallel().mapToObj { task ->
+            parallelMap(at.size - 1) { index ->
                 try {
-                    part(task).also { if (it == null) abandoned.set(true) }
+                    part(index + 2).also { if (it == null) abandoned.raise() }
                 } catch (failure: Throwable) {
-                    abandoned.set(true)
+                    abandoned.raise()
                     throw failure
                 }
-            }.toList()
+            }
         } catch (_: Abandoned) {
             return null
         }
@@ -153,7 +155,16 @@ object YamlFolding : FoldingProvider {
     }
 
     /** A part read side by side stopped, as another did not hold. */
-    private class Abandoned : RuntimeException(null, null, false, false)
+    private class Abandoned : RuntimeException()
+
+    /** A flag the parts' threads raise, to stop each other. */
+    private class Flag {
+        private val flag = atomic(false)
+        val raised: Boolean get() = flag.value
+        fun raise() {
+            flag.value = true
+        }
+    }
 
     /**
      * The regions under the tree's composite nodes, read from its arrays with no node made but for a region's
@@ -236,13 +247,13 @@ object YamlFolding : FoldingProvider {
             var seen = 0
             for ((i, each) in order.withIndex()) if (each is Int && ++seen % sideBySide == 0 && seen / sideBySide < parts) cuts[seen / sideBySide] = i + 1
             cuts[parts] = order.size
-            val found = java.util.stream.IntStream.range(0, parts).parallel().mapToObj { p ->
+            val found = parallelMap(parts) { p ->
                 val part = ArrayList<FoldRegion>()
                 // Each part reads the text through a reader of its own.
                 val walk = Walk(tree, ownReader(text), cancelled, sideBySide, shift).also { it.documents = documents; it.collection = collection; it.added = added }
                 for (i in cuts[p] until cuts[p + 1]) order[i].let { if (it is FoldRegion) part += it else walk.collect(it as Int, part) }
                 part
-            }.toList()
+            }
             for (part in found) out += part
         }
 
@@ -329,7 +340,7 @@ object YamlFolding : FoldingProvider {
 
     // Parts a big text is read in side by side, and the fewest characters each holds.
     // One core reads nothing side by side.
-    private val PARTS = Runtime.getRuntime().availableProcessors().let { if (it < 2) 0 else 2 * it }
+    private val PARTS = availableProcessors().let { if (it < 2) 0 else 2 * it }
     private const val MIN_PART = 1 shl 20
 
     private fun isValue(node: YamlNode) = node.type in YamlElements.VALUES
@@ -391,7 +402,7 @@ object YamlFolding : FoldingProvider {
 
     /** A compound value's text (YAMLCompoundValueImpl and its kinds), as a key's is read. */
     private fun compoundTextValue(node: YamlNode, text: CharSequence): String {
-        val hash = Integer.toHexString(node.text(text).hashCode())
+        val hash = node.text(text).hashCode().toUInt().toString(16)
         return when (node.type) {
             YamlElements.SEQUENCE, YamlElements.ARRAY -> "<sequence:$hash>"
             YamlElements.MAPPING, YamlElements.HASH -> "<mapping:$hash>"

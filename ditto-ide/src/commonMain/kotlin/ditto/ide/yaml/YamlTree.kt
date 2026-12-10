@@ -9,6 +9,10 @@ import ditto.ide.yaml.YamlTokenTypes.INDENT
 import ditto.ide.yaml.YamlTokenTypes.SCALAR_EOL
 import ditto.ide.yaml.YamlTokenTypes.TEXT
 import ditto.ide.yaml.YamlTokenTypes.WHITESPACE
+import kotlin.concurrent.Volatile
+import kotlin.jvm.JvmInline
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
 
 /** The kinds of node IntelliJ IDEA's YAML parser makes (its YAMLElementTypes, idea/253.30387.90). */
 /** A set of YAML kinds, as a mask of their [YamlType.bit]s: asking whether one holds a kind costs an `and`. */
@@ -63,8 +67,9 @@ internal object YamlKinds {
         return number
     }
 
-    @Synchronized
-    private fun add(type: YamlType) {
+    private val adding = reentrantLock()
+
+    private fun add(type: YamlType) = adding.withLock {
         kinds = kinds.copyOf().also { it[type.number] = type }
     }
 
@@ -109,7 +114,7 @@ internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}, val le
     }
 
     init {
-        val lexer = YamlLexer(null as java.io.Reader?)
+        val lexer = YamlLexer()
         lexer.cleanMyState()
         lexer.reset(text, 0, text.length, 0)
         val textKind = YamlKinds.of(TEXT)
@@ -138,7 +143,7 @@ internal class YamlTokens(text: CharSequence, cancelled: () -> Unit = {}, val le
             if (lexer.tokenStart < length && end > length) crossed = true
             if (end == checkAt && type === EOL) {
                 atCheck = lexer.stateCopy()
-                fresh = YamlLexer(null as java.io.Reader?).also {
+                fresh = YamlLexer().also {
                     it.cleanMyState()
                     it.reset(text, checkAt, text.length, 0)
                 }
@@ -442,8 +447,8 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
         fun drop() {
             live()
             val at = startOf(number)
-            System.arraycopy(entries, at + 1, entries, at, size - at - 1)
-            System.arraycopy(lexemes, at + 1, lexemes, at, size - at - 1)
+            entries.copyInto(entries, at, at + 1, size)
+            lexemes.copyInto(lexemes, at, at + 1, size)
             size--
             letGo(number)
         }
