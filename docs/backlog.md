@@ -27,14 +27,34 @@ blocks, lands and is built.
 - id: IDE-96
   title: Opening a build with Kotlin/Native targets shows no false Gradle error
   area: ide
-  status: pushed
+  status: done
+  commit: 9c136b4
+  built: 'installed 1c5617c5, 12-10 18:39:30 (her PC), exe 18:38:16'
   owner: dittoCODE thread "Fix false Gradle error on opening dittoCODE" (12-10)
   priority: P0
   difficulty: 2
   model: opus
   spec: 'Pipeline check 12-10, her exe 2b5e3eef: opening the dittoCODE directory shows a Gradle error over the editor about :ditto-commonmark. Zero false errors: read the build as a terminal would.'
   accept: 'No unresolved-configuration failure for a build with native targets (this repository, the multiplatform fixture with linuxX64); her installed exe opens dittoCODE with no Gradle error.'
-  notes: 'Cause (tested): the IDE model reads each native compilation''s compile task libraries, which hold the Kotlin/Native distribution''s, mapped from downloadKotlinNativeDistribution''s output; Gradle refuses that before the task ran ("Querying the mapped value of task ... nativeDirectoryLocation before ... has completed is not supported"). Every native compilation of all four KMP modules failed so. Fix: a native compilation''s libraries beyond its configuration are read from its cinterop tasks (its own and its associated compilations''); the distribution''s stay the target line''s. Running the download task at open was tried and rejected: it downloads LLVM and sysroots (about 1 GB) on first open. GradleBuildsTest.aMultiplatformBuildResolvesEveryFile now has a linuxX64 target and asserts no unresolved configuration: fails before the fix, passes after.'
+  notes: 'Cause (tested): the IDE model reads each native compilation''s compile task libraries, which hold the Kotlin/Native distribution''s, mapped from downloadKotlinNativeDistribution''s output; Gradle refuses that before the task ran ("Querying the mapped value of task ... nativeDirectoryLocation before ... has completed is not supported"). Every native compilation of all four KMP modules failed so. Fix: a native compilation''s libraries beyond its configuration are read from its cinterop tasks (its own and its associated compilations''); the distribution''s stay the target line''s. Running the download task at open was tried and rejected: it downloads LLVM and sysroots (about 1 GB) on first open. GradleBuildsTest.aMultiplatformBuildResolvesEveryFile now has a linuxX64 target and asserts no unresolved configuration: fails before the fix, passes after. Her PC 12-10: installed exe 1c5617c5 --check-resolution D:\w\dittoCODE (no window, 153 s, Gradle read 43.8 s): no unresolved configuration, no downloadKotlinNativeDistribution error; ditto-commonmark''s files 0 errors.'
+- id: IDE-97
+  title: ditto-ide's jvmTest sees ditto-ide's internal code, with no false errors
+  area: ide
+  status: open
+  priority: P0
+  difficulty: 2
+  model: opus
+  spec: 'Found 12-10 by IDE-96''s check on her PC (exe 1c5617c5, --check-resolution D:\w\dittoCODE): 44 files of ditto-ide/src/jvmTest, 531 errors, almost all INVISIBLE_REFERENCE (the tests are not given the internals of ditto-ide''s main since it became multiplatform, dfecbeb); TableInputTest.kt also 5 UNRESOLVED_REFERENCE (line 20 setComposingText). Gradle compiles them, so these are false errors.'
+  accept: '--check-resolution of the dittoCODE directory: 0 errors in ditto-ide/src/jvmTest, on her installed exe.'
+- id: IDE-98
+  title: Code in a directory added to a native target's compilation sees that target's cinterop bindings
+  area: ide
+  status: open
+  priority: P0
+  difficulty: 2
+  model: opus
+  spec: 'Found 12-10 by IDE-96''s check on her PC: ditto-ide-oniguruma/src/onigurumaNative/kotlin/ditto/ide/textmate/Oniguruma.native.kt, 48 errors from "Unresolved reference ''onig''" (lines 3-5). The directory is added to each native target''s main; the model now gives the cinterop klib (9c136b4) but the file is not analysed with it (the klib may be missing until built, or the directory not matched to the compilation).'
+  accept: '--check-resolution of the dittoCODE directory: 0 errors in Oniguruma.native.kt, on her installed exe.'
 - id: IDE-95
   title: Publish ditto-ide-module 0.7.0 on editor module host 0.12.0
   area: ide
