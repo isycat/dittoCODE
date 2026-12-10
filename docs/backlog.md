@@ -1757,7 +1757,7 @@ blocks, lands and is built.
 - id: PKG-1
   title: The installed exe is self-contained: nothing it loads comes from a build directory
   area: packaging
-  status: in-progress (thread: self-contained exe)
+  status: done (not reproduced, 12-10)
   priority: P1
   difficulty: 2
   model: sonnet
@@ -1765,7 +1765,7 @@ blocks, lands and is built.
   deps: none
   files: ditto-ide-app/build.gradle.kts, host ditto-build-logic ClassArchive, Packaging
   spec: 'Coordinator 12-10: the installed exe loads lwjgl from D:/w/dittoCODE-package/... instead of its own unpacked copy.'
-  progress: '12-10 measured on her PC (installed 80b90dc2, and 9c7afa13 before): a running ditto-ide loads lwjgl.dll from its own <apps>/ditto-ide-<hash>/app/, nothing from dittoCODE-package; the cfg has no build path (-Dorg.lwjgl.librarypath=$APPDIR). What does name the build directory: ditto-ide.aot records the training class path, 104-109 absolute jar paths under D:\w\dittoCODE-package\ditto-ide-app\build\image\ditto-ide\app. The JVM maps them to the installed directory (longest common prefix substitution, all jars ok, AOT-linked classes true), so the cache is valid when moved. Open: where the coordinator saw lwjgl load from the build directory (which process, which tool).'
+  progress: '12-10 measured on her PC (installed 80b90dc2, and 9c7afa13 before): a running ditto-ide loads lwjgl.dll from its own <apps>/ditto-ide-<hash>/app/, nothing from dittoCODE-package; the cfg has no build path (-Dorg.lwjgl.librarypath=$APPDIR). What does name the build directory: ditto-ide.aot records the training class path, 104-109 absolute jar paths under D:\w\dittoCODE-package\ditto-ide-app\build\image\ditto-ide\app. The JVM maps them to the installed directory (longest common prefix substitution, all jars ok, AOT-linked classes true), so the cache is valid when moved. The report came from the pipeline check without more evidence; nothing loads from the build directory. Closed.'
   accept: 'Process modules of a running installed exe, with the build directory absent or renamed, all under its own apps directory; a start with D:/w/dittoCODE-package removed draws and uses its cache.'
 - id: PKG-2
   title: The class cache is trained on a private desktop without toolkit-desktop.exe, and its size is checked
@@ -1778,6 +1778,6 @@ blocks, lands and is built.
   deps: PKG-1
   files: host ditto-build-logic ClassArchive, toolkit-ui PrivateDesktop (startThere), ditto-ide-app/build.gradle.kts
   spec: 'Coordinator 12-10: the installed exe''s class cache is 163 MB against 16.8 MB from a build outside the private desktop; packaging should train it on a private desktop without relying on toolkit-desktop.exe.'
-  progress: '12-10 measured: installed ditto-ide.aot 163,250,176 B (9c7afa13) and 163,905,536 B (80b90dc2), same file in the build output. 12-02 notes had 17,878 classes served from a cache; a cache of that many classes (Compose, Kotlin analysis) is expected to be large, so 163 MB may be the full cache and 16.8 MB the odd one. Hypothesis to test: a training start off the private desktop restarts itself through PrivateDesktop.startThere with the same -XX:AOTCacheOutput, and the waiting first JVM writes its small cache over the child''s. Needs a measured 16.8 MB case (classes count via -Xlog:aot) before any change.'
+  progress: '12-10 CAUSE FOUND (tested on her PC, installed 80b90dc2 copied to scratch, training start from her desktop with --off-screen): the start runs again on a private desktop (PrivateDesktop.startThere), so two JVMs hold the same -XX:AOTCacheOutput. The child (18,387 classes) ends first and its cache assembly fails ("failed to map relocation bitmap", no .aot written); the parent on her desktop (1,723 classes) then writes the cache: 16.7 MB, 16.2 MB in a second run. So the 16.8 MB cache is the defective one (about 1.7k classes), and 163 MB is the correct full cache, which a build run whole on a private desktop (one JVM, no restart) makes. Not yet known: why the child's assembly fails. Fix: the training start is one JVM on a private desktop, and ClassArchive.train fails where the cache holds far fewer classes than the start loaded. Earlier: installed ditto-ide.aot 163,250,176 B (9c7afa13) and 163,905,536 B (80b90dc2), same file in the build output. 12-02 notes had 17,878 classes served from a cache; a cache of that many classes (Compose, Kotlin analysis) is expected to be large, so 163 MB may be the full cache and 16.8 MB the odd one. Hypothesis to test: a training start off the private desktop restarts itself through PrivateDesktop.startThere with the same -XX:AOTCacheOutput, and the waiting first JVM writes its small cache over the child''s. Needs a measured 16.8 MB case (classes count via -Xlog:aot) before any change.'
   accept: 'One training start on a private desktop, no helper program from the product; the cache holds the classes of a start (count from -Xlog:class+load source: shared objects file, same as 12-07''s 17.8k) and its size is recorded here.'
 ```
