@@ -1,0 +1,3 @@
+package = ditto.ide.textmate.onig
+headers = oniguruma.h
+staticLibraries = libonig.a

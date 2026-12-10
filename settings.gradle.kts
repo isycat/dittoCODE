@@ -57,5 +57,7 @@ include(":ditto-ide")
 include(":ditto-ide-native")
 // What a host in another runtime calls of ditto-ide: Kotlin checked in the JVM (docs/module-bridge.md in the host).
 include(":ditto-ide-services")
+// Oniguruma built for the native targets: the TextMate grammars' expressions in a native dittoCODE.
+include(":ditto-ide-oniguruma")
 include(":ditto-ide-module")
 include(":ditto-ide-app")
