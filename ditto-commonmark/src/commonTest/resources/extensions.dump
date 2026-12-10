@@ -1,0 +1,371 @@
+### 1
+Document
+  Paragraph @ 0:0@0+25
+    Text literal="Text" @ 0:0@0+4
+    FootnoteReference label="1" @ 0:4@4+4
+    Text literal=" and more" @ 0:8@8+9
+    FootnoteReference label="note" @ 0:17@17+7
+    Text literal="." @ 0:24@24+1
+  FootnoteDefinition label="1" @ 2:0@27+16
+    Paragraph @ 2:6@33+10
+      Text literal="The first." @ 2:6@33+10
+  FootnoteDefinition label="note" @ 3:0@44+21 4:0@66+23 6:0@91+27
+    Paragraph @ 3:9@53+12 4:4@70+19
+      Text literal="A longer one" @ 3:9@53+12
+      SoftLineBreak
+      Text literal="with a second line." @ 4:4@70+19
+    Paragraph @ 6:4@95+23
+      Text literal="And a second paragraph." @ 6:4@95+23
+### 2
+Document
+  Paragraph @ 0:0@0+29
+    Text literal="[^missing] has no definition." @ 0:0@0+29
+### 3
+Document
+  FootnoteDefinition label="a" @ 0:0@0+9
+    Paragraph @ 0:6@6+3
+      Text literal="one" @ 0:6@6+3
+  FootnoteDefinition label="b" @ 1:0@10+9
+    Paragraph @ 1:6@16+3
+      Text literal="two" @ 1:6@16+3
+  Paragraph @ 3:0@21+8
+    FootnoteReference label="a" @ 3:0@21+4
+    FootnoteReference label="b" @ 3:4@25+4
+### 4
+Document
+  Paragraph @ 0:0@0+7
+    FootnoteReference label="x" @ 0:0@0+4
+    Text literal="[y]" @ 0:4@4+3
+  FootnoteDefinition label="x" @ 2:0@9+14 3:0@24+9
+    Paragraph @ 2:6@15+8 3:0@24+9
+      Text literal="footnote" @ 2:6@15+8
+      SoftLineBreak
+      Text literal="[y]: /url" @ 3:0@24+9
+### 5
+Document
+  Paragraph @ 0:0@0+13
+    Link destination="/inline" title=null @ 0:0@0+13
+      Text literal="^x" @ 0:1@1+2
+  FootnoteDefinition label="x" @ 2:0@15+14
+    Paragraph @ 2:6@21+8
+      Text literal="footnote" @ 2:6@21+8
+### 6
+Document
+  Paragraph @ 0:0@0+5
+    Text literal="!" @ 0:0@0+1
+    FootnoteReference label="x" @ 0:1@1+4
+  FootnoteDefinition label="x" @ 2:0@7+14
+    Paragraph @ 2:6@13+8
+      Text literal="footnote" @ 2:6@13+8
+### 7
+Document
+  Paragraph @ 0:0@0+23 1:0@24+12
+    Text literal="[^ x]: not a definition" @ 0:0@0+23
+    SoftLineBreak
+    Text literal="[^]: neither" @ 1:0@24+12
+### 8
+Document
+  BlockQuote @ 0:0@0+18
+    FootnoteDefinition label="q" @ 0:2@2+16
+      Paragraph @ 0:8@8+10
+        Text literal="in a quote" @ 0:8@8+10
+  Paragraph @ 2:0@20+4
+    FootnoteReference label="q" @ 2:0@20+4
+### 9
+Document
+  Paragraph @ 0:0@0+37
+    Text literal="Inline^[a footnote " @ 0:0@0+19
+    Emphasis delimiter="*" @ 0:19@19+6
+      Text literal="with" @ 0:20@20+4
+    Text literal=" text] here." @ 0:25@25+12
+### 10
+Document
+  FootnoteDefinition label="1" @ 0:0@0+10 1:0@11+12
+    Paragraph @ 0:6@6+4 1:0@11+12
+      Text literal="lazy" @ 0:6@6+4
+      SoftLineBreak
+      Text literal="continuation" @ 1:0@11+12
+  BulletList marker="-" tight=true @ 2:0@24+6
+    ListItem markerIndent=0 contentIndent=2 @ 2:0@24+6
+      Paragraph @ 2:2@26+4
+        Text literal="list" @ 2:2@26+4
+### 11
+Document
+  BulletList marker="-" tight=true @ 0:0@0+10 1:0@11+10 2:0@22+14 3:0@37+17 4:0@55+5 5:0@61+12 6:0@74+13
+    ListItem markerIndent=0 contentIndent=2 @ 0:0@0+10
+      TaskListItemMarker checked=false
+      Paragraph @ 0:2@2+8
+        Text literal="open" @ 0:2@2+8
+    ListItem markerIndent=0 contentIndent=2 @ 1:0@11+10
+      TaskListItemMarker checked=true
+      Paragraph @ 1:2@13+8
+        Text literal="done" @ 1:2@13+8
+    ListItem markerIndent=0 contentIndent=2 @ 2:0@22+14
+      TaskListItemMarker checked=true
+      Paragraph @ 2:2@24+12
+        Text literal="done too" @ 2:2@24+12
+    ListItem markerIndent=0 contentIndent=3 @ 3:0@37+17
+      TaskListItemMarker checked=false
+      Paragraph @ 3:3@40+14
+        Text literal="two spaces" @ 3:3@40+14
+    ListItem markerIndent=0 contentIndent=2 @ 4:0@55+5
+      Paragraph @ 4:2@57+3
+        Text literal="[ ]" @ 4:2@57+3
+    ListItem markerIndent=0 contentIndent=2 @ 5:0@61+12
+      Paragraph @ 5:2@63+10
+        Text literal="[] not one" @ 5:2@63+10
+    ListItem markerIndent=0 contentIndent=2 @ 6:0@74+13
+      Paragraph @ 6:2@76+11
+        Text literal="[x]no space" @ 6:2@76+11
+### 12
+Document
+  OrderedList markerDelimiter="." markerStartNumber=1 tight=true @ 0:0@0+14 1:0@15+11
+    ListItem markerIndent=0 contentIndent=3 @ 0:0@0+14
+      TaskListItemMarker checked=true
+      Paragraph @ 0:3@3+11
+        Text literal="ordered" @ 0:3@3+11
+    ListItem markerIndent=0 contentIndent=3 @ 1:0@15+11
+      TaskListItemMarker checked=false
+      Paragraph @ 1:3@18+8
+        Text literal="item" @ 1:3@18+8
+  BulletList marker="*" tight=false @ 3:0@28+11 5:0@41+6
+    ListItem markerIndent=0 contentIndent=2 @ 3:0@28+11 5:0@41+6
+      TaskListItemMarker checked=false
+      Paragraph @ 3:2@30+9
+        Text literal="loose" @ 3:2@30+9
+      Paragraph @ 5:2@43+4
+        Text literal="more" @ 5:2@43+4
+### 13
+Document
+  BulletList marker="-" tight=true @ 0:0@0+14 1:0@15+23
+    ListItem markerIndent=0 contentIndent=2 @ 0:0@0+14
+      BlockQuote @ 0:2@2+12
+        Paragraph @ 0:4@4+10
+          Text literal="[x] quoted" @ 0:4@4+10
+    ListItem markerIndent=0 contentIndent=2 @ 1:0@15+23
+      TaskListItemMarker checked=true
+      Paragraph @ 1:2@17+21
+        Emphasis delimiter="*" @ 1:6@21+10
+          Text literal="emphasis" @ 1:7@22+8
+        Text literal=" " @ 1:16@31+1
+        Code literal="code" @ 1:17@32+6
+### 14
+Document
+  TableBlock @ 0:0@0+13 1:0@14+13 2:0@28+13 3:0@42+5 4:0@48+21
+    TableHead @ 0:0@0+13
+      TableRow @ 0:0@0+13
+        TableCell header=true alignment=LEFT width=3 @ 0:1@1+3
+          Text literal="a" @ 0:2@2+1
+        TableCell header=true alignment=CENTER width=3 @ 0:5@5+3
+          Text literal="b" @ 0:6@6+1
+        TableCell header=true alignment=RIGHT width=3 @ 0:9@9+3
+          Text literal="c" @ 0:10@10+1
+    TableBody @ 2:0@28+13 3:0@42+5 4:0@48+21
+      TableRow @ 2:0@28+13
+        TableCell header=false alignment=LEFT width=3 @ 2:1@29+3
+          Text literal="1" @ 2:2@30+1
+        TableCell header=false alignment=CENTER width=3 @ 2:5@33+3
+          Text literal="2" @ 2:6@34+1
+        TableCell header=false alignment=RIGHT width=3 @ 2:9@37+3
+          Text literal="3" @ 2:10@38+1
+      TableRow @ 3:0@42+5
+        TableCell header=false alignment=LEFT width=3 @ 3:1@43+3
+          Text literal="x" @ 3:2@44+1
+        TableCell header=false alignment=CENTER width=3
+        TableCell header=false alignment=RIGHT width=3
+      TableRow @ 4:0@48+21
+        TableCell header=false alignment=LEFT width=3 @ 4:1@49+3
+          Text literal="y" @ 4:2@50+1
+        TableCell header=false alignment=CENTER width=3 @ 4:5@53+3
+          Text literal="z" @ 4:6@54+1
+        TableCell header=false alignment=RIGHT width=3 @ 4:9@57+3
+          Text literal="w" @ 4:10@58+1
+### 15
+Document
+  TableBlock @ 0:0@0+3 1:0@4+3 2:0@8+6
+    TableHead @ 0:0@0+3
+      TableRow @ 0:0@0+3
+        TableCell header=true alignment=null width=1 @ 0:0@0+1
+          Text literal="a" @ 0:0@0+1
+        TableCell header=true alignment=null width=1 @ 0:2@2+1
+          Text literal="b" @ 0:2@2+1
+    TableBody @ 2:0@8+6
+      TableRow @ 2:0@8+6
+        TableCell header=false alignment=null width=1 @ 2:0@8+1
+          Text literal="`" @ 2:0@8+1
+        TableCell header=false alignment=null width=1 @ 2:2@10+1
+          Text literal="`" @ 2:2@10+1
+### 16
+Document
+  TableBlock @ 0:0@0+5 1:0@6+7
+    TableHead @ 0:0@0+5
+      TableRow @ 0:0@0+5
+        TableCell header=true alignment=null width=3 @ 0:1@1+3
+          Text literal="a" @ 0:2@2+1
+  Paragraph @ 3:0@15+5
+    Text literal="| b |" @ 3:0@15+5
+### 17
+Document
+  Paragraph @ 0:0@0+4
+    Text literal="Para" @ 0:0@0+4
+  TableBlock @ 1:0@5+5 2:0@11+5 3:0@17+5
+    TableHead @ 1:0@5+5
+      TableRow @ 1:0@5+5
+        TableCell header=true alignment=null width=1 @ 1:1@6+3
+          Text literal="a" @ 1:2@7+1
+    TableBody @ 3:0@17+5
+      TableRow @ 3:0@17+5
+        TableCell header=false alignment=null width=1 @ 3:1@18+3
+          Text literal="1" @ 3:2@19+1
+### 18
+Document
+  Paragraph @ 0:0@0+9 1:0@10+6
+    Text literal="| a | b |" @ 0:0@0+9
+    SoftLineBreak
+    Text literal="| -- |" @ 1:0@10+6
+### 19
+Document
+  TableBlock @ 0:0@0+14 1:0@15+14 2:0@30+14 3:0@45+12 4:0@58+12
+    TableHead @ 0:0@0+14
+      TableRow @ 0:0@0+14
+        TableCell header=true alignment=null width=8 @ 0:3@3+10
+          Text literal="indented" @ 0:4@4+8
+    TableBody @ 2:0@30+14 3:0@45+12 4:0@58+12
+      TableRow @ 2:0@30+14
+        TableCell header=false alignment=null width=8 @ 2:3@33+10
+          Text literal="cell" @ 2:4@34+4
+      TableRow @ 3:0@45+12
+        TableCell header=false alignment=null width=8 @ 3:0@45+2
+          Text literal=">" @ 3:0@45+1
+      TableRow @ 4:0@58+12
+        TableCell header=false alignment=null width=8 @ 4:0@58+2
+          Text literal=">" @ 4:0@58+1
+### 20
+Document
+  TableBlock @ 0:0@0+25 1:0@26+13 2:0@40+30
+    TableHead @ 0:0@0+25
+      TableRow @ 0:0@0+25
+        TableCell header=true alignment=null width=3 @ 0:1@1+10
+          StrongEmphasis delimiter="**" @ 0:2@2+8
+            Text literal="bold" @ 0:4@4+4
+        TableCell header=true alignment=null width=3 @ 0:12@12+12
+          Link destination="/u" title=null @ 0:13@13+10
+            Text literal="link" @ 0:14@14+4
+    TableBody @ 2:0@40+30
+      TableRow @ 2:0@40+30
+        TableCell header=false alignment=null width=3 @ 2:1@41+10
+          Strikethrough delimiter="~~" @ 2:2@42+8
+            Text literal="gone" @ 2:4@44+4
+        TableCell header=false alignment=null width=3 @ 2:12@52+17
+          Link destination="http://www.example.com" title=null @ 2:13@53+15
+            Text literal="www.example.com" @ 2:13@53+15
+### 21
+Document
+  Paragraph @ 0:0@0+47
+    Strikethrough delimiter="~" @ 0:0@0+5
+      Text literal="one" @ 0:1@1+3
+    Text literal=" " @ 0:5@5+1
+    Strikethrough delimiter="~~" @ 0:6@6+7
+      Text literal="two" @ 0:8@8+3
+    Text literal=" ~~~three~~~ " @ 0:13@13+13
+    Strikethrough delimiter="~~" @ 0:26@26+17
+      Text literal="unbalanced~ a" @ 0:28@28+13
+    Text literal="b~~c" @ 0:43@43+4
+### 22
+Document
+  Paragraph @ 0:0@0+23
+    Emphasis delimiter="*" @ 0:0@0+11
+      Strikethrough delimiter="~~" @ 0:1@1+9
+        Text literal="mixed" @ 0:3@3+5
+    Text literal=" " @ 0:11@11+1
+    Strikethrough delimiter="~~" @ 0:12@12+11
+      Emphasis delimiter="*" @ 0:14@14+7
+        Text literal="mixed" @ 0:15@15+5
+### 23
+Document
+  Paragraph @ 0:0@0+73
+    Text literal="See " @ 0:0@0+4
+    Link destination="https://example.com/a?b=c" title=null @ 0:4@4+25
+      Text literal="https://example.com/a?b=c" @ 0:4@4+25
+    Text literal=", " @ 0:29@29+2
+    Link destination="http://www.example.com/path" title=null @ 0:31@31+20
+      Text literal="www.example.com/path" @ 0:31@31+20
+    Text literal=". and " @ 0:51@51+6
+    Link destination="mailto:foo@bar.example" title=null @ 0:57@57+15
+      Text literal="foo@bar.example" @ 0:57@57+15
+    Text literal="." @ 0:72@72+1
+### 24
+Document
+  Paragraph @ 0:0@0+77
+    Text literal="(" @ 0:0@0+1
+    Link destination="https://example.com/x(y)" title=null @ 0:1@1+24
+      Text literal="https://example.com/x(y)" @ 0:1@1+24
+    Text literal=") " @ 0:25@25+2
+    Link destination="https://angle.example" title=null @ 0:27@27+23
+      Text literal="https://angle.example" @ 0:28@28+21
+    Text literal=" " @ 0:50@50+1
+    Link destination="/u" title=null @ 0:51@51+26
+      Text literal="text https://in.link" @ 0:52@52+20
+### 25
+Document
+  Paragraph @ 0:0@0+74
+    Link destination="ftp://files.example.org/x" title=null @ 0:0@0+25
+      Text literal="ftp://files.example.org/x" @ 0:0@0+25
+    Text literal=" and mailto stuff: me@localhost no dot, 1abc://no" @ 0:25@25+49
+### 26
+Document
+  Paragraph @ 0:0@0+53 1:0@54+24 2:0@79+22
+    Emphasis delimiter="*" @ 0:0@0+26
+      Link destination="https://emph.example.com" title=null @ 0:1@1+24
+        Text literal="https://emph.example.com" @ 0:1@1+24
+    Text literal=" " @ 0:26@26+1
+    Code literal="https://code.example.com" @ 0:27@27+26
+    SoftLineBreak
+    Link destination="https://two.example.com/" title=null @ 1:0@54+24
+      Text literal="https://two.example.com/" @ 1:0@54+24
+    SoftLineBreak
+    Link destination="mailto:lines.example@mail.com" title=null @ 2:0@79+22
+      Text literal="lines.example@mail.com" @ 2:0@79+22
+### 27
+Document
+  Paragraph @ 0:0@0+78
+    Text literal="www.x and " @ 0:0@0+10
+    Link destination="http://www.x.y" title=null @ 0:10@10+7
+      Text literal="www.x.y" @ 0:10@10+7
+    Text literal=" and " @ 0:17@17+5
+    Link destination="http://[::1]:80/" title=null @ 0:22@22+16
+      Text literal="http://[::1]:80/" @ 0:22@22+16
+    Text literal=" and " @ 0:38@38+5
+    Link destination="https://e.com/'q'" title=null @ 0:43@43+17
+      Text literal="https://e.com/'q'" @ 0:43@43+17
+    Text literal=" " @ 0:60@60+1
+    Link destination="https://e.com/" title=null @ 0:61@61+14
+      Text literal="https://e.com/" @ 0:61@61+14
+    Text literal="\"q\"" @ 0:75@75+3
+### 28
+Document
+  Heading level=1 @ 0:0@0+29
+    Text literal="Title " @ 0:2@2+6
+    Link destination="https://h.example.com" title=null @ 0:8@8+21
+      Text literal="https://h.example.com" @ 0:8@8+21
+  TableBlock @ 2:0@31+9 3:0@41+9 4:0@51+19
+    TableHead @ 2:0@31+9
+      TableRow @ 2:0@31+9
+        TableCell header=true alignment=null width=1 @ 2:1@32+3
+          Text literal="t" @ 2:2@33+1
+        TableCell header=true alignment=null width=1 @ 2:5@36+3
+          Text literal="u" @ 2:6@37+1
+    TableBody @ 4:0@51+19
+      TableRow @ 4:0@51+19
+        TableCell header=false alignment=null width=1 @ 4:1@52+6
+          FootnoteReference label="f" @ 4:2@53+4
+        TableCell header=false alignment=null width=1 @ 4:8@59+10
+          Text literal="- [ ] no" @ 4:9@60+8
+  FootnoteDefinition label="f" @ 6:0@72+46
+    Paragraph @ 6:6@78+40
+      Text literal="note with " @ 6:6@78+10
+      Strikethrough delimiter="~~" @ 6:16@88+10
+        Text literal="strike" @ 6:18@90+6
+      Text literal=" and " @ 6:26@98+5
+      Link destination="http://www.example.com" title=null @ 6:31@103+15
+        Text literal="www.example.com" @ 6:31@103+15

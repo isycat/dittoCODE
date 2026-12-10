@@ -1,5 +1,10 @@
 package ditto.commonmark
 
+import ditto.commonmark.ext.footnotes.FootnoteDefinition
+import ditto.commonmark.ext.footnotes.FootnoteReference
+import ditto.commonmark.ext.gfm.strikethrough.Strikethrough
+import ditto.commonmark.ext.gfm.tables.TableCell
+import ditto.commonmark.ext.task.list.items.TaskListItemMarker
 import ditto.commonmark.node.BulletList
 import ditto.commonmark.node.Code
 import ditto.commonmark.node.Emphasis
@@ -87,5 +92,10 @@ private fun fields(n: Node): List<Pair<String, Any?>> = when (n) {
     is Link -> listOf("destination" to n.destination, "title" to n.title)
     is Image -> listOf("destination" to n.destination, "title" to n.title)
     is HtmlInline -> listOf("literal" to n.literal)
+    is TableCell -> listOf("header" to n.isHeader, "alignment" to n.alignment, "width" to n.width)
+    is Strikethrough -> listOf("delimiter" to n.openingDelimiter)
+    is TaskListItemMarker -> listOf("checked" to n.isChecked)
+    is FootnoteDefinition -> listOf("label" to n.label)
+    is FootnoteReference -> listOf("label" to n.label)
     else -> emptyList()
 }

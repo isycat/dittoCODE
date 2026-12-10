@@ -1,5 +1,11 @@
 package ditto.commonmark
 
+import ditto.commonmark.ext.autolink.AutolinkExtension
+import ditto.commonmark.ext.autolink.AutolinkType
+import ditto.commonmark.ext.footnotes.FootnotesExtension
+import ditto.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import ditto.commonmark.ext.gfm.tables.TablesExtension
+import ditto.commonmark.ext.task.list.items.TaskListItemsExtension
 import ditto.commonmark.parser.IncludeSourceSpans
 import ditto.commonmark.parser.Parser
 import kotlin.test.Test
@@ -15,6 +21,31 @@ class SpecTest {
     fun everySpecExampleParsesAsCommonmarkJavaParsesIt() {
         val parser = Parser.builder().includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
         checkAgainst("spec.txt", "spec.dump") { dump(parser.parse(it)) }
+    }
+
+    /** GitHub's spec (gfm-spec.txt) and extensions.txt with dittoCODE's extensions, and extensions.txt with their options. */
+    @Test
+    fun extensionExamplesParseAsCommonmarkJavaParsesThem() {
+        val extensions = listOf(
+            TablesExtension.create(),
+            StrikethroughExtension.create(),
+            TaskListItemsExtension.create(),
+            AutolinkExtension.create(),
+            FootnotesExtension.create(),
+        )
+        val parser = Parser.builder().extensions(extensions).includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
+        checkAgainst("gfm-spec.txt", "gfm-spec.dump") { dump(parser.parse(it)) }
+        checkAgainst("extensions.txt", "extensions.dump") { dump(parser.parse(it)) }
+        val options = Parser.builder().extensions(
+            listOf(
+                TablesExtension.create(),
+                StrikethroughExtension.builder().requireTwoTildes(true).build(),
+                TaskListItemsExtension.create(),
+                AutolinkExtension.builder().linkTypes(AutolinkType.URL).build(),
+                FootnotesExtension.builder().inlineFootnotes(true).build(),
+            ),
+        ).includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
+        checkAgainst("extensions.txt", "extensions-options.dump") { dump(options.parse(it)) }
     }
 }
 

@@ -1,0 +1,215 @@
+Examples for the extensions dittoCODE's Markdown view takes, in commonmark's spec format; each tree is
+commonmark-java 0.32.0's (JavaTreesTest).
+
+# Footnotes
+
+```````````````````````````````` example
+Text[^1] and more[^note].
+
+[^1]: The first.
+[^note]: A longer one
+    with a second line.
+
+    And a second paragraph.
+.
+````````````````````````````````
+
+```````````````````````````````` example
+[^missing] has no definition.
+.
+````````````````````````````````
+
+```````````````````````````````` example
+[^a]: one
+[^b]: two
+
+[^a][^b]
+.
+````````````````````````````````
+
+```````````````````````````````` example
+[^x][y]
+
+[^x]: footnote
+[y]: /url
+.
+````````````````````````````````
+
+```````````````````````````````` example
+[^x](/inline)
+
+[^x]: footnote
+.
+````````````````````````````````
+
+```````````````````````````````` example
+![^x]
+
+[^x]: footnote
+.
+````````````````````````````````
+
+```````````````````````````````` example
+[^ x]: not a definition
+[^]: neither
+.
+````````````````````````````````
+
+```````````````````````````````` example
+> [^q]: in a quote
+
+[^q]
+.
+````````````````````````````````
+
+```````````````````````````````` example
+Inline^[a footnote *with* text] here.
+.
+````````````````````````````````
+
+```````````````````````````````` example
+[^1]: lazy
+continuation
+- list
+.
+````````````````````````````````
+
+# Task list items
+
+```````````````````````````````` example
+- [ ] open
+- [x] done
+- [X] done too
+-  [ ] two spaces
+- [ ]
+- [] not one
+- [x]no space
+.
+````````````````````````````````
+
+```````````````````````````````` example
+1. [x] ordered
+2. [ ] item
+
+* [ ] loose
+
+  more
+.
+````````````````````````````````
+
+```````````````````````````````` example
+- > [x] quoted
+- [x] *emphasis* `code`
+.
+````````````````````````````````
+
+# Tables
+
+```````````````````````````````` example
+| a | b | c |
+|:--|:-:|--:|
+| 1 | 2 | 3 |
+| x |
+| y | z | w | extra |
+.
+````````````````````````````````
+
+```````````````````````````````` example
+a|b
+-|-
+`|`|\|
+.
+````````````````````````````````
+
+```````````````````````````````` example
+| a |
+| --- |
+
+| b |
+.
+````````````````````````````````
+
+```````````````````````````````` example
+Para
+| a |
+| - |
+| 1 |
+.
+````````````````````````````````
+
+```````````````````````````````` example
+| a | b |
+| -- |
+.
+````````````````````````````````
+
+```````````````````````````````` example
+  | indented |
+  | -------- |
+  | cell     |
+> | quoted |
+> | ------ |
+.
+````````````````````````````````
+
+```````````````````````````````` example
+| **bold** | [link](/u) |
+| --- | --- |
+| ~~gone~~ | www.example.com |
+.
+````````````````````````````````
+
+# Strikethrough
+
+```````````````````````````````` example
+~one~ ~~two~~ ~~~three~~~ ~~unbalanced~ a~~b~~c
+.
+````````````````````````````````
+
+```````````````````````````````` example
+*~~mixed~~* ~~*mixed*~~
+.
+````````````````````````````````
+
+# Autolink
+
+```````````````````````````````` example
+See https://example.com/a?b=c, www.example.com/path. and foo@bar.example.
+.
+````````````````````````````````
+
+```````````````````````````````` example
+(https://example.com/x(y)) <https://angle.example> [text https://in.link](/u)
+.
+````````````````````````````````
+
+```````````````````````````````` example
+ftp://files.example.org/x and mailto stuff: me@localhost no dot, 1abc://no
+.
+````````````````````````````````
+
+```````````````````````````````` example
+*https://emph.example.com* `https://code.example.com`
+https://two.example.com/
+lines.example@mail.com
+.
+````````````````````````````````
+
+```````````````````````````````` example
+www.x and www.x.y and http://[::1]:80/ and https://e.com/'q' https://e.com/"q"
+.
+````````````````````````````````
+
+# Mixed
+
+```````````````````````````````` example
+# Title https://h.example.com
+
+| t | u |
+| - | - |
+| [^f] | - [ ] no |
+
+[^f]: note with ~~strike~~ and www.example.com
+.
+````````````````````````````````
+

@@ -19,6 +19,11 @@ kotlin {
         // The judge of the port: commonmark-java's own trees of the same examples (JavaTreesTest).
         jvmTest.dependencies {
             implementation(libs.commonmark)
+            implementation(libs.commonmark.gfm.tables)
+            implementation(libs.commonmark.gfm.strikethrough)
+            implementation(libs.commonmark.task.list.items)
+            implementation(libs.commonmark.autolink)
+            implementation(libs.commonmark.footnotes)
         }
     }
 }
