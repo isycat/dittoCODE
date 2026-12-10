@@ -116,7 +116,7 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                 if (platform == 'native') line('target', project.path, id, 'native', target.konanTarget.name, task?.hasProperty('konanHome') ? task.konanHome.get() : '')
                 if (platform == 'wasm') line('target', project.path, id, 'wasm', target.hasProperty('wasmTargetType') ? target.wasmTargetType.name().toLowerCase() : 'js', '')
                 def read = resolve(project, compilation.compileDependencyConfigurationName, id, line)
-                compiledWith(project, id, read, line) { [compileTask(project, compilation)?.libraries] }
+                compiledWith(project, id, read, line) { platform == 'native' ? cinterops(project, compilation) : [compileTask(project, compilation)?.libraries] }
                 compilation.output.classesDirs.each { line('makes', project.path, id, it.absolutePath) }
                 // A klib compilation's klib, which the projects using it are compiled against.
                 if (task != null && task.hasProperty('outputFile')) line('makes', project.path, id, task.outputFile.get().absolutePath)
@@ -133,6 +133,17 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
     // The task that compiles [compilation]'s Kotlin.
     private static Object compileTask(Project project, Object compilation) {
         compilation.hasProperty('compileTaskProvider') ? compilation.compileTaskProvider.get() : project.tasks.findByName(compilation.compileKotlinTaskName)
+    }
+
+    // A Kotlin/Native compilation's libraries beyond its configuration: the klibs of its cinterops and of those of the
+    // compilations it sees the internals of (a test's main's), as Kotlin adds them. Not read from its compile task, whose
+    // libraries hold the Kotlin/Native distribution's too, which Gradle gives only once Kotlin's task has downloaded it
+    // ("Querying the mapped value of task ':downloadKotlinNativeDistribution' ... before [it] has completed is not
+    // supported"): those are the `target` line's.
+    private static List cinterops(Project project, Object compilation) {
+        ([compilation] + associated(compilation)).collectMany { seen ->
+            seen.hasProperty('cinterops') ? seen.cinterops.collect { project.files(project.tasks.named(it.interopProcessingTaskName).map { it.outputFile }) } : []
+        }
     }
 
     // The compilations whose internals [compilation] sees: those it is associated with (KGP 1.9's name, then 2.x's).

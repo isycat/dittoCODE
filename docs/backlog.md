@@ -24,6 +24,17 @@ blocks, lands and is built.
 ## Tasks
 ```yaml
 
+- id: IDE-96
+  title: Opening a build with Kotlin/Native targets shows no false Gradle error
+  area: ide
+  status: pushed
+  owner: dittoCODE thread "Fix false Gradle error on opening dittoCODE" (12-10)
+  priority: P0
+  difficulty: 2
+  model: opus
+  spec: 'Pipeline check 12-10, her exe 2b5e3eef: opening the dittoCODE directory shows a Gradle error over the editor about :ditto-commonmark. Zero false errors: read the build as a terminal would.'
+  accept: 'No unresolved-configuration failure for a build with native targets (this repository, the multiplatform fixture with linuxX64); her installed exe opens dittoCODE with no Gradle error.'
+  notes: 'Cause (tested): the IDE model reads each native compilation''s compile task libraries, which hold the Kotlin/Native distribution''s, mapped from downloadKotlinNativeDistribution''s output; Gradle refuses that before the task ran ("Querying the mapped value of task ... nativeDirectoryLocation before ... has completed is not supported"). Every native compilation of all four KMP modules failed so. Fix: a native compilation''s libraries beyond its configuration are read from its cinterop tasks (its own and its associated compilations''); the distribution''s stay the target line''s. Running the download task at open was tried and rejected: it downloads LLVM and sysroots (about 1 GB) on first open. GradleBuildsTest.aMultiplatformBuildResolvesEveryFile now has a linuxX64 target and asserts no unresolved configuration: fails before the fix, passes after.'
 - id: IDE-95
   title: Publish ditto-ide-module 0.7.0 on editor module host 0.12.0
   area: ide

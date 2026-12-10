@@ -338,7 +338,8 @@ class GradleBuildsTest {
 
     /**
      * A build of four projects (`src/jvmTest/resources/gradle-builds/multiplatform`), which compiles, has no error the IDE
-     * marks: two multiplatform projects (an `expect class` given by an `actual typealias`, an `expect open class`
+     * marks and Gradle reads whole: two multiplatform projects (one with a Kotlin/Native target, an `expect class` given
+     * by an `actual typealias`, an `expect open class`
      * subclassed by another project, a source set between `commonMain` and `jvmMain`, `commonTest` helpers used by
      * `jvmTest`, another project's `internal` code), a JVM library of Kotlin and Java with a `compileOnly` library, and
      * an app with tests and test fixtures. Every source set's code is analysed with what Gradle compiles it with.
@@ -359,6 +360,7 @@ class GradleBuildsTest {
         val result = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(out), gradleMinutes = 5)
         ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
         assertEquals(emptyMap(), result.buildFailures, out.toString())
+        assertEquals(emptyMap(), result.unresolvedConfigurations, out.toString())
         assertEquals(18, result.files.size, out.toString())
         assertEquals(0, result.errors, out.toString())
     }
