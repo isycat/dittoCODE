@@ -88,7 +88,7 @@ import ditto.commonmark.node.Node
 import ditto.commonmark.node.Paragraph
 import ditto.commonmark.node.SoftLineBreak
 import ditto.commonmark.node.SourceSpan
-import java.nio.file.Path
+import toolkit.files.FilePath
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -106,7 +106,7 @@ fun MarkdownLive(
     editor: CodeEditor,
     theme: CodeTheme,
     modifier: Modifier = Modifier,
-    base: Path? = null,
+    base: FilePath? = null,
     onLink: (String) -> Unit = {},
     focusRequester: FocusRequester = remember { FocusRequester() },
     /**

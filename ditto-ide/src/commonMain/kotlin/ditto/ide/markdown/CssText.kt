@@ -9,7 +9,10 @@ import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Typeface
-import java.util.concurrent.ConcurrentHashMap
+import ditto.ide.code.SharedMap
+import ditto.ide.code.Unicode
+import ditto.ide.code.appendCodePointOf
+import ditto.ide.code.codePointAt
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -45,7 +48,7 @@ internal object CssText {
     fun installed(families: List<String>): String? = families.firstOrNull { name ->
         has.getOrPut(name) {
             val match = FontMgr.default.matchFamilyStyle(name, FontStyle.NORMAL)
-            match?.familyName.equals(name, ignoreCase = true).also { if (it) faces.putIfAbsent(name, Face(match)) }
+            match?.familyName.equals(name, ignoreCase = true).also { if (it) faces.getOrPut(name) { Face(match) } }
         }
     }
 
@@ -56,12 +59,12 @@ internal object CssText {
 
     // Asked of the system once a family, as a browser's font cache does: a match is a search of every font the system
     // has, milliseconds each, and every Markdown view asks for its look's families as it opens.
-    private val has = ConcurrentHashMap<String, Boolean>()
-    private val generics = ConcurrentHashMap<String, String>()
+    private val has = SharedMap<String, Boolean>()
+    private val generics = SharedMap<String, String>()
 
     private class Face(val typeface: Typeface?)
-    private val faces = ConcurrentHashMap<String, Face>()
-    private val metrics = ConcurrentHashMap<Pair<String, Float>, Metrics>()
+    private val faces = SharedMap<String, Face>()
+    private val metrics = SharedMap<Pair<String, Float>, Metrics>()
 
     /** [family]'s regular face, the system's default face where it has no such family; matched once a family. */
     fun face(family: String): Typeface? = faces.getOrPut(family) {
@@ -88,11 +91,7 @@ internal object CssText {
         placeholders: List<AnnotatedString.Range<*>>, scale: Float,
     ): Int {
         val spans = text.spanStyles.filter { it.start < end && it.end > start && (it.item.fontFamily != null || it.item.fontSize.isSpecified || it.item.baselineShift != null) }
-        val cuts = sortedSetOf(start, end)
-        for (span in spans) {
-            cuts += span.start.coerceIn(start, end)
-            cuts += span.end.coerceIn(start, end)
-        }
+        val cuts = (listOf(start, end) + spans.flatMap { listOf(it.start.coerceIn(start, end), it.end.coerceIn(start, end)) }).distinct().sorted()
         val baseName = style.fontFamily?.let(families::get) ?: generic(SANS_SERIF)
         var above = Float.NEGATIVE_INFINITY
         var from = start
@@ -112,14 +111,14 @@ internal object CssText {
             var held = false
             var i = from
             while (i < to) {
-                val c = Character.codePointAt(text, i)
+                val c = codePointAt(text, i)
                 val at = i
-                i += Character.charCount(c)
+                i += if (c > 0xFFFF) 2 else 1
                 // An inline object is a placeholder, no glyph of the run's.
                 if (placeholders.any { at >= it.start && at < it.end }) continue
                 held = true
                 // ASCII is in every font; only characters beyond a run's font can raise the line.
-                if (c < 0x80 || Character.isWhitespace(c) || Character.getType(c) == Character.FORMAT.toInt()) continue
+                if (c < 0x80 || (Unicode.isSpaceOrControl(c) && c !in 0x80..0x9F) || Unicode.isFormat(c)) continue
                 if (own != null && own.getUTF32Glyph(c) != 0.toShort()) continue
                 val fallback = fallback(name, c) ?: continue
                 above = maxOf(above, metrics(fallback, px).let { it.ascent + it.leading / 2f } + shift * px)
@@ -133,12 +132,12 @@ internal object CssText {
 
     private const val SANS_SERIF = "sans-serif"
 
-    private val fallbacks = ConcurrentHashMap<Pair<String, Int>, String>()
+    private val fallbacks = SharedMap<Pair<String, Int>, String>()
 
     /** The family Skia falls back to for [codePoint] in a line of [family], as its paragraphs ask the system. */
     private fun fallback(family: String, codePoint: Int): String? = fallbacks.getOrPut(family to codePoint) {
-        val tag = java.util.Locale.getDefault().toLanguageTag()
-        FontMgr.default.matchFamilyStyleCharacter(family, FontStyle.NORMAL, arrayOf(tag), codePoint)?.also { faces.putIfAbsent(it.familyName, Face(it)) }?.familyName ?: ""
+        val tag = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
+        FontMgr.default.matchFamilyStyleCharacter(family, FontStyle.NORMAL, arrayOf(tag), codePoint)?.also { faces.getOrPut(it.familyName) { _ -> Face(it) } }?.familyName ?: ""
     }.ifEmpty { null }
 
     /** How a line [lineHeight] tall of [family] at [size] shares its extra height, so its baseline is Chromium's. */

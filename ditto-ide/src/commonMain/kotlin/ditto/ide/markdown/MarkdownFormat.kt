@@ -1,17 +1,16 @@
 package ditto.ide.markdown
 
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import ditto.ide.code.CodeFormat
-import java.nio.file.Path
-import java.util.concurrent.Executors
+import kotlinx.coroutines.withContext
 
 /** Markdown's formatter for Format Document: Markdown All in One's table formatter ([MarkdownTableFormat]). */
 object MarkdownFormat : CodeFormat.Formatter {
     override val name = "Markdown All in One's table formatter"
 
-    private val thread = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto-ide-markdown-format").apply { isDaemon = true } }
-    private val dispatcher = thread.asCoroutineDispatcher()
+    // One at a time, off the interface's thread, on the shared pool.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val dispatcher = Dispatchers.Default.limitedParallelism(1)
 
     override fun format(text: String, file: toolkit.files.FilePath?, indent: String): Result<String> = MarkdownTableFormat.format(text)
 

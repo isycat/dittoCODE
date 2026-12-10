@@ -81,7 +81,7 @@ internal class SourceMap {
             when {
                 entity > 0 -> {
                     flush()
-                    val read = if (Character.isHighSurrogate(c) && i + 1 < literal.length) 2 else 1
+                    val read = if (c.isHighSurrogate() && i + 1 < literal.length) 2 else 1
                     add(display + i, read, j, entity - j)
                     i += read
                     j = entity

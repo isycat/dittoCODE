@@ -1,5 +1,6 @@
 package ditto.ide.markdown
 
+import toolkit.files.filePath
 import ditto.ide.code.OffScreenScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -79,8 +80,8 @@ class MarkdownLiveTest {
         // The caret in plain text, which has no markup to show.
         editor.selectOne(editor.buffer.placeOf(sample.indexOf("Text with a footnote") + 2))
         val read = MarkdownViewState()
-        val preview = OffScreenScene(1000, 1600, 1f) { MarkdownView(sample, green, Modifier, base = resources.resolve("markdown"), state = read) }
-        val live = OffScreenScene(1000, 1600, 1f) { MarkdownLive(editor, green, Modifier, base = resources.resolve("markdown")) }
+        val preview = OffScreenScene(1000, 1600, 1f) { MarkdownView(sample, green, Modifier, base = resources.resolve("markdown").filePath, state = read) }
+        val live = OffScreenScene(1000, 1600, 1f) { MarkdownLive(editor, green, Modifier, base = resources.resolve("markdown").filePath) }
         try {
             val a = settle(preview) { read.readText == sample }
             val b = settle(live)
@@ -677,7 +678,7 @@ class MarkdownLiveTest {
         for ((name, at) in listOf("away" to text.length - 1, "on-picture" to text.indexOf("pile.png"))) {
             val editor = CodeEditor(text, MarkdownLanguage)
             editor.selectOne(editor.buffer.placeOf(at))
-            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = directory, focusRequester = focus) })
+            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = directory.filePath, focusRequester = focus) })
             scene.use {
                 pictureRead(scene)
                 scene.frames(10)
@@ -697,7 +698,7 @@ class MarkdownLiveTest {
         for (at in listOf(text.indexOf("and words") + 3, text.length - 1)) {
             val editor = CodeEditor(text, MarkdownLanguage)
             editor.selectOne(editor.buffer.placeOf(at))
-            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = directory, focusRequester = focus) })
+            val scene = CodeScene(editor, green, 900, 400, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = directory.filePath, focusRequester = focus) })
             scene.use {
                 pictureRead(scene)
                 scene.frames(10)
@@ -721,7 +722,7 @@ class MarkdownLiveTest {
             val text = "![$alt](pile.png)\\\n$line\\\n*(That's the bit that does all the CAD parts of the... CAD software)*\n\nAfter\n"
             val editor = CodeEditor(text, MarkdownLanguage)
             editor.selectOne(editor.buffer.placeOf(text.length - 1))
-            val scene = CodeScene(editor, green, 1000, 500, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = directory, focusRequester = focus) })
+            val scene = CodeScene(editor, green, 1000, 500, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, base = directory.filePath, focusRequester = focus) })
             return scene.use {
                 pictureRead(scene)
                 scene.frames(10)

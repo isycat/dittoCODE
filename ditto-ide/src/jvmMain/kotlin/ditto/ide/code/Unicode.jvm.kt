@@ -8,6 +8,8 @@ internal actual object Unicode {
 
     actual fun isSpaceOrControl(cp: Int): Boolean = Character.isWhitespace(cp) || Character.isISOControl(cp)
 
+    actual fun isFormat(cp: Int): Boolean = Character.getType(cp) == Character.FORMAT.toInt()
+
     actual fun script(cp: Int): String? {
         val script = Character.UnicodeScript.of(cp)
         return if (script == Character.UnicodeScript.COMMON || script == Character.UnicodeScript.INHERITED) null else script.name

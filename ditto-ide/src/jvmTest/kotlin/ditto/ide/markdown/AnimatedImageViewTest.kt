@@ -1,5 +1,6 @@
 package ditto.ide.markdown
 
+import toolkit.files.filePath
 import androidx.compose.ui.Modifier
 import ditto.ide.code.OffScreenScene
 import ditto.ide.code.VsCodeThemes
@@ -16,7 +17,7 @@ class AnimatedImageViewTest {
         val theme = VsCodeThemes.fromSettings(resources.resolve("themes/green.vscode-settings.jsonc").readText(), "green", "test", install = null)
         val state = MarkdownViewState()
         val text = "![moving]($file)\n"
-        val scene = OffScreenScene(200, 100, 1f) { MarkdownView(text, theme, Modifier, base = resources.resolve("markdown"), state = state) }
+        val scene = OffScreenScene(200, 100, 1f) { MarkdownView(text, theme, Modifier, base = resources.resolve("markdown").filePath, state = state) }
         val seen = LinkedHashSet<String>()
         try {
             var time = 0L

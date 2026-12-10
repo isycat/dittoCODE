@@ -17,6 +17,10 @@ internal actual object Unicode {
         }
     }
 
+    // Cf: the BMP's by its category, the rest (the Unicode data's Cf code points above U+FFFF) listed.
+    actual fun isFormat(cp: Int): Boolean = if (cp <= 0xFFFF) cp.toChar().category == CharCategory.FORMAT else
+        cp == 0x110BD || cp == 0x110CD || cp in 0x13430..0x1343F || cp in 0x1BCA0..0x1BCA3 || cp in 0x1D173..0x1D17A || cp == 0xE0001 || cp in 0xE0020..0xE007F
+
     actual fun script(cp: Int): String? = scriptName(cp).takeIf { it != "COMMON" && it != "INHERITED" }
 
     actual fun bidiLevels(text: String): ByteArray? {

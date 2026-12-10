@@ -1343,10 +1343,10 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             MarkdownMode.PREVIEW -> {
                 // Read the revision so external changes re-render.
                 editor.revision
-                MarkdownView(editor.text, CodeThemes.current, Modifier.weight(1f), base = document.file.parent?.path) { link -> documents.follow(document, link) }
+                MarkdownView(editor.text, CodeThemes.current, Modifier.weight(1f), base = document.file.parent) { link -> documents.follow(document, link) }
             }
             MarkdownMode.LIVE -> MarkdownLive(
-                editor, CodeThemes.current, Modifier.weight(1f), base = document.file.parent?.path, onLink = { link -> documents.follow(document, link) },
+                editor, CodeThemes.current, Modifier.weight(1f), base = document.file.parent, onLink = { link -> documents.follow(document, link) },
                 focusRequester = focus, takeKeys = takeKeys, onKey = onKey, spelling = spelling, onContextMenu = spellMenu::request,
                 overlay = { layout -> ditto.ide.markdown.MarkdownSelectionBar(editor, layout, focus, document.bar, { documents.host.keys?.ofBar(document, it) }) { documents.host.keys?.of(document, it) } },
             )

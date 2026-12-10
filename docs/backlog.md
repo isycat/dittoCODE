@@ -194,7 +194,7 @@ blocks, lands and is built.
 - id: IDE-NATIVE-START-c3
   title: The Markdown views (Preview, Live, the selection bar) in common code
   area: ide
-  status: open
+  status: pushed
   priority: P0
   difficulty: 3
   model: sonnet
@@ -203,6 +203,7 @@ blocks, lands and is built.
   files: 'ditto-ide jvmMain to commonMain: ditto/ide/markdown/MarkdownView.kt, MarkdownLive.kt, MarkdownSelectionBar.kt, Markdown.kt (the leaves MarkdownFormat, MarkdownEdits, MarkdownLook, CssText, SourceMap, TextLines and Squiggle go with -c2)'
   spec: 'Part of IDE-NATIVE-START-c (split 12-10). Move each to commonMain as it is: paths as toolkit.files.FilePath, files through ditto.ide.Disk, threads through ditto.ide.code Concurrency.kt, the interface thread through ditto.ide.interfaceThread, java.* through the seams that exist; a missing host API goes to the coordinator. No behaviour change, no look change.'
   accept: ':ditto-ide:jvmTest passes unchanged (Markdown picture tests included); :ditto-ide:compileKotlinLinuxX64 passes; CI green.'
+  progress: '12-10 (Sonnet thread): the four views plus their leaves (MarkdownLook, CssText, SourceMap, TextLines, MarkdownEdits, MarkdownFormat, Squiggle, OpenTrail) are in commonMain; :ditto-ide:compileKotlinLinuxX64 passes, Markdown jvmTest (65 tests, picture tests included) passes, ditto-ide-app and ditto-ide-module compile. Seams: WebFetch (JVM HttpClient; native none yet: web images not read natively until IDE-NATIVE-START-d), WeakKeyMap, Unicode.isFormat, OpenTrail (native keeps no trail until a native crash reporter), Markdown.preparse (the file read-ahead stays JVM in markdown/MarkdownReadAhead.kt until CodeDocuments is common). Pictures decode through Skia Codec in common; images read through Disk.bytes. Native formatterOf now returns MarkdownFormat. Not yet in an exe on her PC.'
 - id: IDE-NATIVE-START-d
   title: Kotlin analysis and the Gradle model served to native dittoCODE from the JVM worker
   area: ide

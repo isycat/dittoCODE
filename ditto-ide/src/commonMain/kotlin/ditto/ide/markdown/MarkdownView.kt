@@ -78,9 +78,19 @@ import ditto.ide.code.LineTokens
 import ditto.ide.code.StyledLexer
 import ditto.ide.code.TokenStyle
 import ditto.ide.textmate.TextMateWarmup
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.io.path.isRegularFile
+import ditto.ide.Disk
+import ditto.ide.WebFetch
+import ditto.ide.WeakKeyMap
+import ditto.ide.getOrPut
+import kotlinx.coroutines.IO
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import org.jetbrains.skia.AnimationDisposalMode
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
+import org.jetbrains.skia.Image as SkiaImage
+import toolkit.files.FilePath
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -145,7 +155,7 @@ fun MarkdownView(
     text: String,
     theme: CodeTheme,
     modifier: Modifier = Modifier,
-    base: Path? = null,
+    base: FilePath? = null,
     state: MarkdownViewState = remember { MarkdownViewState() },
     onLink: (String) -> Unit = {},
 ) {
@@ -291,10 +301,10 @@ internal data class Margins(val top: Float, val bottom: Float)
 internal class RenderContext(
     val look: MarkdownLook,
     val theme: CodeTheme,
-    val base: Path?,
+    val base: FilePath?,
     val onLink: (String) -> Unit,
     val live: LiveBlock? = null,
-    private val cache: java.util.WeakHashMap<Node, Margins> = java.util.WeakHashMap(),
+    private val cache: WeakKeyMap<Node, Margins> = WeakKeyMap(),
 ) {
     /** A copy for rendering [block] of the live view (shares the margin cache). */
     fun inBlock(block: LiveBlock): RenderContext = RenderContext(look, theme, base, onLink, block, cache)
@@ -1131,7 +1141,7 @@ private class BuiltInline(
 )
 
 /** An image in the text: a file beside the document, or a web address, with its alternative text. */
-internal class ImageRef(val path: Path?, val url: java.net.URI?, val alt: String)
+internal class ImageRef(val path: FilePath?, val url: String?, val alt: String)
 
 /** Reads the images of Markdown, files and web addresses, keeping the latest ones so a redraw does not read them again. */
 /**
@@ -1141,7 +1151,7 @@ internal class ImageRef(val path: Path?, val url: java.net.URI?, val alt: String
  * where all of them fit the frames' shared budget ([KEPT_BYTES] among all pictures read); else only the last frame a
  * later one is drawn over, so a picture of any length holds two frames at most.
  */
-internal class Picture(val first: ImageBitmap, private val codec: org.jetbrains.skia.Codec?) {
+internal class Picture(val first: ImageBitmap, private val codec: Codec?) {
     /** How many frames: 1 for a still picture. */
     val frames: Int = codec?.frameCount ?: 1
 
@@ -1154,6 +1164,7 @@ internal class Picture(val first: ImageBitmap, private val codec: org.jetbrains.
     private val kept: Array<ImageBitmap?>? = if (codec != null && frames > 1 && Budget.take(frameBytes * frames)) arrayOfNulls(frames) else null
 
     /** The pixels of the last frame decoded that a later frame may be drawn over, and which frame that is; none yet. */
+    private val lock = SynchronizedObject()
     private var base: ByteArray? = null
     private var baseIndex = -1
 
@@ -1164,7 +1175,7 @@ internal class Picture(val first: ImageBitmap, private val codec: org.jetbrains.
     /** Frame [index] (from 0), decoded off the interface's thread. */
     fun frame(index: Int): ImageBitmap {
         if (codec == null || frames == 1 || index == 0) return first
-        synchronized(this) {
+        synchronized(lock) {
             kept?.get(index)?.let { return it }
             // The frame it is drawn over: the one held where it may be, else the chain decoded again from the frame
             // that needs none (only after a jump, as the loop's start; playing on, the held one is the one before).
@@ -1182,18 +1193,18 @@ internal class Picture(val first: ImageBitmap, private val codec: org.jetbrains.
     private fun decode(index: Int): ImageBitmap {
         val info = codec!!.imageInfo
         val rowBytes = info.minRowBytes
-        val bitmap = org.jetbrains.skia.Bitmap()
+        val bitmap = Bitmap()
         val prior = if (infos!![index].requiredFrame >= 0) baseIndex else -1
         val held = base
         if (prior >= 0 && held != null) bitmap.installPixels(info, held.copyOf(), rowBytes) else bitmap.allocPixels(info)
         if (prior >= 0) codec.readPixels(bitmap, index, prior) else codec.readPixels(bitmap, index)
         decoded++
-        if (infos[index].disposalMethod != org.jetbrains.skia.AnimationDisposalMode.RESTORE_PREVIOUS) {
+        if (infos[index].disposalMethod != AnimationDisposalMode.RESTORE_PREVIOUS) {
             base = bitmap.readPixels(info, rowBytes, 0, 0)
             baseIndex = index
         }
         bitmap.setImmutable()
-        val frame = org.jetbrains.skia.Image.makeFromBitmap(bitmap).toComposeImageBitmap()
+        val frame = SkiaImage.makeFromBitmap(bitmap).toComposeImageBitmap()
         kept?.set(index, frame)
         return frame
     }
@@ -1205,14 +1216,13 @@ internal class Picture(val first: ImageBitmap, private val codec: org.jetbrains.
 
     /** The bytes all pictures' kept frames may take together. */
     private object Budget {
+        private val lock = SynchronizedObject()
         private var left = KEPT_BYTES
 
-        @Synchronized
-        fun take(bytes: Long): Boolean = (bytes <= left).also { if (it) left -= bytes }
+        fun take(bytes: Long): Boolean = synchronized(lock) { (bytes <= left).also { if (it) left -= bytes } }
 
-        @Synchronized
         fun give(bytes: Long) {
-            left += bytes
+            synchronized(lock) { left += bytes }
         }
     }
 
@@ -1223,47 +1233,48 @@ internal class Picture(val first: ImageBitmap, private val codec: org.jetbrains.
 
 /** The pictures read so far, by where they came from, the last 64 kept. */
 internal object Pictures {
-    private val kept = object : LinkedHashMap<Any, Picture>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Picture>) = (size > 64).also { if (it) eldest.value.release() }
-    }
-    private val web by lazy {
-        java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).followRedirects(java.net.http.HttpClient.Redirect.NORMAL).build()
+    private val lock = SynchronizedObject()
+
+    /** Least recently used first: a read moves a picture to the end, a 65th picture lets the first go. */
+    private val kept = LinkedHashMap<Any, Picture>()
+
+    private fun lookup(key: Any): Picture? = synchronized(lock) { kept.remove(key)?.also { kept[key] = it } }
+
+    private fun keep(key: Any, picture: Picture) = synchronized(lock) {
+        kept.remove(key)?.takeIf { it !== picture }?.release()
+        kept[key] = picture
+        if (kept.size > 64) kept.keys.first().let { kept.remove(it)!!.release() }
     }
 
     /** The picture of [ref] where it was read already, null where not. */
     fun kept(ref: ImageRef): Picture? {
         val key: Any = ref.path ?: ref.url ?: return null
-        return synchronized(kept) { kept[key] }
+        return lookup(key)
     }
 
     /** The picture of [ref], null where it is not there or not a picture. */
     suspend fun read(ref: ImageRef): Picture? {
         val key: Any = ref.path ?: ref.url ?: return null
-        synchronized(kept) { kept[key] }?.let { return it }
+        lookup(key)?.let { return it }
         val picture = withContext(Dispatchers.IO) {
             runCatching {
-                val bytes = if (ref.path != null) Files.readAllBytes(ref.path) else {
-                    val request = java.net.http.HttpRequest.newBuilder(ref.url!!).timeout(java.time.Duration.ofSeconds(20)).build()
-                    val response = web.send(request, java.net.http.HttpResponse.BodyHandlers.ofByteArray())
-                    if (response.statusCode() != 200) return@runCatching null
-                    response.body()
-                }
+                val bytes = (if (ref.path != null) Disk.bytes(ref.path) else WebFetch.bytes(ref.url!!)) ?: return@runCatching null
                 decode(bytes)
             }.getOrNull()
         }
-        if (picture != null) synchronized(kept) { kept.put(key, picture)?.takeIf { it !== picture }?.release() }
+        if (picture != null) keep(key, picture)
         return picture
     }
 
     /** The picture [bytes] encode: a gif or webp of several frames animated, any other as it is. */
     fun decode(bytes: ByteArray): Picture {
-        val codec = runCatching { org.jetbrains.skia.Codec.makeFromData(org.jetbrains.skia.Data.makeFromBytes(bytes)) }.getOrNull()
+        val codec = runCatching { Codec.makeFromData(Data.makeFromBytes(bytes)) }.getOrNull()
         if (codec != null && codec.frameCount > 1) {
-            val first = org.jetbrains.skia.Bitmap().apply { allocPixels(codec.imageInfo) }.also { codec.readPixels(it, 0) }
-            return Picture(org.jetbrains.skia.Image.makeFromBitmap(first).toComposeImageBitmap(), codec)
+            val first = Bitmap().apply { allocPixels(codec.imageInfo) }.also { codec.readPixels(it, 0) }
+            return Picture(SkiaImage.makeFromBitmap(first).toComposeImageBitmap(), codec)
         }
         codec?.close()
-        return Picture(org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap(), null)
+        return Picture(SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap(), null)
     }
 }
 
@@ -1526,12 +1537,33 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
 
     /** The image [destination] names: a web address, or a file beside the document where there is one. */
     private fun imageOf(destination: String, alt: String): ImageRef {
-        val web = runCatching { java.net.URI(destination) }.getOrNull()?.takeIf { it.scheme?.lowercase() in setOf("http", "https") }
-        if (web != null) return ImageRef(null, web, alt)
-        val name = runCatching { java.net.URLDecoder.decode(destination.substringBefore('#').substringBefore('?').replace("+", "%2B"), Charsets.UTF_8) }.getOrDefault(destination)
-        val file = runCatching { context.base?.resolve(name)?.normalize() }.getOrNull()?.takeIf { runCatching { it.isRegularFile() }.getOrDefault(false) }
+        if (WEB_ADDRESS.matches(destination)) return ImageRef(null, destination, alt)
+        val name = percentDecoded(destination.substringBefore('#').substringBefore('?').replace("+", "%2B")) ?: destination
+        val file = context.base?.resolve(name)?.takeIf { Disk.isFile(it) }
         return ImageRef(file, null, alt)
     }
 
     private fun altOf(node: Node): String = buildString { for (child in children(node)) if (child is TextNode) append(child.literal) }
+}
+
+/** A web address as an image names one: http or https, and no space or control character. */
+private val WEB_ADDRESS = Regex("^https?://[^\\s\\p{Cntrl}]+$", RegexOption.IGNORE_CASE)
+
+/** [text] with its `%xx` escapes read as UTF-8 bytes, as Java's URLDecoder reads them; null where an escape is not two hex digits or the bytes are not UTF-8. */
+private fun percentDecoded(text: String): String? {
+    if ('%' !in text) return text
+    val bytes = ArrayList<Byte>(text.length)
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (c == '%') {
+            val code = text.substring(i + 1, minOf(i + 3, text.length)).takeIf { it.length == 2 }?.toIntOrNull(16) ?: return null
+            bytes += code.toByte()
+            i += 3
+        } else {
+            for (b in c.toString().encodeToByteArray()) bytes += b
+            i++
+        }
+    }
+    return runCatching { bytes.toByteArray().decodeToString(throwOnInvalidSequence = true) }.getOrNull()
 }
