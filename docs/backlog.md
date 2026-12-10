@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-93 on 12-10), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-94 on 12-10), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -1724,4 +1724,16 @@ blocks, lands and is built.
   model: opus
   spec: 'Isabella 12-08 01:37: ''We need the IDE core, the editor module, to be multiplatform and native BTW. Moonshine and the host etc need to support this. The host and frame need to also be multiplatform. We need editor modules to be native or JVM and/or multiplatform and moonshine and other apps using the host setup need to support that as well. Some of apps (e.g. Dittocad) are multiplatform including webassembly. Moonshine should also consume the editor module via gradle repo.isycat.com. The standalone is obviously a standalone app and that part must not be published to maven''. Compose Multiplatform''s UI has no Windows or Linux native target (JVM, Android, iOS, web only), so a native desktop host needs its own drawing path. Design first (docs/editor-module-native.md): Compose runtime with a native renderer (as moonshine-compose does) versus skiko on native; choose by measured start time and looks (pixel-identical to the JVM host).'
   accept: 'Design reviewed; the chosen path draws the host''s standard look on linuxX64, mingwX64 and macosArm64 identical to the JVM picture.'
+- id: IDE-94
+  title: The game engine's tests of ditto-ide features move here, run on dittoCODE's own fixtures
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  risk: Coverage must not drop between the two repositories; the engine deletes its copies only after these pass in dittoCODE CI.
+  deps: none
+  files: 'From the engine''s moonshine-ide-editor/src/test (named here only in this row): KotlinCompletionTest, KotlinExtractFunctionUiTest, KotlinInlineUiTest, KotlinIntentionsUiTest, KotlinIntroduceVariableUiTest, IntroduceVariableScreenTest, KotlinRenameTest, MarkdownPreviewUiTest, ProjectFindTest, CodeContextMenuUiTest, CodeBenchmark -> ditto-ide / ditto-ide-module tests'
+  spec: 'Isabella 12-10: the engine integrates dittoCODE only through published artifacts. These tests check ditto-ide behaviour (completion, refactoring UIs, rename, Markdown preview, Find in Files, context menu, typing cost) through the engine''s editor session. Port each onto dittoCODE''s fixtures (CodeScene, OffScreenScene, a host session as ditto-ide-module''s tests make it), same cases and assertions, no engine names (productFree). Then the engine deletes its copies.'
+  accept: 'Every case of the listed tests runs in dittoCODE (:ditto-ide:test or :ditto-ide-module:test) and passes in CI on 3 systems; productFree passes; the engine''s copies deleted.'
 ```

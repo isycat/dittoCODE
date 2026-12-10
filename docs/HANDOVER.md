@@ -257,7 +257,8 @@ analysis and the Gradle model stay on the JVM, behind the module bridge. Not a s
   IntelliJ), IDE-30/31 (Gradle resolution and start analysis), IDE-40 (giant files), IDE-92/92b (Markdown Page Down),
   IDE-65 (core multiplatform), host IDE-67..75. Blocked: IDE-77 (animated pictures cost: needs skiko RenderNode
   bounds upstream, draft proposal waits for her OK), IDE-83 (own shader editor, parked by her).
-- Docs here: `ide-performance.md` (targets, measurements, method), `keymap-presets.md`, `languages.md`,
+- Docs here: `ide-performance.md` (the first seconds of a Gradle project), `ide-performance-targets.md` (targets
+  against VS Code and IntelliJ, measured with `scripts/ide-bench.py`), `keymap-presets.md`, `languages.md`,
   `rust-support.md`, `table-view.md`, `toml.md`. Host docs in section 2.
 - Waiting on her: the Kotlin Analysis API choice and the JetBrains agreement (IDE-11's IntelliJ column), the skiko
   upstream proposal (IDE-77).
