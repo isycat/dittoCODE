@@ -32,7 +32,7 @@ object ProjectFind {
     }
 
     /** Directories no project search looks in: what build tools, version control and the IDE itself keep. */
-    private val SKIPPED by lazy { setOf(".git", ".gradle", ".idea", ".kotlin", ".${toolkit.files.Product.id}", "build", "out", "node_modules") }
+    private val SKIPPED by lazy { setOf(".git", ".gradle", ".idea", ".kotlin", ".${ditto.ide.EditorSettings.productId}", "build", "out", "node_modules") }
 
     /** [root]'s files to search, in path order. */
     suspend fun files(root: FilePath, store: FileStore = systemFiles): List<FilePath> {

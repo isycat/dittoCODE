@@ -4,6 +4,7 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
+import ditto.ide.code.span
 import toolkit.text.SourceText
 
 /** What the formatting keys of a Markdown tab do, as VS Code's Markdown All in One and Typora do them. */
@@ -155,7 +156,7 @@ object MarkdownEdits {
     fun task(editor: CodeEditor): Boolean = rewrite(editor) { text, _ ->
         val box = TASK_ITEM.find(text)
         when {
-            box != null -> text.replaceRange(box.groups[2]!!.range, if (box.groupValues[2] == " ") "x" else " ")
+            box != null -> text.replaceRange(box.groups[2]!!.span, if (box.groupValues[2] == " ") "x" else " ")
             else -> {
                 val item = LIST_ITEM.find(text)
                 if (item != null) item.value + "[ ] " + text.substring(item.value.length)

@@ -1,6 +1,7 @@
 package ditto.ide
 
 import toolkit.files.FilePath
+import ditto.ide.code.span
 import kotlin.concurrent.Volatile
 
 /** What a name a shader declares is: completion's icon for it, and what going to it finds. */
@@ -402,7 +403,7 @@ object SlangDeclarationReader {
                     val end = text.indexOf('\n', i).let { if (it < 0) text.length else it }
                     INCLUDE.find(text.substring(i, end))?.let { match ->
                         tokens += Lexeme(Token.NAME, "__include", i)
-                        tokens += Lexeme(Token.STRING, match.groupValues[1], i + match.groups[1]!!.range.first)
+                        tokens += Lexeme(Token.STRING, match.groupValues[1], i + match.groups[1]!!.span.first)
                         tokens += Lexeme(Token.MARK, ";", end)
                     }
                     i = end
