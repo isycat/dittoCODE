@@ -35,7 +35,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.swing)
     testImplementation(kotlin("test"))
-    testImplementation(testFixtures(project(":ditto-ide")))
+    testImplementation(project(":ditto-ide-testing"))
     runtimeOnly(libs.skiko.windows)
     runtimeOnly(libs.skiko.linux)
     runtimeOnly(libs.skiko.macos.x64)

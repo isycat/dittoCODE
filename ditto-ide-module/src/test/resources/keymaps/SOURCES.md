@@ -16,7 +16,7 @@ program also reads a person's own IntelliJ keymap over); VS Code's are here.
 | vscode-macos.json | the same on macOS | macos.keybindings.json | 3d8186f61c76fc1ade9146df8e57dc4488d64f8a397e8d0f70c752d0970f66d2 |
 
 IntelliJ's keymaps: Copyright JetBrains s.r.o. and contributors, Apache License 2.0
-(ditto-ide/src/main/resources/ditto/ide/licenses/Apache-2.0.txt). The keys IntelliJ binds in code rather than in a
+(ditto-ide/src/jvmMain/resources/ditto/ide/licenses/Apache-2.0.txt). The keys IntelliJ binds in code rather than in a
 keymap (ModifierKeyDoubleClickHandler: Double Ctrl+Up and Down, on macOS Double Option, add a caret where the keymap
 gives none) are in KeyPresetSources.
 

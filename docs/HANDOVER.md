@@ -71,7 +71,7 @@ Isabella owns the product. She judges only what she runs: the exe installed on h
 - All work on `dev` in both repositories. Commit small, push each commit once its tests pass. Never force-push `dev`,
   never `git add -A` (add by path), no long-lived branches. A branch other than `dev` gets no CI unless you dispatch
   `build.yml` with `ref=<branch>`.
-- Gate here: the changed modules' tests (`./gradlew :ditto-ide:test`, `:ditto-ide-module:test`, ...), then
+- Gate here: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...), then
   `./gradlew build`, push, then watch the CI run (`gh api repos/isycat/dittoCODE/actions/runs?head_sha=<sha>`) and
   fix or revert a red one at once. Same in the host (its CI also runs `platformCode`, `outsidePrograms` and
   `productFree`, and the ABI check).

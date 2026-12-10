@@ -8,7 +8,9 @@ These rules apply to every change, by people and agents alike. Read this file be
 - dittoCODE: a code editor (Kotlin, Rust, JSON, YAML, Markdown, Gradle builds read as a terminal would) that runs as
   its own program, `ditto-ide`, and as an editor module any program on the
   [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds as its module.
-- Modules: `ditto-ide` (the code editors), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
+- Modules: `ditto-ide` (the code editors; multiplatform: common code in `commonMain` builds for the JVM and natively,
+  the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-testing` (the off-screen scene tests share;
+  never published), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
   editor module) and `ditto-ide-app` (the standalone dittoCODE: its program, brand, start page, `main` and packaging).
   `ditto-ide`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
   The standalone app is never published: there is one IDE program, dittoCODE's `ditto-ide`, built from this repository.
@@ -20,7 +22,7 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 - All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
   branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
-- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:test`, `:ditto-ide-module:test`, ...),
+- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...),
   then `./gradlew build` before pushing. CI (`.github/workflows/build.yml`) builds and tests every push to `dev` on
   Windows, Linux and macOS: look at its run before you end your turn, and fix or revert a red one at once.
 - "10 mins is heavy, 45 minutes is illegal": a run over 10 minutes is a problem to fix; stop any run before 45.

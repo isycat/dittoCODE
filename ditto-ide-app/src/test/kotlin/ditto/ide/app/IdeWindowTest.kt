@@ -597,7 +597,7 @@ class IdeWindowTest {
 
     @Test
     fun aDirectoryOpensWithItsFilesAndAFileOpensInATab() {
-        val source = Path.of(System.getProperty("user.dir")).resolve("../ditto-ide/src/test/resources/conformance/CodeActions.kt").normalize()
+        val source = Path.of(System.getProperty("user.dir")).resolve("../ditto-ide/src/jvmTest/resources/conformance/CodeActions.kt").normalize()
         val game = write("src/CodeActions.kt", source.toFile().readText().replace("\r\n", "\n"))
         write("README.md", "# A game\n\nIts notes.\n")
         write("data/levels.json", "{\n  \"levels\": [1, 2, 3]\n}\n")
