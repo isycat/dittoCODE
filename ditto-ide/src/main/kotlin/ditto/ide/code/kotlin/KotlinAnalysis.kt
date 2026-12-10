@@ -115,7 +115,7 @@ import org.jetbrains.kotlin.wasm.config.wasmTarget
  */
 /**
  * [javaSources]: the directories of the Java code compiled with the Kotlin (a Gradle source set's `src/main/java`), whose
- * classes Kotlin code resolves to as the compiler reads them from their sources.
+ * classes Kotlin code resolves to as the compiler reads them from their sources, every file's every top-level class.
  */
 class KotlinAnalysis(
     val classpath: List<File>, features: Set<LanguageFeature> = emptySet(), gradleScripts: List<String>? = null, javaSources: List<File> = emptyList(),
@@ -152,7 +152,9 @@ class KotlinAnalysis(
         // The JDK the editor runs on, which game code runs on.
         put(JVMConfigurationKeys.JDK_HOME, File(System.getProperty("java.home")))
         addJvmClasspathRoots(classpath)
-        addJavaSourceRoots(javaSources)
+        // Each Java file, as Gradle gives the compiler its module's Java: a file's every top-level class is then found
+        // (`Circle` in `Shapes.java`, as javac compiles them together), where a directory finds a class by its file's name alone.
+        addJavaSourceRoots(javaSources.flatMap { root -> if (root.isDirectory) root.walk().filter { it.isFile && it.extension == "java" }.toList() else listOf(root) })
         // Particle effects are Kotlin scripts, which Kotlin reads through its scripting plugin: the project's script
         // definitions, which only its own (deprecated) registrar puts in the project, and the frontend's
         // extensions for them.
