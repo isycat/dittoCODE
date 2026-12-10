@@ -42,20 +42,22 @@ starts, blocks and lands.
   spec: 'Step toward IDE-NATIVE-START (native dittoCODE). In ditto-ide main code outside ditto/ide/code/kotlin and ditto/ide/gradle (those stay JVM, in the worker): replace java.nio.file.Path, Files, java.io.File and kotlin.io.path with toolkit.files.FilePath and the toolkit.files operations; replace java.awt.event.KeyEvent / InputEvent uses with KeyChord. At the JVM-only boundaries (code/kotlin, gradle, ditto-ide-app Main) convert with path.filePath / filePath.path. No behaviour change, no new APIs in dittoCODE; a missing FilePath operation goes to the host dev (ask the coordinator), never a local copy.'
   accept: ':ditto-ide:test and ./gradlew build pass, CI green on 3 OSes; grep shows no java.nio.file, java.io.File, kotlin.io.path or java.awt.event import in the listed files; no FilePath compared with a Path.'
 - id: IDE-NATIVE-START-a1
-  title: ditto-ide's keys as KeyChord and KeyCodes, and its path handling as FilePath where no I/O is done
+  title: ditto-ide's keys as KeyChord and KeyCodes
   area: ide
-  status: in-progress
+  status: done
   owner: B1mq
   priority: P0
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'Part of IDE-NATIVE-START-a. CodeChord and java.awt.event.KeyEvent codes in ditto-ide main become the host''s KeyChord
-    and KeyCodes (Key.code for a Compose key). Path handling with no I/O (names, extensions, resolve, relativize, compare)
-    in the files IDE-NATIVE-START-a lists becomes FilePath; what reads or writes files stays for -a2.'
-  accept: ':ditto-ide:test and ./gradlew build pass, CI green; no java.awt.event in ditto-ide main; no FilePath compared with a Path.'
+    and KeyCodes (Key.code for a Compose key). Path handling went to -a2: every Path in the listed files flows into a read,
+    a write or a host call, so a separate FilePath step would only add conversions at each that -a2 takes out again.'
+  accept: ':ditto-ide:test and ./gradlew build pass, CI green; no java.awt.event in ditto-ide main.'
+  landed: 9534095
+
 - id: IDE-NATIVE-START-a2
-  title: ditto-ide's file I/O through toolkit-files, after the host files API grows what it needs
+  title: ditto-ide's paths as FilePath and its file I/O through toolkit-files, after the host files API grows what it needs
   area: ide
   status: open
   owner: Jfx2
@@ -65,7 +67,7 @@ starts, blocks and lands.
   deps: IDE-NATIVE-START-a1
   spec: 'Part of IDE-NATIVE-START-a. First the host: toolkit-files common gains what ditto-ide reads files with and lacks
     today: a file''s modified time, copy, real path of a link, a temp file with atomic replace (the safe save), a recursive
-    walk; published. Then ditto-ide''s reads and writes in the listed files go through FileStore, callers made suspend where
+    walk; published. Then ditto-ide''s paths become FilePath (no FilePath compared with a Path) and its reads and writes in the listed files go through FileStore, callers made suspend where
     they run off the interface thread. Process starts (RustAnalyzer, RustFormat, Slangd) stay JVM, converting at the boundary.'
   accept: 'IDE-NATIVE-START-a''s accept: no java.nio.file, java.io.File or kotlin.io.path import in the listed files; CI green.'
 - id: IDE-83
