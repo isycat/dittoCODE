@@ -1766,7 +1766,7 @@ blocks, lands and is built.
   spec: 'Isabella 12-10: the engine integrates dittoCODE only through published artifacts. These tests check ditto-ide behaviour (completion, refactoring UIs, rename, Markdown preview, Find in Files, context menu, typing cost) through the engine''s editor session. Port each onto dittoCODE''s fixtures (CodeScene, OffScreenScene, a host session as ditto-ide-module''s tests make it), same cases and assertions, no engine names (productFree). Then the engine deletes its copies.'
   accept: 'Every case of the listed tests runs in dittoCODE (:ditto-ide:test or :ditto-ide-module:test) and passes in CI on 3 systems; productFree passes; the engine''s copies deleted.'
 - id: PKG-1
-  title: The installed exe is self-contained: nothing it loads comes from a build directory
+  title: 'The installed exe is self-contained: nothing it loads comes from a build directory'
   area: packaging
   status: done (not reproduced, 12-10)
   priority: P1
