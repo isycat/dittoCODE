@@ -1,3 +1,6 @@
+// Ported line for line from commonmark-java 0.32.0 (BSD 2-Clause, Copyright (c) 2015, Robin Stocker).
+// Notices: ditto/commonmark/THIRD-PARTY.txt.
+
 package ditto.commonmark.node
 
 class Document : Block() {
@@ -18,17 +21,17 @@ class Heading : Block() {
 }
 
 class ThematicBreak : Block() {
-    var literal: String? = null
+    var literal: String = ""
     override fun accept(visitor: Visitor) = visitor.visit(this)
 }
 
 class HtmlBlock : Block() {
-    var literal: String? = null
+    var literal: String = ""
     override fun accept(visitor: Visitor) = visitor.visit(this)
 }
 
 class IndentedCodeBlock : Block() {
-    var literal: String? = null
+    var literal: String = ""
     override fun accept(visitor: Visitor) = visitor.visit(this)
 }
 
@@ -47,8 +50,8 @@ class FencedCodeBlock : Block() {
             field = value
         }
     var fenceIndent: Int = 0
-    var info: String? = null
-    var literal: String? = null
+    var info: String = ""
+    var literal: String = ""
 
     override fun accept(visitor: Visitor) = visitor.visit(this)
 
@@ -63,10 +66,10 @@ class FencedCodeBlock : Block() {
 
 class LinkReferenceDefinition() : Block() {
     var label: String? = null
-    var destination: String? = null
+    var destination: String = ""
     var title: String? = null
 
-    constructor(label: String?, destination: String?, title: String?) : this() {
+    constructor(label: String?, destination: String, title: String?) : this() {
         this.label = label
         this.destination = destination
         this.title = title

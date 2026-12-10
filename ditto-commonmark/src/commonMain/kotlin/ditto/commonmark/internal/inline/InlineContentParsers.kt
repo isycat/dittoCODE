@@ -1,3 +1,6 @@
+// Ported line for line from commonmark-java 0.32.0 (BSD 2-Clause, Copyright (c) 2015, Robin Stocker).
+// Notices: ditto/commonmark/THIRD-PARTY.txt.
+
 package ditto.commonmark.internal.inline
 
 import ditto.commonmark.internal.util.Escaping
@@ -228,7 +231,7 @@ class CoreLinkProcessor : LinkProcessor {
     }
 
     private companion object {
-        fun process(linkInfo: LinkInfo, scanner: Scanner, destination: String?, title: String?): LinkResult {
+        fun process(linkInfo: LinkInfo, scanner: Scanner, destination: String, title: String?): LinkResult {
             if (linkInfo.marker()?.literal == "!") {
                 return LinkResult.wrapTextIn(Image(destination, title), scanner.position()).includeMarker()
             }

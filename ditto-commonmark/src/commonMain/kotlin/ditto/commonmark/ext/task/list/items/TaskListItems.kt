@@ -1,3 +1,6 @@
+// Ported line for line from commonmark-java 0.32.0 (BSD 2-Clause, Copyright (c) 2015, Robin Stocker).
+// Notices: ditto/commonmark/THIRD-PARTY.txt.
+
 package ditto.commonmark.ext.task.list.items
 
 import ditto.commonmark.Extension
@@ -39,7 +42,7 @@ internal class TaskListItemPostProcessor : PostProcessor {
             if (child is Paragraph) {
                 val node = child.firstChild
                 if (node is Text) {
-                    val match = REGEX_TASK_LIST_ITEM.matchEntire(node.literal!!)
+                    val match = REGEX_TASK_LIST_ITEM.matchEntire(node.literal)
                     if (match != null) {
                         val checked = match.groupValues[1]
                         val isChecked = checked == "X" || checked == "x"

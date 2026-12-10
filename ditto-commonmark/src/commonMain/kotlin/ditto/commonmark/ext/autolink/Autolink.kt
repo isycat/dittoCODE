@@ -1,3 +1,6 @@
+// Ported line for line from commonmark-java 0.32.0 (BSD 2-Clause, Copyright (c) 2015, Robin Stocker).
+// Notices: ditto/commonmark/THIRD-PARTY.txt.
+
 package ditto.commonmark.ext.autolink
 
 import ditto.commonmark.Extension
@@ -65,7 +68,7 @@ internal class AutolinkPostProcessor(linkTypes: Set<AutolinkType>) : PostProcess
     }
 
     private fun linkify(originalTextNode: Text) {
-        val literal = originalTextNode.literal!!
+        val literal = originalTextNode.literal
         var lastNode: Node = originalTextNode
         val sourceSpans = originalTextNode.sourceSpans
         val sourceSpan = if (sourceSpans.size == 1) sourceSpans[0] else null
@@ -79,7 +82,7 @@ internal class AutolinkPostProcessor(linkTypes: Set<AutolinkType>) : PostProcess
             }
             val textNode = createTextNode(literal, span, sourceSpan)
             lastNode = if (span is LinkSpan) {
-                val linkNode = Link(destination(span, textNode.literal!!), null)
+                val linkNode = Link(destination(span, textNode.literal), null)
                 linkNode.appendChild(textNode)
                 linkNode.sourceSpans = textNode.sourceSpans
                 insertNode(linkNode, lastNode)
