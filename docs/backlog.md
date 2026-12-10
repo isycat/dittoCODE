@@ -40,7 +40,9 @@ blocks, lands and is built.
 - id: IDE-97
   title: ditto-ide's jvmTest sees ditto-ide's internal code, with no false errors
   area: ide
-  status: pushed
+  status: done
+  commit: 0e97ee2
+  built: 'installed ce62db8b, 12-10 19:34:39 (her PC)'
   ci: 'build.yml 48609988432 green'
   owner: dittoCODE thread "Fix false Gradle error on opening dittoCODE" (12-10)
   priority: P0
@@ -48,18 +50,20 @@ blocks, lands and is built.
   model: opus
   spec: 'Found 12-10 by IDE-96''s check on her PC (exe 1c5617c5, --check-resolution D:\w\dittoCODE): 44 files of ditto-ide/src/jvmTest, 531 errors, almost all INVISIBLE_REFERENCE (the tests are not given the internals of ditto-ide''s main since it became multiplatform, dfecbeb); TableInputTest.kt also 5 UNRESOLVED_REFERENCE (line 20 setComposingText). Gradle compiles them, so these are false errors.'
   accept: '--check-resolution of the dittoCODE directory: 0 errors in ditto-ide/src/jvmTest, on her installed exe.'
-  notes: 'Cause (tested): ditto-ide''s jvmTest uses ditto-ide-testing, which uses ditto-ide''s main; the analysis made the modules of jvmTest''s commonTest first, reached main through ditto-ide-testing as a plain dependency, and kept that module when main came again as the friend, so main''s internals were hidden. Fix: a set''s friends are its friends however they are first met (KotlinColouring.gradleModules). The multiplatform fixture''s core jvmTest now uses :lib (which uses core): INVISIBLE_REFERENCE before the fix, 0 after. Cloud --check-resolution of dittoCODE: 580 errors to 49 (jvmTest 0; the rest IDE-98). TableInputTest''s setComposingText errors went with them.'
+  notes: 'Cause (tested): ditto-ide''s jvmTest uses ditto-ide-testing, which uses ditto-ide''s main; the analysis made the modules of jvmTest''s commonTest first, reached main through ditto-ide-testing as a plain dependency, and kept that module when main came again as the friend, so main''s internals were hidden. Fix: a set''s friends are its friends however they are first met (KotlinColouring.gradleModules). The multiplatform fixture''s core jvmTest now uses :lib (which uses core): INVISIBLE_REFERENCE before the fix, 0 after. Cloud --check-resolution of dittoCODE: 580 errors to 49 (jvmTest 0; the rest IDE-98). TableInputTest''s setComposingText errors went with them. Her PC 12-10: exe ce62db8b --check-resolution D:\w\dittoCODE: 445 files, 0 errors.'
 - id: IDE-98
   title: Code in a directory added to a native target's compilation sees that target's cinterop bindings
   area: ide
-  status: pushed
+  status: done
+  commit: ce62db8
+  built: 'installed ce62db8b, 12-10 19:34:39 (her PC)'
   owner: dittoCODE thread "Fix false Gradle error on opening dittoCODE" (12-10)
   priority: P0
   difficulty: 2
   model: opus
   spec: 'Found 12-10 by IDE-96''s check on her PC: ditto-ide-oniguruma/src/onigurumaNative/kotlin/ditto/ide/textmate/Oniguruma.native.kt, 48 errors from "Unresolved reference ''onig''" (lines 3-5). The directory is added to each native target''s main; the model now gives the cinterop klib (9c136b4) but the file is not analysed with it (the klib may be missing until built, or the directory not matched to the compilation).'
   accept: '--check-resolution of the dittoCODE directory: 0 errors in Oniguruma.native.kt, on her installed exe.'
-  notes: 'Cause (tested): the 49 errors left after IDE-97 are code compiled against files a build task makes, absent in a checkout not yet built: Oniguruma.kt against onigurumaMachine''s classes (built in the cloud, its error went), Oniguruma.native.kt against its cinterop klib. Fix (coordinator approved 12-10, terminal-like): the model names each file of an analysed compilation''s classpath that a task of the project makes and that is not its code''s classes or jars (make lines, from the classpath collections'' build dependencies: no module named); after a read (or on open where any is missing) GradleBuilds runs those tasks on a thread of its own, after the start, in a low-priority Gradle daemon (org.gradle.priority=low: nice 10) on half the cores, with --continue; the files compiled against them wait as resolving, then are analysed again (a new environment per make). A directory given to several native targets'' sets is read as the host target''s. Fixture app compiled against a Sync task''s output: unresolved before, 0 after. Cloud check of dittoCODE: onigurumaMachine made, Oniguruma.kt 0; the cinterop fails here only on download.jetbrains.com (blocked), shown as the build''s failure. Left: her PC (cinterop made, Oniguruma.native.kt 0, added time warm).'
+  notes: 'Cause (tested): the 49 errors left after IDE-97 are code compiled against files a build task makes, absent in a checkout not yet built: Oniguruma.kt against onigurumaMachine''s classes (built in the cloud, its error went), Oniguruma.native.kt against its cinterop klib. Fix (coordinator approved 12-10, terminal-like): the model names each file of an analysed compilation''s classpath that a task of the project makes and that is not its code''s classes or jars (make lines, from the classpath collections'' build dependencies: no module named); after a read (or on open where any is missing) GradleBuilds runs those tasks on a thread of its own, after the start, in a low-priority Gradle daemon (org.gradle.priority=low: nice 10) on half the cores, with --continue; the files compiled against them wait as resolving, then are analysed again (a new environment per make). A directory given to several native targets'' sets is read as the host target''s. Fixture app compiled against a Sync task''s output: unresolved before, 0 after. Cloud check of dittoCODE: onigurumaMachine made, Oniguruma.kt 0; the cinterop fails here only on download.jetbrains.com (blocked), shown as the build''s failure. Left: her PC (cinterop made, Oniguruma.native.kt 0, added time warm). Her PC 12-10, exe ce62db8b on D:\w\dittoCODE: cold (cinterop not made) Gradle read 169.7 s (IDE-96''s read 43.8 s; other sessions'' builds ran meanwhile), cinterop and generated classes made, 445 files 0 errors; warm read 23.8 s, 0 errors.'
 - id: IDE-95
   title: Publish ditto-ide-module 0.7.0 on editor module host 0.12.0
   area: ide
