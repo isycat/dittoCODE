@@ -28,11 +28,10 @@ These rules apply to every change, by people and agents alike. Read this file be
 - The editor module host comes from repo.isycat.com at the version in `gradle/libs.versions.toml`
   (`editor-module-host`). A change the host needs goes to isycat/ditto-editor-module-host `dev`, is published there,
   and the catalog is raised here. Never copy host code into this repository.
-- Done means in Isabella's installed exe: "If it's not in a user-testable binary, it has NOT been delivered AT ALL"
-  (Isabella). Pushing to `dev` is only how code reaches the exe, never progress or a status. The only status is: in
-  her installed exe (commit, time), checked there. The thread confirms its commit was built and installed on her PC and
-  checks it there; until then the task stays open and the thread drives it. A backlog row is marked done only with the
-  installed commit.
+- Work has three states only: in progress, pushed, built ("in progress, pushed, built, that's it", Isabella). Built
+  means in her installed exe: "If it's not in a user-testable binary, it has NOT been delivered AT ALL" (Isabella). The
+  thread drives its commit there: it confirms the commit was built and installed on her PC (commit, time) and checks it
+  there. A backlog row is marked done only with the installed commit.
 
 ## Publishing
 
