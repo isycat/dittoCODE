@@ -1,0 +1,153 @@
+<title>dittoCODE backlog</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one column; summary strip of difficulty counts that doubles as a filter, then a filter bar, then expandable task rows. */
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --fg:#1b1f27; --muted:#5d6472; --line:#dde1e7; --accent:#2f5d8a;
+  --d1:#2e7d4f; --d2:#5a8f2e; --d3:#a07a12; --d4:#b8572a; --d5:#a3313b; --p0:#a3313b; --p1:#b8572a; --p2:#2f5d8a; --p3:#6b7280;
+  --pill:#eef1f5;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12151b; --panel:#1a1e26; --fg:#e4e7ec; --muted:#9aa2b0; --line:#2b313c; --accent:#7fb0e0;
+  --d1:#5fc48a; --d2:#a3cf63; --d3:#e0b84a; --d4:#ee8a5a; --d5:#f0707a; --p0:#f0707a; --p1:#ee8a5a; --p2:#7fb0e0; --p3:#9aa2b0; --pill:#232935; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12151b; --panel:#1a1e26; --fg:#e4e7ec; --muted:#9aa2b0; --line:#2b313c; --accent:#7fb0e0;
+  --d1:#5fc48a; --d2:#a3cf63; --d3:#e0b84a; --d4:#ee8a5a; --d5:#f0707a; --p0:#f0707a; --p1:#ee8a5a; --p2:#7fb0e0; --p3:#9aa2b0; --pill:#232935; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5}
+.wrap{max-width:1100px;margin:0 auto;padding-block:24px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:22px;font-weight:600;margin:0 0 4px;text-wrap:balance}
+.sub{color:var(--muted);margin:0 0 20px;max-width:70ch}
+.strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:16px}
+.lvl{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;text-align:left;cursor:pointer;font:inherit;color:inherit;border-left:4px solid var(--c)}
+.lvl[aria-pressed="true"]{outline:2px solid var(--c);outline-offset:-1px}
+.lvl b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.lvl span{color:var(--muted);font-size:12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.bar select,.bar input[type=search]{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+.bar input[type=search]{flex:1 1 200px;min-width:0}
+.bar select{max-width:220px}
+.bar label.chk{display:flex;gap:6px;align-items:center;color:var(--fg);white-space:nowrap}
+.count{color:var(--muted);font-size:12px;margin:0 0 8px;font-variant-numeric:tabular-nums}
+.list{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+details{border-top:1px solid var(--line)}
+details:first-child{border-top:0}
+summary{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 12px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.id{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.tt{min-width:0}
+.tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.pill{background:var(--pill);border-radius:10px;padding:1px 8px;font-size:12px;color:var(--muted);white-space:nowrap}
+.d{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--c);border:1px solid var(--c);border-radius:4px;padding:0 6px;white-space:nowrap}
+.st-open,.st-queued{color:var(--accent)}
+.st-blocked,.st-paused{color:var(--d4)}
+.st-in-progress,.st-pushed{color:var(--d3)}
+.st-built{color:var(--d1)}
+.st-done,.st-dropped{color:var(--muted)}
+.when{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
+.new{color:var(--d1);font-weight:600}
+.body{padding:4px 12px 14px 172px;display:grid;gap:8px}
+.body p{margin:0;max-width:80ch}
+.body dt{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.body dd{margin:0 0 6px}
+.body code,.files{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
+.dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 20px;margin:0}
+@media (max-width:640px){
+  .strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+  summary{grid-template-columns:minmax(0,1fr);gap:4px}
+  .tags{justify-content:flex-start}
+  .body{padding-left:12px}
+  .dl{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<div class="wrap">
+  <h1>dittoCODE backlog</h1>
+  <p class="sub">Every task of dittoCODE (docs/backlog.md on dev), one row each, ordered by priority, then by their order in the file. A row's state is one of: open, queued, in progress, blocked, paused, pushed (on dev, not yet in her installed exe) and built (in her installed exe, with the installed commit). Rows done before 12-10 recorded no installed commit and show as done. Each row says when it last changed.</p>
+  <p class="count" id="source"></p>
+  <div class="strip" id="strip"></div>
+  <div class="bar">
+    <select id="area" aria-label="Area"></select>
+    <select id="status" aria-label="State"></select>
+    <select id="owner" aria-label="Owner"></select>
+    <select id="sort" aria-label="Order"><option value="priority">By priority</option><option value="changed">Last changed first</option></select>
+    <input type="search" id="q" placeholder="Search ids, titles, specs, owners, files" aria-label="Search">
+  </div>
+  <p class="count" id="count"></p>
+  <div class="list" id="list"></div>
+</div>
+<script>
+let DATA = /*DATA*/null;
+const PNAME = {P0:"Her open bugs",P1:"Her requests",P2:"Core engine",P3:"Later"};
+const SHOWN = ["id","title","area","status","state","owner","priority","model","difficulty","spec","accept","changed","stateCommit"];
+const $ = s => document.querySelector(s);
+const state = {p:[], area:"", status:"not-done", owner:"", sort:"priority", q:""};
+try { Object.assign(state, JSON.parse(localStorage.getItem("bl-filters-4")||"{}")); } catch(e) {}
+const ps = new Set(state.p||[]);
+function save(){ try { localStorage.setItem("bl-filters-4", JSON.stringify({...state, p:[...ps]})); } catch(e){} }
+const esc = s => String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const STATES = ["open","queued","in-progress","blocked","paused","pushed","built","done","dropped"];
+const LABEL = {"in-progress":"in progress"};
+const done = t => t.state==="built" || t.state==="done" || t.state==="dropped";
+let TASKS = [], AT = new Map();
+function opts(el, label, vals, cur){ el.innerHTML = `<option value="">${esc(label)}</option>` + vals.map(v=>`<option value="${esc(v)}">${esc(LABEL[v]||v)}</option>`).join(""); el.value = cur; }
+function owners(){ return [...new Set(TASKS.map(t=>t.owner).filter(Boolean))].sort(); }
+function controls(){
+  opts($("#area"), "All areas", [...new Set(TASKS.map(t=>t.area))].sort(), state.area);
+  opts($("#owner"), "Any owner", owners(), state.owner);
+  $("#status").innerHTML = ['<option value="not-done">Not built or done</option>','<option value="">Any state</option>'].concat(STATES.map(s=>`<option value="${s}">${LABEL[s]||s}</option>`)).join("");
+  $("#status").value = state.status; $("#sort").value = state.sort; $("#q").value = state.q;
+}
+function strip(){
+  const live = TASKS.filter(t=>!done(t));
+  $("#strip").innerHTML = ["P0","P1","P2","P3"].map(p=>{
+    const all = live.filter(t=>t.priority===p).length, moving = live.filter(t=>t.priority===p && (t.state==="in-progress"||t.state==="pushed")).length;
+    return `<button class="lvl" style="--c:var(--${p.toLowerCase()})" aria-pressed="${ps.has(p)}" data-p="${p}"><b>${all}</b><span>${p} · ${PNAME[p]} · ${moving} in progress or pushed</span></button>`;
+  }).join("");
+  document.querySelectorAll(".lvl").forEach(b=>b.onclick=()=>{ const p=b.dataset.p; ps.has(p)?ps.delete(p):ps.add(p); save(); strip(); render(); });
+}
+function match(t){
+  if (ps.size && !ps.has(t.priority)) return false;
+  if (state.area && t.area!==state.area) return false;
+  if (state.owner && t.owner!==state.owner) return false;
+  if (state.status==="not-done" ? done(t) : (state.status && t.state!==state.status)) return false;
+  if (state.q){ const q=state.q.toLowerCase(); if (!JSON.stringify(t).toLowerCase().includes(q)) return false; }
+  return true;
+}
+const day = iso => iso ? iso.slice(0,10) : "";
+function render(){
+  const order = state.sort==="changed" ? (a,b)=>(b.changed||"").localeCompare(a.changed||"") : (a,b)=>a.priority.localeCompare(b.priority) || AT.get(a.key)-AT.get(b.key);
+  const rows = TASKS.filter(match).sort(order);
+  const today = DATA && DATA.built ? DATA.built.slice(0,10) : "";
+  $("#count").textContent = `${rows.length} of ${TASKS.length} tasks`;
+  $("#list").innerHTML = rows.map(t=>{
+    const extra = Object.entries(t).filter(([k,v])=>!SHOWN.includes(k) && v!==null && v!=="" && !(Array.isArray(v)&&!v.length));
+    return `<details>
+    <summary><span class="id">${esc(t.id)}</span><span class="tt">${esc(t.title)}</span>
+      <span class="tags"><span class="d" style="--c:var(--${String(t.priority).toLowerCase()})">${esc(t.priority)}</span><span class="pill st-${t.state}">${esc(LABEL[t.state]||t.state)}${t.stateCommit?" "+esc(t.stateCommit):""}</span>${t.owner?`<span class="pill">${esc(t.owner.length>28?t.owner.slice(0,27)+"…":t.owner)}</span>`:""}<span class="when${day(t.changed)===today?" new":""}">${esc(day(t.changed))}</span></span></summary>
+    <div class="body">
+      <p>${esc(t.spec)}</p>
+      <dl class="dl">
+        <div><dt>State</dt><dd>${esc(LABEL[t.state]||t.state)}${t.stateCommit?" ("+esc(t.stateCommit)+")":""}; status field ${esc(t.status)}</dd></div>
+        <div><dt>Owner</dt><dd>${esc(t.owner||"None")}</dd></div>
+        <div><dt>Last changed</dt><dd>${esc((t.changed||"").replace("T"," ").slice(0,16))} UTC</dd></div>
+        <div><dt>Acceptance</dt><dd>${esc(t.accept)}</dd></div>
+        <div><dt>Size</dt><dd>${esc(t.model)}${t.difficulty?", difficulty "+esc(t.difficulty):""}</dd></div>
+        <div><dt>Area</dt><dd>${esc(t.area)}</dd></div>
+        ${extra.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(Array.isArray(v)?v.join(", "):v)}</dd></div>`).join("")}
+      </dl>
+    </div></details>`;}).join("") || `<p style="padding:12px;margin:0;color:var(--muted)">No task matches these filters.</p>`;
+}
+function load(data){
+  DATA = data;
+  TASKS = data.tasks.map(t=>({...t, key:t.id}));
+  AT = new Map(TASKS.map((t,i)=>[t.key,i]));
+  controls(); strip(); render();
+  $("#source").textContent = `Rows as of ${data.built.replace("T"," ").slice(0,16)} UTC: dittoCODE dev ${data.dittocode.slice(0,9)}.`;
+}
+for (const [id,k] of [["area","area"],["status","status"],["owner","owner"],["sort","sort"]]) $("#"+id).onchange=e=>{state[k]=e.target.value;save();render()};
+$("#q").oninput=e=>{state.q=e.target.value;save();render()};
+load(DATA);
+</script>
