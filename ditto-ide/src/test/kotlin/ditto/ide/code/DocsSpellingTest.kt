@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assumptions
 import java.io.File
 import org.junit.jupiter.api.Test
 import kotlin.test.assertTrue
+import toolkit.ui.spell.systemChecker
 
 /**
  * The repository's own documentation as the markdown editor checks it, and its code's comments and strings as the code

@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import toolkit.ui.spell.SpellChecking
 import toolkit.ui.spell.SpellSession
 import toolkit.ui.spell.SpellWord
+import toolkit.ui.spell.installSystem
 
 /**
  * The misspelled words of one editor's text, kept current: read again once typing has rested, away from the interface's
