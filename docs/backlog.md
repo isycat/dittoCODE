@@ -44,7 +44,7 @@ starts, blocks and lands.
 - id: IDE-NATIVE-START-a1
   title: ditto-ide's keys as KeyChord and KeyCodes
   area: ide
-  status: done
+  status: in-progress
   owner: B1mq
   priority: P0
   difficulty: 2
@@ -55,7 +55,7 @@ starts, blocks and lands.
     a write or a host call, so a separate FilePath step would only add conversions at each that -a2 takes out again.'
   accept: ':ditto-ide:test and ./gradlew build pass, CI green; no java.awt.event in ditto-ide main.'
   landed: 9534095
-
+  waiting: 'Landed; done once the installed dittoCODE exe carries it (her 12-10 15:49).'
 - id: IDE-NATIVE-START-a2
   title: ditto-ide's paths as FilePath and its file I/O through toolkit-files, after the host files API grows what it needs
   area: ide
