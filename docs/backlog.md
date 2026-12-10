@@ -1,24 +1,34 @@
 # dittoCODE backlog
 
-Every open dittoCODE task, one row each, in the YAML block below. The rows came from moonshine's backlog on 12-09,
-where the IDE was built before it moved here; their ids keep moonshine's numbering (IDE-<n>), and a new row takes the
-next number after the highest here or there. Paths in `files` name the modules as they were in moonshine
-(`moonshine-ide` is `ditto-ide` here).
+Every dittoCODE task, one row each, in the one YAML block below (a row written after the block's closing fence is not
+read). It covers dittoCODE itself (`ditto-ide`, `ditto-ide-module`, `ditto-ide-app` and the other modules here) and the
+parts of the editor module host (isycat/ditto-editor-module-host) and its native Compose build (`com.isycat.compose`)
+that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
+publish and ship, and what Isabella's standing rules are.
 
-Fields: `id`, `title`, `area`, `status` (open, queued, in-progress, blocked, done), `owner`, `priority` (P0 her open
-bugs, P1 her requests, P2 the rest, P3 later), `difficulty` (1-5), `model` (sonnet or opus), `risk`, `deps`, `files`,
-`spec`, `accept` (a measurable check), `progress`, `landed` (commit on dev). A row's state is kept current as it
-starts, blocks and lands.
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-93 on 12-10), `IDE-NATIVE-START-<x>` for
+the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
+`landed` say why the code is the way it is.
+
+Fields: `id`, `title`, `area`, `status` (open, queued, in-progress, blocked, done; `dropped` for work she stopped),
+`owner` (the thread that held it before the 12-10 handover; the new owner takes every row), `priority` (P0 her open
+bugs and the native start, P1 her requests, P2 the rest, P3 later), `difficulty` (1-5), `model` (sonnet for drudge and
+mechanical work, opus for design, deep debugging and performance), `risk`, `deps`, `files`, `spec`, `accept` (a
+measurable check), `progress`, `blocked` (why), `landed` (commit on dev), `built` (the commit installed on her PC and
+how it was checked there).
+
+A row is done only when its commit is in the exe installed on her PC and was checked there ("If it's not in a
+user-testable binary, it has NOT been delivered AT ALL", Isabella 12-10). Keep each row's state current as it starts,
+blocks, lands and is built.
 
 ## Tasks
-
 ```yaml
 
 - id: IDE-NATIVE-START
   title: dittoCODE runs as a native program; its usable window in under 0.5 s on her PC
   area: ide
   status: in-progress
-  owner: JwGJ (dittoCODE side); host side IDE-74, IDE-71 and launcher: Jfx2
+  owner: 'JwGJ (dittoCODE side); host side IDE-74, IDE-71 and launcher: Jfx2'
   priority: P0
   difficulty: 5
   model: opus
@@ -37,7 +47,7 @@ starts, blocks and lands.
   difficulty: 2
   model: sonnet
   risk: Mechanical; FilePath == Path compiles and is always false with no warning, so grep every comparison after the port.
-  deps: none (host types exist since 0.4.0: toolkit.files.FilePath and its file operations, toolkit.appshell.keys.KeyChord)
+  deps: 'none (host types exist since 0.4.0: toolkit.files.FilePath and its file operations, toolkit.appshell.keys.KeyChord)'
   files: 'ditto-ide/src/main/kotlin/ (30 files with java.nio.file / java.io.File / kotlin.io.path: ditto/ide/CodeDocuments.kt ditto/ide/FindUsages.kt ditto/ide/IdeSettings.kt ditto/ide/KotlinRename.kt ditto/ide/LanguagePicker.kt ditto/ide/ModuleChange.kt ditto/ide/Navigation.kt ditto/ide/ProjectFindPopup.kt ditto/ide/SlangIndex.kt ditto/ide/code/CodeFormat.kt ditto/ide/code/CodeThemes.kt ditto/ide/code/FileLanguages.kt ditto/ide/code/JetBrainsSchemes.kt ditto/ide/code/ProjectFind.kt ditto/ide/code/VsCodeThemes.kt ditto/ide/code/languages/JsonFormat.kt ditto/ide/code/languages/SlangFormat.kt ditto/ide/code/rust/RustAnalyzer.kt ditto/ide/code/rust/RustFormat.kt ditto/ide/code/slang/Slangd.kt ditto/ide/markdown/Markdown.kt ditto/ide/markdown/MarkdownFormat.kt ditto/ide/markdown/MarkdownLive.kt ditto/ide/markdown/MarkdownView.kt ditto/ide/schema/SchemaSource.kt ditto/ide/textmate/Grammars.kt ditto/ide/textmate/VsCodeTheme.kt ditto/ide/toml/TomlFormat.kt ditto/ide/toml/TomlSchema.kt ditto/ide/yaml/format/YamlFormat.kt); AWT key events (31 uses) in ditto/ide/DocumentCommands.kt and ditto/ide/code/CodeKeyCommands.kt; their tests'
   spec: 'Step toward IDE-NATIVE-START (native dittoCODE). In ditto-ide main code outside ditto/ide/code/kotlin and ditto/ide/gradle (those stay JVM, in the worker): replace java.nio.file.Path, Files, java.io.File and kotlin.io.path with toolkit.files.FilePath and the toolkit.files operations; replace java.awt.event.KeyEvent / InputEvent uses with KeyChord. At the JVM-only boundaries (code/kotlin, gradle, ditto-ide-app Main) convert with path.filePath / filePath.path. No behaviour change, no new APIs in dittoCODE; a missing FilePath operation goes to the host dev (ask the coordinator), never a local copy.'
   accept: ':ditto-ide:test and ./gradlew build pass, CI green on 3 OSes; grep shows no java.nio.file, java.io.File, kotlin.io.path or java.awt.event import in the listed files; no FilePath compared with a Path.'
@@ -88,7 +98,7 @@ starts, blocks and lands.
   title: dittoCODE's native main on the host's native frame, packaged as ditto-ide.exe by the single-file launcher
   area: ide
   status: open
-  owner: JwGJ (dittoCODE side); launcher starting a native program: Jfx2
+  owner: 'JwGJ (dittoCODE side); launcher starting a native program: Jfx2'
   priority: P0
   difficulty: 4
   model: opus
@@ -99,7 +109,7 @@ starts, blocks and lands.
   title: Kotlin analysis and the Gradle model served to native dittoCODE from the JVM worker
   area: ide
   status: open
-  owner: JwGJ (dittoCODE side); worker process bridge IDE-74: Jfx2
+  owner: 'JwGJ (dittoCODE side); worker process bridge IDE-74: Jfx2'
   priority: P0
   difficulty: 4
   model: opus
@@ -237,7 +247,7 @@ starts, blocks and lands.
   title: 'Basic interaction in every file is instant at start; Kotlin and Gradle resolution follow as fast as the compiler allows'
   area: perf
   status: in-progress
-  note: 'Part 1 landed d5ea64f: analyses stop where text or build changed, one Gradle run for both models; warm: model 4.4-5.7 -> 3.7-5.3 s, analysis with model 21.7 -> 13.6-15.6 s (docs/ide-performance.md). 6d05301: trees of unchanged files kept across analyses, warm analysis after an edit 2.2-2.5 -> 1.4-1.6 s. First code-view frame (test JVM, warm window): 230 ms cold, a third class loading, the rest cold code spread through Compose, no single cause; the 600 ms seen in the benchmark is the directory's tree and the file in one frame. Remaining: on-demand analysis (Kotlin Analysis API, IDE-11), parser environment for folds made at start (start thread), first code view frame 600 ms (class archive, start work).'
+  note: 'Part 1 landed d5ea64f: analyses stop where text or build changed, one Gradle run for both models; warm: model 4.4-5.7 -> 3.7-5.3 s, analysis with model 21.7 -> 13.6-15.6 s (docs/ide-performance.md). 6d05301: trees of unchanged files kept across analyses, warm analysis after an edit 2.2-2.5 -> 1.4-1.6 s. First code-view frame (test JVM, warm window): 230 ms cold, a third class loading, the rest cold code spread through Compose, no single cause; the 600 ms seen in the benchmark is the directory''s tree and the file in one frame. Remaining: on-demand analysis (Kotlin Analysis API, IDE-11), parser environment for folds made at start (start thread), first code view frame 600 ms (class archive, start work).'
   owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -248,7 +258,8 @@ starts, blocks and lands.
 - id: IDE-32
   title: 'ALL supported languages have basic interactions working'
   area: ide
-  status: done (ce3040b, 6c8322f, 8cecb19, 1d23635; Slang errors moved to IDE-90)
+  status: done
+  landed_note: 'ce3040b, 6c8322f, 8cecb19, 1d23635; Slang errors moved to IDE-90'
   owner: 'IDE start thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJwGJ9nsuSYi6ABx3snABhV), from Jfx2 12-09'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -259,7 +270,8 @@ starts, blocks and lands.
 - id: IDE-90
   title: 'Slang errors in the editor, from Slang''s own language server (slangd) bundled'
   area: ide
-  status: done (9fac22a; smokeSlangd runs locally on each system, CI left as it is, her choice 12-09)
+  status: done
+  landed_note: '9fac22a; smokeSlangd runs locally on each system, CI left as it is, her choice 12-09'
   owner: 'IDE start thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJwGJ9nsuSYi6ABx3snABhV)'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -283,7 +295,8 @@ starts, blocks and lands.
 - id: IDE-35
   title: 'TOML support'
   area: ide
-  status: done (d36e6d7, d2286d5, ff97ee9, 94f52be, c8fd8d6, 3bce4ff, 86f266e, a54e3f6)
+  status: done
+  landed_note: 'd36e6d7, d2286d5, ff97ee9, 94f52be, c8fd8d6, 3bce4ff, 86f266e, a54e3f6'
   owner: 'IDE-57/IDE-31 thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ8VqBpf18qvE2YTPqfZzS5x)'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -320,7 +333,8 @@ starts, blocks and lands.
 - id: IDE-38
   title: 'The file tree shows Gradle source and test source directories (not green)'
   area: ide
-  status: done (4d41a52)
+  status: done
+  landed_note: '4d41a52'
   owner: 'IDE start and splash thread (JwGJ)'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -518,7 +532,8 @@ starts, blocks and lands.
 - id: IDE-84
   title: 'Kotlin folds come with the first Kotlin file opened, not 0.5 to 1 s after it shows'
   area: ide
-  status: done (e5f5863)
+  status: done
+  landed_note: 'e5f5863'
   owner: 'IDE start and splash thread (JwGJ)'
   priority: P1
   difficulty: 2
@@ -528,7 +543,8 @@ starts, blocks and lands.
 - id: IDE-87
   title: 'A README directory start: the Markdown live view draws its plain lines without composing a text per line'
   area: ide
-  status: done (fc4ee93)
+  status: done
+  landed_note: 'fc4ee93'
   owner: 'IDE start and splash thread (JwGJ)'
   priority: P1
   difficulty: 3
@@ -573,4 +589,1138 @@ starts, blocks and lands.
   accept: 'KotlinJavaSourcesTest: Kotlin using Circle (in Shapes.java) has no errors; the Java conformance cases match with their files as IntelliJ has them.'
   progress: '01964b0 gave every file (+150 ms per first check on java.base, 1,437 files); 6c587a7 gives the directories plus only the other-named files, found by a byte scan kept per file: check back to the directory-only time, later analyses 5 ms of stats, first scan of 30 MB of Java 55 ms warm. 50dd4c1 keeps the scan in the project''s cache by size and time of change: a fresh JVM pays the walk alone, 30 ms on java.base instead of 330 ms.'
   landed: 50dd4c1
+
+# Rows moved from the game engine's backlog on 12-10 (host, frame and IDE work, done ones kept as history).
+- id: IDE-THEME-CAPTURES
+  title: The IDE's theme captures of Markdown fold links alike on every run
+  area: tests
+  status: done
+  commit: 'dittoCODE 73bb2ae'
+  reopened: '12-10: back to open, no live thread works it (the cheap-backlog thread B1mq is resolved; was owned by: GATE-TIME thread). Work done so far stays in its notes.'
+  owner: 'CSV tables thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3CEswU4WREudktu8pJX7z2)'
+  priority: P2
+  roadmap: P1 fast gate and runners
+  difficulty: 2
+  model: opus
+  risk: 'Low: a capture''s determinism.'
+  files: moonshine-ide
+  spec: 'The IDE theme Markdown captures (purple, dracula, green) fold their links differently from run to run on the same code.'
+  accept: 'Each capture is identical from run to run at one commit.'
+  result: '12-03: cause tested. The editor finds a language''s fold regions off the interface''s thread, and ThemeImportTest saved each capture once highlighting had caught up, sometimes before the regions came and collapsed Markdown''s long link addresses. Three runs on dev differed in 6 of the 10 Markdown captures, links folded in one and not in another. The test now draws until the first regions are given (5d4d433e9 locally). Three runs with it: every Markdown capture''s links fold alike. Left: 3 of 63 captures still differ by the caret alone, which blinks on a real-time 530 ms delay, not the scene''s clock.'
+  done: '12-10: in dittoCODE (ThemeImportTest moved there; the fold wait was in already). Two runs differed in 9 of 63: the caret phase and Kotlin one line apart after folding. The test scrolls again once regions fold, draws until nothing moves, shows the caret afresh: 3 runs, all 63 identical.'
+- id: IDE-F2-FREEZE
+  title: The standalone IDE froze drawing a file after F2
+  area: ide
+  status: done
+  done: 'e1095fdb6. Timings before and after, one 16-char-unit run with no tokens: 10k chars 294 ms to 23 ms, 20k chars 1108 ms to 10 ms; 40-char token runs 20-43 ms either way. Whether this is what froze her PC is unconfirmed until ide-hang dumps or her report say so.'
+  owner: cheap-backlog thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  risk: Low.
+  files: moonshine-ide ShapedText.kt, ShapedTextTest.kt
+  spec: 'Isabella''s installed IDE (51f77b64f) froze with a file selected. Three dumps show the UI thread at 100% CPU in CodeShaper.Collector.finish (ShapedText.kt:174), not deadlocked. Cause: finish looked through every glyph of the run for each cluster, so a very long line took time in the square of its length. Each glyph is now placed in its cluster once. The test below fails on the old code.'
+  accept: ShapedTextTest.aVeryLongLineIsShapedInTimeInStepWithItsLength fails on the old code and passes.
+- id: IDE-PREVIEW-TAB
+  title: A click on a file opens a preview tab the next click replaces
+  area: ide
+  status: done
+  owner: cheap-backlog thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  done: 'A click in the file pane opens a preview tab (italic name) that the next click replaces; a click in its code, typing, or a second click on the file keeps it; scrolling does not (IdeWindowTest). A click on the tab itself takes the keyboard into its code, which keeps it.'
+  commit: 14ce4d181
+  difficulty: 2
+  model: sonnet
+  risk: 'Low-medium: what counts as use (click in content, typing, edit) must not include scrolling.'
+  files: moonshine-ide-app Workspace.kt, tab strip, IdeWindowTest
+  spec: 'Isabella 11-25: every click on a file opens a new tab. docs/ux-standards.md W13: the click opens a transient
+    preview tab (italic name) that the next click replaces; it turns permanent on a click in its content, typing, an
+    edit, or a double click on the tab or the entry. Scrolling does not.'
+  accept: UI test the first click opens one preview tab, a second file's click replaces it, a scroll leaves it a preview, a click in the text makes it permanent and the next file opens beside it.
+- id: IDE-BIGFILE-KEY
+  title: Typing into a big file costs no more than into a small one
+  area: ide
+  status: done
+  owner: IDE-08 usage counts thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQWtCrPmnxytdsdJpGWhXma4)
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  files: moonshine-ide Folding.kt (Folds, FoldRows), CodeView.kt (fold markers, fold finding), TextBuffer.kt (placeOf)
+  spec: 'Found by LONG-LINE-COLOURED-KEY (11-30): a key into 5 MB of short JSON lines took 36-48 ms in the cloud, and on
+    her PC (35caa3f1c) a 42 ms key and a 55 ms slowest frame. Typing into large files must not cost more as the file grows.'
+  accept: A key and an idle frame in 5 MB of short lines cost what they do in 50 KB, measured on the view's thread.
+  done: 'With a big file''s folds found (28 k in 5 MB of JSON), every frame looked at every fold to draw the gutter''s
+    markers, every key moved every fold and expanded none of them by a pass over all, the rows were worked out over every
+    line where any was collapsed, taking found folds was a pass over all on the view''s thread (27 ms), and a place from
+    an offset worked out every line''s start to the end. Now the folds'' ends are kept in order with a Fenwick tree of
+    line shifts, so an edit moves only the ends on the lines it touched; markers are drawn for the folds on the lines in
+    sight; the rows search the folded rows; folds are found and put in order off the view''s thread. UI-thread CPU,
+    cloud, 50 KB vs 5 MB with its folds: a key 5.6 vs 5.8 ms (was 6 vs 11), an idle frame 1.6 vs 2.0 ms (was 2 vs 6),
+    folds taken 1.6 vs 1.9 ms (was 2 vs 27). Checked against a model over 3,000 random edits (FoldsUnderEditsTest).
+    Left over: with most of a big file''s folds collapsed, each key still works the folded rows out again (3.5 ms with
+    28 k collapsed). The test scene''s frames were never freed until a collection (4 MB each); renderUntil frees them.'
+  commit: see the commit that keeps folds'' ends in a tree of shifts
+- id: IDE-01
+  title: 'Alt+Enter: De Morgan'
+  area: ide
+  status: done
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  risk: Low.
+  files: moonshine-ide (Kotlin intentions)
+  spec: Invert a boolean expression by De Morgan's law, as IntelliJ's intention.
+  accept: Test cases for &&, ||, negations and parentheses; the test compiles the result with the IDE's Kotlin analysis
+    and finds no errors.
+  done: 'DeMorgansLaw in KotlinIntentions (a port of IntelliJ''s ConvertBinaryExpressionWithDemorgansLawIntention): 47 offers and 47 results of IntelliJ''s own in the conformance corpus match exactly, and DeMorgansLawTest (IntentionRun helper: each result read by the IDE''s analysis with no error).'
+  commit: 53d0ea6fa
+- id: IDE-02
+  title: 'Alt+Enter: ''when'' to ''if'' and back'
+  area: ide
+  status: done
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  risk: Low.
+  files: moonshine-ide
+  spec: Convert a when with conditions to an if chain and back.
+  accept: Round-trip tests; the test compiles the result with the IDE's Kotlin analysis and finds no errors.
+  done: 'WhenToIf and IfToWhen in KotlinIntentions: IntelliJ''s own offers (3,679 across the conformance corpus) and its 7 when-to-if results match exactly, 0 differ; WhenIfTest has 14 cases (subjects, in/is, blocks, an if body, else-if chains from any if in them, round trip) each read by the IDE''s analysis with no error. The if-to-when results are not in IntelliJ''s dump; they are checked by the analysis and the round trip.'
+  commit: 938abcbdf
+- id: IDE-03
+  title: 'Alt+Enter: add import for an unresolved name'
+  area: ide
+  status: done
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  risk: 'Medium: index lookups.'
+  files: moonshine-ide
+  spec: Offer imports for an unresolved reference from the project and libraries, sorted by likelihood.
+  accept: 'Test: unresolved Vec3 offers moonshine''s import; import placed sorted.'
+  done: 'Alt+Enter on an unresolved name offers Import ''pkg.Name'' (a chooser where several): the project''s other files'' top-level classes, functions and properties first, then library and JDK public classes (KotlinImportIndex: each jar or directory read once, kept by short name; JDK java and javax), ranked by packages the file already imports from, moonshine, kotlin, java.util/io/nio/time, then the rest. The import goes where IntelliJ''s layout puts it, sorted among the file''s. AddImportTest: unresolved Vec3 offers moonshine.math.Vec3 (type and constructor call), sorted placement, JDK and stdlib classes, a chooser for several, nothing for a resolved or unknown name.'
+  commit: 6fc616728
+- id: IDE-04
+  title: 'Alt+Enter: string concatenation to template'
+  area: ide
+  status: done
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  risk: Low.
+  files: moonshine-ide
+  spec: Convert "a" + x + "b" to a string template and back.
+  accept: Tests (each result compiled by the IDE's analysis with no errors) including escapes and expressions.
+  done: 'ConcatenationToTemplate (the intention and the inspection fix IntelliJ lists beside it) and TemplateToConcatenation in KotlinIntentions: all 534 + 27 offers and the 13 results IntelliJ gives in the conformance corpus match exactly (0 differ); ConcatenationTemplateTest has 12 cases (escapes, $ and quotes, chars and numbers, braces before identifier characters, parentheses, empty-string prefix) each read by the IDE''s analysis with no error. Raw strings are left as they are.'
+  commit: 2abe50aa3
+- id: IDE-05
+  title: 'Alt+Enter: scope functions'
+  area: ide
+  status: done
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  risk: Medium.
+  files: moonshine-ide
+  spec: Convert between let/run/apply/also and plain code, as IntelliJ's intentions.
+  accept: Tests per conversion; result compiles and behaves the same.
+  done: 'Convert to with, run, also and apply in KotlinIntentions (the four scope intentions IntelliJ lists; its dump has no let-to-run style conversions): all 3,861 offers and 3,664 results and carets in the conformance corpus match IntelliJ (0 differ); ScopeFunctionTest has 9 cases, each result read by the IDE''s analysis with no error. One rule is read from IntelliJ''s results, not from its code: a statement whose receiver is a local declared earlier in the block is laid out over lines (the corpus has one such case).'
+  commit: 2cb77c5e7
+- id: IDE-06
+  title: 'Alt+Enter: quick fixes for common errors'
+  area: ide
+  status: done
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  risk: Medium.
+  files: moonshine-ide
+  spec: Fixes for the commonest compiler errors (missing return type, type mismatch casts, unused variable, missing override).
+  accept: Test per fix.
+  done: 'Alt+Enter offers, as errors or inspection fixes where the caret is on the finding, Remove redundant cast, Remove unnecessary non-null assertion (!!), Remove variable (keeps an initializer that does something), Change to ''val'' (a local var never assigned again), Add ''override'' modifier (VIRTUAL_MEMBER_HIDDEN), Cast expression to the declared type, Change type of the declaration (initializer and return mismatches); Specify return type explicitly was there. QuickFixTest has a test per fix, each result re-analysed error-free; offers match IntelliJ''s in the conformance corpus (0 of 3102 carets differ).'
+  commit: f132db7dc
+- id: IDE-07
+  title: Parameter-name hints
+  area: ide
+  status: done
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  risk: Medium.
+  files: moonshine-ide
+  spec: Inline hints naming arguments for literals and nulls, as IntelliJ.
+  accept: Snapshot tests; typing cost unchanged (caret test timing).
+  done: 'Parameter-name hints before literal arguments (numbers, characters, true/false, null, strings without templates, negated numbers) of Kotlin calls whose parameter names are fixed, drawn as dimmed chips in no column of the text (LaidLine hint runs: the text after one is further across, carets, clicks, selections and brackets still go by columns). Read by the Kotlin analysis on its own thread with the colouring, kept by the document and moved with edits like the compiler''s marks, so typing costs what it did: a line without hints is laid out and cached exactly as before (LineLayouts keys by hints too). Named, lambda, spread and vararg arguments get none; soft-wrapped views count a hint''s cells in their rows (WrapRows wraps a line again where its hints change; FoldRows follow its version; a row that begins at a hinted argument begins with its hint, LaidLine.xStart; picture /mnt/project-files/ide/parameter-hints-wrapped.png). ParameterHintsTest (which arguments), LineHintsTest (layout, caret and click columns, cache, wrapping), HintsInViewTest (drawn view; picture /mnt/project-files/ide/parameter-hints.png). IntelliJ''s own hint list is not in the conformance dump, so the rule is the spec''s (literals and null), not a parity-checked one.'
+  commit: 52946e99e
+- id: IDE-08
+  title: '"N usages" above declarations'
+  area: ide
+  status: done
+  owner: IDE-08 usage counts thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQWtCrPmnxytdsdJpGWhXma4)
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  files: moonshine-ide BlockRows.kt, CodeView.kt, CodeDocuments.kt, kotlin/KotlinUsages.kt, KotlinColouring.kt, KotlinAnalysis.kt
+  spec: A count of usages above each declaration, clickable to list them, computed off the interface thread.
+  accept: Test counts; no frame over 16 ms while typing.
+  done: 'As IntelliJ''s code vision: "no usages", "1 usage", "N usages" on a dimmed row of its own above each class,
+    function and property (members and top level; not locals, enum entries, companions), counted across the module
+    from one analysis of it, once the text and its colours settle, on the analysis thread, giving way to colouring
+    (a count stops as a colouring waits). The rows are a BlockRows over the folded rows, so carets, scrolling, clicks
+    and folds count them; the line at the top stays put as the counts come. A click lists the declaration''s usages as
+    Find Usages does. UI-thread CPU, cloud, 2,000 declarations: a key 4.3 ms with counts shown, as without; the counts
+    coming 5.6 ms. Left over: the counts move with each edit by a pass over them (as problems and hints do), and
+    operators'' uses (a plus for plus()) are not counted.'
+  commit: see the commit that shows usage counts above declarations
+- id: IDE-08b
+  title: Operator usage counts; marks, hints and folds moved locally per edit
+  area: ide
+  status: done
+  owner: IDE-08 usage counts thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQWtCrPmnxytdsdJpGWhXma4)
+  priority: P2
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  files: moonshine-ide kotlin/KotlinAnalysis.kt, KotlinUsages.kt, Highlighting.kt, Folding.kt, CodeView.kt, CodeDocuments.kt
+  spec: Count operator uses (plus, get, invoke, delegates and the rest) as IntelliJ does; counts, problems and hints
+    move with each edit only near it; collapsed folds not rebuilt on every key (3.5 ms with 28 k collapsed); 5 MB JSON
+    in short lines, wrap off, under 16 ms for the slowest frame and a key (her PC 17.5 / 19.1 ms at f9fa5efc0).
+  accept: Tests; per-key cost independent of the number of marks, hints, counts and collapsed folds.
+  done: 'Operator uses count where the compiler resolved an operator function (signs, index brackets, an implicit
+    invoke''s arguments, a delegate''s by), listed by Find Usages, left by rename (KotlinUsageCountsTest). Problems, hints
+    and usage counts are an Anchored store: an edit moves those on its lines one by one and those after it by a Fenwick
+    tree over their lines; the view asks only for those on the lines it shows (AnchoredTest checks thousands of random
+    edits against each moved alone). Collapsed folds: the folded rows are kept and only those on an edit''s lines are
+    chained and wrapped again; 27,907 collapsed, a key 5.9 to 2.2 ms UI CPU (FoldsUnderEditsTest checks kept rows
+    against fresh ones). 5 MB JSON in short lines: 32 lines or more to colour go to the reader thread, so the view no
+    longer lexes in its frames. Her PC''s idle run at e4d8300 (/mnt/project-files/perf/ide-longline-6.txt): 5 MB JSON
+    in short lines, wrap off, slowest frame 4.95 ms and a key 4.33 ms (from 17.5 / 19.1); every 5 MB case under 16 ms.
+    In the cloud''s headless scene a still frame of anti-aliased text is 8 ms of UI CPU (the software rasteriser),
+    which her PC does far faster. Left over: BlockRows
+    and WrapRows still take a pass over their lines (a few thousand ints) per edit.'
+  commit: see the commits titled IDE-08b
+- id: IDE-09
+  title: 'Kotlin refactoring: extract variable'
+  area: ide
+  status: done
+  done: 'Done 11-30: engine dd9ac3c (IntelliJ K2 port, 212/217 of its cases exact, 5 deviations listed in the test), editor
+    command b9354b895 (Ctrl+Alt+V, menu, lists with preview, one undo step, name typed in place).'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  risk: Code transformation correctness.
+  files: moonshine-ide
+  spec: Extract variable with a preview and one undo step.
+  accept: Tests; results compiled by the IDE's analysis with no errors.
+- id: IDE-09b
+  title: 'Kotlin refactoring: extract function'
+  area: ide
+  status: done
+  owner: Add Kotlin extract variable to the IDE thread
+  done: 'Done 12-01: 5999a51 (IntelliJ K2 port, Ctrl+Alt+M: expressions, then where it goes, problems listed first, one undo step, the name typed in place; 304 of IntelliJ''s 386 cases the same, the other 82 in known-differences.txt, which only shrinks), ee2e44c and 175d84d (moonshine-ide unit tests 232 -> 165 s of processor time).'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  risk: Code transformation correctness.
+  files: moonshine-ide
+  spec: Extract function with a preview and one undo step.
+  accept: Tests; results compiled by the IDE's analysis with no errors.
+- id: IDE-FIR-2320
+  title: The IDE's Kotlin analysis on the 2.3.20 compiler (FIR API)
+  area: ide
+  status: done
+  owner: Add Kotlin extract variable to the IDE thread
+  done: 'Done 12-01: 57ec505 (games-kotlin 2.3.20; the IDE''s analysis, the shader check, the particle compiler and the behaviour rewrites on its FIR API; three 2.3.20 behaviour changes followed: extension-less light-tree sources read as scripts, initializer mismatches reported on `=`, local classes'' members `isLocal`).'
+  priority: P2
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  files: moonshine-ide KotlinAnalysis.kt, ShaderAnalysis.kt, KotlinParsing.kt; moonshine-shader-dsl ShaderCompiler.kt; gradle/libs.versions.toml
+  spec: 'Port the code built on the compiler''s FIR API to Kotlin 2.3.20 (25 errors in 4 files, 84142bf93): FirJvmSessionFactory''s session signatures, ModuleCompilerAnalyzedOutput, createPendingReporter, FirResult. Then bump games-kotlin to 2.3.20, which unblocks GAME-COMPILE-CANCEL.'
+  accept: 'Everything compiles on 2.3.20; the IDE''s conformance tests (introduce variable, extract function, colouring, carets, intentions) pass as before.'
+- id: IDE-09e
+  title: Extract function and extract variable the same as IntelliJ in every case
+  area: ide
+  status: done
+  owner: Add Kotlin extract variable to the IDE thread
+  priority: P2
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  files: moonshine-ide KotlinExtract*.kt, KotlinExtraction*.kt, KotlinIntroduceVariable.kt
+  progress: 'Done (455aea7): extract function 377 of 386 the same as IntelliJ, introduce variable 217 of 217. The 8 that need Java sources are IDE-JAVA-SOURCES; commentPlacement stays a known difference (IntelliJ''s whitespace merging, which its sources alone do not show). Its first commits say IDE-09d, which IDE-09d (introduce variable''s choices) already had.'
+  spec: 'The cases of IntelliJ''s own tests that still differ: extract function 82 of 386 (known-differences.txt: string templates, opt-in annotations, context parameters, duplicates, Java sources, local functions, multi-line expressions and the rest), introduce variable 5 of 217 (the deviations its test lists).'
+  accept: 'Each case fixed comes off its list; progress reported as cases the same out of the total.'
+- id: IDE-JDK-NAMES
+  title: The JDK's parameter names, read from its src.zip, in naming, completion and hints
+  area: ide
+  status: done
+  owner: Add Kotlin extract variable to the IDE thread
+  priority: P2
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  files: moonshine-ide (KotlinAnalysis, KotlinIntroduceVariable, completion, parameter hints)
+  spec: 'The JDK''s compiled classes keep no parameter names, so a Java method''s parameters read as p0, p1 and a name taken from an argument (`ArrayList(c)`) cannot be had. IntelliJ reads them from the src.zip that ships with the JDK. Index each JDK method''s parameter names from src.zip once (kept on disk by JDK version), and use it wherever a parameter name shows: introduce variable''s names, completion, parameter hints, extract function''s arguments.'
+  accept: 'Introduce variable''s explicateTypeArguments/NestedCall and DeeperNestedCall match IntelliJ (off the deviations); completion and hints show a JDK method''s own parameter names; the index costs no time after its first build.'
+  progress: 'Names read from the JDK''s lib/src.zip (JdkParameterNames), each class''s source once per process, the overload by its parameters'' types: introduce variable (217 of 217), extract function, parameter hints and completion (9279d30). The packaged IDE and editor, whose jlink runtime has no src.zip, carry an index of the java.* and javax.* names made from their JDK''s sources as they are packaged, kept in Gradle''s user home by JDK version (about 10 s once per JDK, 380 KB).'
+- id: IDE-JAVA-SOURCES
+  title: Java sources read by the Kotlin analysis, for refactorings across Kotlin and Java
+  area: ide
+  status: done
+  owner: 'CSV tables thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3CEswU4WREudktu8pJX7z2)'
+  commit: 'dittoCODE b844903'
+  priority: P3
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  files: moonshine-ide (KotlinAnalysis, KotlinExtraction)
+  spec: 'The Kotlin analysis reads Kotlin sources and compiled classes, not .java files, so Kotlin code that calls a project''s own Java reads it as unresolved. IntelliJ analyses both together: nullability annotations (`@NotNull`, `@Nullable`) give a Java method''s return type, and a getter is a synthetic property (`name` for `getName()`). Feed a module''s .java files to the analysis as Java sources. moonshine game code is Kotlin only, so this serves Kotlin/Java projects opened in the IDE.'
+  accept: 'The 8 extract function cases of IntelliJ''s tests that need Java (javaAnnotatedNotNull, javaAnnotatedNullable, javaNoNullabilityAnnotation, javaSyntheticProperty, javaSyntheticPropertyWithDelegation, javaSyntheticPropertyWithOverride, callWithPlatformTypeReceiver, mutablyFlexibleType), and inline''s flexibleType (refactoring/inline, its flexibleType.1.java) match IntelliJ, their .java files added to the corpus from the same tag; no gate time added.'
+  done: '12-10 in dittoCODE: the analysis already took a source set''s Java roots (KotlinColouring javaSources); the corpus lacked the cases'' .java files. Added from tag idea/253.30387.90; each Java case gets its own analysis over a root of its Java (each top-level type in a file of its name, as the compiler''s Java finder looks classes up), with JetBrains'' annotations; extract function writes a Java platform return type as its nullable bound, as IntelliJ does. All 9 match IntelliJ, and introduce variable''s capturedType (Java) now runs and matches. A package-private second class in a .java file of another name: IDE-JAVA-SECOND-CLASS.'
+- id: IDE-09c
+  title: 'Kotlin refactoring: inline'
+  area: ide
+  status: done
+  done: 'Done 12-02: 409 of IntelliJ''s 412 inline cases as they should be (IntelliJInlineConformanceTest), the 3 left recorded with why.'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  risk: Code transformation correctness.
+  files: moonshine-ide
+  spec: Inline a variable or function with a preview and one undo step.
+  accept: Tests; results compiled by the IDE's analysis with no errors.
+  progress: 'Ported from IntelliJ''s K2 inline (KotlinInline*Handler, CodeInliner, InlinePostProcessor), measured against its own test data (refactoring/inline, the 412 Kotlin cases its K2 test runs; the Java ones wait on IDE-JAVA-SOURCES): 409 as they should be: 404 the same as IntelliJ''s, and 5 where IntelliJ''s result is wrong held to the right one instead (corrected.txt: a function type receiver without the parentheses it needs, a comment written three times twice, comments at broken indents twice); the 3 that differ listed in known-differences with why (flexibleType waits on IDE-JAVA-SOURCES; InferredType, where IntelliJ also deletes an import nothing read, and GenericTypeArgument2, which needs another case''s file, deliberate).txt ( names shadowed at the use, formatting); every result also checked by the IDE''s own analysis, which must find no error IntelliJ''s result has not; callable references inlined as lambdas; the code''s variables renamed where their names are taken where it goes; its comments kept with what they are by; a receiver a nearer one hides written with its label (this@foo), a label that names the nearest left out; an argument the code gives a call left out where the use leaves it to a default the same as the one it goes to, those after it named; a null the code gives typed (null as Int?); a use in another use inlined first, its code then in the other; what the code names by an import alias imported by it; a call given as an argument or default given its inferred type arguments, those not needed then left out; an array spread where the code spreads it given as its elements; a lambda''s break and continue labelled with the loop they leave where an inline function calls it in a loop of its own; context parameters given those of the use (contextOf<T>() where unnamed); a functional property called on its receiver given the value called in its place; a[i] and a[i] = v uses made calls of get and set; an unused value kept where its receiver or arguments do something; a lambda left in parentheses where its parameter is not of a function type; the blank lines kept the more of those around what is deleted; a(x) uses of invoke made calls; a when subject variable made its value; an unused value left out before its parameters are counted; a let parameter named where it would hide what the arguments read; a lambda a function gives typed; an operator spaced before a sign; an import only the replaced uses read deleted; nested uses in a lambda made an anonymous function; a parameter list''s ) on its own line after a default made lines; a function with no body refused as one with no sources; this kept before a private member read outside its class; a reference given where its parameter is called made a call of what it names; a run block ending on its value without parentheses; a parameter with a receiver called on a this left out given its receiver; a library declaration (also, let, apply, println, Int.MAX_VALUE) inlined from its sources, found as IntelliJ attaches them: the sources jar beside the library''s jar or in the Gradle cache, else downloaded from the build''s repositories, unpacked read-only into the cache (JarSources), the library kept; a bound reference given where its parameter is called made a call on its receiver; a variable made for an argument read braced in a string; type aliases inlined (functionTypeToFunctionType differs on purpose: IntelliJ writes a function type receiver without the parentheses it needs, which makes another type). A companion object''s member qualified by its class where the use is outside the class or a name there hides it; a block''s closing brace put on a line of its own after the code. The code''s calls given a parameter the use names have it and those after it named, and only the trailing arguments left to their defaults are dropped, as IntelliJ does; a receiver the code leaves out where a receiver of its own is nearer is written with its label (`this@function2.builder()`). A value kept for a called lambda''s or anonymous function''s parameter named for the `invoke` parameter it goes to (`p2`), as IntelliJ names it; a `this.` the code is given left out before whatever it calls that is seen there. A `when`''s subject that no branch tests, given a value with no effects, left out with its parentheses (`when {`). A value put in an `if` or `while` condition given the formatter''s continuation indent, and its range operators written against their operands (`1..2`). Type arguments found redundant inner call first, as IntelliJ goes through them (`Foo<List<String>>(listOf())` kept). A value of more than one line put in a string''s `${}` on lines of its own between the braces, indented. Ctrl+Alt+N and Inline in the right-click menu: IntelliJ''s choices (inline all and remove, all and keep, this only), each marking what it changes; what the code made would break asked about first; one undo step across every file it changes, open or not (KotlinInlineUiTest).'
+- id: IDE-09d
+  title: 'Kotlin introduce variable: var and explicit type while naming, destructured names in place'
+  area: ide
+  status: done
+  done: 'Done 12-01 in "IDE-09d: Introduce variable''s var and type choices while naming, destructured names in place"
+    (KotlinIntroduceVariableUiTest, IntroduceVariableScreenTest).'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  risk: Code transformation correctness.
+  files: moonshine-ide
+  spec: As IntelliJ's in-place introducer, while the name is typed, "Declare with var" (Alt+V) and "Specify type explicitly" (Alt+T, with the imports the type needs), both kept for the next; a destructuring declaration's names typed in place one after another (Tab, Shift+Tab).
+  accept: Tests; results compiled by the IDE's analysis with no errors.
+- id: HOST-PRODUCT-FREE
+  title: 'The editor module host names no product: a productFree check in its `check`, every hit cleaned'
+  area: ide
+  status: blocked
+  blocked: 'Host part done (host dev a5613d8, productFree in check, 0 hits); waits for host 0.10.0 (Jfx2), whose moonshine bump (first-start thread JwGJ, with format 7) carries the switch renames dd77b0cdf (branch claude/project-thread-6bgz6k).'
+  owner: 'CSV tables thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3CEswU4WREudktu8pJX7z2)'
+  priority: P1
+  difficulty: 2
+  model: opus
+  risk: 'Low; renames the build plugin''s switches (moonshine.native.targets, moonshine.android -> ditto.*), the toolkit''s env and property names (-> toolkit.*) and the build caches'' directory; moonshine''s build, scripts and installs move with the host bump.'
+  files: 'isycat/ditto-editor-module-host (every file naming moonshine, licence texts excepted; product-free.txt; the check), moonshine (scripts and docs passing the renamed switches)'
+  spec: 'Isabella 12-02: the editor-module API "should contain no moonshine stuff". 12-10 the host held "moonshine" 236 times in 70 files: build-logic switches and cache paths, test agent messages, env names (MOONSHINE_CHROMIUM), doc comments naming moonshine classes, tests using moonshine as test data, docs, its third-party registry listing moonshine''s own libraries. Coordinator 12-10: add a check like dittoCODE''s productFree to the host''s check, clean every hit, rename env/system properties to toolkit.*; host first, then moonshine in the same bump, in Jfx2''s release order.'
+  accept: 'Host `./gradlew check` runs productFree and passes with zero hits outside licence texts; moonshine builds and gates on the release with its switches renamed.'
+- id: IDE-CONTEXT-MENU
+  title: 'IDE: right-click in the editor opens a context menu'
+  area: ide
+  status: done
+  owner: cheap-backlog thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  risk: Medium.
+  files: moonshine-ide (CodeView, CodeDocuments)
+  spec: 'Isabella 11-30: still no right-click menu in the IDE. Find the cause by testing (the ruler''s awaitFirstDown was primary-only). Then a full menu as IntelliJ''s: cut, copy, paste, select all, go to definition, find usages, rename (F2), and in markdown spelling suggestions with add to dictionary, each with its keys from the global keymap.'
+  accept: 'A UI test right-clicks in the editor and checks the menu and that a row runs.'
+  done: '11-30: cause: the right-click menu was the spelling menu only, which opened where a misspelled word lay and nowhere else (the click itself arrives: Press with the secondary button). Now EditorMenuState (EditorMenu.kt): spelling rows on a misspelled word, then Cut, Copy, Paste, Select All, and in Kotlin Go to Definition and Rename…, each row showing its keys from the keymap; a right click outside the selection moves the caret there first. The commands are on the keys page (context code: cut, copy, paste, select-all, go-to-definition, rename), rebindable. Tests: SpellMenuTest, CodeContextMenuUiTest (Live, Source, plain text, Kotlin). Gaps: Find Usages is not built (IDE-FIND-USAGES); the editor''s hard-wired keys still answered Ctrl+X/C/V/A, F12 and F2 as well as rebound ones (closed by IDE-KEYS-KEYMAP).'
+  commit: d42931b
+- id: IDE-FIND-USAGES
+  title: 'IDE: Find Usages (Alt+F7) in Kotlin, in the context menu'
+  area: ide
+  status: done
+  owner: Build editor and UI Opus rows
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  risk: Medium.
+  deps:
+  - IDE-CONTEXT-MENU
+  files: moonshine-ide (Kotlin analysis, CodeDocuments, EditorMenu)
+  spec: 'Isabella 11-30: the context menu has Find Usages as IntelliJ''s: the name at the caret, every use of it in the project listed with its line, a click going there; Alt+F7 in the keymap and a row in the menu where the language has it. The uses come from the same analysis as rename.'
+  accept: 'A unit test of the uses found across two files; a UI test right-clicks a name, picks Find Usages and a use opens.'
+  done: '11-30: Find Usages as IntelliJ''s usages popup (FindUsages.kt): Alt+F7 (a keymap command, find-usages, with the same key where no keymap answers it) or Find Usages in the right-click menu, in Kotlin, lists every use in the game''s code of what the name at the caret stands for, its declaration left out: each use''s line with the name marked, its file and line number, the chosen one shown in its file below (Find in Files'' rows and preview, shared); Up and Down choose, Enter or a click opens it there with the name selected, as a jump Back returns from; Escape closes; none found says so in a hint at the caret. The uses are rename''s (KotlinColouring.uses), unsaved text included, and carry the texts they were found in, so a file with Windows line breaks lists its uses on their lines and nothing is read on the interface thread. Tests: FindUsagesTest (a property''s uses across two files with their lines, the declaration left out; Windows line breaks; a name used nowhere; opening a use), CodeContextMenuUiTest (a right click on a name, Find Usages with Alt+F7 shown, both calls in the other file listed, a click opening the second there). Picture: docs/images/editor/find-usages.png.'
+- id: IDE-KEYS-KEYMAP
+  title: 'IDE: a rebound code editor command leaves its old key'
+  area: ide
+  status: done
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  risk: Medium.
+  files: moonshine-ide (CodeKeys, CodeEditor, KotlinRename, CodeDocuments), moonshine-ide-editor (EditorCode)
+  spec: 'docs/ux-standards.md K15: every command is a rebindable setting. Cut, copy, paste, select all, go to definition and rename (IDE-CONTEXT-MENU) were commands on the keys page, and a rebound one was answered by its old hard-wired key as well.'
+  accept: 'A test rebinds Ctrl+C and sees the old key do nothing.'
+  done: '11-30: cause: CodeKeys and KotlinRename answered Ctrl+X/C/V/A, Shift+Delete, Ctrl+Insert, F12, Ctrl+B, Ctrl+Enter, F2 and Shift+F6 themselves, whatever the keymap held. Now CodeEditor.keymapCommands names the commands the host''s keymap answers (the editor sets all six, CODE_COMMANDS); CodeKeys and KotlinRename leave those keys to it. The keymap''s defaults gained the alternates the hard-wired keys had (Shift+Delete cut, Ctrl+Insert copy, Ctrl+Enter go to definition). A code view without a keymap (shader panel, material graph, find popup) keeps its own keys. Test: CodeContextMenuUiTest presses Ctrl+A, Ctrl+C, Ctrl+Insert; copy rebound to Ctrl+J, Ctrl+C and Ctrl+Insert copy nothing and Ctrl+J copies; cut left with no key, Ctrl+X and Shift+Delete do nothing. The rest of CodeKeys (movement, selection, deletion, line moves, carets, folding, wrap, undo) becoming commands is IDE-KEYS-KEYMAP-2.'
+  commit: 433c7a97f
+- id: IDE-KEYS-KEYMAP-2
+  title: 'IDE: every key of the code editor is a command in the keymap'
+  area: ide
+  status: done
+  owner: Build editor and UI Opus rows
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  risk: Medium.
+  files: moonshine-ide (CodeKeys), moonshine-ide-editor (CodeTab key actions)
+  spec: 'docs/ux-standards.md K15. After IDE-KEYS-KEYMAP the six edit commands are the keymap''s; the code editor''s other keys (CodeKeys: movement, selection, deletion, line moves, carets, folding, wrap, undo) are still hard-wired and not on the keys page. Make each a command with its default chord, through CodeEditor.keymapCommands as the six are, so rebinding takes the old key away; the keys page lists them by context.'
+  accept: 'A test per command family presses its key, and one rebinds a key of each family and sees the old key do nothing.'
+  done: '11-30: every key the code editor answered itself is a command (CodeKeyCommands, 62 in six families: Move and select, Carets, Lines, Edit, Folding, View), each with IntelliJ''s or VS Code''s default keys, on the keys page under Code editor and answered from the keymap alone (CODE_COMMANDS), so a rebound or cleared one leaves its old key. CodeKeys runs the same commands from their defaults where no keymap answers them. The commands are heard from the text''s own keys (KeyAction.fromWindow false), so a key the window hears from a field or a preview leaves the text alone (cut, copy, paste and select all are heard from the window too, as before), and quick search runs them all; a command that did nothing lets its key go on; Escape closes the find bar before it puts the match''s selection away; Markdown Live breaks and joins its blocks through the same commands (KeyView.command). Tests: CodeKeyCommandsTest (each family''s key with no keymap, nothing once a keymap answers it, read only), CodeKeymapUiTest (a key of each family through the keymap, rebound to F7/F8/F9 or cleared, the old key doing nothing; keys from the text only, quick search; Escape and the find bar).'
+- id: IDE-STRING-MANIPULATION
+  title: 'IDE: string manipulation in the code editor, as JetBrains'' String Manipulation plugin'
+  area: ide
+  status: done
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  risk: Low.
+  deps:
+  - IDE-CONTEXT-MENU
+  files: moonshine-ide (code actions, CodeEditor), moonshine-ide-editor (CodeTab key actions)
+  spec: 'Isabella 11-30: the IDE supports string manipulation natively (docs/ux-standards.md K10: quick search in the code editor lists them, contextual to the selection). Case: camelCase, PascalCase, snake_case, SCREAMING_SNAKE, kebab-case, dot.case, Title Case, Sentence case, UPPER, lower, toggle; lines: sort (ascending, descending, by length, case-insensitive), reverse, shuffle, remove duplicates, trim, join; escape and unescape (Java, JSON, XML, HTML, regex, URL); encode and decode (Base64, URL, hex); increment and decrement numbers; align by a separator; swap quotes. Each runs on every selection (multi-caret) as one undo step, is a command with an id on the keys page and in quick search and in the right-click menu, and works in every language.'
+  accept: 'A unit test per family on texts with several selections; a UI test finds them in quick search and in the context menu.'
+  done: '11-30: moonshine.ide.code.StringManipulation: 42 commands. Case: camelCase, PascalCase, snake_case, SCREAMING_SNAKE_CASE, kebab-case, dot.case, Title Case, Sentence case, UPPER, lower, invert (a selection of code changes each name in it; an empty caret takes the word there). Lines: sort, sort descending, by length, ignoring case, reverse, shuffle, remove duplicates, trim, join, align to columns (at the first of -> = : | , every line has). Escape and unescape: Java, Kotlin, JSON, XML, HTML (numeric and common named entities), regular expression. Encode and decode: Base64, URL, hex (what does not decode is left). Increment and decrement numbers (at the caret or every number selected; leading zeros kept; any size). Swap quotes (the selection, or the string at the caret). Each runs at every selection as one undo step named for it, in every language. On the keys page (context strings, String manipulation; unbound by default), in quick search with the tab''s other commands (runnable only where they apply: a number to step, text to escape), and in the right-click menu as String Manipulation › family › command, only what applies. Tests: StringManipulationTest (a test per family, several selections, undo), CodeContextMenuUiTest (quick search finds and runs To camelCase; the menu''s submenus, To UPPER CASE at the click). Picture: /mnt/project-files/ui/ide-strings/code-context-menu-strings.png. URL escaping is Encode URL (one command, not two).'
+- id: IDE-12
+  title: 'Animated webp and gif images do not animate in the markdown editor'
+  area: ide
+  status: done
+  owner: cheap-backlog thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  risk: Medium.
+  files: moonshine-ide
+  spec: 'Isabella 11-26: animated webp/gif don''t work. An animated image in a markdown file shows still (or not at all) in the editor. Find where markdown images are loaded and drawn and make every frame play, on every platform.'
+  accept: 'A test that two frames of an animated gif and webp differ over time; picture.'
+  done: 'Cause: markdown images were decoded with Image.makeFromEncoded, which gives the first frame only. Now Pictures.decode reads a gif or webp of several frames through Skia''s Codec (Picture: frames, durations as a browser times them, a frame decoded when wanted, kept while all take under 64 MB) and MarkdownView.inlineContent shows each frame its time, round and round, for as long as the image is on screen (the editor''s live view and the preview share it). Tests AnimatedPictureTest (frames and times of a gif and a webp, three colours) and AnimatedImageViewTest (the drawn view shows the frames come one after another).'
+  commit: 1ea561139
+- id: IDE-13
+  title: 'Adding a word to the dictionary does not refresh spell check underlines'
+  area: ide
+  status: done
+  owner: cheap-backlog thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  risk: Low.
+  files: toolkit-ui (SpellSession), moonshine-ide (SpellMarks)
+  spec: 'Isabella 11-26: adding to dictionary doesn''t refresh spellcheck. SpellMarks.follow watches SpellSession.revision through snapshotFlow, but revision is a plain field, so Compose never sees it change: the underline stays until the text is edited.'
+  accept: 'A test that adding or ignoring a word clears its marks with no edit; picture.'
+  done: 'Cause: SpellMarks.follow watches SpellSession.revision through snapshotFlow, but revision was a plain @Volatile field, so Compose never saw an add or an ignore and the underline stayed until the text was edited. revision is Compose state now. Tests SpellRefreshUiTest (add and ignore each clear the mark with no edit; fail on the old field).'
+  commit: 1ea561139
+- id: IDE-MD-CRASH
+  title: The IDE ends without a report when opening a markdown file
+  area: ide
+  status: done
+  owner: IDE crashes thread
+  done: 'Read on her PC 11-30 (read-only): 12 IDE runs on record since 11-25. 7 ended without shutdown, all on 11-25 06:51-14:36 UTC,
+    from four builds; the 5 since (11-25 16:31 to 11-30 14:17 UTC, through the launcher that records JVM crash logs and exit codes)
+    all exited 0. None of the 7 left an hs_err, dump or stderr, so no cause can be named from them. The one with a thread dump
+    (55384, build 51f77b64f) was frozen, not crashed: the UI thread in CodeShaper.finish, quadratic in a line''s length
+    (fixed in e1095fdb6, not in that build). Copies: D:\w\zz-scratch\crash-reports\ide-pc-2026-11-30\ on her PC.
+    Her file opened through the IDE window in source, live and preview, caret taken through it (IdeWindowTest
+    theMarkdownFileThatEndedTheIdeOnOpenOpensAndDrawsInEveryView): passes on Linux at e1095fdb6^ (2.1 s), at 28f25e76f
+    (the build of the deaths, 2.2 s) and at head (3.4 s), so it does not reproduce off Windows.'
+  commit: see the commit adding IdeWindowTest theMarkdownFileThatEndedTheIdeOnOpenOpensAndDrawsInEveryView
+  priority: P0
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  risk: 'High: not reproduced in tests; the cause must be found from her PC''s records, not guessed.'
+  files: moonshine-ide; her PC %LOCALAPPDATA%\moonshine (launch records, crash dumps); /mnt/project-files/crash-reports/ide-md-crash-*
+  spec: 'Isabella 11-25: "keep crashing opening md files", "project-tenets.md crashes on open". Three IDE processes (9132,
+    33132, 41828) ended with no shutdown and no stack ("killed, ran out of memory, or failed where no handler could run").
+    Her file is /mnt/project-files/crash-reports/project-tenets.md. The IDE now records each launch and writes a dump on
+    a crash (11-25). Read every IDE launch record and dump on her PC since 11-25; where one shows the cause, fix it with a
+    test on her file. Where none crashed since the wrap fix (3ea8214), say so with the record count and close the row.'
+  accept: Cause named from a record or dump with a failing-then-passing test, or a count of IDE launches since 11-25 with none ended without shutdown.
+- id: IDE-14
+  title: 'The standalone IDE opens a directory''s README.md as a preview tab'
+  area: ide
+  status: done
+  owner: IDE README and Alt+Space thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  risk: Low.
+  files: moonshine-ide-app (Workspace, IdeState)
+  spec: 'Isabella 12-02: "standalone IDE should automatically open (soft open) README.md if it is in the root dir". Opening a directory with README.md at its root shows it as a preview tab (ux-standards W13), as VS Code and IntelliJ IDEA do; the next file opened replaces it unless it was kept (clicked in, typed in, double-clicked). A file given at start opens alone.'
+  accept: 'Tests: a directory with README.md opens it as a preview in front; the next file opened replaces it; a kept one stays; no README, no tab; a file given at start opens without it.'
+  done: '12-02: Workspace.previewReadme opens the directory''s README.md (README.md first, else that name in another case) as a preview tab, keyboard left where it was, when the directory opens with no tab; the next file opened takes its tab while it is an unedited preview (a click in the file pane replaces it as any preview). A file given at start opens alone. Tests ReadmePreviewTest (6).'
+  commit: see the commit 'IDE-14, IDE-15, IDE-16'
+- id: IDE-15
+  title: 'Alt+Space in the standalone IDE opens quick search, not the window menu'
+  area: ide
+  status: done
+  owner: IDE README and Alt+Space thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  risk: 'Medium: Windows window-menu hook shared with the editor (UX-05).'
+  files: moonshine-ide-app (IdeWindow, Main), moonshine-ide (document commands), moonshine-ide-editor (EditorCode), toolkit-ui (CustomTitleBar)
+  spec: 'Isabella 12-02: "standalone IDE is not overriding alt+space". On Windows Alt+Space opens the window menu in the IDE while in the editor it opens quick search (UX-05, checked on her PC). Cause: the IDE had no command on Alt+Space and never told the shared window-menu hook (CustomTitleBar.keepsWindowMenuKey) that it takes the key. The IDE gets quick search as every moonshine program has it (Alt+Space, Ctrl+K, the menu): the tab''s commands first, the IDE''s menu, the directory''s files; Windows'' window menu stays shut while it is bound. Linux and macOS show the keys their systems hold (decided 12-02).'
+  accept: 'Tests: Alt+Space and Ctrl+K open quick search in the IDE window, which finds and runs a code command and opens a file; the IDE claims Alt+Space from the window menu. Check on her PC through the installs thread (no windows, no OS input).'
+  done: '12-02: cause: the standalone IDE had no command on Alt+Space and never set the shared window-menu hook, so Windows'' window menu opened. The IDE now has quick search as every moonshine program (Alt+Space, Ctrl+K or Cmd+K, the menu''s first entry): the front tab''s commands first (Markdown formatting, code keys, go to definition and refactorings from moonshine.ide.DocumentCommands, now shared with the editor''s code tabs, string manipulation), the menu, the directory''s files (read off the UI thread); the space Alt+Space types is not typed into the code; Main sets CustomTitleBar.keepsWindowMenuKey. Test IdeWindowTest.altSpaceOpensQuickSearchWhichOpensAFileAndCtrlKRunsACodeCommand. Her-PC check pending (installs thread).'
+  commit: see the commit 'IDE-14, IDE-15, IDE-16'
+- id: IDE-16
+  title: 'The code editor''s status bar drops "Saved" / "Unsaved"'
+  area: ide
+  status: done
+  owner: IDE README and Alt+Space thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 1
+  model: opus
+  risk: Low.
+  files: moonshine-ide (CodeDocuments status bar), moonshine-ide-editor (ShaderPanel)
+  spec: 'Isabella 12-02: "is this not entirely redundant? remove?", "the tabs already show save state". The tab''s unsaved mark says it already (ux-standards W8, say context once). Remove the label from the code and shader status bars.'
+  accept: 'The status bar no longer shows Saved or Unsaved; the tab''s mark still does; picture.'
+  done: '12-02: Saved/Unsaved removed from the code and shader status bars; the tab''s mark shows it.'
+  commit: see the commit 'IDE-14, IDE-15, IDE-16'
+- id: IDE-17
+  title: 'The file panel''s eye menu hides dotfiles and git-ignored files, each on its own'
+  area: ide
+  status: done
+  owner: IDE README and Alt+Space thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  risk: 'Medium: .gitignore rules (nested files, negation, global excludes) and speed on big trees.'
+  files: moonshine-ide-app (FileTree), the editor''s file panels
+  spec: 'Isabella 12-02: "the file panel needs a floating eye icon in top right visibility settings dropdown menu. We need some level of control to be able to hide dotfiles, as well as git ignored files *separately*: all of these should be hidden by default". A floating eye icon at the file panel''s top right opens a menu with two toggles, dotfiles and git-ignored files, both hidden by default, kept per user. Shared by the IDE and the editor''s file panels. Git ignore read as git reads it: nested .gitignore files, negation, .git/info/exclude, core.excludesFile; fast on large trees.'
+  accept: 'Tests: each toggle alone hides and shows its files; ignore rules (nested, negation, directory-only, global excludes) as git check-ignore says; a large tree lists within budget; pictures.'
+  done: '12-02: toolkit.files.GitIgnore reads ignore rules as git does (every .gitignore from the work tree''s top, the nearest deciding, last match wins, ! takes back, dir-only /, anchored paths, **, [sets], escapes; an ignored directory hides all under it; .git/info/exclude; core.excludesFile from the repo or user config, else XDG git/ignore), each file read once and again only when changed. toolkit.ui.FileVisibility (shared, kept in preferences, both hidden by default) and FileVisibilityMenu: the eye floats at the IDE file pane''s top right and sits in the editor source panel''s header; its menu ticks Dotfiles and Git-ignored files apart. Tests GitIgnoreTest (26 paths, equal to git check-ignore), FileVisibilityTest, IdeWindowTest.theFilePanesEyeShowsDotfilesOnlyOnceAskedTo, SourceFilesTest. Pictures /mnt/project-files/ide/file-visibility/.'
+  commit: see the commit 'IDE-17'
+- id: IDE-21
+  title: 'A code tab brought forward by Ctrl+Tab, or left by a closed tab, takes the keyboard'
+  area: ide
+  status: done
+  owner: IDE README and Alt+Space thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  risk: Low.
+  files: moonshine-ide (CodeView, MarkdownLive, CodeDocumentPanel), moonshine-ide-editor (ShaderPanel)
+  spec: 'Coordinator 12-02 (measured in an IdeWindowTest scene): CodeDocumentPanel''s LaunchedEffect(document.reveals) asks for focus before CodeView''s focus node exists, as the node is made inside BoxWithConstraints'' layout; the request is lost on first composition and on Ctrl+Tab. Affects the editor''s code tabs and the standalone IDE. The view asks for the keyboard where its node is made, never after a delay.'
+  accept: 'Test: typing after opening a file, after Ctrl+Tab, and after closing a tab reaches the front code.'
+  done: '12-02: CodeView and MarkdownLive take a takeKeys count and ask for focus inside their BoxWithConstraints, where the focus node is made; CodeDocumentPanel passes document.reveals where the document takes keys, ShaderPanel likewise. Test IdeWindowTest.aTabBroughtForwardOrLeftByAClosedOneTakesTheKeyboard.'
+  commit: see the commit 'IDE-21'
+- id: IDE-22
+  title: 'Apps stop asking to open file types they already open'
+  area: shell
+  status: done
+  owner: IDE README and Alt+Space thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  risk: Low.
+  files: toolkit-shell (FileAssociations)
+  spec: 'Isabella 12-02: "it keeps asking me to assign file extensions when they are already assigned to the running app. It''s supposed to check first" (every app). Her registry: the ProgIDs name the launcher as written at registration; the check compared every value byte for byte, so a path written otherwise failed it. Running from the install path (not per-build unpacked copies) is owned by the IDE start thread.'
+  accept: 'Tests: a command and icon naming the same program in another case or separator count as held; another copy or other arguments do not; a UserChoice set in Windows leaves the extension''s own class unwanted.'
+  done: '12-02: WindowsAssociations compares by meaning (program path ignoring case, separators and ./.., same arguments; Content Type in any case) and leaves the extension''s own class out where a UserChoice names an opener. Don''t ask again was already kept per app.'
+  commit: see the commit 'IDE-22'
+- id: IDE-18
+  title: The file tree compacts only empty middle packages under source roots, as IntelliJ does
+  area: ide
+  status: done
+  owner: Make the IDE Gradle-aware thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  risk: Low.
+  files: moonshine-ide-app (FileTree), moonshine-ide (gradle)
+  spec: 'Isabella 12-02: the tree joins src.main.kotlin.com.isycat.roshandatingsim.shared and scripts.npc into one row. IntelliJ keeps src / main / kotlin as directories and joins only packages under a source root (com.isycat.roshandatingsim.shared), and only where a package holds nothing but one package. Plain directories are never joined.'
+  accept: 'Tests: a Gradle-shaped tree and a plain directory tree give IntelliJ''s rows; picture.'
+  done: 'Directories under a source root are packages; a package holding nothing but one package joins it (FileTree.rows). Source roots: the Gradle build''s source directories (GradleBuilds.isCodeRoot), and Gradle''s own layout (src/<set>/kotlin|java) for KMP. Tests FileTreeRowsTest (her layout gives src/main/kotlin + com.isycat.game.shared; scripts/npc stays two directories).'
+  commit: 9c2f8c48
+- id: IDE-19
+  title: The IDE reads the Gradle build (source sets, dependencies, build scripts' classpath) with no cost to typing, start or analysis
+  area: ide
+  status: done
+  owner: Make the IDE Gradle-aware thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 5
+  model: opus
+  risk: 'High: must not slow the IDE at all (IDE-11 numbers, 537ffca1).'
+  files: moonshine-ide (gradle, KotlinAnalysis, KotlinColouring), moonshine-ide-app, moonshine-ide-editor
+  spec: 'Isabella 12-02: .gradle.kts files show Unresolved reference pluginManagement/plugins, and project code does not resolve its dependencies (ReplaceReferencesWithLiteral). Standalone and in the editor: the Gradle model read through the Tooling API in the background, cached keyed on the build files, synced only when they change; each file analysed with its source set''s sources and classpath, build scripts with their Kotlin DSL classpath and imports.'
+  accept: 'Tests over a multi-module Gradle build: dependency annotations and build scripts resolve; the cached model loads with no Gradle run; IDE-11 typing, start and analysis measured before and after, no worse; compared with IntelliJ.'
+  done: 'moonshine.ide.gradle: Tooling API (repo.gradle.org, org.gradle only) reads IdeaProject + KotlinDslScriptsModel on its own thread, kept under the IDE cache by a fingerprint of the build files, read again only when they change (3 s stat check). Files are analysed with their source set''s code and classpath, build scripts with Gradle''s classpath, templates, receivers, imports and SAM-with-receiver/assignment plugins (GradleScriptDefinitions). Editor keeps the engine runtime first. IdeBudgetTest same machine before/after: analysis 337-384 vs 346-353 ms, completion 396-412 vs 405-415, Find Usages 394-429 vs 428-456 (noise). Test GradleBuildsTest (real offline sync, 12 s). Open: project dependencies'' sources share one FIR session (internal visible), one BuildAction instead of three model requests.'
+  commit: 9c2f8c48
+- id: IDE-25
+  title: Usage counts of a file in a Gradle project that uses other projects take under the whole-module check, ideally at once (moonshine-ide-app Main.kt took 90 s warm; dev's code failed in the compiler there)
+  area: perf
+  status: done
+  note: "12-02: ide-app Main.kt usage counts 95 s -> 1.3 s warm (C1-only test JVM; the module check 2.3 s and more). Type reads of unresolved bodies no longer throw (each throw rendered the file); the used projects' sessions are kept between analyses until their sources change, which every analysis (colouring too) now skips remaking."
+  owner: Make the IDE Gradle-aware thread
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+- id: IDE-23c
+  title: A Kotlin file reopened unchanged shows its colours with the window
+  area: perf
+  status: done
+  owner: warm start thread (JwGJ), from 12-03 19:10
+  priority: P0
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  risk: 'Low: the stored marks only show until the live analysis replaces them; a key that does not match shows nothing.'
+  files: moonshine-ide (KotlinColouring, StoredMarks), moonshine-ide-app (Main --timed)
+  spec: 'Coordinator 12-03 (IDE-23 option 1): the first analysis of a file takes 4-8 s at start, ~3 s of it the Kotlin compiler running before the JIT compiles it (JEP 515 profiles already used; less work at start gains 0.2-1.4 s; /mnt/project-files/ide-start/jit-findings-12-03.md). Keep the last analysis'' marks of each file beside the project, keyed by everything they come of (the file, its module''s sources, the classpath and the IDE''s own code), and show them as the file opens; the live analysis then replaces them. Stored marks equal a fresh analysis (test). Nothing in AppData, no process left running.'
+  notes: '12-03: StoredMarks keeps each file''s marks in <Gradle root>/.moonshine/cache/kotlin-marks (one small file a source file, replaced whole); a file in no Gradle build gets none (no directory made in a downloads directory). Key: the file''s text, the module''s other sources and their modules, the analysis environment, the stamps (path, size, modified time) of its libraries and Java files as its analysis read them when made, and the IDE''s own classpath and Java. Looked up as the file is made ready, off the analysis thread, so the editor has them for its first frame; the live analysis replaces them. Packaged IDE, cloud: unchanged Main.kt coloured with the window, 1.0-1.2 s (dev: 4.3-4.7 s); KotlinOccurrences.kt 1.0-1.1 s (dev: 7.0-8.0 s); a changed module file shows nothing until the analysis, as before. Window and analysis times within dev''s spread (A/B, 5 runs each). KotlinColouringTest: kept marks equal a fresh analysis; other text, an open file''s other text, a changed library or module file find none.'
+  commit: see the commit 'IDE-23c'
+- id: IDE-27
+  title: 'The IDE starts on every dev head after 082822c (kept Kotlin marks crashed it: HighlightKey.byId index 152, length 106)'
+  area: bugs
+  status: done
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P0
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Coordinator 12-07: installs stuck at 082822c since 12-03, every newer head fails the IDE smoke test. Cause: StoredMarks (IDE-23c) kept each mark''s HighlightKey id, which a process gives in the order it first asks for each key; a process that made fewer or other keys read ids past its own.'
+  accept: 'Kept marks name keys by what they are (name and fallback, or layers); StoredMarksTest writes ids past this process''s and reads its own keys back; smokeIde passes twice over kept marks.'
+  commit: see the commit 'IDE-27'
+- id: IDE-28
+  title: 'The IDE is its own editor module on editor-module-api with no moonshine dependency, ready to move to its own repository'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 5
+  model: opus
+  spec: 'Isabella 12-06 18:25: "properly separated moonshine IDE editor module from moonshine so we can embed it in any app, and the standalone IDE is clean. Ensure it is using the new editor module API. We want to move the IDE to a separate project for a separate agent to manage." moonshine-ide today depends on moonshine-shader-dsl and its compiler; moonshine-ide-editor on the editor engine API, project, assets and tools; moonshine-ide-app on moonshine-brand and moonshine-editor''s logo. Engine-specific parts (shader language, engine project and asset integration) become an extension the engine side adds through the editor module API. Do not create the repository; report when ready.'
+  accept: 'The IDE modules'' dependency closure holds no moonshine-* module (a gate check like editorLayers); the standalone IDE and the IDE inside the editor work as before; a list of what moves to the new repository.'
+  note: 'Design and state: docs/ide-separation.md. Landed e895568c (composition definitions'' source edits to moonshine-composition-editor), 664aa852 (moonshine-ide no longer depends on the shader language: KotlinDialect seam, moonshine-ide-engine). b4115a94 moonshine-ide-module, the IDE as an engine-free EditorExtension, and the ideLayers gate check; 7db67adc the app names no product, moonshine-ide-dist packages it; b87ebfbc the standalone IDE is editor-module-host with the IDE module (files panel, directory, preview tab, Alt+1); 2f0560b4 the editor''s IDE module builds on moonshine-ide-module (IdeCodeHost); d999b680 the IDE''s tests take no engine data; landing 8 (this) the ready-to-move list in docs/ide-separation.md. Ready to move; the repository is not made.'
+- id: IDE-29
+  title: 'Ctrl+click and Ctrl+Enter go to a highlighted type in an import or code line in Gradle projects (BaseNPC), with link feedback while Ctrl is held'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'Isabella 12-06 18:25: "can''t ctrl+click/enter to navigate to highlighted type in import line or code line, e.g. BaseNPC - Gradle specific issue i believe? There''s no link visual feedback when holding control to do this either."'
+  accept: 'Test in a multi-module Gradle fixture: Ctrl+click and the go-to key on a type in an import and in code open its declaration (project source, library source); holding Ctrl over a resolvable name underlines it as a link and shows the hand cursor.'
+  note: 'Landed (this commit): going to a definition found a library jar''s declaration only in the IDE''s carried sources, never in the jar''s own sources (beside it, in the Gradle cache, or fetched); now each analysis'' own LibrarySources with its classpath (her BaseNPC from mavenLocal). A project''s other Gradle project already resolved. Ctrl held over a name a click goes from shows it as a link (JetBrains schemes: CTRL_CLICKABLE; VS Code themes: underline) with the hand pointer; Kotlin, Markdown links, Slang. Hover never downloads sources. Tests: GradleBuildsTest (other project and library jar, import and code), CodeViewTest.ctrlHeldOverANameAClickGoesFromShowsItAsALinkAndAClickGoesThere.'
+- id: IDE-33
+  title: 'New file in the hamburger menu, and the IDE opens with no directory and can make a new file'
+  area: ide
+  status: done
+  commit: dce2d456
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  spec: 'Isabella 12-06 18:25: "add new file option in hamburger"; "add ability to open the app with no dir context and click new file".'
+  accept: 'UI test: hamburger New file makes an untitled tab; the IDE started with no directory shows a window with New file and Open; save asks where.'
+  notes: '12-07: New and Ctrl+N make Untitled-1 at once (dittoCODE: HostDocuments.newMakesDocument); the start page has New file; Save asks where, then it is that file''s. IdeNewFileTest; real-window Ctrl+N in IdeWindowKeysTest.'
+- id: IDE-34
+  title: 'Markdown live view shows trailing spaces before the caret'
+  area: bugs
+  status: done
+  commit: 50e98214
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  spec: 'Isabella 12-06 18:25: "md live view: trailing spaces are still merged into the caret making it look like the space isn''t there."'
+  accept: 'Test: the caret after typed trailing spaces in the live view sits one space width per space past the text.'
+  notes: '12-07: landed 50e98214.'
+- id: IDE-41
+  title: 'The editor module host in two parts: a headless core (documents, tabs, undo, commands, modules) and an optional standard look (title bar, tab strip, docks, undo buttons)'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Isabella 12-07 14:09: "Could we separate it into 2 pieces so that an app can integrate the undo buttons, title bar, etc. however it wants or decide to just be a generic ditto/moonshine app and get the standard visual, title bar, tab management, etc. for free?"'
+  accept: 'A host built on the core alone, drawing its own title bar, tabs and undo, runs a module (test); runEditor and the standard look are unchanged; moonshine editor and the IDE look identical (pictures).'
+  note: 'Landed (this commit): editor-module-host is the core (documents, tabs, undo, commands, docks'' layout, settings); editor-module-frame the standard look (runEditor, windows, title bar, tabs, undo buttons, docks drawn, console and history panels). OwnLookTest: a program''s own title, tabs and undo on the core alone. docs/editor-module-api.md section 7a.'
+- id: IDE-42
+  title: 'The editor module host moves to isycat/ditto-editor-module-host, modules and packages renamed to match; moonshine takes it as artifacts'
+  area: ide
+  status: in-progress
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Isabella 12-07 14:09: "I have created https://github.com/isycat/ditto-editor-module-host for this: i think its a better name." After IDE-41. 21:17: "It can publish to https://repo.isycat.com/ with github actions. Look at ktox repos for examples on action controls/inputs (manual, automatic on tag etc.) that is how we want things to use it, via gradle(isycat maven repo)". 21:18: "a small onboarding guide md in the repo README.md so I can just link that to dittoCAD later" (the host and the core library). 21:16: dittoCODE onboards first (dogfood), then dittoCAD. 21:19: the standard look is ditto-editor-module-frame; the word she rejected for it is in avoided-words.txt.'
+  notes: '12-07: packages are com.isycat.editormodule (802178c0). Design changed to Maven artifacts from repo.isycat.com (group com.isycat.ditto), no submodules (docs/ide-separation.md). Landing 2a build logic as included build ditto-build-logic; 2b the standard look renamed editor-module-frame, its old word avoided. Next: fill the host repository (build, workflows, README), publish, dittoCODE builds from it. 12-07 night plan: the libraries publish to https://repo.isycat.com/ through GitHub Actions (group com.isycat; artifacts editor-module-host and editor-module-frame, renamed in 5d62712c), with a README onboarding guide; dittoCODE takes them first, then moonshine takes the artifacts in place of its copies.'
+  accept: 'The repository builds and publishes the API and host; moonshine and the IDE build against the artifacts; no regression in the editor or the IDE (run, pictures).'
+- id: IDE-45
+  title: 'Alt+1 in the IDE shows and hides the files panel, whatever has the keyboard'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 14:14: "alt+1 in IDE must toggle the directory hierarchy panel". Landing 5 (b87ebfbc) added Command.LEFT_PANELS (Alt+1); check it in her installed IDE with the code editor focused.'
+  accept: 'In the installed IDE, Alt+1 with the code, the tree or nothing focused hides and shows the files panel (test plus a running check).'
+  note: 'Landed (this commit): with the keyboard in the files, Alt+1 hid them and took the keyboard with them, so the next Alt+1 went nowhere. Hiding the left panels now gives the keyboard to the document in front (EditorDocument.takeKeyboard), as IntelliJ does; the code panel read its reveal count only while it took keys, so a later request was never seen. IdeWindowTest.altOneHidesAndShowsTheFilesWithTheKeyboardInTheFilesOrInTheCode (fails without the fix). Her build 8a23689d had Alt+1; to recheck in her next install.'
+- id: IDE-46
+  title: 'dittoCODE keeps its settings in ~/.dittocode'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 14:14: "settings must live in ~/.dittocode". With IDE-43 (product id dittocode).'
+  notes: '12-07: the IDE''s product id is dittocode (DittoCode), so its settings and keys are in ~/.dittocode, apart from moonshine''s.'
+  accept: 'The standalone IDE reads and writes its preferences and keymap only under ~/.dittocode; nothing under ~/.moonshine.'
+- id: IDE-47
+  title: 'Keybindings scoped per editor module: each module its own context, the same keys doing different things in different modules; the keys page shows each module in its own section'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Isabella 12-07 14:14: "keybinds must support editor modules as separate contexts so we can use same bindings for different stuff across different editor modules (i guess this is a host fix/change as well as moonshine) and keybind editor must show modules in their own sections etc."'
+  notes: '12-07: EditorExtension and EngineExtension name the module (name: SourceText); HostExtensions.installing/keySections; the keys page (KeyboardPage sections: List<KeySection>) lists each module''s keys under its name, its contexts beneath, with a Go to crumb; a chord is each context''s own (HostExtensionsTest). Same page in the IDE and moonshine''s editor.'
+  accept: 'Two modules bind the same chord to their own commands and each works in its own documents (test); no false clash reported; the keys page in the moonshine editor, the IDE and dittoCAD lists each module in a section of its own.'
+- id: IDE-49
+  title: 'Opening a recent directory froze dittoCODE'
+  area: bugs
+  status: done
+  commit: e1e19fbd
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P0
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 18:45: "opening recent directory cad-planning has just frozen the app, nothing is happening".'
+  accept: 'Test: a directory with a README of large pictures and hundreds of files opens from the start page; every frame comes, nothing fails, the README shows.'
+  notes: 'Landed e1e19fbd. Cause (tested): the first open made the shared file-view settings (FileVisibility.shared) on the reading thread; the frame composing the file tree read state newer than its snapshot, failed, and the window was never drawn again. Fix: made on the interface thread. Test IdeOpeningTest fails before, passes after.'
+- id: IDE-50
+  title: 'Markdown view flickers on every key: pictures stand at no size for one frame'
+  area: bugs
+  status: done
+  commit: 50e98214
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 18:38: "typing anything makes the entire md view flicker"; 18:39 "i think it renders for 1 frame with the images taking up 0 space".'
+  accept: 'Test: the frame after each typed key draws every picture whole (failed before: 0 of its pixels).'
+  notes: 'Landed 50e98214. Cause (tested): a block drawn again started each picture at no size until its read came back; a picture read before now takes its room in the first frame.'
+- id: IDE-51
+  title: 'The "Files" bar above dittoCODE''s file tree goes'
+  area: ide
+  status: done
+  commit: dce2d456
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 18:37: "this wasteful bar was never ever approved, not would it be.. ever". Added by b87ebfbc (IDE-28 landing 5), when the IDE''s files became a docked panel and the dock drew its tab strip.'
+  accept: 'dittoCODE draws no bar above its files; the moonshine editor''s docks look as before (capture).'
+  notes: '12-07: a host program''s dock of one panel draws no tab strip (DockedPanels loneTabs = false in HostScreen); the moonshine editor''s docks keep theirs.'
+- id: IDE-52
+  title: 'dittoCODE pinned to the taskbar shows its own icon and its windows group on the pin'
+  area: bugs
+  status: done
+  commit: '44c3c13e, 2e5467a0'
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 18:44: "when i drag ditto code onto task bar it shows moonshine icon and doesn''t group on the icon".'
+  accept: 'ditto-ide.exe carries dittoCODE''s icon; its windows run in ditto-ide.exe''s own process with no explicit AppUserModelID, so a pin made by dragging the exe groups them (the smoke test prints the program and id; nothing writes to Explorer, the registry or shortcuts).'
+  notes: '12-07: the icon part done: ditto-ide.exe (single file and its launcher) wears dittoCODE''s mark (DittoCodeIcons; package-for --icon-name), checked in the built Windows exe: every size of dittocode.ico in it, moonshine''s not. Its windows already claim their own id, isycat.ditto-ide, not moonshine''s. A pin made by dragging the exe carries no app id, so Windows does not match it to the windows of the launcher the exe unpacks: the same for every moonshine app, ED-02. 12-07 eve: fixed for every single-file app without touching Explorer: the single file runs the app''s Java in a second run of itself (toolkit-single-native java.h, as jpackage''s launcher does from the same .cfg), so the windows are the exe''s, and the app claims no explicit id there (AppUserModel.id null; TaskbarEntry sets only groups). Check on her PC: the installed smoke test''s line "program ...ditto-ide.exe (the single file), ..., taskbar id none". 12-07 night: smoke-verified on her PC with 2e5467a0.'
+- id: IDE-53
+  title: 'Opening a file makes its directory the one dittoCODE works in'
+  area: ide
+  status: done
+  commit: dce2d456
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 18:44: "opening a file is also not setting the current dir to its dir".'
+  accept: 'Test: with no directory open, opening a file opens its directory too; the file shows in front.'
+  notes: '12-07: with no directory open and nothing else open, a file opened makes its directory the one worked in (HostDocuments.worksWhereOpened). IdeOpeningTest.'
+- id: IDE-54
+  title: 'A new empty file is not marked for saving'
+  area: bugs
+  status: done
+  commit: ff05ea36
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 20:55: "a brand new empty file is marked for saving, that feels off. Unless we put something in it, theres nothing to save. we should still be able to deliberately save an empty file tho".'
+  accept: 'Tests: a new Untitled file shows no unsaved mark until it has text; Ctrl+S on it still offers Save as and writes the empty file.'
+  notes: '12-07: the host counts a document unsaved only where it is dirty: a new Untitled file as empty as it began closes without asking; Save still asks where and writes it empty (IdeNewFileTest, HostWithoutEngineTest).'
+- id: IDE-55
+  title: 'Every app can hide the search bar in its settings, shown by default'
+  area: ide
+  status: done
+  commit: ff05ea36
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 20:56: "also all apps need to be able to hide the search bar in settings, default shown".'
+  accept: 'Test: the hosts interface settings have the row; turned off, no search bar is drawn; default shown. Shared by every app on the host.'
+  notes: '12-07: InterfaceSettings.searchBar (shared preferences, default shown) and its row on every program''s General page; toolkit.ui.SearchBar.shown read by the host, the moonshine editor and AppShell (InterfaceSearchBarTest, IdeBarTest).'
+- id: IDE-56
+  title: 'The jobs button is a modules, not the hosts'
+  area: ide
+  status: done
+  commit: ff05ea36
+  owner: 'Moonshine IDE thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQJfx2QUSp6X3aZm1LSRUDbE)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-07 20:56: "should jobs be in here? standalone IDE, generic editor host? Feel like it should be a moonshine-specific insert or something?"'
+  accept: 'Tests: the host draws the jobs button only where a module contributes jobs; dittoCODE shows none unless it has real jobs; the moonshine editor keeps it, looks unchanged.'
+  notes: '12-07: EditorExtensionHost.barItem: a module adds its signs to the bar; the generic host draws only those, so dittoCODE shows no jobs sign (it runs no jobs). The moonshine editor keeps its own jobs sign, looks unchanged (IdeBarTest).'
+- id: IDE-59
+  title: 'A source file opened by itself opens with its build''s root'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: opus
+  spec: 'Isabella 12-08 00:34: a .kt file opened directly in dittoCODE, iff its path shows an obvious src/main|test layout, opens with the Gradle root (a submodule without a build file goes up to the one with it); the same for Java and other languages whose build tools give their layout away in the path.'
+  accept: 'ProjectRootTest: Gradle (settings, build file, module without one), Maven, Cargo crate and workspace, Go module and workspace, Node and Python packages; files with no layout open with their own directory.'
+  done: 'dittoCODE abd8b6a; moonshine b6d7983b (ditto.ide.module.ProjectRoot, used by the start; the host''s HostDocuments.directoryOf for files opened later, host de7a5d7).'
+- id: IDE-60
+  title: 'dittoCODE''s standalone app is never published to Maven'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 1
+  model: sonnet
+  spec: 'Isabella 12-08 01:37: ''We need the IDE core, the editor module, to be multiplatform and native BTW. Moonshine and the host etc need to support this. The host and frame need to also be multiplatform. We need editor modules to be native or JVM and/or multiplatform and moonshine and other apps using the host setup need to support that as well. Some of apps (e.g. Dittocad) are multiplatform including webassembly. Moonshine should also consume the editor module via gradle repo.isycat.com. The standalone is obviously a standalone app and that part must not be published to maven''. Only libraries publish: ditto-ide-app (the standalone program) has no Maven publication; its exe ships from packaging.'
+  accept: 'dittoCODE publish lists every module but ditto-ide-app; a test or check fails if the app gains a publication.'
+  done: 'dittoCODE b356edc: ditto-ide-app gets no maven-publish; the build fails if it ever does.'
+- id: IDE-62
+  title: 'Host and frame are Kotlin Multiplatform: JVM and wasm'
+  area: ide
+  status: done
+  done: 'Host 0.4.0 (KMP jvm+wasm, CI green, browser pictures /mnt/project-files/ide/ide-62/); moonshine a6055ede; dittoCODE dev 4046142.'
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Isabella 12-08 01:37: ''We need the IDE core, the editor module, to be multiplatform and native BTW. Moonshine and the host etc need to support this. The host and frame need to also be multiplatform. We need editor modules to be native or JVM and/or multiplatform and moonshine and other apps using the host setup need to support that as well. Some of apps (e.g. Dittocad) are multiplatform including webassembly. Moonshine should also consume the editor module via gradle repo.isycat.com. The standalone is obviously a standalone app and that part must not be published to maven''. editor-module-api, editor-module-host and editor-module-frame build for jvm() and wasmJs, platform-free code in commonMain (documents, history, keymap, docking, commands), platform seams per target (files, windows, clipboard, dialogs). toolkit-text and toolkit-widgets already build for both.'
+  accept: 'Both targets compile and their unit tests pass in CI; a minimal wasm host app shows a module in a browser (screenshot).'
+- id: IDE-67
+  title: 'dittoCODE stops freezing: one frame scheduler on every platform'
+  area: ide
+  status: in-progress
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P0
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Her 12-08 18:04: dittoCODE froze with File > Open recent open (Windows). Dumps: frames back to back drawing nothing. Host design (Fable review /mnt/project-files/ide/frame-scheduling/review.md, design host docs/frames.md). Her 12-08 19:05-19:09: run with the review; host and frame multiplatform (web, native, JVM; macOS, Linux, Windows), modules native or JVM in any host, dittoCAD deploys to web. Steps 1 and 3: read the trigger from her crash context and fix it; FrameScheduler and RefreshClock in common code, the JVM host and native loops on it; idle checks in the gate.'
+  accept: 'No frame runs faster than the refresh whatever it drew; idle, menus and submenus open, a hidden window with a redraw pending: 0 frames and about 0% CPU, checked in the gate on each CI platform; her freeze trigger named and fixed.'
+  done: 'Partly: host cc1e80d (paced, hidden windows outside the frame, trigger recorded), 128f3fc (toolkit-frames common scheduler, JVM on it; on screen Linux idle 0 frames 0.0% CPU, submenu 0, hidden window pending 0, frame clock loop 60/s at 1.3% where it was 16,586/s at 94%). Left: publish, her trigger, native loops.'
+- id: IDE-68
+  title: 'Every menu entry works on every target; nothing unsaved is lost'
+  area: ide
+  status: in-progress
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: sonnet
+  spec: 'Host design (Fable review /mnt/project-files/ide/frame-scheduling/review.md, design host docs/frames.md). Her 12-08 19:05-19:09: run with the review; host and frame multiplatform (web, native, JVM; macOS, Linux, Windows), modules native or JVM in any host, dittoCAD deploys to web. Step 2: native close through quit (asks about unsaved work); web beforeunload; Preferences and shortcuts shown on web and native; Open in its own window only where windows exist.'
+  accept: 'Each menu entry the frame offers does something on that target (feature table test); closing with unsaved work asks on every target.'
+  done: 'Browser part: host afcfc62. Native part on the native-frame branch.'
+- id: IDE-69
+  title: 'One key and text order on every target; text fields owned per window'
+  area: ide
+  status: open
+  paused: 'usage 12-10'
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'Host design (Fable review /mnt/project-files/ide/frame-scheduling/review.md, design host docs/frames.md). Her 12-08 19:05-19:09: run with the review; host and frame multiplatform (web, native, JVM; macOS, Linux, Windows), modules native or JVM in any host, dittoCAD deploys to web. Step 4: InputRouter in common code: host commands that act anywhere, then what has focus, then the rest; text ownership per window (today a field in window A keeps Delete, Copy and Undo while window B is focused).'
+  accept: 'The same chord does the same on JVM, native and web (common tests); a field in one window never takes another window''s keys.'
+- id: IDE-70
+  title: 'One editor session and one close path on every target'
+  area: ide
+  status: open
+  paused: 'usage 12-10'
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'Host design (Fable review /mnt/project-files/ide/frame-scheduling/review.md, design host docs/frames.md). Her 12-08 19:05-19:09: run with the review; host and frame multiplatform (web, native, JVM; macOS, Linux, Windows), modules native or JVM in any host, dittoCAD deploys to web. Step 5: EditorSession(program, modules, platform) builds documents, settings, log, recovery; HostPlatform.finish suspends; recovery and log stores for native and browser.'
+  accept: 'All targets build their programs through EditorSession; crash recovery and the unsaved prompt work on native and web.'
+- id: IDE-70b
+  title: 'macOS native window close button asks the program (Quit path)'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  model: opus
+  done: 'host 6fb6eba + 0846b45; macOS CI CloseAsksTest 1 test 0 failures (12-10)'
+- id: HOST-CI-YARN-LOCK
+  title: 'Host Windows CI: kotlinWasmStoreYarnLock finds no yarn.lock'
+  area: build
+  status: done
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  model: opus
+  spec: 'Cause tested 12-10: yarn 1.22.17 waiting on --mutex network exits 0 without installing after ~89 s; npm install waited on tooling setup. Fix: tooling setup mustRunAfter npm install.'
+  done: 'host 6e4fed6; Build run 48533468972 green on 3 OSes (12-10)'
+- id: HOST-CI-APPWINDOWS-DRAG
+  title: 'Host Linux CI: AppWindowsTest drag step flaky'
+  area: build
+  status: done
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  model: opus
+  spec: 'Cause tested 12-10: the window manager answer to the first move arrived after the second and put the window back. Fix: wait for componentMoved before the next move.'
+  done: 'host d1dfd2e; 100/100 under load; Build run 48533468972 green (12-10)'
+- id: HOST-STALL-1210
+  title: 'dittoCODE stall reports on her PC 12-10 (16 at start)'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P0
+  model: opus
+  spec: 'All 16 reports: interface thread in SceneWindow.show (window scene made and first composed, classes loaded from jars) over 2 s at start while a frame asked before it waited. Not a hang. FrameWatch timed that ask.'
+  done: 'host 36e9fd7 (FrameWatch: a window setting up and asks before its frame untimed; test fails without). Ships in host 0.11.1.'
+- id: IDE-71
+  title: 'One frame for desktop JVM, native and web'
+  area: ide
+  status: open
+  paused: 'usage 12-10'
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Host design (Fable review /mnt/project-files/ide/frame-scheduling/review.md, design host docs/frames.md). Her 12-08 19:05-19:09: run with the review; host and frame multiplatform (web, native, JVM; macOS, Linux, Windows), modules native or JVM in any host, dittoCAD deploys to web. Step 6: HostWindows, RunEditor.desktopNative and BrowserFrame become one common EditorFrame; save prompt, Preferences, keys page, quick search, crash notice common.'
+  accept: 'One frame in common code; the JVM, native and browser programs draw the same picture.'
+- id: IDE-72
+  title: 'A window system seam; Windows runs the native host'
+  area: ide
+  status: open
+  paused: 'usage 12-10'
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 5
+  model: opus
+  spec: 'Host design (Fable review /mnt/project-files/ide/frame-scheduling/review.md, design host docs/frames.md). Her 12-08 19:05-19:09: run with the review; host and frame multiplatform (web, native, JVM; macOS, Linux, Windows), modules native or JVM in any host, dittoCAD deploys to web. Step 7: WindowSystem adapter (AWT first, then X11, Win32, AppKit, browser canvas); mingwX64 in the Compose modules (Skia for mingw).'
+  accept: 'The native host runs on Windows, Linux and macOS through one seam; each adapter passes one conformance suite.'
+- id: IDE-73
+  title: 'The module API splits into declarations and content'
+  area: ide
+  status: open
+  paused: 'usage 12-10'
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P2
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  spec: 'Host design (Fable review /mnt/project-files/ide/frame-scheduling/review.md, design host docs/frames.md). Her 12-08 19:05-19:09: run with the review; host and frame multiplatform (web, native, JVM; macOS, Linux, Windows), modules native or JVM in any host, dittoCAD deploys to web. Step 8: editor-module-api (data and suspend, no Compose) and editor-module-api-ui (Compose); API version check; one way to save.'
+  accept: 'moonshine and dittoCODE on the split API in one host minor version; a module of a mismatched API version is refused by name.'
+  progress: '12-10 (B1mq): the split API and refusal by name are on dev (868803baf; host a7ccf69, HostExtensions leaves out a module built for another API version, naming it). Not done: moonshine is on host 0.7.1 and dittoCODE on 0.9.0, not one host minor; it closes when moonshine takes host 0.9.0 with ditto-ide 0.3.0.'
+- id: IDE-74
+  title: 'A native host runs JVM modules (bridge prototyped and measured)'
+  area: ide
+  status: open
+  paused: 'usage 12-10'
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P2
+  roadmap: P2 IDE (code editors)
+  difficulty: 5
+  model: opus
+  spec: 'Host design (Fable review /mnt/project-files/ide/frame-scheduling/review.md, design host docs/frames.md). Her 12-08 19:05-19:09: run with the review; host and frame multiplatform (web, native, JVM; macOS, Linux, Windows), modules native or JVM in any host, dittoCAD deploys to web. Step 9: prototype the bridge for another runtime (embedded JVM in a native host vs a module process), measure start time, memory and view latency, then build the chosen one with the Kotlin analysis behind dittoCODE as the real case. Web takes multiplatform modules only.'
+  accept: 'A native host opens, edits, saves and closes a document of a JVM module; measured costs in docs/frames.md.'
+- id: IDE-75
+  title: 'toolkit-ui keeps only the desktop JVM adapter'
+  area: ide
+  status: blocked
+  owner: B1mq
+  priority: P3
+  roadmap: P2 IDE (code editors)
+  difficulty: 2
+  model: sonnet
+  spec: 'Host design (Fable review /mnt/project-files/ide/frame-scheduling/review.md, design host docs/frames.md). Her 12-08 19:05-19:09: run with the review; host and frame multiplatform (web, native, JVM; macOS, Linux, Windows), modules native or JVM in any host, dittoCAD deploys to web. Step 10: Compose interface with no system call moves to toolkit-widgets common; toolkit-ui holds the AWT adapter and system calls behind seams.'
+  accept: 'toolkit-ui has no Compose interface code that another target could use.'
+  notes: 'Split 12-10 (coordinator): about 4,000 lines on three JVM-only things; done as IDE-75a, 75b, 75c.'
+- id: IDE-75b
+  title: 'Spelling''s core in toolkit-widgets common'
+  area: ide
+  priority: P3
+  roadmap: P2 IDE (code editors)
+  deps: IDE-75
+  status: done
+  owner: B1mq
+  difficulty: 2
+  model: sonnet
+  spec: 'SpellWords, SpellLexicon, SpellChecker, SpellChecking, Squiggle (about 560 lines) to common: its word lists read as
+    resources on every target, no java.util.concurrent or java.util.zip; the system spellers (Windows, macOS, library) stay
+    behind toolkit-ui''s seams.'
+  accept: 'The spelling core compiles for JVM, linuxX64, mingwX64, macosArm64 and wasmJs; its tests pass; toolkit-ui keeps
+    only the system spellers.'
+  done: 'host 0fc1d47 (12-10): spelling core in toolkit-widgets common, word lists per target (useSpellLists off the JVM); system spellers in toolkit-ui SystemSpelling.kt. Consumers bumping host import toolkit.ui.spell.installSystem and learnProject.'
+  built: 'moonshine 7ad9b50bf installed on her PC 12-10 16:06 UTC, checked there: moonshine-cli editor <project> fileBugReport:directory=... exit 0, report.json version 7ad9b50bf with its screenshots (library b1mq-check-bugreport-*); dittoCODE b552bcc in her installed dittoCODE 28e06752 (15:46), smoke run exit 0.'
+- id: IDE-75a
+  title: 'The bug report card and its markup in toolkit-widgets common'
+  area: ide
+  priority: P3
+  roadmap: P2 IDE (code editors)
+  deps: IDE-75
+  status: done
+  owner: B1mq
+  difficulty: 3
+  model: sonnet
+  spec: 'BugReportLayer and Markup* (about 1,700 lines) to common, after IDE-75b: toolkit-bugs multiplatform, coroutines for
+    AWT EventQueue, threads and CompletableFuture, KeyCodes for AWT key codes, Skia bitmap access on every skiko target.'
+  accept: 'The card and markup compile for every target; MarkupTest, MarkupUiTest, BugReportLayerTest pass; toolkit-ui keeps
+    no part of them.'
+  done: 'host 40e714c (12-10): BugReportLayer and Markup* in toolkit-widgets common, toolkit-bugs multiplatform (BugFiler), coroutines for EventQueue and threads. BugReporter now takes scope, capture, filer, source, reveal and spelling.'
+  built: 'moonshine 7ad9b50bf installed on her PC 12-10 16:06 UTC, checked there: moonshine-cli editor <project> fileBugReport:directory=... exit 0, report.json version 7ad9b50bf with its screenshots (library b1mq-check-bugreport-*); dittoCODE b552bcc in her installed dittoCODE 28e06752 (15:46), smoke run exit 0.'
+- id: IDE-75ab-consumers
+  title: 'dittoCODE and moonshine on the host release with IDE-75a and IDE-75b'
+  area: ide
+  priority: P3
+  roadmap: P2 IDE (code editors)
+  deps: IDE-75a, IDE-75b
+  status: done
+  owner: B1mq
+  difficulty: 1
+  model: sonnet
+  spec: 'Once a host release carrying 0fc1d47 and 40e714c is served (after 0.10.3, which is fecdf07), raise dittoCODE''s and
+    moonshine''s catalogs to it: import toolkit.ui.spell.installSystem and learnProject where SpellChecking''s system calls
+    are used, and build BugReporter with its new constructor (scope, capture, filer, source, reveal, spelling).'
+  accept: dittoCODE CI green on the bump; moonshine landed with land.sh and its check passed.
+  done: 'dittoCODE 1309e54 on host 0.11.0 (CI green); ditto-ide 0.6.0 published from it; moonshine 25d269629 on host 0.11.0 + ditto-ide 0.6.0 (gate passed, landed 12-10).'
+  built: 'moonshine 7ad9b50bf installed on her PC 12-10 16:06 UTC, checked there: moonshine-cli editor <project> fileBugReport:directory=... exit 0, report.json version 7ad9b50bf with its screenshots (library b1mq-check-bugreport-*); dittoCODE b552bcc in her installed dittoCODE 28e06752 (15:46), smoke run exit 0.'
+- id: HOST-0111-BUMP
+  title: 'dittoCODE and moonshine on host 0.11.1 (stall watch fix, native prefetch)'
+  area: ide
+  priority: P2
+  roadmap: P2 IDE (code editors)
+  status: done
+  owner: B1mq
+  difficulty: 1
+  model: sonnet
+  spec: Raise both catalogs from host 0.11.0 to the patch 0.11.1, which fits ditto-ide 0.6.0.
+  accept: dittoCODE CI green; moonshine landed with land.sh.
+  done: 'dittoCODE dba745d (CI green); moonshine 7ad9b50bf (gate passed, landed 12-10).'
+  built: 'moonshine 7ad9b50bf installed on her PC 12-10 16:06 UTC, checked there: moonshine-cli editor <project> fileBugReport:directory=... exit 0, report.json version 7ad9b50bf with its screenshots (library b1mq-check-bugreport-*); dittoCODE b552bcc in her installed dittoCODE 28e06752 (15:46), smoke run exit 0.'
+- id: IDE-75c
+  title: 'The file picker, file browser and opening card in toolkit-widgets common'
+  area: ide
+  priority: P3
+  roadmap: P2 IDE (code editors)
+  deps: IDE-75
+  status: open
+  difficulty: 4
+  model: opus
+  spec: 'FilePicker, FileBrowser, FileVisibility, OpeningCard (about 2,700 lines) written on java.nio Path, java.time, the AWT
+    clipboard and toolkit.shell places: a common file seam over toolkit-files'' FileStore (dates, watching, places), then the
+    move.'
+  accept: 'They compile for every target and their tests pass; toolkit-ui has no Compose interface code another target could use.'
+- id: IDE-66
+  title: 'The IDE shows no false unresolved code in its own sources'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'Coordinator 12-08 14:48: the PLAT-09 Linux smoke picture of the IDE (/mnt/project-files/platforms/plat-09-ide-linux.png, dev 281036a4b) shows red unresolved-code squiggles across its test project''s Kotlin (ditto-ide-app/src, IdeTestWindow.kt). Zero unresolved is her rule (BUILD TOOLS, 12-02). Find the cause (tested) and fix it.'
+  accept: 'The smoke picture shows no false problems, and smokeIde fails where its Kotlin file has any unresolved reference.'
+  done: '12-08: cause tested with the packaged IDE''s smoke: Gradle failed to read moonshine''s build for the IDE ("Cannot query the value of this provider ... compileKotlinJvm destinationDirectory"): the model script read every project''s compilations from each project''s model builder, which made other projects'' tasks unconfigured. The script now reads only its own project; which classpath files a project makes is matched in IdeModelText from each project''s own makes lines (IdeModelTextTest). Unchanged otherwise, the smoke''s file then resolves fully (/mnt/project-files/ide/ide-66/ide-smoke-linux.png). Also: while a build''s model is still to come a file shows no problems and is analysed again when it comes; a file is analysed again only for its own build''s model (KotlinColouringTest.anotherBuildsModelAnalysesNothing, the theme test''s flake); smokeIde waits for the model and fails on any error the IDE finds in its file.'
+- id: IDE-63
+  title: 'Editor modules can be JVM, native or multiplatform'
+  area: ide
+  status: done
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 3
+  model: opus
+  spec: 'Isabella 12-08 01:37: ''We need the IDE core, the editor module, to be multiplatform and native BTW. Moonshine and the host etc need to support this. The host and frame need to also be multiplatform. We need editor modules to be native or JVM and/or multiplatform and moonshine and other apps using the host setup need to support that as well. Some of apps (e.g. Dittocad) are multiplatform including webassembly. Moonshine should also consume the editor module via gradle repo.isycat.com. The standalone is obviously a standalone app and that part must not be published to maven''. The module API is common code; a module built for any target the app has is loaded on it: JVM by ServiceLoader, native and wasm by the app''s build linking the module in (no reflection). moonshine and dittoCAD support all three kinds.'
+  accept: 'Tests: a commonMain-only module, a JVM-only module and a native module each load in a host on their targets.'
+  done: '12-08: host 0.5.0 (ed197d6, CI green on Linux, Windows and macOS). Compose modules build for macosArm64 (Compose''s only native desktop), toolkit-text/-files/-shell also for linuxX64 and mingwX64; NativeHost with NativeFileStore and toolkit.shell.Outside (Finder, FileManager1 over D-Bus, Explorer). editor-module-host tests: CommonModuleTest (commonMain-only module), JvmModuleTest (JVM-only, ServiceLoader), NativeModuleTest (native-only on C stdio, run on the macOS runner) each open, edit, save and close a document. moonshine and dittoCODE (29a0c3c) on 0.5.0. Native Linux/Windows desktop programs: IDE-64.'
+- id: IDE-64
+  title: 'Host and frame run as Kotlin/Native desktop programs'
+  area: ide
+  status: in-progress
+  progress: '12-08: design https://github.com/isycat/ditto-editor-module-host/blob/dev/docs/editor-module-native.md (f2b68dc, reviewed): Compose''s own UI and Skia built for linuxX64 and mingwX64 (published for macOS only; skiko has no mingw), the only path that can be pixel-identical to the JVM host; moonshine-compose''s UI is held to 2/255, not identical. Steps: macOS native frame picture hash vs JVM, then Linux, then Windows (Skia as skiko''s Windows release builds it, behind a C interface).'
+  owner: 'Moonshine IDE thread (Jfx2)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 5
+  model: opus
+  spec: 'Isabella 12-08 01:37: ''We need the IDE core, the editor module, to be multiplatform and native BTW. Moonshine and the host etc need to support this. The host and frame need to also be multiplatform. We need editor modules to be native or JVM and/or multiplatform and moonshine and other apps using the host setup need to support that as well. Some of apps (e.g. Dittocad) are multiplatform including webassembly. Moonshine should also consume the editor module via gradle repo.isycat.com. The standalone is obviously a standalone app and that part must not be published to maven''. Compose Multiplatform''s UI has no Windows or Linux native target (JVM, Android, iOS, web only), so a native desktop host needs its own drawing path. Design first (docs/editor-module-native.md): Compose runtime with a native renderer (as moonshine-compose does) versus skiko on native; choose by measured start time and looks (pixel-identical to the JVM host).'
+  accept: 'Design reviewed; the chosen path draws the host''s standard look on linuxX64, mingwX64 and macosArm64 identical to the JVM picture.'
 ```
