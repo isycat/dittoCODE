@@ -239,7 +239,7 @@ starts, blocks and lands.
 - id: IDE-39
   title: 'A new user is asked for a keybinding preset (moonshine, IDEA, VS Code); moonshine''s defaults follow her Windows-style IntelliJ bindings'
   area: ide
-  status: in-progress
+  status: done
   owner: 'CSV tables thread (cmsg_011vLU1RpVjNhfjJp4ypqeNQ3CEswU4WREudktu8pJX7z2)'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -247,7 +247,8 @@ starts, blocks and lands.
   model: sonnet
   spec: 'Isabella 12-06 18:25: "Default bindings experience: missing config in user dir, aka new user, should prompt for a preset to start with (moonshine, IDEA, vscode). moonshine defaults need to look more like MY (ella/isycat''s) intellij bindings rather than stock intellij, e.g. search etc. with more windowsy binds, not complex obscure alt+f7 shit". Keymap in the shared PersonKeymap (ED-15).'
   accept: 'With no keymap file the first start asks for a preset; moonshine preset''s find, find usages, search everywhere and navigation on Windows-style keys; test per preset.'
-  notes: '12-09 dittoCODE part done: f347fb5 (IntelliJ IDEA and VS Code presets per system, made from their own keymap files and checked by KeyPresetsTest; first start asks which keys; docs/keymap-presets.md), on host 0.8.0 (02ccda2, 1c58a81, f743196, 26a47db). Left: the third preset, her Windows-style IntelliJ keys, is the other program''s own standard scheme and is made in its own repository (this one names no product).'
+  notes: '12-09 dittoCODE part done: f347fb5 (IntelliJ IDEA and VS Code presets per system, made from their own keymap files and checked by KeyPresetsTest; first start asks which keys; docs/keymap-presets.md), on host 0.8.0 (02ccda2, 1c58a81, f743196, 26a47db). Left: the third preset, her Windows-style IntelliJ keys, is the other program''s own standard scheme and is made in its own repository (this one names no product). 12-10 done there (bee575c97 on host 0.9.1 and ditto-ide 0.3.0), with its windows running two-key chords and double taps as the host does.'
+  commit: f347fb5
 - id: IDE-40
   title: 'Giant YAML, JSON, TOML and Markdown files open and edit fast (measured)'
   area: perf
