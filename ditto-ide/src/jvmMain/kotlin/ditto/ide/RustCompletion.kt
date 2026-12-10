@@ -1,5 +1,7 @@
 package ditto.ide
 
+import toolkit.files.path
+import toolkit.files.filePath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,8 +62,8 @@ class RustCompletion(private val editor: CodeEditor, private val document: CodeD
         val typed = line.substring(start, caret.column)
         asking?.cancel()
         return scope.launch {
-            val server = RustAnalyzer.running(document.file) ?: return@launch
-            val offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
+            val server = RustAnalyzer.running(document.file.path) ?: return@launch
+            val offers = server.completion(document.file.path, caret).filter { matches(it.label, typed) }
             if (editor.revision != revision || editor.primary.caret != caret) return@launch
             val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
             open = if (offers.isEmpty()) null else Open(offers, Place(caret.line, start), revision, caret, chosen)
@@ -79,7 +81,7 @@ class RustCompletion(private val editor: CodeEditor, private val document: CodeD
      */
     fun accept(offer: RustAnalyzer.Completion, wholeWord: Boolean = false): Job? {
         val now = open ?: return null
-        val server = RustAnalyzer.running(document.file)
+        val server = RustAnalyzer.running(document.file.path)
         if (offer.item?.get("data") == null || offer.extraEdits.isNotEmpty() || server == null) {
             put(now, offer, wholeWord)
             return null

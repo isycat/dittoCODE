@@ -41,4 +41,45 @@ internal actual object Disk {
 
     actual val mac: Boolean = Platform.osFamily == OsFamily.MACOSX
     actual val windows: Boolean = Platform.osFamily == OsFamily.WINDOWS
+
+
+    actual fun bytes(file: FilePath): ByteArray? = runBlocking { runCatching { systemFiles.read(file) }.getOrNull() }
+
+    actual fun isFile(path: FilePath): Boolean = runBlocking { systemFiles.kind(path) == FileKind.FILE }
+
+    actual fun size(file: FilePath): Long = runBlocking { runCatching { systemFiles.size(file) }.getOrNull() ?: 0L }
+
+    actual fun holds(file: FilePath, lines: List<String>, separator: String, encoding: TextEncoding): Boolean {
+        val disk = bytes(file) ?: return false
+        var at = 0
+        var equal = true
+        encoding.write({ part ->
+            if (equal) {
+                if (at + part.size > disk.size) equal = false
+                else for (i in part.indices) if (disk[at + i] != part[i]) { equal = false; break }
+                at += part.size
+            }
+        }, lines, separator)
+        return equal && at == disk.size
+    }
+
+    actual fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit) {
+        val parts = ArrayList<ByteArray>()
+        write { parts += it }
+        val whole = ByteArray(parts.sumOf { it.size })
+        var at = 0
+        for (part in parts) {
+            part.copyInto(whole, at)
+            at += part.size
+        }
+        // The host's write is whole or not at all, through to the file a link names.
+        runBlocking {
+            try {
+                val target = runCatching { systemFiles.realPath(file) }.getOrDefault(file)
+                systemFiles.write(target, whole)
+            } catch (failure: Exception) {
+                throw DiskFailure(failure.message, failure)
+            }
+        }
+    }
 }

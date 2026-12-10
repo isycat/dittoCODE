@@ -54,7 +54,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.swing.Swing
 import toolkit.ui.AutoSave
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeMark
@@ -72,16 +71,12 @@ import ditto.ide.code.languages.KotlinLanguage
 import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.markdown.MarkdownLive
 import ditto.ide.markdown.MarkdownView
-import toolkit.files.AtomicFiles
+import toolkit.files.FilePath
 import toolkit.files.filePath
-import java.nio.file.Files
-import java.nio.file.Path
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import kotlin.io.path.extension
-import kotlin.io.path.name
-import kotlin.io.path.readBytes
+import toolkit.files.path
+import toolkit.files.shown
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.isActive
 import toolkit.ui.spell.learnProject
 
 /** A problem a language's own checks find in its text (TOML's, JSON's): from [start] to [end], offsets of the text. */
@@ -96,7 +91,7 @@ class CodeDocument internal constructor(
     path: String,
     text: String,
     saved: String,
-    file: Path,
+    file: FilePath,
     encoding: TextEncoding,
     /** Where its text is kept other than its file alone; null for a plain file. */
     val store: TextStore? = null,
@@ -124,7 +119,7 @@ class CodeDocument internal constructor(
     var path by mutableStateOf(path)
         internal set
 
-    var file: Path by mutableStateOf(file.toAbsolutePath().normalize())
+    var file: FilePath by mutableStateOf(file)
         internal set
 
     /**
@@ -134,7 +129,7 @@ class CodeDocument internal constructor(
     var untitled by mutableStateOf(false)
         internal set
 
-    val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file.toAbsolutePath().filePath), readOnly)
+    val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
 
     init {
         editor.buffer.listen { change ->
@@ -191,7 +186,7 @@ class CodeDocument internal constructor(
     }
 
     /** Whether its language was set by hand ([FileLanguages]), not found from its name. */
-    var languageChosen by mutableStateOf(FileLanguages.shared.chosen(this.file.toAbsolutePath().filePath) != null)
+    var languageChosen by mutableStateOf(FileLanguages.shared.chosen(this.file) != null)
         private set
 
     /**
@@ -201,22 +196,22 @@ class CodeDocument internal constructor(
      */
     fun chooseLanguage(language: Language?, everyFile: Boolean = false) {
         val languages = FileLanguages.shared
-        val extension = FileLanguages.extensionOf(file.fileName.toString())
+        val extension = FileLanguages.extensionOf(file.name)
         if (everyFile && extension != null) {
-            languages.choose(file.toAbsolutePath().filePath, null)
+            languages.choose(file, null)
             languages.associate(extension, language)
             documents.languagesChanged()
         } else {
-            languages.choose(file.toAbsolutePath().filePath, language)
+            languages.choose(file, language)
         }
-        languageChosen = languages.chosen(file.toAbsolutePath().filePath) != null
-        editor.language = languages.languageOf(file.toAbsolutePath().filePath)
+        languageChosen = languages.chosen(file) != null
+        editor.language = languages.languageOf(file)
     }
 
     /** Reads it again in the language [FileLanguages] gives it, as one chosen for its whole extension changes. */
     internal fun relanguage() {
-        languageChosen = FileLanguages.shared.chosen(file.toAbsolutePath().filePath) != null
-        editor.language = FileLanguages.shared.languageOf(file.toAbsolutePath().filePath)
+        languageChosen = FileLanguages.shared.chosen(file) != null
+        editor.language = FileLanguages.shared.languageOf(file)
     }
 
     /** How a Markdown file shows: Live (WYSIWYG) by default, or its source, or rendered. */
@@ -231,9 +226,9 @@ class CodeDocument internal constructor(
 
     /** Finds a table's records, where it is one: as the file opens, on the thread the host opens files on, so its first frame need not. */
     fun prepareTable() {
-        if (tableMade || !DelimitedFormat.isTable(file.fileName.toString())) return
+        if (tableMade || !DelimitedFormat.isTable(file.name)) return
         tableMade = true
-        madeTable = TableState(editor, file.fileName.toString())
+        madeTable = TableState(editor, file.name)
     }
     private var madeTable: TableState? = null
     private var tableMade = false
@@ -358,10 +353,10 @@ interface CodeLog {
 /** What the code documents need from the application that holds them. */
 interface CodeHost {
     /** The directory its files are of: paths show from it, and Find in Files searches it. */
-    val root: Path
+    val root: FilePath
 
     /** Where the Kotlin its files hold is compiled from, the module's sources; null for none. */
-    val sourceDirectory: Path?
+    val sourceDirectory: FilePath?
 
     val log: CodeLog
 
@@ -375,7 +370,7 @@ interface CodeHost {
      * Why the host keeps [file]'s source from view, where it does (as an engine keeps its own sensitive sources from
      * those who turned showing them off): said in the log instead of opening it. Null, by default, where it opens.
      */
-    fun keptFromView(file: Path): String? = null
+    fun keptFromView(file: FilePath): String? = null
 
     /** [document], a preview's, was kept: its code took the keyboard by a click or a key ([CodeDocuments.focused]). */
     fun kept(document: CodeDocument) {}
@@ -420,7 +415,7 @@ class SavedText internal constructor(val lines: List<String>, val length: Int) {
  */
 class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** Work the documents start that outlives a panel (a save waiting for ktlint), on the interface's thread. */
-    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Swing)
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + interfaceThread)
     val log: CodeLog get() = host.log
 
     val documents = mutableStateListOf<CodeDocument>()
@@ -433,7 +428,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     val navigation = Navigation(this)
 
     /** Find Usages (Alt+F7), which every code editor here shares. */
-    val usages = FindUsagesState({ host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) }
+    val usages = FindUsagesState({ host.root.path }, { file -> openFile(file.filePath)?.editor }) { jump -> navigation.jump(jump) }
 
     /** [document] has the keyboard, as its code is clicked into. */
     fun focused(document: CodeDocument) {
@@ -446,7 +441,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     /** Each document's wait for the files to be left alone, which a change starts anew. */
-    private val idle = java.util.IdentityHashMap<CodeDocument, Job>()
+    private val idle = HashMap<CodeDocument, Job>()
 
     /**
      * Writes [document] if it has unsaved text and saving goes by itself ([AutoSave]): whole, never formatted, and
@@ -494,7 +489,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * A document whose text [store] keeps, open with [text] (its unsaved text, or what is saved), [saved] what its file
      * holds: shown as [path], read as [file] for its language and its directory.
      */
-    fun adopt(path: String, text: String, saved: String, file: Path, encoding: TextEncoding, store: TextStore): CodeDocument =
+    fun adopt(path: String, text: String, saved: String, file: FilePath, encoding: TextEncoding, store: TextStore): CodeDocument =
         CodeDocument(this, path, text, saved, file, encoding, store).also { opened ->
             documents += opened
             opened.editor.onChange = { changed(opened) }
@@ -507,7 +502,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * A new document, never saved ([CodeDocument.untitled]), shown as [name]: empty, read as plain text until saved
      * under a name, [file] where Save as offers it first.
      */
-    fun untitled(name: String, file: Path): CodeDocument =
+    fun untitled(name: String, file: FilePath): CodeDocument =
         CodeDocument(this, name, "", "", file, TextEncoding.UTF_8).also { made ->
             made.untitled = true
             documents += made
@@ -517,10 +512,10 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * [document], never saved, was written to [file] holding [text]: [file]'s from now on, read in the language its name
      * says, what was written saved and an edit made meanwhile still unsaved.
      */
-    fun savedAs(document: CodeDocument, file: Path, text: String) {
-        val normal = file.toAbsolutePath().normalize()
-        val root = host.root.toAbsolutePath().normalize()
-        moved(document, if (normal.startsWith(root)) root.relativize(normal).joinToString("/") else normal.toString(), normal)
+    fun savedAs(document: CodeDocument, file: FilePath, text: String) {
+        val normal = file
+        val root = host.root
+        moved(document, if (normal.startsWith(root)) normal.relativeTo(root) else normal.shown, normal)
         document.untitled = false
         document.saved = lines(text)
         watched[document] = Stamp.of(normal)
@@ -528,9 +523,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     /** [document] moved: shown as [path] from now on, its file [file]. */
-    fun moved(document: CodeDocument, path: String, file: Path) {
+    fun moved(document: CodeDocument, path: String, file: FilePath) {
         document.path = path
-        document.file = file.toAbsolutePath().normalize()
+        document.file = file
     }
 
     /**
@@ -562,8 +557,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * [readOnly], it is read and not edited: a library's source always is, however it is opened. A file the host keeps
      * from view ([CodeHost.keptFromView]) does not open.
      */
-    fun openFile(file: Path, readOnly: Boolean = ditto.ide.code.kotlin.LibrarySources.isLibrarySource(file), takeKeys: Boolean = true): CodeDocument? {
-        val wanted = file.toAbsolutePath().normalize()
+    fun openFile(file: FilePath, readOnly: Boolean = ditto.ide.code.kotlin.LibrarySources.isLibrarySource(file.path), takeKeys: Boolean = true): CodeDocument? {
+        val wanted = file
         OpenTrail.step("open requested", wanted.name)
         val document = documents.firstOrNull { it.file == wanted } ?: run {
             host.keptFromView(wanted)?.let { why ->
@@ -575,10 +570,10 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 return null
             }
             val stamp = Stamp.of(wanted)
-            val read = decode(runCatching { wanted.readBytes() }.getOrNull() ?: return null) ?: return null
+            val read = decode(Disk.bytes(wanted) ?: return null) ?: return null
             OpenTrail.step("read and decoded (${read.text.length} characters)", wanted.name)
-            val root = host.root.toAbsolutePath().normalize()
-            val path = if (wanted.startsWith(root)) root.relativize(wanted).joinToString("/") else wanted.toString()
+            val root = host.root
+            val path = if (wanted.startsWith(root)) wanted.relativeTo(root) else wanted.shown
             // Its text as read is what is saved: the lines of one are those of the other, `\r\n` or not.
             CodeDocument(this, path, read.text, read.text, wanted, read.encoding, readOnly = readOnly).also {
                 it.prepareTable()
@@ -598,8 +593,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * ends where it is not, an edit to undo with what made it ([toolkit.ui.model.SharedStep]). What was changed, or
      * null where [change] made nothing, the file is read only or could not be read or written.
      */
-    fun change(file: Path, title: String, change: (String) -> String?): FileChange? {
-        val wanted = file.toAbsolutePath().normalize()
+    fun change(file: FilePath, title: String, change: (String) -> String?): FileChange? {
+        val wanted = file
         documents.firstOrNull { it.file == wanted }?.let { open ->
             if (open.readOnly) return null
             val next = change(open.text)?.takeIf { it != open.text } ?: return null
@@ -608,7 +603,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             // Its own step, never one it was folded into.
             return open.editor.undo.nextUndo?.takeIf { it !== before }?.let { FileChange(open.name, open.editor.undo, it) }
         }
-        val bytes = runCatching { Files.readAllBytes(wanted) }.getOrNull() ?: return null
+        val bytes = Disk.bytes(wanted) ?: return null
         val read = decode(bytes) ?: return null
         val lineEnd = when {
             "\r\n" in read.text -> "\r\n"
@@ -617,8 +612,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         }
         val text = read.text.replace("\r\n", "\n").replace('\r', '\n')
         val next = change(text)?.takeIf { it != text } ?: return null
-        val written = ModuleChange.written(this, wanted, bytes, read.encoding, if (lineEnd == "\n") next else next.replace("\n", lineEnd), title) ?: return null
-        return FileChange(wanted.fileName.toString(), null, written)
+        val written = ModuleChange.written(this, wanted.path, bytes, read.encoding, if (lineEnd == "\n") next else next.replace("\n", lineEnd), title) ?: return null
+        return FileChange(wanted.name, null, written)
     }
 
     /** A file [change]d: its [document]'s name, the [history] it is a step of where it is open (null where it was written on disk), and the [edit]. */
@@ -633,23 +628,20 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     /** Where the Kotlin the files hold is compiled from. */
-    val sourceDirectory: Path? get() = host.sourceDirectory
+    val sourceDirectory: FilePath? get() = host.sourceDirectory
 
     /** Every file open here, with its text as it stands, unsaved edits included. */
-    fun openTexts(): Map<Path, String> = documents.associate { it.file to it.editor.text }
+    fun openTexts(): Map<FilePath, String> = documents.associate { it.file to it.editor.text }
 
     /** Find in Files over the host's directory. */
     val projectFind: ProjectFindState get() = host.projectFind
-
-    /** The Kotlin files and dialects' files of declarations open here, each with its text as it stands, unsaved edits included. */
-    fun openKotlin(): Map<Path, String> = documents.filter { ditto.ide.code.kotlin.KotlinColouring.colours(it.file) }.associate { it.file to it.editor.text }
 
     /**
      * The shaders' names, as Slang's own completion and going to definitions find them ([SlangIndex]): a module imported
      * from beside its shader or from the directory open, read from its open document where it is one.
      */
     val slang: SlangIndex by lazy {
-        SlangIndex(host.root, emptyList()) { file -> documents.firstOrNull { it.file.toAbsolutePath().normalize() == file }?.editor?.text }
+        SlangIndex(host.root.path, emptyList()) { file -> documents.firstOrNull { it.file.path == file }?.editor?.text }
     }
 
     private fun changed(document: CodeDocument) {
@@ -681,7 +673,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (!document.dirty) return
         formatterOnSave(document)?.let { formatter ->
             val text = document.editor.text
-            formatter.format(text, document.file, document.editor.indent)
+            formatter.format(text, document.file.path, document.editor.indent)
                 .onSuccess { applyFormatted(document, text, it, CodeFormat.edits(text, it)) }
                 .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
         }
@@ -699,7 +691,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val text = document.editor.text
         val revision = document.editor.revision
         return work.async {
-            val formatted = formatter.formatOffThread(text, document.file, document.editor.indent)
+            val formatted = formatter.formatOffThread(text, document.file.path, document.editor.indent)
             // Text typed meanwhile is formatted with the rest, as a save made now would.
             if (document.editor.revision != revision) return@async save(document).let { !document.dirty }
             formatted
@@ -733,7 +725,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val behind = (writing[document] ?: 0) > 0
         writing.merge(document, 1, Int::plus)
         fun written(result: Written) {
-            if (writing.merge(document, -1, Int::plus)?.let { it <= 0 } != false) {
+            if (writing.merge(document, -1, Int::plus) <= 0) {
                 writing.remove(document)
                 onDisk.remove(document)
             }
@@ -747,7 +739,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                     }
                     document.savedAs(result.saved, save)
                     // ktlint keeps what it read of an .editorconfig: one saved here is read again.
-                    if (document.name == ".editorconfig") KotlinFormat.reloadEditorConfig(document.file)
+                    if (document.name == ".editorconfig") KotlinFormat.reloadEditorConfig(document.file.path)
                     log.info("Saved ${document.path}")
                 }
             }
@@ -756,7 +748,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (!inBackground) return written(kotlinx.coroutines.runBlocking(writeThread) { writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved) }).let { null }
         return writes.async {
             val result = writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved)
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Swing) { written(result) }
+            kotlinx.coroutines.withContext(interfaceThread) { written(result) }
             result is Written.Done
         }
     }
@@ -765,7 +757,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private sealed interface Written {
         class Done(val saved: SavedText, val encoding: TextEncoding) : Written
         object ChangedOnDisk : Written
-        class Failed(val failure: java.io.IOException) : Written
+        class Failed(val failure: DiskFailure) : Written
     }
 
     /**
@@ -773,65 +765,32 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * on any thread. Where the file is as it was when it held [saved] (its [Stamp]), it is not read again; the text is
      * encoded as it is written, line by line, with no copy of it made.
      */
-    private fun writeFile(document: CodeDocument, file: Path, lines: List<String>, length: Int, separator: String, encoding: TextEncoding, saved: SavedText): Written {
+    private fun writeFile(document: CodeDocument, file: FilePath, lines: List<String>, length: Int, separator: String, encoding: TextEncoding, saved: SavedText): Written {
         val used = if (encoding.charset == TextCharset.UTF_8) encoding else encoding.charset.let { charset ->
             if (lines.all { charset.canEncode(it) } && (separator == "\n" || charset.canEncode(separator))) encoding else TextEncoding.UTF_8
         }
         return try {
             // A file another program changed since it was read is left alone, its text here unsaved.
             if (!holds(file, saved, separator, encoding)) {
-                val disk = decode(runCatching { file.readBytes() }.getOrNull() ?: ByteArray(0))
+                val disk = decode(Disk.bytes(file) ?: ByteArray(0))
                 if (disk != null && !saved.contentEquals(lines(disk.text))) return Written.ChangedOnDisk.also { onDisk[document] = saved }
             }
-            writeWhole(file) { out -> used.write({ out.write(it) }, lines, separator) }
-            watched.computeIfPresent(document) { _, _ -> Stamp.of(file) }
+            writeWhole(file) { out -> used.write(out, lines, separator) }
+            watched.updateIfPresent(document) { Stamp.of(file) }
             val written = SavedText(lines, length)
             onDisk[document] = written
             Written.Done(written, used)
-        } catch (failure: java.io.IOException) {
+        } catch (failure: DiskFailure) {
             onDisk[document] = saved
             Written.Failed(failure)
         }
     }
 
     /**
-     * Whether [file]'s bytes are [saved] as [encoding] and [separator] write it: read and compared as they are encoded,
-     * a buffer at a time, with no copy of either made. Where they are not (another program changed it, or wrote it in
-     * other line ends or another encoding), the caller decodes the file to tell.
+     * Whether [file]'s bytes are [saved] as [encoding] and [separator] write it ([Disk.holds]). Where they are not (another
+     * program changed it, or wrote it in other line ends or another encoding), the caller decodes the file to tell.
      */
-    private fun holds(file: Path, saved: SavedText, separator: String, encoding: TextEncoding): Boolean = try {
-        Files.newInputStream(file).buffered(1 shl 16).use { disk ->
-            val same = SameBytes(disk)
-            encoding.write({ same.write(it) }, saved.lines, separator)
-            same.equal && disk.read() < 0
-        }
-    } catch (_: java.io.IOException) {
-        false
-    }
-
-    /** An output that compares what is written to it with [disk], byte by byte, from where it stands. */
-    private class SameBytes(private val disk: java.io.InputStream) : java.io.OutputStream() {
-        var equal = true
-            private set
-        private val read = ByteArray(1 shl 16)
-
-        override fun write(b: Int) {
-            if (equal && disk.read() != (b and 0xFF)) equal = false
-        }
-
-        override fun write(b: ByteArray, off: Int, len: Int) {
-            if (!equal) return
-            var done = 0
-            while (done < len) {
-                val n = disk.readNBytes(read, 0, minOf(read.size, len - done))
-                if (n <= 0 || !java.util.Arrays.equals(read, 0, n, b, off + done, off + done + n)) {
-                    equal = false
-                    return
-                }
-                done += n
-            }
-        }
-    }
+    private fun holds(file: FilePath, saved: SavedText, separator: String, encoding: TextEncoding): Boolean = Disk.holds(file, saved.lines, separator, encoding)
 
     /** Saves [document] through its store, on the interface's thread, as its store asks. */
     private fun writeToStore(document: CodeDocument) {
@@ -840,17 +799,17 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             if (!document.store!!.save(document, bytes)) return
             document.savedNow()
             log.info("Saved ${document.path}")
-        } catch (failure: java.io.IOException) {
+        } catch (failure: DiskFailure) {
             log.error("Could not save ${document.path}: ${failure.message}", failure)
         }
     }
 
     // The documents being written in the background, which the file watch leaves alone until they are; and where they are written, one at a time.
-    private val writing = ConcurrentHashMap<CodeDocument, Int>()
+    private val writing = Shared<CodeDocument, Int>()
 
     // What each document's file holds after the writes of it ended on the write thread, while more are still to end
     // ([writing]): what the next is checked against. Written on the write thread; let go on the interface's once none is left.
-    private val onDisk = ConcurrentHashMap<CodeDocument, SavedText>()
+    private val onDisk = Shared<CodeDocument, SavedText>()
     private val writeThread = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
     private val writes = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + writeThread)
 
@@ -860,7 +819,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val text = document.editor.text
         val revision = document.editor.revision
         return work.launch {
-            formatter.formatOffThread(text, document.file, document.editor.indent)
+            formatter.formatOffThread(text, document.file.path, document.editor.indent)
                 .onSuccess { (after, edits) -> if (document.editor.revision == revision) applyFormatted(document, text, after, edits) }
                 .onFailure { log.warning("${document.name} was not reformatted: ${formatter.reason(it)}") }
         }
@@ -892,12 +851,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             if (!opened) log.warning("Could not open $link")
             return
         }
-        val target = runCatching { document.file.parent.resolve(java.net.URLDecoder.decode(link.substringBefore('#'), Charsets.UTF_8)).normalize() }.getOrNull()
-        if (target == null || !Files.isRegularFile(target)) {
+        val target = formDecoded(link.substringBefore('#'))?.let { document.file.parent?.resolve(it) }
+        if (target == null || !Disk.isFile(target)) {
             log.warning("$link is not a file beside ${document.path}")
             return
         }
-        if (openFile(target) == null) log.warning("${target.fileName} is not text, so it did not open in the code editor")
+        if (openFile(target) == null) log.warning("${target.name} is not text, so it did not open in the code editor")
     }
 
     /** Lets go of [document], dropping any text it has unsaved, as its tab closes. */
@@ -912,15 +871,20 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** When and how large a file was, as it is looked at for a change another program made. */
     internal data class Stamp(val modified: Long, val size: Long) {
         companion object {
-            fun of(file: Path): Stamp = runCatching { Stamp(Files.getLastModifiedTime(file).toMillis(), Files.size(file)) }.getOrDefault(Stamp(-1, -1))
+            fun of(file: FilePath): Stamp = if (Disk.exists(file)) Stamp(Disk.modified(file), Disk.size(file)) else Stamp(-1, -1)
         }
     }
 
     /** The files open that are none of the project's assets, which the project does not watch, each as last seen. */
-    private val watched = ConcurrentHashMap<CodeDocument, Stamp>()
+    private val watched = Shared<CodeDocument, Stamp>()
 
-    private val poller = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "ditto-ide-file-watch").apply { isDaemon = true } }.also {
-        it.scheduleWithFixedDelay(::poll, POLL_MILLIS, POLL_MILLIS, TimeUnit.MILLISECONDS)
+    private val poller = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)).also {
+        it.launch {
+            while (isActive) {
+                delay(POLL_MILLIS)
+                poll()
+            }
+        }
     }
 
     /**
@@ -929,7 +893,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * to open is let be.
      */
     private fun poll() {
-        for ((document, stamp) in watched) {
+        for ((document, stamp) in watched.entries()) {
             if (writing.containsKey(document)) continue
             try {
                 val file = document.file
@@ -939,11 +903,11 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                     watched.replace(document, stamp, now)
                     continue
                 }
-                val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+                val bytes = Disk.bytes(file) ?: continue
                 if (Stamp.of(file) != now) continue
                 watched.replace(document, stamp, now)
                 val read = decode(bytes) ?: continue
-                java.awt.EventQueue.invokeLater { changedOnDisk(document, read, now) }
+                work.launch { changedOnDisk(document, read, now) }
             } catch (failure: Exception) {
                 log.error("Could not look at ${document.path} for changes on disk: ${failure.message}", failure)
             }
@@ -969,7 +933,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     override fun close() {
         work.cancel()
-        poller.shutdownNow()
+        poller.cancel()
     }
 
     companion object {
@@ -993,14 +957,14 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         fun lines(text: String): String = if ('\r' in text) text.replace("\r\n", "\n").replace('\r', '\n') else text
 
         /** Why [file] is too large to open (as "120 MB"), or null where it is not. */
-        fun tooLarge(file: Path): String? {
-            val size = runCatching { Files.size(file) }.getOrDefault(0L)
-            val most = if (ditto.ide.table.DelimitedFormat.isTable(file.fileName.toString())) MAX_TABLE_BYTES else MAX_BYTES
+        fun tooLarge(file: FilePath): String? {
+            val size = Disk.size(file)
+            val most = if (ditto.ide.table.DelimitedFormat.isTable(file.name)) MAX_TABLE_BYTES else MAX_BYTES
             return if (size > most) "${size shr 20} MB, larger than the ${most shr 20} MB the code editor opens" else null
         }
 
         /** [file]'s text, where it is text and can be read. */
-        fun decodeFile(file: Path): String? = runCatching { Files.readAllBytes(file) }.getOrNull()?.let { decode(it)?.text }
+        fun decodeFile(file: FilePath): String? = Disk.bytes(file)?.let { decode(it)?.text }
 
         /**
          * [bytes] as text, and how they were written: UTF-16 where they begin with its byte-order mark, else UTF-8 (a
@@ -1061,28 +1025,11 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             return true
         }
 
-        /**
-         * Writes [bytes] to [file] whole or not at all: to a file beside it first, then moved over it in one step
-         * ([AtomicFiles.replace]), which succeeds even while another program reads the file. A link is written through
-         * to the file it names, and stays a link; the file keeps who may read, write and run it, where the system keeps
-         * that as POSIX permissions.
-         */
-        fun writeWhole(file: Path, bytes: ByteArray) = writeWhole(file) { it.write(bytes) }
+        /** Writes [bytes] to [file] whole or not at all ([Disk.writeWhole]). */
+        fun writeWhole(file: FilePath, bytes: ByteArray) = Disk.writeWhole(file) { it(bytes) }
 
-        /** [file] made to hold what [write] writes, whole or not at all: written beside it, then put in its place. */
-        fun writeWhole(file: Path, write: (java.io.OutputStream) -> Unit) {
-            val target = if (Files.isSymbolicLink(file)) file.toRealPath() else file.toAbsolutePath()
-            val temp = Files.createTempFile(target.parent, ".${target.name}.", ".saving")
-            try {
-                java.io.BufferedOutputStream(Files.newOutputStream(temp), 1 shl 16).use(write)
-                if (target.fileSystem.supportedFileAttributeViews().contains("posix") && Files.exists(target)) {
-                    Files.setPosixFilePermissions(temp, Files.getPosixFilePermissions(target))
-                }
-                AtomicFiles.replace(temp, target)
-            } finally {
-                Files.deleteIfExists(temp)
-            }
-        }
+        /** [file] made to hold what [write] writes, whole or not at all ([Disk.writeWhole]). */
+        fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit) = Disk.writeWhole(file, write)
     }
 }
 
@@ -1200,7 +1147,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val rust = editor.language === ditto.ide.code.languages.RustLanguage
         val toml = editor.language === ditto.ide.code.languages.TomlLanguage
         // A Gradle version catalog: its references resolve, complete and are found, as IntelliJ's Gradle plugin has them.
-        val catalog = toml && ditto.ide.toml.TomlCatalog.isCatalog(document.file.fileName.toString())
+        val catalog = toml && ditto.ide.toml.TomlCatalog.isCatalog(document.file.name)
         // Problems, hints and usage counts, from the last analysis or check.
         val marks = remember(document) { DocumentMarks() }
         // They move with the text as it is edited, until the next analysis gives them again: those near each edit one
@@ -1219,12 +1166,12 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val json = editor.language === ditto.ide.code.languages.JsonLanguage
         val checks: (suspend (ditto.ide.code.LinesText) -> List<TextProblem>)? = when {
             toml -> { text ->
-                val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root)
+                val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root.path)
                 val syntax = ditto.ide.toml.TomlSyntax.read(text)
                 val tables = ditto.ide.toml.TomlTables.of(syntax)
                 // Its schema read (from the web the first time, as Taplo reads it) on the IO threads, a download
                 // stopped once the text changes again.
-                val schema = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { schemas.problems(syntax, tables, document.file) }
+                val schema = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { schemas.problems(syntax, tables, document.file.path) }
                 ditto.ide.toml.TomlChecks.problems(syntax, tables, catalog, schema).map { TextProblem(it.start, it.end, it.error, it.message) }
             }
             json -> { text ->
@@ -1280,7 +1227,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         // The project's own words (its names, and its libraries' classes) are right in its prose: read once per project, away from the interface's thread.
         LaunchedEffect(documents.host.root, toolkit.ui.spell.SpellChecking.enabled) {
             if (toolkit.ui.spell.SpellChecking.enabled) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                toolkit.ui.spell.SpellChecking.learnProject(documents.host.root, runCatching { ditto.ide.code.kotlin.KotlinColouring.classpath() }.getOrDefault(emptyList()))
+                toolkit.ui.spell.SpellChecking.learnProject(documents.host.root.path, runCatching { ditto.ide.code.kotlin.KotlinColouring.classpath() }.getOrDefault(emptyList()))
             }
         }
         // The words misspelled stand only while the text is as it was checked, so the marks with them are made only then.
@@ -1293,9 +1240,9 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         analysis?.Run()
         // TOML: a version catalog's names, or the keys and values of the file's JSON Schema, from schemas read already.
         val tomlCompletion = if (toml) remember(document) {
-            val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root)
+            val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root.path)
             TomlCompletion(editor) { text, offset ->
-                if (catalog) TomlCompletion.catalog(text, offset) else TomlCompletion.schema(schemas.offers(text, offset, document.file))
+                if (catalog) TomlCompletion.catalog(text, offset) else TomlCompletion.schema(schemas.offers(text, offset, document.file.path))
             }
         } else null
         if (tomlCompletion != null) LaunchedEffect(tomlCompletion) { tomlCompletion.follow() }
@@ -1304,7 +1251,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         // YAML: an alias's anchor, completed after `*` and gone to, as IntelliJ's YAML has them.
         val yaml = editor.language === ditto.ide.code.languages.YamlLanguage
         val wordCompletion = when {
-            slang -> remember(document) { WordCompletion.slang(editor, documents.slang::inCommentOrString) { documents.slang.visible(document.file.toAbsolutePath().normalize(), editor.text) } }
+            slang -> remember(document) { WordCompletion.slang(editor, documents.slang::inCommentOrString) { documents.slang.visible(document.file.path, editor.text) } }
             yaml -> remember(document) { WordCompletion.yamlAliases(editor) }
             else -> null
         }
@@ -1324,13 +1271,13 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         /** The declaration of the Slang name at [place]: in the shader, or in a module it imports. */
         fun slangDefinition(place: Place): SlangSymbol? {
             val text = editor.text
-            return SlangCompletions.definition(text, editor.buffer.offsetOf(place), documents.slang.visible(document.file.toAbsolutePath().normalize(), text))
+            return SlangCompletions.definition(text, editor.buffer.offsetOf(place), documents.slang.visible(document.file.path, text))
         }
         /** Goes to where the Slang name at [place] is declared: here, or in the module that declares it. */
         fun goToSlangDefinition(place: Place) {
             val found = slangDefinition(place) ?: return
             val from = documents.navigation.here()
-            val target = found.file?.let { if (it == document.file.toAbsolutePath().normalize()) document else documents.openFile(it) ?: return } ?: document
+            val target = found.file?.let { if (it == document.file.path) document else documents.openFile(it.filePath) ?: return } ?: document
             target.editor.selectOne(target.editor.buffer.placeOf(found.at.coerceIn(0, target.editor.buffer.length)))
             target.editor.reveal(centre = true)
             documents.navigation.jumped(from)
@@ -1348,9 +1295,9 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             val (read, offset) = catalogAt(place)
             val (section, alias) = read.aliasAt(offset) ?: run { editor.hint = "Nothing here to find the usages of"; return }
             val key = read.aliases(section)[alias]
-            val file = document.file.toAbsolutePath().normalize()
+            val file = document.file
             val ranges = listOfNotNull(key?.let { it.start until it.end }) + read.usages(section, alias).map { it.start + 1 until it.end - 1 }
-            val uses = KotlinColouring.Uses(alias, mapOf(file to ranges), mapOf(file to setOfNotNull(key?.start)), mapOf(file to editor.text))
+            val uses = KotlinColouring.Uses(alias, mapOf(file.path to ranges), mapOf(file.path to setOfNotNull(key?.start)), mapOf(file.path to editor.text))
             if (!documents.usages.show(uses)) editor.hint = "No usages of $alias found in this catalog"
         }
         // Go to definition: the analysis's, else what the language itself names (a catalog's alias, a Slang name, a YAML anchor).
@@ -1397,10 +1344,10 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             MarkdownMode.PREVIEW -> {
                 // Read the revision so external changes re-render.
                 editor.revision
-                MarkdownView(editor.text, CodeThemes.current, Modifier.weight(1f), base = document.file.parent) { link -> documents.follow(document, link) }
+                MarkdownView(editor.text, CodeThemes.current, Modifier.weight(1f), base = document.file.parent?.path) { link -> documents.follow(document, link) }
             }
             MarkdownMode.LIVE -> MarkdownLive(
-                editor, CodeThemes.current, Modifier.weight(1f), base = document.file.parent, onLink = { link -> documents.follow(document, link) },
+                editor, CodeThemes.current, Modifier.weight(1f), base = document.file.parent?.path, onLink = { link -> documents.follow(document, link) },
                 focusRequester = focus, takeKeys = takeKeys, onKey = onKey, spelling = spelling, onContextMenu = spellMenu::request,
                 overlay = { layout -> ditto.ide.markdown.MarkdownSelectionBar(editor, layout, focus, document.bar, { documents.host.keys?.ofBar(document, it) }) { documents.host.keys?.of(document, it) } },
             )
@@ -1423,7 +1370,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     val length = editor.buffer.length
                     val offset = editor.buffer.offsetOf(place)
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        ditto.ide.toml.TomlSchemas.of(documents.host.root).hover(ditto.ide.code.LinesText(lines, length, coroutineContext[kotlinx.coroutines.Job]), offset, document.file)
+                        ditto.ide.toml.TomlSchemas.of(documents.host.root.path).hover(ditto.ide.code.LinesText(lines, length, coroutineContext[kotlinx.coroutines.Job]), offset, document.file.path)
                     }
                 }
                 else null,
@@ -1463,7 +1410,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             Spacer(Modifier.width(9.dp))
             // A dialect's file is named by its own language, which is read as Kotlin.
             val dialect = ditto.ide.code.kotlin.KotlinDialects.of(document.file.name).takeIf { editor.language === KotlinLanguage }
-            LanguageStatus(dialect?.displayName ?: editor.language.displayName, editor.language, document.languageChosen, document.file.toAbsolutePath().filePath, document::chooseLanguage)
+            LanguageStatus(dialect?.displayName ?: editor.language.displayName, editor.language, document.languageChosen, document.file, document::chooseLanguage)
         }
     }
 }

@@ -1,5 +1,7 @@
 package ditto.ide.markdown
 
+import toolkit.files.filePath
+import toolkit.files.path
 import ditto.commonmark.Extension
 import ditto.commonmark.ext.autolink.AutolinkExtension
 import ditto.commonmark.ext.footnotes.FootnotesExtension
@@ -47,7 +49,7 @@ object Markdown {
             if (ditto.ide.code.Language.forFile(file.fileName.toString()) !== ditto.ide.code.languages.MarkdownLanguage) return@start
             // A huge one is read in parts as it shows ([MarkdownSections]), never whole.
             if (runCatching { java.nio.file.Files.size(file) }.getOrDefault(Long.MAX_VALUE) > READ_AHEAD_BYTES) return@start
-            val text = ditto.ide.CodeDocuments.decodeFile(file)?.let(ditto.ide.CodeDocuments::lines) ?: return@start
+            val text = ditto.ide.CodeDocuments.decodeFile(file.filePath)?.let(ditto.ide.CodeDocuments::lines) ?: return@start
             val document = CompletableFuture<Node>()
             ahead.set(ReadAhead(text, document))
             document.complete(runCatching { parser.parse(text) }.getOrElse { document.completeExceptionally(it); return@start })

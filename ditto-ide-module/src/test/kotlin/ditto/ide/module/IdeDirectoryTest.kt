@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import toolkit.files.filePath
 import java.nio.file.Files
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
@@ -29,7 +30,7 @@ class IdeDirectoryTest {
     fun aNewFileIsMadeAndOpensAndAPathMakesItsDirectories() {
         val made = assertNotNull(files.create(dir, "Notes.md", directory = false))
         assertTrue(made.exists())
-        assertEquals(made, host.front?.file, "it opens in front")
+        assertEquals(made.filePath, host.front?.file, "it opens in front")
         val nested = assertNotNull(files.create(dir, "src/game/Main.kt", directory = false))
         assertEquals(dir.resolve("src/game/Main.kt"), nested)
         assertTrue(Files.isDirectory(dir.resolve("src/game")))
@@ -72,12 +73,12 @@ class IdeDirectoryTest {
         val renamed = assertNotNull(files.rename(a, "First.kt"))
         assertFalse(a.exists())
         assertEquals("val a = 1\n", renamed.readText())
-        assertEquals(listOf(renamed, b), host.tabs.map { it.file }, "the tab keeps its place")
+        assertEquals(listOf(renamed, b).map { it.filePath }, host.tabs.map { it.file }, "the tab keeps its place")
         // A directory's files' tabs follow it too.
         val inside = dir.resolve("pkg").createDirectories().resolve("C.kt").also { it.writeText("val c = 3\n") }
         host.open(inside)
         val moved = assertNotNull(files.rename(dir.resolve("pkg"), "game"))
-        assertEquals(moved.resolve("C.kt"), host.tabs.last().file)
+        assertEquals(moved.resolve("C.kt").filePath, host.tabs.last().file)
     }
 
     @Test

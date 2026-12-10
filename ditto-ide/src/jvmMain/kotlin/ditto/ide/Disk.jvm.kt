@@ -41,4 +41,64 @@ internal actual object Disk {
 
     actual val mac: Boolean = System.getProperty("os.name").startsWith("Mac")
     actual val windows: Boolean = System.getProperty("os.name").startsWith("Windows")
+
+
+    actual fun bytes(file: FilePath): ByteArray? = runCatching { Files.readAllBytes(file.path) }.getOrNull()
+
+    actual fun isFile(path: FilePath): Boolean = path.path.isRegularFile()
+
+    actual fun size(file: FilePath): Long = runCatching { Files.size(file.path) }.getOrDefault(0L)
+
+    actual fun holds(file: FilePath, lines: List<String>, separator: String, encoding: TextEncoding): Boolean = try {
+        Files.newInputStream(file.path).buffered(1 shl 16).use { disk ->
+            val same = SameBytes(disk)
+            encoding.write({ same.write(it) }, lines, separator)
+            same.equal && disk.read() < 0
+        }
+    } catch (_: java.io.IOException) {
+        false
+    }
+
+    /** An output that compares what is written to it with [disk], byte by byte, from where it stands. */
+    private class SameBytes(private val disk: java.io.InputStream) : java.io.OutputStream() {
+        var equal = true
+            private set
+        private val read = ByteArray(1 shl 16)
+
+        override fun write(b: Int) {
+            if (equal && disk.read() != (b and 0xFF)) equal = false
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (!equal) return
+            var done = 0
+            while (done < len) {
+                val n = disk.readNBytes(read, 0, minOf(read.size, len - done))
+                if (n <= 0 || !java.util.Arrays.equals(read, 0, n, b, off + done, off + done + n)) {
+                    equal = false
+                    return
+                }
+                done += n
+            }
+        }
+    }
+
+    actual fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit) {
+        try {
+            val path = file.path
+            val target = if (Files.isSymbolicLink(path)) path.toRealPath() else path.toAbsolutePath()
+            val temp = Files.createTempFile(target.parent, ".${target.fileName}.", ".saving")
+            try {
+                java.io.BufferedOutputStream(Files.newOutputStream(temp), 1 shl 16).use { out -> write { out.write(it) } }
+                if (target.fileSystem.supportedFileAttributeViews().contains("posix") && Files.exists(target)) {
+                    Files.setPosixFilePermissions(temp, Files.getPosixFilePermissions(target))
+                }
+                toolkit.files.AtomicFiles.replace(temp, target)
+            } finally {
+                Files.deleteIfExists(temp)
+            }
+        } catch (failure: java.io.IOException) {
+            throw DiskFailure(failure.message, failure)
+        }
+    }
 }

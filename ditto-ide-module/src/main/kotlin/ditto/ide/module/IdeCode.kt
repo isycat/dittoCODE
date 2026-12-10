@@ -19,7 +19,6 @@ import ditto.ide.CodeHost
 import ditto.ide.CodeLog
 import ditto.ide.ProjectFindState
 import toolkit.ui.model.UndoStack
-import java.nio.file.Path
 import java.util.IdentityHashMap
 
 /**
@@ -40,7 +39,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     val tabs: List<IdeTab> get() = tabsOf.values.toList()
 
     /** The directory the documents are of: paths show from it, and Find in Files searches it. */
-    val root: Path get() = (hosting?.root ?: context.workspace?.path ?: Path.of(System.getProperty("user.home"))).toAbsolutePath().normalize()
+    val root: FilePath get() = hosting?.root ?: context.workspace ?: java.nio.file.Path.of(System.getProperty("user.home")).filePath
 
     private val log = object : CodeLog {
         override fun info(message: String) = context.log.info(message)
@@ -50,23 +49,23 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 
     /** Find in Files over the workspace. */
     val projectFind: ProjectFindState = ProjectFindState(
-        { root },
-        { documents.openTexts() + hosting?.otherTexts().orEmpty() },
-        { hit -> hosting?.openMatch(hit.file, hit.line + 1, hit.column + 1) ?: codeOf(hit.file)?.editor },
+        { root.path },
+        { (documents.openTexts() + hosting?.otherTexts().orEmpty()).mapKeys { it.key.path } },
+        { hit -> hosting?.openMatch(hit.file.filePath, hit.line + 1, hit.column + 1) ?: codeOf(hit.file.filePath)?.editor },
     ) { jump ->
         documents.navigation.jump(jump)
     }
 
     val documents: CodeDocuments = CodeDocuments(object : CodeHost {
-        override val root: Path get() = this@IdeCode.root
+        override val root: FilePath get() = this@IdeCode.root
         // A file's module comes from its build (Gradle); else, in a directory, its sources (`src`, or the directory itself),
         // else the directory the file is in.
-        override val sourceDirectory: Path? get() = hosting?.sourceDirectory ?: context.workspace?.path?.let(IdeDirectory::sourceDirectoryOf)
+        override val sourceDirectory: FilePath? get() = hosting?.sourceDirectory ?: context.workspace?.path?.let(IdeDirectory::sourceDirectoryOf)?.filePath
         override val log: CodeLog get() = this@IdeCode.log
         override fun show(document: CodeDocument) = context.show(documentOf(document))
-        override fun keptFromView(file: Path): String? = hosting?.keptFromView(file)
+        override fun keptFromView(file: FilePath): String? = hosting?.keptFromView(file)
         override val projectFind: ProjectFindState get() = this@IdeCode.projectFind
-        override fun kept(document: CodeDocument) = context.keep(document.file.filePath)
+        override fun kept(document: CodeDocument) = context.keep(document.file)
         // The documents' keys run from the person's keymap, as they bound them.
         override val keys = ditto.ide.DocumentKeys(context::keys) { action, event -> toolkit.appshell.keys.KeyChord.of(event)?.let { context.runs(action, it) } ?: false }
     })
@@ -75,8 +74,8 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
      * [file]'s document in its tab, opened where it is not open, its code taking the keyboard but for a preview's
      * ([previewing]); null where it is not text, or too large.
      */
-    fun open(file: Path): EditorDocument? {
-        val wanted = file.toAbsolutePath().normalize()
+    fun open(file: FilePath): EditorDocument? {
+        val wanted = file
         val quiet = previewing == wanted
         if (quiet) previewing = null
         return codeOf(wanted, takeKeys = !quiet)?.let(::documentOf)
@@ -89,7 +88,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     fun untitled(): EditorDocument {
         val taken = documents.documents.filter { it.untitled }.map { it.name }.toSet()
         val name = generateSequence(1) { it + 1 }.map { "Untitled-$it" }.first { it !in taken }
-        val directory = context.workspace?.path ?: com.isycat.editormodule.documentsDirectory()
+        val directory = context.workspace ?: com.isycat.editormodule.documentsDirectory().filePath
         // Its text takes the keyboard as it shows, so what is typed next goes in it.
         return tabOf(documents.untitled(name, directory.resolve(name)).also { it.takeKeyboard() })
     }
@@ -98,8 +97,8 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     fun documentOf(document: CodeDocument): EditorDocument = adopted[document] ?: tabOf(document)
 
     /** [file]'s code document, opened, or the one open, as the host says it opens ([IdeCodeHost.opening], [IdeCodeHost.readOnly]). */
-    private fun codeOf(file: Path, takeKeys: Boolean = true): CodeDocument? {
-        val wanted = file.toAbsolutePath().normalize()
+    private fun codeOf(file: FilePath, takeKeys: Boolean = true): CodeDocument? {
+        val wanted = file
         hosting?.let { hosting ->
             if (documents.documents.none { it.file == wanted }) hosting.opening(wanted)
             if (hosting.readOnly(wanted)) return documents.openFile(wanted, readOnly = true, takeKeys = takeKeys)
@@ -112,7 +111,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
      * (a particle effect's dials): [saved] what its file holds, kept by [store]. Going to the file (Find in Files, a
      * definition) shows [tab]; closing the code document lets go of it.
      */
-    fun adopt(path: String, text: String, saved: String, file: Path, encoding: ditto.ide.TextEncoding, store: ditto.ide.TextStore, tab: EditorDocument): CodeDocument {
+    fun adopt(path: String, text: String, saved: String, file: FilePath, encoding: ditto.ide.TextEncoding, store: ditto.ide.TextStore, tab: EditorDocument): CodeDocument {
         val document = documents.adopt(path, text, saved, file, encoding, object : ditto.ide.TextStore by store {
             override fun closed(document: CodeDocument) {
                 adopted.remove(document)
@@ -125,13 +124,12 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 
     /** The file a preview asked for ([preview]), which opens leaving the keyboard where it is: a click in the files keeps it there. */
     @Volatile
-    private var previewing: Path? = null
+    private var previewing: FilePath? = null
 
     /** Opens [file] in the host's preview tab, the keyboard staying where it is, as a click on it in the files does. */
-    fun preview(file: Path) {
-        val wanted = file.toAbsolutePath().normalize()
-        previewing = wanted.takeIf { tabs.none { it.file.path == wanted } }
-        context.preview(file.filePath)
+    fun preview(file: FilePath) {
+        previewing = file.takeIf { tabs.none { it.file == file } }
+        context.preview(file)
     }
 
     /** [document]'s tab, made the first time it is asked for. */
@@ -151,7 +149,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 
 /** A text file open in a host, as one of its documents: the IDE's code document, in its tab; a host's own kind of tab is one ([IdeCodeHost.tab]). */
 open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextDocument {
-    override val file: FilePath get() = document.file.filePath
+    override val file: FilePath get() = document.file
     override val untitled: Boolean get() = document.untitled
     override val title: String get() = document.name
     override val tip: String get() = document.path
@@ -222,7 +220,7 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     override fun snapshot(): com.isycat.editormodule.extension.DocumentSnapshot? {
         if (!document.untitled) return null
         val text = document.text
-        return com.isycat.editormodule.extension.TextSnapshot(text) { file -> code.documents.savedAs(document, file.path, text) }
+        return com.isycat.editormodule.extension.TextSnapshot(text) { file -> code.documents.savedAs(document, file, text) }
     }
 
     @Composable

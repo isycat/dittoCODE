@@ -1,5 +1,8 @@
 package ditto.ide
 
+import toolkit.files.FilePath
+import toolkit.files.path
+import toolkit.files.filePath
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Place
 import ditto.ide.code.rust.RustAnalyzer
@@ -30,8 +33,8 @@ class RustDocumentTest {
         Files.createDirectories(dir.resolve("src"))
         Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    let wrong: i32 = \"text\";\n}\n")
         documents = CodeDocuments(object : CodeHost {
-            override val root: Path get() = dir
-            override val sourceDirectory: Path? get() = null
+            override val root: FilePath get() = dir.filePath
+            override val sourceDirectory: FilePath? get() = null
             override val log: CodeLog = object : CodeLog {
                 override fun info(message: String) = Unit
                 override fun warning(message: String) = Unit
@@ -52,8 +55,8 @@ class RustDocumentTest {
 
     @Test
     fun problemsShowAndGoAsTheyAreFixed() {
-        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs")))
-        val file = document.file.toAbsolutePath().normalize()
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
         // What passed between rust-analyzer and the editor, said where a wait fails.
         val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
@@ -73,8 +76,8 @@ class RustDocumentTest {
 
     @Test
     fun completionPutsTheCallInWithItsParentheses() = runBlocking {
-        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs")))
-        val file = document.file.toAbsolutePath().normalize()
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
         val server = assertNotNull(RustAnalyzer.start(file))
         assertTrue(server.started())
         val editor = document.editor
@@ -94,8 +97,8 @@ class RustDocumentTest {
 
     @Test
     fun completionOfAnItemNotImportedAddsItsUseLine() = runBlocking {
-        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs")))
-        val file = document.file.toAbsolutePath().normalize()
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
         val server = assertNotNull(RustAnalyzer.start(file))
         assertTrue(server.started())
         val editor = document.editor

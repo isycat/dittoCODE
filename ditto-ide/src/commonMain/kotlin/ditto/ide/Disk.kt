@@ -43,4 +43,29 @@ internal expect object Disk {
 
     /** Whether the program runs on Windows. */
     val windows: Boolean
+
+    /** [file]'s bytes; null where it is no file that reads. */
+    fun bytes(file: FilePath): ByteArray?
+
+    /** Whether [path] is a file (a link to one included). */
+    fun isFile(path: FilePath): Boolean
+
+    /** [file]'s size in bytes; 0 where it is not there. */
+    fun size(file: FilePath): Long
+
+    /**
+     * Whether [file]'s bytes are [lines] as [encoding] and [separator] write them: compared as they are encoded, a buffer
+     * at a time where the platform reads so, with no copy of the whole text made. False where it does not read.
+     */
+    fun holds(file: FilePath, lines: List<String>, separator: String, encoding: TextEncoding): Boolean
+
+    /**
+     * Makes [file] hold what [write] writes, whole or not at all: written to a file beside it first, then moved over it
+     * in one step, which succeeds even while another program reads the file. A link is written through to the file it
+     * names, and stays a link; the file keeps who may read, write and run it. A [DiskFailure] where it can't be written.
+     */
+    fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit)
 }
+
+/** A file that could not be read or written, as the system said. */
+class DiskFailure(message: String?, cause: Throwable? = null) : Exception(message, cause)

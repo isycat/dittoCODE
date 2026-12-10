@@ -1,5 +1,8 @@
 package ditto.ide
 
+import toolkit.files.FilePath
+import toolkit.files.path
+import toolkit.files.filePath
 import ditto.ide.code.Place
 import java.nio.file.Files
 import java.nio.file.Path
@@ -18,8 +21,8 @@ import kotlin.test.assertTrue
 class DirtyTest {
     private val directory = Files.createTempDirectory("ditto-dirty")
     private val documents = CodeDocuments(object : CodeHost {
-        override val root: Path get() = directory
-        override val sourceDirectory: Path? get() = null
+        override val root: FilePath get() = directory.filePath
+        override val sourceDirectory: FilePath? get() = null
         override val log: CodeLog = object : CodeLog {
             override fun info(message: String) = Unit
             override fun warning(message: String) = Unit
@@ -37,7 +40,7 @@ class DirtyTest {
 
     private fun open(text: String): CodeDocument {
         val file = directory.resolve("data.json").also { it.writeText(text) }
-        return assertNotNull(documents.openFile(file))
+        return assertNotNull(documents.openFile(file.filePath))
     }
 
     @Test
@@ -91,7 +94,7 @@ class DirtyTest {
         buffer.replace(Place(3, 0), Place(3, 0), "x")
         documents.save(document)
         assertFalse(document.dirty)
-        assertEquals(buffer.text, document.file.toFile().readText())
+        assertEquals(buffer.text, document.file.path.toFile().readText())
         buffer.replace(Place(250, 0), Place(250, 0), "y")
         assertTrue(document.dirty)
         buffer.replace(Place(250, 0), Place(250, 1), "")
@@ -111,7 +114,7 @@ class DirtyTest {
         }
         val deadline = System.nanoTime() + 10_000_000_000L
         while (document.saved != written && System.nanoTime() < deadline) java.awt.EventQueue.invokeAndWait {}
-        assertEquals(written, document.file.toFile().readText())
+        assertEquals(written, document.file.path.toFile().readText())
         java.awt.EventQueue.invokeAndWait {
             assertTrue(document.dirty, "what was typed during the write is not in the file")
             buffer.replace(Place(200, 0), Place(200, 1), "r")
@@ -134,7 +137,7 @@ class DirtyTest {
             assertFalse(document.dirty)
         }
         val written = java.awt.EventQueue.invokeAndWait {}.let { buffer.text }
-        assertEquals(written, document.file.toFile().readText())
+        assertEquals(written, document.file.path.toFile().readText())
         java.awt.EventQueue.invokeAndWait {}
         java.awt.EventQueue.invokeAndWait { assertEquals(written, document.saved); assertFalse(document.dirty) }
     }
@@ -143,9 +146,9 @@ class DirtyTest {
     fun aFileAnotherProgramChangedIsNotSavedOver() {
         val document = open("one\ntwo")
         document.editor.buffer.replace(Place(0, 0), Place(0, 0), "x")
-        document.file.writeText("changed elsewhere, longer")
+        document.file.path.writeText("changed elsewhere, longer")
         document.save()
-        assertEquals("changed elsewhere, longer", document.file.toFile().readText())
+        assertEquals("changed elsewhere, longer", document.file.path.toFile().readText())
         assertTrue(document.dirty)
     }
 
@@ -160,20 +163,20 @@ class DirtyTest {
             save.await()
         }
         assertTrue(written)
-        assertEquals("one!", document.file.toFile().readText())
+        assertEquals("one!", document.file.path.toFile().readText())
         java.awt.EventQueue.invokeAndWait { assertTrue(document.dirty) }
     }
 
     @Test
     fun aChangeOfTheSameSizeAtOnceIsNotSavedOverEither() {
         val document = open("one\ntwo")
-        val modified = Files.getLastModifiedTime(document.file)
+        val modified = Files.getLastModifiedTime(document.file.path)
         document.editor.buffer.replace(Place(0, 0), Place(0, 0), "x")
-        document.file.writeText("ONE\ntwo")
+        document.file.path.writeText("ONE\ntwo")
         // As a tool that keeps the time does: size and time as they were.
-        Files.setLastModifiedTime(document.file, modified)
+        Files.setLastModifiedTime(document.file.path, modified)
         document.save()
-        assertEquals("ONE\ntwo", document.file.toFile().readText())
+        assertEquals("ONE\ntwo", document.file.path.toFile().readText())
         assertTrue(document.dirty)
     }
 
@@ -181,7 +184,7 @@ class DirtyTest {
     fun lineEndsAndByteOrderMarkAreWrittenAsTheFileHadThem() {
         val file = directory.resolve("crlf.txt")
         Files.write(file, byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "one\r\ntwo\r\n".toByteArray())
-        val document = assertNotNull(documents.openFile(file))
+        val document = assertNotNull(documents.openFile(file.filePath))
         assertFalse(document.dirty, "a file with \\r\\n line ends is saved as it opens")
         assertEquals("one\ntwo\n", document.saved)
         document.editor.buffer.replace(Place(1, 3), Place(1, 3), "!")

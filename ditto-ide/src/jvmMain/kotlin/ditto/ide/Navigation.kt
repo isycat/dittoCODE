@@ -2,6 +2,8 @@
 // (Apache License 2.0, Copyright 2000-2025 JetBrains s.r.o. and contributors). Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide
 
+import toolkit.files.filePath
+import toolkit.files.path
 import ditto.ide.code.Place
 import java.nio.file.Path
 
@@ -27,7 +29,7 @@ class Navigation(private val documents: CodeDocuments) {
     val canGoForward: Boolean get() = forward.isNotEmpty()
 
     /** Where the caret of the file in front stands. */
-    fun here(): Spot? = documents.front?.let { Spot(it.file, it.editor.primary.caret) }
+    fun here(): Spot? = documents.front?.let { Spot(it.file.path, it.editor.primary.caret) }
 
     /** Runs [jump], which moves the caret here or to another file, keeping where it started if it moved. */
     fun jump(jump: () -> Unit) {
@@ -60,7 +62,7 @@ class Navigation(private val documents: CodeDocuments) {
         current?.let { to.addLast(it) }
         travelling = true
         try {
-            val document = documents.openFile(target.file) ?: return
+            val document = documents.openFile(target.file.filePath) ?: return
             val buffer = document.editor.buffer
             val line = target.caret.line.coerceIn(0, buffer.lineCount - 1)
             document.editor.selectOne(Place(line, target.caret.column.coerceIn(0, buffer.line(line).length)))

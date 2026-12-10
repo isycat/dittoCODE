@@ -1,6 +1,7 @@
 package ditto.ide
 
 import toolkit.files.filePath
+import toolkit.files.path
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -108,7 +109,7 @@ class ProjectFindState(
     private var texts: Map<Path, String> = emptyMap()
 
     /** [file]'s text as the last search read it. */
-    fun textOf(file: Path): String? = texts[file.toAbsolutePath().normalize()] ?: CodeDocuments.decodeFile(file)
+    fun textOf(file: Path): String? = texts[file.toAbsolutePath().normalize()] ?: CodeDocuments.decodeFile(file.filePath)
 
     /** The project's directory, all of whose text files are searched. */
     val root: Path get() = directory()

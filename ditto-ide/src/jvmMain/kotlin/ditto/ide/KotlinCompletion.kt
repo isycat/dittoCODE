@@ -1,5 +1,7 @@
 package ditto.ide
 
+import toolkit.files.path
+import toolkit.files.filePath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +69,7 @@ class KotlinCompletion(private val editor: CodeEditor, private val document: Cod
         asking?.cancel()
         return scope.launch {
             val offers = try {
-                KotlinColouring.complete(document.file, text, start, offset, documents.sourceDirectory, documents.openKotlin())
+                KotlinColouring.complete(document.file.path, text, start, offset, documents.kotlinSources, documents.openKotlin())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {

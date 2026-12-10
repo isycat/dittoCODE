@@ -2,7 +2,7 @@ package ditto.ide.module
 
 import ditto.ide.CodeDocument
 import ditto.ide.code.CodeEditor
-import java.nio.file.Path
+import toolkit.files.FilePath
 
 /**
  * What a host tells the IDE's code documents in one of its contexts ([IdeCode]) beyond the directory it works in, as an
@@ -13,25 +13,25 @@ import java.nio.file.Path
  */
 interface IdeCodeHost {
     /** The directory paths show from and Find in Files searches; null: the directory the host works in. */
-    val root: Path? get() = null
+    val root: FilePath? get() = null
 
     /** Where the code's own sources are, analysed as one module where no build says; null: as the directory says ([IdeDirectory.sourceDirectoryOf]). */
-    val sourceDirectory: Path? get() = null
+    val sourceDirectory: FilePath? get() = null
 
     /** Why [file] is kept from view, where it is; null where it shows. */
-    fun keptFromView(file: Path): String? = null
+    fun keptFromView(file: FilePath): String? = null
 
     /** Whether [file] opens to be read and not edited, besides a library's sources, which always are. */
-    fun readOnly(file: Path): Boolean = false
+    fun readOnly(file: FilePath): Boolean = false
 
     /** Called as [file] is about to open as code: a host whose own documents hold their files' code opens that document. */
-    fun opening(file: Path) {}
+    fun opening(file: FilePath) {}
 
     /** Texts the host has open elsewhere, each with its file, which Find in Files searches with the code documents'. */
-    fun otherTexts(): Map<Path, String> = emptyMap()
+    fun otherTexts(): Map<FilePath, String> = emptyMap()
 
     /** Opens a match of Find in Files in [file] the host's own way (a shader in its shader editor): its editor; null to open it as code. */
-    fun openMatch(file: Path, line: Int, column: Int): CodeEditor? = null
+    fun openMatch(file: FilePath, line: Int, column: Int): CodeEditor? = null
 
     /** The tab [document] shows in, made once for it. */
     fun tab(code: IdeCode, document: CodeDocument): IdeTab = IdeTab(code, document)

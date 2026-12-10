@@ -1,5 +1,7 @@
 package ditto.ide
 
+import toolkit.files.path
+import toolkit.files.filePath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +82,7 @@ class KotlinExtractFunctionUi(
         val revision = editor.revision
         return scope.launch {
             val found = try {
-                KotlinColouring.extractCandidates(document.file, text, from, to, documents.sourceDirectory, documents.openKotlin())
+                KotlinColouring.extractCandidates(document.file.path, text, from, to, documents.kotlinSources, documents.openKotlin())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -118,7 +120,7 @@ class KotlinExtractFunctionUi(
     private fun extract(candidate: KotlinColouring.ExtractCandidate, target: Int, text: String, revision: Long, at: Place) {
         work = scope.launch {
             val made = try {
-                KotlinColouring.extractFunction(document.file, text, candidate.range, target, documents.sourceDirectory, documents.openKotlin())
+                KotlinColouring.extractFunction(document.file.path, text, candidate.range, target, documents.kotlinSources, documents.openKotlin())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

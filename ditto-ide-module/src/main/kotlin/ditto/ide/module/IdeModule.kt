@@ -11,7 +11,6 @@ import ditto.ide.CodeThemePage
 import ditto.ide.IdeKeys
 import ditto.ide.code.CodeThemes
 import toolkit.ui.Icons
-import java.nio.file.Path
 
 /**
  * The IDE as an editor module (editor-module-api): any host that runs editor modules, the standalone IDE, dittoCAD or
@@ -49,7 +48,7 @@ class IdeModule : EditorExtension {
         override val icon = Icons.Code
         override val extensions: List<String> = emptyList()
 
-        override suspend fun open(context: DocumentContext, file: toolkit.files.FilePath): EditorDocument? = IdeCode.of(context).open(file.path)
+        override suspend fun open(context: DocumentContext, file: toolkit.files.FilePath): EditorDocument? = IdeCode.of(context).open(file)
 
         /** An empty text file, never saved, as a text editor's New makes. */
         override fun new(context: DocumentContext): EditorDocument = IdeCode.of(context).untitled()

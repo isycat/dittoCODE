@@ -1,5 +1,7 @@
 package ditto.ide
 
+import toolkit.files.FilePath
+import toolkit.files.filePath
 import ditto.ide.code.Place
 import java.nio.file.Files
 import java.nio.file.Path
@@ -17,8 +19,8 @@ class NavigationTest {
     private val directory = Files.createTempDirectory("ditto-navigation")
     private var front: CodeDocument? = null
     private val documents = CodeDocuments(object : CodeHost {
-        override val root: Path get() = directory
-        override val sourceDirectory: Path? get() = null
+        override val root: FilePath get() = directory.filePath
+        override val sourceDirectory: FilePath? get() = null
         override val log: CodeLog = object : CodeLog {
             override fun info(message: String) = Unit
             override fun warning(message: String) = Unit
@@ -42,10 +44,10 @@ class NavigationTest {
 
     @Test
     fun aJumpKeepsWhereItStartedAndBackAndForwardGoThere() {
-        val a = assertNotNull(documents.openFile(file("A.kt")))
+        val a = assertNotNull(documents.openFile(file("A.kt").filePath))
         a.editor.selectOne(Place(2, 0))
         // Another file to the front: where the caret stood in the first is kept.
-        val b = assertNotNull(documents.openFile(file("B.kt")))
+        val b = assertNotNull(documents.openFile(file("B.kt").filePath))
         b.editor.selectOne(Place(30, 0))
         // A jump within it, as going to a declaration: where it started is kept.
         documents.navigation.jump { b.editor.selectOne(Place(5, 0)) }
@@ -67,7 +69,7 @@ class NavigationTest {
 
     @Test
     fun placesNearEachOtherAreOneAndANewJumpForgetsWhatLayAhead() {
-        val a = assertNotNull(documents.openFile(file("A.kt")))
+        val a = assertNotNull(documents.openFile(file("A.kt").filePath))
         a.editor.selectOne(Place(10, 0))
         documents.navigation.jump { a.editor.selectOne(Place(40, 0)) }
         // Back to line 12, three lines from the place kept: one place with it, as IntelliJ's TextEditorState merges them.

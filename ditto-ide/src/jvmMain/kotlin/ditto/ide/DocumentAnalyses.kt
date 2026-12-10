@@ -30,6 +30,8 @@ import kotlinx.coroutines.launch
 import toolkit.text.loc
 import toolkit.ui.Label
 import toolkit.ui.Theme
+import toolkit.files.filePath
+import toolkit.files.path
 
 /**
  * [document]'s analysis, by its language: Kotlin's by the Kotlin compiler, Rust's by rust-analyzer, Slang's problems by
@@ -42,6 +44,13 @@ internal fun analysisOf(document: CodeDocument, documents: CodeDocuments, scope:
         SlangLanguage -> SlangDocumentAnalysis(document, documents, marks)
         else -> null
     }
+
+/** The Kotlin files and dialects' files of declarations open in [this], each with its text as it stands, unsaved edits included. */
+internal fun CodeDocuments.openKotlin(): Map<java.nio.file.Path, String> =
+    documents.filter { KotlinColouring.colours(it.file.path) }.associate { it.file.path to it.editor.text }
+
+/** Where the Kotlin the files of [this] hold is compiled from, as the Kotlin analysis reads it. */
+internal val CodeDocuments.kotlinSources: java.nio.file.Path? get() = sourceDirectory?.path
 
 /**
  * Kotlin, as the Kotlin compiler's K2 frontend analyses it ([KotlinColouring]): semantic colours, the compiler's problems
@@ -75,7 +84,7 @@ private class KotlinDocumentAnalysis(
         // Keyed on the file as well, so a file moved while open is analysed under its new path.
         LaunchedEffect(editor, document.file) {
             var reported: String? = null
-            KotlinColouring.follow(editor, document.file, documents.sourceDirectory, open = documents::openKotlin, problems = { found ->
+            KotlinColouring.follow(editor, document.file.path, documents.kotlinSources, open = documents::openKotlin, problems = { found ->
                 // A library's source is read against the library itself, whose own declarations it then repeats: what
                 // the compiler says of it there is not about the library.
                 if (document.readOnly) return@follow
@@ -101,7 +110,7 @@ private class KotlinDocumentAnalysis(
                 delay(KotlinColouring.PAUSE_MILLIS)
                 val text = editor.text
                 val counted = try {
-                    KotlinColouring.usageCounts(document.file, text, documents.sourceDirectory, documents.openKotlin())
+                    KotlinColouring.usageCounts(document.file.path, text, documents.kotlinSources, documents.openKotlin())
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -210,10 +219,10 @@ private class KotlinDocumentAnalysis(
         val offset = editor.buffer.offsetOf(place)
         val revision = editor.revision
         scope.launch {
-            val found = runCatching { KotlinColouring.definition(editor, document.file, text, offset, documents.sourceDirectory, documents.openKotlin()) }.getOrNull() ?: return@launch
+            val found = runCatching { KotlinColouring.definition(editor, document.file.path, text, offset, documents.kotlinSources, documents.openKotlin()) }.getOrNull() ?: return@launch
             // Text typed meanwhile moved what was found: the place is no longer known.
             if (editor.revision != revision) return@launch
-            val target = if (found.file == document.file.toAbsolutePath().normalize()) document else documents.openFile(found.file) ?: return@launch
+            val target = if (found.file == document.file.path) document else documents.openFile(found.file.filePath) ?: return@launch
             val at = target.editor.buffer.placeOf(found.offset.coerceIn(0, target.editor.buffer.offsetOf(target.editor.buffer.end)))
             target.editor.selectOne(at)
             target.editor.reveal(centre = true)
@@ -232,7 +241,7 @@ private class KotlinDocumentAnalysis(
         scope.launch {
             val open = documents.openKotlin()
             val uses = try {
-                KotlinColouring.uses(document.file, text, offset, documents.sourceDirectory, open, exact, conventions = true)
+                KotlinColouring.uses(document.file.path, text, offset, documents.kotlinSources, open, exact, conventions = true)
             } catch (failure: kotlinx.coroutines.CancellationException) {
                 throw failure
             } catch (failure: Exception) {
@@ -247,7 +256,7 @@ private class KotlinDocumentAnalysis(
         }
     }
 
-    override val linkable: suspend (Place) -> Boolean = { place -> KotlinColouring.hasDefinition(editor, document.file, editor.text, editor.buffer.offsetOf(place)) }
+    override val linkable: suspend (Place) -> Boolean = { place -> KotlinColouring.hasDefinition(editor, document.file.path, editor.text, editor.buffer.offsetOf(place)) }
 
     override val documentation: suspend (Place) -> String? = { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) }
 
@@ -288,7 +297,7 @@ private class RustDocumentAnalysis(
     override fun Run() {
         LaunchedEffect(completion) { completion.follow() }
         LaunchedEffect(editor, document.file) {
-            val file = document.file.toAbsolutePath().normalize()
+            val file = document.file.path
             var said: String? = null
             // A server that stops is started again, and the document opened on it again, with its text as it is then.
             while (true) {
@@ -344,20 +353,20 @@ private class RustDocumentAnalysis(
         val from = documents.navigation.here()
         val revision = editor.revision
         scope.launch {
-            val server = RustAnalyzer.running(document.file) ?: return@launch
-            val found = server.definition(document.file.toAbsolutePath().normalize(), place) ?: return@launch
+            val server = RustAnalyzer.running(document.file.path) ?: return@launch
+            val found = server.definition(document.file.path, place) ?: return@launch
             if (editor.revision != revision) return@launch
             RustAnalyzer.lend(found.file, server)
-            val target = if (found.file == document.file.toAbsolutePath().normalize()) document else documents.openFile(found.file) ?: return@launch
+            val target = if (found.file == document.file.path) document else documents.openFile(found.file.filePath) ?: return@launch
             target.editor.selectOne(target.editor.buffer.clamp(found.place))
             target.editor.reveal(centre = true)
             documents.navigation.jumped(from)
         }
     }
 
-    override val documentation: suspend (Place) -> String? = { place -> RustAnalyzer.running(document.file)?.hover(document.file.toAbsolutePath().normalize(), place) }
+    override val documentation: suspend (Place) -> String? = { place -> RustAnalyzer.running(document.file.path)?.hover(document.file.path, place) }
 
-    override val linkable: suspend (Place) -> Boolean = { place -> RustAnalyzer.running(document.file)?.definition(document.file.toAbsolutePath().normalize(), place) != null }
+    override val linkable: suspend (Place) -> Boolean = { place -> RustAnalyzer.running(document.file.path)?.definition(document.file.path, place) != null }
 
     override val complete: () -> Unit = { completion.offer(asked = true) }
 
@@ -375,11 +384,11 @@ private class SlangDocumentAnalysis(
     @Composable
     override fun Run() {
         LaunchedEffect(editor, document.file) {
-            val file = document.file.toAbsolutePath().normalize()
+            val file = document.file.path
             var said: String? = null
             // A server that stops is started again, and the shader opened on it again, with its text as it is then.
             while (true) {
-                val server = Slangd.start(documents.host.root) ?: return@LaunchedEffect
+                val server = Slangd.start(documents.host.root.path) ?: return@LaunchedEffect
                 if (server.started()) {
                     server.opened(file, editor.text)
                     val listening = editor.buffer.listen { change -> server.changed(file, change) }

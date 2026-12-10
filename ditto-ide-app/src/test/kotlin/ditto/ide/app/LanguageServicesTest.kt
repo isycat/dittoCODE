@@ -48,7 +48,7 @@ class LanguageServicesTest {
             scene.key(KeyEvent.VK_B, InputEvent.CTRL_DOWN_MASK)
             scene.frames(5)
             val module = assertNotNull(workspace.front)
-            assertTrue(module.file.endsWith("lighting.slang"), "Ctrl+B opens the module: ${module.file}")
+            assertTrue(module.file.name == "lighting.slang", "Ctrl+B opens the module: ${module.file}")
             assertEquals(Place(2, 14), module.editor.primary.caret, "at the struct's name")
             // Back in the shader, a local's use goes to its declaration.
             workspace.front = document
@@ -86,7 +86,7 @@ class LanguageServicesTest {
             scene.renderUntil("the comment left marked") { document.hasErrors }
             workspace.open(commented)
             val other = assertNotNull(workspace.front)
-            assertTrue(other.file.endsWith("tasks.jsonc"))
+            assertTrue(other.file.name == "tasks.jsonc")
             scene.frames(30)
             assertTrue(!other.hasErrors, "JSON with comments takes its comment")
         }
@@ -131,7 +131,7 @@ class LanguageServicesTest {
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-yaml-problems.png")) }
             workspace.open(good)
             val other = assertNotNull(workspace.front)
-            assertTrue(other.file.endsWith("good.yaml"))
+            assertTrue(other.file.name == "good.yaml")
             scene.frames(30)
             assertTrue(!other.hasErrors, "good YAML has no problems")
         }
