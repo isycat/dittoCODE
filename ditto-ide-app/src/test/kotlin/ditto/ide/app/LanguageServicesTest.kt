@@ -61,7 +61,7 @@ class LanguageServicesTest {
             // After a dot, the type's fields complete, Enter puts the one chosen in.
             editor.selectOne(Place(4, 4))
             scene.type("light.str")
-            scene.frames(3)
+            scene.renderUntil("strength offered") { document.commands.offered()?.firstOrNull() == "strength" }
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-slang-completion-open.png")) }
             scene.key(KeyEvent.VK_ENTER)
             scene.frames(3)
@@ -100,7 +100,8 @@ class LanguageServicesTest {
         workspace.open(file)
         scene(workspace).use { scene ->
             scene.frames(5)
-            val editor = assertNotNull(workspace.front).editor
+            val document = assertNotNull(workspace.front)
+            val editor = document.editor
             editor.selectOne(Place(4, 9))
             scene.key(KeyEvent.VK_B, InputEvent.CTRL_DOWN_MASK)
             scene.frames(3)
@@ -109,7 +110,7 @@ class LanguageServicesTest {
             // next document. (In plain text, `make *`, a star is text and opens nothing.)
             editor.selectOne(Place(5, 7))
             scene.type("*")
-            scene.frames(3)
+            scene.renderUntil("the anchors offered") { document.commands.offered()?.firstOrNull() == "other" }
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-yaml-aliases.png")) }
             scene.key(KeyEvent.VK_ENTER)
             scene.frames(3)
@@ -172,7 +173,7 @@ class LanguageServicesTest {
             // A key of the table, those not there yet, with the schema's words on each.
             editor.selectOne(Place(4, 0))
             scene.type("ver")
-            scene.frames(3)
+            scene.renderUntil("version offered") { document.commands.offered()?.firstOrNull() == "version" }
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-toml-schema-keys.png")) }
             scene.key(KeyEvent.VK_ENTER)
             scene.frames(3)
@@ -180,7 +181,7 @@ class LanguageServicesTest {
             // A value the schema names, after `=`.
             editor.selectOne(Place(5, 0))
             scene.type("publish = ")
-            scene.frames(3)
+            scene.renderUntil("the values offered") { document.commands.offered()?.containsAll(listOf("true", "false")) == true }
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-toml-schema-values.png")) }
             scene.key(KeyEvent.VK_ENTER)
             scene.frames(3)
