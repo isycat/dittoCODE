@@ -41,7 +41,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.loadSvgPainter
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -169,7 +168,7 @@ class FindState(private val editor: CodeEditor) {
         val end = editor.buffer.offsetOf(selection.end)
         val on = found.indexOf(start, end)
         val next = when {
-            on >= 0 -> Math.floorMod(on + if (forward) 1 else -1, found.size)
+            on >= 0 -> (on + if (forward) 1 else -1).mod(found.size)
             forward -> found.atOrAfter(end)
             else -> found.before(start)
         }
@@ -393,7 +392,7 @@ internal fun findIcons(): FindIcons {
     val dark = Theme.colors.header.luminance() < 0.5f
     val density = LocalDensity.current
     return remember(dark, density) {
-        fun load(name: String) = FindState::class.java.getResourceAsStream("/ditto/ide/icons/find/$name${if (dark) "_dark" else ""}.svg")!!.use { loadSvgPainter(it, density) }
+        fun load(name: String) = svgPainter(Bundled.bytes("icons/find/$name${if (dark) "_dark" else ""}.svg")!!, density)
         FindIcons(load("matchCase"), load("exactWords"), load("regex"), load("up"), load("down"), load("close"))
     }
 }
