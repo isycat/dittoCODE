@@ -167,7 +167,7 @@ blocks, lands and is built.
 - id: IDE-NATIVE-START-c1
   title: YAML's lexer, tree, folding, checks and formatter in common code
   area: ide
-  status: open
+  status: in-progress
   priority: P0
   difficulty: 2
   model: sonnet
@@ -176,6 +176,7 @@ blocks, lands and is built.
   files: 'ditto-ide src/jvmMain/java/ditto/ide/yaml (YamlLexer.java, YamlTokenTypes.java, YamlType.java) to Kotlin in commonMain; ditto/ide/yaml/*.kt and ditto/ide/yaml/format/*.kt from jvmMain to commonMain'
   spec: 'Part of IDE-NATIVE-START-c. Port the three Java files to Kotlin line for line (same tables, same states, same token types) and move the YAML Kotlin files to commonMain. java.* goes through the seams db443d2 made (ditto.ide.code Platform.kt, Concurrency.kt, Unicode; ditto.ide.Disk); a file read takes a toolkit.files.FilePath. No behaviour change. Measured 12-10: moved as they are, they fail the native compile with about 280 errors, most of them the Java lexer missing.'
   accept: ':ditto-ide:jvmTest passes unchanged (YAML tests included); :ditto-ide:compileKotlinLinuxX64 passes; no .java left under ditto/ide/yaml; CI green.'
+  progress: '12-10 (Sonnet thread): pushed ff744fe. YamlLexer, YamlTokenTypes and YamlType are Kotlin (generated tables kept; octal escapes written as \u escapes); ditto/ide/yaml/** is in commonMain. Lexer output checked against the original Java lexer on a sample (YamlPortTest). java.* gone from it: parallel folding through parallelMap, the emoji width through Bundled yaml/emoji-regex.txt and Kotlin Regex, number parsing without BigInteger, @Synchronized through an atomicfu lock, two seams in yaml/ (availableProcessors, isStackOverflow). The formatter core is formatYaml (commonMain); YamlFormat, the CodeFormat.Formatter adapter, stays in jvmMain until CodeFormat is common. :ditto-ide:compileKotlinLinuxX64 passes; :ditto-ide:jvmTest 661 run, 0 failed (20 skipped as before). Open: (1) native run of the lexer, formatter and emoji widths not tested (a ditto-ide native test executable does not link here: skia symbols), so Kotlin/Native Regex on emoji-regex.txt is unchecked; (2) yaml/emoji-regex.txt must be shipped beside the native program for Bundled; (3) a stack overflow on deeply nested YAML is not caught natively. Not built or installed yet.'
 - id: IDE-NATIVE-START-c2
   title: Tables, TOML, JSON schemas, Find and the IDE's settings in common code
   area: ide
