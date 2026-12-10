@@ -1832,4 +1832,17 @@ blocks, lands and is built.
   files: scripts/install-holder.ps1 (new); on her PC D:\w\zz-scratch\installs\holder.ps1
   spec: '12-10: the watcher that builds and installs each dev head is holder.ps1 on her PC, in no repository, and it holds another product''s install loop and paths (19 lines name it), so it cannot be committed here (productFree). It needs dittoCODE''s own: its own install directory, its own source of the desktop program, its own start and restart, its own lock and log. The retry with backoff (a failed head is retried 1, 2, 4, 8, then every 10 minutes while it is dev''s head; a new head replaces it) is in the live file since 12-10 20:01.'
   accept: 'scripts/install-holder.ps1 passes productFree, runs the same job on her PC with the old holder retired, and a failed head is seen retried in its log.'
+- id: HOST-CI-TARGETS
+  title: 'The host''s Build jobs check their own system''s targets, in parallel'
+  area: ci
+  status: pushed
+  priority: P1
+  difficulty: 3
+  model: opus
+  risk: A target is checked only where its job runs; the Linux job compiles every target''s main code and checks the ABI, and publishing builds all.
+  deps: none
+  files: 'isycat/ditto-editor-module-host: build.gradle.kts (ditto.system), .github/workflows/build.yml, .github/scripts/start-times.sh'
+  spec: 'Coordinator 12-10: the host''s Build macOS job built every target on a 3-core runner and took 17 to 55 minutes; aim 10 minutes per job on every system, no check dropped (moving checks to a daily run needs her OK).'
+  progress: '12-10 host 82dabeb, run 48642810356, all green. -Pditto.system=<linux|windows|macos>: a job skips the tests and links of the other targets, and the Windows and macOS jobs skip the other targets'' main compiles and the ABI check too (Linux does them). macOS split into three jobs in parallel: build (without the frame''s native test and the notes release link), picture (nativePicture: frame native test link 7 min), start (notes release link 7 min, JVM median 1887 ms vs native 411 ms). Job times, before (d72b2fc) to after (82dabeb): Linux 21 to 14.5, Windows 28 to 21, macOS over 30 (killed; 31 to 55 earlier) to 13.5 build, 14.5 picture, 17 start (it queued 7 min). The same macOS jobs on 965776c took 28.5 build, 18 picture, 7 start: the runner''s speed varies by a factor of two. Commits 6d77acd, b1ca04c (two first tries: skipping main klibs broke the ABI check, skipping the wasm npm tasks broke wasmRootPackageJson), 387a783, 965776c, 82dabeb. Not at 10 minutes: Windows spends its time in main compiles of its own targets, Kotlin/Native links (frame test 6.5 min, notes release 7 min) and Gradle''s start; next cuts: a Windows part split like macOS (JVM tests apart from the mingw links), and a remote build cache read on every branch so unchanged links are not redone.'
+  accept: 'Every job of a Build run under 10 minutes on the 3-core macOS runner and on Windows, every check still run in some job.'
 ```
