@@ -3,11 +3,11 @@ package ditto.ide
 import toolkit.files.FilePath
 
 /**
- * The machine's files, read and written on the calling thread, never the interface's: what the themes and grammars are
- * found and read from (the person's VS Code and JetBrains IDEs, the themes they imported). Java's files on the JVM; the
- * host's [toolkit.files.systemFiles] natively.
+ * The machine's files, read and written on the calling thread: what the themes and grammars are found and read from (the
+ * person's VS Code and JetBrains IDEs, the themes they imported), the documents' files, and the IDE module's file tree.
+ * Java's files on the JVM; the host's [toolkit.files.systemFiles] natively.
  */
-internal expect object Disk {
+expect object Disk {
     /** [file]'s text as UTF-8; null where it is no file that reads. */
     fun text(file: FilePath): String?
 
@@ -68,6 +68,21 @@ internal expect object Disk {
      * names, and stays a link; the file keeps who may read, write and run it. A [DiskFailure] where it can't be written.
      */
     fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit)
+
+    /** Makes the empty file [file], whose directory is there. A [DiskFailure] where it can't, or something is there already. */
+    fun createFile(file: FilePath)
+
+    /** Makes [directory] and the directories on its way. A [DiskFailure] where it can't. */
+    fun createDirectories(directory: FilePath)
+
+    /** Moves [from] to [to], which is not there, in one step where the system can. A [DiskFailure] where it can't. */
+    fun move(from: FilePath, to: FilePath)
+
+    /** Copies [from], a file or a directory with all it holds, to [to], which is not there. A [DiskFailure] where it can't. */
+    fun copyTree(from: FilePath, to: FilePath)
+
+    /** Deletes [path], a file or a directory with all it holds, for good. A [DiskFailure] where it can't. */
+    fun deleteTree(path: FilePath)
 }
 
 /** A file that could not be read or written, as the system said. */

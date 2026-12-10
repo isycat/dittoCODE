@@ -1,0 +1,72 @@
+package ditto.ide.module
+
+import toolkit.files.filePath
+import com.isycat.editormodule.host.HostExtensions
+import ditto.ide.CodeEditorSettings
+import ditto.ide.IdeKeys
+import ditto.ide.IdeSettings
+import ditto.ide.code.CodeFormat
+import toolkit.appshell.keys.KeyChord
+import toolkit.appshell.keys.KeyCodes
+import toolkit.appshell.keys.KeyCommand
+import toolkit.appshell.keys.Keymap
+import toolkit.files.Preferences
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * In a program that embeds the code editors, their settings and keys are the program's own unless dittoCODE's are
+ * chosen (Preferences ▸ Code), each apart; dittoCODE's are then read and changed in its own files.
+ */
+class CodeSettingsSourceTest {
+    @Test
+    fun theCodeEditorsSettingsAndKeysAreTheProgramsOrDittoCodes() {
+        val dir = Files.createTempDirectory("ditto-settings-source")
+        val ownHome = dir.resolve("program")
+        val own = Preferences(ownHome.resolve("editor"))
+        val ditto = Preferences(dir.resolve("dittocode").resolve("editor"))
+        val before = IdeSettings.current
+        IdeSettings.current = CodeEditorSettings(inDitto = false, own, ownHome.filePath, dir.resolve("dittocode").filePath)
+        try {
+            assertFalse(IdeSettings.dittoSettings || IdeSettings.dittoKeys, "the program's own by default")
+
+            // Settings: format on save chosen in dittoCODE, not in the program.
+            ditto.write("ide-format-on-save", "true")
+            IdeSettings.current.reload()
+            assertFalse(CodeFormat.onSave)
+            IdeSettings.chooseDittoSettings(true)
+            assertTrue(CodeFormat.onSave, "dittoCODE's")
+            CodeFormat.chooseOnSave(false)
+            assertEquals("false", ditto.read("ide-format-on-save"), "a change made here is made in dittoCODE's")
+            IdeSettings.chooseDittoSettings(false)
+            CodeFormat.chooseOnSave(true)
+            assertEquals("false", ditto.read("ide-format-on-save"), "the program's own again: dittoCODE's left as it was")
+            assertEquals("true", own.read("ide-format-on-save"))
+            assertEquals(dir.resolve("dittocode").filePath, IdeSettings.current.also { it.chooseDittoSettings(true) }.home, "imported themes kept with dittoCODE's")
+            IdeSettings.chooseDittoSettings(false)
+            CodeFormat.chooseOnSave(false)
+
+            // Keys: a code editor key rebound in dittoCODE.
+            val action = IdeKeys.all.first()
+            ditto.write("keymap", "scheme = Mine\n[Mine]\n${action.key} = F9\n")
+            var ownKeys: String? = null
+            val keymap = Keymap(emptyList<KeyCommand>(), { ownKeys }, { ownKeys = it })
+            HostExtensions.of(listOf(IdeModule())).keepKeys(keymap)
+            val programs = keymap.chords(action)
+            IdeSettings.chooseDittoKeys(true)
+            assertEquals(listOf(KeyChord(KeyCodes.F9)), keymap.chords(action), "dittoCODE's")
+            keymap.assign(action, KeyChord(KeyCodes.F10), IdeKeys.all.filter { it.context == action.context })
+            assertTrue("${action.key} = F10" in ditto.read("keymap")!!, "rebound in dittoCODE's keymap: ${ditto.read("keymap")}")
+            assertEquals(null, ownKeys, "not in the program's")
+            IdeSettings.chooseDittoKeys(false)
+            assertEquals(programs, keymap.chords(action), "the program's own again")
+        } finally {
+            IdeSettings.current = before
+            before.reload()
+            dir.toFile().deleteRecursively()
+        }
+    }
+}

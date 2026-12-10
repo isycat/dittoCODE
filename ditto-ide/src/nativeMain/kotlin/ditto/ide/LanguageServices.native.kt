@@ -17,6 +17,8 @@ internal actual object LanguageServices {
     actual fun dialectName(fileName: String): String? = null
 
     actual fun learnProjectWords(root: FilePath) = Unit
+
+    actual fun settingsReloaded() = Unit
 }
 
 // The host has no native toolkit.shell.Outside yet (IDE-NATIVE-START-c gaps).

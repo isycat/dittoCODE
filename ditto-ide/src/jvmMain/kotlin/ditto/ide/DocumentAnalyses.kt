@@ -56,6 +56,8 @@ internal actual object LanguageServices {
 
     actual fun dialectName(fileName: String): String? = ditto.ide.code.kotlin.KotlinDialects.of(fileName)?.displayName
 
+    actual fun settingsReloaded() = IntroduceVariableChoices.reload()
+
     actual fun learnProjectWords(root: FilePath) {
         toolkit.ui.spell.SpellChecking.learnProject(root.path, runCatching { KotlinColouring.classpath() }.getOrDefault(emptyList()))
     }

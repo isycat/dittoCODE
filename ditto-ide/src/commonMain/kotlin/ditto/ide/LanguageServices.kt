@@ -23,6 +23,9 @@ internal expect object LanguageServices {
 
     /** Teaches the spell checker the words of the project in [root]: its names and its libraries' classes. Blocks. */
     fun learnProjectWords(root: FilePath)
+
+    /** The code editors' settings were read again from where they are kept now: the services read theirs again. */
+    fun settingsReloaded()
 }
 
 /** Opens [link] (a web page, a mail) in the person's own program for it: whether it opened. */

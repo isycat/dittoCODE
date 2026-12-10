@@ -8,7 +8,7 @@ import kotlin.test.Test
 class IdeRulesTest {
     private val rules by lazy {
         val here = Path.of(System.getProperty("user.dir"))
-        UiTextRules(listOf(here.resolve("src/main/kotlin"), here.resolve("../ditto-ide-module/src/main/kotlin")))
+        UiTextRules(listOf(here.resolve("src/main/kotlin")) + listOf("commonMain", "jvmMain", "nativeMain").map { here.resolve("../ditto-ide-module/src/$it/kotlin") })
     }
 
     @Test fun noLabelCarriesItsKey() = rules.noLabelCarriesItsKey()

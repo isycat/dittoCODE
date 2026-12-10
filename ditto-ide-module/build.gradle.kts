@@ -1,28 +1,58 @@
 // The IDE as an editor module (docs/ide-separation.md): what any host on the editor-module API (the standalone IDE,
 // dittoCAD, a game engine's editor) puts on its class path to embed the IDE. Engine-free: the IDE and the editor-module
-// API alone.
+// API alone. Common code builds for the JVM and natively (Linux, Windows, macOS), as ditto-ide's does, so dittoCODE runs
+// as a native program on the host's native frame (IDE-NATIVE-START).
 plugins {
-    kotlin("jvm")
+    kotlin("multiplatform")
     kotlin("plugin.compose")
+    id("com.isycat.native")
 }
 
 kotlin {
     jvmToolchain(21)
-}
+    jvm()
+    linuxX64()
+    mingwX64()
+    macosArm64()
 
-dependencies {
-    api(project(":ditto-ide"))
-    api(libs.editor.module.api.ui)
-    implementation(libs.compose.foundation)
-    implementation(libs.kotlinx.coroutines.swing)
-    testImplementation(libs.editor.module.host)
-    testImplementation(project(":ditto-ide-testing"))
-    testImplementation(kotlin("test"))
-    testImplementation(libs.compose.ui.test)
-    testImplementation(libs.kotlinx.serialization.json)
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    testRuntimeOnly(libs.skiko.windows)
-    testRuntimeOnly(libs.skiko.linux)
+    // Linux and Windows draw through compose-native (composeNativeMain), macOS through Compose's own macOS build.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("native") {
+                group("composeNative") {
+                    withLinuxX64()
+                    withMingwX64()
+                }
+            }
+        }
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            api(project(":ditto-ide"))
+            api(libs.editor.module.api.ui)
+            implementation(libs.kotlinx.coroutines.core)
+        }
+        nativeMain.dependencies {
+            // The person's documents directory, as the host finds it natively.
+            implementation(libs.toolkit.shell)
+        }
+        jvmMain.dependencies {
+            implementation(libs.compose.foundation)
+            implementation(libs.kotlinx.coroutines.swing)
+        }
+        jvmTest.dependencies {
+            implementation(libs.editor.module.host)
+            implementation(project(":ditto-ide-testing"))
+            implementation(kotlin("test"))
+            implementation(libs.compose.ui.test)
+            implementation(libs.kotlinx.serialization.json)
+            runtimeOnly("org.junit.platform:junit-platform-launcher")
+            runtimeOnly(libs.skiko.windows)
+            runtimeOnly(libs.skiko.linux)
+        }
+    }
 }
 
 tasks.withType<Test>().configureEach {
@@ -39,3 +69,7 @@ tasks.withType<Test>().configureEach {
     providers.gradleProperty("ditto.ide.keys.write").orNull?.let { systemProperty("ditto.ide.keys.write", it) }
     useJUnitPlatform()
 }
+
+// compose-native publishes each native desktop's library alone: the code shared by Linux and Windows (composeNativeMain)
+// compiles into each system's library, never as metadata of its own (as ditto-ide's).
+tasks.matching { it.name == "compileComposeNativeMainKotlinMetadata" }.configureEach { enabled = false }
