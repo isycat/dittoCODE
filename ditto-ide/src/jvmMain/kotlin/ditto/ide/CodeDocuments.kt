@@ -73,7 +73,6 @@ import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.markdown.MarkdownLive
 import ditto.ide.markdown.MarkdownView
 import toolkit.files.AtomicFiles
-import java.nio.charset.Charset
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -412,48 +411,6 @@ class SavedText internal constructor(val lines: List<String>, val length: Int) {
     }
 }
 
-/** How a text file is written: its character set, and whether it begins with a byte-order mark. */
-data class TextEncoding(val charset: Charset, val bom: Boolean) {
-    /** [lines], each ended but the last by [separator], to [out] as the file would hold them, with no copy of the whole text made. */
-    fun write(out: java.io.OutputStream, lines: List<String>, separator: String) {
-        if (bom) out.write(mark)
-        val writer = java.io.OutputStreamWriter(out, charset)
-        for ((i, line) in lines.withIndex()) {
-            if (i > 0) writer.write(separator)
-            writer.write(line)
-        }
-        // Closed, not only flushed: a lone surrogate at the end is written (as `?`), as encode writes it.
-        writer.close()
-    }
-
-    private val mark: ByteArray get() = when (charset) {
-        Charsets.UTF_16LE -> byteArrayOf(0xFF.toByte(), 0xFE.toByte())
-        Charsets.UTF_16BE -> byteArrayOf(0xFE.toByte(), 0xFF.toByte())
-        else -> byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
-    }
-
-    /** [text] as the file would hold it. */
-    fun encode(text: String): ByteArray {
-        val body = text.toByteArray(charset)
-        return if (bom) mark + body else body
-    }
-
-    /** What the status row calls it, as VS Code does. */
-    val label: String get() = when (charset) {
-        Charsets.UTF_8 -> if (bom) "UTF-8 with BOM" else "UTF-8"
-        Charsets.UTF_16LE -> "UTF-16 LE"
-        Charsets.UTF_16BE -> "UTF-16 BE"
-        else -> charset.displayName()
-    }
-
-    companion object {
-        val UTF_8 = TextEncoding(Charsets.UTF_8, bom = false)
-    }
-}
-
-/** A text file's text as read, and how the file was written. */
-class DecodedText(val text: String, val encoding: TextEncoding)
-
 /**
  * The text files open in the code editor, for one [host]. A file with a store (as a host program may give it) keeps its unsaved text
  * there; a plain file saves to its file, refusing to write over a change another program made to it since it was read.
@@ -707,7 +664,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private fun bytesOf(document: CodeDocument): ByteArray {
         val text = document.editor.buffer.saved
         val encoding = document.encoding
-        if (encoding.charset != Charsets.UTF_8 && !encoding.charset.newEncoder().canEncode(text)) {
+        if (encoding.charset != TextCharset.UTF_8 && !encoding.charset.canEncode(text)) {
             log.warning("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8")
             document.encoding = TextEncoding.UTF_8
         }
@@ -816,8 +773,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * encoded as it is written, line by line, with no copy of it made.
      */
     private fun writeFile(document: CodeDocument, file: Path, lines: List<String>, length: Int, separator: String, encoding: TextEncoding, saved: SavedText): Written {
-        val used = if (encoding.charset == Charsets.UTF_8) encoding else encoding.charset.newEncoder().let { encoder ->
-            if (lines.all { encoder.canEncode(it) } && (separator == "\n" || encoder.canEncode(separator))) encoding else TextEncoding.UTF_8
+        val used = if (encoding.charset == TextCharset.UTF_8) encoding else encoding.charset.let { charset ->
+            if (lines.all { charset.canEncode(it) } && (separator == "\n" || charset.canEncode(separator))) encoding else TextEncoding.UTF_8
         }
         return try {
             // A file another program changed since it was read is left alone, its text here unsaved.
@@ -825,7 +782,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 val disk = decode(runCatching { file.readBytes() }.getOrNull() ?: ByteArray(0))
                 if (disk != null && !saved.contentEquals(lines(disk.text))) return Written.ChangedOnDisk.also { onDisk[document] = saved }
             }
-            writeWhole(file) { out -> used.write(out, lines, separator) }
+            writeWhole(file) { out -> used.write({ out.write(it) }, lines, separator) }
             watched.computeIfPresent(document) { _, _ -> Stamp.of(file) }
             val written = SavedText(lines, length)
             onDisk[document] = written
@@ -844,7 +801,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private fun holds(file: Path, saved: SavedText, separator: String, encoding: TextEncoding): Boolean = try {
         Files.newInputStream(file).buffered(1 shl 16).use { disk ->
             val same = SameBytes(disk)
-            encoding.write(same, saved.lines, separator)
+            encoding.write({ same.write(it) }, saved.lines, separator)
             same.equal && disk.read() < 0
         }
     } catch (_: java.io.IOException) {
@@ -1052,15 +1009,15 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         fun decode(bytes: ByteArray): DecodedText? {
             val first = if (bytes.isNotEmpty()) bytes[0].toInt() and 0xFF else -1
             val second = if (bytes.size > 1) bytes[1].toInt() and 0xFF else -1
-            if (first == 0xFF && second == 0xFE) return DecodedText(String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE), TextEncoding(Charsets.UTF_16LE, bom = true))
-            if (first == 0xFE && second == 0xFF) return DecodedText(String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE), TextEncoding(Charsets.UTF_16BE, bom = true))
+            if (first == 0xFF && second == 0xFE) return DecodedText(TextCharset.UTF_16LE.decode(bytes, 2), TextEncoding(TextCharset.UTF_16LE, bom = true))
+            if (first == 0xFE && second == 0xFF) return DecodedText(TextCharset.UTF_16BE.decode(bytes, 2), TextEncoding(TextCharset.UTF_16BE, bom = true))
             for (i in 0 until minOf(bytes.size, 8192)) if (bytes[i] == 0.toByte()) return null
             val bom = bytes.size >= 3 && first == 0xEF && second == 0xBB && (bytes[2].toInt() and 0xFF) == 0xBF
             val start = if (bom) 3 else 0
             // Checked as UTF-8 first, then made by String's own decoder, the JDK's fastest (ASCII a block at a time):
             // a 100 MB file in about a fifth of the time the reporting CharsetDecoder took, the same text either way.
-            return if (validUtf8(bytes, start)) DecodedText(String(bytes, start, bytes.size - start, Charsets.UTF_8), TextEncoding(Charsets.UTF_8, bom))
-            else DecodedText(String(bytes, Charsets.ISO_8859_1), TextEncoding(Charsets.ISO_8859_1, bom = false))
+            return if (validUtf8(bytes, start)) DecodedText(TextCharset.UTF_8.decode(bytes, start), TextEncoding(TextCharset.UTF_8, bom))
+            else DecodedText(TextCharset.ISO_8859_1.decode(bytes), TextEncoding(TextCharset.ISO_8859_1, bom = false))
         }
 
         /**

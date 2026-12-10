@@ -76,7 +76,7 @@ internal object ModuleChange {
 
     /** Writes [out] over the file at [path], which held [before], in [encoding] (UTF-8 where it cannot hold it, as a document saves it). */
     fun written(documents: CodeDocuments, path: Path, before: ByteArray, encoding: TextEncoding, out: String, title: String): Written? {
-        val kept = if (encoding.charset != Charsets.UTF_8 && !encoding.charset.newEncoder().canEncode(out)) TextEncoding.UTF_8 else encoding
+        val kept = if (encoding.charset != TextCharset.UTF_8 && !encoding.charset.canEncode(out)) TextEncoding.UTF_8 else encoding
         val after = kept.encode(out)
         return runCatching { CodeDocuments.writeWhole(path, after) }
             .onFailure { documents.log.error("Could not write ${path.fileName}: ${it.message}", it) }
