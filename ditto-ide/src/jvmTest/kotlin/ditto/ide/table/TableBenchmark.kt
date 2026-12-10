@@ -1,5 +1,6 @@
 package ditto.ide.table
 
+import toolkit.files.filePath
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import ditto.ide.CodeDocuments
@@ -57,7 +58,7 @@ class TableBenchmark {
             OffScreenScene(400, 300) { EditorTheme { TableView(TableState(CodeEditor("a,b\n1,2", Language.PLAIN), "w.csv"), Themes.DITTO_DARK) } }.use { it.render().close() }
 
             lateinit var text: String
-            report.append("  read and decode (on the host's opening thread, off the interface's): ${ms(timed { text = CodeDocuments.decodeFile(file)!! })}\n")
+            report.append("  read and decode (on the host's opening thread, off the interface's): ${ms(timed { text = CodeDocuments.decodeFile(file.filePath)!! })}\n")
             lateinit var editor: CodeEditor
             report.append("  the editor's lines (opening thread): ${ms(timed { editor = CodeEditor(text, Language.PLAIN) })}\n")
             lateinit var state: TableState

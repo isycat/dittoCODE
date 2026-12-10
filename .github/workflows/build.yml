@@ -28,7 +28,11 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
 
+            # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
+            # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
 
             - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with (runners have rustup)
               shell: bash
@@ -71,7 +75,11 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
 
+            # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
+            # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
 
             - name: The shipped rust-analyzer over a Cargo fixture
               run: ./gradlew :ditto-ide-app:smokeRustAnalyzer

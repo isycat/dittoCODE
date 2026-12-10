@@ -1,5 +1,6 @@
 package ditto.ide.code
 
+import toolkit.files.filePath
 import ditto.ide.SlangDeclarationReader
 import ditto.ide.SlangIndex
 import ditto.ide.code.languages.MarkdownLanguage
@@ -49,7 +50,7 @@ class LanguageServiceEdgesTest {
         try {
             val module = dir.resolve("lighting.slang")
             module.writeText("// lights\r\n\r\nstruct Light\r\n{\r\n    float strength;\r\n};\r\n")
-            val light = assertNotNull(SlangIndex(dir, emptyList()).declarations(module)?.symbols?.firstOrNull { it.name == "Light" })
+            val light = assertNotNull(SlangIndex(dir.filePath, emptyList()).declarations(module.filePath)?.symbols?.firstOrNull { it.name == "Light" })
             val editorText = "// lights\n\nstruct Light\n{\n    float strength;\n};\n"
             assertEquals(editorText.indexOf("Light"), light.at)
         } finally {

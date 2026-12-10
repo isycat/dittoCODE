@@ -52,7 +52,7 @@ class IdeNewFileTest {
             scene.type("# Plan")
             scene.frames(3)
             assertEquals("# Plan", made.text, "what is typed goes in it")
-            assertFalse(Files.exists(made.file), "nothing is written before Save says where")
+            assertFalse(Files.exists(made.file.path), "nothing is written before Save says where")
             // The menu's New makes the next.
             window.documents.newDocument()
             scene.frames(3)
@@ -65,7 +65,7 @@ class IdeNewFileTest {
             assertEquals("Untitled-1", offered?.fileName?.toString(), "Save as offers its name first")
             assertEquals("# Plan", chosen.readText())
             assertFalse(made.untitled, "it is that file's now")
-            assertEquals(chosen, made.file)
+            assertEquals(chosen.filePath, made.file)
             assertFalse(made.dirty)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-new-saved.png")) }
         }

@@ -8,6 +8,9 @@ internal expect object Unicode {
     /** Whether [cp] is white space or a control character (Java's Character.isWhitespace or isISOControl). */
     fun isSpaceOrControl(cp: Int): Boolean
 
+    /** Whether [cp] is a format character (Cf: joiners, direction marks, tags), as Java's Character.getType says. */
+    fun isFormat(cp: Int): Boolean
+
     /** [cp]'s script as Java names it (`LATIN`); null for COMMON and INHERITED, which every script shares. */
     fun script(cp: Int): String?
 

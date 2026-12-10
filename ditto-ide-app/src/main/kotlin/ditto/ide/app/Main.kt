@@ -1,5 +1,6 @@
 package ditto.ide.app
 
+import ditto.ide.markdown.readAhead
 import toolkit.files.filePath
 import toolkit.files.path
 import kotlinx.coroutines.flow.first

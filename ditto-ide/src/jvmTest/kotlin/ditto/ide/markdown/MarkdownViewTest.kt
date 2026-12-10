@@ -1,5 +1,6 @@
 package ditto.ide.markdown
 
+import toolkit.files.filePath
 import ditto.ide.code.OffScreenScene
 import androidx.compose.ui.Modifier
 import ditto.ide.code.CodeScene
@@ -25,7 +26,7 @@ class MarkdownViewTest {
         val text = resources.resolve("markdown/$name.md").readText()
         val state = MarkdownViewState()
         val scene = OffScreenScene(width, height, 1f) {
-            MarkdownView(text, theme, Modifier, base = resources.resolve("markdown"), state = state)
+            MarkdownView(text, theme, Modifier, base = resources.resolve("markdown").filePath, state = state)
         }
         try {
             var time = 0L

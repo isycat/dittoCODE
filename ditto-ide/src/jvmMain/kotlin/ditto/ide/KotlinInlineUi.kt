@@ -1,5 +1,7 @@
 package ditto.ide
 
+import toolkit.files.path
+import toolkit.files.filePath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +57,7 @@ class KotlinInlineUi(private val editor: CodeEditor, private val document: CodeD
         val text = editor.text
         val revision = editor.revision
         return scope.launch {
-            val offer = attempt("Working out what to inline") { KotlinColouring.inlineOffer(document.file, text, offset, documents.sourceDirectory, documents.openKotlin()) } ?: run {
+            val offer = attempt("Working out what to inline") { KotlinColouring.inlineOffer(document.file.path, text, offset, documents.kotlinSources, documents.openKotlin()) } ?: run {
                 editor.hint = "Cannot inline: the caret is not on a name of something that can be inlined"
                 return@launch
             }
@@ -72,7 +74,7 @@ class KotlinInlineUi(private val editor: CodeEditor, private val document: CodeD
     /** Inlines as the offer's [choice], asking first where the code made would have an error. */
     private fun inline(offset: Int, choice: Int, text: String, revision: Long, at: Place, marks: List<IntRange>) {
         work = scope.launch {
-            val made = attempt("Inlining") { KotlinColouring.inline(document.file, text, offset, choice, documents.sourceDirectory, documents.openKotlin()) } ?: return@launch
+            val made = attempt("Inlining") { KotlinColouring.inline(document.file.path, text, offset, choice, documents.kotlinSources, documents.openKotlin()) } ?: return@launch
             if (editor.revision != revision) return@launch
             made.why?.let { why ->
                 editor.hint = "Cannot inline: ${why.removePrefix(CANNOT).replace('\n', ' ').replaceFirstChar { it.lowercase() }}"
@@ -89,7 +91,7 @@ class KotlinInlineUi(private val editor: CodeEditor, private val document: CodeD
     /** Makes [made] as one step across the files it changes, the caret where the first change here begins. */
     private suspend fun apply(made: KotlinColouring.Inlined, text: String) {
         if (editor.text != text) return
-        val here = document.file.toAbsolutePath().normalize()
+        val here = document.file.path
         val first = made.files[here]?.second?.minOfOrNull { it.start }
         val skipped = ModuleChange.make(documents, document, made.title, made.files) { e ->
             listOf(Selection(if (first != null) e.buffer.placeOf(first) else e.primary.caret))

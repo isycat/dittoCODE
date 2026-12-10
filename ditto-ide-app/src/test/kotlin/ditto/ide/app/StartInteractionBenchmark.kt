@@ -47,7 +47,7 @@ class StartInteractionBenchmark {
                 val took = (System.nanoTime() - at) / 1_000_000
                 frames += took
                 slowest = maxOf(slowest, took)
-                val editor = window.front?.takeIf { it.file == file }?.editor
+                val editor = window.front?.takeIf { it.file == file.filePath }?.editor
                 if (editor != null) {
                     if (shown < 0) { shown = ms(); println("bench shown $shown ms") }
                     waiting?.let { (length, sent) -> if (editor.text.length > length) { lags += ms() - sent; waiting = null } }
@@ -79,7 +79,7 @@ class StartInteractionBenchmark {
                     check(System.nanoTime() - at < 30_000_000_000L) { "the second file did not show in 30 s" }
                     val frame = System.nanoTime()
                     scene.render().close()
-                    if (window.front?.file == other) { count++; took += (System.nanoTime() - frame) / 1_000_000 }
+                    if (window.front?.file == other.filePath) { count++; took += (System.nanoTime() - frame) / 1_000_000 }
                 }
                 println("bench second file frames $took, shown after ${(System.nanoTime() - at) / 1_000_000} ms")
             }

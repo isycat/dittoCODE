@@ -49,7 +49,7 @@ class WordCompletion(
         val offset = editor.buffer.offsetOf(caret)
         val (start, found) = offers(text, offset) ?: return close()
         val typed = text.substring(start, offset)
-        val matching = found.filter { it.text != typed && RustCompletion.matches(it.text, typed) }
+        val matching = found.filter { it.text != typed && ditto.ide.code.completionMatches(it.text, typed) }
         if (matching.isEmpty()) return close()
         val chosen = open?.let { old -> matching.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 } ?: 0
         open = Open(matching, editor.buffer.placeOf(start), editor.revision, caret, chosen)

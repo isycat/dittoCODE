@@ -55,7 +55,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     }
 
     /** A click on [file]: its tab in front as a preview, the keyboard staying in the tree. */
-    fun preview(file: Path) = code.preview(file)
+    fun preview(file: Path) = code.preview(file.filePath)
 
     /** Makes [file]'s tab one of its own (its entry double clicked, or Enter on it), in front. */
     fun keep(file: Path) {
@@ -103,7 +103,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             ditto.ide.code.FileLanguages.shared.moved(path.toAbsolutePath().filePath, to.toAbsolutePath().filePath)
             for (tab in under) {
                 val moved = to.resolve(path.relativize(tab.file.path))
-                code.open(moved)?.let { context.replace(tab, it) } ?: context.close(tab)
+                code.open(moved.filePath)?.let { context.replace(tab, it) } ?: context.close(tab)
             }
             to
         } catch (failure: java.io.IOException) {

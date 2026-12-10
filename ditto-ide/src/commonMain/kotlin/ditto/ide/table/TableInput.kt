@@ -1,5 +1,7 @@
 package ditto.ide.table
 
+import ditto.ide.code.codePointsIn
+import ditto.ide.code.stepCodePoints
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode

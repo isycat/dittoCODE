@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.name
@@ -51,7 +50,7 @@ class JsonSchemaConformanceTest {
                 for (test in case["tests"]!!.jsonArray.map { it.jsonObject }) {
                     ran++
                     val registry = SchemaRegistry(dialect) { uri -> external[uri.toString()] ?: external["$uri#"] ?: SchemaRegistry.metaSchema(uri) }
-                    val root = URI("https://test.json-schema.org/${file.name.removeSuffix(".json")}/schema.json")
+                    val root = SchemaUri("https://test.json-schema.org/${file.name.removeSuffix(".json")}/schema.json")
                     val name = "${dialect.release} ${file.name}: ${case["description"]!!.jsonPrimitive.content} / ${test["description"]!!.jsonPrimitive.content}"
                     val valid = runCatching {
                         registry.add(root, case["schema"]!!)

@@ -3,6 +3,7 @@
 // (Apache License 2.0 WITH LLVM-exception, by the Slang authors). Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide.code.languages
 
+import toolkit.files.path
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeFormat
@@ -32,7 +33,8 @@ object SlangFormat : CodeFormat.Formatter {
     /** Why clang-format left the text as it was. */
     class Failure(message: String) : Exception(message)
 
-    override fun format(text: String, path: Path?, indent: String): Result<String> = runCatching {
+    override fun format(text: String, file: toolkit.files.FilePath?, indent: String): Result<String> = runCatching {
+        val path = file?.path
         val bytes = text.toByteArray(Charsets.UTF_8)
         val tool = tool() ?: throw Failure("clang-format was not found (it comes with LLVM, Visual Studio and VS Code's C/C++ extension)")
         val file = (path ?: Path.of(System.getProperty("user.dir"), "untitled.slang")).toAbsolutePath()
@@ -57,8 +59,8 @@ object SlangFormat : CodeFormat.Formatter {
         apply(bytes, edits).toString(Charsets.UTF_8)
     }
 
-    override suspend fun formatOffThread(text: String, path: Path?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(dispatcher) {
-        format(text, path, indent).map { it to CodeFormat.edits(text, it) }
+    override suspend fun formatOffThread(text: String, file: toolkit.files.FilePath?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(dispatcher) {
+        format(text, file, indent).map { it to CodeFormat.edits(text, it) }
     }
 
     override fun reason(failure: Throwable): String = when (failure) {

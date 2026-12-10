@@ -1,0 +1,1569 @@
+package ditto.ide.markdown
+
+import androidx.compose.foundation.HorizontalScrollbar
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import ditto.ide.code.CodeTheme
+import ditto.ide.code.Language
+import ditto.ide.code.LineTokens
+import ditto.ide.code.StyledLexer
+import ditto.ide.code.TokenStyle
+import ditto.ide.textmate.TextMateWarmup
+import ditto.ide.Disk
+import ditto.ide.WebFetch
+import ditto.ide.WeakKeyMap
+import ditto.ide.getOrPut
+import kotlinx.coroutines.IO
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import org.jetbrains.skia.AnimationDisposalMode
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
+import org.jetbrains.skia.Image as SkiaImage
+import toolkit.files.FilePath
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ditto.commonmark.ext.footnotes.FootnoteDefinition
+import ditto.commonmark.ext.footnotes.FootnoteReference
+import ditto.commonmark.ext.gfm.strikethrough.Strikethrough
+import ditto.commonmark.ext.gfm.tables.TableBlock
+import ditto.commonmark.ext.gfm.tables.TableCell
+import ditto.commonmark.ext.gfm.tables.TableHead
+import ditto.commonmark.ext.gfm.tables.TableRow
+import ditto.commonmark.ext.task.list.items.TaskListItemMarker
+import ditto.commonmark.node.BlockQuote
+import ditto.commonmark.node.BulletList
+import ditto.commonmark.node.Code
+import ditto.commonmark.node.Emphasis
+import ditto.commonmark.node.FencedCodeBlock
+import ditto.commonmark.node.HardLineBreak
+import ditto.commonmark.node.Heading
+import ditto.commonmark.node.HtmlBlock
+import ditto.commonmark.node.HtmlInline
+import ditto.commonmark.node.Image as ImageNode
+import ditto.commonmark.node.IndentedCodeBlock
+import ditto.commonmark.node.Link
+import ditto.commonmark.node.LinkReferenceDefinition
+import ditto.commonmark.node.ListBlock
+import ditto.commonmark.node.ListItem
+import ditto.commonmark.node.Node
+import ditto.commonmark.node.OrderedList
+import ditto.commonmark.node.Paragraph
+import ditto.commonmark.node.SoftLineBreak
+import ditto.commonmark.node.StrongEmphasis
+import ditto.commonmark.node.Text as TextNode
+import ditto.commonmark.node.ThematicBreak
+
+/** What a [MarkdownView] has read: its [document], and the text it is of ([readText]); null for both until the first is read. */
+class MarkdownViewState {
+    var document: Node? by mutableStateOf(null)
+        private set
+    var readText: String? by mutableStateOf(null)
+        private set
+
+    internal fun read(text: String, document: Node) {
+        this.document = document
+        readText = text
+    }
+}
+
+/**
+ * Markdown rendered as GitHub renders it ([MarkdownLook]): blocks laid out as Chromium lays out GitHub's HTML for the
+ * file in its `markdown-body` styles (github-markdown-css 5.9.0), at fractions of a pixel,
+ * their margins collapsing as CSS's do, a block at a time as it scrolls into sight, the text selectable. Code blocks are
+ * coloured by the code theme as the code editor colours their language. [text] is read off the interface's thread, and
+ * [state] holds what it read; [base] is the directory relative links and images are found from; [onLink] is told of a link
+ * clicked.
+ */
+@Composable
+fun MarkdownView(
+    text: String,
+    theme: CodeTheme,
+    modifier: Modifier = Modifier,
+    base: FilePath? = null,
+    state: MarkdownViewState = remember { MarkdownViewState() },
+    onLink: (String) -> Unit = {},
+) {
+    val look = remember(theme) { MarkdownLook.of(theme) }
+    LaunchedEffect(text) {
+        val read = withContext(Dispatchers.Default) { Markdown.parse(text) }
+        state.read(text, read)
+    }
+    val document = state.document
+    val blocks = remember(document) { document?.let(::topBlocks).orEmpty() }
+    val list = rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val currentBlocks by androidx.compose.runtime.rememberUpdatedState(blocks)
+    // A footnote's reference and its back-link scroll to each other; any other link is the host's to follow.
+    val follow = remember(onLink) {
+        { link: String -> footnoteTarget(currentBlocks, link)?.let { (index, _) -> scope.launch { list.animateScrollToItem(index) } } ?: onLink(link); Unit }
+    }
+    val context = remember(look, theme, base, follow) { RenderContext(look, theme, base, follow) }
+    // Where each block begins, at fractions of a pixel, as the blocks before it were laid out: each is drawn from the
+    // whole pixel nearest, so code lines of 19.72 px do not lose a pixel every few lines as whole-pixel blocks would.
+    val starts = remember(document) { BlockStarts() }
+    Box(modifier.background(look.background)) {
+        SelectionContainer {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PAGE_PADDING) {
+                itemsIndexed(blocks) { index, block ->
+                    TopBlock(index, starts, context.gapAbove(blocks.getOrNull(index - 1), block), 0f) { exact -> Block(block, context, Nest(), exact) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One of the document's blocks in its list, [above] and [below] it the margins that stand there: as tall as takes it,
+ * at its exact height, from where the last ended to where it ends, rounded to the pixel at both ends.
+ */
+@Composable
+internal fun TopBlock(index: Int, starts: BlockStarts, above: Float, below: Float, content: @Composable (Exact) -> Unit) {
+    val exact = remember { Exact() }
+    Layout(content = { Box(Modifier.then(ExactData(exact))) { content(exact) } }) { measurables, constraints ->
+        val start = starts.at[index] ?: 0f
+        val top = above * density
+        // Where it stands is known before it is measured, so what it holds is placed from there.
+        exact.origin = start + top
+        val placeable = measurables.single().measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        val height = exact.heightOr(placeable.height) * density
+        val end = start + top + height + below * density
+        starts.at[index + 1] = end
+        val firstPixel = start.roundToInt()
+        layout(constraints.maxWidth, end.roundToInt() - firstPixel) {
+            placeable.place(0, (start + top).roundToInt() - firstPixel)
+        }
+    }
+}
+
+/** Room round the document, as GitHub's file view pads its `markdown-body`: 32 px each side. */
+internal val PAGE_PADDING = androidx.compose.foundation.layout.PaddingValues(32.dp)
+
+/**
+ * The gap above a top-level [block], [previous] the one before it: the margins between collapsed, none above the first
+ * (GitHub's `.markdown-body > :first-child`). Nothing stands below the last (`> :last-child`), only the page's padding.
+ */
+internal fun RenderContext.gapAbove(previous: Node?, block: Node): Float =
+    if (previous == null) 0f else collapse(margins(previous, Nest()).bottom, margins(block, Nest()).top)
+
+/** Fractional pixel start of each top-level block, recorded as the blocks before it are laid out. */
+@androidx.compose.runtime.Stable
+internal class BlockStarts {
+    val at = HashMap<Int, Float>()
+}
+
+/**
+ * A block's height in CSS pixels, at fractions of a pixel, as it last laid out, which its whole-pixel size rounds; and
+ * where its top stands in the document, in pixels at fractions of one, as its parent places it: what it holds is placed
+ * at the pixel nearest its own place in the document, as the browser rounds, not by rounding at every level.
+ */
+internal class Exact {
+    var height = Float.NaN
+    var origin = 0f
+
+    fun heightOr(pixels: Int): Float = if (height.isNaN()) pixels.toFloat() else height
+}
+
+/** Hands a block's [Exact] to the column laying it out. */
+private class ExactData(val exact: Exact) : ParentDataModifier {
+    override fun Density.modifyParentData(parentData: Any?): Any = exact
+}
+
+/** The document's blocks in order, footnotes' definitions gathered at the end as GitHub gathers them. */
+internal fun topBlocks(document: Node): List<Node> {
+    val blocks = ArrayList<Node>()
+    val footnotes = ArrayList<FootnoteDefinition>()
+    for (child in children(document)) if (child is FootnoteDefinition) footnotes += child else blocks += child
+    if (footnotes.isNotEmpty()) blocks += Footnotes(footnotes)
+    return blocks
+}
+
+/** GitHub's anchors: a footnote's, which its references link to, and its first reference's, which it links back to. */
+internal fun footnoteAnchor(label: String) = "$FOOTNOTE_ANCHOR$label"
+internal fun referenceAnchor(label: String) = "$REFERENCE_ANCHOR$label"
+private const val FOOTNOTE_ANCHOR = "#user-content-fn-"
+private const val REFERENCE_ANCHOR = "#user-content-fnref-"
+
+/**
+ * Where [link] points among [blocks], the document's top-level blocks, where it is a footnote's anchor or its first
+ * reference's: the top-level block's index and the node itself; null for any other link.
+ */
+internal fun footnoteTarget(blocks: List<Node>, link: String): Pair<Int, Node>? = when {
+    link.startsWith(FOOTNOTE_ANCHOR) -> {
+        val label = link.removePrefix(FOOTNOTE_ANCHOR)
+        blocks.withIndex().firstNotNullOfOrNull { (index, block) -> (block as? Footnotes)?.definitions?.firstOrNull { it.label == label }?.let { index to it } }
+    }
+    link.startsWith(REFERENCE_ANCHOR) -> {
+        val label = link.removePrefix(REFERENCE_ANCHOR)
+        fun find(node: Node): Node? = if (node is FootnoteReference && node.label == label) node else children(node).firstNotNullOfOrNull(::find)
+        blocks.withIndex().firstNotNullOfOrNull { (index, block) -> if (block is Footnotes) null else find(block)?.let { index to it } }
+    }
+    else -> null
+}
+
+/** The footnotes' section, drawn after the rest. */
+internal class Footnotes(val definitions: List<FootnoteDefinition>) : ditto.commonmark.node.CustomBlock()
+
+private fun children(node: Node): List<Node> = generateSequence(node.firstChild) { it.next }.toList()
+
+internal fun collapse(a: Float, b: Float): Float = max(a, b)
+
+/**
+ * Where a block stands among lists: how deep in bulleted lists, for their markers' shapes, how its list is set, and
+ * how deep in lists of either kind, for ordered lists' numbering.
+ */
+internal data class Nest(val bullets: Int = 0, val tight: Boolean = false, val inItem: Boolean = false, val lists: Int = 0)
+
+/** The gap GitHub keeps below a block (1rem), and above a heading and either side of a rule (1.5rem). */
+private const val BLOCK_GAP = 16f
+private const val HEADING_GAP = 24f
+
+/** A block's margins above and below, once those of its first and last children have collapsed through it. */
+internal data class Margins(val top: Float, val bottom: Float)
+
+/** Shared rendering inputs: look, code theme, link base directory. In the live view, [live] is the block being rendered. */
+@androidx.compose.runtime.Stable
+internal class RenderContext(
+    val look: MarkdownLook,
+    val theme: CodeTheme,
+    val base: FilePath?,
+    val onLink: (String) -> Unit,
+    val live: LiveBlock? = null,
+    private val cache: WeakKeyMap<Node, Margins> = WeakKeyMap(),
+) {
+    /** A copy for rendering [block] of the live view (shares the margin cache). */
+    fun inBlock(block: LiveBlock): RenderContext = RenderContext(look, theme, base, onLink, block, cache)
+
+    /** A copy rendering in [look] (shares the margin cache). */
+    fun withLook(look: MarkdownLook): RenderContext = RenderContext(look, theme, base, onLink, live, cache)
+
+    fun margins(node: Node, nest: Nest): Margins = cache.getOrPut(node) {
+        // GitHub's: blocks keep 1rem below them and nothing above; headings 1.5rem above.
+        when (node) {
+            // A blank line with the caret on it is laid out as an empty paragraph.
+            is Gap -> Margins(0f, BLOCK_GAP)
+            is Heading -> Margins(HEADING_GAP, BLOCK_GAP)
+            // In a tight list a paragraph is no paragraph, as GitHub leaves its text bare in the item; in a loose one
+            // it stands 1rem below what is above it too (`li > p`).
+            is Paragraph -> if (nest.tight) Margins(0f, 0f) else if (nest.inItem) Margins(BLOCK_GAP, BLOCK_GAP) else Margins(0f, BLOCK_GAP)
+            // A list in an item keeps nothing above or below it (`ul ul`, `ol ul`, ...).
+            is ListBlock -> throughChildren(node, Margins(0f, if (nest.inItem) 0f else BLOCK_GAP), Nest(nest.bullets, node.isTight, true, nest.lists + 1))
+            // Each item after the first stands a quarter em below the last (`li + li`).
+            is ListItem -> throughChildren(node, Margins(if (node.previous != null) CssText.unit(0.25f * look.fontSize) else 0f, 0f), nest.copy(inItem = true))
+            // What a quote holds keeps its margins inside it (`blockquote > :first-child`, `> :last-child`).
+            is BlockQuote, is FencedCodeBlock, is IndentedCodeBlock, is TableBlock -> Margins(0f, BLOCK_GAP)
+            is ThematicBreak -> Margins(HEADING_GAP, HEADING_GAP)
+            is Footnotes -> Margins(0f, BLOCK_GAP)
+            else -> Margins(0f, 0f)
+        }
+    }
+
+    /** [own] with the first child's top and last child's bottom collapsed through, as a box with no padding there does. */
+    private fun throughChildren(node: Node, own: Margins, nest: Nest): Margins {
+        val first = node.firstChild?.takeIf { it !is TaskListItemMarker } ?: node.firstChild?.next ?: return own
+        val last = node.lastChild ?: return own
+        return Margins(collapse(own.top, margins(first, nest).top), collapse(own.bottom, margins(last, nest).bottom))
+    }
+}
+
+/**
+ * Boxes one under another, [gaps] above each (CSS pixels, the margins between collapsed), laid out at their exact
+ * heights so fractions add up as a browser's do; its own exact height told to [exact].
+ */
+@Composable
+private fun Column(gaps: FloatArray, exact: Exact, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier.then(ExactData(exact))) { measurables, constraints ->
+        // Each child is told where it stands in the document before it is measured, from where this stands.
+        val origin = exact.origin
+        val tops = FloatArray(measurables.size)
+        var y = 0f
+        val placeables = measurables.mapIndexed { index, measurable ->
+            y += gaps.getOrElse(index) { 0f } * density
+            tops[index] = y
+            val child = measurable.parentData as? Exact
+            child?.origin = origin + y
+            val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            y += (child?.heightOr(placeable.height) ?: placeable.height.toFloat()) * density
+            placeable
+        }
+        exact.height = y / density
+        layout(constraints.maxWidth, y.roundToInt()) {
+            for ((index, placeable) in placeables.withIndex()) placeable.place(0, (origin + tops[index]).roundToInt() - origin.roundToInt())
+        }
+    }
+}
+
+/** Blocks one after another, the margins between them collapsed, those at the ends left to the box that holds them. */
+@Composable
+private fun Blocks(nodes: List<Node>, context: RenderContext, nest: Nest, exact: Exact, firstLine: Float = 0f) {
+    val gaps = FloatArray(nodes.size) { index -> if (index == 0) 0f else collapse(context.margins(nodes[index - 1], nest).bottom, context.margins(nodes[index], nest).top) }
+    Column(gaps, exact, Modifier.fillMaxWidth()) {
+        for (node in nodes) {
+            val inner = remember(node) { Exact() }
+            Box(Modifier.fillMaxWidth().then(ExactData(inner))) { Block(node, context, nest, inner, if (node === nodes.first()) firstLine else 0f) }
+        }
+    }
+}
+
+@Composable
+internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact, firstLine: Float = 0f) {
+    val look = context.look
+    // Live view: rules, tables, link definitions and HTML blocks show their source while a caret is in them. Table
+    // cells are edited in place.
+    val live = context.live
+    if (live != null && (node is ThematicBreak || node is TableBlock || node is HtmlBlock || node is LinkReferenceDefinition)) {
+        val source by remember(node, live.entry) { derivedStateOf { live.state.showsSource(node, live.entry.shift) } }
+        if (source) {
+            SourceBlock(node, context, exact, code = node !is ThematicBreak && node !is LinkReferenceDefinition)
+            return
+        }
+    }
+    when (node) {
+        is Gap -> Inline(node, context, bodyStyle(look), exact)
+        // A part not read yet stands as tall as its lines would as text.
+        is Pending -> androidx.compose.foundation.layout.Spacer(Modifier.fillMaxWidth().height((node.lines * look.lineHeight).dp))
+        is Heading -> Heading(node, context, exact)
+        is Paragraph -> Inline(node, context, bodyStyle(look), exact, firstLine = firstLine)
+        is BulletList, is OrderedList -> ListBlock(node as ListBlock, context, nest, exact)
+        // GitHub's: a line a quarter em wide down its left, its text 1em inside that and 1em from the right.
+        is BlockQuote -> Box(
+            Modifier.fillMaxWidth()
+                .drawBehind { drawRect(look.quoteBorder, size = Size((0.25f * look.fontSize).dp.toPx(), size.height)) }
+                .padding(start = (1.25f * look.fontSize).dp, end = look.fontSize.dp),
+        ) { Blocks(children(node), context, Nest(), exact) }
+        is FencedCodeBlock -> CodeBlock(node, node.literal, node.info.trim().substringBefore(' '), context, exact)
+        is IndentedCodeBlock -> CodeBlock(node, node.literal, "", context, exact)
+        // GitHub's: a bar a quarter em tall.
+        is ThematicBreak -> {
+            val tall = 0.25f * look.fontSize
+            exact.height = tall
+            Box(Modifier.fillMaxWidth().height(tall.dp).drawBehind { drawRect(look.rule) })
+        }
+        is TableBlock -> Table(node, context, exact)
+        is HtmlBlock -> Inline(node, context, bodyStyle(look), exact)
+        is Footnotes -> Footnotes(node, context, exact)
+        else -> Blocks(children(node), context, nest, exact)
+    }
+}
+
+private fun bodyStyle(look: MarkdownLook) = TextStyle(
+    color = look.foreground,
+    fontFamily = look.body,
+    fontSize = look.fontSize.sp,
+    lineHeight = look.lineHeight.sp,
+    lineHeightStyle = CssText.lineHeightStyle(look.bodyFamilyName, look.fontSize, look.lineHeight),
+)
+
+/** Code as a block sets it: 85% of the text, on lines of 1.45. */
+private fun codeStyle(look: MarkdownLook) = TextStyle(
+    color = look.foreground,
+    fontFamily = look.code,
+    fontSize = look.codeFontSize.sp,
+    lineHeight = look.codeLineHeight.sp,
+    lineHeightStyle = CssText.lineHeightStyle(look.codeFamilyName, look.codeFontSize, look.codeLineHeight),
+)
+
+@Composable
+private fun Heading(node: Heading, context: RenderContext, exact: Exact) {
+    val look = context.look
+    val scale = floatArrayOf(2f, 1.5f, 1.25f, 1f, 0.875f, 0.85f)[node.level - 1]
+    val size = look.fontSize * scale
+    val style = bodyStyle(look).copy(
+        fontSize = size.sp,
+        lineHeight = (CssText.unit(1.25f * size)).sp,
+        fontWeight = FontWeight.SemiBold,
+        lineHeightStyle = CssText.lineHeightStyle(look.bodyFamilyName, size, CssText.unit(1.25f * size)),
+    )
+    if (node.level <= 2) {
+        // Under the first two, a line, 0.3em below the text.
+        val below = CssText.unit(0.3f * size)
+        Box(Modifier.fillMaxWidth().drawBehind { drawRect(look.rule, Offset(0f, this.size.height - 1.dp.toPx()), Size(this.size.width, 1.dp.toPx())) }.padding(bottom = (below + 1f).dp)) {
+            Inline(node, context, style, exact, lineHeight = CssText.unit(1.25f * size), extra = below + 1f)
+        }
+    } else {
+        Inline(node, context, style, exact, lineHeight = CssText.unit(1.25f * size))
+    }
+}
+
+@Composable
+private fun ListBlock(list: ListBlock, context: RenderContext, nest: Nest, exact: Exact) {
+    val items = children(list)
+    val bullets = if (list is BulletList) nest.bullets + 1 else nest.bullets
+    val inner = Nest(bullets, list.isTight, true, nest.lists + 1)
+    val start = (list as? OrderedList)?.markerStartNumber ?: 1
+    val look = context.look
+    // GitHub's: items 2em in, their markers outside.
+    val indent = 2f * look.fontSize
+    val gaps = FloatArray(items.size) { index -> if (index == 0) 0f else collapse(context.margins(items[index - 1], inner).bottom, context.margins(items[index], inner).top) }
+    Column(gaps, exact, Modifier.fillMaxWidth()) {
+        for ((index, item) in items.withIndex()) {
+            // A task's box stands where the bullet would, as GitHub draws it.
+            val task = item.firstChild as? TaskListItemMarker
+            val content = children(item).filter { it !is TaskListItemMarker }
+            val itemExact = remember(item) { Exact() }
+            Box(Modifier.fillMaxWidth().then(ExactData(itemExact))) {
+                // The marker stands outside the item's box, ending a space before it, as a browser draws it.
+                when {
+                    task != null -> TaskBox(task.isChecked, look, indent, context.live?.let { live -> { live.state.toggleTask(item, live.entry.shift) } })
+                    list is OrderedList -> Number(ordinal(start + index, inner.lists) + ".", look, indent, itemExact)
+                    else -> Box(Modifier.width(indent.dp).height(look.lineHeight.dp), contentAlignment = Alignment.CenterEnd) { Bullet(bullets, look.foreground) }
+                }
+                // A task's first line follows its box as GitHub's inline checkbox has it: 1.4em back, the box's 13 px,
+                // 0.2em, then a space; the lines after it stand at the item's indent.
+                val firstLine = if (task == null) 0f else -1.4f * look.fontSize + 13f + 0.2f * look.fontSize + CssText.metrics(look.bodyFamilyName, look.fontSize).space
+                Box(Modifier.padding(start = indent.dp)) { Blocks(content, context, inner, itemExact, firstLine) }
+            }
+        }
+    }
+}
+
+/**
+ * An ordered item's number as GitHub numbers a list [depth] lists deep: 1, 2, 3; in a list in a list i, ii, iii
+ * (`ol ol`, `ul ol`); deeper a, b, c.
+ */
+internal fun ordinal(number: Int, depth: Int): String = when {
+    depth <= 1 || number < 1 -> number.toString()
+    depth == 2 -> roman(number)
+    else -> alphabetic(number)
+}
+
+/** [number] in lower-case Roman numerals, as CSS's lower-roman writes up to 3999 (decimal past it). */
+private fun roman(number: Int): String {
+    if (number > 3999) return number.toString()
+    val values = intArrayOf(1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1)
+    val numerals = arrayOf("m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i")
+    var rest = number
+    return buildString {
+        for (i in values.indices) while (rest >= values[i]) {
+            append(numerals[i])
+            rest -= values[i]
+        }
+    }
+}
+
+/** [number] as CSS's lower-alpha writes it: a to z, then aa, ab. */
+private fun alphabetic(number: Int): String {
+    var rest = number
+    return buildString {
+        while (rest > 0) {
+            rest--
+            insert(0, 'a' + rest % 26)
+            rest /= 26
+        }
+    }
+}
+
+/** An ordered item's number in a column [indent] wide, ending a space before its text, on its first line as the item's text is set. */
+@Composable
+private fun Number(number: String, look: MarkdownLook, indent: Float, item: Exact) {
+    Box(Modifier.width(indent.dp).padding(end = CssText.metrics(look.bodyFamilyName, look.fontSize).space.dp)) {
+        TextLines(
+            // Figures of one width, as the browser's own markers have them (`::marker { font-variant-numeric: tabular-nums }`).
+            AnnotatedString(number), bodyStyle(look).copy(textAlign = TextAlign.End, fontFeatureSettings = "tnum"), look.lineHeight,
+            CssText.metrics(look.bodyFamilyName, look.fontSize).baseline(look.lineHeight), look.families, place = item, report = null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * A task checkbox, 13 px like a browser's, placed as GitHub places it in an item [indent] in: 1.4em left of the text
+ * (`margin-left: -1.4em`), its middle half the text's x-height over the baseline with a quarter em below it
+ * (`vertical-align: middle`, `margin-bottom: .25em`). In the live view a click calls [onToggle].
+ */
+@Composable
+private fun TaskBox(checked: Boolean, look: MarkdownLook, indent: Float, onToggle: (() -> Unit)? = null) {
+    val metrics = CssText.metrics(look.bodyFamilyName, look.fontSize)
+    val top = metrics.baseline(look.lineHeight) - metrics.xHeight / 2f - (13f + 0.25f * look.fontSize) / 2f
+    val left = indent - 1.4f * look.fontSize
+    val clicks = if (onToggle == null) Modifier else Modifier
+        .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Default)
+        .pointerInput(onToggle) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
+                        event.changes.forEach { it.consume() }
+                        onToggle()
+                    }
+                }
+            }
+        }
+    Box(Modifier.offset(left.dp, top.dp).width(13.dp).height(13.dp).then(clicks).drawBehind {
+        val radius = CornerRadius(2.dp.toPx())
+        if (checked) {
+            drawRoundRect(look.link, cornerRadius = radius)
+            val w = size.width
+            val tick = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.22f, w * 0.52f)
+                lineTo(w * 0.42f, w * 0.72f)
+                lineTo(w * 0.78f, w * 0.3f)
+            }
+            drawPath(tick, look.background, style = Stroke(1.6.dp.toPx()))
+        } else {
+            insetStroke(look.foreground.copy(alpha = 0.6f), radius)
+        }
+    })
+}
+
+/** A rounded box's outline, a pixel wide, inside its bounds as a CSS border is. */
+private fun DrawScope.insetStroke(colour: Color, radius: CornerRadius) {
+    val half = 0.5.dp.toPx()
+    drawRoundRect(colour, Offset(half, half), Size(size.width - 2 * half, size.height - 2 * half), radius, style = Stroke(1.dp.toPx()))
+}
+
+/** A bulleted list's marker: a disc, then a circle, then a square, as a browser draws them deeper. */
+@Composable
+private fun Bullet(depth: Int, colour: Color) {
+    Box(Modifier.padding(end = 12.dp).width(5.dp).height(5.dp).drawBehind {
+        when (depth) {
+            1 -> drawCircle(colour)
+            2 -> drawCircle(colour, radius = size.minDimension / 2 - 0.5.dp.toPx(), style = Stroke(1.dp.toPx()))
+            else -> drawRect(colour)
+        }
+    })
+}
+
+@Composable
+private fun CodeBlock(node: Node, literal: String, info: String, context: RenderContext, exact: Exact) {
+    val look = context.look
+    // Coloured like the code editor colours the fence's language, once its lexer is ready. In the live view the fences
+    // are shown while a caret is in the block.
+    val language = remember(info) { languageOf(info) }
+    val ready = TextMateWarmup.readyCount
+    val live = context.live
+    val fences by if (live == null) remember { mutableStateOf(false) } else remember(node, live.entry) { derivedStateOf { node in live.state.revealedIn(node, live.entry.shift) } }
+    val leaf = live?.let { remember(node) { Leaf(it, node) } }
+    val coloured = remember(node, literal, language, context.theme, ready, fences) {
+        val built = codeText(node, literal, language, context, fences)
+        leaf?.map = built.second
+        built.first
+    }
+    val code = coloured.text
+    if (leaf != null) LiveLeafEffect(leaf)
+    val style = codeStyle(look)
+    // GitHub's pre: its code on its own lines, 85% of the text on lines of 1.45, 16 px in from its edges; a border the
+    // theme draws stands inside those 16 px, so blocks keep GitHub's size in every theme.
+    val codeBaseline = CssText.metrics(look.codeFamilyName, look.codeFontSize).baseline(look.codeLineHeight)
+    val padding = 16f
+    // A line longer than the block stays inside it: the block scrolls sideways, its padding with it, as a browser's pre
+    // with `overflow: auto` does (GitHub's and VS Code's), and shows a scrollbar while it can.
+    val sideways = remember(node) { ScrollState(0) }
+    if (leaf != null) CaretInSight(leaf, sideways, padding * LocalDensity.current.density)
+    Box(
+        Modifier.fillMaxWidth()
+            .drawBehind {
+                drawRoundRect(look.codeBlockBackground, cornerRadius = CornerRadius(ROUNDING.dp.toPx()))
+                look.codeBlockBorder?.let { insetStroke(it, CornerRadius(ROUNDING.dp.toPx())) }
+            },
+    ) {
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(ROUNDING.dp))
+                .horizontalScroll(sideways)
+                .padding(padding.dp),
+        ) {
+            TextLines(
+                coloured, style, look.codeLineHeight, codeBaseline, look.families,
+                place = exact, report = exact, inset = padding, extra = 2 * padding, softWrap = false,
+                leaf = leaf,
+            )
+        }
+        if (sideways.maxValue > 0) {
+            HorizontalScrollbar(
+                rememberScrollbarAdapter(sideways),
+                // Clear of the block's rounded corners.
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = (ROUNDING / 2).dp, end = (ROUNDING / 2).dp, bottom = 2.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Keeps the caret of [leaf], a code block's text, inside the block as it moves along a line longer than the block:
+ * [sideways] scrolls just enough to bring it [margin] pixels inside the block's edge, as an editor scrolls to its caret.
+ */
+@Composable
+private fun CaretInSight(leaf: Leaf, sideways: ScrollState, margin: Float) {
+    val editor = leaf.block.state.editor
+    LaunchedEffect(leaf, sideways) {
+        androidx.compose.runtime.snapshotFlow { editor.primary.caret to editor.revision }.collect { (caret, _) ->
+            androidx.compose.runtime.withFrameNanos { }
+            val offset = editor.buffer.offsetOf(caret)
+            if (leaf.block.state.ownerOf(offset) !== leaf || !leaf.attached) return@collect
+            val x = margin + leaf.hits.caret(leaf.toDisplay(offset).coerceIn(0, leaf.length), 1f).left
+            val view = sideways.viewportSize.toFloat()
+            val target = when {
+                x - margin < sideways.value -> x - margin
+                x + margin > sideways.value + view -> x + margin - view
+                else -> return@collect
+            }
+            sideways.scrollTo(target.toInt().coerceIn(0, sideways.maxValue))
+        }
+    }
+}
+
+/** The pixels a CSS pixel is, as [result] was laid out at. */
+private fun density(result: TextLayoutResult): Float = result.layoutInput.density.density
+
+/** The language a fence's info string names: by its id, as `kotlin`, or by its files' extension, as `kt`. */
+private fun languageOf(info: String): Language? {
+    if (info.isBlank()) return null
+    val name = info.lowercase()
+    return Language.all.firstOrNull { it.id == name } ?: Language.forFile("x.$name").takeIf { it !== Language.PLAIN }
+}
+
+/** A code block's coloured text and, in the live view, its source map. With [fences], the fence lines are included. */
+private fun codeText(node: Node, literal: String, language: Language?, context: RenderContext, fences: Boolean): Pair<AnnotatedString, SourceMap> {
+    val code = literal.removeSuffix("\n")
+    val coloured = colour(code, language, context.theme)
+    val map = SourceMap()
+    val live = context.live ?: return coloured to map
+    val source = live.source
+    val spans = node.sourceSpans
+    val fenced = node is FencedCodeBlock
+    val opening = if (fenced) spans.firstOrNull() else null
+    // The last span is the closing fence unless the block is unclosed.
+    val closing = if (fenced && (node as FencedCodeBlock).closingFenceLength != null && spans.size > 1) spans.last() else null
+    val content = spans.drop(if (opening != null) 1 else 0).dropLast(if (closing != null) 1 else 0)
+    val lines = code.split('\n')
+    val muted = SpanStyle(color = live.state.markupColour)
+    val text = buildAnnotatedString {
+        fun spanText(span: ditto.commonmark.node.SourceSpan) = source.subSequence(span.inputIndex, span.inputIndex + span.length)
+        if (fences && opening != null) {
+            map.add(length, opening.length, opening.inputIndex, opening.length)
+            withStyle(muted) { append(spanText(opening)) }
+            val next = content.firstOrNull() ?: closing
+            map.add(length, 1, opening.inputIndex + opening.length, (next?.inputIndex ?: (opening.inputIndex + opening.length + 1)) - opening.inputIndex - opening.length)
+            append('\n')
+        }
+        val start = length
+        append(coloured)
+        var at = start
+        for ((index, line) in lines.withIndex()) {
+            val span = content.getOrNull(index) ?: break
+            map.addText(at, line, source, span.inputIndex, span.inputIndex + span.length, entities = false)
+            at += line.length
+            val next = content.getOrNull(index + 1)
+            if (index + 1 < lines.size && next != null) map.add(at, 1, span.inputIndex + span.length, next.inputIndex - span.inputIndex - span.length)
+            at++
+        }
+        if (fences && closing != null) {
+            val last = content.lastOrNull() ?: opening
+            val from = last?.let { it.inputIndex + it.length } ?: closing.inputIndex
+            map.add(length, 1, from, closing.inputIndex - from)
+            append('\n')
+            map.add(length, closing.length, closing.inputIndex, closing.length)
+            withStyle(muted) { append(spanText(closing)) }
+        }
+    }
+    return text to map
+}
+
+/** [code] coloured line by line by [language]'s lexer in [theme], or plain where none is known or ready. */
+private fun colour(code: String, language: Language?, theme: CodeTheme): AnnotatedString {
+    if (language == null) return AnnotatedString(code)
+    val textMate = theme.textMate
+    val lexer = (if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.readyLexer()) ?: return AnnotatedString(code)
+    val styled = lexer as? StyledLexer
+    return buildAnnotatedString {
+        var state = lexer.start
+        val tokens = LineTokens()
+        for ((index, line) in code.split('\n').withIndex()) {
+            if (index > 0) append('\n')
+            tokens.clear()
+            state = runCatching { lexer.line(line, state, tokens) }.getOrDefault(state)
+            val spans = tokens.toArray()
+            var at = 0
+            var i = 0
+            while (i < spans.size) {
+                val start = spans[i].coerceIn(at, line.length)
+                val end = spans[i + 1].coerceIn(start, line.length)
+                if (start > at) append(line, at, start)
+                val tokenStyle = styled?.style(spans[i + 2]) ?: theme.style(spans[i + 2])
+                withStyle(spanOf(tokenStyle)) { append(line, start, end) }
+                at = end
+                i += 3
+            }
+            if (at < line.length) append(line, at, line.length)
+        }
+    }
+}
+
+private fun spanOf(style: TokenStyle) = SpanStyle(
+    color = style.foreground ?: Color.Unspecified,
+    background = style.background ?: Color.Unspecified,
+    fontWeight = if (style.bold) FontWeight.Bold else null,
+    fontStyle = if (style.italic) FontStyle.Italic else null,
+)
+
+/** Where a table's lines stand, as it was last laid out: between its rows and between its columns. */
+private class TableLines {
+    var rows = IntArray(0)
+    var columns = IntArray(0)
+}
+
+/**
+ * A table as GitHub draws one: as wide as its content, each column as wide as its widest cell, cells padded 6 by 13 px
+ * and centred in their rows, a 1 px line round every cell (`border-collapse`).
+ */
+/** GitHub's table cells' padding: 13 px either side, 6 px above and below. */
+private const val CELL_X = 13f
+private const val CELL_Y = 6f
+
+@Composable
+private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
+    val look = context.look
+    val rows = children(table).flatMap { section -> children(section).filterIsInstance<TableRow>().map { row -> section to row } }
+    val columns = rows.maxOfOrNull { (_, row) -> children(row).size } ?: 0
+    val drawn = remember { TableLines() }
+    val cells = rows.flatMap { (section, row) ->
+        children(row).filterIsInstance<TableCell>().map { cell ->
+            val align = when (cell.alignment) {
+                TableCell.Alignment.CENTER -> TextAlign.Center
+                TableCell.Alignment.RIGHT -> TextAlign.End
+                TableCell.Alignment.LEFT -> TextAlign.Start
+                // A head cell the table aligns no way is centred, as a browser's th is.
+                else -> if (section is TableHead) TextAlign.Center else TextAlign.Start
+            }
+            // Figures of one width, as GitHub sets tables (`font-variant: tabular-nums`).
+            cell to bodyStyle(look).copy(textAlign = align, fontWeight = if (section is TableHead) FontWeight.SemiBold else null, fontFeatureSettings = "tnum")
+        }
+    }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val builts = remember(table, look) { cells.map { (cell, _) -> InlineBuilder(context).build(cell) } }
+    val texts = builts.map { it.text }
+    Layout(
+        content = {
+            for ((cell, style) in cells) {
+                val cellExact = remember(cell) { Exact() }
+                Box(Modifier.then(ExactData(cellExact)).padding(horizontal = CELL_X.dp, vertical = CELL_Y.dp)) { Inline(cell, context, style, cellExact, extra = 2 * CELL_Y, inset = CELL_Y) }
+            }
+        },
+        modifier = Modifier.drawBehind {
+            val one = 1.dp.toPx()
+            for (y in drawn.rows) drawRect(look.rule, Offset(0f, y.toFloat()), Size(size.width, one))
+            for (x in drawn.columns) drawRect(look.rule, Offset(x.toFloat(), 0f), Size(one, size.height))
+        },
+    ) { measurables, constraints ->
+        val line = 1.dp.toPx()
+        // Each column as wide as its widest cell and the cells' padding, where the table fits the page; where it does
+        // not, the columns' cells wrap, each column kept as wide as its longest word and given the rest of the room
+        // as far as it would grow (a browser's automatic table layout, GitHub's `max-width: 100%`). A line stands
+        // left of each column and right of the last.
+        val pad = (2 * CELL_X).dp.roundToPx()
+        val most = IntArray(columns)
+        val least = IntArray(columns)
+        fun styleOf(index: Int) = cells[index].second.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
+        // Each cell laid out once, on one line: its width, and where each of its words starts and ends.
+        val laid = texts.mapIndexed { index, text -> measurer.measure(text, styleOf(index), softWrap = false, density = this) }
+        for (index in texts.indices) most[index % columns] = max(most[index % columns], laid[index].size.width + pad)
+        val room = constraints.maxWidth - (columns + 1) * line.roundToInt()
+        // How narrow each column goes, worked out only where the table does not fit.
+        if (most.sum() > room) for ((index, text) in texts.withIndex()) {
+            // The longest run of the cell's text between the spaces a line may end at (not code's or keys' padding),
+            // as wide as it is set, is as narrow as the cell goes.
+            val layout = laid[index]
+            val padding = builts[index].boxes.flatMapTo(HashSet()) { (from, to) -> listOf(from, to - 1) }
+            var word = 0
+            var from = 0
+            for (at in 0..text.length) {
+                if (at < text.length && (!text[at].isWhitespace() || at in padding)) continue
+                if (at > from) word = max(word, ceil(layout.getHorizontalPosition(at, usePrimaryDirection = true) - layout.getHorizontalPosition(from, usePrimaryDirection = true)).toInt())
+                from = at + 1
+            }
+            least[index % columns] = max(least[index % columns], word + pad)
+        }
+        val widths = if (most.sum() <= room) most else {
+            val spare = (room - least.sum()).coerceAtLeast(0)
+            val growth = (most.sum() - least.sum()).coerceAtLeast(1)
+            IntArray(columns) { c -> least[c] + ((most[c] - least[c]).toLong() * spare / growth).toInt() }
+        }
+        val lefts = IntArray(columns + 1)
+        for (c in 0 until columns) lefts[c + 1] = lefts[c] + widths[c] + line.roundToInt()
+        // Each row's cells are told where the row stands, below its line, before they are measured.
+        val placeables = ArrayList<androidx.compose.ui.layout.Placeable>(measurables.size)
+        var rowTop = exact.origin + line
+        for ((index, measurable) in measurables.withIndex()) {
+            if (index > 0 && index % columns == 0) {
+                val previous = (index - columns until index).maxOf { (measurables[it].parentData as? Exact)?.heightOr(placeables[it].height) ?: 0f } * density
+                rowTop += previous + line
+            }
+            (measurable.parentData as? Exact)?.origin = rowTop
+            placeables += measurable.measure(Constraints.fixedWidth(widths[index % columns]))
+        }
+        val rowCount = placeables.size / max(1, columns)
+        val heights = FloatArray(rowCount) { r ->
+            (0 until columns).maxOf { c ->
+                val index = r * columns + c
+                val placeable = placeables.getOrNull(index) ?: return@maxOf 0f
+                ((measurables[index].parentData as? Exact)?.heightOr(placeable.height) ?: placeable.height.toFloat()) * density
+            }
+        }
+        val width = (lefts[columns] + line.roundToInt()).coerceAtMost(constraints.maxWidth)
+        // A line above each row and below the last, each a pixel.
+        val tops = FloatArray(rowCount + 1)
+        for (r in 0 until rowCount) tops[r + 1] = tops[r] + line + heights[r]
+        val height = tops[rowCount] + line
+        drawn.rows = IntArray(rowCount + 1) { tops[it].roundToInt() }
+        drawn.columns = lefts
+        exact.height = height / density
+        layout(width, height.roundToInt()) {
+            for ((index, placeable) in placeables.withIndex()) {
+                val r = index / columns
+                val c = index % columns
+                placeable.place(lefts[c] + line.roundToInt(), (tops[r] + line + (heights[r] - placeable.height) / 2).roundToInt())
+            }
+        }
+    }
+}
+
+/**
+ * The footnotes as GitHub sets them: under a line, in 12 px text, a list 1rem in whose items hold paragraphs, so each
+ * stands 1rem below the line or the one before (`li > p`).
+ */
+@Composable
+private fun Footnotes(node: Footnotes, context: RenderContext, exact: Exact) {
+    val look = remember(context.look) { context.look.sized(FOOTNOTE_SIZE) }
+    val small = remember(context, look) { context.withLook(look) }
+    val gaps = FloatArray(node.definitions.size + 1) { if (it == 0) 0f else BLOCK_GAP }
+    Column(gaps, exact, Modifier.fillMaxWidth()) {
+        val rule = remember { Exact().apply { height = 1f } }
+        Box(Modifier.fillMaxWidth().height(1.dp).then(ExactData(rule)).drawBehind { drawRect(look.rule) })
+        for ((index, definition) in node.definitions.withIndex()) {
+            val itemExact = remember(definition) { Exact() }
+            Box(Modifier.fillMaxWidth().then(ExactData(itemExact))) {
+                Number("${index + 1}.", look, FOOTNOTE_INDENT, itemExact)
+                Box(Modifier.padding(start = FOOTNOTE_INDENT.dp)) { Blocks(children(definition), small, Nest(inItem = true, lists = 1), itemExact) }
+            }
+        }
+    }
+}
+
+/** GitHub's footnotes' text size, and their list's indent (`.footnotes ol { padding-left: 1rem }`). */
+private const val FOOTNOTE_SIZE = 12f
+private const val FOOTNOTE_INDENT = 16f
+
+/**
+ * The inline content of [node] as one paragraph of text in [style], on lines [lineHeight] CSS pixels apart, set as the
+ * browser sets them ([TextLines]); its exact height told to [exact], with [extra] CSS pixels the box around it adds,
+ * [inset] of them above the text. In the live view it is a [Leaf]: markup around carets is shown, and carets and
+ * selections are drawn.
+ */
+@Composable
+private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: Exact, lineHeight: Float = context.look.lineHeight, extra: Float = 0f, inset: Float = 0f, firstLine: Float = 0f) {
+    val look = context.look
+    val live = context.live
+    val revealed by if (live == null) remember { mutableStateOf(emptySet<Node>()) } else remember(node, live.entry) { derivedStateOf { live.state.revealedIn(node, live.entry.shift) } }
+    val built = remember(node, look, revealed, style.fontSize) { InlineBuilder(context, revealed, style.fontSize.value).build(node) }
+    val leaf = live?.let { remember(node) { Leaf(it, node) } }
+    if (leaf != null) {
+        leaf.map = built.map
+        leaf.links = built.links
+        LiveLeafEffect(leaf)
+    }
+    val size = style.fontSize.value
+    val baseline = CssText.metrics(look.bodyFamilyName, size).baseline(lineHeight)
+    // Inline code is set on a line of its own, in its font and at its size on the text's line height (GitHub's 1.5,
+    // a heading's 1.25), which can reach lower than the text's: a line holding it is that much taller.
+    val codeBoxes = remember(built, size, lineHeight) {
+        val codeSize = CodeSet.of(node).scale * size
+        val codeLine = CssText.unit(lineHeight / size * codeSize)
+        val codeAbove = CssText.metrics(look.codeFamilyName, codeSize).baseline(codeLine)
+        built.boxes.filter { it.third == BoxKind.CODE }.map { (from, to) -> InlineBox(from, to, codeAbove, codeLine - codeAbove) }
+    }
+    // Where Chromium would not end a line that Compose would: after a `/` that a word follows, and between inline
+    // code or a key and its padding, or the padding and the text it touches.
+    val kept = remember(built) {
+        val text = built.text.text
+        val held = HashSet<Int>()
+        for ((from, to) in built.boxes) {
+            held += from + 1
+            held += to - 1
+            if (from > 0 && !text[from - 1].isWhitespace()) held += from
+            if (to < text.length && !text[to].isWhitespace()) held += to
+        }
+        val kept: (Int) -> Boolean = { at -> at in held || (at > 0 && at < text.length && text[at - 1] == '/' && !text[at].isWhitespace()) }
+        kept
+    }
+    TextLines(
+        built.text, style, lineHeight, baseline, look.families, place = exact, report = exact,
+        modifier = Modifier.fillMaxWidth(), inset = inset, extra = extra, boxes = codeBoxes, kept = kept, firstLine = firstLine,
+        inlineContent = inlineContent(built, look), blank = BLANK_INLINE,
+        decorate = { layout, start -> drawBoxes(layout, start, built.boxes, look, CodeSet.of(node)) },
+        leaf = leaf,
+    )
+}
+
+/**
+ * A live view block shown as source while a caret is in it: monospace if [code] (table, HTML), else body font in the
+ * markup colour (rule, link definition).
+ */
+@Composable
+private fun SourceBlock(node: Node, context: RenderContext, exact: Exact, code: Boolean) {
+    val look = context.look
+    val live = context.live ?: return
+    val leaf = remember(node) { Leaf(live, node) }
+    val text = remember(node) {
+        val map = SourceMap()
+        val source = live.source
+        val built = buildAnnotatedString {
+            for ((index, span) in node.sourceSpans.withIndex()) {
+                if (index > 0) {
+                    val before = node.sourceSpans[index - 1]
+                    map.add(length, 1, before.inputIndex + before.length, span.inputIndex - before.inputIndex - before.length)
+                    append('\n')
+                }
+                map.add(length, span.length, span.inputIndex, span.length)
+                if (code) append(source.subSequence(span.inputIndex, span.inputIndex + span.length))
+                else withStyle(SpanStyle(color = live.state.markupColour)) { append(source.subSequence(span.inputIndex, span.inputIndex + span.length)) }
+            }
+        }
+        leaf.map = map
+        built
+    }
+    LiveLeafEffect(leaf)
+    val style = if (code) codeStyle(look) else bodyStyle(look)
+    val lineHeight = if (code) look.codeLineHeight else look.lineHeight
+    val baseline = if (code) CssText.metrics(look.codeFamilyName, look.codeFontSize).baseline(lineHeight) else CssText.metrics(look.bodyFamilyName, look.fontSize).baseline(lineHeight)
+    TextLines(text, style, lineHeight, baseline, look.families, place = exact, report = exact, modifier = Modifier.fillMaxWidth(), softWrap = !code, leaf = leaf)
+}
+
+/** The placeholders a block's text holds: the padding of code and keys, and its images. */
+/** The inline objects that are only room, drawing nothing: inline code's and keys' padding. */
+private val BLANK_INLINE = setOf(PAD, HEADING_PAD, KEY_PAD)
+
+@Composable
+private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, InlineTextContent> {
+    val density = LocalDensity.current
+    val keyPad = with(density) { KEY_PADDING.dp.toSp() }
+    val padding = remember(keyPad) {
+        mapOf(
+            // Code is padded either side by its share of its em, in the text's ems as the text's size sets it.
+            PAD to InlineTextContent(Placeholder((CodeSet.TEXT.side * CodeSet.TEXT.scale).em, 1.sp, PlaceholderVerticalAlign.TextCenter)) {},
+            HEADING_PAD to InlineTextContent(Placeholder((CodeSet.HEADING.side * CodeSet.HEADING.scale).em, 1.sp, PlaceholderVerticalAlign.TextCenter)) {},
+            KEY_PAD to InlineTextContent(Placeholder(keyPad, 1.sp, PlaceholderVerticalAlign.TextCenter)) {},
+        )
+    }
+    val pictures = built.images.mapValues { (id, image) ->
+        // Each picture takes the room of its own size once it is read, a 1 sp mark until then; one read before takes
+        // its room in the first frame, so a block drawn again (as each edit does) never lays out without it.
+        val picture by key(id) { produceState(Pictures.kept(image), image.path, image.url) { value = Pictures.read(image) } }
+        // An animated one shows each frame its time, round and round, for as long as it is on the screen. Only the
+        // drawing reads the frame: a new frame is drawn again, the text is not composed or laid out again.
+        val shown = picture?.first
+        val frame = key(id, picture) {
+            produceState<ImageBitmap?>(shown, picture) {
+                val read = picture ?: return@produceState
+                if (read.frames < 2) return@produceState
+                var at = 0
+                while (true) {
+                    delay(read.durations[at].toLong())
+                    at = (at + 1) % read.frames
+                    value = withContext(Dispatchers.Default) { read.frame(at) }
+                }
+            }
+        }
+        val size = if (shown == null) Placeholder(1.sp, 1.sp, PlaceholderVerticalAlign.TextBottom)
+        else with(density) { Placeholder(shown.width.toDp().toSp(), shown.height.toDp().toSp(), PlaceholderVerticalAlign.TextBottom) }
+        InlineTextContent(size) { _ ->
+            if (shown != null) Spacer(
+                Modifier.fillMaxSize().semantics { contentDescription = image.alt }.drawBehind {
+                    frame.value?.let { drawImage(it, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())) }
+                },
+            )
+        }
+    }
+    return padding + pictures
+}
+
+/**
+ * The boxes behind inline code and keys within one line of text, which begins at [start] of the whole, as GitHub draws
+ * them: code's covers its font's ascent and descent as the browser rounds them and 0.2 of its em above and below,
+ * from the line's baseline; a key's is 10 px of line in 4 px of padding and a 1 px border, its middle half the text's
+ * x-height over the baseline (`vertical-align: middle`).
+ */
+private fun DrawScope.drawBoxes(layout: TextLayoutResult, start: Int, boxes: List<Triple<Int, Int, BoxKind>>, look: MarkdownLook, set: CodeSet) {
+    val length = layout.layoutInput.text.length
+    val size = layout.layoutInput.style.fontSize.value
+    val codeSize = set.scale * size
+    val metrics = CssText.metrics(look.codeFamilyName, codeSize)
+    val pad = set.above * codeSize
+    val keyHalf = (KEY_LINE + 2f * KEY_PADDING) / 2f
+    val keyMiddle = CssText.metrics(look.bodyFamilyName, size).xHeight / 2f
+    val scale = density
+    // The pixel row the line's glyphs stand on.
+    val input = layout.layoutInput
+    val baseline = CssText.glyphBaseline(input.text, 0, length, input.style, look.families, input.placeholders, scale * fontScale).toFloat()
+    for ((from, to, kind) in boxes) {
+        val a = (from - start).coerceIn(0, length)
+        val b = (to - start).coerceIn(0, length)
+        if (b <= a) continue
+        val left = layout.getHorizontalPosition(a, true)
+        val right = if (b == length) layout.size.width.toFloat() else layout.getHorizontalPosition(b, true)
+        when (kind) {
+            BoxKind.CODE -> {
+                val top = baseline - (metrics.roundedAscent + pad) * scale
+                val bottom = baseline + (metrics.roundedDescent + pad) * scale
+                drawRoundRect(look.inlineCodeBackground, Offset(left, top), Size(right - left, bottom - top), CornerRadius(ROUNDING.dp.toPx()))
+            }
+            BoxKind.KEY -> {
+                val top = baseline - (keyMiddle + keyHalf) * scale
+                val bottom = baseline - (keyMiddle - keyHalf) * scale
+                drawRoundRect(look.keyBackground, Offset(left, top), Size(right - left, bottom - top), CornerRadius(ROUNDING.dp.toPx()))
+                val half = 0.5.dp.toPx()
+                drawRoundRect(look.keyBorder, Offset(left + half, top + half), Size(right - left - 2 * half, bottom - top - 2 * half), CornerRadius(ROUNDING.dp.toPx()), style = Stroke(1.dp.toPx()))
+            }
+        }
+    }
+}
+
+private const val PAD = "pad"
+
+/** A key's padding and border, 4 px and 1 px, each side. */
+private const val KEY_PAD = "key"
+
+private const val HEADING_PAD = "heading pad"
+
+/** What a footnote's link back to its reference shows. */
+private const val BACK_LINK = "↩"
+
+/**
+ * How GitHub sets inline code: in text 85% of the text's size, padded 0.2 of its em above and below and 0.4 either
+ * side; in a heading at the heading's size, padded 0.2 em either side only (`h1 code`, ...).
+ */
+private enum class CodeSet(val scale: Float, val above: Float, val side: Float, val pad: String) {
+    TEXT(0.85f, 0.2f, 0.4f, PAD),
+    HEADING(1f, 0f, 0.2f, HEADING_PAD);
+
+    companion object {
+        fun of(node: Node): CodeSet = if (node is Heading) HEADING else TEXT
+    }
+}
+
+/** GitHub's keys: 10 px lines in 4 px of padding and a 1 px border, the text 11 px. */
+private const val KEY_LINE = 10f
+private const val KEY_PADDING = 5f
+
+/** The corners of GitHub's code, blocks and keys. */
+private const val ROUNDING = 6f
+
+/**
+ * What stands in the text for an image: one character, as the layout counts an inline object as one. Longer text, as an
+ * image's alt text, shifts every offset the layout reports after it, so the lines after an image broke in the wrong
+ * places and the carets and selections there were drawn at the wrong ones.
+ */
+private const val OBJECT = "�"
+
+private enum class BoxKind { CODE, KEY }
+
+private class BuiltInline(
+    val text: AnnotatedString,
+    val boxes: List<Triple<Int, Int, BoxKind>>,
+    val images: Map<String, ImageRef>,
+    val map: SourceMap,
+    val links: List<LinkSpan>,
+)
+
+/** An image in the text: a file beside the document, or a web address, with its alternative text. */
+internal class ImageRef(val path: FilePath?, val url: String?, val alt: String)
+
+/** Reads the images of Markdown, files and web addresses, keeping the latest ones so a redraw does not read them again. */
+/**
+ * A picture read: its first frame, and, for a gif or an animated webp, how long each of its frames shows ([durations],
+ * milliseconds, as a browser times them) and the frames themselves, decoded as they are wanted ([frame]). Each frame is
+ * decoded over the one before it, as the format draws it, so frame n costs one frame's work, not n. Every frame is kept
+ * where all of them fit the frames' shared budget ([KEPT_BYTES] among all pictures read); else only the last frame a
+ * later one is drawn over, so a picture of any length holds two frames at most.
+ */
+internal class Picture(val first: ImageBitmap, private val codec: Codec?) {
+    /** How many frames: 1 for a still picture. */
+    val frames: Int = codec?.frameCount ?: 1
+
+    private val infos = codec?.framesInfo
+
+    /** The milliseconds each frame shows; a frame given none (0 or a hundredth) shows as long as a browser shows it, 100. */
+    val durations: IntArray = IntArray(frames) { i -> infos?.get(i)?.duration?.takeIf { it > 10 } ?: 100 }
+
+    private val frameBytes = first.width.toLong() * first.height * 4
+    private val kept: Array<ImageBitmap?>? = if (codec != null && frames > 1 && Budget.take(frameBytes * frames)) arrayOfNulls(frames) else null
+
+    /** The pixels of the last frame decoded that a later frame may be drawn over, and which frame that is; none yet. */
+    private val lock = SynchronizedObject()
+    private var base: ByteArray? = null
+    private var baseIndex = -1
+
+    /** How many frames this picture has decoded so far: the work [frame] did, counted rather than timed. */
+    var decoded = 0
+        private set
+
+    /** Frame [index] (from 0), decoded off the interface's thread. */
+    fun frame(index: Int): ImageBitmap {
+        if (codec == null || frames == 1 || index == 0) return first
+        synchronized(lock) {
+            kept?.get(index)?.let { return it }
+            // The frame it is drawn over: the one held where it may be, else the chain decoded again from the frame
+            // that needs none (only after a jump, as the loop's start; playing on, the held one is the one before).
+            val required = infos!![index].requiredFrame
+            if (required >= 0 && !(baseIndex in required until index)) {
+                var start = required
+                while (infos[start].requiredFrame >= 0) start = infos[start].requiredFrame
+                for (at in start until index) decode(at)
+            }
+            return decode(index)
+        }
+    }
+
+    /** Decodes [index] over the held frame where it needs one, holding it in turn where a later frame may be drawn over it. */
+    private fun decode(index: Int): ImageBitmap {
+        val info = codec!!.imageInfo
+        val rowBytes = info.minRowBytes
+        val bitmap = Bitmap()
+        val prior = if (infos!![index].requiredFrame >= 0) baseIndex else -1
+        val held = base
+        if (prior >= 0 && held != null) bitmap.installPixels(info, held.copyOf(), rowBytes) else bitmap.allocPixels(info)
+        if (prior >= 0) codec.readPixels(bitmap, index, prior) else codec.readPixels(bitmap, index)
+        decoded++
+        if (infos[index].disposalMethod != AnimationDisposalMode.RESTORE_PREVIOUS) {
+            base = bitmap.readPixels(info, rowBytes, 0, 0)
+            baseIndex = index
+        }
+        bitmap.setImmutable()
+        val frame = SkiaImage.makeFromBitmap(bitmap).toComposeImageBitmap()
+        kept?.set(index, frame)
+        return frame
+    }
+
+    /** Lets its kept frames go, giving their room back to the budget. */
+    fun release() {
+        if (kept != null) Budget.give(frameBytes * frames)
+    }
+
+    /** The bytes all pictures' kept frames may take together. */
+    private object Budget {
+        private val lock = SynchronizedObject()
+        private var left = KEPT_BYTES
+
+        fun take(bytes: Long): Boolean = synchronized(lock) { (bytes <= left).also { if (it) left -= bytes } }
+
+        fun give(bytes: Long) {
+            synchronized(lock) { left += bytes }
+        }
+    }
+
+    private companion object {
+        const val KEPT_BYTES = 128L shl 20
+    }
+}
+
+/** The pictures read so far, by where they came from, the last 64 kept. */
+internal object Pictures {
+    private val lock = SynchronizedObject()
+
+    /** Least recently used first: a read moves a picture to the end, a 65th picture lets the first go. */
+    private val kept = LinkedHashMap<Any, Picture>()
+
+    private fun lookup(key: Any): Picture? = synchronized(lock) { kept.remove(key)?.also { kept[key] = it } }
+
+    private fun keep(key: Any, picture: Picture) = synchronized(lock) {
+        kept.remove(key)?.takeIf { it !== picture }?.release()
+        kept[key] = picture
+        if (kept.size > 64) kept.keys.first().let { kept.remove(it)!!.release() }
+    }
+
+    /** The picture of [ref] where it was read already, null where not. */
+    fun kept(ref: ImageRef): Picture? {
+        val key: Any = ref.path ?: ref.url ?: return null
+        return lookup(key)
+    }
+
+    /** The picture of [ref], null where it is not there or not a picture. */
+    suspend fun read(ref: ImageRef): Picture? {
+        val key: Any = ref.path ?: ref.url ?: return null
+        lookup(key)?.let { return it }
+        val picture = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = (if (ref.path != null) Disk.bytes(ref.path) else WebFetch.bytes(ref.url!!)) ?: return@runCatching null
+                decode(bytes)
+            }.getOrNull()
+        }
+        if (picture != null) keep(key, picture)
+        return picture
+    }
+
+    /** The picture [bytes] encode: a gif or webp of several frames animated, any other as it is. */
+    fun decode(bytes: ByteArray): Picture {
+        val codec = runCatching { Codec.makeFromData(Data.makeFromBytes(bytes)) }.getOrNull()
+        if (codec != null && codec.frameCount > 1) {
+            val first = Bitmap().apply { allocPixels(codec.imageInfo) }.also { codec.readPixels(it, 0) }
+            return Picture(SkiaImage.makeFromBitmap(first).toComposeImageBitmap(), codec)
+        }
+        codec?.close()
+        return Picture(SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap(), null)
+    }
+}
+
+/** A link's display range in a live view leaf, opened with Ctrl+click. */
+internal class LinkSpan(val start: Int, val end: Int, val destination: String)
+
+/** Source start offset of [node] (its first span, or its first child's). */
+internal fun startOf(node: Node?): Int? = node?.sourceSpans?.firstOrNull()?.inputIndex ?: node?.firstChild?.let(::startOf)
+
+/** Source end offset of [node]. */
+internal fun endOf(node: Node?): Int? = node?.sourceSpans?.lastOrNull()?.let { it.inputIndex + it.length } ?: node?.lastChild?.let(::endOf)
+
+/**
+ * Builds a block's inline content: styled text, code and key boxes, images. In the live view it also builds the
+ * [SourceMap], shows the markup of [revealed] nodes in the markup colour, and records links instead of attaching
+ * click handlers.
+ */
+/** Builds a block's inline text, set at [size] pixels (a heading's own). */
+private class InlineBuilder(val context: RenderContext, private val revealed: Set<Node> = emptySet(), private val size: Float = context.look.fontSize) {
+    private val boxes = ArrayList<Triple<Int, Int, BoxKind>>()
+    private val images = LinkedHashMap<String, ImageRef>()
+    private val look = context.look
+    private val live = context.live
+    private val map = SourceMap()
+    private val links = ArrayList<LinkSpan>()
+
+    private var codeSet = CodeSet.TEXT
+
+    // A key's text stands as GitHub's box sets it: its 10 px line 5 px under the box's top, the box's middle half the
+    // text's x-height over the text's baseline.
+    private val keyShift: BaselineShift = run {
+        val text = CssText.metrics(look.bodyFamilyName, size)
+        val top = -(text.xHeight / 2f + (KEY_LINE + 2f * KEY_PADDING) / 2f)
+        val below = top + KEY_PADDING + CssText.metrics(look.keyFamilyName, look.keyFontSize).baseline(KEY_LINE)
+        BaselineShift(-below / look.keyFontSize)
+    }
+
+    fun build(node: Node): BuiltInline {
+        codeSet = CodeSet.of(node)
+        val text = buildAnnotatedString {
+            val heading = node as? Heading
+            val show = live != null && node in revealed
+            // Heading markup: leading `#`s, closing `#`s, or a setext underline.
+            val from = startOf(node)
+            val to = endOf(node)
+            if (show && heading != null && from != null && to != null) markup(from, startOf(node.firstChild) ?: to)
+            for (child in children(node)) inline(child)
+            if (show && heading != null && from != null && to != null && node.firstChild != null) markup(endOf(node.lastChild) ?: to, to)
+            // A footnote ends with a link back to its reference, as GitHub's does: a space, then ↩.
+            val definition = node.parent as? FootnoteDefinition
+            if (definition != null && node is Paragraph && node.next == null && !show) {
+                val start = length
+                append(' ')
+                jump(referenceAnchor(definition.label)) { withStyle(SpanStyle(color = look.link)) { append(BACK_LINK) } }
+                stands(start, 1 + BACK_LINK.length, to, to)
+            }
+        }
+        return BuiltInline(text, boxes, images, map, links)
+    }
+
+    /**
+     * Appends what [content] appends as a link to [destination] in the document itself: in the preview one clicked, in
+     * the live view one Ctrl+clicked.
+     */
+    private fun AnnotatedString.Builder.jump(destination: String, content: AnnotatedString.Builder.() -> Unit) {
+        if (live == null) {
+            withLink(LinkAnnotation.Clickable(destination, TextLinkStyles(hoveredStyle = SpanStyle(textDecoration = TextDecoration.Underline))) { context.onLink(destination) }) { content() }
+        } else {
+            val start = length
+            content()
+            links += LinkSpan(start, length, destination)
+        }
+    }
+
+    /** Appends source [from]..[to] verbatim in the markup colour. */
+    private fun AnnotatedString.Builder.markup(from: Int, to: Int) {
+        val live = live ?: return
+        if (to <= from) return
+        map.add(length, to - from, from, to - from)
+        withStyle(SpanStyle(color = live.state.markupColour)) { append(live.source.subSequence(from, to)) }
+    }
+
+    /** Whether [node]'s markup is shown (live view, caret inside). */
+    private fun shows(node: Node): Boolean = live != null && node in revealed
+
+    /** Appends [literal], mapped to [node]'s source. */
+    private fun AnnotatedString.Builder.text(literal: String, node: Node, entities: Boolean = true) {
+        val start = length
+        append(literal)
+        val live = live ?: return
+        val from = startOf(node) ?: return
+        val to = endOf(node) ?: return
+        map.addText(start, literal, live.source, from, to, entities)
+    }
+
+    /** Maps the [length] characters appended at [display] to source [from]..[to] as a unit. */
+    private fun stands(display: Int, length: Int, from: Int?, to: Int?) {
+        if (live == null || from == null || to == null) return
+        map.add(display, length, from, maxOf(0, to - from))
+    }
+
+    /** Appends [node]'s children in [style], with its surrounding markup when revealed. */
+    private fun AnnotatedString.Builder.marked(node: Node, style: SpanStyle) {
+        val show = shows(node)
+        val from = startOf(node)
+        val to = endOf(node)
+        val inner = startOf(node.firstChild) ?: to
+        val innerEnd = endOf(node.lastChild) ?: inner
+        if (show && from != null && inner != null) markup(from, inner)
+        withStyle(style) { children(node).forEach { inline(it) } }
+        if (show && innerEnd != null && to != null) markup(innerEnd, to)
+    }
+
+    private fun AnnotatedString.Builder.inline(node: Node) {
+        when (node) {
+            is TextNode -> {
+                // The spaces typed after a block's last word, which the parser leaves out of its text: in the live view,
+                // with the caret in them, they are there, so the caret moves on over each.
+                val live = live
+                val from = startOf(node)
+                val to = endOf(node)
+                var trimmed = to ?: 0
+                if (live != null && node.next == null && from != null && to != null && shows(node) && !node.literal.endsWith(' ')) {
+                    while (trimmed > from && (live.source[trimmed - 1] == ' ' || live.source[trimmed - 1] == '\t')) trimmed--
+                }
+                if (live == null || from == null || to == null || trimmed == to) text(node.literal, node)
+                else {
+                    val start = length
+                    append(node.literal)
+                    map.addText(start, node.literal, live.source, from, trimmed, true)
+                    map.add(length, to - trimmed, trimmed, to - trimmed)
+                    append(live.source.subSequence(trimmed, to))
+                }
+            }
+            is SoftLineBreak -> {
+                val start = length
+                append(' ')
+                stands(start, 1, endOf(node.previous), startOf(node.next))
+            }
+            is HardLineBreak -> {
+                val from = endOf(node.previous)
+                val to = startOf(node.next)
+                val live = live
+                // Show the break's backslash or spaces when revealed.
+                val newline = if (live != null && from != null && to != null) (from until to).firstOrNull { live.source[it] == '\n' } ?: from else from
+                if (shows(node) && from != null && newline != null) markup(from, newline)
+                val start = length
+                append('\n')
+                stands(start, 1, newline, to)
+            }
+            is Emphasis -> marked(node, SpanStyle(fontStyle = FontStyle.Italic))
+            is StrongEmphasis -> marked(node, SpanStyle(fontWeight = FontWeight.Bold))
+            is Strikethrough -> marked(node, SpanStyle(textDecoration = TextDecoration.LineThrough))
+            is Code -> {
+                val from = startOf(node)
+                val to = endOf(node)
+                val live = live
+                val ticks = if (live != null && from != null && to != null) (from until to).takeWhile { live.source[it] == '`' }.size else 0
+                boxed(BoxKind.CODE, SpanStyle(fontFamily = look.code, color = look.inlineCode, fontSize = (codeSet.scale * size).sp), from, to) {
+                    if (shows(node) && from != null) markup(from, from + ticks)
+                    val start = length
+                    append(node.literal)
+                    if (live != null && from != null && to != null) map.addText(start, node.literal, live.source, from + ticks, to - ticks, entities = false)
+                    if (shows(node) && to != null) markup(to - ticks, to)
+                }
+            }
+            is Link -> {
+                val destination = node.destination
+                if (live == null) {
+                    withLink(LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = look.link), hoveredStyle = SpanStyle(color = look.link, textDecoration = TextDecoration.Underline))) { context.onLink(destination) }) {
+                        children(node).forEach { inline(it) }
+                    }
+                } else {
+                    val start = length
+                    marked(node, SpanStyle(color = look.link))
+                    links += LinkSpan(start, length, destination)
+                }
+            }
+            is ImageNode -> {
+                val id = "image${images.size}"
+                images[id] = imageOf(node.destination, altOf(node))
+                val from = startOf(node)
+                val to = endOf(node)
+                if (shows(node) && from != null && to != null) {
+                    // Revealed: source text, then the image.
+                    markup(from, to)
+                    val start = length
+                    appendInlineContent(id, OBJECT)
+                    stands(start, OBJECT.length, to, to)
+                } else {
+                    val start = length
+                    appendInlineContent(id, OBJECT)
+                    stands(start, OBJECT.length, from, to)
+                }
+            }
+            is FootnoteReference -> {
+                val from = startOf(node)
+                val to = endOf(node)
+                if (shows(node) && from != null && to != null) markup(from, to)
+                else {
+                    val start = length
+                    // GitHub's: [1], 75% of the text, raised a third of the text's em (`vertical-align: super`).
+                    jump(footnoteAnchor(node.label)) {
+                        withStyle(SpanStyle(color = look.link, baselineShift = BaselineShift(1f / 3f / 0.75f), fontSize = (0.75f * size).sp)) { append("[${node.label}]") }
+                    }
+                    stands(start, node.label.length + 2, from, to)
+                }
+            }
+            is HtmlInline -> if (shows(node)) markup(startOf(node) ?: 0, endOf(node) ?: 0) else html(node)
+            else -> children(node).forEach { inline(it) }
+        }
+    }
+
+    // Where the <kbd> open began, which draws a key until its </kbd>.
+    private var keyStart = -1
+
+    // How many <u> opens await their </u>, which ends the underline.
+    private var underlines = 0
+
+    private fun AnnotatedString.Builder.html(node: HtmlInline) {
+        val tag = node.literal
+        val name = tag.trim('<', '>', '/', ' ').substringBefore(' ').lowercase()
+        val start = length
+        when {
+            name == "br" -> append('\n')
+            name == "kbd" && !tag.startsWith("</") -> {
+                keyStart = length
+                appendInlineContent(KEY_PAD, " ")
+                pushStyle(SpanStyle(fontFamily = look.key, color = look.keyForeground, fontSize = look.keyFontSize.sp, baselineShift = keyShift))
+            }
+            name == "u" && !tag.startsWith("</") -> {
+                underlines++
+                pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
+            }
+            name == "u" && underlines > 0 -> {
+                underlines--
+                pop()
+            }
+            name == "kbd" && keyStart >= 0 -> {
+                pop()
+                appendInlineContent(KEY_PAD, " ")
+                boxes += Triple(keyStart, length, BoxKind.KEY)
+                keyStart = -1
+            }
+        }
+        if (length > start) stands(start, length - start, startOf(node), endOf(node))
+    }
+
+    /** Boxed text (code): padding each side, mapped to zero-length source at [from] and [to]. */
+    private fun AnnotatedString.Builder.boxed(kind: BoxKind, style: SpanStyle, from: Int?, to: Int?, content: AnnotatedString.Builder.() -> Unit) {
+        val start = length
+        appendInlineContent(codeSet.pad, " ")
+        stands(start, 1, from, from)
+        withStyle(style) { content() }
+        val end = length
+        appendInlineContent(codeSet.pad, " ")
+        stands(end, 1, to, to)
+        boxes += Triple(start, length, kind)
+    }
+
+    /** The image [destination] names: a web address, or a file beside the document where there is one. */
+    private fun imageOf(destination: String, alt: String): ImageRef {
+        if (WEB_ADDRESS.matches(destination)) return ImageRef(null, destination, alt)
+        val name = percentDecoded(destination.substringBefore('#').substringBefore('?').replace("+", "%2B")) ?: destination
+        val file = context.base?.resolve(name)?.takeIf { Disk.isFile(it) }
+        return ImageRef(file, null, alt)
+    }
+
+    private fun altOf(node: Node): String = buildString { for (child in children(node)) if (child is TextNode) append(child.literal) }
+}
+
+/** A web address as an image names one: http or https, and no space or control character. */
+private val WEB_ADDRESS = Regex("^https?://[^\\s\\p{Cntrl}]+$", RegexOption.IGNORE_CASE)
+
+/** [text] with its `%xx` escapes read as UTF-8 bytes, as Java's URLDecoder reads them; null where an escape is not two hex digits or the bytes are not UTF-8. */
+private fun percentDecoded(text: String): String? {
+    if ('%' !in text) return text
+    val bytes = ArrayList<Byte>(text.length)
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (c == '%') {
+            val code = text.substring(i + 1, minOf(i + 3, text.length)).takeIf { it.length == 2 }?.toIntOrNull(16) ?: return null
+            bytes += code.toByte()
+            i += 3
+        } else {
+            for (b in c.toString().encodeToByteArray()) bytes += b
+            i++
+        }
+    }
+    return runCatching { bytes.toByteArray().decodeToString(throwOnInvalidSequence = true) }.getOrNull()
+}

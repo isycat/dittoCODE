@@ -1,5 +1,7 @@
 package ditto.ide
 
+import toolkit.files.path
+import toolkit.files.filePath
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -55,7 +57,7 @@ class KotlinRename(private val editor: CodeEditor, private val document: CodeDoc
         val revision = editor.revision
         return scope.launch {
             val uses = try {
-                KotlinColouring.uses(document.file, text, offset, documents.sourceDirectory, documents.openKotlin())
+                KotlinColouring.uses(document.file.path, text, offset, documents.kotlinSources, documents.openKotlin())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -68,7 +70,7 @@ class KotlinRename(private val editor: CodeEditor, private val document: CodeDoc
                 return@launch
             }
             if (editor.revision != revision) return@launch
-            val here = document.file.toAbsolutePath().normalize()
+            val here = document.file.path
             val ranges = uses.byFile[here].orEmpty()
             if (ranges.isEmpty()) return@launch
             // The use at the caret is the primary selection, as typing follows it.
@@ -211,11 +213,11 @@ class KotlinRename(private val editor: CodeEditor, private val document: CodeDoc
             if (editor.readOnly) return not("${document.name} cannot be changed")
             val text = editor.text
             val revision = editor.revision
-            val uses = KotlinColouring.uses(document.file, text, offset, documents.sourceDirectory, documents.openKotlin())
+            val uses = KotlinColouring.uses(document.file.path, text, offset, documents.kotlinSources, documents.openKotlin())
                 ?: return not("it names nothing the game's code declares")
             if (editor.revision != revision) return not("the code changed meanwhile")
             if (uses.name == newName) return Renamed(null, uses.name, offset, emptyList())
-            val here = document.file.toAbsolutePath().normalize()
+            val here = document.file.path
             val ranges = uses.byFile[here].orEmpty()
             val changed = ArrayList<CodeDocument>()
             val histories = ArrayList<SharedStep.History>()
@@ -259,7 +261,7 @@ class KotlinRename(private val editor: CodeEditor, private val document: CodeDoc
         ): List<SharedStep.History> {
             val changed = ArrayList<SharedStep.History>()
             for ((path, ranges) in uses) {
-                val open = documents.documents.firstOrNull { it.file == path }
+                val open = documents.documents.firstOrNull { it.file.path == path }
                 if (open == null) {
                     onDisk[path] = ranges
                     continue

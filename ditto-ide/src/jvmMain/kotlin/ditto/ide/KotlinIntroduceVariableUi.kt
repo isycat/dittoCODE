@@ -1,5 +1,7 @@
 package ditto.ide
 
+import toolkit.files.path
+import toolkit.files.filePath
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -124,7 +126,7 @@ class KotlinIntroduceVariableUi(
         val revision = editor.revision
         return scope.launch {
             val found = try {
-                KotlinColouring.introduceCandidates(document.file, text, from, to, documents.sourceDirectory, documents.openKotlin())
+                KotlinColouring.introduceCandidates(document.file.path, text, from, to, documents.kotlinSources, documents.openKotlin())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -211,7 +213,7 @@ class KotlinIntroduceVariableUi(
     private fun introduce(candidate: KotlinColouring.IntroduceCandidate, scopeIndex: Int, options: KotlinIntroduceVariable.Options, text: String, revision: Long) {
         work = scope.launch {
             val made = try {
-                KotlinColouring.introduceVariable(document.file, text, candidate.range, scopeIndex, options, documents.sourceDirectory, documents.openKotlin())
+                KotlinColouring.introduceVariable(document.file.path, text, candidate.range, scopeIndex, options, documents.kotlinSources, documents.openKotlin())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -235,7 +237,7 @@ class KotlinIntroduceVariableUi(
                 name(introduced, options)
                 typing = scope.launch {
                     val there = try {
-                        KotlinColouring.introducedTypeWriting(document.file, text, candidate.range, scopeIndex, options, introduced, documents.sourceDirectory, documents.openKotlin())
+                        KotlinColouring.introducedTypeWriting(document.file.path, text, candidate.range, scopeIndex, options, introduced, documents.kotlinSources, documents.openKotlin())
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {

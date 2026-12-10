@@ -1,5 +1,7 @@
 package ditto.ide
 
+import toolkit.files.filePath
+import toolkit.files.path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeEditor
@@ -30,7 +32,7 @@ internal object ModuleChange {
         val onDisk = LinkedHashMap<Path, Pair<String, List<KotlinIntentions.Edit>>>()
         for ((path, change) in files) {
             val (text, edits) = change
-            val open = documents.documents.firstOrNull { it.file == path }
+            val open = documents.documents.firstOrNull { it.file.path == path }
             if (open == null) {
                 onDisk[path] = change
                 continue
@@ -78,7 +80,7 @@ internal object ModuleChange {
     fun written(documents: CodeDocuments, path: Path, before: ByteArray, encoding: TextEncoding, out: String, title: String): Written? {
         val kept = if (encoding.charset != TextCharset.UTF_8 && !encoding.charset.canEncode(out)) TextEncoding.UTF_8 else encoding
         val after = kept.encode(out)
-        return runCatching { CodeDocuments.writeWhole(path, after) }
+        return runCatching { CodeDocuments.writeWhole(path.filePath, after) }
             .onFailure { documents.log.error("Could not write ${path.fileName}: ${it.message}", it) }
             .map { Written(path, before, after, title) }.getOrNull()
     }
@@ -93,7 +95,7 @@ internal object ModuleChange {
 
         private fun swap(from: ByteArray, to: ByteArray) {
             check(Files.readAllBytes(path).contentEquals(from)) { "it changed since" }
-            CodeDocuments.writeWhole(path, to)
+            CodeDocuments.writeWhole(path.filePath, to)
         }
     }
 }

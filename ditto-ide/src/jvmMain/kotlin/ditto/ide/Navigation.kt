@@ -2,8 +2,8 @@
 // (Apache License 2.0, Copyright 2000-2025 JetBrains s.r.o. and contributors). Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide
 
+import toolkit.files.FilePath
 import ditto.ide.code.Place
-import java.nio.file.Path
 
 /**
  * Where the caret was before each jump, to go back to and forward again (the mouse's back and forward buttons; Ctrl+Alt
@@ -15,7 +15,7 @@ import java.nio.file.Path
  */
 class Navigation(private val documents: CodeDocuments) {
     /** A place in a file: where its caret stood. */
-    class Spot(val file: Path, val caret: Place)
+    class Spot(val file: FilePath, val caret: Place)
 
     private val back = ArrayDeque<Spot>()
     private val forward = ArrayDeque<Spot>()

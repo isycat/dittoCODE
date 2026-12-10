@@ -1,13 +1,12 @@
 package ditto.ide.schema
 
-import java.net.URI
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** What the JSON Schema Test Suite's required tests leave out: loops, deep documents, ECMA-262 patterns, bad schemas. */
 class JsonSchemaTest {
-    private val root = URI("https://example.com/schema.json")
+    private val root = SchemaUri("https://example.com/schema.json")
 
     private fun errors(schema: String, instance: String, dialect: Dialect = Dialect.DRAFT2020): List<SchemaError> {
         val registry = SchemaRegistry(dialect)
@@ -65,6 +64,6 @@ class JsonSchemaTest {
         registry.add(root, SchemaRegistry.parse("""{"${'$'}anchor":"a","type":"string"}"""))
         registry.add(root, SchemaRegistry.parse("""{"${'$'}anchor":"a","type":"number"}"""))
         assertEquals(emptyList(), registry.validate(SchemaRegistry.parse("1"), root))
-        assertEquals(emptyList(), registry.validate(SchemaRegistry.parse("1"), URI("$root#a")))
+        assertEquals(emptyList(), registry.validate(SchemaRegistry.parse("1"), SchemaUri("$root#a")))
     }
 }

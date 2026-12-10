@@ -69,7 +69,7 @@ class IdeOpeningTest {
             }
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-opened-pictures.png")) }
             assertEquals(emptyList(), failures.map { it.toString() }, "nothing failed while it opened")
-            assertEquals("README.md", window.front?.file?.fileName?.toString(), "its README shows")
+            assertEquals("README.md", window.front?.file?.name, "its README shows")
             assertTrue(slowest < 1_000_000_000L, "the slowest frame while the directory opened took ${slowest / 1_000_000} ms")
         } } finally {
             Thread.setDefaultUncaughtExceptionHandler(handler)
@@ -86,12 +86,12 @@ class IdeOpeningTest {
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
             scene.frames(5)
             ditto.ide.code.onUi { window.open(file) }
-            scene.renderUntil("the file in front") { window.front?.file == file.toAbsolutePath().normalize() }
+            scene.renderUntil("the file in front") { window.front?.file == file.filePath }
             assertEquals(file.parent.toAbsolutePath().normalize().filePath, window.documents.workspace, "it works in the file's directory")
             // Another file opened now opens beside it, the directory kept.
             val other = directory.resolve("other.txt").also { it.writeText("x\n") }
             ditto.ide.code.onUi { window.open(other) }
-            scene.renderUntil("the other file in front") { window.front?.file == other.toAbsolutePath().normalize() }
+            scene.renderUntil("the other file in front") { window.front?.file == other.filePath }
             assertEquals(file.parent.toAbsolutePath().normalize().filePath, window.documents.workspace)
         }
         window.close()

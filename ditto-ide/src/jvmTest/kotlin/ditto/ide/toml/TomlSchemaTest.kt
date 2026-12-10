@@ -1,7 +1,8 @@
 package ditto.ide.toml
 
+import toolkit.files.filePath
 import ditto.ide.schema.SchemaSource
-import java.net.URI
+import ditto.ide.schema.SchemaUri
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
@@ -20,21 +21,21 @@ class TomlSchemaTest {
     /** SchemaStore as the tests serve it: the catalog's TOML entries and the Cargo manifest's schema; every other URL missing. */
     private val web = mutableMapOf(
         SchemaSource.CATALOG to resource("catalog-toml.json"),
-        URI("https://www.schemastore.org/cargo.json") to resource("cargo.json"),
+        SchemaUri("https://www.schemastore.org/cargo.json") to resource("cargo.json"),
     )
-    private val asked = ArrayList<URI>()
-    private fun schemas(cache: Path? = null) = TomlSchemas(SchemaSource(cache) { uri -> asked += uri; web[uri] })
+    private val asked = ArrayList<SchemaUri>()
+    private fun schemas(cache: Path? = null) = TomlSchemas(SchemaSource(cache?.filePath) { uri -> asked += uri; web[uri] })
 
     private fun marks(text: String, file: Path?, schemas: TomlSchemas = schemas()): List<Pair<String, String>> =
         TomlSyntax.read(text).let { syntax ->
             val tables = TomlTables.of(syntax)
-            TomlChecks.problems(syntax, tables, schema = schemas.problems(syntax, tables, file))
+            TomlChecks.problems(syntax, tables, schema = schemas.problems(syntax, tables, file?.filePath))
         }.map { text.substring(it.start, it.end) to it.message }
 
     @Test fun ownCargoManifestHasNoProblems() {
         val manifest = Path.of(System.getProperty("user.dir")).resolve("../ditto-ide-native/src/native/Cargo.toml").normalize()
         assertEquals(emptyList(), marks(Files.readString(manifest), manifest))
-        assertTrue(URI("https://www.schemastore.org/cargo.json") in asked)
+        assertTrue(SchemaUri("https://www.schemastore.org/cargo.json") in asked)
     }
 
     @Test fun brokenCargoManifestIsMarked() {
@@ -73,7 +74,7 @@ class TomlSchemaTest {
         val plain = text.removeRange(at, at + 1)
         val file = Path.of("/w/Cargo.toml")
         marks("", file, schemas)
-        return schemas.offers(plain, at, file)?.let { found -> found.offers.map { it.label } to plain.substring(found.from, at) }
+        return schemas.offers(plain, at, file?.filePath)?.let { found -> found.offers.map { it.label } to plain.substring(found.from, at) }
     }
 
     @Test fun completesKeysValuesAndTables() {
@@ -90,7 +91,7 @@ class TomlSchemaTest {
 
     @Test fun completionNeverReachesTheWeb() {
         val schemas = schemas()
-        assertEquals(null, schemas.offers("[package]\nna", 12, Path.of("/w/Cargo.toml")))
+        assertEquals(null, schemas.offers("[package]\nna", 12, Path.of("/w/Cargo.toml").filePath))
         assertEquals(emptyList(), asked)
     }
 
@@ -99,9 +100,9 @@ class TomlSchemaTest {
         val file = Path.of("/w/Cargo.toml")
         val text = "[package]\nedition = \"2021\"\n"
         marks(text, file, schemas)
-        val hover = schemas.hover(text, text.indexOf("edition") + 2, file)!!
+        val hover = schemas.hover(text, text.indexOf("edition") + 2, file.filePath)!!
         assertTrue(hover.startsWith("Edition\n\nThe edition key affects which edition your package is compiled with. Cargo will always generate packages via cargo new with"), hover)
-        assertEquals(null, schemas.hover(text, text.indexOf("2021"), file))
+        assertEquals(null, schemas.hover(text, text.indexOf("2021"), file.filePath))
     }
 
     @Test fun offlineAsksOnce() {

@@ -1,5 +1,6 @@
 package ditto.ide.app
 
+import toolkit.files.filePath
 import toolkit.crash.Crashes
 import ditto.ide.code.CodeActions
 import ditto.ide.code.CodeEditor
@@ -100,7 +101,7 @@ class IdeWindowTest {
         // Renamed in the files, its directory too, it keeps the language it was set to.
         val renamed = assertNotNull(reopened.files.rename(directory.resolve("deploy"), "release"))
         assertEquals(ditto.ide.code.languages.YamlLanguage, reopened.front?.editor?.language, "follows its directory's rename")
-        assertEquals(renamed.resolve("settings.conf"), reopened.front?.file)
+        assertEquals(renamed.resolve("settings.conf").filePath, reopened.front?.file)
         // Auto detect sets it back to what its name says, and it opens so again.
         reopened.front!!.chooseLanguage(null)
         assertEquals(Language.PLAIN, reopened.front?.editor?.language)
@@ -163,7 +164,7 @@ class IdeWindowTest {
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-new-file.png")) }
             val made = directory.resolve("notes/Plan.md")
             assertTrue(Files.exists(made), "the file is made")
-            assertEquals(made, workspace.front?.file, "and opens in front")
+            assertEquals(made.filePath, workspace.front?.file, "and opens in front")
             assertNull(workspace.said, "made once, nothing said")
         }
         workspace.close()
@@ -215,7 +216,7 @@ class IdeWindowTest {
         workspace.files.preview(tenets)
         assertEquals(listOf("project-tenets.md"), workspace.tabs.map { it.name }, "the preview replaced the first")
         assertTrue(workspace.previews(workspace.tabs.single()))
-        assertEquals(tenets.toAbsolutePath().normalize(), workspace.front?.file)
+        assertEquals(tenets.filePath, workspace.front?.file)
         val steps = Crashes.context.snapshot().first { it.first == "opening a file" }.second
         assertTrue(steps.any { it.startsWith("open requested: project-tenets.md") }, "the open is on the trail: $steps")
         assertTrue(steps.any { it.startsWith("document made: project-tenets.md") }, "and the document made: $steps")

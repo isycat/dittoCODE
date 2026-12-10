@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import toolkit.files.path
 import ditto.ide.code.CodeActions
 import java.nio.file.Files
 import java.nio.file.Path
@@ -67,7 +68,7 @@ class ReadmePreviewTest {
     fun aKeptOrEditedReadmeStays() {
         write("README.md", "# A game\n")
         val workspace = opened()
-        workspace.files.keep(workspace.tabs.single().file)
+        workspace.files.keep(workspace.tabs.single().file.path)
         workspace.open(write("src/Game.kt", "val a = 1\n"))
         assertEquals(listOf("README.md", "Game.kt"), workspace.tabs.map { it.name }, "kept, as a click in it or a double click keeps it")
 

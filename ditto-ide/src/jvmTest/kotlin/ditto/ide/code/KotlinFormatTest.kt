@@ -1,5 +1,6 @@
 package ditto.ide.code
 
+import toolkit.files.filePath
 import ditto.ide.code.kotlin.KotlinFormat
 import java.nio.file.Files
 import kotlin.random.Random
@@ -23,7 +24,7 @@ class KotlinFormatTest {
         val directory = Files.createTempDirectory("ktlint")
         try {
             Files.writeString(directory.resolve(".editorconfig"), "root = true\n[*.kt]\nindent_size = 2\n")
-            assertEquals("fun main() {\n  val x = 1\n}\n", KotlinFormat.format("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt"), "    ").getOrNull())
+            assertEquals("fun main() {\n  val x = 1\n}\n", KotlinFormat.format("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt").filePath, "    ").getOrNull())
         } finally {
             directory.toFile().deleteRecursively()
         }
@@ -34,7 +35,7 @@ class KotlinFormatTest {
         val directory = Files.createTempDirectory("ktlint")
         try {
             Files.writeString(directory.resolve(".editorconfig"), "root = true\n[*.kt]\nend_of_line = crlf\n")
-            assertEquals("fun main() {\n    val x = 1\n}\n", KotlinFormat.format("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt"), "    ").getOrNull())
+            assertEquals("fun main() {\n    val x = 1\n}\n", KotlinFormat.format("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt").filePath, "    ").getOrNull())
         } finally {
             directory.toFile().deleteRecursively()
         }

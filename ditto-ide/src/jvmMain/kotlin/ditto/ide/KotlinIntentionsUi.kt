@@ -1,5 +1,7 @@
 package ditto.ide
 
+import toolkit.files.path
+import toolkit.files.filePath
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -134,7 +136,7 @@ class KotlinIntentionsUi(
         val text = editor.text
         return scope.launch {
             val actions = try {
-                KotlinColouring.intentions(editor, text, editor.buffer.offsetOf(caret), document.file, documents.sourceDirectory, documents.openKotlin())
+                KotlinColouring.intentions(editor, text, editor.buffer.offsetOf(caret), document.file.path, documents.kotlinSources, documents.openKotlin())
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
