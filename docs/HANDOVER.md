@@ -230,7 +230,8 @@ analysis and the Gradle model stay on the JVM, behind the module bridge. Not a s
     modified/realPath/temporaryDirectory/copy/walk on every store (host 1136b6d, 705a949, caf4db8 → 0.12.0). Next:
     raise the catalog to 0.12.0 and port `ditto/ide/code` first, then the rest (about 60 files use java.nio/java.io;
     `code/kotlin` and `gradle` stay JVM). Trap: `FilePath == Path` compiles and is always false; grep comparisons.
-  - b commonmark-java ported to common Kotlin (`ditto-commonmark`): in progress.
+  - b commonmark-java ported to common Kotlin (`ditto-commonmark`): core 04a5638 (all 652 spec examples match) and
+    extensions 7342e88 on dev; switching ditto-ide onto the port is in progress.
   - c the native main on the host's `runEditor`, packaged as `ditto-ide.exe` by the single-file launcher: open.
   - d Kotlin analysis and the Gradle model served from the JVM through the bridge: open.
   - Done for c/d's base: TextMate engine common (b45a67de), Oniguruma native (981fcce, 0379e3d4).
@@ -249,7 +250,9 @@ analysis and the Gradle model stay on the JVM, behind the module bridge. Not a s
 
 ## 10. Open work and where decisions are recorded
 
-- [backlog.md](backlog.md): every row, open and done (done rows hold the reasons). P0: IDE-NATIVE-START and its
+- [backlog.md](backlog.md): every row, open and done (done rows hold the reasons). Its page:
+  https://claude.ai/artifact/WkL2n8QqLq7HM8e2QLgFJV, made by `scripts/backlog-page.py` (58e9ffe). Every backlog push
+  runs it and republishes the page. P0: IDE-NATIVE-START and its
   steps, IDE-23 (warm start), IDE-24 (all code resolves). P1: IDE-11 (performance targets against VS Code and
   IntelliJ), IDE-30/31 (Gradle resolution and start analysis), IDE-40 (giant files), IDE-92/92b (Markdown Page Down),
   IDE-65 (core multiplatform), host IDE-67..75. Blocked: IDE-77 (animated pictures cost: needs skiko RenderNode
