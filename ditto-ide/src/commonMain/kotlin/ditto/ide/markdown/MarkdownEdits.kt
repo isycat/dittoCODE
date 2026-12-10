@@ -1,5 +1,6 @@
 package ditto.ide.markdown
 
+import ditto.ide.code.span
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
