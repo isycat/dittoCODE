@@ -476,6 +476,6 @@ starts, blocks and lands.
   files: ditto-ide (KotlinAnalysis, JavaFileTypes)
   spec: 'javac compiles a module''s Java together and IntelliJ resolves every top-level class of a file (`Circle` in `Shapes.java`); the analysis found a class by its file''s name alone. Give the compiler, besides the directories, the files declaring a top-level type of another name, at no added cost.'
   accept: 'KotlinJavaSourcesTest: Kotlin using Circle (in Shapes.java) has no errors; the Java conformance cases match with their files as IntelliJ has them.'
-  progress: '01964b0 gave every file (+150 ms per first check on java.base, 1,437 files); 6c587a7 gives the directories plus only the other-named files, found by a byte scan kept per file: check back to the directory-only time, later analyses 5 ms of stats, first scan of 30 MB of Java 55 ms warm.'
-  landed: 6c587a7
+  progress: '01964b0 gave every file (+150 ms per first check on java.base, 1,437 files); 6c587a7 gives the directories plus only the other-named files, found by a byte scan kept per file: check back to the directory-only time, later analyses 5 ms of stats, first scan of 30 MB of Java 55 ms warm. 50dd4c1 keeps the scan in the project''s cache by size and time of change: a fresh JVM pays the walk alone, 30 ms on java.base instead of 330 ms.'
+  landed: 50dd4c1
 ```
