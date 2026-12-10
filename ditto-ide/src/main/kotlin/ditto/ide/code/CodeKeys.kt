@@ -8,9 +8,10 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import toolkit.appshell.keys.KeyChord
+import toolkit.appshell.keys.code
 
 /**
  * A code editor's keys. Each is a command ([CodeKeyCommands]: moving and selecting, carets, lines, editing, folding,
@@ -79,7 +80,7 @@ internal object CodeKeys {
         val ctrl = event.isCtrlPressed || event.isMetaPressed
         // The chord exactly: Ctrl+Alt is AltGr on many keyboards, which types, so the defaults keep off Ctrl+Alt and a letter
         // but for Ctrl+Alt+Shift+J, as IntelliJ's.
-        val chord = CodeChord(event.key.nativeKeyCode, ctrl = ctrl, shift = event.isShiftPressed, alt = event.isAltPressed)
+        val chord = KeyChord(event.key.code, control = ctrl, shift = event.isShiftPressed, alt = event.isAltPressed)
         val command = CodeKeyCommands.of(chord)
         // What the host's keymap answers is its, not these keys'.
         if (command != null && command.id !in editor.keymapCommands) return run(editor, command, state)
