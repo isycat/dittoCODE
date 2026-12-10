@@ -1,7 +1,5 @@
 # IntelliJ's inline cases dittocode's result still differs from (build/conformance/intellij-inline.txt says how).
 # The list only shrinks: a case fixed comes off it, and a case that starts to differ fails the test.
-# Needs Java sources in the IDE's analysis (IDE-JAVA-SOURCES): the case reads a Java class from its flexibleType.1.java.
-inlineVariableOrProperty/flexibleType.kt
 # Deliberate: IntelliJ also deletes `import java.util.*`, which nothing in the file reads before or after; dittocode
 # deletes only the imports the inline itself leaves unread.
 namedFunction/fromIntellij/InferredType.kt

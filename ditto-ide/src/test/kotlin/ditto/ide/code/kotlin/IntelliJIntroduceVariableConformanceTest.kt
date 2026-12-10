@@ -44,10 +44,14 @@ class IntelliJIntroduceVariableConformanceTest {
             val name = corpus.relativize(case).toString()
             val source = case.readText().replace("\r\n", "\n")
             if (source.lines().any { it.startsWith("// IGNORE_K2") }) continue
-            if (name in UNSUPPORTED) continue
             if (name in JDK_NAMES && !jdkSources) continue
             run++
-            val outcome = runCatching { outcome(if ("// WITH_STDLIB" in source) withStdlib else plain, case, source) }.getOrElse { "threw ${it.stackTraceToString().lines().take(6).joinToString("\n    ")}" }
+            // A case with Java beside it has an analysis of its own, its Java its module's ([ConformanceJava]).
+            val java = ConformanceJava.of(case)
+            val outcome = runCatching {
+                if (java.isEmpty()) outcome(if ("// WITH_STDLIB" in source) withStdlib else plain, case, source)
+                else KotlinAnalysis(if ("// WITH_STDLIB" in source) ConformanceJava.classpath(withJava = true) else emptyList(), javaSources = ConformanceJava.root(java)).use { outcome(it, case, source) }
+            }.getOrElse { "threw ${it.stackTraceToString().lines().take(6).joinToString("\n    ")}" }
             if (outcome != null) { differ++; report.append("$name: $outcome\n") } else same++
         } } finally {
             plain.close()
@@ -123,9 +127,6 @@ class IntelliJIntroduceVariableConformanceTest {
         .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }.map { it.toFile() }
 
     private companion object {
-        /** Cases that read what dittoCODE's analysis does not take: Java source. */
-        val UNSUPPORTED = setOf("capturedType.kt")
-
         /** Cases that name a variable by a JDK method's parameter, which the JDK's sources say: left out where it has none. */
         val JDK_NAMES = setOf("explicateTypeArguments/NestedCall.kt", "explicateTypeArguments/DeeperNestedCall.kt")
         val jdkSources = JdkParameterNames.sources(java.io.File(System.getProperty("java.home"))) != null

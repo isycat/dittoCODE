@@ -54,6 +54,9 @@ class MarkdownLook(
 
     val keyFontSize = 11f
 
+    /** Each font's family as the system knows it, for its metrics. */
+    val families: Map<FontFamily, String> = mapOf(body to bodyFamilyName, code to codeFamilyName, key to keyFamilyName)
+
     /** This look with text [size] pixels tall, as a block whose font size differs (GitHub's footnotes) is set. */
     fun sized(size: Float): MarkdownLook = MarkdownLook(
         dark, background, foreground, link, inlineCode, inlineCodeBackground, quoteBorder, codeBlockBackground,

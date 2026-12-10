@@ -1,6 +1,10 @@
 package ditto.ide.markdown
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.isSpecified
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
@@ -20,7 +24,7 @@ internal object CssText {
      * A font's ascent and descent at a size, exact and as Chromium rounds them, its x-height and the width of its
      * space, in pixels.
      */
-    class Metrics(val ascent: Float, val descent: Float, val xHeight: Float, val space: Float) {
+    class Metrics(val ascent: Float, val descent: Float, val xHeight: Float, val space: Float, val leading: Float = 0f) {
         val roundedAscent: Int = ascent.roundToInt()
         val roundedDescent: Int = descent.roundToInt()
 
@@ -68,8 +72,74 @@ internal object CssText {
     fun metrics(family: String, size: Float): Metrics = metrics.getOrPut(family to size) {
         val font = Font(face(family), size)
         val metrics = font.metrics
-        Metrics(-metrics.ascent, metrics.descent, metrics.xHeight, font.measureTextWidth(" "))
+        Metrics(-metrics.ascent, metrics.descent, metrics.xHeight, font.measureTextWidth(" "), metrics.leading)
     }
+
+    /**
+     * The pixel row, from the top of a line Compose lays out with no line height of its own, its glyphs stand on: the
+     * line of [text] from [start] to [end] in [style], [families] naming its fonts, [placeholders] its inline objects,
+     * [scale] device pixels to a CSS pixel. Skia draws a line's glyphs its runs' greatest ascent and half leading
+     * (raised by a run's baseline shift) below its top, and each glyph snaps to the whole pixel nearest that; the
+     * baseline Compose reports is figured from the line's height rounded to whole pixels and lies up to a pixel away.
+     * A character none of its run's font has is set in the system's fallback for it, as Skia picks it.
+     */
+    fun glyphBaseline(
+        text: AnnotatedString, start: Int, end: Int, style: TextStyle, families: Map<FontFamily, String>,
+        placeholders: List<AnnotatedString.Range<*>>, scale: Float,
+    ): Int {
+        val spans = text.spanStyles.filter { it.start < end && it.end > start && (it.item.fontFamily != null || it.item.fontSize.isSpecified || it.item.baselineShift != null) }
+        val cuts = sortedSetOf(start, end)
+        for (span in spans) {
+            cuts += span.start.coerceIn(start, end)
+            cuts += span.end.coerceIn(start, end)
+        }
+        val baseName = style.fontFamily?.let(families::get) ?: generic(SANS_SERIF)
+        var above = Float.NEGATIVE_INFINITY
+        var from = start
+        for (to in cuts) {
+            if (to <= from) continue
+            var name = baseName
+            var size = style.fontSize.value
+            var shift = style.baselineShift?.multiplier ?: 0f
+            for (span in spans) if (span.start <= from && span.end >= to) {
+                span.item.fontFamily?.let { name = families[it] ?: name }
+                val spanSize = span.item.fontSize
+                if (spanSize.isSp) size = spanSize.value else if (spanSize.isEm) size *= spanSize.value
+                span.item.baselineShift?.let { shift = it.multiplier }
+            }
+            val px = size * scale
+            val own = face(name)
+            var held = false
+            var i = from
+            while (i < to) {
+                val c = Character.codePointAt(text, i)
+                val at = i
+                i += Character.charCount(c)
+                // An inline object is a placeholder, no glyph of the run's.
+                if (placeholders.any { at >= it.start && at < it.end }) continue
+                held = true
+                // ASCII is in every font; only characters beyond a run's font can raise the line.
+                if (c < 0x80 || Character.isWhitespace(c) || Character.getType(c) == Character.FORMAT.toInt()) continue
+                if (own != null && own.getUTF32Glyph(c) != 0.toShort()) continue
+                val fallback = fallback(name, c) ?: continue
+                above = maxOf(above, metrics(fallback, px).let { it.ascent + it.leading / 2f } + shift * px)
+            }
+            if (held) above = maxOf(above, metrics(name, px).let { it.ascent + it.leading / 2f } + shift * px)
+            from = to
+        }
+        if (above == Float.NEGATIVE_INFINITY) above = metrics(baseName, style.fontSize.value * scale).let { it.ascent + it.leading / 2f }
+        return above.roundToInt()
+    }
+
+    private const val SANS_SERIF = "sans-serif"
+
+    private val fallbacks = ConcurrentHashMap<Pair<String, Int>, String>()
+
+    /** The family Skia falls back to for [codePoint] in a line of [family], as its paragraphs ask the system. */
+    private fun fallback(family: String, codePoint: Int): String? = fallbacks.getOrPut(family to codePoint) {
+        val tag = java.util.Locale.getDefault().toLanguageTag()
+        FontMgr.default.matchFamilyStyleCharacter(family, FontStyle.NORMAL, arrayOf(tag), codePoint)?.also { faces.putIfAbsent(it.familyName, Face(it)) }?.familyName ?: ""
+    }.ifEmpty { null }
 
     /** How a line [lineHeight] tall of [family] at [size] shares its extra height, so its baseline is Chromium's. */
     fun lineHeightStyle(family: String, size: Float, lineHeight: Float): LineHeightStyle {

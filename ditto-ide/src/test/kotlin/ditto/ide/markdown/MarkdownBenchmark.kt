@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test
 /**
  * Measures Markdown off the screen at 1920 × 1080: reading the editor's own document (84 KB), and ten of it, as the
  * live view reads the text again after each key; the live view opening on it, and a key typed in a paragraph halfway
- * down until the frame showing it is drawn. Runs only when asked: `-Pditto.ide.bench=true`.
+ * down until the frame showing it is drawn, and Page Down and Up from the top. Runs only when asked: `-Pditto.ide.bench=true`.
  */
 class MarkdownBenchmark {
     private val document = Path.of(System.getProperty("user.dir")).resolve("src/test/resources/conformance/editor.md").readText()
@@ -33,6 +33,15 @@ class MarkdownBenchmark {
     private fun typed(scene: OffScreenScene, c: Char) {
         val native = java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_TYPED, 0, 0, java.awt.event.KeyEvent.VK_UNDEFINED, c)
         scene.sendKeyEvent(KeyEvent(Key(0), KeyEventType.Unknown, c.code, nativeEvent = native))
+    }
+
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    private fun pressed(scene: OffScreenScene, key: Key, code: Int) {
+        val canvas = java.awt.Canvas()
+        val down = java.awt.event.KeyEvent(canvas, java.awt.event.KeyEvent.KEY_PRESSED, 0, 0, code, java.awt.event.KeyEvent.CHAR_UNDEFINED)
+        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyDown, nativeEvent = down))
+        val up = java.awt.event.KeyEvent(canvas, java.awt.event.KeyEvent.KEY_RELEASED, 0, 0, code, java.awt.event.KeyEvent.CHAR_UNDEFINED)
+        scene.sendKeyEvent(KeyEvent(key, KeyEventType.KeyUp, nativeEvent = up))
     }
 
     @Test
@@ -79,6 +88,17 @@ class MarkdownBenchmark {
                     }
                     report.append("  key to frame: ${timesOf(keys)} (${editor.text.length - text.length} of 200 keys reached the text)\n")
                     report.append("  key to frame, the thread's own time: ${timesOf(cpu)}\n")
+                    // Page Down from the top, as reading does: each key until the frame showing the next page is drawn.
+                    editor.selectOne(editor.buffer.placeOf(0))
+                    repeat(10) { time += 16_666_667L; scene.render(time).close() }
+                    val pages = (0 until 60).map { i ->
+                        val at = System.nanoTime()
+                        pressed(scene, if (i < 30) Key.PageDown else Key.PageUp, if (i < 30) java.awt.event.KeyEvent.VK_PAGE_DOWN else java.awt.event.KeyEvent.VK_PAGE_UP)
+                        time += 16_666_667L
+                        scene.render(time).close()
+                        System.nanoTime() - at
+                    }
+                    report.append("  Page Down/Up to frame: ${timesOf(pages)}\n")
                     val idle = (0 until 60).map { val at = System.nanoTime(); time += 16_666_667L; scene.render(time).close(); System.nanoTime() - at }
                     report.append("  frame with nothing changed: ${timesOf(idle)}\n")
                 } finally {

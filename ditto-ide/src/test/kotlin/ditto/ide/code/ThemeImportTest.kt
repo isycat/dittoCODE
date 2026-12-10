@@ -124,7 +124,8 @@ class ThemeImportTest {
                 val editor = CodeEditor(text, language)
                 CodeScene(editor, theme, width = 1400, height = 900).use { scene ->
                     editor.selectOne(Place(20, 4))
-                    editor.scrollY = if (file == "slang" || file == "kotlin") 18f * 16f else 0f
+                    val scroll = if (file == "slang" || file == "kotlin") 18f * 16f else 0f
+                    editor.scrollY = scroll
                     var image = scene.render()
                     // Grammars are made ready off the interface's thread, then slow ones read a slice a frame: draw
                     // until they have caught up.
@@ -139,6 +140,15 @@ class ThemeImportTest {
                         assertTrue(editor.folds.given, "$name $file has its fold regions")
                         image = scene.render()
                     }
+                    // The frames drawn so far differ from run to run: scroll again once the regions have folded (where
+                    // it stood after folding depended on when they came), draw until nothing still moves, then show the
+                    // caret afresh, as a key does, since it blinks on the scene's clock.
+                    editor.scrollY = scroll
+                    repeat(600) { if (scene.wantsFrame) scene.render().close() }
+                    editor.selectOne(Place(19, 0))
+                    scene.render().close()
+                    editor.selectOne(Place(20, 4))
+                    image = scene.render()
                     scene.save(image, captures.resolve("theme-$name-$file.png"))
                 }
             }
