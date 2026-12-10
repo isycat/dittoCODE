@@ -1,7 +1,7 @@
 # Key preset sources
 
 The keymaps dittoCODE's key presets are made from (KeyPresetsTest, `ditto.ide.keys.KeyPresetSources`), fetched
-2026-12-09, unchanged. IntelliJ's are in ditto-ide-module/src/main/resources/ditto/ide/keys/intellij (`IntelliJKeys`, which a
+2026-12-09, unchanged. IntelliJ's are in ditto-ide-module/src/jvmMain/resources/ditto/ide/keys/intellij (`IntelliJKeys`, which a
 program also reads a person's own IntelliJ keymap over); VS Code's are here.
 
 | File | What it is | From | SHA-256 |
