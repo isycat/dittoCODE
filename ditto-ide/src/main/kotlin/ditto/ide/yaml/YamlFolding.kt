@@ -24,12 +24,17 @@ import ditto.ide.yaml.YamlTokenTypes.TEXT
 object YamlFolding : FoldingProvider {
     override fun regions(given: CharSequence): List<FoldRegion> = regions(given, SIDE_BY_SIDE)
 
-    /** The regions, a node of [sideBySide] composite children or more having them read side by side in parts of that many. */
-    internal fun regions(given: CharSequence, sideBySide: Int): List<FoldRegion> {
+    /**
+     * The regions, a node of [sideBySide] composite children or more having them read side by side in parts of that many;
+     * a text with a block collection of [minPart] characters or more read in up to [parts] parts side by side ([YamlParts]).
+     */
+    internal fun regions(given: CharSequence, sideBySide: Int, parts: Int = PARTS, minPart: Int = MIN_PART): List<FoldRegion> {
         // Read where it lies, with no copy: a huge file's copy would be one more of its size at each pass.
         val text = given
         // A pass over a text that has changed since stops where it is.
         val cancelled = (given as? ditto.ide.code.LinesText)?.let { lines -> { lines.ensureActive() } } ?: {}
+        // The text around the parts is read on one thread: worth it only where the parts are most of the text.
+        if (text.length >= 2 * minPart) YamlParts.cuts(text, parts, minPart)?.takeIf { it.span >= text.length / 4 * 3 }?.let { cuts -> inParts(text, cuts, cancelled, sideBySide)?.let { return it } }
         val root = YamlParser(YamlBuilder(text, cancelled)).parse() as YamlNode.Composite
         val walk = Walk(root.tree, text, cancelled, sideBySide)
         // Documents stand only under the file (YamlParser.parseFile).
@@ -38,15 +43,132 @@ object YamlFolding : FoldingProvider {
     }
 
     /**
+     * The regions of [text] read in parts side by side, cut at [YamlParts.Cuts]: each part between the collection's
+     * second child and its last cut read alone, with the line after it (so that its last child ends as it does in the
+     * whole text: where the next child's line starts may end it); the text before the first cut read with that line,
+     * for the regions that end there; and the text with the parts left out read as one, for the regions around them
+     * and after them. Null where a cut does not hold (the lexer reads on from the part before it otherwise than it reads
+     * from the cut), or a part does not read as the collection's children.
+     */
+    internal fun inParts(text: CharSequence, cuts: YamlParts.Cuts, cancelled: () -> Unit, sideBySide: Int): List<FoldRegion>? {
+        val at = cuts.at
+        val first = at.first()
+        val last = at.last()
+        // Regions ending in the indent of the first cut's line end before it, as its child starts after that.
+        val indent = cuts.indent
+        // Where the line at a cut ends, read through a part's own reader.
+        fun lineEnd(base: CharSequence, cut: Int): Int {
+            var i = cut
+            while (i < base.length && base[i] != '\n') i++
+            return minOf(i + 1, base.length)
+        }
+        class Part(val regions: List<FoldRegion>, val children: Int = 0)
+        // Task 0 reads the text before the first cut, task 1 the text without the parts, task k > 1 the part from cut k-2 to cut k-1.
+        var start: YamlNode.Composite? = null
+        var startTokens: YamlTokens? = null
+        var rest: YamlNode.Composite? = null
+        var collection = -1
+        // Once one part does not hold, the others stop.
+        val given = cancelled
+        val abandoned = java.util.concurrent.atomic.AtomicBoolean()
+        val cancelled = {
+            given()
+            if (abandoned.get()) throw Abandoned()
+        }
+        fun part(task: Int): Part? {
+            // Each part reads the text through a reader of its own.
+            val base = ownReader(text)
+            return when (task) {
+                0 -> {
+                    val view = YamlParts.From(base, 0)
+                    val tokens = YamlTokens(view, cancelled, lineEnd(base, first), checkAt = first)
+                    if (!tokens.readsOn) return null
+                    startTokens = tokens
+                    start = YamlParser(YamlBuilder(view, cancelled, tokens)).parse() as YamlNode.Composite
+                    Part(emptyList())
+                }
+                1 -> {
+                    // Read on from the first cut, the lexer reads as from the last; up to it, as the whole text's lexer.
+                    val joined = YamlParts.Without(base, first, last)
+                    val tokens = YamlTokens(joined, cancelled, checkAt = first)
+                    val before = startTokens!!
+                    if (!tokens.readsOn || !tokens.sameBefore(before, first) || !tokens.atCheck!!.sameState(before.atCheck!!)) return null
+                    val root = YamlParser(YamlBuilder(joined, cancelled, tokens)).parse() as YamlNode.Composite
+                    // The collection the cuts are between: the parent of the child that starts at the first cut.
+                    collection = YamlParts.collectionAt(root.tree, first, cuts.child) ?: return null
+                    rest = root
+                    Part(emptyList())
+                }
+                else -> {
+                    val from = at[task - 2]
+                    val to = at[task - 1]
+                    val view = YamlParts.From(base, from)
+                    val tokens = YamlTokens(view, cancelled, lineEnd(base, to) - from, checkAt = to - from)
+                    if (!tokens.readsOn) return null
+                    val root = YamlParser(YamlBuilder(view, cancelled, tokens)).parse() as YamlNode.Composite
+                    val children = YamlParts.children(root.tree, cuts.child, indent, to - from) ?: return null
+                    // Its document is the whole text's, folded with the rest; the child after it, the next part's.
+                    val regions = Walk(root.tree, view, cancelled, sideBySide, shift = from).regions(0)
+                    while (regions.isNotEmpty() && regions.last().start >= to) regions.removeLast()
+                    Part(regions, children)
+                }
+            }
+        }
+        // The text around the parts first: small, and where a cut most often does not hold (a change to the text's shape).
+        part(0) ?: return null
+        part(1) ?: return null
+        val read = try {
+            java.util.stream.IntStream.range(2, at.size + 1).parallel().mapToObj { task ->
+                try {
+                    part(task).also { if (it == null) abandoned.set(true) }
+                } catch (failure: Throwable) {
+                    abandoned.set(true)
+                    throw failure
+                }
+            }.toList()
+        } catch (_: Abandoned) {
+            return null
+        }
+        if (read.any { it == null }) return null
+        val tree = rest!!.tree
+        val walk = Walk(tree, YamlParts.Without(text, first, last), cancelled, sideBySide)
+        walk.documents = rest!!.children.count { it.type === YamlElements.DOCUMENT }
+        walk.collection = collection
+        walk.added = read.sumOf { it!!.children }
+        val gap = last - first
+        val around = walk.regions(0)
+        // Before the first cut: those ending there, read with its line, and those around the parts, in the order they start.
+        val before = Walk(start!!.tree, text, cancelled, sideBySide).also { it.documents = walk.documents }.regions(0).filter { it.start < first && it.end <= first + indent }
+        val enclosing = around.filter { it.start < first && it.end > first + indent }.map { it.copy(end = it.end + gap) }
+        val out = ArrayList<FoldRegion>()
+        var i = 0
+        var j = 0
+        while (i < before.size || j < enclosing.size) {
+            // An enclosing region goes before one that starts where it does: it holds it.
+            if (j < enclosing.size && (i == before.size || enclosing[j].start <= before[i].start)) out += enclosing[j++] else out += before[i++]
+        }
+        for (part in read) out += part!!.regions
+        for (region in around) if (region.start >= first) out += region.copy(start = region.start + gap, end = region.end + gap)
+        return out
+    }
+
+    /** A part read side by side stopped, as another did not hold. */
+    private class Abandoned : RuntimeException(null, null, false, false)
+
+    /**
      * The regions under the tree's composite nodes, read from its arrays with no node made but for a region's
      * placeholder; a node with many children has them read side by side on the common pool, in order.
      */
-    private class Walk(val tree: YamlTree, val text: CharSequence, val cancelled: () -> Unit, val sideBySide: Int) {
+    private class Walk(val tree: YamlTree, val text: CharSequence, val cancelled: () -> Unit, val sideBySide: Int, val shift: Int = 0) {
         var documents = 0
+        // A collection some of whose children were read apart ([inParts]), and how many: counted in its placeholder.
+        var collection = -1
+        var added = 0
         val tokens = tree.tokens
         val comment = YamlKinds.of(COMMENT)
 
-        fun regions(node: Int): List<FoldRegion> = ArrayList<FoldRegion>().also { collect(node, it) }
+        /** The regions under [node], each moved on by [shift]. */
+        fun regions(node: Int): MutableList<FoldRegion> = ArrayList<FoldRegion>().also { collect(node, it) }
 
         fun type(node: Int): YamlType = YamlKinds.type(tree.kinds[node].toInt())
 
@@ -57,12 +179,12 @@ object YamlFolding : FoldingProvider {
             if (end - start < 2) return
             val type = type(node)
             if (type === YamlElements.DOCUMENT) {
-                if (documents > 1) out += FoldRegion(start, end, "---")
+                if (documents > 1) out += FoldRegion(start + shift, end + shift, "---")
             } else if (type in SCALARS && multiline(node, type, start, end) ||
                 type === YamlElements.KEY_VALUE_PAIR && valueOf(node).let { it >= 0 && type(it) in COMPOUND } ||
                 type === YamlElements.SEQUENCE_ITEM && itemValueOf(node).let { it >= 0 && type(it) in COMPOUND }
             ) {
-                out += FoldRegion(start, end, placeholder(nodeOf(node), text))
+                out += FoldRegion(start + shift, end + shift, placeholder(nodeOf(node), text) { if (it is YamlNode.Composite && it.id == collection) added else 0 })
             }
             children(node, out)
         }
@@ -96,7 +218,7 @@ object YamlFolding : FoldingProvider {
                         c.next()
                     }
                 }
-                if (count > 2) order += FoldRegion(first, last, "# ...")
+                if (count > 2) order += FoldRegion(first + shift, last + shift, "# ...")
                 if (!c.at()) break
                 if (c.composite) {
                     order += c.child
@@ -117,7 +239,7 @@ object YamlFolding : FoldingProvider {
             val found = java.util.stream.IntStream.range(0, parts).parallel().mapToObj { p ->
                 val part = ArrayList<FoldRegion>()
                 // Each part reads the text through a reader of its own.
-                val walk = Walk(tree, (text as? ditto.ide.code.LinesText)?.reader() ?: text, cancelled, sideBySide).also { it.documents = documents }
+                val walk = Walk(tree, ownReader(text), cancelled, sideBySide, shift).also { it.documents = documents; it.collection = collection; it.added = added }
                 for (i in cuts[p] until cuts[p + 1]) order[i].let { if (it is FoldRegion) part += it else walk.collect(it as Int, part) }
                 part
             }.toList()
@@ -194,8 +316,21 @@ object YamlFolding : FoldingProvider {
         fun nodeOf(node: Int): YamlNode.Composite = YamlNode.Composite(tree, node, tree.parents[node].let { if (it < 0) null else nodeOf(it) })
     }
 
+    /** [text] read through a reader of its own, where it is read side by side. */
+    private fun ownReader(text: CharSequence): CharSequence = when (text) {
+        is ditto.ide.code.LinesText -> text.reader()
+        is YamlParts.From -> text.reader(::ownReader)
+        is YamlParts.Without -> text.reader(::ownReader)
+        else -> text
+    }
+
     // How many composite children a node has before they are collected side by side, in parts of this many.
     private const val SIDE_BY_SIDE = 4096
+
+    // Parts a big text is read in side by side, and the fewest characters each holds.
+    // One core reads nothing side by side.
+    private val PARTS = Runtime.getRuntime().availableProcessors().let { if (it < 2) 0 else 2 * it }
+    private const val MIN_PART = 1 shl 20
 
     private fun isValue(node: YamlNode) = node.type in YamlElements.VALUES
 
@@ -211,24 +346,24 @@ object YamlFolding : FoldingProvider {
     /** A sequence item's value: the first value under it (PsiTreeUtil.findChildOfType, which looks at every depth). */
     private fun itemValue(node: YamlNode): YamlNode? = node.descendants().drop(1).firstOrNull(::isValue)
 
-    private fun placeholder(node: YamlNode?, text: CharSequence): String = when {
+    private fun placeholder(node: YamlNode?, text: CharSequence, added: (YamlNode) -> Int = { 0 }): String = when {
         node == null -> "..."
         node.type === YamlElements.DOCUMENT -> "---"
         node.type === COMMENT -> "# ..."
         node.type in SCALARS -> normalise(textValue(node, text))
-        node.type === YamlElements.ARRAY -> "[${items(node)}]"
-        node.type === YamlElements.SEQUENCE -> "<${items(node)}>"
+        node.type === YamlElements.ARRAY -> "[${items(node, added(node))}]"
+        node.type === YamlElements.SEQUENCE -> "<${items(node, added(node))}>"
         node.type === YamlElements.MAPPING || node.type === YamlElements.HASH -> {
-            val size = node.children.count { it.type === YamlElements.KEY_VALUE_PAIR }
+            val size = node.children.count { it.type === YamlElements.KEY_VALUE_PAIR } + added(node)
             "{$size ${if (size == 1) "key" else "keys"}}"
         }
-        node.type === YamlElements.KEY_VALUE_PAIR -> normalise(keyText(node, text)) + ": " + placeholder(keyValueValue(node), text)
-        node.type === YamlElements.SEQUENCE_ITEM -> "- " + placeholder(itemValue(node), text)
+        node.type === YamlElements.KEY_VALUE_PAIR -> normalise(keyText(node, text)) + ": " + placeholder(keyValueValue(node), text, added)
+        node.type === YamlElements.SEQUENCE_ITEM -> "- " + placeholder(itemValue(node), text, added)
         else -> "..."
     }
 
-    private fun items(node: YamlNode): String {
-        val size = node.children.count { it.type === YamlElements.SEQUENCE_ITEM }
+    private fun items(node: YamlNode, added: Int): String {
+        val size = node.children.count { it.type === YamlElements.SEQUENCE_ITEM } + added
         return "$size ${if (size == 1) "item" else "items"}"
     }
 
