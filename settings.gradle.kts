@@ -59,5 +59,7 @@ include(":ditto-ide-native")
 include(":ditto-ide-services")
 // Oniguruma built for the native targets: the TextMate grammars' expressions in a native dittoCODE.
 include(":ditto-ide-oniguruma")
+// The TextMate engine, for the JVM and native.
+include(":ditto-ide-textmate")
 include(":ditto-ide-module")
 include(":ditto-ide-app")

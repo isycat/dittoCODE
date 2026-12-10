@@ -1,11 +1,8 @@
 package ditto.ide.textmate
 
-import org.jcodings.specific.UTF8Encoding
-import org.joni.Option
-import org.joni.Regex
-import org.joni.Syntax
-import org.joni.WarnCallback
-import org.joni.exception.JOniException
+import kotlin.jvm.JvmField
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 /** A capture of a match, its [start] and [end] in UTF-16 units of the line, as VS Code's scanner gives them. */
 class Capture(@JvmField val start: Int, @JvmField val end: Int) {
@@ -30,9 +27,9 @@ class OnigString(val content: String) {
         var size = 0
         var i = 0
         while (i < length) {
-            val cp = content.codePointAt(i)
+            val cp = codePointAt(content, i)
             size += width(cp)
-            i += Character.charCount(cp)
+            i += if (cp >= 0x10000) 2 else 1
         }
         if (size == length) {
             bytes = ByteArray(length) { content[it].code.toByte() }
@@ -47,8 +44,8 @@ class OnigString(val content: String) {
             var b = 0
             i = 0
             while (i < length) {
-                val cp = content.codePointAt(i)
-                val units = Character.charCount(cp)
+                val cp = codePointAt(content, i)
+                val units = if (cp >= 0x10000) 2 else 1
                 val width = width(cp)
                 when (width) {
                     1 -> out[b] = cp.toByte()
@@ -85,6 +82,16 @@ class OnigString(val content: String) {
         }
     }
 
+    /** The code point at [i] of [text], as Java's String.codePointAt reads it: a surrogate without its pair stands alone. */
+    private fun codePointAt(text: String, i: Int): Int {
+        val high = text[i]
+        if (high.isHighSurrogate() && i + 1 < text.length) {
+            val low = text[i + 1]
+            if (low.isLowSurrogate()) return 0x10000 + ((high.code - 0xD800) shl 10) + (low.code - 0xDC00)
+        }
+        return high.code
+    }
+
     private fun width(cp: Int): Int = when {
         cp < 0x80 -> 1
         cp < 0x800 -> 2
@@ -107,11 +114,11 @@ class ScanResult(@JvmField val index: Int, @JvmField val captures: Array<Capture
 /**
  * Several regular expressions searched together, as VS Code's Oniguruma scanner searches a rule's patterns: the match
  * that begins first wins, the earlier expression where two begin at once. Expressions are Oniguruma's (Ruby syntax,
- * captures for named groups too), read by joni; one that fails to compile never matches, as in VS Code, where the
- * grammar's other patterns still work.
+ * captures for named groups too), read by joni where there is one (the JVM), else by Oniguruma; one that fails to
+ * compile never matches, as in VS Code, where the grammar's other patterns still work.
  */
 class OnigScanner(sources: List<String>) {
-    private val regexes: Array<Regex?> = Array(sources.size) { i -> compile(sources[i]) }
+    private val regexes: Array<JoniExpression?> = Array(sources.size) { i -> compile(sources[i]) }
 
     /**
      * For each expression joni cannot read, Oniguruma's own compiled copy of it; null where joni reads it. They are let
@@ -124,7 +131,7 @@ class OnigScanner(sources: List<String>) {
      * VS Code makes unmatchable), the same expression without them, which joni searches far faster where it can see
      * the rest is anchored; used only on lines without the unmatchable character itself, where it finds the same.
      */
-    private val fast: Array<Regex?> = Array(sources.size) { i -> withoutNeverBranches(sources[i])?.let(::compile) }
+    private val fast: Array<JoniExpression?> = Array(sources.size) { i -> withoutNeverBranches(sources[i])?.let(::compile) }
 
     /** Which expressions begin with or depend on where the search starts (`\G`), whose results cannot be reused. */
     private val anchored = BooleanArray(sources.size) { "\\G" in sources[it] }
@@ -162,18 +169,14 @@ class OnigScanner(sources: List<String>) {
             val limit: Int
             if (regex != null) {
                 val chosen = fast[i]?.takeIf { !string.hasNever } ?: regex
-                val matcher = chosen.matcher(bytes, 0, bytes.size)
-                at = try {
-                    matcher.search(start, range, Option.NONE)
-                } catch (_: JOniException) {
-                    -1
-                }
-                captures = if (at >= 0) captures(string, matcher.eagerRegion, at, matcher.end) else null
+                val found = Joni.search(chosen, bytes, start, range)
+                at = found?.get(0) ?: -1
+                captures = found?.let { captures(string, it) }
                 limit = range
             } else {
                 val found = Oniguruma.search(native[i]!!, bytes, start)
                 at = found?.get(0) ?: -1
-                captures = found?.let { pairs -> Array(pairs.size / 2) { g -> if (pairs[2 * g] < 0) Capture(0, 0) else Capture(string.charOffset(pairs[2 * g]), string.charOffset(pairs[2 * g + 1])) } }
+                captures = found?.let { captures(string, it) }
                 limit = bytes.size
             }
             val record = last ?: Last(0, 0, null).also { lasts[i] = it }
@@ -191,14 +194,9 @@ class OnigScanner(sources: List<String>) {
         return if (bestIndex < 0) null else ScanResult(bestIndex, bestCaptures!!)
     }
 
-    private fun captures(string: OnigString, region: org.joni.Region?, begin: Int, end: Int): Array<Capture> {
-        if (region == null) return arrayOf(Capture(string.charOffset(begin), string.charOffset(end)))
-        return Array(region.numRegs) { g ->
-            val b = region.getBeg(g)
-            val e = region.getEnd(g)
-            if (b < 0) Capture(0, 0) else Capture(string.charOffset(b), string.charOffset(e))
-        }
-    }
+    /** Each capture's byte offsets ([pairs]: start and end, -1 for one that took nothing) as the line's UTF-16 ones. */
+    private fun captures(string: OnigString, pairs: IntArray): Array<Capture> =
+        Array(pairs.size / 2) { g -> if (pairs[2 * g] < 0) Capture(0, 0) else Capture(string.charOffset(pairs[2 * g]), string.charOffset(pairs[2 * g + 1])) }
 
     companion object {
         /** The character VS Code puts where an anchor is not allowed, so that it never matches. */
@@ -280,28 +278,25 @@ class OnigScanner(sources: List<String>) {
             }
             if (removals.isEmpty()) return null
             val out = StringBuilder(source)
-            for (range in removals.sortedByDescending { it.first }) out.delete(range.first, range.last + 1)
+            for (range in removals.sortedByDescending { it.first }) out.deleteRange(range.first, range.last + 1)
             return out.toString()
         }
 
-        private val compiled = java.util.concurrent.ConcurrentHashMap<String, Any>()
+        private val compiledLock = SynchronizedObject()
+        private val compiled = HashMap<String, Any>()
         private val FAILED = Any()
 
-        /** [source] compiled, once for every grammar that uses it; null where joni cannot read it. */
-        fun compile(source: String): Regex? {
-            // End patterns with back-references make one expression per text they closed; the cache never grows without bound.
-            if (compiled.size > 20_000) compiled.clear()
-            val found = compiled.getOrPut(source) {
-                try {
-                    val bytes = source.toByteArray(Charsets.UTF_8)
-                    Regex(bytes, 0, bytes.size, Option.CAPTURE_GROUP, UTF8Encoding.INSTANCE, Syntax.DEFAULT, WarnCallback.NONE)
-                } catch (_: JOniException) {
-                    FAILED
-                } catch (_: RuntimeException) {
-                    FAILED
-                }
+        /** [source] compiled, once for every grammar that uses it; null where joni cannot read it (or there is no joni). */
+        fun compile(source: String): JoniExpression? {
+            synchronized(compiledLock) { compiled[source] }?.let { return it as? JoniExpression }
+            // Compiled outside the lock, as threads warming other grammars compile at once; a race compiles one twice.
+            val made = Joni.compile(source) ?: FAILED
+            synchronized(compiledLock) {
+                // End patterns with back-references make one expression per text they closed; the cache never grows without bound.
+                if (compiled.size > 20_000) compiled.clear()
+                compiled[source] = made
             }
-            return found as? Regex
+            return made as? JoniExpression
         }
     }
 }
