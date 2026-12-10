@@ -20,6 +20,7 @@
 //   makes <project> <compilation> <file it makes: its classes' directories, its jar>
 //   sees <project> <compilation> <compilation whose internals it sees>
 //   plugin <project> <compilation> <a compiler plugin's option: <id>:<key>=<value>>
+//   make <project> <compilation> <task> <a file on its classpath the task makes, not its code's: generated classes, a cinterop's klib>
 //   failure <project> <configuration> <why>
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -216,12 +217,27 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                 .findAll { it != null && it.hasProperty('destinationDirectory') }
                 .collect { it.destinationDirectory.get().asFile.absoluteFile.toPath() }
             def given = new LinkedHashSet<File>()
-            classpaths().each { if (it != null) given.addAll(it.files*.absoluteFile) }
+            def collections = classpaths().findAll { it != null }
+            collections.each { given.addAll(it.files*.absoluteFile) }
             given.each { file ->
                 if (!(file in read) && !compiled.any { file.toPath().startsWith(it) }) line('classpath', project.path, id, file.absolutePath)
             }
+            made(project, id, collections, read + given, compiled, line)
         } catch (Exception failure) {
             line('failure', project.path, "${id} compile tasks", failure.message ?: failure.toString())
+        }
+    }
+
+    // The tasks of the project that make files of a compilation's classpath ([files]) other than its code's classes and
+    // jars ([compiled], its archives): generated classes, a cinterop's klib. A terminal's build runs them before it
+    // compiles; the IDE runs them after it reads the model, as files a checkout not yet built lacks.
+    private static void made(Project project, String id, Collection collections, Set<File> files, Collection compiled, Closure line) {
+        def tasks = new LinkedHashSet()
+        collections.each { tasks.addAll(it.buildDependencies.getDependencies(null)) }
+        tasks.findAll { it.project == project && !(it instanceof org.gradle.api.tasks.bundling.AbstractArchiveTask) }.each { task ->
+            task.outputs.files.files*.absoluteFile.each { file ->
+                if (file in files && !compiled.any { file.toPath().startsWith(it) }) line('make', project.path, id, task.path, file.absolutePath)
+            }
         }
     }
 }

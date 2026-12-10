@@ -34,23 +34,52 @@ internal object GradleSync {
         for (key in connections.keys.toList()) connections.remove(key)?.let { (connector, _) -> runCatching { connector.disconnect() } }
     }
 
-    /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails. */
-    fun read(root: Path, cancel: CancellationTokenSource): GradleModel {
-        // The Gradle the build is run with: its own wrapper's (which the Tooling API takes by itself); else, for a build
-        // inside another's directory (a buildSrc, an included build, an example), the wrapper of the nearest directory
-        // above that has one, as the repository runs it; else the `gradle` on the PATH, as a terminal at it runs.
+    /**
+     * The connection [root] is run through: its Gradle, its own wrapper's (which the Tooling API takes by itself); else,
+     * for a build inside another's directory (a buildSrc, an included build, an example), the wrapper of the nearest
+     * directory above that has one, as the repository runs it; else the `gradle` on the PATH, as a terminal at it runs.
+     */
+    private fun connection(root: Path): org.gradle.tooling.ProjectConnection {
         val wrapper = wrapperAbove(root)
         val gradle: Any? = if (wrapper != null) wrapperDistribution(wrapper) else terminalGradle(root, toolkit.shell.PersonsEnvironment.of())
-        val connection = connections.computeIfAbsent(Connected(root, gradle)) {
+        return connections.computeIfAbsent(Connected(root, gradle)) {
             val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
             if (wrapper != null) { if (wrapper != root && gradle is java.net.URI) connector.useDistribution(gradle) }
             else if (gradle is File) connector.useInstallation(gradle)
             connector to connector.connect()
         }.second
-        // A buildSrc runs with the Java of the build around it.
-        val outer = if (GradleBuilds.isBuildSrc(root)) root.parent else root
+    }
+
+    /** The Java [root] is run with, as [terminalJava] finds it: a buildSrc runs with the Java of the build around it. */
+    private fun javaOf(root: Path): File? = terminalJava(if (GradleBuilds.isBuildSrc(root)) root.parent else root)
+
+    /**
+     * Runs [tasks] of [root] (paths, `:project:task`), as `./gradlew <tasks>` in a terminal at it runs them, in a Gradle
+     * daemon of low priority (`org.gradle.priority`: a daemon of its own) on half the processors, as the person works
+     * meanwhile; one task failing leaves the others run. [cancel] stops it. Throws where Gradle fails.
+     */
+    fun make(root: Path, tasks: List<String>, cancel: CancellationTokenSource) {
         val output = ByteArrayOutputStream()
-        val java = terminalJava(outer)
+        val java = javaOf(root)
+        val workers = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+        try {
+            connection(root).newBuild().forTasks(*tasks.toTypedArray())
+                .withCancellationToken(cancel.token())
+                .apply { if (java != null) setJavaHome(java) }
+                .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
+                .setStandardOutput(output).setStandardError(output)
+                .withArguments("-Dorg.gradle.priority=low", "--max-workers=$workers", "--continue")
+                .run()
+        } catch (failure: Exception) {
+            throw GradleFailure(failure, output)
+        }
+    }
+
+    /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails. */
+    fun read(root: Path, cancel: CancellationTokenSource): GradleModel {
+        val connection = connection(root)
+        val output = ByteArrayOutputStream()
+        val java = javaOf(root)
         fun <T> model(type: Class<T>, vararg arguments: String): T = connection.model(type)
             .withCancellationToken(cancel.token())
             .apply { if (java != null) setJavaHome(java) }
@@ -164,7 +193,7 @@ internal object GradleSync {
                 ide.scripts + scriptModels.map { it.file }
             ).distinct().sorted()
         val buildCode = (included + listOfNotNull(root.resolve("buildSrc").takeIf { it.isDirectory() }?.toString())).distinct().sorted()
-        return GradleModel(root.toString(), BuildFiles.fingerprint(buildFiles, buildCode), buildFiles, buildCode, ide.sourceSets, scriptModels, ide.failures)
+        return GradleModel(root.toString(), BuildFiles.fingerprint(buildFiles, buildCode), buildFiles, buildCode, ide.sourceSets, scriptModels, ide.failures, ide.made)
     }
 
     /**

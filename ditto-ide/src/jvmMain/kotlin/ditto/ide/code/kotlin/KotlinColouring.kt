@@ -75,6 +75,8 @@ object KotlinColouring {
         val platform: ditto.ide.gradle.GradleModel.Platform = ditto.ide.gradle.GradleModel.Platform.JVM,
         /** The opt-in requirements the code is compiled with. */
         val optIns: List<String> = emptyList(),
+        /** How many times its build made the files of [classpath] its tasks make (GradleBuilds.madeFor): read again after each. */
+        val made: Long = 0,
     )
 
     /**
@@ -103,7 +105,7 @@ object KotlinColouring {
         // The projects it uses are read with their libraries too, which its own code does not see (KotlinAnalysis.Module.classpath).
         val modules = sources.mapNotNull { it.module?.classpath }.flatten().map { it.absoluteFile.normalize() }.distinct()
         val all = (own + modules).distinct()
-        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = set?.compilerPlugins.orEmpty(), platform = platform, optIns = set?.optIns.orEmpty())
+        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = set?.compilerPlugins.orEmpty(), platform = platform, optIns = set?.optIns.orEmpty(), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0)
     }
 
     /**
@@ -1140,10 +1142,13 @@ object KotlinColouring {
      * Whether [file]'s Gradle build has no model yet and Gradle is to read it: it was analysed without the build's
      * libraries, so each name it takes from them reads as unresolved, which is no problem of its code. Its problems
      * wait for the model, with which it is analysed again. Where Gradle could not read the build, the code is analysed
-     * as without one, its problems shown (the build's failure is shown beside them, IdeLayer).
+     * as without one, its problems shown (the build's failure is shown beside them, IdeLayer). Its problems wait too
+     * while Gradle makes files a task of its build makes that its code is compiled against.
      */
     private fun awaitsModel(file: Path): Boolean {
         if (!ditto.ide.gradle.GradleBuilds.reads) return false
+        // Compiled against files its build's tasks are making (generated classes, a cinterop's klib): it waits for them.
+        if (ditto.ide.gradle.GradleBuilds.madeFor(file)?.first == true) return true
         val build = ditto.ide.gradle.GradleBuilds.unreadBuildOf(file) ?: return false
         return build.failure == null
     }

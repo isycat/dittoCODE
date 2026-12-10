@@ -30,6 +30,8 @@ internal object IdeModelText {
         val makes = ArrayList<String>()
         val sees = ArrayList<String>()
         val plugins = ArrayList<String>()
+        /** The files of its classpath a task makes that are no code of the build's (`make` lines). */
+        val made = ArrayList<GradleModel.Made>()
         /** Whether it compiles tests (a `tests` line). */
         var tests = false
         /** Its Kotlin/Native or wasm target, as the `target` line gives it. */
@@ -41,7 +43,7 @@ internal object IdeModelText {
     }
 
     /** The source sets [text] names, the build scripts of its projects, and the configurations that failed with why. */
-    class Read(val sourceSets: List<GradleModel.SourceSet>, val scripts: List<String>, val failures: List<String>)
+    class Read(val sourceSets: List<GradleModel.SourceSet>, val scripts: List<String>, val failures: List<String>, val made: List<GradleModel.Made> = emptyList())
 
     fun read(text: String): Read {
         val projects = LinkedHashMap<String, Project>()
@@ -68,6 +70,7 @@ internal object IdeModelText {
                 "makes" -> compilation()?.makes?.add(fields[3])
                 "sees" -> compilation()?.sees?.add(fields[3])
                 "plugin" -> compilation()?.plugins?.add(fields[3])
+                "make" -> compilation()?.made?.add(GradleModel.Made(fields[3], fields.getOrElse(4) { "" }))
                 "tests" -> compilation()?.tests = true
                 "target" -> compilation()?.target = GradleModel.Platform(fields[3], fields.getOrElse(4) { "" }, fields.getOrElse(5) { "" })
                 "failure" -> failures += "${fields[1]} ${fields[2]}: ${fields.getOrElse(3) { "" }}"
@@ -86,6 +89,8 @@ internal object IdeModelText {
             used.compilations.values.firstOrNull { file in it.makes }
                 ?: used.compilations.values.firstOrNull { it.jvm && it.id.substringAfter('/') == "main" }
         val sets = ArrayList<GradleModel.SourceSet>()
+        // What the compilations the sets are analysed as are compiled against that a task makes.
+        val byTasks = LinkedHashMap<String, GradleModel.Made>()
         for (project in projects.values) for (set in project.sets.values) {
             // The compilation it is analysed as: of those it is compiled in, a JVM one (the JVM target's before Android's),
             // else a Kotlin/Native one (the host's own target first, which Gradle builds here), else a wasm one; of those,
@@ -94,6 +99,7 @@ internal object IdeModelText {
                 compareBy({ rank(it) }, { it.sets.size }),
             ) ?: continue
             val platform = compilation.analysed ?: continue
+            for (file in compilation.made) byTasks.putIfAbsent(file.task + '\t' + file.file, file)
             // Whose internals it sees, as Kotlin's associations go: on through those they see (integration tests see test's,
             // and through it main's).
             val seen = LinkedHashSet<Compilation>().also { seen ->
@@ -116,24 +122,15 @@ internal object IdeModelText {
                 makes = compilation.makes.distinct(),
             )
         }
-        return Read(sets, projects.values.flatMap { it.scripts }, failures)
+        return Read(sets, projects.values.flatMap { it.scripts }, failures, byTasks.values.toList())
     }
 
     /** Which compilation a source set is analysed as, the lowest first: JVM, Android's JVM, the host's Kotlin/Native target, another's, wasm. */
     private fun rank(compilation: Compilation): Int = when {
         compilation.platform == "jvm" -> 0
         compilation.jvm -> 1
-        compilation.target?.kind == GradleModel.Platform.NATIVE -> if (compilation.target!!.target.startsWith(HOST_FAMILY)) 2 else 3
+        compilation.target?.kind == GradleModel.Platform.NATIVE -> if (compilation.target!!.target.startsWith(GradleModel.Platform.HOST_FAMILY)) 2 else 3
         else -> 4
-    }
-
-    /** The prefix of the Kotlin/Native targets of the system the IDE runs on: Gradle builds those here. */
-    private val HOST_FAMILY = System.getProperty("os.name").lowercase().let {
-        when {
-            it.startsWith("windows") -> "mingw_"
-            it.startsWith("mac") -> "macos_"
-            else -> "linux_"
-        }
     }
 
     /** The patterns of fields [includes] and [excludes], each joined by U+001F. */
