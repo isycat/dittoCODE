@@ -530,12 +530,18 @@ private fun Options(options: List<Pair<Triple<String, String, Boolean>, () -> Un
  * unless chosen; set, they hold for this run alone, as a test sets them; the `choose` functions keep the choice.
  */
 object IntroduceVariableChoices {
-    private val preferences: toolkit.files.Preferences? = runCatching { toolkit.files.Preferences.shared() }.getOrNull()
+    private val preferences: toolkit.files.Preferences? get() = IdeSettings.store
     private const val VAR_KEY = "ide-introduce-variable-var"
     private const val TYPE_KEY = "ide-introduce-variable-type"
 
     var declareWithVar: Boolean by mutableStateOf(preferences?.read(VAR_KEY)?.trim() == "true")
     var specifyType: Boolean by mutableStateOf(preferences?.read(TYPE_KEY)?.trim() == "true")
+
+    /** Reads the choices again from where they are kept now ([IdeSettings.store]). */
+    fun reload() {
+        declareWithVar = preferences?.read(VAR_KEY)?.trim() == "true"
+        specifyType = preferences?.read(TYPE_KEY)?.trim() == "true"
+    }
 
     fun chooseVar(value: Boolean) {
         declareWithVar = value
