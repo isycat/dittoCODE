@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.extension
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.streams.toList
@@ -45,7 +46,7 @@ class IntelliJInlineConformanceTest {
         for ((key, group) in groups.entries.sortedBy { it.key.first.size + (if (it.key.second != null) 100 else 0) }) {
             val (features, java) = key
             KotlinAnalysis(ConformanceJava.classpath(java != null), features, javaSources = ConformanceJava.root(java.orEmpty())).use { analysis -> for (case in group) {
-                val name = corpus.relativize(case).toString()
+                val name = corpus.relativize(case).invariantSeparatorsPathString
                 val source = sources.getValue(case)
                 // IntelliJ's test skips a case whose last line says `// IGNORE_K2`.
                 if (source.trimEnd().lines().last().startsWith("// IGNORE_K2")) continue
@@ -69,7 +70,7 @@ class IntelliJInlineConformanceTest {
         // Each result corrected has its reason, and each reason its result.
         val corrected = corpus.resolve("corrected.txt").readText().lines().filter { it.isNotBlank() && !it.startsWith("#") }.map { it.substringBefore(':').trim() }.toSet()
         val correctedFiles = Files.walk(corpus).use { paths -> paths.toList() }.filter { it.name.endsWith(".dittocode.after") }
-            .map { corpus.relativize(it).toString().removeSuffix(".dittocode.after") }.toSet()
+            .map { corpus.relativize(it).invariantSeparatorsPathString.removeSuffix(".dittocode.after") }.toSet()
         assertEquals(correctedFiles.sorted(), corrected.sorted(), "each .dittocode.after is listed in corrected.txt with why IntelliJ's result is wrong")
     }
 

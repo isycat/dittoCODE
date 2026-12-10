@@ -9,6 +9,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.extension
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.streams.toList
@@ -54,7 +55,7 @@ class IntelliJExtractFunctionConformanceTest {
         for ((key, group) in groups.entries.sortedBy { it.key.first.size + (if (it.key.second != null) 100 else 0) }) {
             val (features, java) = key
             KotlinAnalysis(ConformanceJava.classpath(java != null), features, javaSources = ConformanceJava.root(java.orEmpty())).use { analysis -> for (case in group) {
-                val name = corpus.relativize(case).toString()
+                val name = corpus.relativize(case).invariantSeparatorsPathString
                 val source = sources.getValue(case)
                 if (source.lines().any { it.startsWith("// IGNORE_K2") }) continue
                 if (only != null && !only.containsMatchIn(name)) continue

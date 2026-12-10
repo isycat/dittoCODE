@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.extension
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.streams.toList
@@ -41,7 +42,7 @@ class IntelliJIntroduceVariableConformanceTest {
         val plain = KotlinAnalysis(emptyList())
         val withStdlib = KotlinAnalysis(stdlib())
         try { for (case in cases) {
-            val name = corpus.relativize(case).toString()
+            val name = corpus.relativize(case).invariantSeparatorsPathString
             val source = case.readText().replace("\r\n", "\n")
             if (source.lines().any { it.startsWith("// IGNORE_K2") }) continue
             if (name in JDK_NAMES && !jdkSources) continue

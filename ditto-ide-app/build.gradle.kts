@@ -50,6 +50,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("dittocode.preferences.home", preferences.absolutePath)
     // Builds a test opens are never read from Gradle: a test that reads one says so (GradleBuilds.reads).
     systemProperty("ditto.ide.gradle.read", "false")
+    systemProperty("ditto.ide.vscode.read", "false")
     systemProperty("sun.java2d.d3d", "false")
     providers.gradleProperty("ditto.ide.captures").orNull?.let { systemProperty("ditto.ide.captures", it) }
     // The start measures, run when asked (StartInteractionBenchmark).
