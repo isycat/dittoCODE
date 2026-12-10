@@ -640,7 +640,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * from beside its shader or from the directory open, read from its open document where it is one.
      */
     val slang: SlangIndex by lazy {
-        SlangIndex(host.root.path, emptyList()) { file -> documents.firstOrNull { it.file.path == file }?.editor?.text }
+        SlangIndex(host.root, emptyList()) { file -> documents.firstOrNull { it.file == file }?.editor?.text }
     }
 
     private fun changed(document: CodeDocument) {
@@ -1250,7 +1250,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         // YAML: an alias's anchor, completed after `*` and gone to, as IntelliJ's YAML has them.
         val yaml = editor.language === ditto.ide.code.languages.YamlLanguage
         val wordCompletion = when {
-            slang -> remember(document) { WordCompletion.slang(editor, documents.slang::inCommentOrString) { documents.slang.visible(document.file.path, editor.text) } }
+            slang -> remember(document) { WordCompletion.slang(editor, documents.slang::inCommentOrString) { documents.slang.visible(document.file, editor.text) } }
             yaml -> remember(document) { WordCompletion.yamlAliases(editor) }
             else -> null
         }
@@ -1270,13 +1270,13 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         /** The declaration of the Slang name at [place]: in the shader, or in a module it imports. */
         fun slangDefinition(place: Place): SlangSymbol? {
             val text = editor.text
-            return SlangCompletions.definition(text, editor.buffer.offsetOf(place), documents.slang.visible(document.file.path, text))
+            return SlangCompletions.definition(text, editor.buffer.offsetOf(place), documents.slang.visible(document.file, text))
         }
         /** Goes to where the Slang name at [place] is declared: here, or in the module that declares it. */
         fun goToSlangDefinition(place: Place) {
             val found = slangDefinition(place) ?: return
             val from = documents.navigation.here()
-            val target = found.file?.let { if (it == document.file.path) document else documents.openFile(it.filePath) ?: return } ?: document
+            val target = found.file?.let { if (it == document.file) document else documents.openFile(it) ?: return } ?: document
             target.editor.selectOne(target.editor.buffer.placeOf(found.at.coerceIn(0, target.editor.buffer.length)))
             target.editor.reveal(centre = true)
             documents.navigation.jumped(from)

@@ -1,11 +1,7 @@
 package ditto.ide
 
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.attribute.FileTime
-import kotlin.io.path.exists
-import kotlin.io.path.isRegularFile
-import kotlin.io.path.readText
+import toolkit.files.FilePath
+import kotlin.concurrent.Volatile
 
 /** What a name a shader declares is: completion's icon for it, and what going to it finds. */
 enum class SlangSymbolKind { TYPE, FUNCTION, FIELD, VARIABLE, CONSTANT }
@@ -26,7 +22,7 @@ data class SlangSymbol(
     val column: Int,
     val owner: String? = null,
     val scope: IntRange? = null,
-    val file: Path? = null,
+    val file: FilePath? = null,
 )
 
 /**
@@ -81,7 +77,7 @@ object SlangDeclarationReader {
 
     private class Scope(val body: Body, val owner: String?, val start: Int, val end: Int)
 
-    fun read(text: String, file: Path? = null): SlangDeclarations {
+    fun read(text: String, file: FilePath? = null): SlangDeclarations {
         val quiet = IntArrayList()
         val tokens = lex(text, quiet)
         val lines = lineStarts(text)
@@ -369,10 +365,10 @@ object SlangDeclarationReader {
     private val SPACES = Regex("\\s+")
     private val INCLUDE = Regex("""^#\s*include\s*"([^"]+)"""")
 
-    private fun lineStarts(text: String): IntArray {
+    private fun lineStarts(text: String): List<Int> {
         val starts = ArrayList<Int>().apply { add(0) }
         for ((index, c) in text.withIndex()) if (c == '\n') starts += index + 1
-        return starts.toIntArray()
+        return starts
     }
 
     /** Slang's tokens: names, numbers, strings (their text without quotes) and single marks; no comments or directives but `#include`. */
@@ -447,29 +443,31 @@ object SlangDeclarationReader {
  * [modules]. Each module is read once until its file changes; [unsaved] gives the text of a module edited and not yet
  * saved, which is read in its file's place.
  */
-class SlangIndex(private val assets: Path, private val modules: List<Path>, private val unsaved: (Path) -> String? = { null }) {
-    private val read = HashMap<Path, Pair<FileTime, SlangDeclarations>>()
+class SlangIndex(private val assets: FilePath, private val modules: List<FilePath>, private val unsaved: (FilePath) -> String? = { null }) {
+    private val read = Shared<FilePath, Pair<Long, SlangDeclarations>>()
 
     /** The file [reference], as an import names it, is in, imported from [directory]; null where none is found. */
-    fun resolve(reference: String, directory: Path): Path? {
+    fun resolve(reference: String, directory: FilePath): FilePath? {
         val relative = if (reference.endsWith(".slang")) reference else reference.replace('.', '/') + ".slang"
         for (base in listOf(directory, assets.resolve("shaders"), assets) + modules) {
             for (candidate in listOf(relative, relative.replace('_', '-'))) {
-                val path = runCatching { base.resolve(candidate).normalize() }.getOrNull() ?: continue
-                if (path.exists() && path.isRegularFile()) return path
+                val path = base.resolve(candidate)
+                if (Disk.isFile(path)) return path
             }
         }
         return null
     }
 
     /** [file]'s declarations, read from its unsaved text or its file; null if it cannot be read. */
-    fun declarations(file: Path): SlangDeclarations? {
+    fun declarations(file: FilePath): SlangDeclarations? {
         unsaved(file)?.let { return SlangDeclarationReader.read(it, file) }
-        val time = runCatching { Files.getLastModifiedTime(file) }.getOrNull() ?: return null
-        synchronized(read) { read[file]?.takeIf { it.first == time }?.let { return it.second } }
+        if (!Disk.exists(file)) return null
+        val time = Disk.modified(file)
+        read[file]?.takeIf { it.first == time }?.let { return it.second }
         // As the editor holds it, its line ends `\n`, so a declaration's offset is where the editor opens it.
-        val declarations = runCatching { SlangDeclarationReader.read(file.readText().replace("\r\n", "\n").replace('\r', '\n'), file) }.getOrNull() ?: return null
-        synchronized(read) { read[file] = time to declarations }
+        val text = Disk.text(file) ?: return null
+        val declarations = SlangDeclarationReader.read(text.replace("\r\n", "\n").replace('\r', '\n'), file)
+        read[file] = time to declarations
         return declarations
     }
 
@@ -477,14 +475,14 @@ class SlangIndex(private val assets: Path, private val modules: List<Path>, priv
      * What [text], the content of the shader at [file], sees: its own declarations, with no file, then those of the
      * modules it imports and theirs, each with its file.
      */
-    fun visible(file: Path, text: String): List<SlangSymbol> {
+    fun visible(file: FilePath, text: String): List<SlangSymbol> {
         val own = own(text)
         val found = ArrayList(own.symbols)
-        val seen = HashSet<Path>().apply { add(file.toAbsolutePath().normalize()) }
+        val seen = HashSet<FilePath>().apply { add(file) }
         val pending = ArrayDeque(own.imports.map { it to file.parent })
         while (pending.isNotEmpty() && seen.size < MAX_MODULES) {
             val (reference, directory) = pending.removeFirst()
-            val module = resolve(reference, directory)?.toAbsolutePath()?.normalize() ?: continue
+            val module = directory?.let { resolve(reference, it) } ?: continue
             if (!seen.add(module)) continue
             val declarations = declarations(module) ?: continue
             found += declarations.symbols.filter { it.scope == null }
@@ -506,13 +504,13 @@ class SlangIndex(private val assets: Path, private val modules: List<Path>, priv
         lastOwn?.takeIf { it.text === text }?.declarations ?: SlangDeclarationReader.read(text).also { lastOwn = Own(text, it) }
 
     /** The modules the shader at [file] imports, and theirs, however deep: the project's and the engine's, absolute. */
-    fun imports(file: Path): Set<Path> {
-        val start = file.toAbsolutePath().normalize()
-        val seen = LinkedHashSet<Path>()
+    fun imports(file: FilePath): Set<FilePath> {
+        val start = file
+        val seen = LinkedHashSet<FilePath>()
         val pending = ArrayDeque((declarations(start)?.imports ?: return seen).map { it to start.parent })
         while (pending.isNotEmpty() && seen.size < MAX_MODULES) {
             val (reference, directory) = pending.removeFirst()
-            val module = resolve(reference, directory)?.toAbsolutePath()?.normalize() ?: continue
+            val module = directory?.let { resolve(reference, it) } ?: continue
             if (module == start || !seen.add(module)) continue
             for (next in declarations(module)?.imports.orEmpty()) pending.addLast(next to module.parent)
         }

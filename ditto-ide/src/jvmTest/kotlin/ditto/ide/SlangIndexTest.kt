@@ -1,6 +1,7 @@
 package ditto.ide
 
 import java.nio.file.Files
+import toolkit.files.filePath
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 import org.junit.jupiter.api.AfterEach
@@ -128,14 +129,14 @@ class SlangIndexTest {
         engine.resolve("render/light.slang").writeText("module light;\nstruct Sun {\n    float3 direction;\n};\n")
         val shader = assets.resolve("shaders/game/glow.slang")
         val text = "import tints;\nSun sun;\nfloat3 f(float3 x) { return warm(sun.direction) + x; }\n"
-        val index = SlangIndex(assets, listOf(engine))
-        val symbols = index.visible(shader, text)
+        val index = SlangIndex(assets.filePath, listOf(engine.filePath))
+        val symbols = index.visible(shader.filePath, text)
 
         val warm = assertNotNull(SlangCompletions.definition(text, text.indexOf("warm("), symbols))
-        assertEquals(assets.resolve("shaders/game/tints.slang").toAbsolutePath().normalize(), warm.file)
+        assertEquals(assets.resolve("shaders/game/tints.slang").filePath, warm.file)
         assertEquals(3, warm.line)
         val sun = assertNotNull(SlangCompletions.definition(text, text.indexOf("Sun sun"), symbols), "a type from a module the module imports")
-        assertEquals(engine.resolve("render/light.slang").toAbsolutePath().normalize(), sun.file)
+        assertEquals(engine.resolve("render/light.slang").filePath, sun.file)
         val direction = assertNotNull(SlangCompletions.definition(text, text.indexOf("direction"), symbols), "a field, through its variable's type")
         assertEquals(3, direction.line)
         val x = assertNotNull(SlangCompletions.definition(text, text.lastIndexOf("x;"), symbols), "a parameter, in the shader itself")
