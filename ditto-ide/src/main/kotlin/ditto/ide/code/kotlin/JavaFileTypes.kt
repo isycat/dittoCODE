@@ -1,6 +1,15 @@
 package ditto.ide.code.kotlin
 
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
 
 /**
  * The Java files whose top-level types the compiler's Java finder misses in a source directory, which finds a class by
@@ -9,23 +18,89 @@ import java.io.File
  */
 internal object JavaFileTypes {
     /**
-     * The .java files under [roots] (directories) that declare a top-level type not named as their file: read in
-     * parallel, each file's answer kept by its size and time of change, so another analysis of the same code reads none.
+     * The .java files under [roots] (directories) that declare a top-level type not named as their file. Each file's
+     * answer is kept by its size and time of change, in this process and in its project's cache ([KotlinColouring.keptIn]),
+     * so only a file new or changed since is read; those are read in parallel.
      */
-    fun othersNamed(roots: List<File>): List<File> {
-        val files = roots.filter(File::isDirectory).flatMap { root ->
-            root.walk().filter { it.isFile && it.extension == "java" && it.name != "module-info.java" && it.name != "package-info.java" }.toList()
-        }
-        return files.parallelStream().filter { file ->
-            val stamp = file.length() * 31 + file.lastModified()
-            val known = scanned[file]
-            if (known != null && known.first == stamp) known.second
-            else topLevelTypes(file.readBytes()).any { it != file.nameWithoutExtension }.also { scanned[file] = stamp to it }
-        }.toList()
+    fun othersNamed(roots: List<File>): List<File> = roots.filter(File::isDirectory).flatMap { root ->
+        val kept = keptOf(root)
+        val files = javaFiles(root)
+        val changed = files.filter { (file, stamp) -> kept[file]?.first != stamp }
+        if (changed.isEmpty() && kept.size == files.size) return@flatMap files.filter { kept.getValue(it.first).second }.map { it.first }
+        changed.parallelStream().forEach { (file, stamp) -> kept[file] = stamp to topLevelTypes(file.readBytes()).any { it != file.nameWithoutExtension } }
+        val present = files.mapTo(HashSet()) { it.first }
+        kept.keys.retainAll(present)
+        store(root, kept)
+        files.filter { kept.getValue(it.first).second }.map { it.first }
     }
 
-    /** Each file scanned: its stamp (size and time of change) and whether it declares a top-level type of another name. */
-    private val scanned = java.util.concurrent.ConcurrentHashMap<File, Pair<Long, Boolean>>()
+    /** [root]'s Java files with their stamps (size and time of change), from one look at each. */
+    private fun javaFiles(root: File): List<Pair<File, Long>> {
+        val files = ArrayList<Pair<File, Long>>()
+        Files.walkFileTree(root.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attributes: BasicFileAttributes): FileVisitResult {
+                val name = file.fileName.toString()
+                if (attributes.isRegularFile && name.endsWith(".java") && name != "module-info.java" && name != "package-info.java") {
+                    files += file.toFile() to attributes.size() * 31 + attributes.lastModifiedTime().toMillis()
+                }
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(file: Path, exc: java.io.IOException): FileVisitResult = FileVisitResult.CONTINUE
+        })
+        return files
+    }
+
+    /** Each Java directory's files scanned: their stamps and whether each declares a top-level type of another name. */
+    private val scanned = java.util.concurrent.ConcurrentHashMap<File, MutableMap<File, Pair<Long, Boolean>>>()
+
+    /** What is kept of [root]'s files: in this process, else read from its project's cache. */
+    private fun keptOf(root: File): MutableMap<File, Pair<Long, Boolean>> = scanned.getOrPut(root) {
+        val kept = java.util.concurrent.ConcurrentHashMap<File, Pair<Long, Boolean>>()
+        storeOf(root)?.takeIf(Files::isRegularFile)?.let { store ->
+            runCatching {
+                DataInputStream(Files.newInputStream(store).buffered()).use { input ->
+                    if (input.readInt() != FORMAT) return@use
+                    repeat(input.readInt()) {
+                        val file = File(root, input.readUTF())
+                        kept[file] = input.readLong() to input.readBoolean()
+                    }
+                }
+            }.onFailure { kept.clear() }
+        }
+        kept
+    }
+
+    /** Keeps [kept] in [root]'s project's cache, where it has one: written under another name, then moved over the old. */
+    private fun store(root: File, kept: Map<File, Pair<Long, Boolean>>) {
+        val store = storeOf(root) ?: return
+        runCatching {
+            Files.createDirectories(store.parent)
+            val written = store.resolveSibling(store.fileName.toString() + ".writing")
+            DataOutputStream(Files.newOutputStream(written).buffered()).use { output ->
+                output.writeInt(FORMAT)
+                output.writeInt(kept.size)
+                for ((file, value) in kept) {
+                    output.writeUTF(file.relativeTo(root).path)
+                    output.writeLong(value.first)
+                    output.writeBoolean(value.second)
+                }
+            }
+            Files.move(written, store, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        }
+    }
+
+    /** Where [root]'s scan is kept: its project's cache, by the directory's path; null for a directory of no project. */
+    private fun storeOf(root: File): Path? {
+        val project = KotlinColouring.keptIn(root.toPath()) ?: return null
+        val name = MessageDigest.getInstance("SHA-256").digest(root.absoluteFile.normalize().path.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+        return project.resolve(".${toolkit.files.Product.id}").resolve("cache").resolve("java-types").resolve(name)
+    }
+
+    private const val FORMAT = 1
+
+    /** Forgets what this process scanned, as a process started again would: the projects' caches stay. */
+    internal fun forget() = scanned.clear()
 
     fun topLevelTypes(source: String): List<String> = topLevelTypes(source.toByteArray())
 

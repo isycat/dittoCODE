@@ -31,6 +31,32 @@ class KotlinJavaSourcesTest {
     }
 
     @Test
+    fun theScanIsKeptInTheProjectsCache() {
+        val project = Files.createTempDirectory("ditto-java-types")
+        val keptIn = KotlinColouring.keptIn
+        KotlinColouring.keptIn = { if (it.startsWith(project)) project else null }
+        try {
+            val root = project.resolve("src/main/java").toFile().apply { mkdirs() }
+            val shapes = File(root, "Shapes.java").apply { writeText("public class Shapes {}\nclass Circle {}\n") }
+            val square = File(root, "Square.java").apply { writeText("public class Square {}\n") }
+            assertEquals(listOf(shapes), JavaFileTypes.othersNamed(listOf(root)))
+            // A file changed is read again.
+            square.writeText("public class Square {}\nclass Corner {}\n")
+            assertEquals(setOf(shapes, square), JavaFileTypes.othersNamed(listOf(root)).toSet())
+            // Read from the project's cache, as a process started again does: a file of the same size and time of change is not read.
+            val time = shapes.lastModified()
+            shapes.writeText("public class Shapes {}\nclass Shapes {}\n").also { shapes.setLastModified(time) }
+            JavaFileTypes.forget()
+            assertEquals(setOf(shapes, square), JavaFileTypes.othersNamed(listOf(root)).toSet())
+            assertEquals(1L, Files.list(project.resolve(".${toolkit.files.Product.id}/cache/java-types")).use { it.count() })
+        } finally {
+            KotlinColouring.keptIn = keptIn
+            JavaFileTypes.forget()
+            project.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun theScanFindsTopLevelTypesAlone() {
         val source = """
             package shapes;
