@@ -40,12 +40,14 @@ blocks, lands and is built.
 - id: IDE-97
   title: ditto-ide's jvmTest sees ditto-ide's internal code, with no false errors
   area: ide
-  status: open
+  status: pushed
+  owner: dittoCODE thread "Fix false Gradle error on opening dittoCODE" (12-10)
   priority: P0
   difficulty: 2
   model: opus
   spec: 'Found 12-10 by IDE-96''s check on her PC (exe 1c5617c5, --check-resolution D:\w\dittoCODE): 44 files of ditto-ide/src/jvmTest, 531 errors, almost all INVISIBLE_REFERENCE (the tests are not given the internals of ditto-ide''s main since it became multiplatform, dfecbeb); TableInputTest.kt also 5 UNRESOLVED_REFERENCE (line 20 setComposingText). Gradle compiles them, so these are false errors.'
   accept: '--check-resolution of the dittoCODE directory: 0 errors in ditto-ide/src/jvmTest, on her installed exe.'
+  notes: 'Cause (tested): ditto-ide''s jvmTest uses ditto-ide-testing, which uses ditto-ide''s main; the analysis made the modules of jvmTest''s commonTest first, reached main through ditto-ide-testing as a plain dependency, and kept that module when main came again as the friend, so main''s internals were hidden. Fix: a set''s friends are its friends however they are first met (KotlinColouring.gradleModules). The multiplatform fixture''s core jvmTest now uses :lib (which uses core): INVISIBLE_REFERENCE before the fix, 0 after. Cloud --check-resolution of dittoCODE: 580 errors to 49 (jvmTest 0; the rest IDE-98). TableInputTest''s setComposingText errors went with them.'
 - id: IDE-98
   title: Code in a directory added to a native target's compilation sees that target's cinterop bindings
   area: ide

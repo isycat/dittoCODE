@@ -341,7 +341,7 @@ class GradleBuildsTest {
      * marks and Gradle reads whole: two multiplatform projects (one with a Kotlin/Native target, an `expect class` given
      * by an `actual typealias`, an `expect open class`
      * subclassed by another project, a source set between `commonMain` and `jvmMain`, `commonTest` helpers used by
-     * `jvmTest`, another project's `internal` code), a JVM library of Kotlin and Java with a `compileOnly` library, and
+     * `jvmTest`, another project's `internal` code, a `jvmTest` using a project that uses its main code), a JVM library of Kotlin and Java with a `compileOnly` library, and
      * an app with tests and test fixtures. Every source set's code is analysed with what Gradle compiles it with.
      */
     @Test

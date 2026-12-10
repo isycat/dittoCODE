@@ -1007,8 +1007,10 @@ object KotlinColouring {
             return set.sees.filter { byId[it]?.module in projects }
         }
         // A source set's module, over those of the sets it depends on, the projects it uses and its friends, its own
-        // libraries on the analysis' classpath.
-        fun module(id: String, use: KotlinAnalysis.Module.Use, path: Set<String> = emptySet()): KotlinAnalysis.Module = modules[id] ?: run {
+        // libraries on the analysis' classpath. One of [set]'s friends is its friend however it is first met: through a
+        // project its tests use that uses its main code (a test library over main), it is still main, internals seen.
+        fun module(id: String, met: KotlinAnalysis.Module.Use, path: Set<String> = emptySet()): KotlinAnalysis.Module = modules[id] ?: run {
+            val use = if (id in set.friends) KotlinAnalysis.Module.Use.FRIEND else met
             val of = byId[id]
             fun modules(ids: List<String>?, relation: KotlinAnalysis.Module.Use) = ids.orEmpty().filter { it !in path && it != id && it != set.id }.map { module(it, relation, path + id) }
             // Code [set] depends on (`commonTest`, for `nativeTest`) is compiled in [set]'s compilation: it sees what [set]
