@@ -1243,43 +1243,18 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val toml = editor.language === ditto.ide.code.languages.TomlLanguage
         // A Gradle version catalog: its references resolve, complete and are found, as IntelliJ's Gradle plugin has them.
         val catalog = toml && ditto.ide.toml.TomlCatalog.isCatalog(document.file.fileName.toString())
-        // The compiler's errors and warnings in Kotlin, from the last analysis.
-        var problems by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<CodeMark>()) }
-        // The parameters' names to draw before arguments, from the last analysis.
-        var hints by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeHint>()) }
-        // How many usages each declaration has, said above it, from the last count.
-        var visions by remember(document) { mutableStateOf(ditto.ide.code.Anchored.none<ditto.ide.code.CodeVision>()) }
+        // Problems, hints and usage counts, from the last analysis or check.
+        val marks = remember(document) { DocumentMarks() }
         // They move with the text as it is edited, until the next analysis gives them again: those near each edit one
         // by one, those after it together, so a key costs the same however many there are.
         if (kotlin || rust || toml || editor.language === ditto.ide.code.languages.JsonLanguage) DisposableEffect(editor) {
             val listening = editor.buffer.listen { change ->
-                problems.edited(change)
-                hints.edited(change)
+                marks.problems.edited(change)
+                marks.hints.edited(change)
                 // A declaration whose name went with the edit goes with it.
-                visions.edited(change) { _, _, target -> change.removedLength > 0 && change.start < target && change.oldEnd > target }
+                marks.visions.edited(change) { _, _, target -> change.removedLength > 0 && change.start < target && change.oldEnd > target }
             }
             onDispose { listening.close() }
-        }
-        // Keyed on the file as well, so a file moved while open is analysed under its new path.
-        if (kotlin) LaunchedEffect(editor, document.file) {
-            var reported: String? = null
-            KotlinColouring.follow(editor, document.file, documents.sourceDirectory, open = documents::openKotlin, problems = { found ->
-                // A library's source is read against the library itself, whose own declarations it then repeats: what
-                // the compiler says of it there is not about the library.
-                if (document.readOnly) return@follow
-                val length = editor.buffer.offsetOf(editor.buffer.end)
-                problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(editor.buffer.placeOf(it.start.coerceIn(0, length)), editor.buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message, key = it.key) })
-                document.hasErrors = found.any { it.error }
-            }, hints = { found ->
-                if (document.readOnly) return@follow
-                val length = editor.buffer.offsetOf(editor.buffer.end)
-                hints = ditto.ide.code.anchoredHints(found.map { ditto.ide.code.CodeHint(editor.buffer.placeOf(it.offset.coerceIn(0, length)), it.text) })
-            }, failed = { failure ->
-                // Logged once per distinct failure message, not at each pause in typing.
-                val said = "${failure::class.simpleName}: ${failure.message}"
-                if (said != reported) documents.log.warning("Kotlin colouring of ${document.name} failed ($said); its colours stay as they were")
-                reported = said
-            })
         }
         // TOML's, JSON's and YAML's problems, read again a moment after the text stops changing, as the fold regions are, away
         // from the interface's thread: the lines read where they lie, the pass stopped once the text changes again.
@@ -1317,7 +1292,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     val lines = editor.buffer.snapshot()
                     val length = editor.buffer.length
                     if (!ditto.ide.code.CheckMemory.fits(length, checkMemory)) {
-                        problems = ditto.ide.code.Anchored.none()
+                        marks.problems = ditto.ide.code.Anchored.none()
                         document.hasErrors = false
                         return@collectLatest
                     }
@@ -1326,38 +1301,13 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     }
                     if (editor.revision != revision) return@collectLatest
                     val buffer = editor.buffer
-                    problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.placeOf(it.start.coerceIn(0, length)), buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message) })
+                    marks.problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.placeOf(it.start.coerceIn(0, length)), buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message) })
                     document.hasErrors = found.any { it.error }
                 }
             } finally {
                 // No longer the language checked (its language changed), its marks go.
-                problems = ditto.ide.code.Anchored.none()
+                marks.problems = ditto.ide.code.Anchored.none()
                 document.hasErrors = false
-            }
-        }
-        // The usages of the file's declarations across the module, counted once the text and its colours have settled
-        // ([KotlinColouring.usageCounts]), as IntelliJ's code vision counts them: off the interface's thread, giving way
-        // to colouring, the counts given last kept in place meanwhile.
-        if (kotlin && !document.readOnly) LaunchedEffect(editor, document.file) {
-            snapshotFlow { editor.revision to KotlinColouring.analysed }.collectLatest { (revision, _) ->
-                delay(KotlinColouring.PAUSE_MILLIS)
-                val text = editor.text
-                val counted = try {
-                    KotlinColouring.usageCounts(document.file, text, documents.sourceDirectory, documents.openKotlin())
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    documents.log.warning("Counting the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})")
-                    null
-                } ?: return@collectLatest
-                if (editor.revision != revision) return@collectLatest
-                val length = editor.buffer.offsetOf(editor.buffer.end)
-                visions = ditto.ide.code.anchoredVisions(counted.map { declaration ->
-                    ditto.ide.code.CodeVision(
-                        editor.buffer.placeOf(declaration.start.coerceIn(0, length)), usagesText(declaration.count),
-                        editor.buffer.placeOf(declaration.name.coerceIn(0, length)),
-                    )
-                })
             }
         }
         // Coloured by keys, the highlighter paints them as IntelliJ does where the theme styles their key (a JetBrains
@@ -1377,89 +1327,12 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         }
         // The words misspelled stand only while the text is as it was checked, so the marks with them are made only then.
         val misspelled = spelling.marks()
-        val marks = remember(problems, misspelled) { if (misspelled.isEmpty()) problems else ditto.ide.code.anchoredMarks(problems.toList() + misspelled) }
-        // The uses of the name at the caret, read and written, from the last analysis of the text as it is, with a tick
-        // for each on the scrollbar.
-        var stripes by remember(document) { mutableStateOf(emptyList<ditto.ide.code.CodeStripe>()) }
+        val problems = marks.problems
+        val shown = remember(problems, misspelled) { if (misspelled.isEmpty()) problems else ditto.ide.code.anchoredMarks(problems.toList() + misspelled) }
         val scope = rememberCoroutineScope()
-        val completion = if (kotlin) remember(document) { KotlinCompletion(editor, document, documents, scope) } else null
-        if (completion != null) LaunchedEffect(completion) { completion.follow() }
-        // Rust, as rust-analyzer analyses it: its problems as it publishes them, completion, hover and go to definition.
-        val rustCompletion = if (rust) remember(document) { RustCompletion(editor, document, scope) } else null
-        if (rustCompletion != null) LaunchedEffect(rustCompletion) { rustCompletion.follow() }
-        if (rust) LaunchedEffect(editor, document.file) {
-            val file = document.file.toAbsolutePath().normalize()
-            var said: String? = null
-            // A server that stops is started again, and the document opened on it again, with its text as it is then.
-            while (true) {
-                val server = ditto.ide.code.rust.RustAnalyzer.start(file) ?: return@LaunchedEffect
-                if (server.started()) {
-                    // Opened with the text as it is now, then told each change from here on, on this thread, so none is missed.
-                    server.opened(file, editor.text)
-                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
-                    try {
-                        coroutineScope {
-                            // Saved, rust-analyzer runs `cargo check` over the workspace, as VS Code's does.
-                            val saving = launch { snapshotFlow { document.saved }.drop(1).collect { server.saved(file) } }
-                            val showing = launch {
-                                server.problems(file).collect { found ->
-                                    val buffer = editor.buffer
-                                    problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
-                                    document.hasErrors = found.any { it.error }
-                                }
-                            }
-                            server.ended()
-                            saving.cancel()
-                            showing.cancel()
-                        }
-                    } finally {
-                        listening.close()
-                        server.closed(file)
-                        problems = ditto.ide.code.Anchored.none()
-                        document.hasErrors = false
-                    }
-                }
-                val why = server.ended()
-                if (why != said) documents.log.warning("Rust analysis of ${document.name} is off: $why")
-                said = why
-                delay(ditto.ide.code.rust.RustAnalyzer.RETRY_MILLIS)
-            }
-        }
-        // Slang's problems, as slangd (shipped with dittoCODE) publishes them for the project, as VS Code's Slang extension shows them.
-        if (editor.language === ditto.ide.code.languages.SlangLanguage) LaunchedEffect(editor, document.file) {
-            val file = document.file.toAbsolutePath().normalize()
-            var said: String? = null
-            // A server that stops is started again, and the shader opened on it again, with its text as it is then.
-            while (true) {
-                val server = ditto.ide.code.slang.Slangd.start(documents.host.root) ?: return@LaunchedEffect
-                if (server.started()) {
-                    server.opened(file, editor.text)
-                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
-                    try {
-                        coroutineScope {
-                            val showing = launch {
-                                server.problems(file).collect { found ->
-                                    val buffer = editor.buffer
-                                    problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
-                                    document.hasErrors = found.any { it.error }
-                                }
-                            }
-                            server.ended()
-                            showing.cancel()
-                        }
-                    } finally {
-                        listening.close()
-                        server.closed(file)
-                        problems = ditto.ide.code.Anchored.none()
-                        document.hasErrors = false
-                    }
-                }
-                val why = server.ended()
-                if (why != said) documents.log.warning("Slang checks of ${document.name} are off: $why")
-                said = why
-                delay(ditto.ide.code.slang.Slangd.RETRY_MILLIS)
-            }
-        }
+        // Its language's analysis, where it has one here: Kotlin's, Rust's, Slang's.
+        val analysis = remember(document, editor.language) { analysisOf(document, documents, scope, marks) }
+        analysis?.Run()
         // TOML: a version catalog's names, or the keys and values of the file's JSON Schema, from schemas read already.
         val tomlCompletion = if (toml) remember(document) {
             val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root)
@@ -1478,110 +1351,6 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             else -> null
         }
         if (wordCompletion != null) LaunchedEffect(wordCompletion) { wordCompletion.follow() }
-        val rename = if (kotlin) remember(document) { KotlinRename(editor, document, documents, scope) } else null
-        val introduce = if (kotlin) remember(document) { KotlinIntroduceVariableUi(editor, document, documents, scope) } else null
-        if (introduce != null) {
-            LaunchedEffect(introduce) { introduce.follow() }
-            // The tab going ends it: the name kept as it stands, the carets no longer followed.
-            DisposableEffect(introduce) { onDispose { introduce.finish() } }
-        }
-        val extract = if (kotlin) remember(document) { KotlinExtractFunctionUi(editor, document, documents, scope) } else null
-        if (extract != null) {
-            LaunchedEffect(extract) { extract.follow() }
-            DisposableEffect(extract) { onDispose { extract.finish() } }
-        }
-        val inline = if (kotlin) remember(document) { KotlinInlineUi(editor, document, documents, scope) } else null
-        if (inline != null) {
-            LaunchedEffect(inline) { inline.follow() }
-            DisposableEffect(inline) { onDispose { inline.finish() } }
-        }
-        if (kotlin) LaunchedEffect(editor) {
-            snapshotFlow { Triple(editor.primary, editor.revision, KotlinColouring.analysed) to (CodeThemes.current to editor.colouredByKeys) to (introduce?.choice != null || extract?.choice != null || inline?.choice != null) }.collectLatest { (state, listing) ->
-                val (at, theme) = state
-                val (primary, revision, _) = at
-                // A list of what to introduce marks what its item stands for there meanwhile; its closing marks the uses again.
-                if (listing) return@collectLatest
-                if (!theme.second || !primary.empty) {
-                    editor.markOver(emptyMap())
-                    stripes = emptyList()
-                    return@collectLatest
-                }
-                val text = editor.text
-                val found = try {
-                    KotlinColouring.occurrences(editor, text, editor.buffer.offsetOf(primary.caret))
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    null
-                }.orEmpty()
-                if (editor.revision != revision || introduce?.choice != null || extract?.choice != null || inline?.choice != null) return@collectLatest
-                editor.markOver(ditto.ide.code.kotlin.KotlinOccurrences.byLine(found, editor.buffer::placeOf))
-                stripes = found.map { use -> ditto.ide.code.CodeStripe(editor.buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrences.keyOf(use)) }
-            }
-        }
-        val intentions = if (kotlin) remember(document) { KotlinIntentionsUi(editor, document, documents, scope) { completion?.open != null || rename?.renaming != null || introduce?.active == true || extract?.active == true || inline?.active == true } } else null
-        if (intentions != null) LaunchedEffect(intentions) { intentions.follow() }
-        introduce?.busy = { completion?.open != null || rename?.renaming != null || intentions?.open != null || extract?.active == true || inline?.active == true }
-        extract?.busy = { completion?.open != null || rename?.renaming != null || intentions?.open != null || introduce?.active == true || inline?.active == true }
-        inline?.busy = { completion?.open != null || rename?.renaming != null || intentions?.open != null || introduce?.active == true || extract?.active == true }
-        if (rename != null) LaunchedEffect(rename) { rename.follow() }
-        /** Goes to where the Rust name at [place] is declared, as rust-analyzer finds it: here, in another file, or in a crate's source. */
-        fun goToRustDefinition(place: Place) {
-            val from = documents.navigation.here()
-            val revision = editor.revision
-            scope.launch {
-                val server = ditto.ide.code.rust.RustAnalyzer.running(document.file) ?: return@launch
-                val found = server.definition(document.file.toAbsolutePath().normalize(), place) ?: return@launch
-                if (editor.revision != revision) return@launch
-                ditto.ide.code.rust.RustAnalyzer.lend(found.file, server)
-                val target = if (found.file == document.file.toAbsolutePath().normalize()) document else documents.openFile(found.file) ?: return@launch
-                target.editor.selectOne(target.editor.buffer.clamp(found.place))
-                target.editor.reveal(centre = true)
-                documents.navigation.jumped(from)
-            }
-        }
-        /** Goes to where the Kotlin name at [place] was declared: here, or in the module's file that declares it. */
-        fun goToDefinition(place: Place) {
-            val from = documents.navigation.here()
-            val text = editor.text
-            val offset = editor.buffer.offsetOf(place)
-            val revision = editor.revision
-            scope.launch {
-                val found = runCatching { KotlinColouring.definition(editor, document.file, text, offset, documents.sourceDirectory, documents.openKotlin()) }.getOrNull() ?: return@launch
-                // Text typed meanwhile moved what was found: the place is no longer known.
-                if (editor.revision != revision) return@launch
-                val target = if (found.file == document.file.toAbsolutePath().normalize()) document else documents.openFile(found.file) ?: return@launch
-                val at = target.editor.buffer.placeOf(found.offset.coerceIn(0, target.editor.buffer.offsetOf(target.editor.buffer.end)))
-                target.editor.selectOne(at)
-                target.editor.reveal(centre = true)
-                documents.navigation.jumped(from)
-            }
-        }
-        /**
-         * Lists the uses of the Kotlin name at [place] across the module (Find Usages); a hint says where there are none.
-         * [exact]: of the declaration alone, as its usages are counted, not with its overrides.
-         */
-        fun findUsages(place: Place, exact: Boolean = false) {
-            val text = editor.text
-            val offset = editor.buffer.offsetOf(place)
-            val revision = editor.revision
-            scope.launch {
-                val open = documents.openKotlin()
-                val uses = try {
-                    KotlinColouring.uses(document.file, text, offset, documents.sourceDirectory, open, exact, conventions = true)
-                } catch (failure: kotlinx.coroutines.CancellationException) {
-                    throw failure
-                } catch (failure: Exception) {
-                    documents.log.error("Finding the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
-                    return@launch
-                }
-                // Text typed meanwhile moved what was found.
-                if (editor.revision != revision) return@launch
-                if (uses == null || !documents.usages.show(uses)) {
-                    editor.hint = if (uses == null) "Nothing here to find the usages of" else "No usages of ${uses.name} found in the project"
-                }
-            }
-        }
         /** The catalog read as the text stands, and the offset of [place] in it. */
         fun catalogAt(place: Place): Pair<ditto.ide.toml.TomlCatalog, Int> =
             ditto.ide.toml.TomlCatalog.read(ditto.ide.toml.TomlTables.of(ditto.ide.toml.TomlSyntax.read(editor.text))) to editor.buffer.offsetOf(place)
@@ -1626,6 +1395,9 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             val uses = KotlinColouring.Uses(alias, mapOf(file to ranges), mapOf(file to setOfNotNull(key?.start)), mapOf(file to editor.text))
             if (!documents.usages.show(uses)) editor.hint = "No usages of $alias found in this catalog"
         }
+        // Go to definition: the analysis's, else what the language itself names (a catalog's alias, a Slang name, a YAML anchor).
+        val goToDefinition: ((Place) -> Unit)? = analysis?.goToDefinition
+            ?: if (catalog) ::goToCatalogDefinition else if (slang) ::goToSlangDefinition else if (yaml) ::goToYamlAnchor else null
         val markdown = if (editor.language === MarkdownLanguage) document.markdownMode else MarkdownMode.SOURCE
         val find = remember(document) { FindState(editor) }
         val searchable = markdown == MarkdownMode.SOURCE && !(table != null && document.tableShown)
@@ -1633,16 +1405,17 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             editor.keymapCommands = documents.host.keys?.keymapCommands.orEmpty()
             find.keys = documents.host.keys?.let { keys -> { id, event -> event.awtEventOrNull?.let { keys.runsCode(id, it) } == true } }
             document.commands = CodeCommands(
-                goToDefinition = if (kotlin) ::goToDefinition else if (rust) ::goToRustDefinition else if (catalog) ::goToCatalogDefinition else if (slang) ::goToSlangDefinition else if (yaml) ::goToYamlAnchor else null, rename = rename?.let { r -> { introduce?.finish(); extract?.finish(); inline?.finish(); r.start() } }, findUsages = if (kotlin) { place -> findUsages(place) } else if (catalog) ::findCatalogUsages else null,
-                introduceVariable = introduce?.let { i -> { i.start() } }, extractFunction = extract?.let { e -> { e.start() } }, inline = inline?.let { i -> { i.start() } },
+                goToDefinition = goToDefinition, rename = analysis?.rename,
+                findUsages = analysis?.findUsages?.let { f -> { place -> f(place, false) } } ?: if (catalog) ::findCatalogUsages else null,
+                introduceVariable = analysis?.introduceVariable, extractFunction = analysis?.extractFunction, inline = analysis?.inline,
                 find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
                 findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },
-                complete = completion?.let { c -> { c.offer(asked = true) } } ?: rustCompletion?.let { c -> { c.offer(asked = true) } }
+                complete = analysis?.complete
                     ?: tomlCompletion?.let { c -> { c.offer() } } ?: wordCompletion?.let { c -> { c.offer() } },
-                showIntentions = intentions?.let { i -> { i.show() } }, intentionsUsable = { intentions?.usable == true },
+                showIntentions = analysis?.showIntentions, intentionsUsable = { analysis?.intentionsUsable == true },
                 findShown = { find.visible },
                 offered = {
-                    completion?.open?.offers?.map { it.text } ?: rustCompletion?.open?.offers?.map { it.label }
+                    analysis?.offered
                         ?: tomlCompletion?.open?.offers?.map { it.label } ?: wordCompletion?.open?.offers?.map { it.text }
                 },
             )
@@ -1674,21 +1447,19 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 overlay = { layout -> ditto.ide.markdown.MarkdownSelectionBar(editor, layout, focus, document.bar, { documents.host.keys?.ofBar(document, it) }) { documents.host.keys?.of(document, it) } },
             )
             MarkdownMode.SOURCE -> CodeView(
-                editor, CodeThemes.current, Modifier.weight(1f), marks = marks, hints = hints, stripes = stripes,
-                visions = if (kotlin) visions else ditto.ide.code.Anchored.none(), onVision = { vision -> findUsages(vision.target, exact = true) },
-                bulb = intentions?.bulb, onBulb = { intentions?.show() }, onBlur = { intentions?.close() }, focusRequester = focus, takeKeys = takeKeys,
-                onKey = { event -> rustCompletion?.key(event) == true || tomlCompletion?.key(event) == true || wordCompletion?.key(event) == true || introduce?.key(event) == true || extract?.key(event) == true || inline?.key(event) == true || intentions?.key(event) == true || completion?.key(event) == true || rename?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
-                onTyped = { typed -> intentions?.close(); completion?.typed(typed); rustCompletion?.typed(typed); tomlCompletion?.typed(typed); wordCompletion?.typed(typed) },
-                onGoTo = if (kotlin) { place -> completion?.close(); goToDefinition(place) }
-                else if (rust) { place -> rustCompletion?.close(); goToRustDefinition(place) }
+                editor, CodeThemes.current, Modifier.weight(1f), marks = shown, hints = marks.hints, stripes = marks.stripes,
+                visions = if (kotlin) marks.visions else ditto.ide.code.Anchored.none(), onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
+                bulb = analysis?.bulb, onBulb = { analysis?.onBulb() }, onBlur = { analysis?.onBlur() }, focusRequester = focus, takeKeys = takeKeys,
+                onKey = { event -> analysis?.key(event) == true || tomlCompletion?.key(event) == true || wordCompletion?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
+                onTyped = { typed -> analysis?.typed(typed); tomlCompletion?.typed(typed); wordCompletion?.typed(typed) },
+                onGoTo = if (analysis?.goToDefinition != null) { place -> analysis.closeCompletion(); goToDefinition?.invoke(place) }
                 else if (catalog) { place -> tomlCompletion?.close(); goToCatalogDefinition(place) }
                 else if (slang) { place -> wordCompletion?.close(); goToSlangDefinition(place) }
                 else if (yaml) { place -> wordCompletion?.close(); goToYamlAnchor(place) }
                 else if (editor.language === MarkdownLanguage) { place -> ditto.ide.code.MarkdownLinks.destinationAt(editor.buffer.line(place.line), place.column)?.let { documents.follow(document, it) } }
                 else null,
-                documentation = if (kotlin) { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) }
-                else if (rust) { place -> ditto.ide.code.rust.RustAnalyzer.running(document.file)?.hover(document.file.toAbsolutePath().normalize(), place) }
-                else if (toml && !catalog) { place ->
+                documentation = analysis?.documentation
+                ?: if (toml && !catalog) { place ->
                     // Read off the interface's thread from a snapshot of the lines, as completion reads.
                     val lines = editor.buffer.snapshot()
                     val length = editor.buffer.length
@@ -1698,9 +1469,8 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     }
                 }
                 else null,
-                linkable = if (kotlin) { place -> KotlinColouring.hasDefinition(editor, document.file, editor.text, editor.buffer.offsetOf(place)) }
-                else if (rust) { place -> ditto.ide.code.rust.RustAnalyzer.running(document.file)?.definition(document.file.toAbsolutePath().normalize(), place) != null }
-                else if (catalog) { place -> catalogAt(place).let { (read, offset) -> read.definitionAt(offset) != null } }
+                linkable = analysis?.linkable
+                ?: if (catalog) { place -> catalogAt(place).let { (read, offset) -> read.definitionAt(offset) != null } }
                 else if (slang) { place -> slangDefinition(place) != null }
                 else if (yaml) { place -> ditto.ide.yaml.YamlAnchors.definitionAt(editor.text, editor.buffer.offsetOf(place)) != null }
                 else null,
@@ -1712,14 +1482,9 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 else null,
                 onContextMenu = spellMenu::request,
             ) { layout ->
-                completion?.Popup(layout)
-                rustCompletion?.Popup(layout)
+                analysis?.Popups(layout)
                 tomlCompletion?.Popup(layout)
                 wordCompletion?.Popup(layout)
-                intentions?.Popup(layout)
-                introduce?.Popup(layout)
-                extract?.Popup(layout)
-                inline?.Popup(layout)
                 if (markdown == MarkdownMode.SOURCE && editor.language === MarkdownLanguage) ditto.ide.markdown.MarkdownSelectionBar(editor, layout, focus, document.bar, { documents.host.keys?.ofBar(document, it) }) { documents.host.keys?.of(document, it) }
             }
         }
@@ -1727,27 +1492,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (tableShown) ditto.ide.table.TableStatus(table!!)
             else Label("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
-            rename?.renaming?.let { renaming ->
-                Spacer(Modifier.width(10.dp))
-                val others = renaming.elsewhere.size
-                Label(
-                    if (others == 0) "Renaming {name}: Enter renames it in this file, Esc here only".loc("name" to renaming.oldName)
-                    else "Renaming {name}: Enter renames it in {count} other file too, Esc here only".loc(others, "Renaming {name}: Enter renames it in {count} other files too, Esc here only", "name" to renaming.oldName),
-                    style = Theme.type.small, color = Theme.colors.textSecondary,
-                )
-            }
-            introduce?.naming?.let { naming ->
-                Spacer(Modifier.width(10.dp))
-                Label(
-                    if (naming.parts > 1) "Name each part: Tab goes to the next, Shift+Tab back; Enter past the last or Esc keeps them".loc
-                    else "Name the variable: typed at every use; ↑↓ a name suggested, Enter or Esc keeps it".loc,
-                    style = Theme.type.small, color = Theme.colors.textSecondary,
-                )
-            }
-            if (extract?.naming != null) {
-                Spacer(Modifier.width(10.dp))
-                Label("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it".loc, style = Theme.type.small, color = Theme.colors.textSecondary)
-            }
+            analysis?.Status()
             if (editor.selections.size > 1) {
                 Spacer(Modifier.width(10.dp))
                 Label("{count} caret".loc(editor.selections.size, "{count} carets"), style = Theme.type.small, color = Theme.colors.textSecondary)

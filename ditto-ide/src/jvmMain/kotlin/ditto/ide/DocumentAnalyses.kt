@@ -1,0 +1,424 @@
+package ditto.ide
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.unit.dp
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.CodeLayoutInfo
+import ditto.ide.code.CodeMark
+import ditto.ide.code.CodeThemes
+import ditto.ide.code.Place
+import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.languages.KotlinLanguage
+import ditto.ide.code.languages.RustLanguage
+import ditto.ide.code.languages.SlangLanguage
+import ditto.ide.code.rust.RustAnalyzer
+import ditto.ide.code.slang.Slangd
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import toolkit.text.loc
+import toolkit.ui.Label
+import toolkit.ui.Theme
+
+/**
+ * [document]'s analysis, by its language: Kotlin's by the Kotlin compiler, Rust's by rust-analyzer, Slang's problems by
+ * slangd, each running beside the program on the JVM; null for a language with none. Its problems and hints go to [marks].
+ */
+internal fun analysisOf(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
+    when (document.editor.language) {
+        KotlinLanguage -> KotlinDocumentAnalysis(document, documents, scope, marks)
+        RustLanguage -> RustDocumentAnalysis(document, documents, scope, marks)
+        SlangLanguage -> SlangDocumentAnalysis(document, documents, marks)
+        else -> null
+    }
+
+/**
+ * Kotlin, as the Kotlin compiler's K2 frontend analyses it ([KotlinColouring]): semantic colours, the compiler's problems
+ * and the parameters' names, usage counts, the uses of the name at the caret, completion, actions, Rename, Introduce
+ * Variable, Extract Function and Inline, go to definition, Find Usages and hover.
+ */
+private class KotlinDocumentAnalysis(
+    private val document: CodeDocument,
+    private val documents: CodeDocuments,
+    private val scope: CoroutineScope,
+    private val marks: DocumentMarks,
+) : DocumentAnalysis {
+    private val editor: CodeEditor = document.editor
+    private val completion = KotlinCompletion(editor, document, documents, scope)
+    private val renaming = KotlinRename(editor, document, documents, scope)
+    private val introduce = KotlinIntroduceVariableUi(editor, document, documents, scope)
+    private val extract = KotlinExtractFunctionUi(editor, document, documents, scope)
+    private val inlining = KotlinInlineUi(editor, document, documents, scope)
+    private val intentions = KotlinIntentionsUi(editor, document, documents, scope) {
+        completion.open != null || renaming.renaming != null || introduce.active || extract.active || inlining.active
+    }
+
+    init {
+        introduce.busy = { completion.open != null || renaming.renaming != null || intentions.open != null || extract.active || inlining.active }
+        extract.busy = { completion.open != null || renaming.renaming != null || intentions.open != null || introduce.active || inlining.active }
+        inlining.busy = { completion.open != null || renaming.renaming != null || intentions.open != null || introduce.active || extract.active }
+    }
+
+    @Composable
+    override fun Run() {
+        // Keyed on the file as well, so a file moved while open is analysed under its new path.
+        LaunchedEffect(editor, document.file) {
+            var reported: String? = null
+            KotlinColouring.follow(editor, document.file, documents.sourceDirectory, open = documents::openKotlin, problems = { found ->
+                // A library's source is read against the library itself, whose own declarations it then repeats: what
+                // the compiler says of it there is not about the library.
+                if (document.readOnly) return@follow
+                val length = editor.buffer.offsetOf(editor.buffer.end)
+                marks.problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(editor.buffer.placeOf(it.start.coerceIn(0, length)), editor.buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message, key = it.key) })
+                document.hasErrors = found.any { it.error }
+            }, hints = { found ->
+                if (document.readOnly) return@follow
+                val length = editor.buffer.offsetOf(editor.buffer.end)
+                marks.hints = ditto.ide.code.anchoredHints(found.map { ditto.ide.code.CodeHint(editor.buffer.placeOf(it.offset.coerceIn(0, length)), it.text) })
+            }, failed = { failure ->
+                // Logged once per distinct failure message, not at each pause in typing.
+                val said = "${failure::class.simpleName}: ${failure.message}"
+                if (said != reported) documents.log.warning("Kotlin colouring of ${document.name} failed ($said); its colours stay as they were")
+                reported = said
+            })
+        }
+        // The usages of the file's declarations across the module, counted once the text and its colours have settled
+        // ([KotlinColouring.usageCounts]), as IntelliJ's code vision counts them: off the interface's thread, giving way
+        // to colouring, the counts given last kept in place meanwhile.
+        if (!document.readOnly) LaunchedEffect(editor, document.file) {
+            snapshotFlow { editor.revision to KotlinColouring.analysed }.collectLatest { (revision, _) ->
+                delay(KotlinColouring.PAUSE_MILLIS)
+                val text = editor.text
+                val counted = try {
+                    KotlinColouring.usageCounts(document.file, text, documents.sourceDirectory, documents.openKotlin())
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    documents.log.warning("Counting the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})")
+                    null
+                } ?: return@collectLatest
+                if (editor.revision != revision) return@collectLatest
+                val length = editor.buffer.offsetOf(editor.buffer.end)
+                marks.visions = ditto.ide.code.anchoredVisions(counted.map { declaration ->
+                    ditto.ide.code.CodeVision(
+                        editor.buffer.placeOf(declaration.start.coerceIn(0, length)), usagesText(declaration.count),
+                        editor.buffer.placeOf(declaration.name.coerceIn(0, length)),
+                    )
+                })
+            }
+        }
+        LaunchedEffect(completion) { completion.follow() }
+        LaunchedEffect(introduce) { introduce.follow() }
+        // The tab going ends it: the name kept as it stands, the carets no longer followed.
+        DisposableEffect(introduce) { onDispose { introduce.finish() } }
+        LaunchedEffect(extract) { extract.follow() }
+        DisposableEffect(extract) { onDispose { extract.finish() } }
+        LaunchedEffect(inlining) { inlining.follow() }
+        DisposableEffect(inlining) { onDispose { inlining.finish() } }
+        // The uses of the name at the caret, read and written, from the last analysis of the text as it is, with a tick
+        // for each on the scrollbar.
+        LaunchedEffect(editor) {
+            snapshotFlow { Triple(editor.primary, editor.revision, KotlinColouring.analysed) to (CodeThemes.current to editor.colouredByKeys) to listing() }.collectLatest { (state, listing) ->
+                val (at, theme) = state
+                val (primary, revision, _) = at
+                // A list of what to introduce marks what its item stands for there meanwhile; its closing marks the uses again.
+                if (listing) return@collectLatest
+                if (!theme.second || !primary.empty) {
+                    editor.markOver(emptyMap())
+                    marks.stripes = emptyList()
+                    return@collectLatest
+                }
+                val text = editor.text
+                val found = try {
+                    KotlinColouring.occurrences(editor, text, editor.buffer.offsetOf(primary.caret))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    null
+                }.orEmpty()
+                if (editor.revision != revision || listing()) return@collectLatest
+                editor.markOver(ditto.ide.code.kotlin.KotlinOccurrences.byLine(found, editor.buffer::placeOf))
+                marks.stripes = found.map { use -> ditto.ide.code.CodeStripe(editor.buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrences.keyOf(use)) }
+            }
+        }
+        LaunchedEffect(intentions) { intentions.follow() }
+        LaunchedEffect(renaming) { renaming.follow() }
+    }
+
+    // Whether a refactoring's list is open.
+    private fun listing() = introduce.choice != null || extract.choice != null || inlining.choice != null
+
+    override fun key(event: KeyEvent): Boolean =
+        introduce.key(event) || extract.key(event) || inlining.key(event) || intentions.key(event) || completion.key(event) || renaming.key(event)
+
+    override fun typed(text: String) {
+        intentions.close()
+        completion.typed(text)
+    }
+
+    override fun closeCompletion() = completion.close()
+
+    @Composable
+    override fun Popups(layout: CodeLayoutInfo) {
+        completion.Popup(layout)
+        intentions.Popup(layout)
+        introduce.Popup(layout)
+        extract.Popup(layout)
+        inlining.Popup(layout)
+    }
+
+    @Composable
+    override fun Status() {
+        renaming.renaming?.let { renaming ->
+            Spacer(Modifier.width(10.dp))
+            val others = renaming.elsewhere.size
+            Label(
+                if (others == 0) "Renaming {name}: Enter renames it in this file, Esc here only".loc("name" to renaming.oldName)
+                else "Renaming {name}: Enter renames it in {count} other file too, Esc here only".loc(others, "Renaming {name}: Enter renames it in {count} other files too, Esc here only", "name" to renaming.oldName),
+                style = Theme.type.small, color = Theme.colors.textSecondary,
+            )
+        }
+        introduce.naming?.let { naming ->
+            Spacer(Modifier.width(10.dp))
+            Label(
+                if (naming.parts > 1) "Name each part: Tab goes to the next, Shift+Tab back; Enter past the last or Esc keeps them".loc
+                else "Name the variable: typed at every use; ↑↓ a name suggested, Enter or Esc keeps it".loc,
+                style = Theme.type.small, color = Theme.colors.textSecondary,
+            )
+        }
+        if (extract.naming != null) {
+            Spacer(Modifier.width(10.dp))
+            Label("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it".loc, style = Theme.type.small, color = Theme.colors.textSecondary)
+        }
+    }
+
+    /** Goes to where the Kotlin name at [place] was declared: here, or in the module's file that declares it. */
+    override val goToDefinition: (Place) -> Unit = { place ->
+        val from = documents.navigation.here()
+        val text = editor.text
+        val offset = editor.buffer.offsetOf(place)
+        val revision = editor.revision
+        scope.launch {
+            val found = runCatching { KotlinColouring.definition(editor, document.file, text, offset, documents.sourceDirectory, documents.openKotlin()) }.getOrNull() ?: return@launch
+            // Text typed meanwhile moved what was found: the place is no longer known.
+            if (editor.revision != revision) return@launch
+            val target = if (found.file == document.file.toAbsolutePath().normalize()) document else documents.openFile(found.file) ?: return@launch
+            val at = target.editor.buffer.placeOf(found.offset.coerceIn(0, target.editor.buffer.offsetOf(target.editor.buffer.end)))
+            target.editor.selectOne(at)
+            target.editor.reveal(centre = true)
+            documents.navigation.jumped(from)
+        }
+    }
+
+    /**
+     * Lists the uses of the Kotlin name at a place across the module (Find Usages); a hint says where there are none.
+     * Exact: of the declaration alone, as its usages are counted, not with its overrides.
+     */
+    override val findUsages: (Place, Boolean) -> Unit = { place, exact ->
+        val text = editor.text
+        val offset = editor.buffer.offsetOf(place)
+        val revision = editor.revision
+        scope.launch {
+            val open = documents.openKotlin()
+            val uses = try {
+                KotlinColouring.uses(document.file, text, offset, documents.sourceDirectory, open, exact, conventions = true)
+            } catch (failure: kotlinx.coroutines.CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                documents.log.error("Finding the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                return@launch
+            }
+            // Text typed meanwhile moved what was found.
+            if (editor.revision != revision) return@launch
+            if (uses == null || !documents.usages.show(uses)) {
+                editor.hint = if (uses == null) "Nothing here to find the usages of" else "No usages of ${uses.name} found in the project"
+            }
+        }
+    }
+
+    override val linkable: suspend (Place) -> Boolean = { place -> KotlinColouring.hasDefinition(editor, document.file, editor.text, editor.buffer.offsetOf(place)) }
+
+    override val documentation: suspend (Place) -> String? = { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) }
+
+    override val rename: () -> Unit = {
+        introduce.finish()
+        extract.finish()
+        inlining.finish()
+        renaming.start()
+    }
+
+    override val introduceVariable: () -> Unit = { introduce.start() }
+    override val extractFunction: () -> Unit = { extract.start() }
+    override val inline: () -> Unit = { inlining.start() }
+    override val complete: () -> Unit = { completion.offer(asked = true) }
+    override val showIntentions: () -> Unit = { intentions.show() }
+    override val intentionsUsable: Boolean get() = intentions.usable
+    override val offered: List<String>? get() = completion.open?.offers?.map { it.text }
+    override val bulb get() = intentions.bulb
+
+    override fun onBulb() {
+        intentions.show()
+    }
+
+    override fun onBlur() = intentions.close()
+}
+
+/** Rust, as rust-analyzer analyses it: its problems as it publishes them, completion, hover and go to definition. */
+private class RustDocumentAnalysis(
+    private val document: CodeDocument,
+    private val documents: CodeDocuments,
+    private val scope: CoroutineScope,
+    private val marks: DocumentMarks,
+) : DocumentAnalysis {
+    private val editor: CodeEditor = document.editor
+    private val completion = RustCompletion(editor, document, scope)
+
+    @Composable
+    override fun Run() {
+        LaunchedEffect(completion) { completion.follow() }
+        LaunchedEffect(editor, document.file) {
+            val file = document.file.toAbsolutePath().normalize()
+            var said: String? = null
+            // A server that stops is started again, and the document opened on it again, with its text as it is then.
+            while (true) {
+                val server = RustAnalyzer.start(file) ?: return@LaunchedEffect
+                if (server.started()) {
+                    // Opened with the text as it is now, then told each change from here on, on this thread, so none is missed.
+                    server.opened(file, editor.text)
+                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
+                    try {
+                        coroutineScope {
+                            // Saved, rust-analyzer runs `cargo check` over the workspace, as VS Code's does.
+                            val saving = launch { snapshotFlow { document.saved }.drop(1).collect { server.saved(file) } }
+                            val showing = launch {
+                                server.problems(file).collect { found ->
+                                    val buffer = editor.buffer
+                                    marks.problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
+                                    document.hasErrors = found.any { it.error }
+                                }
+                            }
+                            server.ended()
+                            saving.cancel()
+                            showing.cancel()
+                        }
+                    } finally {
+                        listening.close()
+                        server.closed(file)
+                        marks.problems = ditto.ide.code.Anchored.none()
+                        document.hasErrors = false
+                    }
+                }
+                val why = server.ended()
+                if (why != said) documents.log.warning("Rust analysis of ${document.name} is off: $why")
+                said = why
+                delay(RustAnalyzer.RETRY_MILLIS)
+            }
+        }
+    }
+
+    override fun key(event: KeyEvent): Boolean = completion.key(event)
+
+    override fun typed(text: String) = completion.typed(text)
+
+    override fun closeCompletion() = completion.close()
+
+    @Composable
+    override fun Popups(layout: CodeLayoutInfo) = completion.Popup(layout)
+
+    @Composable
+    override fun Status() {}
+
+    /** Goes to where the Rust name at a place is declared, as rust-analyzer finds it: here, in another file, or in a crate's source. */
+    override val goToDefinition: (Place) -> Unit = { place ->
+        val from = documents.navigation.here()
+        val revision = editor.revision
+        scope.launch {
+            val server = RustAnalyzer.running(document.file) ?: return@launch
+            val found = server.definition(document.file.toAbsolutePath().normalize(), place) ?: return@launch
+            if (editor.revision != revision) return@launch
+            RustAnalyzer.lend(found.file, server)
+            val target = if (found.file == document.file.toAbsolutePath().normalize()) document else documents.openFile(found.file) ?: return@launch
+            target.editor.selectOne(target.editor.buffer.clamp(found.place))
+            target.editor.reveal(centre = true)
+            documents.navigation.jumped(from)
+        }
+    }
+
+    override val documentation: suspend (Place) -> String? = { place -> RustAnalyzer.running(document.file)?.hover(document.file.toAbsolutePath().normalize(), place) }
+
+    override val linkable: suspend (Place) -> Boolean = { place -> RustAnalyzer.running(document.file)?.definition(document.file.toAbsolutePath().normalize(), place) != null }
+
+    override val complete: () -> Unit = { completion.offer(asked = true) }
+
+    override val offered: List<String>? get() = completion.open?.offers?.map { it.label }
+}
+
+/** Slang's problems, as slangd (shipped with dittoCODE) publishes them for the project, as VS Code's Slang extension shows them. */
+private class SlangDocumentAnalysis(
+    private val document: CodeDocument,
+    private val documents: CodeDocuments,
+    private val marks: DocumentMarks,
+) : DocumentAnalysis {
+    private val editor: CodeEditor = document.editor
+
+    @Composable
+    override fun Run() {
+        LaunchedEffect(editor, document.file) {
+            val file = document.file.toAbsolutePath().normalize()
+            var said: String? = null
+            // A server that stops is started again, and the shader opened on it again, with its text as it is then.
+            while (true) {
+                val server = Slangd.start(documents.host.root) ?: return@LaunchedEffect
+                if (server.started()) {
+                    server.opened(file, editor.text)
+                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
+                    try {
+                        coroutineScope {
+                            val showing = launch {
+                                server.problems(file).collect { found ->
+                                    val buffer = editor.buffer
+                                    marks.problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
+                                    document.hasErrors = found.any { it.error }
+                                }
+                            }
+                            server.ended()
+                            showing.cancel()
+                        }
+                    } finally {
+                        listening.close()
+                        server.closed(file)
+                        marks.problems = ditto.ide.code.Anchored.none()
+                        document.hasErrors = false
+                    }
+                }
+                val why = server.ended()
+                if (why != said) documents.log.warning("Slang checks of ${document.name} are off: $why")
+                said = why
+                delay(Slangd.RETRY_MILLIS)
+            }
+        }
+    }
+
+    override fun key(event: KeyEvent): Boolean = false
+
+    override fun typed(text: String) {}
+
+    override fun closeCompletion() {}
+
+    @Composable
+    override fun Popups(layout: CodeLayoutInfo) {}
+
+    @Composable
+    override fun Status() {}
+}
