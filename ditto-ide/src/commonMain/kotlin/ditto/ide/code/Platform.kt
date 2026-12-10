@@ -1,0 +1,72 @@
+package ditto.ide.code
+
+import androidx.compose.ui.input.key.KeyEvent
+
+/** The time on a clock that only goes forward, in nanoseconds, for measuring how long work takes (Java's `System.nanoTime`). */
+internal expect fun nanoTime(): Long
+
+/**
+ * Whether [c] may be part of a word the caret and Find's whole-word matches step over: Java's identifier part on the
+ * JVM, where the code view was made, and the same classes of character natively.
+ */
+internal expect fun isIdentifierPart(c: Char): Boolean
+
+/** The system's clipboard as plain text, or nothing where there is none, as on a machine without a display. */
+internal expect val systemClipboard: CodeClipboard
+
+/** When this key event happened, in milliseconds, for timing a gesture's keys against each other. */
+internal expect val KeyEvent.millis: Long
+
+/**
+ * Where an [IntArray] sorted ascending holds [key]: its index, or `-(insertion point) - 1` where it holds none, as
+ * Java's `Arrays.binarySearch` answers.
+ */
+internal fun IntArray.search(key: Int): Int {
+    var low = 0
+    var high = size - 1
+    while (low <= high) {
+        val middle = (low + high) ushr 1
+        val value = this[middle]
+        when {
+            value < key -> low = middle + 1
+            value > key -> high = middle - 1
+            else -> return middle
+        }
+    }
+    return -(low + 1)
+}
+
+/** The code point at [index] of [text]: a surrogate pair's whole, else the character (Java's String.codePointAt). */
+internal fun codePointAt(text: CharSequence, index: Int): Int {
+    val high = text[index]
+    if (high.isHighSurrogate() && index + 1 < text.length) {
+        val low = text[index + 1]
+        if (low.isLowSurrogate()) return ((high.code - 0xD800) shl 10) + (low.code - 0xDC00) + 0x10000
+    }
+    return high.code
+}
+
+/** Appends code point [cp]: a surrogate pair past U+FFFF (Java's StringBuilder.appendCodePoint). */
+internal fun StringBuilder.appendCodePointOf(cp: Int): StringBuilder {
+    if (cp < 0x10000) return append(cp.toChar())
+    val offset = cp - 0x10000
+    return append((0xD800 + (offset shr 10)).toChar()).append((0xDC00 + (offset and 0x3FF)).toChar())
+}
+
+/** The text of code point [cp] (Java's `String(Character.toChars(cp))`). */
+internal fun codePointText(cp: Int): String = StringBuilder(2).appendCodePointOf(cp).toString()
+
+/** [value] in upper-case hexadecimal, at least [digits] digits long (Java's `%0nX`). */
+internal fun hex(value: Int, digits: Int): String = value.toUInt().toString(16).uppercase().padStart(digits, '0')
+
+/** Writes [message] where the program's warnings go: Java's log on the JVM, the error stream natively. */
+internal expect fun warn(message: String)
+
+/**
+ * Puts the system's spell checker in [toolkit.ui.spell.SpellChecking] where there is one: on the JVM the host's system
+ * checkers (Windows', Hunspell, macOS'); natively the host has none yet, so nothing is marked (IDE-NATIVE-START).
+ */
+internal expect fun installSystemSpelling()
+
+/** Where this group of a match lies in the text searched (`MatchGroup.range`, which every target here has but common code). */
+internal expect val MatchGroup.span: IntRange

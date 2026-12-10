@@ -1,0 +1,1996 @@
+package ditto.ide.code
+
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.atomicfu.locks.SynchronizedObject
+import ditto.ide.Bundled
+import toolkit.ui.wheelLines
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isAltPressed as pointerAlt
+import androidx.compose.ui.input.pointer.isCtrlPressed as pointerCtrl
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed as pointerShift
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import toolkit.ui.windowPlace
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.insertTextAtCursor
+import androidx.compose.ui.semantics.requestFocus
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setSelection
+import androidx.compose.ui.semantics.setText
+import androidx.compose.ui.semantics.textSelectionRange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.PaintMode
+import org.jetbrains.skia.PathEffect
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/** The light bulb on line [line]: of an intention, or of a fix for a problem there. */
+data class CodeBulb(val line: Int, val kind: BulbKind)
+
+enum class BulbKind { INTENTION, QUICK_FIX }
+
+/** IntelliJ's light bulbs (its new UI's icons, Apache 2.0), drawn from their SVGs: light and dark kinds. */
+internal object BulbIcons : SynchronizedObject() {
+    private val doms = HashMap<String, org.jetbrains.skia.svg.SVGDOM>()
+
+    // Views and off-screen scenes may draw on different threads; the documents are shared and sized per draw.
+    fun draw(canvas: org.jetbrains.skia.Canvas, kind: BulbKind, dark: Boolean, left: Float, top: Float, size: Float) = synchronized(this) {
+        val name = (if (kind == BulbKind.QUICK_FIX) "quickfixBulb" else "intentionBulb") + if (dark) "_dark" else ""
+        val dom = doms.getOrPut(name) {
+            val bytes = Bundled.bytes("icons/$name.svg")!!
+            org.jetbrains.skia.svg.SVGDOM(org.jetbrains.skia.Data.makeFromBytes(bytes))
+        }
+        canvas.save()
+        canvas.translate(left, top)
+        dom.setContainerSize(size, size)
+        dom.root?.let { root ->
+            root.width = org.jetbrains.skia.svg.SVGLength(size)
+            root.height = org.jetbrains.skia.svg.SVGLength(size)
+        }
+        dom.render(canvas)
+        canvas.restore()
+    }
+}
+
+/** A tick on the scrollbar at line [line], in the stripe colour the theme gives [key] (none where it gives none). */
+data class CodeStripe(val line: Int, val key: HighlightKey)
+
+/**
+ * What a compiler says of a range: an error or a warning, and its [message]. [underlined]: whether the view underlines
+ * it. [key]: what the highlighter paints it with, where the language's colours mark it: where the theme styles that key
+ * and the editor is coloured by keys, the highlighter's line is the underline and the view draws none (Kotlin's
+ * diagnostics under a JetBrains scheme).
+ */
+/** A hint drawn before the text at [place]: [text], dimmed, in no column of its own. */
+data class CodeHint(val place: Place, val text: String)
+
+/**
+ * What a language says of a declaration on a row of its own above it, as IntelliJ's code vision ("3 usages"): [text],
+ * dimmed, from [place], where the declaration begins; a click on it is told with [target], the declaration's name.
+ */
+data class CodeVision(val place: Place, val text: String, val target: Place)
+
+/** [marks] as the view takes them, moving with the text as it is edited. */
+fun anchoredMarks(marks: List<CodeMark>): Anchored<CodeMark> = Anchored.of(marks, { it.start }, { it.end }) { mark, start, end -> mark.copy(start = start, end = end) }
+
+/** [hints] as the view takes them, moving with the text as it is edited. */
+fun anchoredHints(hints: List<CodeHint>): Anchored<CodeHint> = Anchored.of(hints, { it.place }, { it.place }) { hint, place, _ -> hint.copy(place = place) }
+
+/** [visions] as the view takes them, moving with the text as it is edited, each from its place to its target. */
+fun anchoredVisions(visions: List<CodeVision>): Anchored<CodeVision> =
+    Anchored.of(visions, { it.place }, { it.target }) { vision, place, target -> vision.copy(place = place, target = target) }
+
+data class CodeMark(val start: Place, val end: Place, val error: Boolean, val message: String? = null, val underlined: Boolean = true, val key: HighlightKey? = null, val spelling: Boolean = false)
+
+/** Where things are drawn in a code view, for what lies over it, as completion beneath the word it completes. */
+interface CodeLayoutInfo {
+    /** Where the caret at [place] is drawn, in the view's own pixels. */
+    fun caretRect(place: Place): Rect
+
+    /** The place a point in the view's own pixels lies at. */
+    fun placeAt(point: Offset): Place
+
+    /** How tall the view is, in its own pixels. */
+    val visibleHeight: Float get() = Float.MAX_VALUE
+}
+
+/**
+ * A code editor's view: line numbers with marks, then the code, coloured by its highlighter in [theme]'s styles, its
+ * selections, carets, matched brackets and indent guides, and the [marks] a compiler made, each underlined and said at
+ * its line's end. Only the lines in sight are laid out and drawn, each shaped once while it stands, so a huge file
+ * scrolls and types as a small one does. Its keys are a code editor's ([CodeKeys]); [onKey] hears each key first, as
+ * completion does while it is open, [onTyped] each text typed, and [onGoTo] a Ctrl+click. Where [documentation] is
+ * given, the pointer resting on a name with no problem there shows what it says of the name, as IntelliJ's quick
+ * documentation shows on hover. Where [linkable] is, Ctrl held over a name it says a Ctrl+click goes from shows it as a
+ * link, with the hand pointer, as IntelliJ and VS Code do.
+ */
+@Composable
+fun CodeView(
+    editor: CodeEditor,
+    theme: CodeTheme,
+    modifier: Modifier = Modifier,
+    font: CodeFont? = null,
+    marks: Anchored<CodeMark> = Anchored.none(),
+    /** Hints drawn in the code, each before the text at its place (a parameter's name before its argument). */
+    hints: Anchored<CodeHint> = Anchored.none(),
+    /** What is said of declarations on rows above them, each line's in order across it. */
+    visions: Anchored<CodeVision> = Anchored.none(),
+    /** Told of a click on a vision. */
+    onVision: (CodeVision) -> Unit = {},
+    stripes: List<CodeStripe> = emptyList(),
+    bulb: CodeBulb? = null,
+    onBulb: () -> Unit = {},
+    /** Told when the view loses the keyboard, so what floats over it can close. */
+    onBlur: () -> Unit = {},
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    /**
+     * Each time it changes to above 0, the view takes the keyboard, asked where its focus node is made, so it is there
+     * by then: a tab brought forward asks with its count of times shown.
+     */
+    takeKeys: Int = 0,
+    onKey: (KeyEvent) -> Boolean = { false },
+    onTyped: (String) -> Unit = {},
+    onGoTo: ((Place) -> Unit)? = null,
+    documentation: (suspend (Place) -> String?)? = null,
+    /** Whether a Ctrl+click on the name starting at a place goes somewhere ([onGoTo]); null where none is known. */
+    linkable: (suspend (Place) -> Boolean)? = null,
+    /**
+     * Where a link is that is not a name, from its start to its end, by a place in it: a Markdown link, `[text](address)`
+     * whole. Ctrl held over one shows it as a link, as over a name [linkable] says goes somewhere; null for none.
+     */
+    linkAt: ((Place) -> Pair<Place, Place>?)? = null,
+    /** Told of a right click on the code, the place under it and the point in the window, for a menu to open there. */
+    onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null,
+    overlay: @Composable (CodeLayoutInfo) -> Unit = {},
+) {
+    val density = LocalDensity.current.density
+    // A font given to the view is drawn as given; else the theme's, in the family chosen in Preferences where one is.
+    val wanted = font ?: CodeThemes.withChosenFamily(theme.font ?: DEFAULT_FONT)
+    val faces = remember(wanted, density) {
+        val pixels = if (wanted.lineHeightPixels) wanted.lineSpacing * density else null
+        CodeFaces(wanted.families, wanted.size * density, wanted.ligatures, if (wanted.lineHeightPixels) 1f else wanted.lineSpacing, pixels)
+    }
+    val layouts = remember { LineLayouts() }
+    DisposableEffect(faces) { onDispose { layouts.clear(); faces.close() } }
+    DisposableEffect(theme) { onDispose { layouts.clear() } }
+    val state = remember(editor) { CodeViewState(editor) }
+    // Commands run from the keymap scroll and page this view that had the keyboard last.
+    DisposableEffect(editor, state) {
+        onDispose {
+            if (editor.keyboardIn === state) editor.keyboardIn = null
+            state.closeRows()
+        }
+    }
+    editor.colourFor(theme)
+    state.faces = faces
+    state.theme = theme
+    state.layouts = layouts
+    state.marks = marks
+    state.hints = hints
+    // Rows coming or going above the text keep the line at the view's top where it is.
+    if (state.visions !== visions) state.keepingTopLine { state.visions = visions }
+    state.onVision = onVision
+    state.stripes = stripes
+    state.bulb = bulb
+    state.documentation = documentation
+    state.linkable = linkable.takeIf { onGoTo != null }
+    state.linkAt = linkAt.takeIf { onGoTo != null }
+    // The name Ctrl is held over shows as a link once the language says a click on it goes somewhere.
+    val linkWord = state.linkWord
+    LaunchedEffect(linkWord) {
+        val ask = state.linkable
+        if (linkWord == null || ask == null) return@LaunchedEffect state.showLink(null)
+        if (runCatching { ask(linkWord) }.getOrDefault(false) && state.linkWord == linkWord) state.showLink(linkWord)
+    }
+    state.onBulb = onBulb
+    state.onContextMenu = onContextMenu
+    state.density = density
+
+    var focused by remember { mutableStateOf(false) }
+    var blink by remember { mutableIntStateOf(0) }
+    // The caret blinks while the view has the keyboard, shown again at once by anything done. What is watched is read
+    // inside the effect, so typing never composes the view anew: a key costs only the frame that draws it.
+    LaunchedEffect(editor, focused) {
+        if (!focused) return@LaunchedEffect
+        snapshotFlow { editor.revision to editor.selections }.collectLatest {
+            blink = 0
+            while (isActive) {
+                delay(530)
+                blink++
+            }
+        }
+    }
+    // Brings the primary caret into sight as typing or a jump asks.
+    LaunchedEffect(editor) { snapshotFlow { editor.reveals }.collect { state.revealPrimary() } }
+    // A slow grammar reads on a slice a frame, the view drawing what it has, until it has caught up with what shows.
+    LaunchedEffect(editor) {
+        snapshotFlow { Triple(editor.revision, editor.styleRevision, editor.scrollY) }.collectLatest {
+            while (isActive && !editor.highlighter.caughtUp) {
+                withFrameNanos { }
+                editor.highlighter.readOn(nanoTime() + READING_SLICE)
+                state.readings++
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier) {
+        state.viewWidth = constraints.maxWidth.toFloat()
+        state.viewHeight = constraints.maxHeight.toFloat()
+        // Here, in the layout that makes the focus node, not outside it: an effect of the composition around runs
+        // before this layout has made the node, and the request is lost.
+        LaunchedEffect(takeKeys) { if (takeKeys > 0) focusRequester.requestFocus() }
+        Box(
+            Modifier.fillMaxSize()
+                .focusRequester(focusRequester)
+                .onFocusChanged {
+                    if (focused && !it.isFocused) onBlur()
+                    focused = it.isFocused
+                    if (it.isFocused) editor.keyboardIn = state
+                }
+                .focusable()
+                .onKeyEvent { event -> state.ctrlKey(event); CodeKeys.handle(editor, event, state, onTyped, onGoTo, host = onKey) }
+                .pointerHoverIcon(state.pointerIcon)
+                .windowPlace(state.windowPlace)
+                .pointerInput(editor) { state.pointer(this, focusRequester, onGoTo) }
+                .drawBehind {
+                    // What is drawn reads the editor's state, so a change redraws without composing anew.
+                    editor.revision
+                    editor.styleRevision
+                    editor.selections
+                    editor.scrollX
+                    editor.scrollY
+                    editor.folds.version
+                    state.gutterHover
+                    state.visions
+                    state.hoveredVision
+                    state.link
+                    state.readings
+                    state.longLinesDone
+                    state.draw(this, caretShown = focused && blink % 2 == 0, focused = focused)
+                },
+        )
+        // The language's fold regions, found again a moment after the text stops changing, off the interface's thread,
+        // as IntelliJ updates its folding.
+        val folding = editor.language.folding
+        if (folding != null) LaunchedEffect(editor, folding) {
+            var first = true
+            snapshotFlow { editor.revision }.collectLatest { revision ->
+                if (!first) delay(CodeViewState.FOLD_PAUSE_MILLIS)
+                first = false
+                // The lines as they stand, read where they lie (no copy), found and put in order there: the view's thread only takes them.
+                val lines = editor.buffer.snapshot()
+                val length = editor.buffer.length
+                // A pass stops once the text changes again (collectLatest cancels it), rather than run to its end for nothing.
+                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val job = coroutineContext[kotlinx.coroutines.Job]
+                    try {
+                        LinesText(lines, length, job).let { text -> editor.folds.found(text, folding.regions(text)) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        warn("Could not find the fold regions of ${editor.language.displayName}: $failure")
+                        null
+                    }
+                } ?: return@collectLatest
+                if (editor.revision == revision) state.keepingTopLine { editor.folds.update(found) }
+            }
+        }
+        // What screen readers and tests read of the text, kept apart so only it follows each key.
+        CodeSemantics(editor, focusRequester, onTyped)
+        // What the problem the pointer rests on says, as IntelliJ shows it.
+        ProblemTipView(state)
+        overlay(state)
+    }
+}
+
+/**
+ * What problems say, and where: hung by its top left corner from [x], [y] in the code, under the line pointed at, or
+ * above [lineTop] where there is no room under it; [onStripe], by its top right corner left of [x], the scrollbar's
+ * left edge, from [y], a tick's middle. In the view's pixels.
+ */
+internal data class ProblemTip(val text: String, val x: Float, val y: Float, val onStripe: Boolean, val lineTop: Float = y)
+
+/** The name the pointer rests on, by where its [word] starts, and where its documentation shows, as [ProblemTip]'s. */
+internal class Resting(val word: Place, val x: Float, val y: Float, val lineTop: Float, val now: Boolean = false) {
+    override fun equals(other: Any?) = other is Resting && other.word == word && other.now == now
+    override fun hashCode() = word.hashCode() * 31 + now.hashCode()
+}
+
+/** How long the pointer rests on a problem in the code before what it says shows: IntelliJ's tooltip delay. */
+private const val TOOLTIP_DELAY_MILLIS = 500L
+
+/**
+ * What the problems the pointer is on say, drawn in the view as IntelliJ draws its editor's hints, in the window
+ * itself: in the code once the pointer has rested [TOOLTIP_DELAY_MILLIS] on them, on the error stripe at once. Nothing
+ * opens to show them, so they show the frame they are due; scrolling or typing puts them away.
+ */
+@Composable
+private fun ProblemTipView(state: CodeViewState) {
+    val editor = state.editor
+    LaunchedEffect(editor) {
+        snapshotFlow { Triple(editor.scrollX, editor.scrollY, editor.revision) }.collect {
+            state.putTipAway()
+            editor.hint = null
+        }
+    }
+    val tip = state.problemTip
+    val resting = state.resting
+    val hint = editor.hint
+    var shown by remember { mutableStateOf<ProblemTip?>(null) }
+    LaunchedEffect(tip, resting, hint) {
+        if (tip == null || !tip.onStripe) shown = null
+        if (hint != null) {
+            // An editor hint, under the primary caret at once, as IntelliJ's HintManager shows one.
+            val at = state.caretRect(editor.primary.caret)
+            shown = ProblemTip(hint, at.left, at.bottom, onStripe = false, lineTop = at.top)
+        } else if (tip != null) {
+            if (!tip.onStripe) delay(TOOLTIP_DELAY_MILLIS)
+            shown = tip
+        } else if (resting != null) {
+            // A name's documentation, after the same rest; nothing where the language says nothing of it.
+            val documentation = state.documentation ?: return@LaunchedEffect
+            // Alt and a middle click asks for it at once, as IntelliJ's quick documentation by the mouse.
+            if (!resting.now) delay(TOOLTIP_DELAY_MILLIS)
+            val words = runCatching { documentation(resting.word) }.getOrNull() ?: return@LaunchedEffect
+            shown = ProblemTip(words, resting.x, resting.y, onStripe = false, lineTop = resting.lineTop)
+        }
+    }
+    val showing = shown
+    if (showing == null) {
+        state.tipShownAt = null
+        return
+    }
+    androidx.compose.ui.layout.Layout({ toolkit.ui.TipText(showing.text, wrap = true) }) { measurables, constraints ->
+        val d = state.density
+        val box = measurables.single().measure(androidx.compose.ui.unit.Constraints(maxWidth = max(0, constraints.maxWidth - (6f * d).toInt())))
+        val w = box.width.toFloat()
+        val h = box.height.toFloat()
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        val x: Float
+        val y: Float
+        if (showing.onStripe) {
+            // 10 pixels short of the scrollbar, then 3 on and 1 + 3 down, kept inside: IntelliJ's TooltipController and
+            // LineTooltipRenderer.correctLocation.
+            x = min(max(0f, showing.x - 10f * d - w) + 3f * d, width - 10f * d - w).coerceAtLeast(3f * d)
+            y = min(showing.y + 4f * d, height - h).coerceAtLeast(3f * d)
+        } else {
+            x = min(showing.x, width - w - 3f * d).coerceAtLeast(3f * d)
+            y = if (showing.y + h <= height) showing.y else max(0f, showing.lineTop - h)
+        }
+        state.tipShownAt = Rect(x, y, x + w, y + h)
+        layout(constraints.maxWidth, constraints.maxHeight) { box.place(x.toInt(), y.toInt()) }
+    }
+}
+
+/**
+ * The text as screen readers and tests read and change it: the whole text where it is short, else, as VS Code gives
+ * its screen readers, the page of lines round the caret (up to [SEMANTIC_LINES] lines, and [SEMANTIC_CHARS] characters
+ * round the caret where they hold more, as a minified file's one line does), so a huge file costs a key no more than a
+ * small one does.
+ */
+@Composable
+private fun CodeSemantics(editor: CodeEditor, focusRequester: FocusRequester, onTyped: (String) -> Unit) {
+    val revision = editor.revision
+    val primary = editor.primary
+    val buffer = editor.buffer
+    val whole = buffer.lineCount <= SEMANTIC_LINES
+    val first = if (whole) 0 else (primary.caret.line - SEMANTIC_LINES / 2).coerceIn(0, buffer.lineCount - SEMANTIC_LINES)
+    val last = if (whole) buffer.lineCount - 1 else first + SEMANTIC_LINES - 1
+    val lineStart = buffer.offsetOf(Place(first, 0))
+    val lineEnd = buffer.offsetOf(Place(last, buffer.lineLength(last)))
+    val start = if (lineEnd - lineStart <= SEMANTIC_CHARS) lineStart
+    else (buffer.offsetOf(primary.caret) - SEMANTIC_CHARS / 2).coerceIn(lineStart, lineEnd - SEMANTIC_CHARS)
+    val from = buffer.placeOf(start)
+    val to = buffer.placeOf(minOf(lineEnd, start + SEMANTIC_CHARS))
+    val text = remember(revision, from, to) { if (whole && start == lineStart && to == buffer.end) editor.text else buffer.text(from, to) }
+    val base = start
+    fun offset(place: Place) = (buffer.offsetOf(place) - base).coerceIn(0, text.length)
+    Box(
+        Modifier.fillMaxSize().semantics {
+            editableText = AnnotatedString(text)
+            requestFocus {
+                focusRequester.requestFocus()
+                true
+            }
+            textSelectionRange = TextRange(offset(primary.anchor), offset(primary.caret))
+            setText { typed ->
+                // The text given replaces what was given out, the page round the caret where the file is long.
+                editor.select(listOf(Selection(from, to)))
+                CodeActions.type(editor, typed.text)
+                onTyped(typed.text)
+                true
+            }
+            insertTextAtCursor { typed ->
+                CodeActions.type(editor, typed.text)
+                onTyped(typed.text)
+                true
+            }
+            setSelection { start, end, _ ->
+                editor.selectOne(buffer.placeOf(base + start), buffer.placeOf(base + end))
+                true
+            }
+        },
+    )
+}
+
+/** How long a frame spends reading lines with a slow grammar, in nanoseconds. */
+private const val READING_SLICE = 3_000_000L
+
+/** The most lines screen readers and tests are given at once, as VS Code's accessibility page. */
+private const val SEMANTIC_LINES = 2000
+
+/** The most characters screen readers and tests are given at once, round the caret. */
+private const val SEMANTIC_CHARS = 200_000
+
+/** The IDE's own code font: the editor's monospaced one at 12 points, lines 16 high. */
+val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 12f, 16f, lineHeightPixels = true)
+
+/** What a code view works out as it draws and as it is pointed at: where lines lie, what is in sight, the gutter. */
+internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
+    /** Counts the slices of reading done since the last change, so each redraws what it coloured. */
+    var readings by mutableIntStateOf(0)
+
+    lateinit var faces: CodeFaces
+    lateinit var theme: CodeTheme
+    var layouts: LineLayouts = LineLayouts()
+        set(value) {
+            field = value
+            value.progress = ::longLineDone
+        }
+
+    // A long line's edit since it was last laid out, by line: the text it was laid out as, where the edit is, what it
+    // took away and put in; its next layout follows it ([LaidLine.edited]). Null where edits since cannot be followed
+    // (several at once). Lines laid out last, by line, as long lines' texts. Both forgotten where lines come or go.
+    private class LongEdit(val before: String, val column: Int, val removed: Int, val inserted: Int)
+    private val longEdits = HashMap<Int, LongEdit?>()
+    private val longLaid = HashMap<Int, String>()
+    private val longEditing = editor.buffer.listen { change ->
+        if (longLaid.isEmpty() && longEdits.isEmpty()) return@listen
+        val line = change.start.line
+        if (change.oldEnd.line != line || change.newEnd.line != line) {
+            longEdits.clear()
+            longLaid.clear()
+            return@listen
+        }
+        val before = longLaid[line] ?: return@listen
+        longEdits[line] = if (longEdits.containsKey(line)) null else LongEdit(before, change.start.column, change.removedLength, change.insertedLength)
+    }
+    /** What compilers and the spell checker say, which move with the text: the view asks only for those it shows. */
+    var marks: Anchored<CodeMark> by mutableStateOf(Anchored.none())
+
+    /** Hints in the code, which a line's layout holds where they stand. */
+    var hints: Anchored<CodeHint> by mutableStateOf(Anchored.none())
+    private val hintsByLine: Map<Int, List<LineHint>> by androidx.compose.runtime.derivedStateOf { HintLines(hints) }
+
+    /** What is said above declarations, on rows of their own ([BlockRows]). */
+    var visions: Anchored<CodeVision> by mutableStateOf(Anchored.none())
+    var onVision: (CodeVision) -> Unit = {}
+    private val visionLines: IntArray by androidx.compose.runtime.derivedStateOf { visions.version; visions.lines() }
+
+    /** Whether the highlighter already draws [mark]'s line, by its key in the theme, so the view draws none. */
+    private fun paintedByKey(mark: CodeMark): Boolean = editor.colouredByKeys && mark.key != null && theme.style(mark.key) != TokenStyle.PLAIN
+
+    /** Whether a Ctrl+click on the name starting at a place goes somewhere ([CodeView]'s linkable). */
+    var linkable: (suspend (Place) -> Boolean)? = null
+
+    /** Where a link that is not a name is, by a place in it ([CodeView]'s linkAt). */
+    var linkAt: ((Place) -> Pair<Place, Place>?)? = null
+
+    /** Where the name starts that Ctrl and the pointer are on, asked of [linkable]; null for none. */
+    var linkWord by mutableStateOf<Place?>(null)
+        private set
+
+    /** The name shown as a link, from its start to its end: one a Ctrl+click goes from. */
+    var link by mutableStateOf<Pair<Place, Place>?>(null)
+        private set
+
+    // Where the pointer last was over the view, and whether Ctrl was held, so Ctrl pressed or let go there shows or
+    // takes away the link without the pointer moving.
+    private var pointerAt: Offset? = null
+    private var ctrlHeld = false
+
+    /** Shows the name starting at [word] as a link (null: none): JetBrains' style where the theme colours by keys, else an underline. */
+    fun showLink(word: Place?) {
+        val line = word?.let { editor.buffer.line(it.line) }
+        val range = if (word == null || line == null) null else {
+            var end = word.column
+            while (end < line.length && (line[end].isLetterOrDigit() || line[end] == '_')) end++
+            word to Place(word.line, end)
+        }
+        showRange(range)
+    }
+
+    /** Whether the theme draws a link in a style of its own (JetBrains'); where it does not, the view underlines it. */
+    val linkStyled: Boolean get() = editor.colouredByKeys && theme.style(ditto.ide.code.languages.Links.CTRL_CLICKABLE) != TokenStyle.PLAIN
+
+    /** Shows [range] as a link (null: none), as [showLink] shows a name. */
+    private fun showRange(range: Pair<Place, Place>?) {
+        if (range == link) return
+        link = range
+        editor.highlighter.link(range?.first?.line ?: 0, range?.first?.column ?: 0, range?.second?.column ?: 0, if (range != null && linkStyled) ditto.ide.code.languages.Links.CTRL_CLICKABLE else null)
+        pointerAt?.let(::hovering)
+    }
+
+    /** Hears Ctrl pressed or let go, so the name under the pointer becomes a link or stops being one. */
+    fun ctrlKey(event: KeyEvent) {
+        if (event.key != Key.CtrlLeft && event.key != Key.CtrlRight) return
+        val held = event.type == KeyEventType.KeyDown
+        if (held == ctrlHeld) return
+        ctrlHeld = held
+        pointerAt?.let(::hovering)
+    }
+
+    /** The vision the pointer is on, drawn underlined as a link. */
+    var hoveredVision by mutableStateOf<CodeVision?>(null)
+        private set
+
+    /** Told of a right click, with the place and the window point; null where the view has no menu. */
+    var onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null
+    val windowPlace = toolkit.ui.WindowPlace()
+
+    /**
+     * The pointer as IntelliJ shows it over each part of the view: an I-beam over the code, an arrow over the gutter and
+     * the scrollbar, a hand over what a click works (a fold's chevron, the light bulb, a fold's placeholder).
+     */
+    var pointerIcon by mutableStateOf(PointerIcon.Text)
+        private set
+
+    /** What the problems the pointer is on say, and where that shows: in the code, or by the scrollbar; null for none. */
+    var problemTip by mutableStateOf<ProblemTip?>(null)
+        private set
+
+    /** Where the problems' words show in the view while they do: the pointer on them keeps them, as IntelliJ keeps its hint. */
+    var tipShownAt: Rect? = null
+
+    /** What the view's language says of a name, where it says anything ([CodeView]'s documentation). */
+    var documentation: (suspend (Place) -> String?)? = null
+
+    /** The name the pointer rests on where no problem is, whose documentation shows after a rest; null for none. */
+    var resting by mutableStateOf<Resting?>(null)
+        private set
+
+    /** Puts the problems' words away, as the view scrolls or the text changes under them. */
+    fun putTipAway() {
+        problemTip = null
+        resting = null
+    }
+
+    /** Where the pointer is: what it looks like there, and what the problems it is on say. */
+    private fun hovering(point: Offset) {
+        pointerAt = point
+        val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
+        val inText = ctrlHeld && point.x >= gutterWidth && !onScrollbar
+        val ranged = linkAt
+        val onLink = if (ranged != null) {
+            val range = if (inText) onTextAt(point)?.let(ranged) else null
+            showRange(range)
+            range != null
+        } else {
+            val linkFrom = if (inText && linkable != null) wordAt(point) else null
+            if (linkFrom != linkWord) {
+                linkWord = linkFrom
+                if (link?.first != linkFrom) showLink(null)
+            }
+            linkFrom != null && link?.first == linkFrom
+        }
+        val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
+        val onBulb = bulb?.let { shown -> point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density && floor((point.y + editor.scrollY) / lineHeight).toInt() == rows().rowOf(shown.line) } == true
+        val onFold = point.x >= gutterWidth - GUTTER_GAP * density && point.x < gutterWidth && markerAt(point.y) != null
+        val vision = if (point.x >= gutterWidth && !onScrollbar) visionAt(point) else null
+        if (vision != hoveredVision) hoveredVision = vision
+        val ticks = if (onScrollbar) ticksAt(point.y) else emptyList()
+        pointerIcon = when {
+            // A problem's tick, which a click goes to, as IntelliJ's error stripe shows one.
+            onLink || onBulb || onFold || vision != null || ticks.isNotEmpty() || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
+            onScrollbar || point.x < gutterWidth -> PointerIcon.Default
+            else -> PointerIcon.Text
+        }
+        // On the words shown, they stay, so the pointer can go onto them.
+        if (tipShownAt?.contains(point) == true) return
+        val tip = when {
+            // By the nearest tick's middle, left of the scrollbar, as IntelliJ's error stripe shows its tooltip.
+            ticks.isNotEmpty() -> said(ticks)?.let { words ->
+                val nearest = ticks.minBy { kotlin.math.abs(tickTop(it) + density - point.y) }
+                ProblemTip(words, viewWidth - SCROLLBAR * density, tickTop(nearest) + density, onStripe = true)
+            }
+            onScrollbar || point.x < gutterWidth -> null
+            else -> {
+                val place = placeAt(point)
+                val at = caretRect(place)
+                // On the text itself, not past the line's end: every problem there, whether the view or the highlighter
+                // draws its squiggle.
+                val on = if (point.x > at.left + faces.cell) emptyList() else marks.on(place.line, place.line).filter { it.start <= place && place <= it.end && !(place == it.end && it.end != it.start) }
+                said(on)?.let { words ->
+                    // From the place pointed at, under its line; under the problem's last line where it runs on past
+                    // it, as IntelliJ's HoverPopupContext places its popup.
+                    val end = caretRect(on.minBy { if (it.error) 0 else 1 }.end)
+                    val y = if (end.top <= at.top) at.bottom else if (end.left > at.left) end.bottom else end.top
+                    ProblemTip(words, at.left, y, onStripe = false, lineTop = at.top)
+                }
+            }
+        }
+        // Moving within the same problems keeps their words where they are, and their wait.
+        if (tip?.text != problemTip?.text || tip?.onStripe != problemTip?.onStripe) problemTip = tip
+        // Off any problem, on a name: its documentation, where the language gives one. Moving within the name keeps it.
+        val word = if (tip != null || documentation == null || onScrollbar || point.x < gutterWidth) null else wordAt(point)
+        val rest = word?.let { start ->
+            val at = caretRect(placeAt(point))
+            Resting(start, at.left, at.bottom, at.top)
+        }
+        // Documentation asked for by a click stays while the pointer is on the same name.
+        if (rest != resting && !(resting?.now == true && rest?.word == resting?.word)) resting = rest
+    }
+
+    /** Where the name the point is on starts: letters, digits and `_`; null off the text or off a name. */
+    /** The place [point] is on, on the text itself, not past its line's end; null past it. */
+    private fun onTextAt(point: Offset): Place? {
+        val place = placeAt(point)
+        return if (point.x > caretRect(place).left + faces.cell) null else place
+    }
+
+    private fun wordAt(point: Offset): Place? {
+        val place = placeAt(point)
+        if (point.x > caretRect(place).left + faces.cell) return null
+        val line = editor.buffer.line(place.line)
+        fun named(i: Int) = i in line.indices && (line[i].isLetterOrDigit() || line[i] == '_')
+        val column = if (named(place.column)) place.column else if (named(place.column - 1)) place.column - 1 else return null
+        var start = column
+        while (named(start - 1)) start--
+        return Place(place.line, start)
+    }
+
+    /** What [marks] say, errors first; null where they say nothing. */
+    private fun said(marks: List<CodeMark>): String? =
+        marks.sortedBy { if (it.error) 0 else 1 }.mapNotNull { it.message }.distinct().joinToString("\n").ifEmpty { null }
+
+    /** The top of [mark]'s tick on the scrollbar, where the scrollbar draws it. */
+    private fun tickTop(mark: CodeMark): Float {
+        val total = scrollTotal()
+        return rows().rowOf(mark.start.line) * lineHeight / (total - viewHeight + lineHeight) * (viewHeight - 2f * density)
+    }
+
+    /** The problems whose scrollbar ticks lie at [y], within a few pixels, as IntelliJ's error stripe finds them. */
+    private fun ticksAt(y: Float): List<CodeMark> {
+        if (scrollTotal() <= viewHeight) return emptyList()
+        return marks.toList().filter { mark ->
+            val my = tickTop(mark)
+            y >= my - 3f * density && y <= my + 5f * density
+        }
+    }
+    var stripes: List<CodeStripe> = emptyList()
+    var bulb: CodeBulb? = null
+    var onBulb: () -> Unit = {}
+    var density = 1f
+    var viewWidth = 0f
+    var viewHeight = 0f
+
+    /** Whether the caret asked to be brought into sight before the view was measured. */
+    var pendingReveal = false
+
+    /** The widest line laid out so far, which the view scrolls across to. */
+    private var widest = 0f
+
+    override val lineHeight: Float get() = faces.lineHeight
+    val gutterWidth: Float get() = ceil(max(3, editor.buffer.lineCount.toString().length) * faces.cell + GUTTER_LEAD * density + GUTTER_ICONS * density + GUTTER_GAP * density)
+    val textLeft: Float get() = gutterWidth + TEXT_INSET * density
+
+    /** How many rows fit in the view, for Page Up and Page Down. */
+    override val linesInSight: Int get() = max(1, floor(viewHeight / lineHeight).toInt())
+
+    // The rows wrapped lines stand in, kept while the width they wrap at stands.
+    private var wrapped: WrapRows? = null
+
+    /** Lets go of the wrapped rows, which follow the text's changes, as the view goes. */
+    fun closeRows() {
+        longEditing.close()
+        wrapped?.close()
+        wrapped = null
+    }
+    private var lines: LineRows? = null
+
+    // The rows with folds collapsed over the rows under them, which follow the folds and the text by themselves.
+    private var foldRows: FoldRows? = null
+
+    // Those rows with the visions' rows above their lines.
+    private var blockRows: BlockRows? = null
+
+    /** The folded rows of the rows the view shows. */
+    private fun folding(): FoldRows {
+        rows()
+        return foldRows!!
+    }
+
+    /** Whether the pointer is over the gutter, where the folds' markers show, as IntelliJ shows them. */
+    var gutterHover by mutableStateOf(false)
+
+    /**
+     * How the lines stand in rows: wrapped at the view's width, less the scrollbar and a cell, where the editor wraps,
+     * else one row a line. Told to the editor, so moving up and down goes by the same rows.
+     */
+    fun rows(): Rows {
+        val base = if (editor.wrap && viewWidth > 0f && ::faces.isInitialized) {
+            val columns = max(8, floor((viewWidth - textLeft - SCROLLBAR * density - faces.cell) / faces.cell).toInt())
+            (wrapped?.takeIf { it.width == columns } ?: WrapRows(editor.buffer, columns, ::longLineDone).also { wrapped?.close(); wrapped = it }).also { if (it.hints !== hintsByLine) it.hints = hintsByLine }
+        } else {
+            // Wrapped rows are let go, the long lines they wrap no longer waited for.
+            wrapped?.close()
+            wrapped = null
+            lines ?: LineRows(editor.buffer).also { lines = it }
+        }
+        // Where folds are collapsed, the rows they leave, worked out again as they or the text change.
+        val folded = foldRows?.takeIf { it.base === base } ?: FoldRows(editor.buffer, base, editor.folds).also { foldRows = it }
+        // The visions' rows, over the folded ones, so a line folded away shows none.
+        val rows = blockRows?.takeIf { it.base === folded } ?: BlockRows(editor.buffer, folded).also { blockRows = it }
+        rows.lines = visionLines
+        if (editor.rows !== rows) editor.rows = rows
+        if (editor.wrap) editor.scrollX = 0f
+        return rows
+    }
+
+    /**
+     * Does [change] to the rows (folds found or collapsed) with the line at the view's top kept there: folds found
+     * above it, as an import list collapsing once the file's regions are read, never carry the view away from what it
+     * showed or was just scrolled to.
+     */
+    fun keepingTopLine(change: () -> Unit) {
+        // At the very top it stays there, the rows above the first line in sight.
+        if (!::faces.isInitialized || lineHeight <= 0f || editor.scrollY <= 0f) return change()
+        val lh = lineHeight
+        val before = rows()
+        val row = floor(editor.scrollY / lh).toInt().coerceIn(0, max(0, before.total - 1))
+        val within = editor.scrollY - row * lh
+        val line = before.lineAt(row)
+        val segment = row - before.rowOf(line)
+        change()
+        val after = rows()
+        // On a vision's row, kept on it, or where it went, on its line's first row.
+        val kept = if (segment < 0) -min(after.above(line), -segment) else segment
+        editor.scrollY = ((after.rowOf(line) + kept) * lh + within).coerceIn(0f, maxScrollY())
+    }
+
+    fun maxScrollY(): Float = max(0f, (rows().total - 1) * lineHeight)
+    fun maxScrollX(): Float = if (editor.wrap) 0f else max(0f, widest + faces.cell * 4 - (viewWidth - textLeft))
+
+    override fun scrollBy(dx: Float, dy: Float) {
+        editor.scrollY = (editor.scrollY + dy).coerceIn(0f, maxScrollY())
+        editor.scrollX = (editor.scrollX + dx).coerceIn(0f, maxScrollX())
+    }
+
+    /**
+     * Where line [line]'s row [segment] draws its text from: the text's left, less the columns earlier rows hold and
+     * the view's scroll across, more the indent a wrapped row keeps.
+     */
+    private fun rowShift(rows: Rows, line: Int, segment: Int, laid: LaidLine): Float =
+        if (segment == 0) textLeft - editor.scrollX
+        else textLeft + rows.indent(line) * faces.cell - laid.xStart(rows.segmentStart(line, segment))
+
+    fun laid(line: Int): LaidLine {
+        val text = editor.buffer.line(line)
+        // Lines are read before a frame draws them, a slice at a time (see draw); here only what is read is taken, and
+        // a line not reached yet shows colours guessed.
+        val tokens = editor.highlighter.tokens(line, budgetNanos = 0, guess = true)
+        val plain = theme.style(DefaultKeys.TEXT)
+        val styled = editor.highlighter.lexer as? StyledLexer
+        val style: (Int) -> TokenStyle = if (styled != null) styled::style else theme::style
+        val hints = hintsByLine[line] ?: NO_HINTS
+        val lay = { LaidLine.lay(text, tokens, faces, style, plain, hints, progress = ::longLineDone) }
+        val laid = if (text.length > LaidLine.LONG_LINE) {
+            val edit = longEdits.remove(line)
+            val laid = layouts.long(text, tokens, hints, edited = edit?.let { e ->
+                { layouts.longLaid(e.before)?.edited(text, e.column, e.removed, e.inserted, ::longLineDone) }
+            }, lay = lay)
+            longLaid[line] = text
+            laid
+        } else {
+            layouts.get(text, tokens, hints, lay)
+        }
+        // A long line's pieces shaped on their own thread since it was last read move it into place.
+        laid.adopt()
+        if (laid.width > widest) widest = laid.width
+        return laid
+    }
+
+    /** Counts the times a long line's threads have shaped more of it or wrapped it, so each redraws with it. */
+    var longLinesDone by mutableIntStateOf(0)
+
+    /** Told on a long line's thread as it shapes more of the line, or has wrapped it. */
+    private fun longLineDone() {
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { longLinesDone++ }
+    }
+
+    override val visibleHeight: Float get() = viewHeight
+
+    override fun caretRect(place: Place): Rect {
+        val p = editor.buffer.clamp(place)
+        val (row, x) = locate(rows(), p)
+        val y = row * lineHeight - editor.scrollY
+        return Rect(x, y, x + 2f * density, y + lineHeight)
+    }
+
+    /**
+     * A part of a folded row as it shows on one of its rows ([segment]): columns [from] to [to] of [line] from [x], or a
+     * fold's placeholder there ([fold], from [to] on its line).
+     */
+    private class FoldSpan(val segment: Int, val line: Int, val from: Int, val to: Int, val fold: Fold?, val x: Float, val width: Float)
+
+    /**
+     * [row]'s text and placeholders as they show, row by row: each piece's text cut where the row's wrapped breaks fall
+     * in it, each placeholder whole on the row its first cell is on; each row after the first in by the row's indent.
+     */
+    private fun spansOf(row: FoldedRow): List<FoldSpan> {
+        val out = ArrayList<FoldSpan>()
+        val left = textLeft - editor.scrollX
+        var segment = 0
+        var x = left
+        var cell = 0
+        fun moveTo(next: Int) {
+            segment = next
+            x = left + row.indent * faces.cell
+        }
+        for (piece in row.pieces) {
+            val text = editor.buffer.line(piece.line)
+            val laid = laid(piece.line)
+            val base = CodeActions.visualColumn(text, piece.from)
+            val cells = CodeActions.visualColumn(text, piece.to) - base
+            var from = piece.from
+            // A row that begins with this piece's text, after the placeholder before it.
+            if (segment < row.breaks.size && row.breaks[segment] <= cell && cells > 0) moveTo(segment + 1)
+            // The rows that begin inside the piece's text, each with a span of its own.
+            while (segment < row.breaks.size && row.breaks[segment] < cell + cells) {
+                val to = CodeActions.columnAt(text, base + row.breaks[segment] - cell).coerceIn(from, piece.to)
+                out += FoldSpan(segment, piece.line, from, to, null, x, laid.x(to) - laid.x(from))
+                from = to
+                moveTo(segment + 1)
+            }
+            out += FoldSpan(segment, piece.line, from, piece.to, null, x, laid.x(piece.to) - laid.x(from))
+            x += laid.x(piece.to) - laid.x(from)
+            cell += cells
+            val fold = piece.fold ?: continue
+            if (segment < row.breaks.size && row.breaks[segment] <= cell) moveTo(segment + 1)
+            out += FoldSpan(segment, piece.line, piece.to, piece.to, fold, x, placeholderWidth(fold))
+            x += placeholderWidth(fold)
+            cell += fold.placeholder.length
+        }
+        return out
+    }
+
+    /** Where [place] shows: its row, and its x in the view; on a folded row, among its pieces and placeholders. */
+    private fun locate(rows: Rows, place: Place): Pair<Int, Float> {
+        folding().foldedOf(place.line)?.let { row ->
+            val segment = rows.segmentOf(place)
+            val spans = spansOf(row)
+            val span = spans.lastOrNull { it.fold == null && it.segment == segment && it.line == place.line && place.column in it.from..it.to }
+                ?: spans.lastOrNull { it.fold == null && it.line == place.line && place.column in it.from..it.to }
+            if (span != null) return rows.rowOf(row.line) + span.segment to span.x + laid(span.line).let { it.x(place.column) - it.x(span.from) }
+            val last = spans.last()
+            return rows.rowOf(row.line) + last.segment to last.x + last.width
+        }
+        val segment = rows.segmentOf(place)
+        val laid = laid(place.line)
+        return rows.rowOf(place.line) + segment to rowShift(rows, place.line, segment, laid) + laid.x(place.column)
+    }
+
+    /** Where selecting [line] whole ends: the start of the line after its row, a folded row's last line included. */
+    private fun rowEnd(line: Int): Place {
+        val last = folding().foldedOf(line)?.lastLine ?: line
+        return if (last + 1 < editor.buffer.lineCount) Place(last + 1, 0) else Place(last, editor.buffer.lineLength(last))
+    }
+
+    /** The collapsed fold whose placeholder is at [point], if one is. */
+    fun placeholderAt(point: Offset): Fold? {
+        val rows = rows()
+        val row = floor((point.y + editor.scrollY) / lineHeight).toInt().coerceIn(0, rows.total - 1)
+        val line = rows.lineAt(row)
+        val folded = folding().folded(line) ?: return null
+        val segment = row - rows.rowOf(line)
+        if (segment < 0) return null
+        return spansOf(folded).firstOrNull { it.fold != null && it.segment == segment && point.x >= it.x && point.x < it.x + it.width }?.fold
+    }
+
+    override fun placeAt(point: Offset): Place {
+        val rows = rows()
+        val row = floor((point.y + editor.scrollY) / lineHeight).toInt().coerceIn(0, rows.total - 1)
+        val line = rows.lineAt(row)
+        folding().folded(line)?.let { folded ->
+            // On the row clicked: before a placeholder, on the line before it; after it, on the line after. A
+            // vision's row, above the text, as its first row.
+            val segment = max(0, row - rows.rowOf(line))
+            val spans = spansOf(folded).filter { it.segment == segment }
+            for ((index, span) in spans.withIndex()) {
+                val fold = span.fold
+                if (fold == null) {
+                    val laid = laid(span.line)
+                    val shift = span.x - laid.x(span.from)
+                    if (point.x < span.x + span.width || index == spans.lastIndex) {
+                        // A row's end before its break stands before the text the next row begins with.
+                        val last = if (index == spans.lastIndex && segment < folded.breaks.size && span.to > span.from) span.to - 1 else span.to
+                        return Place(span.line, laid.column(point.x - shift).coerceIn(span.from, maxOf(span.from, last)))
+                    }
+                } else {
+                    if (point.x < span.x + span.width / 2) return fold.start
+                    if (point.x < span.x + span.width || index == spans.lastIndex) return fold.end
+                }
+            }
+        }
+        // A vision's row, above the line's text, as its first row.
+        val segment = max(0, row - rows.rowOf(line))
+        val laid = laid(line)
+        val length = editor.buffer.lineLength(line)
+        val start = rows.segmentStart(line, segment)
+        val end = rows.segmentEnd(line, segment, length)
+        // Past a wrapped row's end, the caret stands before the space it ends with, which shows at the row's end.
+        val last = if (end == length) end else max(start, end - 1)
+        return Place(line, laid.column(point.x - rowShift(rows, line, segment, laid)).coerceIn(start, last))
+    }
+
+    /** Scrolls so the primary caret is in sight, a line's margin kept round it; a third of the way down when asked. */
+    fun revealPrimary() {
+        // Before the view is measured, the ask waits for its first frame.
+        if (viewHeight <= 0f) {
+            pendingReveal = true
+            return
+        }
+        pendingReveal = false
+        val caret = editor.primary.caret
+        val rows = rows()
+        val top = locate(rows, caret).first * lineHeight
+        val margin = lineHeight
+        if (editor.revealCentre) {
+            if (top < editor.scrollY || top + lineHeight > editor.scrollY + viewHeight) editor.scrollY = (top - viewHeight / 3).coerceIn(0f, maxScrollY())
+        } else if (top - margin < editor.scrollY) {
+            editor.scrollY = max(0f, top - margin)
+        } else if (top + lineHeight + margin > editor.scrollY + viewHeight) {
+            editor.scrollY = min(maxScrollY(), top + lineHeight + margin - viewHeight)
+        }
+        if (editor.wrap) return
+        val x = locate(rows, caret).second - (textLeft - editor.scrollX)
+        val width = viewWidth - textLeft
+        if (x - faces.cell * 2 < editor.scrollX) editor.scrollX = max(0f, x - faces.cell * 4)
+        else if (x + faces.cell * 2 > editor.scrollX + width) editor.scrollX = x + faces.cell * 4 - width
+    }
+
+    // Pointing.
+
+    suspend fun pointer(scope: androidx.compose.ui.input.pointer.PointerInputScope, focus: FocusRequester, onGoTo: ((Place) -> Unit)?) = scope.awaitPointerEventScope {
+        var lastPress = 0L
+        var clicks = 0
+        var lastPoint = Offset.Zero
+        // A drag extends the selection by what the press began with: characters, words or lines.
+        var dragFrom: Pair<Place, Place>? = null
+        var dragUnit = 1
+        var dragging = false
+        var adding = false
+        // A rectangle of columns being dragged out: from its first corner, a place and its cell, kept beside [blockBase].
+        var blockOrigin: Place? = null
+        var blockFromX = 0
+        var blockBase = emptyList<Selection>()
+        var blockBaseAges = LongArray(0)
+        fun startBlock(origin: Place, fromX: Int, add: Boolean) {
+            blockOrigin = origin
+            blockFromX = fromX
+            blockBase = if (add) editor.selections else emptyList()
+            blockBaseAges = if (add) LongArray(editor.selections.size) { editor.ageOf(it) } else LongArray(0)
+        }
+        fun dragBlock(point: Offset) {
+            val origin = blockOrigin ?: return
+            val (row, x) = cellAt(point)
+            CodeCarets.selectBlock(editor, origin, blockFromX, row - rowOf(origin), x, blockBase, blockBaseAges)
+        }
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull() ?: continue
+            when (event.type) {
+                PointerEventType.Scroll -> {
+                    val delta = change.scrollDelta
+                    // As many lines a notch as the system scrolls, a page where it turns a notch into one.
+                    val page = (viewHeight / lineHeight).coerceAtLeast(1f)
+                    val down = event.wheelLines(delta.y, page) * lineHeight
+                    // Sideways a page is the view's width.
+                    val across = event.wheelLines(delta.x, (viewWidth / lineHeight).coerceAtLeast(1f)) * lineHeight
+                    val shifted = event.wheelLines(delta.y, (viewWidth / lineHeight).coerceAtLeast(1f)) * lineHeight
+                    if (event.keyboardModifiers.pointerShift && delta.x == 0f) scrollBy(shifted, 0f)
+                    else scrollBy(across, down)
+                    change.consume()
+                }
+                PointerEventType.Press -> {
+                    val middle = event.buttons.isTertiaryPressed && !event.buttons.isPrimaryPressed
+                    if (event.buttons.isSecondaryPressed && !event.buttons.isPrimaryPressed && !middle) {
+                        val menu = onContextMenu
+                        if (menu != null && change.position.x >= gutterWidth) {
+                            focus.requestFocus()
+                            menu(placeAt(change.position), windowPlace.at(change.position))
+                            change.consume()
+                        }
+                        continue
+                    }
+                    if (!event.buttons.isPrimaryPressed && !middle) continue
+                    // A press puts a name's documentation away, as IntelliJ's does, until the pointer rests again.
+                    resting = null
+                    editor.hint = null
+                    editor.lastAction = null
+                    focus.requestFocus()
+                    val point = change.position
+                    if (middle) {
+                        // The middle button, as IntelliJ binds it: a drag selects a rectangle of columns; with Alt and
+                        // Shift, the rectangle from the caret to the click; with Alt, the name's documentation.
+                        val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
+                        if (point.x < gutterWidth || onScrollbar) continue
+                        val m = event.keyboardModifiers
+                        val (_, x) = cellAt(point)
+                        when {
+                            m.pointerCtrl -> continue
+                            m.pointerAlt && m.pointerShift -> {
+                                val caret = editor.primary.caret
+                                startBlock(caret, editor.rows.xOf(editor.buffer, caret), add = false)
+                                dragBlock(point)
+                            }
+                            m.pointerAlt -> {
+                                val word = wordAt(point)
+                                if (word != null && documentation != null) {
+                                    val at = caretRect(placeAt(point))
+                                    resting = Resting(word, at.left, at.bottom, at.top, now = true)
+                                }
+                                change.consume()
+                                continue
+                            }
+                            m.pointerShift -> continue
+                            else -> {
+                                val place = placeAt(point)
+                                startBlock(place, x, add = false)
+                                CodeCarets.selectBlock(editor, place, x, 0, x)
+                            }
+                        }
+                        dragging = false
+                        change.consume()
+                        continue
+                    }
+                    // The scrollbar: its thumb drags, a problem's tick goes to the problem, the track beside them pages
+                    // there.
+                    if (point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight) {
+                        val (thumbTop, thumbHeight) = thumb()
+                        val tick = if (point.y in thumbTop..thumbTop + thumbHeight) null else ticksAt(point.y).minByOrNull { kotlin.math.abs(tickTop(it) + density - point.y) }
+                        if (tick != null) {
+                            // Its start, one caret and no selection, in the middle of the view, as IntelliJ's error
+                            // stripe goes to it.
+                            editor.selectOne(tick.start)
+                            editor.reveal(centre = true)
+                            putTipAway()
+                            change.consume()
+                            continue
+                        }
+                        thumbGrab = if (point.y in thumbTop..thumbTop + thumbHeight) point.y - thumbTop else thumbHeight / 2
+                        dragScroll(point.y)
+                        change.consume()
+                        continue
+                    }
+                    if (point.x >= gutterWidth - GUTTER_GAP * density && point.x < gutterWidth) {
+                        markerAt(point.y)?.let { fold ->
+                            if (fold.collapsed) editor.folds.expand(fold) else {
+                                editor.folds.collapse(fold)
+                                CodeFolding.settle(editor)
+                            }
+                            change.consume()
+                            continue
+                        }
+                    }
+                    val plain = event.keyboardModifiers.let { !it.pointerShift && !it.pointerCtrl && !it.pointerAlt }
+                    if (plain && point.x >= gutterWidth) visionAt(point)?.let { vision ->
+                        onVision(vision)
+                        change.consume()
+                        continue
+                    }
+                    if (plain && point.x >= gutterWidth) placeholderAt(point)?.let { fold ->
+                        editor.folds.expand(fold)
+                        editor.selectOne(fold.start)
+                        change.consume()
+                        continue
+                    }
+                    if (point.x < gutterWidth) {
+                        val line = placeAt(Offset(textLeft, point.y)).line
+                        // A press on the light bulb (the row it is drawn on) opens its actions.
+                        val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
+                        val row = floor((point.y + editor.scrollY) / lineHeight).toInt()
+                        val bulbRow = bulb?.let { rows().rowOf(it.line) }
+                        if (bulbRow == row && point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density) {
+                            onBulb()
+                            change.consume()
+                            continue
+                        }
+                        // A press on the line numbers selects the line: a folded row's every line.
+                        val end = rowEnd(line)
+                        editor.selectOne(Place(line, 0), end)
+                        dragFrom = Place(line, 0) to end
+                        dragUnit = 3
+                        dragging = true
+                        change.consume()
+                        continue
+                    }
+                    val now = change.uptimeMillis
+                    clicks = if (now - lastPress < 450 && (point - lastPoint).getDistance() < 6f * density) clicks % 3 + 1 else 1
+                    lastPress = now
+                    lastPoint = point
+                    val place = placeAt(point)
+                    val modifiers = event.keyboardModifiers
+                    val alt = modifiers.pointerAlt
+                    val shift = modifiers.pointerShift
+                    val ctrl = modifiers.pointerCtrl
+                    blockOrigin = null
+                    if (ctrl && !alt && !shift && onGoTo != null && clicks == 1) {
+                        editor.selectOne(place)
+                        onGoTo(place)
+                        change.consume()
+                        continue
+                    }
+                    // A rectangle of columns, as IntelliJ selects one: Alt and a drag (a plain drag in column
+                    // selection mode, where Alt selects plainly), Ctrl+Alt+Shift and a drag adding it to the
+                    // selections; Shift and a click in column selection mode, from the rectangle's first corner.
+                    val block = when {
+                        ctrl && alt && shift -> clicks == 1
+                        ctrl -> false
+                        alt && !shift -> !editor.columnMode && clicks == 1
+                        editor.columnMode && !alt -> clicks == 1
+                        else -> false
+                    }
+                    if (block) {
+                        val (_, x) = cellAt(point)
+                        val current = editor.block?.takeIf { it.made == editor.selections }
+                        when {
+                            shift && !ctrl -> {
+                                val primary = editor.primary
+                                if (current != null) startBlock(current.origin, current.fromX, add = false)
+                                else startBlock(primary.anchor, editor.rows.xOf(editor.buffer, primary.anchor), add = false)
+                                dragBlock(point)
+                            }
+                            else -> {
+                                startBlock(place, x, add = ctrl)
+                                CodeCarets.selectBlock(editor, place, x, 0, x, blockBase, blockBaseAges)
+                            }
+                        }
+                        dragging = false
+                        change.consume()
+                        continue
+                    }
+                    // Alt+Shift and a click adds a caret, or takes away the one clicked, as IntelliJ's do.
+                    adding = alt && shift && !ctrl
+                    if (adding && clicks == 1) {
+                        val on = editor.selections.indexOfFirst { it.caret == place }
+                        if (on >= 0 && editor.selections.size > 1) {
+                            val kept = editor.selections.indices.filter { it != on }
+                            val newest = kept.indexOfFirst { index -> kept.all { editor.ageOf(it) <= editor.ageOf(index) } }
+                            editor.select(kept.map { editor.selections[it] }, newest, made = LongArray(kept.size) { editor.ageOf(kept[it]) })
+                            dragging = false
+                            change.consume()
+                            continue
+                        }
+                    }
+                    val (from, to) = when (clicks) {
+                        2 -> CodeActions.wordAt(editor.buffer, place)
+                        3 -> Place(place.line, 0) to rowEnd(place.line)
+                        else -> place to place
+                    }
+                    dragUnit = clicks
+                    dragFrom = from to to
+                    dragging = true
+                    when {
+                        adding -> editor.select(editor.selections + Selection(from, to))
+                        modifiers.pointerShift && clicks == 1 -> {
+                            val primary = editor.primary
+                            editor.select(listOf(Selection(primary.anchor, place)))
+                            dragFrom = primary.anchor to primary.anchor
+                        }
+                        else -> editor.selectOne(from, to)
+                    }
+                    change.consume()
+                }
+                // Coming back into the view, a drag goes on as it moves.
+                PointerEventType.Move, PointerEventType.Enter -> {
+                    gutterHover = change.position.x < gutterWidth && change.position.x >= 0f
+                    ctrlHeld = event.keyboardModifiers.pointerCtrl
+                    if (!event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) hovering(change.position)
+                    if (thumbGrab >= 0f && event.buttons.isPrimaryPressed) {
+                        dragScroll(change.position.y)
+                        change.consume()
+                        continue
+                    }
+                    if (blockOrigin != null && (event.buttons.isPrimaryPressed || event.buttons.isTertiaryPressed)) {
+                        val point = change.position
+                        // Dragging past the edges scrolls.
+                        if (point.y < 0) scrollBy(0f, point.y / 2)
+                        if (point.y > viewHeight) scrollBy(0f, (point.y - viewHeight) / 2)
+                        dragBlock(point)
+                        change.consume()
+                        continue
+                    }
+                    if (!dragging || !event.buttons.isPrimaryPressed) continue
+                    val (from, to) = dragFrom ?: continue
+                    val point = change.position
+                    // Dragging past the edges scrolls.
+                    if (point.y < 0) scrollBy(0f, point.y / 2)
+                    if (point.y > viewHeight) scrollBy(0f, (point.y - viewHeight) / 2)
+                    val place = placeAt(point)
+                    val (start, end) = when (dragUnit) {
+                        2 -> CodeActions.wordAt(editor.buffer, place)
+                        3 -> Place(place.line, 0) to rowEnd(place.line)
+                        else -> place to place
+                    }
+                    val selection = if (start < from) Selection(to, start) else Selection(from, maxOf(end, to))
+                    // Alt and a drag changes the selection it added, the primary one, among the others.
+                    if (adding) {
+                        val kept = editor.selections.indices.filter { it != editor.primaryIndex }
+                        val made = LongArray(kept.size + 1) { if (it < kept.size) editor.ageOf(kept[it]) else editor.ageOf(editor.primaryIndex) }
+                        editor.select(kept.map { editor.selections[it] } + selection, made = made)
+                    } else {
+                        editor.select(listOf(selection))
+                    }
+                    change.consume()
+                }
+                PointerEventType.Exit -> {
+                    gutterHover = false
+                    pointerAt = null
+                    linkWord = null
+                    showLink(null)
+                    hoveredVision = null
+                    problemTip = null
+                    resting = null
+                }
+                PointerEventType.Release -> {
+                    dragging = false
+                    if (!event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) blockOrigin = null
+                    thumbGrab = -1f
+                }
+            }
+        }
+    }
+
+    /** The row of the view [point] is on, and the cell across it, counted past the row's text where it is beyond it. */
+    private fun cellAt(point: Offset): Pair<Int, Int> {
+        val rows = rows()
+        val row = floor((point.y + editor.scrollY) / lineHeight).toInt().coerceIn(0, rows.total - 1)
+        val place = placeAt(point)
+        val x = editor.rows.xOf(editor.buffer, place)
+        // Past a line's end the rectangle reaches as far as the pointer, as IntelliJ's goes into virtual space; not past
+        // a wrapped row's break or on a folded row, whose ends are not the line's.
+        val atEnd = place.column == editor.buffer.lineLength(place.line) && folding().foldedOf(place.line) == null &&
+            rows.segmentOf(place) == rows.breaks(place.line).size
+        if (!atEnd) return row to x
+        val beyond = floor((point.x - caretRect(place).left) / faces.cell + 0.5f).toInt()
+        return row to x + max(0, beyond)
+    }
+
+    /** The row of the view [place] is on. */
+    private fun rowOf(place: Place): Int = locate(rows(), editor.buffer.clamp(place)).first
+
+    // Where the scrollbar's thumb was grabbed, from its top; below nought while it is not held.
+    private var thumbGrab = -1f
+
+    /** How tall everything is that scrolls: every row, and a view's height less a row beyond the last. */
+    private fun scrollTotal(): Float = rows().total * lineHeight + viewHeight - lineHeight
+
+    /** The scrollbar thumb's top and height. */
+    private fun thumb(): Pair<Float, Float> {
+        val total = scrollTotal()
+        val height = max(20f * density, viewHeight * viewHeight / total)
+        return (editor.scrollY / (total - viewHeight)) * (viewHeight - height) to height
+    }
+
+    /** Scrolls so the thumb's grabbed point is at [y]. */
+    private fun dragScroll(y: Float) {
+        val (_, height) = thumb()
+        val travel = (viewHeight - height).coerceAtLeast(1f)
+        val fraction = ((y - thumbGrab) / travel).coerceIn(0f, 1f)
+        editor.scrollY = (fraction * (scrollTotal() - viewHeight)).coerceIn(0f, maxScrollY())
+    }
+
+    // Drawing.
+
+    private val paint = Paint().apply { isAntiAlias = true }
+    private val strokePaint = Paint().apply { isAntiAlias = true; mode = PaintMode.STROKE }
+
+    // The highlighter the kept layouts were coloured by: a line's layout is kept by its text and spans' codes, which
+    // another highlighter's codes may equal while meaning other colours.
+    private var laidBy: Highlighter? = null
+
+    /** Draws the view, its long lines' shaping thread waiting the while, so what the view shapes never waits on it. */
+    fun draw(scope: DrawScope, caretShown: Boolean, focused: Boolean) = LongLines.forView { drawNow(scope, caretShown, focused) }
+
+    private fun drawNow(scope: DrawScope, caretShown: Boolean, focused: Boolean) = with(scope) {
+        if (editor.highlighter !== laidBy) {
+            layouts.clear()
+            laidBy = editor.highlighter
+        }
+        layouts.frame()
+        if (pendingReveal) revealPrimary()
+        val rows = rows()
+        val lh = lineHeight
+        val scrollY = editor.scrollY.coerceIn(0f, maxScrollY())
+        val firstRow = floor(scrollY / lh).toInt().coerceIn(0, rows.total - 1)
+        val lastRow = min(rows.total - 1, floor((scrollY + size.height) / lh).toInt())
+        // What shows is read first, for no longer than a slice; what is not read yet draws as it last did.
+        val folding = folding()
+        val lastShown = rows.lineAt(lastRow).let { line -> folding.foldedOf(line)?.lastLine ?: line }
+        editor.highlighter.readUpTo(min(editor.buffer.lineCount - 1, lastShown + 1), nanoTime() + READING_SLICE)
+        val palette = theme.palette
+        val buffer = editor.buffer
+        val first = rows.lineAt(firstRow)
+        val last = rows.lineAt(lastRow)
+        editor.shown(first, lastShown)
+        val gutter = gutterWidth
+        val selections = editor.selections
+        val caretLines = selections.filter { it.empty }.map { it.caret.line }.toHashSet()
+        val primaryCaret = editor.primary.caret
+        val plain = theme.style(DefaultKeys.TEXT)
+        val background = plain.background ?: palette.background
+        drawRect(background)
+        val bracket = if (selections.size == 1 && selections[0].empty) matchingBrackets(primaryCaret) else null
+        val marksByLine = marks.on(first, last).groupBy { it.start.line }
+        val found = editor.found?.takeIf { it.revision == editor.revision }?.on(buffer, first, last)?.groupBy { it.first.line }
+
+        drawIntoCanvas { canvas ->
+            val skia = canvas.nativeCanvas
+            skia.save()
+            skia.clipRect(org.jetbrains.skia.Rect.makeLTRB(gutter, 0f, size.width, size.height))
+            for (line in first..last) {
+                if (rows.hidden(line)) continue
+                if (rows.above(line) > 0) {
+                    val row = rows.rowOf(line) - 1
+                    if (row in firstRow..lastRow) drawVisions(skia, line, row * lh - scrollY, plain, palette)
+                }
+                folding.folded(line)?.let { folded ->
+                    val row = rows.rowOf(line)
+                    if (row + folded.breaks.size >= firstRow && row <= lastRow) drawFolded(skia, folded, row, firstRow, lastRow, selections, caretLines, bracket, marksByLine, found, plain, palette, size.width)
+                    continue
+                }
+                val laid = laid(line)
+                val length = buffer.lineLength(line)
+                val segments = rows.breaks(line).size + 1
+                // Only the rows in sight: a long line wrapped stands in tens of thousands.
+                val lineRow = rows.rowOf(line)
+                for (segment in max(0, firstRow - lineRow)..min(segments - 1, lastRow - lineRow)) {
+                    val row = lineRow + segment
+                    val top = row * lh - scrollY
+                    val from = rows.segmentStart(line, segment)
+                    val to = rows.segmentEnd(line, segment, length)
+                    // What of a long line this row shows is shaped before it is placed: a wrapped row its columns, a
+                    // line's only row what lies across the view.
+                    if (segments > 1) laid.showingColumns(from, to) else laid.showing(gutter - (textLeft - editor.scrollX), size.width - (textLeft - editor.scrollX))
+                    val shift = rowShift(rows, line, segment, laid)
+                    val lastSegment = segment == segments - 1
+                    drawRow(skia, line, segment, lastSegment, laid, top, shift, from, to, selections, caretLines, bracket, marksByLine, found, plain, palette, size.width)
+                }
+            }
+            // The name a Ctrl+click goes from, where the theme has no style of its own for it (VS Code's, or one of
+            // JetBrains' that leaves it out): underlined in the text's colour, as VS Code underlines it.
+            val linked = link
+            if (linked != null && !linkStyled && linked.first.line in first..last) {
+                val (row, x) = locate(rows, linked.first)
+                val (endRow, endX) = locate(rows, linked.second)
+                if (row == endRow && row in firstRow..lastRow) {
+                    val top = row * lh - scrollY
+                    paint.color = (plain.foreground ?: palette.foreground).toArgb()
+                    val y = top + faces.baseline + 1.5f * density
+                    skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(x, y, endX, y + max(1f, floor(density))), paint)
+                }
+            }
+            // Carets, over everything.
+            if (caretShown) {
+                paint.color = palette.caret.toArgb()
+                for (selection in selections) {
+                    val caret = selection.caret
+                    if (caret.line < first || caret.line > last) continue
+                    val (row, x) = locate(rows, caret)
+                    if (row < firstRow || row > lastRow) continue
+                    val top = row * lh - scrollY
+                    skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(floor(x), top, floor(x) + max(1f, floor(2f * density)), top + lh), paint)
+                }
+            }
+            skia.restore()
+            drawGutter(skia, rows, firstRow, lastRow, scrollY, caretLines, marksByLine, palette, focused)
+            drawScrollbar(skia, rows, palette)
+        }
+    }
+
+    /**
+     * One row: line [line]'s columns [from] to [to], its text drawn from [shift]. A wrapped line's rows each show their
+     * part, clipped to it; its last row what follows the text, a selection's reach and what compilers say.
+     */
+    private fun drawRow(
+        skia: org.jetbrains.skia.Canvas, line: Int, segment: Int, lastSegment: Boolean, laid: LaidLine, top: Float, shift: Float,
+        from: Int, to: Int, selections: List<Selection>, caretLines: Set<Int>, bracket: List<Place>?,
+        marksByLine: Map<Int, List<CodeMark>>, found: Map<Int, List<Triple<Place, Place, Boolean>>>?, plain: TokenStyle, palette: EditorPalette, width: Float,
+        guides: Boolean = true,
+    ) {
+        val lh = lineHeight
+        val gutter = gutterWidth
+        val buffer = editor.buffer
+        // The caret's line, lit across the whole width, every row of it.
+        if (line in caretLines) {
+            fill(skia, palette.caretRow, gutter, top, width, top + lh)
+            // A box round the line, two pixels wide, where the theme draws one, as VS Code does.
+            palette.caretRowBorder?.let { stroke(skia, it, gutter + density, top + density, width - density, top + lh - density, 2f) }
+        }
+        skia.save()
+        // A wrapped row shows its own part of the line only.
+        if (!lastSegment || segment > 0) skia.clipRect(org.jetbrains.skia.Rect.makeLTRB(shift + laid.xStart(from) - 1f, top, if (lastSegment) width else shift + laid.xStart(to), top + lh))
+        // Each span's own background, under its text; on the caret's line of text coloured by keys, as IntelliJ colours
+        // it, only what marks give, the line's colour lying over what the lexer gave.
+        val caretRow = line in caretLines && editor.colouredByKeys
+        // Runs side by side in one colour are filled as one, so no seam shows where their edges meet between pixels.
+        var spanColour: Color? = null
+        var spanStart = 0f
+        var spanEnd = 0f
+        // From the first span reaching the gutter to the last before the view's edge: a long line has many.
+        fun background(key: Int, style: TokenStyle, x0: Float, x1: Float) {
+            val bg = if (caretRow) theme.backgroundOnCaretRow(key) else style.background
+            if (bg != null && bg == spanColour && kotlin.math.abs(x0 - spanEnd) < 0.01f) {
+                spanEnd = x1
+                return
+            }
+            spanColour?.let { fill(skia, it, shift + spanStart, top, shift + spanEnd, top + lh) }
+            spanColour = bg
+            spanStart = x0
+            spanEnd = x1
+        }
+        for (k in laid.runFrom(gutter - shift) until laid.runs.size) {
+            val run = laid.runs[k]
+            if (shift + run.x > width) break
+            if (run.firstToken < 0) background(run.key, run.style, run.x, run.x + run.width)
+            else laid.parts(run) { start, end, key -> background(key, laid.styleOf(key), laid.xIn(run, start), laid.xIn(run, end)) }
+        }
+        spanColour?.let { fill(skia, it, shift + spanStart, top, shift + spanEnd, top + lh) }
+        skia.restore()
+        // Selections, over the spans' backgrounds, as IntelliJ's selection lies over its highlighters: to the end of the
+        // text on each row they cross, and a little beyond where they go on.
+        for (selection in selections) {
+            if (selection.empty || line < selection.start.line || line > selection.end.line) continue
+            val a = if (line == selection.start.line) max(selection.start.column, from) else from
+            val b = if (line == selection.end.line) min(selection.end.column, to) else to
+            if (b < a || (line == selection.end.line && selection.end.column < from)) continue
+            val past = line != selection.end.line && lastSegment
+            val x1 = if (past) laid.x(to) + faces.cell * 0.5f else laid.x(b)
+            fill(skia, palette.selection, shift + laid.x(a), top, shift + x1, top + lh)
+        }
+        found?.get(line)?.let { matches -> drawFound(skia, line, matches, laid, top, shift, from, to, palette) }
+        if (guides) indentGuides(skia, line, top, textLeft - editor.scrollX, palette)
+        skia.save()
+        if (!lastSegment || segment > 0) skia.clipRect(org.jetbrains.skia.Rect.makeLTRB(shift + laid.xStart(from) - 1f, top, if (lastSegment) width else shift + laid.xStart(to), top + lh))
+        if (bracket != null) for (place in bracket) if (place.line == line && place.column in from until max(from + 1, to)) {
+            val x0 = shift + laid.x(place.column)
+            val x1 = shift + laid.x(place.column + 1)
+            fill(skia, palette.matchedBracket, x0, top, x1, top + lh)
+            palette.matchedBracketBorder?.let { stroke(skia, it, x0 + 0.5f, top + 0.5f, x1 - 0.5f, top + lh - 0.5f, 1f) }
+        }
+        // The text, span by span.
+        val baseline = top + faces.baseline
+        for (k in laid.runFrom(gutter - shift) until laid.runs.size) {
+            val run = laid.runs[k]
+            val x = shift + run.x
+            if (x > width) break
+            val shaped = run.shaped ?: continue
+            if (x + run.width < gutter) continue
+            val colour = run.style.foreground ?: plain.foreground ?: palette.foreground
+            if (run.hint) {
+                // A hint: its name dimmed on a faint chip, in no column of the text.
+                val chip = org.jetbrains.skia.RRect.makeLTRB(x, top + lh * 0.12f, x + run.width, top + lh * 0.88f, faces.cell * 0.3f)
+                paint.color = colour.copy(alpha = 0.10f).toArgb()
+                skia.drawRRect(chip, paint)
+                paint.color = colour.copy(alpha = 0.62f).toArgb()
+                shaped.blob?.let { skia.drawTextBlob(it, x + run.inset, baseline, paint) }
+                continue
+            }
+            if (run.firstToken < 0) {
+                paint.color = colour.toArgb()
+                shaped.blob?.let { skia.drawTextBlob(it, x, baseline, paint) }
+                for ((effect, effectColour) in run.style.effects) drawEffect(skia, effect, effectColour ?: colour, x, x + run.width, top, baseline)
+                continue
+            }
+            // A long line's piece of several spans: shaped as one, each span's glyphs kept apart ([ShapedText.parts]) and
+            // drawn in its colour, as each span of a short line is.
+            val parts = laid.coloured(run)?.parts ?: continue
+            var part = 0
+            laid.parts(run) { start, end, key ->
+                val partStyle = laid.styleOf(key)
+                val partColour = partStyle.foreground ?: plain.foreground ?: palette.foreground
+                parts.getOrNull(part++)?.let { blob ->
+                    paint.color = partColour.toArgb()
+                    skia.drawTextBlob(blob, x, baseline, paint)
+                }
+                for ((effect, effectColour) in partStyle.effects) drawEffect(skia, effect, effectColour ?: partColour, shift + laid.xIn(run, start), shift + laid.xIn(run, end), top, baseline)
+            }
+        }
+        skia.restore()
+        // What compilers say, underlined where it is; what it says shows as the pointer rests on it.
+        marksByLine[line]?.let { said ->
+            for (mark in said) {
+                if (!mark.underlined || paintedByKey(mark)) continue
+                val endColumn = if (mark.end.line == line) mark.end.column else buffer.lineLength(line)
+                val a = max(mark.start.column, from)
+                val b = min(endColumn, to)
+                if (b < a && !(lastSegment && a == b)) continue
+                val x0 = shift + laid.x(a)
+                val x1 = max(x0 + faces.cell, shift + laid.x(b))
+                squiggle(skia, if (mark.error) palette.error else palette.warning, x0, x1, baseline + 2.5f * density)
+            }
+        }
+    }
+
+    private fun drawGutter(skia: org.jetbrains.skia.Canvas, rows: Rows, firstRow: Int, lastRow: Int, scrollY: Float, caretLines: Set<Int>, marksByLine: Map<Int, List<CodeMark>>, palette: EditorPalette, focused: Boolean) {
+        val gutter = gutterWidth
+        fill(skia, palette.gutter, 0f, 0f, gutter, viewHeight)
+        val lh = lineHeight
+        val right = gutter - GUTTER_GAP * density - GUTTER_ICONS * density
+        // The light bulb, where the caret's line has actions, in the lane between the numbers and the code.
+        bulb?.let { shown ->
+            val row = rows.rowOf(shown.line)
+            if (row in firstRow..lastRow) {
+                val size = BULB * density
+                val left = right + (GUTTER_ICONS * density - size) / 2
+                val top = row * lh - scrollY + (lh - size) / 2
+                BulbIcons.draw(skia, shown.kind, palette.background.luminance() < 0.5f, left, top, size)
+            }
+        }
+        drawFoldMarkers(skia, rows, firstRow, lastRow, scrollY, palette)
+        // A line's number on its first row only, as wrapped lines show theirs; lines folded away show none.
+        for (line in rows.lineAt(firstRow)..rows.lineAt(lastRow)) {
+            if (rows.hidden(line)) continue
+            val row = rows.rowOf(line)
+            if (row < firstRow) continue
+            val top = row * lh - scrollY
+            val number = plainLine((line + 1).toString())
+            paint.color = (if (line in caretLines) palette.lineNumberCaret else palette.lineNumber).toArgb()
+            number.runs.firstOrNull()?.shaped?.blob?.let { skia.drawTextBlob(it, right - number.width, top + faces.baseline, paint) }
+        }
+    }
+
+    /** The vertical scrollbar, with a tick for each mark, drawn over the code's right edge. */
+    private fun drawScrollbar(skia: org.jetbrains.skia.Canvas, rows: Rows, palette: EditorPalette) {
+        val total = scrollTotal()
+        if (total <= viewHeight) return
+        val width = SCROLLBAR * density
+        val x = viewWidth - width
+        val (y, thumb) = thumb()
+        paint.color = palette.foreground.copy(alpha = 0.14f).toArgb()
+        skia.drawRRect(org.jetbrains.skia.RRect.makeLTRB(x + 2f * density, y, viewWidth - 2f * density, y + thumb, 3f * density), paint)
+        // Under the problems' ticks, as IntelliJ's error stripe lays the uses of the name at the caret under them.
+        for (stripe in stripes) {
+            paint.color = (theme.style(stripe.key).stripe ?: continue).toArgb()
+            val my = rows.rowOf(stripe.line) * lineHeight / (total - viewHeight + lineHeight) * (viewHeight - 2f * density)
+            skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(x + 3f * density, my, viewWidth - 3f * density, my + 2f * density), paint)
+        }
+        marks.forEach { mark ->
+            paint.color = (if (mark.error) palette.error else palette.warning).toArgb()
+            val my = rows.rowOf(mark.start.line) * lineHeight / (total - viewHeight + lineHeight) * (viewHeight - 2f * density)
+            skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(x + 3f * density, my, viewWidth - 3f * density, my + 2f * density), paint)
+        }
+    }
+
+    /**
+     * Thin lines down each indent level a line's code stands in, at each level's column, as VS Code and JetBrains IDEs
+     * draw them; a blank line takes the levels of the code round it.
+     */
+    private fun indentGuides(skia: org.jetbrains.skia.Canvas, line: Int, top: Float, x0: Float, palette: EditorPalette) {
+        val levels = indentLevels(line)
+        if (levels <= 0) return
+        paint.color = palette.indentGuide.toArgb()
+        val step = faces.cell * editor.indentSize
+        for (level in 0 until levels) {
+            val x = floor(x0 + level * step)
+            skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(x, top, x + max(1f, floor(density)), top + lineHeight), paint)
+        }
+    }
+
+    /** How many whole indents line [line]'s code stands in. */
+    private fun indentLevels(line: Int): Int {
+        val buffer = editor.buffer
+        val size = editor.indentSize
+        fun levelsOf(text: String): Int = CodeActions.visualColumn(text, text.length - text.trimStart(' ', '\t').length) / size
+        val text = buffer.line(line)
+        if (text.isNotBlank()) return levelsOf(text)
+        // A blank line takes the shallower of the code above and below it, looking a little way each side.
+        var above = 0
+        var below = 0
+        for (i in line - 1 downTo max(0, line - 40)) if (buffer.line(i).isNotBlank()) { above = levelsOf(buffer.line(i)); break }
+        for (i in line + 1..min(buffer.lineCount - 1, line + 40)) if (buffer.line(i).isNotBlank()) { below = levelsOf(buffer.line(i)); break }
+        return min(above, below)
+    }
+
+    /** Where line [line]'s visions are drawn across its vision row: each with its x and width, in order. */
+    private inline fun visionSpans(line: Int, each: (CodeVision, LaidLine, Float) -> Unit) {
+        val shown = visions.startingOn(line).ifEmpty { return }
+        var x = textLeft - editor.scrollX + laid(line).x(shown.first().place.column.coerceAtMost(editor.buffer.lineLength(line)))
+        for (vision in shown) {
+            val text = plainLine(vision.text)
+            each(vision, text, x)
+            x += text.width + faces.cell * VISION_GAP
+        }
+    }
+
+    /** The vision at [point], on its row above its line, if one is. */
+    fun visionAt(point: Offset): CodeVision? {
+        if (visions.size == 0) return null
+        val rows = rows()
+        val row = floor((point.y + editor.scrollY) / lineHeight).toInt()
+        if (row < 0 || row >= rows.total) return null
+        val line = rows.lineAt(row)
+        if (rows.above(line) == 0 || rows.rowOf(line) - 1 != row) return null
+        visionSpans(line) { vision, text, x -> if (point.x >= x && point.x < x + text.width) return vision }
+        return null
+    }
+
+    /**
+     * Line [line]'s visions on its row above it, from [top]: dimmed, as IntelliJ draws its code vision, the one the
+     * pointer is on underlined as a link. The indent guides go on through the row.
+     */
+    private fun drawVisions(skia: org.jetbrains.skia.Canvas, line: Int, top: Float, plain: TokenStyle, palette: EditorPalette) {
+        indentGuides(skia, line, top, textLeft - editor.scrollX, palette)
+        val colour = plain.foreground ?: palette.foreground
+        val hovered = hoveredVision
+        visionSpans(line) { vision, text, x ->
+            val on = vision == hovered
+            paint.color = colour.copy(alpha = if (on) 0.9f else VISION_ALPHA).toArgb()
+            text.runs.firstOrNull()?.shaped?.blob?.let { skia.drawTextBlob(it, x, top + faces.baseline, paint) }
+            if (on) skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(x, top + faces.baseline + 1.5f * density, x + text.width, top + faces.baseline + 1.5f * density + max(1f, floor(density))), paint)
+        }
+    }
+
+    /** [text] shaped plain, as line numbers and messages are, kept among the layouts. */
+    private fun plainLine(text: String): LaidLine = layouts.get(text, NO_TOKENS) { LaidLine.lay(text, NO_TOKENS, faces, theme::style, TokenStyle.PLAIN) }
+
+    // The brackets matched for the text and caret as they last stood: worked out once, not each frame.
+    private var bracketsFor: Triple<Long, Place, Int>? = null
+    private var brackets: List<Place>? = null
+
+    private fun matchingBrackets(caret: Place): List<Place>? {
+        val key = Triple(editor.revision, caret, readings)
+        if (bracketsFor != key) {
+            brackets = findBrackets(caret)
+            bracketsFor = key
+        }
+        return brackets
+    }
+
+    /** The bracket at or just before the caret and the one it pairs with, outside strings and comments; null for none. */
+    private fun findBrackets(caret: Place): List<Place>? {
+        val buffer = editor.buffer
+        val pairs = editor.language.brackets
+        val line = buffer.line(caret.line)
+        val candidates = listOf(caret.column, caret.column - 1).filter { it in line.indices && line[it] in pairs && inCode(caret.line, it) }
+        val at = candidates.firstOrNull() ?: return null
+        val c = line[at]
+        val index = pairs.indexOf(c)
+        val forward = index % 2 == 0
+        val open = pairs[index - index % 2]
+        val close = pairs[index - index % 2 + 1]
+        var depth = 0
+        var l = caret.line
+        var col = at
+        var scanned = 0
+        while (l in 0 until buffer.lineCount && scanned < BRACKET_LINES) {
+            val text = buffer.line(l)
+            while (col in text.indices) {
+                val ch = text[col]
+                if ((ch == open || ch == close) && inCode(l, col)) {
+                    depth += if (ch == (if (forward) open else close)) 1 else -1
+                    if (depth == 0) return listOf(Place(caret.line, at), Place(l, col))
+                }
+                col += if (forward) 1 else -1
+            }
+            l += if (forward) 1 else -1
+            scanned++
+            if (l in 0 until buffer.lineCount) col = if (forward) 0 else buffer.lineLength(l) - 1
+        }
+        return null
+    }
+
+    /** Whether column [column] of [line] is code, not a string's or a comment's, as far as colouring has read. */
+    private fun inCode(line: Int, column: Int): Boolean {
+        val tokens = editor.highlighter.tokens(line, budgetNanos = 0)
+        var i = 0
+        while (i < tokens.size) {
+            if (column >= tokens[i] && column < tokens[i + 1]) return !quiet(tokens[i + 2])
+            if (tokens[i] > column) break
+            i += 3
+        }
+        return true
+    }
+
+    private fun quiet(id: Int): Boolean = CodeSpans.quiet(editor, id)
+
+    /**
+     * A folded row, over the rows its text wraps to (from [row]): its caret's rows lit, each once; each piece of text
+     * drawn as a wrapped row's part is, from where the last ended; each fold's placeholder between, as IntelliJ draws it
+     * (`FOLDED_TEXT_ATTRIBUTES` in a box of `FOLDED_TEXT_BORDER_COLOR`), lit as selected where a selection holds the
+     * whole fold.
+     */
+    private fun drawFolded(
+        skia: org.jetbrains.skia.Canvas, folded: FoldedRow, row: Int, firstRow: Int, lastRow: Int, selections: List<Selection>, caretLines: Set<Int>, bracket: List<Place>?,
+        marksByLine: Map<Int, List<CodeMark>>, found: Map<Int, List<Triple<Place, Place, Boolean>>>?, plain: TokenStyle, palette: EditorPalette, width: Float,
+    ) {
+        val lh = lineHeight
+        fun top(segment: Int) = (row + segment) * lh - editor.scrollY
+        if (caretLines.any { it in folded.line..folded.lastLine }) for (segment in 0..folded.breaks.size) {
+            if (row + segment !in firstRow..lastRow) continue
+            val top = top(segment)
+            fill(skia, palette.caretRow, gutterWidth, top, width, top + lh)
+            palette.caretRowBorder?.let { stroke(skia, it, gutterWidth + density, top + density, width - density, top + lh - density, 2f) }
+        }
+        var spans = spansOf(folded)
+        // What of a long line shows is shaped first, and the spans placed again where that moved them.
+        var moved = false
+        for (span in spans) if (span.fold == null && row + span.segment in firstRow..lastRow && laid(span.line).showingColumns(span.from, span.to)) moved = true
+        if (moved) spans = spansOf(folded)
+        for ((index, span) in spans.withIndex()) {
+            if (row + span.segment !in firstRow..lastRow) continue
+            val top = top(span.segment)
+            val fold = span.fold
+            if (fold == null) {
+                val laid = laid(span.line)
+                // The last span of the last piece draws what a line's end draws; a span ending a row draws as a wrapped row's part does.
+                val last = index == spans.lastIndex
+                drawRow(skia, span.line, 1, last, laid, top, span.x - laid.x(span.from), span.from, span.to, selections, emptySet(), bracket, marksByLine, found, plain, palette, width, guides = index == 0)
+            } else {
+                val selected = selections.any { !it.empty && it.start <= fold.start && fold.end <= it.end }
+                drawPlaceholder(skia, fold, span.x, top, selected, palette)
+            }
+        }
+    }
+
+    private fun placeholderWidth(fold: Fold): Float = plainLine(fold.placeholder).width
+
+    private fun drawPlaceholder(skia: org.jetbrains.skia.Canvas, fold: Fold, x: Float, top: Float, selected: Boolean, palette: EditorPalette) {
+        val text = plainLine(fold.placeholder)
+        val inset = density
+        val box = org.jetbrains.skia.RRect.makeLTRB(x, top + inset, x + text.width, top + lineHeight - inset, 2f * density)
+        val background = if (selected) palette.selection else palette.foldedBackground
+        background?.let {
+            paint.color = it.toArgb()
+            skia.drawRRect(box, paint)
+        }
+        palette.foldedBorder?.let {
+            strokePaint.color = it.toArgb()
+            strokePaint.strokeWidth = density
+            strokePaint.pathEffect = null
+            skia.drawRRect(box, strokePaint)
+        }
+        paint.color = palette.foldedForeground.toArgb()
+        text.runs.firstOrNull()?.shaped?.blob?.let { skia.drawTextBlob(it, x, top + faces.baseline, paint) }
+    }
+
+    /**
+     * The fold whose marker is on the gutter's row at [y]: a collapsed one's at its row, and while the pointer is over the
+     * gutter, an expanded one's at its first line or its last.
+     */
+    private fun markerAt(y: Float): Fold? {
+        val rows = rows()
+        val row = floor((y + editor.scrollY) / lineHeight).toInt()
+        val line = rows.lineAt(row.coerceIn(0, rows.total - 1))
+        if (rows.rowOf(line) != row) return null
+        val starting = editor.folds.startingOn(line, line)
+        return starting.firstOrNull { it.collapsed }
+            ?: starting.firstOrNull { !it.collapsed }
+            ?: editor.folds.endingOn(line, line).lastOrNull { !it.collapsed && !rows.hidden(it.start.line) }
+    }
+
+    /**
+     * The folds' markers in the gutter, as IntelliJ's new UI draws them (its `expui/gutter` chevrons): a collapsed fold's
+     * at its row always; an expanded one's at its first and last lines while the pointer is over the gutter.
+     */
+    private fun drawFoldMarkers(skia: org.jetbrains.skia.Canvas, rows: Rows, firstRow: Int, lastRow: Int, scrollY: Float, palette: EditorPalette) {
+        if (editor.folds.all.isEmpty()) return
+        val lh = lineHeight
+        val size = 9f * density
+        val left = gutterWidth - GUTTER_GAP * density + (GUTTER_GAP * density - size) / 2
+        strokePaint.color = (if (palette.background.luminance() < 0.5f) Color(0xFF6F737A) else Color(0xFF818594)).toArgb()
+        strokePaint.strokeWidth = density
+        strokePaint.pathEffect = null
+        val drawn = HashSet<Int>()
+        fun chevron(row: Int, points: FloatArray) {
+            if (row !in firstRow..lastRow || !drawn.add(row)) return
+            val top = row * lh - scrollY + (lh - size) / 2
+            val builder = org.jetbrains.skia.PathBuilder()
+            builder.moveTo(left + points[0] * density, top + points[1] * density)
+            builder.lineTo(left + points[2] * density, top + points[3] * density)
+            builder.lineTo(left + points[4] * density, top + points[5] * density)
+            builder.detach().let { path -> try { skia.drawPath(path, strokePaint) } finally { path.close() } }
+            builder.close()
+        }
+        // Only the folds starting or ending on the lines in sight: a big file holds tens of thousands.
+        val firstLine = rows.lineAt(firstRow.coerceIn(0, max(0, rows.total - 1)))
+        val lastLine = rows.lineAt(lastRow.coerceIn(0, max(0, rows.total - 1)))
+        val hover = gutterHover
+        // Where the pointer is over the gutter, the ends of those starting above the view, then each in sight in order.
+        if (hover) for (fold in editor.folds.endingOn(firstLine, lastLine)) {
+            if (fold.collapsed || fold.start.line >= firstLine || rows.hidden(fold.start.line) || rows.hidden(fold.end.line)) continue
+            chevron(rows.rowOf(fold.end.line), FOLD_BOTTOM)
+        }
+        for (fold in editor.folds.startingOn(firstLine, lastLine)) {
+            if (rows.hidden(fold.start.line)) continue
+            val start = rows.rowOf(fold.start.line)
+            if (fold.collapsed) chevron(start, UNFOLD)
+            else if (hover) {
+                chevron(start, FOLD)
+                if (!rows.hidden(fold.end.line)) chevron(rows.rowOf(fold.end.line), FOLD_BOTTOM)
+            }
+        }
+    }
+
+    /**
+     * The find bar's [matches] on [line]'s row from [from] to [to]: their backgrounds and borders where the theme does
+     * not mark them by keys (VS Code's decorations, the current one over its selection), and the current one's box.
+     */
+    private fun drawFound(
+        skia: org.jetbrains.skia.Canvas, line: Int, matches: List<Triple<Place, Place, Boolean>>, laid: LaidLine, top: Float, shift: Float,
+        from: Int, to: Int, palette: EditorPalette,
+    ) {
+        val lh = lineHeight
+        // Marked by keys where the theme styles found text; else (VS Code's, or a scheme without the style) painted here.
+        val byKeys = editor.colouredByKeys && theme.style(FoundMatches.SEARCH_RESULT).background != null
+        for ((start, end, current) in matches) {
+            val a = if (start.line == line) max(start.column, from) else from
+            val b = if (end.line == line) min(end.column, to) else to
+            if (b < a || (start.line == line && start.column > to) || (end.line == line && end.column < from)) continue
+            val x0 = shift + laid.x(a)
+            // An empty match shows as a line a pixel wide, as IntelliJ boxes an empty range.
+            val x1 = max(x0 + density, shift + laid.x(b))
+            if (!byKeys) fill(skia, if (current) palette.searchMatchCurrent else palette.searchMatch, x0, top, x1, top + lh)
+            val border = if (current) palette.searchMatchCurrentBorder else if (!byKeys) palette.searchMatchBorder else null
+            border?.let { stroke(skia, it, x0 + 0.5f * density, top + 0.5f * density, x1 - 0.5f * density, top + lh - 0.5f * density, 1f) }
+        }
+    }
+
+    private fun fill(skia: org.jetbrains.skia.Canvas, colour: Color, l: Float, t: Float, r: Float, b: Float) {
+        if (r <= l || colour.alpha == 0f) return
+        paint.color = colour.toArgb()
+        skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(l, t, r, b), paint)
+    }
+
+    private fun stroke(skia: org.jetbrains.skia.Canvas, colour: Color, l: Float, t: Float, r: Float, b: Float, width: Float) {
+        strokePaint.color = colour.toArgb()
+        strokePaint.strokeWidth = width * density
+        strokePaint.pathEffect = null
+        skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(l, t, r, b), strokePaint)
+    }
+
+    private fun drawEffect(skia: org.jetbrains.skia.Canvas, effect: TextEffect, colour: Color, x0: Float, x1: Float, top: Float, baseline: Float) {
+        val under = baseline + max(1f, faces.descent * 0.5f)
+        when (effect) {
+            TextEffect.UNDERLINE -> fill(skia, colour, x0, under, x1, under + max(1f, density))
+            TextEffect.BOLD_UNDERLINE -> fill(skia, colour, x0, under, x1, under + 2f * density)
+            TextEffect.WAVE -> squiggle(skia, colour, x0, x1, under + density)
+            TextEffect.STRIKEOUT -> {
+                val middle = baseline - faces.ascent * 0.3f
+                fill(skia, colour, x0, middle, x1, middle + max(1f, density))
+            }
+            TextEffect.BOX, TextEffect.ROUNDED_BOX -> stroke(skia, colour, x0, top + 0.5f, x1, top + lineHeight - 0.5f, 1f)
+            TextEffect.BOLD_DOTTED -> {
+                strokePaint.color = colour.toArgb()
+                strokePaint.strokeWidth = 2f * density
+                strokePaint.pathEffect = PathEffect.makeDash(floatArrayOf(2f * density, 2f * density), 0f)
+                skia.drawLine(x0, under + density, x1, under + density, strokePaint)
+                strokePaint.pathEffect = null
+            }
+        }
+    }
+
+    private fun squiggle(skia: org.jetbrains.skia.Canvas, colour: Color, x0: Float, x1: Float, y: Float) {
+        val step = 2f * density
+        val builder = org.jetbrains.skia.PathBuilder()
+        builder.moveTo(x0, y)
+        var x = x0
+        var up = true
+        while (x < x1) {
+            val next = min(x + step, x1)
+            builder.lineTo(next, if (up) y - step * 0.75f else y)
+            x = next
+            up = !up
+        }
+        strokePaint.color = colour.toArgb()
+        strokePaint.strokeWidth = max(1f, density)
+        strokePaint.pathEffect = null
+        builder.detach().let { path -> try { skia.drawPath(path, strokePaint) } finally { path.close() } }
+        builder.close()
+    }
+
+    companion object {
+        private val NO_TOKENS = IntArray(0)
+        private val NO_HINTS = emptyList<LineHint>()
+
+        /** How many lines a bracket's pair is looked for across, each way. */
+        const val BRACKET_LINES = 2_000
+
+        /** The lane left of the line numbers where marks show, the gap after them, and the space before the code, in dp. */
+        /** Room before the line numbers, as IntelliJ leaves at the gutter's left. */
+        const val GUTTER_LEAD = 6f
+
+        /** How long the text stays unchanged before its fold regions are found again. */
+        const val FOLD_PAUSE_MILLIS = 300L
+
+        // IntelliJ's fold markers (expui/gutter fold, foldBottom, unfold: 9 by 9), as stroked points.
+        val FOLD = floatArrayOf(8f, 2.75f, 4.5f, 6.25f, 1f, 2.75f)
+        val FOLD_BOTTOM = floatArrayOf(8f, 6.25f, 4.5f, 2.75f, 1f, 6.25f)
+        val UNFOLD = floatArrayOf(3f, 8f, 6.5f, 4.5f, 3f, 1f)
+        const val GUTTER_GAP = 10f
+        /** The lane for the light bulb, between the line numbers and the code, and the bulb's size, in dp. */
+        const val GUTTER_ICONS = 18f
+        const val BULB = 14f
+        const val TEXT_INSET = 6f
+        const val SCROLLBAR = 12f
+
+        /** The cells between visions on one row, and how far they are dimmed: as IntelliJ's code vision entries. */
+        const val VISION_GAP = 2f
+        const val VISION_ALPHA = 0.55f
+    }
+}
+
+/**
+ * Each line's hints, as a layout and the wrapped rows take them, read from [hints] where they now stand: a line's own,
+ * found by a search, or a step on from the line asked for before, as a pass over the lines asks.
+ */
+private class HintLines(private val hints: Anchored<CodeHint>) : AbstractMap<Int, List<LineHint>>() {
+    override fun get(key: Int): List<LineHint>? = hints.startingOn(key).takeIf { it.isNotEmpty() }?.map { LineHint(it.place.column, it.text) }
+
+    override fun containsKey(key: Int): Boolean = get(key) != null
+
+    override val entries: Set<Map.Entry<Int, List<LineHint>>>
+        get() = hints.toList().groupBy { it.place.line }.mapValues { (_, list) -> list.map { LineHint(it.place.column, it.text) } }.entries
+}
+
+/** [lines] joined by `\n`, [length] characters in all: made at its size at once, not grown by doubling, as a huge text would be. */
+internal fun joined(lines: List<String>, length: Int): String {
+    val out = StringBuilder(length)
+    for ((i, line) in lines.withIndex()) {
+        if (i > 0) out.append('\n')
+        out.append(line)
+    }
+    return out.toString()
+}

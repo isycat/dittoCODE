@@ -16,18 +16,36 @@ kotlin {
     mingwX64()
     macosArm64()
 
+    // Linux and Windows draw through compose-native, on the host's native frame (composeNativeMain); macOS through
+    // Compose's own macOS build.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("native") {
+                group("composeNative") {
+                    withLinuxX64()
+                    withMingwX64()
+                }
+            }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             api("org.jetbrains.compose.foundation:foundation:${libs.versions.compose.get()}")
             api(libs.toolkit.files)
             // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
             api(libs.toolkit.app.shell)
+            // The widgets and theme the code views draw with.
+            api(libs.toolkit.widgets)
             // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
             api(project(":ditto-ide-textmate"))
             // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
             implementation(libs.kotlinx.serialization.json)
             // Markdown parsed as commonmark-java parses it, ported to common Kotlin (ditto-commonmark).
             implementation(project(":ditto-commonmark"))
+            // Markdown parsed as IntelliJ IDEA parses it (intellij-markdown, Apache 2.0), for its colours under JetBrains schemes.
+            implementation(libs.intellij.markdown)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.atomicfu)
         }
@@ -37,8 +55,6 @@ kotlin {
             api(libs.toolkit.ui)
             implementation(libs.compose.foundation)
             implementation(libs.kotlinx.coroutines.swing)
-            // Markdown parsed as IntelliJ IDEA parses it (intellij-markdown, Apache 2.0), for its colours under JetBrains schemes.
-            implementation(libs.intellij.markdown)
             // Kotlin resolved by the Kotlin compiler's K2 frontend, for IntelliJ's semantic colours.
             implementation(libs.kotlin.compiler)
             // Particle effects are Kotlin scripts, which the frontend reads through its scripting plugin.
@@ -161,14 +177,18 @@ tasks.withType<Test>().configureEach {
     // A flight recording of the tests, for finding where measures spend their time (-Pditto.ide.jfr=<file>).
     providers.gradleProperty("ditto.ide.jfr").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }
     // The editing measures, run when asked (-Pditto.ide.bench=true), with the editor as it was (bench.old) and where to write them.
-    for (name in listOf("ditto.ide.bench", "ditto.ide.bench.old", "ditto.ide.bench.out", "ditto.ide.vscode", "ditto.ide.jetbrains", "ditto.ide.jetbrains.report", "ditto.ide.jetbrains.all", "ditto.ide.jetbrains.islands", "ditto.ide.jetbrains.classpath", "ditto.ide.jetbrains.context", "ditto.ide.jetbrains.carets", "ditto.ide.jetbrains.intentions", "ditto.ide.jetbrains.folding", "ditto.ide.vscode.folding", "ditto.ide.slang.format", "ditto.ide.markdown.format", "ditto.ide.bench.histogram", "ditto.ide.bench.corpus", "ditto.ide.bench.giant", "ditto.ide.bench.only", "ditto.ide.bench.parts", "ditto.ide.record", "ditto.ide.conformance.only")) providers.gradleProperty(name).orNull?.let { systemProperty(name, it) }
+    for (name in listOf("ditto.ide.bench", "ditto.ide.bench.old", "ditto.ide.bench.out", "ditto.ide.vscode", "ditto.ide.jetbrains", "ditto.ide.jetbrains.report", "ditto.ide.jetbrains.all", "ditto.ide.jetbrains.islands", "ditto.ide.jetbrains.classpath", "ditto.ide.jetbrains.context", "ditto.ide.jetbrains.carets", "ditto.ide.jetbrains.intentions", "ditto.ide.jetbrains.folding", "ditto.ide.vscode.folding", "ditto.ide.slang.format", "ditto.ide.markdown.format", "ditto.ide.bench.histogram", "ditto.ide.bench.corpus", "ditto.ide.bench.giant", "ditto.ide.bench.only", "ditto.ide.bench.parts", "ditto.ide.record", "ditto.ide.conformance.only", "ditto.ide.unicode.write")) providers.gradleProperty(name).orNull?.let { systemProperty(name, it) }
 }
 
 // On the JUnit Platform, whose Jupiter engine runs a class marked to run concurrently on threads of its own beside the
 // rest (src/jvmTest/resources/junit-platform.properties): the conformance corpora and the Gradle reads, which hold no
 // window and share nothing with any other test, run beside the tests that draw, which the process otherwise ran on
 // one thread at about one core (12-02: 178 s of processor time in 277 s).
-tasks.named<Test>("jvmTest") { useJUnitPlatform() }
+tasks.named<Test>("jvmTest") {
+    useJUnitPlatform()
+    // UnicodeTablesTest reads Java's canonical combining classes, which java.base keeps to itself.
+    jvmArgs("--add-exports=java.base/jdk.internal.icu.lang=ALL-UNNAMED")
+}
 
 /*
  * The timed tests: they measure, so they mean something only alone on the machine, never beside the other tests.
@@ -192,3 +212,8 @@ val timingBudgets by tasks.registering(Test::class) {
     filter { TIMED.forEach { includeTestsMatching(it) } }
     useJUnitPlatform()
 }
+
+// compose-native publishes each native desktop's library alone: Compose's common metadata stays JetBrains', which has no
+// Linux or Windows window. So the code shared by Linux and Windows on compose-native's window (composeNativeMain)
+// compiles into each system's library, as compose-native's own shared code does, never as metadata of its own.
+tasks.matching { it.name == "compileComposeNativeMainKotlinMetadata" }.configureEach { enabled = false }

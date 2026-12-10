@@ -172,7 +172,7 @@ class CodeViewTest {
             return opened.use { scene ->
                 scene.renderUntil("coloured") { editor.highlighter.caughtUp && editor.highlighter.tokens(0).isNotEmpty() }
                 scene.render().close()
-                LongLines.layer.submit {}.get()
+                LongLines.layer.submit {}.await()
                 org.jetbrains.skia.Bitmap.makeFromImage(scene.render())
             }.also { editor.close() }
         }

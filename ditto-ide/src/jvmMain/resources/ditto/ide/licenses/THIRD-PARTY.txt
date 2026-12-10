@@ -200,7 +200,7 @@ Licensed under the MIT licence, whose text is in ../grammars/NOTICES.txt.
 
 ---------------------------------------------------------
 Markdown All in One 3.6.3 (yzhang-gh/vscode-markdown): its table formatter (src/tableFormatter.ts), ported to
-ditto.ide.markdown.MarkdownFormat - MIT
+ditto.ide.markdown.MarkdownTableFormat - MIT
 
 Copyright (c) 2017 张宇
 

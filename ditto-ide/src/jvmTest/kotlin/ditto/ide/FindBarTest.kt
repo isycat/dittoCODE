@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.runBlocking
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeFont
+import ditto.ide.code.load
 import ditto.ide.code.CodeScene
 import ditto.ide.code.CodeView
 import ditto.ide.code.FindQuery

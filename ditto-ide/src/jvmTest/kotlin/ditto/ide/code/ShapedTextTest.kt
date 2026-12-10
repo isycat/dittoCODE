@@ -277,7 +277,7 @@ class ShapedTextTest {
  * Runs [block] with the long lines' [threads] held (by default the one that shapes them), so what is done is what the
  * view asked for alone; the threads go on after it.
  */
-internal fun <T> holdingLongLines(vararg threads: java.util.concurrent.ExecutorService = arrayOf(LongLines.worker), block: () -> T): T {
+internal fun <T> holdingLongLines(vararg threads: WorkThread = arrayOf(LongLines.worker), block: () -> T): T {
     val held = java.util.concurrent.CountDownLatch(1)
     val holding = java.util.concurrent.CountDownLatch(threads.size)
     for (thread in threads) thread.execute {
