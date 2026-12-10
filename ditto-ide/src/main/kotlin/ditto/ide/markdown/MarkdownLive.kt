@@ -443,7 +443,9 @@ internal class LiveState(
 
     val caretShown: Boolean get() = focused && !away && blink % 2 == 0
 
-    val list = LazyListState()
+    /** Paragraphs a page ahead and behind are composed and laid out in the time between frames (the host's prefetch). */
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val list = LazyListState(androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f))
     var root: LayoutCoordinates? = null
 
     /** Colour of revealed markup. */

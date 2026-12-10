@@ -189,6 +189,13 @@ object GradleBuilds {
         executor.scheduleWithFixedDelay(::checkAll, CHECK_SECONDS, CHECK_SECONDS, TimeUnit.SECONDS)
     }
 
+    /**
+     * Stops the Gradle daemons the IDE's reads started, so none outlives it: the person's own, which a read only used,
+     * keep running. A program calls it as it ends (with [reads] off first, so no read starts after), and a host as it
+     * closes a project, as IntelliJ IDEA does; a read after starts a daemon again.
+     */
+    fun stopDaemons() = GradleSync.stopDaemons()
+
     /** The kept model, then Gradle's where the build's files changed since or none is kept. */
     private fun load(build: Build) {
         try {

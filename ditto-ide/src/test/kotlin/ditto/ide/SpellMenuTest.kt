@@ -116,4 +116,18 @@ class SpellMenuTest {
         runBlocking { marks.read(SpellChecking.active!!, editor.revision) }
         assertEquals(emptyList(), marks.words)
     }
+
+    @Test
+    fun aRepeatedWordOffersDeletingItWithTheSpaceBeforeIt() {
+        val (editor, marks, menu) = opened("a cat\nsat on the  The mat\n")
+        assertEquals(listOf("The"), marks.words.map { it.text })
+        menu.request(Place(1, 13), IntOffset(0, 0))
+        runBlocking { menu.suggest() }
+        assertEquals(listOf("Delete repeated word", null, "Cut"), menu.items(menu.open!!).map { it.label }.take(3))
+        menu.items(menu.open!!).first().action()
+        assertEquals("a cat\nsat on the mat\n", editor.text)
+        assertEquals(Place(1, 10), editor.primary.caret)
+        editor.undo.undo()
+        assertEquals("a cat\nsat on the  The mat\n", editor.text, "one undo takes it back")
+    }
 }
