@@ -40,4 +40,5 @@ internal actual object Disk {
     actual fun property(name: String): String? = System.getProperty(name)
 
     actual val mac: Boolean = System.getProperty("os.name").startsWith("Mac")
+    actual val windows: Boolean = System.getProperty("os.name").startsWith("Windows")
 }

@@ -40,4 +40,5 @@ internal actual object Disk {
     actual fun property(name: String): String? = null
 
     actual val mac: Boolean = Platform.osFamily == OsFamily.MACOSX
+    actual val windows: Boolean = Platform.osFamily == OsFamily.WINDOWS
 }

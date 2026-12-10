@@ -21,28 +21,11 @@ import java.util.concurrent.Executors
 object YamlFormat : CodeFormat.Formatter {
     override val name = "Red Hat's YAML formatter (Prettier)"
 
-    private const val PRINT_WIDTH = 80
-
     private val thread = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto-ide-yaml-format").apply { isDaemon = true } }
     private val dispatcher = thread.asCoroutineDispatcher()
 
     override fun format(text: String, path: Path?, indent: String): Result<String> = runCatching {
-        val tabWidth = if (indent == "\t") CodeActions.TAB_SIZE else indent.length.coerceAtLeast(1)
-        // Prettier's core: a byte order mark is set aside and put back, line breaks become `\n`.
-        val bom = text.startsWith('\uFEFF')
-        val source = (if (bom) text.substring(1) else text).replace(LINE_BREAK, "\n")
-        val formatted = if (source.all(::isJsWhitespace)) "" else {
-            val root = try {
-                parseYamlAst(source)
-            } catch (error: YamlSyntaxError) {
-                val (line, column) = source.substring(0, error.offset.coerceIn(0, source.length)).let { before ->
-                    before.count { it == '\n' } + 1 to before.length - before.lastIndexOf('\n')
-                }
-                throw IllegalArgumentException("${error.message} ($line:$column)", error)
-            }
-            printDocToString(YamlPrinter(source, tabWidth, bracketSpacing = true).print(root), PRINT_WIDTH)
-        }
-        if (bom) "\uFEFF$formatted" else formatted
+        formatYaml(text, if (indent == "\t") CodeActions.TAB_SIZE else indent.length.coerceAtLeast(1))
     }
 
     override suspend fun formatOffThread(text: String, path: Path?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(dispatcher) {
@@ -54,6 +37,4 @@ object YamlFormat : CodeFormat.Formatter {
     override fun warm() {
         thread.execute { format("a: [b, c]\n", null, "  ") }
     }
-
-    private val LINE_BREAK = Regex("\r\n?")
 }

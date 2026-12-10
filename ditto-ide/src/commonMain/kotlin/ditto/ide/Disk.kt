@@ -40,4 +40,7 @@ internal expect object Disk {
 
     /** Whether the program runs on macOS. */
     val mac: Boolean
+
+    /** Whether the program runs on Windows. */
+    val windows: Boolean
 }
