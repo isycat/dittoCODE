@@ -70,6 +70,18 @@ starts, blocks and lands.
     walk; published. Then ditto-ide''s paths become FilePath (no FilePath compared with a Path) and its reads and writes in the listed files go through FileStore, callers made suspend where
     they run off the interface thread. Process starts (RustAnalyzer, RustFormat, Slangd) stay JVM, converting at the boundary.'
   accept: 'IDE-NATIVE-START-a''s accept: no java.nio.file, java.io.File or kotlin.io.path import in the listed files; CI green.'
+- id: IDE-NATIVE-START-b
+  title: commonmark-java's parser ported to common Kotlin (dittoCODE module ditto-commonmark), for the native Markdown view
+  area: ide
+  status: open
+  priority: P0
+  difficulty: 3
+  model: sonnet
+  risk: Mechanical but large (about 11,400 Java lines); any parse difference changes the Markdown view's GitHub looks, so the spec tests and the IDE's Markdown picture tests are the judge.
+  deps: none
+  files: 'new module ditto-commonmark (KMP: jvm, linuxX64, mingwX64, macosArm64); ditto-ide markdown/Markdown.kt, MarkdownView.kt, MarkdownLive.kt, toml/TomlSchema.kt switch their imports; gradle/libs.versions.toml drops commonmark*'
+  spec: 'Step toward IDE-NATIVE-START: the README live view (MarkdownLive, MarkdownView) parses with commonmark-java 0.32.0, which is JVM only. Port to common Kotlin, same behaviour line for line: org.commonmark core (node, parser, parser.beta, parser.block, parser.delimiter, text, internal, internal.inline, internal.util incl. Html5Entities and its entities file) and the extensions the IDE uses (gfm-tables, gfm-strikethrough, task-list-items, autolink with its org.nibor.autolink 0.12.0 dependency, footnotes). Renderers (html, markdown, text) are not ported: the IDE uses none. Package ditto.commonmark (keep sub-package names). Sources: the 0.32.0 -sources.jars on Maven Central (BSD-2-Clause; autolink MIT): keep their licence headers and add both to the third-party notices. No java.* in commonMain: regex via kotlin.text.Regex where the Java code uses Pattern, BitSet as a LongArray, Character.* via the Kotlin stdlib (code points by hand where needed).'
+  accept: 'commonmark''s own spec tests (spec.txt of commonmark-test-util 0.32.0, and the extensions'' tests) pass on jvm and linuxX64; :ditto-ide:test (Markdown picture tests included) passes unchanged with ditto-ide on the port; ./gradlew build and CI green on 3 OSes; no commonmark-java jar left in the IDE.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide
