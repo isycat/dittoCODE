@@ -25,6 +25,10 @@ These rules apply to every change, by people and agents alike. Read this file be
 - The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...),
   then `./gradlew build` before pushing. CI (`.github/workflows/build.yml`) builds and tests every push to `dev` on
   Windows, Linux and macOS: look at its run before you end your turn, and fix or revert a red one at once.
+- Before every push that touches Kotlin, run `./gradlew :ditto-ide:compileCommonMainKotlinMetadata` (and
+  `:ditto-ide-module:compileCommonMainKotlinMetadata` where that module changed), online, not `--offline`. The JVM and
+  linuxX64 compiles pass on JVM- or native-only API in `commonMain` (`MatchGroup.range`, `java.*`, a target's own
+  declarations); only the common metadata compile, which CI runs, fails on it.
 - "10 mins is heavy, 45 minutes is illegal": a run over 10 minutes is a problem to fix; stop any run before 45.
 - Never `git add -A`: add files by path. No secrets in the repository: the publish workflow reads
   `ISYCAT_REPO_MASTER_TOKEN` from the repository's secrets.

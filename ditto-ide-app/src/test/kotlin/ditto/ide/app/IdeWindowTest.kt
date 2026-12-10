@@ -1,5 +1,6 @@
 package ditto.ide.app
 
+import toolkit.files.path
 import toolkit.files.filePath
 import toolkit.crash.Crashes
 import ditto.ide.code.CodeActions
@@ -99,7 +100,7 @@ class IdeWindowTest {
         reopened.open(config)
         assertEquals(ditto.ide.code.languages.YamlLanguage, reopened.front?.editor?.language, "opens as it was set")
         // Renamed in the files, its directory too, it keeps the language it was set to.
-        val renamed = assertNotNull(reopened.files.rename(directory.resolve("deploy"), "release"))
+        val renamed = assertNotNull(reopened.files.rename(directory.resolve("deploy").filePath, "release")?.path)
         assertEquals(ditto.ide.code.languages.YamlLanguage, reopened.front?.editor?.language, "follows its directory's rename")
         assertEquals(renamed.resolve("settings.conf").filePath, reopened.front?.file)
         // Auto detect sets it back to what its name says, and it opens so again.
@@ -178,10 +179,10 @@ class IdeWindowTest {
         val d = write("d.txt", "d\n")
         val workspace = IdeTestWindow(directory)
         fun names() = workspace.tabs.map { it.name }
-        workspace.files.preview(a)
+        workspace.files.preview(a.filePath)
         assertEquals(listOf("a.txt"), names())
         assertTrue(workspace.previews(workspace.tabs.single()), "the first click opens a preview")
-        workspace.files.preview(b)
+        workspace.files.preview(b.filePath)
         assertEquals(listOf("b.txt"), names(), "the next click replaces it")
         // Scrolling in it keeps it a preview.
         val front = assertNotNull(workspace.front)
@@ -190,17 +191,17 @@ class IdeWindowTest {
         // A click in its code (which takes the keyboard) keeps it.
         workspace.code.documents.focused(front)
         assertTrue(!workspace.previews(front))
-        workspace.files.preview(c)
+        workspace.files.preview(c.filePath)
         assertEquals(listOf("b.txt", "c.txt"), names(), "a kept tab stays, the new file beside it")
         // Typing in a preview keeps it.
         val typed = assertNotNull(workspace.front)
         CodeActions.type(typed.editor, "x")
-        workspace.files.preview(d)
+        workspace.files.preview(d.filePath)
         assertEquals(listOf("b.txt", "c.txt", "d.txt"), names(), "an edited preview is never replaced")
         // A second click soon on the same file keeps it; a file already open is not re-previewed.
-        workspace.files.keep(d)
+        workspace.files.keep(d.filePath)
         assertTrue(!workspace.previews(workspace.tabs.last()))
-        workspace.files.preview(b)
+        workspace.files.preview(b.filePath)
         assertEquals(3, workspace.tabs.size)
         workspace.close()
     }
@@ -212,8 +213,8 @@ class IdeWindowTest {
         val tenets = write("project-tenets.md", "# Tenets\n\n**Bold** and *italic* words.\n\n$long\n\n- one\n- two\n")
         val other = write("other.txt", "other\n")
         val workspace = IdeTestWindow(directory)
-        workspace.files.preview(other)
-        workspace.files.preview(tenets)
+        workspace.files.preview(other.filePath)
+        workspace.files.preview(tenets.filePath)
         assertEquals(listOf("project-tenets.md"), workspace.tabs.map { it.name }, "the preview replaced the first")
         assertTrue(workspace.previews(workspace.tabs.single()))
         assertEquals(tenets.filePath, workspace.front?.file)
@@ -591,7 +592,7 @@ class IdeWindowTest {
             assertTrue(!workspace.previews(workspace.tabs.single()), "Enter keeps its tab")
             scene.key(java.awt.event.KeyEvent.VK_DELETE, char = java.awt.event.KeyEvent.CHAR_UNDEFINED)
             scene.frames(5)
-            assertEquals(directory.resolve("Plan.md").toAbsolutePath().normalize(), workspace.files.deleting?.toAbsolutePath()?.normalize(), "Delete asks about the file chosen")
+            assertEquals(directory.resolve("Plan.md").filePath, workspace.files.deleting, "Delete asks about the file chosen")
         }
         workspace.close()
     }
@@ -605,7 +606,7 @@ class IdeWindowTest {
         write("build/out.txt", "made by a tool\n")
         val workspace = IdeTestWindow(directory)
         // The tree: directories first, then files, by name.
-        val names = ditto.ide.module.rows(directory, androidx.compose.runtime.mutableStateListOf(directory)).map { it.path.fileName.toString() }
+        val names = ditto.ide.module.rows(directory.filePath, androidx.compose.runtime.mutableStateListOf(directory.filePath)).map { it.path.name }
         assertEquals(listOf("build", "data", "src", "README.md"), names)
         workspace.open(game)
         assertEquals(1, workspace.tabs.size)

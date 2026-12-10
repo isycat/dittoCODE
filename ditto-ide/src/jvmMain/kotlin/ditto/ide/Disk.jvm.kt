@@ -11,7 +11,7 @@ import toolkit.files.FilePath
 import toolkit.files.filePath
 import toolkit.files.path
 
-internal actual object Disk {
+actual object Disk {
     actual fun text(file: FilePath): String? = file.path.takeIf { it.isRegularFile() }?.let { runCatching { it.readText() }.getOrNull() }
 
     actual fun exists(path: FilePath): Boolean = path.path.exists()
@@ -103,6 +103,25 @@ internal actual object Disk {
             }
         } catch (failure: java.io.IOException) {
             throw DiskFailure(failure.message, failure)
+        }
+    }
+
+    actual fun createFile(file: FilePath) = disk { Files.createFile(file.path) }
+
+    actual fun createDirectories(directory: FilePath) = disk { Files.createDirectories(directory.path) }
+
+    actual fun move(from: FilePath, to: FilePath) = disk { Files.move(from.path, to.path) }
+
+    actual fun copyTree(from: FilePath, to: FilePath) = disk { from.path.toFile().copyRecursively(to.path.toFile(), overwrite = false) }
+
+    actual fun deleteTree(path: FilePath) = disk { path.path.toFile().walkBottomUp().forEach { Files.delete(it.toPath()) } }
+
+    /** Runs [work], its failures as the system said them. */
+    private inline fun disk(work: () -> Any?) {
+        try {
+            work()
+        } catch (failure: java.io.IOException) {
+            throw DiskFailure(failure.message ?: failure::class.simpleName, failure)
         }
     }
 }

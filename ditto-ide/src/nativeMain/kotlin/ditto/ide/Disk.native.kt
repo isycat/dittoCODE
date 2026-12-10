@@ -7,11 +7,14 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.runBlocking
 import toolkit.files.FileKind
+import toolkit.files.FileProblem
+import toolkit.files.copy
+import toolkit.files.walk
 import toolkit.files.FilePath
 import toolkit.files.systemFiles
 
 @OptIn(ExperimentalForeignApi::class, ExperimentalNativeApi::class)
-internal actual object Disk {
+actual object Disk {
     actual fun text(file: FilePath): String? = runBlocking {
         if (systemFiles.kind(file) != FileKind.FILE) null else runCatching { systemFiles.read(file).decodeToString() }.getOrNull()
     }
@@ -82,6 +85,49 @@ internal actual object Disk {
             } catch (failure: Exception) {
                 throw DiskFailure(failure.message, failure)
             }
+        }
+    }
+
+    actual fun createFile(file: FilePath) = disk {
+        if (systemFiles.kind(file) != null) throw DiskFailure("$file is there already")
+        systemFiles.write(file, ByteArray(0))
+    }
+
+    actual fun createDirectories(directory: FilePath) = disk { systemFiles.makeDirectories(directory) }
+
+    actual fun move(from: FilePath, to: FilePath) = disk {
+        if (systemFiles.kind(to) != null) throw DiskFailure("$to is there already")
+        systemFiles.move(from, to)
+    }
+
+    actual fun copyTree(from: FilePath, to: FilePath) = disk {
+        if (systemFiles.kind(to) != null) throw DiskFailure("$to is there already")
+        when (systemFiles.kind(from)) {
+            null -> throw DiskFailure("There is no $from")
+            FileKind.FILE -> systemFiles.copy(from, to)
+            FileKind.DIRECTORY -> {
+                systemFiles.makeDirectories(to)
+                for (entry in systemFiles.walk(from)) {
+                    val copy = to.resolve(entry.path.relativeTo(from))
+                    if (entry.kind == FileKind.DIRECTORY) systemFiles.makeDirectories(copy) else systemFiles.copy(entry.path, copy)
+                }
+            }
+        }
+    }
+
+    actual fun deleteTree(path: FilePath) = disk {
+        if (systemFiles.kind(path) == FileKind.DIRECTORY) for (entry in systemFiles.walk(path).asReversed()) systemFiles.delete(entry.path)
+        systemFiles.delete(path)
+    }
+
+    /** Runs [work], its failures as the system said them. */
+    private fun disk(work: suspend () -> Unit) = runBlocking {
+        try {
+            work()
+        } catch (failure: DiskFailure) {
+            throw failure
+        } catch (failure: FileProblem) {
+            throw DiskFailure(failure.message, failure)
         }
     }
 }

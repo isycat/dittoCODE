@@ -55,5 +55,6 @@ editor-module-frame = { module = "com.isycat:editor-module-frame", version.ref =
 toolkit-ui = { module = "com.isycat:toolkit-ui", version.ref = "editor-module-host" }
 toolkit-widgets = { module = "com.isycat:toolkit-widgets", version.ref = "editor-module-host" }
 toolkit-files = { module = "com.isycat:toolkit-files", version.ref = "editor-module-host" }
+toolkit-shell = { module = "com.isycat:toolkit-shell", version.ref = "editor-module-host" }
 toolkit-app-shell = { module = "com.isycat:toolkit-app-shell", version.ref = "editor-module-host" }
 toolkit-libraries = { module = "com.isycat:toolkit-libraries", version.ref = "editor-module-host" }

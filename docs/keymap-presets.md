@@ -46,7 +46,7 @@ fails where the shipped preset differs.
 - Find, replace, find next and previous, find in files, completion and intentions are keymap commands now
   (`DocumentCommands`); their old fixed keys answer only where a host has no keymap.
 - `KeyPresetsTest` (ditto-ide-module) makes every preset again from the sources in
-  ditto-ide-module/src/test/resources/keymaps (SOURCES.md) and fails on a difference; it also fails on two keys
+  ditto-ide-module/src/jvmTest/resources/keymaps (SOURCES.md) and fails on a difference; it also fails on two keys
   that cannot both run and on a counterpart key dittoCODE cannot bind. `-Pditto.ide.keys.write=<dir>` writes them.
 
 Choices made where the programs differ from dittoCODE:

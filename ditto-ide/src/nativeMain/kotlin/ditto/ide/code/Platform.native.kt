@@ -21,6 +21,9 @@ internal actual fun isIdentifierPart(c: Char): Boolean = when (c.category) {
 internal actual val KeyEvent.millis: Long
     get() = started.elapsedNow().inWholeMilliseconds
 
+// The host's native key events do not say whether AltGr was held (IDE-NATIVE-START-c gaps).
+internal actual val KeyEvent.altGraph: Boolean get() = false
+
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 internal actual fun warn(message: String) {
     platform.posix.fprintf(platform.posix.stderr, "%s\n", "ditto.ide: $message")

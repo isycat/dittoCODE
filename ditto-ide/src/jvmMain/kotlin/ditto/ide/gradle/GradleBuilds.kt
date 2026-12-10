@@ -154,9 +154,6 @@ object GradleBuilds {
     fun codeRootOf(directory: Path): CodeRoot? =
         buildOf(directory)?.codeRoots?.get(directory.toAbsolutePath().normalize())?.let { if (it) CodeRoot.TEST else CodeRoot.SOURCE }
 
-    /** What a code root holds: a source set's code, or a test set's. */
-    enum class CodeRoot { SOURCE, TEST }
-
     // A directory's build root, found once: what is under a directory belongs to the build its directory does.
     private val roots = ConcurrentHashMap<Path, Optional<Path>>()
 

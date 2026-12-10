@@ -61,7 +61,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
         require(args.size in 2..3) { "--check-resolution needs the directory to check, and may name the file to write to" }
         val dir = Path.of(args[1]).toAbsolutePath().normalize()
         val out = args.getOrNull(2)?.let { java.io.PrintStream(Files.newOutputStream(Path.of(it)), true, Charsets.UTF_8) } ?: System.out
-        val result = ditto.ide.code.kotlin.ResolutionCheck.check(dir, IdeDirectory.sourceDirectoryOf(dir), out)
+        val result = ditto.ide.code.kotlin.ResolutionCheck.check(dir, IdeDirectory.sourceDirectoryOf(dir.filePath).path, out)
         ditto.ide.code.kotlin.ResolutionCheck.report(dir, result, out)
         out.flush()
         ditto.ide.gradle.GradleBuilds.reads = false
@@ -93,7 +93,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     val paths = args.filter { !it.startsWith("--") }.mapNotNull { runCatching { Path.of(it).toAbsolutePath().normalize() }.getOrNull() }
     val given = paths.firstOrNull()
     // A file opens with its build's root where its path shows one (ProjectRoot), else with its own directory.
-    val dir = given?.let { if (Files.isDirectory(it)) it else ditto.ide.module.ProjectRoot.of(it) ?: it.parent }
+    val dir = given?.let { if (Files.isDirectory(it)) it else ditto.ide.module.ProjectRoot.of(it.filePath)?.path ?: it.parent }
     val file = given?.takeIf { Files.isRegularFile(it) }
     // A directory given with a file after it (`ditto-ide <dir> <file>`, as `code <dir> <file>`): the directory opens as
     // it alone does (its README's preview), and the file once the window has drawn, as the person opening it then.
@@ -101,7 +101,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // The chosen code theme made ready while the window opens, the language of the file it opens with (a directory's
     // README) first, so that file shows in it coloured without waiting on every other language's grammar. Before the
     // modules install, as the IDE's module asks for the theme too.
-    CodeThemes.ensureLoaded(listOfNotNull((file ?: then ?: dir?.let(IdeDirectory::readmeOf))?.let { ditto.ide.code.Language.forFile(it.fileName.toString()) }))
+    CodeThemes.ensureLoaded(listOfNotNull((file ?: then ?: dir?.let { IdeDirectory.readmeOf(it.filePath)?.path })?.let { ditto.ide.code.Language.forFile(it.fileName.toString()) }))
     // The person's keys read and the modules on the class path installed while the interface is set up and the card
     // shows: the window's first composition then finds them made.
     val parts = java.util.concurrent.CompletableFuture.supplyAsync { IdeParts.of(program) }
@@ -111,10 +111,10 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // slowed by seconds: until then the build is as it was kept.
     val startShown = java.util.concurrent.CompletableFuture<Unit>()
     ditto.ide.gradle.GradleBuilds.readAfter(startShown)
-    kotlinFile?.let { javax.swing.SwingUtilities.invokeLater { ditto.ide.code.kotlin.KotlinColouring.prepare(it, dir?.let(IdeDirectory::sourceDirectoryOf)) } }
+    kotlinFile?.let { javax.swing.SwingUtilities.invokeLater { ditto.ide.code.kotlin.KotlinColouring.prepare(it, dir?.let { IdeDirectory.sourceDirectoryOf(it.filePath).path }) } }
     // A Markdown file given, else the README a directory shows as it opens (IdeDirectory.previewReadme), read as a
     // document while the window opens: its view's first frame then finds it read.
-    (file ?: dir?.let(IdeDirectory::readmeOf))?.let { ditto.ide.markdown.Markdown.readAhead(it) }
+    (file ?: dir?.let { IdeDirectory.readmeOf(it.filePath)?.path })?.let { ditto.ide.markdown.Markdown.readAhead(it) }
     // As the editor: popups as windows of their own, the interface through OpenGL, AWT without Direct3D or holes cut
     // in the interface's window.
     InterfaceSetup.prepare()
@@ -228,7 +228,7 @@ internal fun ideDocuments(
     platform: com.isycat.editormodule.host.HostPlatform = com.isycat.editormodule.host.systemHost,
     onQuit: () -> Unit = {},
 ): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, platform = platform, newMakesDocument = true, worksWhereOpened = true,
-    directoryOf = { file -> ditto.ide.module.ProjectRoot.of(file.path)?.filePath ?: file.parent })
+    directoryOf = { file -> ditto.ide.module.ProjectRoot.of(file) ?: file.parent })
 
 
 /**
@@ -311,7 +311,7 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         check(kotlin == null || open > 0) { "${kotlin?.fileName} did not open" }
         // Its problems as the IDE finds them with its build's libraries: none, as the code compiles.
         kotlin?.let { file ->
-            val errors = ditto.ide.code.kotlin.KotlinColouring.problemsOf(listOf(file.toAbsolutePath().normalize()), IdeDirectory.sourceDirectoryOf(dir))
+            val errors = ditto.ide.code.kotlin.KotlinColouring.problemsOf(listOf(file.toAbsolutePath().normalize()), IdeDirectory.sourceDirectoryOf(dir.filePath).path)
                 .values.flatten().filter { it.error }
             check(errors.isEmpty()) { "${file.fileName} shows ${errors.size} errors, as ${errors.take(5).joinToString("; ") { it.message }}" }
         }

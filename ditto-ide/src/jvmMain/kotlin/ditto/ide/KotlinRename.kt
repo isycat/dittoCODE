@@ -191,7 +191,7 @@ class KotlinRename(private val editor: CodeEditor, private val document: CodeDoc
             val written = withContext(Dispatchers.IO) { onDisk.mapNotNull { (path, ranges) -> renameOnDisk(documents, path, ranges, now.oldName, newName, skipped) } }
             val changed = open.size + written.size
             // One step in every file it changed, undone from any of them (docs/ux-standards.md U8).
-            SharedStep.tie(step, histories, written.map { it.path.fileName.toString() to it }, documents.log::info)
+            SharedStep.tie(step, histories, written.map { it.file.name to it }, documents.log::info)
             documents.log.info("Renamed ${now.oldName} to $newName here and in $changed other file${if (changed == 1) "" else "s"}")
             if (skipped.isNotEmpty()) documents.log.warning("Some uses of ${now.oldName} were not renamed, as their files changed since: ${skipped.distinct().joinToString()}")
         }
@@ -245,7 +245,7 @@ class KotlinRename(private val editor: CodeEditor, private val document: CodeDoc
             changed += open.map { history -> documents.documents.first { it.editor.undo === history.stack } }
             val written = withContext(Dispatchers.IO) { onDisk.mapNotNull { (path, ranges) -> renameOnDisk(documents, path, ranges, uses.name, newName, skipped) } }
             // One step in every file it changed, undone from any of them (docs/ux-standards.md U8).
-            SharedStep.tie("Rename ${uses.name} to $newName", histories, written.map { it.path.fileName.toString() to it }, documents.log::info)
+            SharedStep.tie("Rename ${uses.name} to $newName", histories, written.map { it.file.name to it }, documents.log::info)
             documents.log.info("Renamed ${uses.name} to $newName in ${changed.size + written.size} file${if (changed.size + written.size == 1) "" else "s"}")
             if (skipped.isNotEmpty()) documents.log.warning("Some uses of ${uses.name} were not renamed, as their files changed since: ${skipped.distinct().joinToString()}")
             return Renamed(null, uses.name, at, changed)
@@ -284,7 +284,7 @@ class KotlinRename(private val editor: CodeEditor, private val document: CodeDoc
          * Renames [ranges] (offsets in the text as an editor reads it: `\n` line ends, no byte order mark) of the file at
          * [path], in its own encoding and line ends; what was written, to undo with the rename, where it was.
          */
-        private fun renameOnDisk(documents: CodeDocuments, path: Path, ranges: List<IntRange>, oldName: String, newName: String, skipped: MutableList<String>): ModuleChange.Written? {
+        private fun renameOnDisk(documents: CodeDocuments, path: Path, ranges: List<IntRange>, oldName: String, newName: String, skipped: MutableList<String>): WrittenFile? {
             val bytes = runCatching { Files.readAllBytes(path) }.getOrNull() ?: return null
             val read = runCatching { CodeDocuments.decode(bytes) }.getOrNull() ?: return null
             val raw = read.text
@@ -303,7 +303,7 @@ class KotlinRename(private val editor: CodeEditor, private val document: CodeDoc
             if (still.isEmpty()) return null
             val renamed = StringBuilder(raw)
             for (range in still.sortedByDescending { it.first }) renamed.replace(toRaw[range.first], toRaw[range.last + 1], newName)
-            return ModuleChange.written(documents, path, bytes, read.encoding, renamed.toString(), "Rename {old} to {new}".loc("old" to oldName, "new" to newName))
+            return WrittenFile.write(documents, path.filePath, bytes, read.encoding, renamed.toString(), "Rename {old} to {new}".loc("old" to oldName, "new" to newName))
         }
     }
 }

@@ -17,6 +17,9 @@ internal expect val systemClipboard: CodeClipboard
 /** When this key event happened, in milliseconds, for timing a gesture's keys against each other. */
 internal expect val KeyEvent.millis: Long
 
+/** Whether AltGr was held, which types characters on some keyboards and is no Ctrl+Alt there. */
+internal expect val KeyEvent.altGraph: Boolean
+
 /**
  * Where an [IntArray] sorted ascending holds [key]: its index, or `-(insertion point) - 1` where it holds none, as
  * Java's `Arrays.binarySearch` answers.
