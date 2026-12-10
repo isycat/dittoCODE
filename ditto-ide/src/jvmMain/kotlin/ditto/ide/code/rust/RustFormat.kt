@@ -1,5 +1,6 @@
 package ditto.ide.code.rust
 
+import toolkit.files.path
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -31,7 +32,8 @@ object RustFormat : CodeFormat.Formatter {
     /** Why rustfmt left the text as it was. */
     class Failure(message: String) : Exception(message)
 
-    override fun format(text: String, path: Path?, indent: String): Result<String> = runCatching {
+    override fun format(text: String, file: toolkit.files.FilePath?, indent: String): Result<String> = runCatching {
+        val path = file?.path
         val dir = path?.toAbsolutePath()?.parent?.takeIf { Files.isDirectory(it) }?.toFile() ?: File(System.getProperty("user.dir"))
         val command = ArrayList<String>()
         command += tool("rustfmt")
@@ -62,8 +64,8 @@ object RustFormat : CodeFormat.Formatter {
         out.replace("\r\n", "\n").replace('\r', '\n')
     }
 
-    override suspend fun formatOffThread(text: String, path: Path?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(dispatcher) {
-        format(text, path, indent).map { it to CodeFormat.edits(text, it) }
+    override suspend fun formatOffThread(text: String, file: toolkit.files.FilePath?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(dispatcher) {
+        format(text, file, indent).map { it to CodeFormat.edits(text, it) }
     }
 
     override fun reason(failure: Throwable): String = when (failure) {

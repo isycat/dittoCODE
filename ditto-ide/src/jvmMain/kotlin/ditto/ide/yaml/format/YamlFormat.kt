@@ -4,6 +4,7 @@
 // Copyright Eemeli Aro). Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide.yaml.format
 
+import toolkit.files.path
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeActions
@@ -24,12 +25,12 @@ object YamlFormat : CodeFormat.Formatter {
     private val thread = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto-ide-yaml-format").apply { isDaemon = true } }
     private val dispatcher = thread.asCoroutineDispatcher()
 
-    override fun format(text: String, path: Path?, indent: String): Result<String> = runCatching {
+    override fun format(text: String, file: toolkit.files.FilePath?, indent: String): Result<String> = runCatching {
         formatYaml(text, if (indent == "\t") CodeActions.TAB_SIZE else indent.length.coerceAtLeast(1))
     }
 
-    override suspend fun formatOffThread(text: String, path: Path?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(dispatcher) {
-        format(text, path, indent).map { it to CodeFormat.edits(text, it) }
+    override suspend fun formatOffThread(text: String, file: toolkit.files.FilePath?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(dispatcher) {
+        format(text, file, indent).map { it to CodeFormat.edits(text, it) }
     }
 
     override fun reason(failure: Throwable): String = "the YAML formatter failed (${failure.message ?: failure::class.simpleName})"

@@ -3,19 +3,9 @@ package ditto.ide.code
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import ditto.ide.code.kotlin.KotlinFormat
-import ditto.ide.code.languages.JsonFormat
-import ditto.ide.code.languages.JsonLanguage
 import ditto.ide.code.languages.KotlinLanguage
-import ditto.ide.code.languages.MarkdownLanguage
-import ditto.ide.code.languages.RustLanguage
-import ditto.ide.code.languages.SlangFormat
-import ditto.ide.code.languages.SlangLanguage
-import ditto.ide.code.languages.TomlLanguage
-import ditto.ide.code.languages.YamlLanguage
-import ditto.ide.code.rust.RustFormat
+import toolkit.files.FilePath
 import toolkit.files.Preferences
-import java.nio.file.Path
 
 /**
  * Formatting in the code editor: each language's formatter (Kotlin's is ktlint, JSON's VS Code's, Rust's rustfmt, Slang's clang-format, Markdown's Markdown All in One's, YAML's Prettier, as Red Hat's extension runs it, TOML's Taplo) for Reformat Code (Ctrl+Alt+L) and,
@@ -33,10 +23,10 @@ object CodeFormat {
          * indents with [indent] (a tab, or so many spaces), as a formatter that takes the editor's indent is told; a
          * failure where it cannot.
          */
-        fun format(text: String, path: Path?, indent: String): Result<String>
+        fun format(text: String, path: FilePath?, indent: String): Result<String>
 
         /** [format], off the interface's thread, with the edits that make the result of [text] (worked out there too). */
-        suspend fun formatOffThread(text: String, path: Path?, indent: String): Result<Pair<String, List<Edit>>>
+        suspend fun formatOffThread(text: String, path: FilePath?, indent: String): Result<Pair<String, List<Edit>>>
 
         /** Why [failure] left the text as it was, to say. */
         fun reason(failure: Throwable): String
@@ -46,19 +36,10 @@ object CodeFormat {
     }
 
     /** [language]'s formatter; null where it has none. */
-    fun formatterFor(language: Language): Formatter? = when (language) {
-        KotlinLanguage -> KotlinFormat
-        JsonLanguage -> JsonFormat
-        RustLanguage -> RustFormat
-        SlangLanguage -> SlangFormat
-        MarkdownLanguage -> ditto.ide.markdown.MarkdownFormat
-        YamlLanguage -> ditto.ide.yaml.format.YamlFormat
-        TomlLanguage -> ditto.ide.toml.TomlFormat
-        else -> null
-    }
+    fun formatterFor(language: Language): Formatter? = formatterOf(language)
 
-    /** Where the choice is kept: the program's preferences or dittoCODE's ([ditto.ide.IdeSettings]). */
-    private val preferences: Preferences? get() = ditto.ide.IdeSettings.store
+    /** Where the choice is kept: the program's preferences or dittoCODE's ([ditto.ide.EditorSettings]). */
+    private val preferences: Preferences? get() = ditto.ide.EditorSettings.store
     private const val ON_SAVE_KEY = "ide-format-on-save"
 
     /**
@@ -77,7 +58,7 @@ object CodeFormat {
     fun chooseOnSave(value: Boolean) {
         onSave = value
         preferences?.write(ON_SAVE_KEY, value.toString())
-        if (value) KotlinFormat.warm()
+        if (value) formatterFor(KotlinLanguage)?.warm()
     }
 
     /** A part of the text, from [start] to just before [end], put as [text]. */
@@ -216,3 +197,9 @@ object CodeFormat {
         return pairs.reversed()
     }
 }
+
+/**
+ * [language]'s formatter where it runs here; null where it has none. On the JVM every language's (ktlint, rustfmt and
+ * clang-format among them); natively those that are common code, until the worker formats the rest (IDE-NATIVE-START-d).
+ */
+internal expect fun formatterOf(language: Language): CodeFormat.Formatter?

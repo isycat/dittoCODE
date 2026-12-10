@@ -1,5 +1,6 @@
 package ditto.ide.code
 
+import toolkit.files.filePath
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
@@ -36,7 +37,7 @@ class RustAnalyzerFormatConformanceTest {
             for ((path, case) in files) {
                 val input = case.jsonObject.getValue("input").jsonPrimitive.content
                 val expected = case.jsonObject.getValue("output").takeUnless { it is JsonNull }?.jsonPrimitive?.content
-                val ours = RustFormat.format(input, root.resolve(path), "    ")
+                val ours = RustFormat.format(input, root.resolve(path).filePath, "    ")
                 val same = if (expected != null) ours.getOrNull() == expected else ours.isFailure || ours.getOrNull() == input
                 if (!same) {
                     differ++

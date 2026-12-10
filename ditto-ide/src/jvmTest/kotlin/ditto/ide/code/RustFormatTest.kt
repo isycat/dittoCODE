@@ -1,5 +1,6 @@
 package ditto.ide.code
 
+import toolkit.files.filePath
 import ditto.ide.code.rust.RustFormat
 import org.junit.jupiter.api.Assumptions
 import java.io.File
@@ -44,11 +45,11 @@ class RustFormatTest {
             assertEquals("2021", RustFormat.edition(file))
             // async fn reads in 2021, not in rustfmt's own 2015, which a file outside any crate is formatted as.
             val text = "async  fn go( ) {}\n"
-            assertEquals("async fn go() {}\n", RustFormat.format(text, file, "    ").getOrThrow())
+            assertEquals("async fn go() {}\n", RustFormat.format(text, file.filePath, "    ").getOrThrow())
             val loose = Files.createDirectories(directory.resolve("../${directory.fileName}-loose")).resolve("go.rs")
             try {
                 assertEquals(null, RustFormat.edition(loose))
-                val failure = RustFormat.format(text, loose, "    ").exceptionOrNull()
+                val failure = RustFormat.format(text, loose.filePath, "    ").exceptionOrNull()
                 assertTrue(failure != null && RustFormat.reason(failure).startsWith("rustfmt could not read it"), failure?.let(RustFormat::reason))
             } finally {
                 loose.parent.toFile().deleteRecursively()
@@ -65,7 +66,7 @@ class RustFormatTest {
         assumeRustfmt()
         withDirectory { directory ->
             Files.writeString(directory.resolve("rustfmt.toml"), "tab_spaces = 2\n")
-            assertEquals("fn main() {\n  let x = 1;\n}\n", RustFormat.format("fn main() { let x = 1; }\n", directory.resolve("main.rs"), "    ").getOrThrow())
+            assertEquals("fn main() {\n  let x = 1;\n}\n", RustFormat.format("fn main() { let x = 1; }\n", directory.resolve("main.rs").filePath, "    ").getOrThrow())
         }
     }
 

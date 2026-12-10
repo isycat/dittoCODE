@@ -673,7 +673,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (!document.dirty) return
         formatterOnSave(document)?.let { formatter ->
             val text = document.editor.text
-            formatter.format(text, document.file.path, document.editor.indent)
+            formatter.format(text, document.file, document.editor.indent)
                 .onSuccess { applyFormatted(document, text, it, CodeFormat.edits(text, it)) }
                 .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
         }
@@ -691,7 +691,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val text = document.editor.text
         val revision = document.editor.revision
         return work.async {
-            val formatted = formatter.formatOffThread(text, document.file.path, document.editor.indent)
+            val formatted = formatter.formatOffThread(text, document.file, document.editor.indent)
             // Text typed meanwhile is formatted with the rest, as a save made now would.
             if (document.editor.revision != revision) return@async save(document).let { !document.dirty }
             formatted
@@ -819,7 +819,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val text = document.editor.text
         val revision = document.editor.revision
         return work.launch {
-            formatter.formatOffThread(text, document.file.path, document.editor.indent)
+            formatter.formatOffThread(text, document.file, document.editor.indent)
                 .onSuccess { (after, edits) -> if (document.editor.revision == revision) applyFormatted(document, text, after, edits) }
                 .onFailure { log.warning("${document.name} was not reformatted: ${formatter.reason(it)}") }
         }

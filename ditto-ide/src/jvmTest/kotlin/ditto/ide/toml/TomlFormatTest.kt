@@ -1,5 +1,6 @@
 package ditto.ide.toml
 
+import toolkit.files.filePath
 import ditto.ide.code.CodeFormat
 import java.nio.file.Files
 import kotlin.io.path.createDirectories
@@ -39,8 +40,8 @@ class TomlFormatTest {
             val top = dir.resolve("top.toml")
             val messy = resource("messy.toml")
             // A rule for sub/** with keys: only [dependencies] there takes its indent.
-            assertEquals(resource("messy.sub.formatted.toml"), TomlFormat.format(messy, sub, "  ").getOrThrow())
-            assertEquals(resource("messy.top.formatted.toml"), TomlFormat.format(messy, top, "  ").getOrThrow())
+            assertEquals(resource("messy.sub.formatted.toml"), TomlFormat.format(messy, sub.filePath, "  ").getOrThrow())
+            assertEquals(resource("messy.top.formatted.toml"), TomlFormat.format(messy, top.filePath, "  ").getOrThrow())
             assertEquals(dir.resolve(".taplo.toml"), TomlFormat.config(sub))
         } finally {
             dir.toFile().deleteRecursively()
@@ -54,8 +55,8 @@ class TomlFormatTest {
             // Nested keyed rules, a rule for every key after them, the file's exclude and crlf (the editor keeps its own).
             dir.resolve(".taplo.toml").writeText(resource("scopes.taplo.toml"))
             val messy = resource("messy.toml")
-            assertEquals(resource("messy.scopes.formatted.toml"), TomlFormat.format(messy, dir.resolve("a.toml"), "  ").getOrThrow())
-            val left = TomlFormat.format(messy, dir.resolve("skip").createDirectories().resolve("b.toml"), "  ").exceptionOrNull()!!
+            assertEquals(resource("messy.scopes.formatted.toml"), TomlFormat.format(messy, dir.resolve("a.toml").filePath, "  ").getOrThrow())
+            val left = TomlFormat.format(messy, dir.resolve("skip").createDirectories().resolve("b.toml").filePath, "  ").exceptionOrNull()!!
             assertEquals(".taplo.toml: its include and exclude leave this file out", TomlFormat.reason(left))
         } finally {
             dir.toFile().deleteRecursively()
@@ -66,7 +67,7 @@ class TomlFormatTest {
     fun formatsWithAPathAndNoConfiguration() {
         val dir = Files.createTempDirectory("toml-format")
         try {
-            assertEquals(resource("messy.formatted.toml"), TomlFormat.format(resource("messy.toml"), dir.resolve("a.toml"), "  ").getOrThrow())
+            assertEquals(resource("messy.formatted.toml"), TomlFormat.format(resource("messy.toml"), dir.resolve("a.toml").filePath, "  ").getOrThrow())
         } finally {
             dir.toFile().deleteRecursively()
         }
@@ -79,7 +80,7 @@ class TomlFormatTest {
             // Typed as Taplo types them: a number given as a string, a string given as a number.
             for (formatting in listOf("column_width = \"40\"", "indent_string = 4")) {
                 dir.resolve("taplo.toml").writeText("[formatting]\n$formatting\n")
-                val failure = TomlFormat.format("a=1\n", dir.resolve("a.toml"), "  ").exceptionOrNull()
+                val failure = TomlFormat.format("a=1\n", dir.resolve("a.toml").filePath, "  ").exceptionOrNull()
                 assertTrue(failure != null && TomlFormat.reason(failure).startsWith("taplo.toml: [formatting]: "), formatting)
             }
         } finally {

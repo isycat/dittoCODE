@@ -1,5 +1,6 @@
 package ditto.ide.code.kotlin
 
+import toolkit.files.path
 import com.pinterest.ktlint.rule.engine.api.Code
 import com.pinterest.ktlint.rule.engine.api.KtLintParseException
 import com.pinterest.ktlint.rule.engine.api.KtLintRuleEngine
@@ -38,7 +39,8 @@ object KotlinFormat : CodeFormat.Formatter {
      * a [KtLintParseException] where the text does not parse.
      */
     /** ktlint takes its indent from the `.editorconfig`, never the editor's. */
-    override fun format(text: String, path: Path?, indent: String): Result<String> = runCatching {
+    override fun format(text: String, file: toolkit.files.FilePath?, indent: String): Result<String> = runCatching {
+        val path = file?.path
         engine.format(Code.fromSnippetWithPath(text, path?.toAbsolutePath())) { _, _ -> }.replace("\r\n", "\n").replace('\r', '\n')
     }
 
@@ -47,8 +49,8 @@ object KotlinFormat : CodeFormat.Formatter {
         else -> "ktlint failed (${failure.message ?: failure::class.simpleName})"
     }
 
-    override suspend fun formatOffThread(text: String, path: Path?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(dispatcher) {
-        format(text, path, indent).map { it to CodeFormat.edits(text, it) }
+    override suspend fun formatOffThread(text: String, file: toolkit.files.FilePath?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(dispatcher) {
+        format(text, file, indent).map { it to CodeFormat.edits(text, it) }
     }
 
     /** `.editorconfig` at [path] read again, where ktlint read it before (it keeps what it read). */

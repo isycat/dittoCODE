@@ -190,6 +190,18 @@ blocks, lands and is built.
   files: 'ditto-ide jvmMain to commonMain: ditto/ide/table/*, ditto/ide/toml/*, ditto/ide/schema/*, ditto/ide/code/CodeFind.kt, code/FileLanguages.kt, code/CheckMemory.kt, code/rust/RustSyntax.kt, code/languages/JsonFormat.kt, IdeSettings.kt, CodeThemePreferences.kt, keys/KeyPresets.kt, LanguagePicker.kt, Navigation.kt, OpenTrail.kt, WordCompletion.kt, CodeCompletion.kt, TomlCompletion.kt, EditorMenu.kt, RefactoringChoice.kt'
   spec: 'Part of IDE-NATIVE-START-c. Move each to commonMain as it is; java.nio paths become toolkit.files.FilePath, reads and writes go through ditto.ide.Disk or toolkit.files.systemFiles, threads and maps through ditto.ide.code Concurrency.kt, System.* through Disk/Platform; java.util.regex.Pattern through kotlin.text.Regex where they match the same (CodeFind: Find''s regex mode is Java''s regex on the JVM, kept so behind an expect where Kotlin''s differs). A seam that needs a host API goes to the coordinator, never a local copy. No behaviour change.'
   accept: ':ditto-ide:jvmTest passes unchanged; :ditto-ide:compileKotlinLinuxX64 passes; CI green.'
+- id: IDE-NATIVE-START-c3
+  title: The Markdown views (Preview, Live, the selection bar) in common code
+  area: ide
+  status: open
+  priority: P0
+  difficulty: 3
+  model: sonnet
+  risk: Mechanical but large (about 3,300 lines); the Markdown picture tests judge that its GitHub looks stay pixel-identical.
+  deps: IDE-NATIVE-START-b (ditto-commonmark, done)
+  files: 'ditto-ide jvmMain to commonMain: ditto/ide/markdown/MarkdownView.kt, MarkdownLive.kt, MarkdownSelectionBar.kt, Markdown.kt (the leaves MarkdownFormat, MarkdownEdits, MarkdownLook, CssText, SourceMap, TextLines and Squiggle go with -c2)'
+  spec: 'Part of IDE-NATIVE-START-c (split 12-10). Move each to commonMain as it is: paths as toolkit.files.FilePath, files through ditto.ide.Disk, threads through ditto.ide.code Concurrency.kt, the interface thread through ditto.ide.interfaceThread, java.* through the seams that exist; a missing host API goes to the coordinator. No behaviour change, no look change.'
+  accept: ':ditto-ide:jvmTest passes unchanged (Markdown picture tests included); :ditto-ide:compileKotlinLinuxX64 passes; CI green.'
 - id: IDE-NATIVE-START-d
   title: Kotlin analysis and the Gradle model served to native dittoCODE from the JVM worker
   area: ide

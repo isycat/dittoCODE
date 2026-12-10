@@ -1,5 +1,6 @@
 package ditto.ide.toml
 
+import toolkit.files.path
 import ditto.ide.code.CodeFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -83,7 +84,8 @@ object TomlFormat : CodeFormat.Formatter {
         .flatMap { dir -> CONFIG_NAMES.asSequence().map(dir::resolve) }
         .firstOrNull { Files.isRegularFile(it) }
 
-    override fun format(text: String, path: Path?, indent: String): Result<String> = runCatching {
+    override fun format(text: String, file: toolkit.files.FilePath?, indent: String): Result<String> = runCatching {
+        val path = file?.path
         TomlSyntax.read(text).linedTables.firstOrNull()?.let { at ->
             throw Failure("Taplo would join the lines of the inline table on line ${text.lineAt(at) + 1} (TOML 1.1), so it is left as it is")
         }
@@ -100,8 +102,8 @@ object TomlFormat : CodeFormat.Formatter {
         result
     }
 
-    override suspend fun formatOffThread(text: String, path: Path?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(Dispatchers.Default) {
-        format(text, path, indent).map { it to CodeFormat.edits(text, it) }
+    override suspend fun formatOffThread(text: String, file: toolkit.files.FilePath?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(Dispatchers.Default) {
+        format(text, file, indent).map { it to CodeFormat.edits(text, it) }
     }
 
     override fun reason(failure: Throwable): String = when (failure) {
