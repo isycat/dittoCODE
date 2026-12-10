@@ -135,8 +135,8 @@ existing version (HTTP 400): bump the version.
 | `ditto-ide`, `ditto-ide-native`, `ditto-ide-module` (+ `ditto-ide-services`, `-textmate`, `-oniguruma`) | `gh api -X POST repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev -f inputs[version]=X -f inputs[commit]=<sha>` | builds `ditto-ide-native` on each OS and merges them into one jar; about 20 min. Secret `ISYCAT_REPO_MASTER_TOKEN` |
 
 - Served versions: `https://repo.isycat.com/com/isycat/<artifact>/maven-metadata.xml` (compose:
-  `/com/isycat/compose/<module>-linuxx64/maven-metadata.xml`). On 12-10: host 0.11.1 (0.12.0 being published from
-  host caf4db8: FileStore modified/realPath/temporaryDirectory/copy/walk), ditto-ide 0.6.0, compose 1.12.2-2.
+  `/com/isycat/compose/<module>-linuxx64/maven-metadata.xml`). On 12-10: host 0.12.0 (caf4db8: FileStore
+  modified/realPath/temporaryDirectory/copy/walk; dittoCODE's catalog still names 0.11.1), ditto-ide 0.6.0, compose 1.12.2-2.
 - ABI check (host): Kotlin's built-in ABI validation on every published module (`api/<m>.api`, `api/<m>.klib.api`).
   `./gradlew updateKotlinAbi` rewrites the dumps (~2 min); commit them with the change. Removing or changing public
   API, or adding an abstract member to an interface others implement (FileStore), is a minor version bump.
@@ -227,8 +227,8 @@ analysis and the Gradle model stay on the JVM, behind the module bridge. Not a s
 - Steps (rows IDE-NATIVE-START-a..d):
   - a1 keys as the host's KeyChord/KeyCodes: done (9534095), built in her exe 28e06752.
   - a2 paths and file I/O through `toolkit-files` FileStore with suspend callers: open. Host side added
-    modified/realPath/temporaryDirectory/copy/walk on every store (host 1136b6d, 705a949, caf4db8; 0.12.0 publish run
-    48593190016 dispatched 12-10 16:28Z, check it is served). Next:
+    modified/realPath/temporaryDirectory/copy/walk on every store (host 1136b6d, 705a949, caf4db8; published as
+    host 0.12.0 on 12-10). Next:
     raise the catalog to 0.12.0 and port `ditto/ide/code` first, then the rest (about 60 files use java.nio/java.io;
     `code/kotlin` and `gradle` stay JVM). Trap: `FilePath == Path` compiles and is always false; grep comparisons.
   - b commonmark-java ported to common Kotlin (`ditto-commonmark`): core 04a5638 (all 652 spec examples match) and
