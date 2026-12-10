@@ -204,6 +204,30 @@ blocks, lands and is built.
   spec: 'Part of IDE-NATIVE-START-c (split 12-10). Move each to commonMain as it is: paths as toolkit.files.FilePath, files through ditto.ide.Disk, threads through ditto.ide.code Concurrency.kt, the interface thread through ditto.ide.interfaceThread, java.* through the seams that exist; a missing host API goes to the coordinator. No behaviour change, no look change.'
   accept: ':ditto-ide:jvmTest passes unchanged (Markdown picture tests included); :ditto-ide:compileKotlinLinuxX64 passes; CI green.'
   progress: '12-10 (Sonnet thread): the four views plus their leaves (MarkdownLook, CssText, SourceMap, TextLines, MarkdownEdits, MarkdownFormat, Squiggle, OpenTrail) are in commonMain; :ditto-ide:compileKotlinLinuxX64 passes, Markdown jvmTest (65 tests, picture tests included) passes, ditto-ide-app and ditto-ide-module compile. Seams: WebFetch (JVM HttpClient; native none yet: web images not read natively until IDE-NATIVE-START-d), WeakKeyMap, Unicode.isFormat, OpenTrail (native keeps no trail until a native crash reporter), Markdown.preparse (the file read-ahead stays JVM in markdown/MarkdownReadAhead.kt until CodeDocuments is common). Pictures decode through Skia Codec in common; images read through Disk.bytes. Native formatterOf now returns MarkdownFormat. Not yet in an exe on her PC.'
+- id: HOST-NATIVE-SERVICES
+  title: File dialogs, crash reports and native libraries in a native program
+  area: host
+  status: in-progress
+  owner: dittoCODE thread "Make host dialogs and crash handling native" (12-10)
+  priority: P0
+  difficulty: 4
+  model: opus
+  risk: 'FileDialogs on FilePath is an API change for JVM consumers (moonshine takes it when it next raises the host). Windows and macOS native code is checked by CI alone (no machine of either in the cloud).'
+  deps: none
+  files: 'isycat/ditto-editor-module-host: docs/native-services.md, toolkit-libraries, toolkit-dialogs (new), toolkit-ui, toolkit-crash, toolkit-crash-native, editor-module-frame'
+  spec: 'Coordinator 12-10, for IDE-NATIVE-START: the host modules dittoCODE needs natively and that are JVM only today (toolkit.ui.LocalFileDialogs on java.nio Path and LWJGL; toolkit.crash on JNI and a Zig-built handler; toolkit.libraries, a JNI loader) get native versions for Linux, Windows and macOS alike, one common API on FilePath, the JVM unchanged. Design: host docs/native-services.md. (1) toolkit-libraries common: platform(), fileName(name); native NativeLibraries.file(name) in programDirectory() and NativeLibrary.load(file).function(name) through dlopen/dlsym and LoadLibraryExW/GetProcAddress, no JNI. (2) toolkit-dialogs, a new module: FileDialogs, FileScope, LocalFileDialogs and expect object SystemDialogs in common code on FilePath; JVM = today''s NativeDialogs (LWJGL nfd); Linux xdg-desktop-portal over GIO, Windows Common Item Dialogs, macOS NSOpenPanel/NSSavePanel, moved from the frame and given openFiles; the frame''s native HostDialogs ask them. (3) toolkit-crash multiplatform: CrashContext, CrashKind and expect object Crashes (context, native, install, ended, exception, crashOnPurpose) common; crash.c gets a C interface (crash.h) with its JNI part only in the JVM library (still Zig-built, unchanged); natively crash.c is compiled by Kotlin/Native''s clang through cinterop (no Zig, no JNI), every crash signal reported then passed on, breadcrumbs in the same mapped file layout, gathered by the next launch; unhandled Kotlin exceptions reported through the unhandled exception hook.'
+  accept: 'linuxX64, mingwX64 and macosArm64 compile and their tests pass on their CI runners (a native library loaded and called; dialogs compile with openFiles; a native crash on purpose in a child process leaves a report with the breadcrumbs, and an ended run is gathered); JVM tests unchanged and green; the host published and dittoCODE''s OpenTrail and theme import use the common APIs.'
+  progress: '12-10: design written (host docs/native-services.md).'
+- id: HOST-NATIVE-CRASH-WER
+  title: A native run's crash report carries what Windows Error Reporting kept
+  area: host
+  status: open
+  priority: P3
+  difficulty: 2
+  model: sonnet
+  deps: HOST-NATIVE-SERVICES
+  spec: 'The JVM''s gathering adds Windows Error Reporting''s copy of a crash (WindowsErrorReports, JVM code) to a run''s report; a native run''s gathering does not yet. Move WindowsErrorReports to mingwX64 common use so both gather it.'
+  accept: 'A native Windows run killed by a crash no handler saw is gathered with its WER report, as the JVM''s is (CI Windows).'
 - id: IDE-NATIVE-START-d
   title: Kotlin analysis and the Gradle model served to native dittoCODE from the JVM worker
   area: ide
