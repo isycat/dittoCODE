@@ -29,4 +29,28 @@ class KotlinJavaSourcesTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun theScanFindsTopLevelTypesAlone() {
+        val source = """
+            package shapes;
+            // class Comment {}
+            /* interface Block {} */
+            @Deprecated(since = "class Text {")
+            public class Shapes {
+                class Nested {}
+                Object o = Shapes.class;
+                String s = ${"\"\"\""}
+                    }}} enum Inside {}
+                    ${"\"\"\""};
+                char c = '{';
+            }
+            final class Circle {}
+            @interface Marks {}
+            sealed interface Shape permits Circle {}
+            enum Kind { ROUND }
+            record Point(int x, int y) {}
+        """.trimIndent()
+        assertEquals(listOf("Shapes", "Circle", "Marks", "Shape", "Kind", "Point"), JavaFileTypes.topLevelTypes(source))
+    }
 }
