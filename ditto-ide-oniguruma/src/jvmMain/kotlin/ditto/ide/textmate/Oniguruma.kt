@@ -7,14 +7,22 @@ import com.dylibso.chicory.wasm.Parser
 import com.dylibso.chicory.wasm.types.FunctionType
 import com.dylibso.chicory.wasm.types.ValType
 
+/** A scanner in Oniguruma's WebAssembly memory, let go there once nothing holds this. */
+actual class OnigurumaExpression internal constructor(internal val scanner: Int) {
+    init {
+        cleaner.register(this) { Oniguruma.release(scanner) }
+    }
+
+    private companion object {
+        val cleaner: java.lang.ref.Cleaner = java.lang.ref.Cleaner.create()
+    }
+}
+
 /**
- * Oniguruma 6.9 itself, as VS Code runs it: vscode-oniguruma's `onig.wasm` (MIT, with its notices beside it), run in the
- * JVM by Chicory, compiled to bytecode as the IDE is built (OnigurumaMachine). It reads what joni cannot, as Oniguruma has since joni was
- * ported: lookbehinds of varying length (`(?<=(?>["']|^)[\t ]*+):`), intervals written high to low (`{2,0}`), and code
- * point lists (`\x{FEFF FFFE}`); those expressions alone run here, the rest in joni. One instance serves every scanner,
- * one call at a time.
+ * vscode-oniguruma's `onig.wasm` (MIT, with its notices beside it), run in the JVM by Chicory, compiled to bytecode as
+ * dittoCODE is built (OnigurumaMachine). One instance serves every scanner, one call at a time.
  */
-internal object Oniguruma {
+actual object Oniguruma {
     private val instance: Instance by lazy {
         val bytes = Oniguruma::class.java.getResourceAsStream("onig.wasm")!!.use { it.readAllBytes() }
         val module = Parser.parse(bytes)
@@ -51,18 +59,15 @@ internal object Oniguruma {
     }
 
     /** Starts Oniguruma (its module read, its memory made) off the interface's thread before it is needed. */
-    fun warm() {
+    actual fun warm() {
         instance
     }
 
-    /** Lets go of [scanner], made by [compile], whose expression nothing searches with any more. */
+    /** Lets go of [scanner], whose expression nothing searches with any more. */
     @Synchronized
-    fun release(scanner: Int) {
+    internal fun release(scanner: Int) {
         instance.export("freeOnigScanner").apply(scanner.toLong())
     }
-
-    /** Releases what scanners [compile]d once nothing holds the scanners, as end expressions made for each text are let go. */
-    internal val cleaner: java.lang.ref.Cleaner = java.lang.ref.Cleaner.create()
 
     private fun call(name: String, vararg args: Long): Long = instance.export(name).apply(*args)[0]
 
@@ -78,9 +83,8 @@ internal object Oniguruma {
 
     private var lastStringId = 0L
 
-    /** A compiled expression in Oniguruma's memory; null where Oniguruma cannot read it either. */
     @Synchronized
-    fun compile(source: String): Int? {
+    actual fun compile(source: String): OnigurumaExpression? {
         val bytes = source.toByteArray(Charsets.UTF_8)
         val text = allocate(bytes)
         val pointers = allocate(intBytes(text))
@@ -89,15 +93,12 @@ internal object Oniguruma {
         free(text)
         free(pointers)
         free(lengths)
-        return scanner.takeIf { it != 0 }
+        return scanner.takeIf { it != 0 }?.let(::OnigurumaExpression)
     }
 
-    /**
-     * The first match of [scanner] in [bytes] from byte [start], as byte offsets of each capture (start and end, -1 for
-     * a capture that took nothing); null for none.
-     */
     @Synchronized
-    fun search(scanner: Int, bytes: ByteArray, start: Int): IntArray? {
+    actual fun search(expression: OnigurumaExpression, bytes: ByteArray, start: Int): IntArray? {
+        val scanner = expression.scanner
         val text = allocate(bytes)
         val result = call("findNextOnigScannerMatch", scanner.toLong(), ++lastStringId, text.toLong(), bytes.size.toLong(), start.toLong(), 0).toInt()
         free(text)

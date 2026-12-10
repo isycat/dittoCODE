@@ -10,26 +10,6 @@ kotlin {
     jvmToolchain(21)
 }
 
-/*
- * Oniguruma's onig.wasm compiled to the JVM's classes by Chicory's compiler as the IDE is built
- * (ditto.ide.textmate.OnigurumaMachine), in the IDE's jar: compiled as the IDE started, it cost a second of processor
- * time and its compilers' C2 work beside the window opening, and 200 classes the class cache could not hold.
- */
-val wasm: SourceSet by sourceSets.creating
-dependencies { "wasmImplementation"(libs.chicory.compiler) }
-val onigurumaMachine by tasks.registering(JavaExec::class) {
-    description = "Compiles Oniguruma's WebAssembly to the JVM's classes."
-    val module = layout.projectDirectory.file("src/main/resources/ditto/ide/textmate/onig.wasm")
-    val out = layout.buildDirectory.dir("oniguruma-machine")
-    inputs.file(module).withPropertyName("module")
-    inputs.files(wasm.runtimeClasspath).withPropertyName("compiler").withNormalizer(ClasspathNormalizer::class.java)
-    outputs.dir(out)
-    classpath = wasm.runtimeClasspath
-    mainClass.set("ditto.ide.textmate.WasmClasses")
-    doFirst { out.get().asFile.deleteRecursively() }
-    argumentProviders += CommandLineArgumentProvider { listOf(module.asFile.absolutePath, "ditto.ide.textmate.OnigurumaMachine", out.get().asFile.absolutePath) }
-}
-sourceSets.main { output.dir(mapOf("builtBy" to onigurumaMachine), onigurumaMachine.map { it.outputs.files.singleFile }) }
 
 // The editor's IDE module: code edited in the editor, shaders in Slang first. It knows the editor only through its
 // extension API (docs/editor.md, Modules), and the editor knows it not at all; the editor ships it as a bundled module.
@@ -46,10 +26,8 @@ dependencies {
     // VS Code's grammars and themes, read as VS Code reads them: JSON, and Oniguruma's regular expressions (joni, MIT).
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.joni)
-    // Oniguruma itself, as VS Code runs it (vscode-oniguruma's onig.wasm, MIT), for the expressions joni cannot read:
-    // run in the JVM by Chicory (Apache 2.0), its bytecode compiled as the IDE is built (onigurumaMachine, below).
-    implementation(libs.chicory.runtime)
-    compileOnly(files(onigurumaMachine))
+    // Oniguruma itself, as VS Code runs it, for the expressions joni cannot read (ditto-ide-oniguruma).
+    implementation(project(":ditto-ide-oniguruma"))
     implementation(libs.commonmark)
     implementation(libs.commonmark.gfm.tables)
     implementation(libs.commonmark.gfm.strikethrough)
