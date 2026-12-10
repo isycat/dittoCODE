@@ -2,12 +2,10 @@
 // 1.144's JSON language server formats with it (MIT, Copyright (c) Microsoft Corporation). Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide.code.languages
 
-import toolkit.files.path
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeFormat
-import java.nio.file.Path
-import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
 
 /**
  * JSON's formatter, as VS Code formats JSON and JSON with comments with its own JSON language server: a port of
@@ -19,8 +17,9 @@ import java.util.concurrent.Executors
 object JsonFormat : CodeFormat.Formatter {
     override val name = "VS Code's JSON formatter"
 
-    private val thread = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto-ide-json-format").apply { isDaemon = true } }
-    private val dispatcher = thread.asCoroutineDispatcher()
+    // One format at a time, off the interface's thread.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val dispatcher = Dispatchers.Default.limitedParallelism(1)
 
     override fun format(text: String, file: toolkit.files.FilePath?, indent: String): Result<String> = runCatching { apply(text, edits(text, indent)) }
 

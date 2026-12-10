@@ -29,7 +29,7 @@ class TomlSchemaTest {
     private fun marks(text: String, file: Path?, schemas: TomlSchemas = schemas()): List<Pair<String, String>> =
         TomlSyntax.read(text).let { syntax ->
             val tables = TomlTables.of(syntax)
-            TomlChecks.problems(syntax, tables, schema = schemas.problems(syntax, tables, file))
+            TomlChecks.problems(syntax, tables, schema = schemas.problems(syntax, tables, file?.filePath))
         }.map { text.substring(it.start, it.end) to it.message }
 
     @Test fun ownCargoManifestHasNoProblems() {
@@ -74,7 +74,7 @@ class TomlSchemaTest {
         val plain = text.removeRange(at, at + 1)
         val file = Path.of("/w/Cargo.toml")
         marks("", file, schemas)
-        return schemas.offers(plain, at, file)?.let { found -> found.offers.map { it.label } to plain.substring(found.from, at) }
+        return schemas.offers(plain, at, file?.filePath)?.let { found -> found.offers.map { it.label } to plain.substring(found.from, at) }
     }
 
     @Test fun completesKeysValuesAndTables() {
@@ -91,7 +91,7 @@ class TomlSchemaTest {
 
     @Test fun completionNeverReachesTheWeb() {
         val schemas = schemas()
-        assertEquals(null, schemas.offers("[package]\nna", 12, Path.of("/w/Cargo.toml")))
+        assertEquals(null, schemas.offers("[package]\nna", 12, Path.of("/w/Cargo.toml").filePath))
         assertEquals(emptyList(), asked)
     }
 
@@ -100,9 +100,9 @@ class TomlSchemaTest {
         val file = Path.of("/w/Cargo.toml")
         val text = "[package]\nedition = \"2021\"\n"
         marks(text, file, schemas)
-        val hover = schemas.hover(text, text.indexOf("edition") + 2, file)!!
+        val hover = schemas.hover(text, text.indexOf("edition") + 2, file.filePath)!!
         assertTrue(hover.startsWith("Edition\n\nThe edition key affects which edition your package is compiled with. Cargo will always generate packages via cargo new with"), hover)
-        assertEquals(null, schemas.hover(text, text.indexOf("2021"), file))
+        assertEquals(null, schemas.hover(text, text.indexOf("2021"), file.filePath))
     }
 
     @Test fun offlineAsksOnce() {

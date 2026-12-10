@@ -1165,12 +1165,12 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val json = editor.language === ditto.ide.code.languages.JsonLanguage
         val checks: (suspend (ditto.ide.code.LinesText) -> List<TextProblem>)? = when {
             toml -> { text ->
-                val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root.path)
+                val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root)
                 val syntax = ditto.ide.toml.TomlSyntax.read(text)
                 val tables = ditto.ide.toml.TomlTables.of(syntax)
                 // Its schema read (from the web the first time, as Taplo reads it) on the IO threads, a download
                 // stopped once the text changes again.
-                val schema = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { schemas.problems(syntax, tables, document.file.path) }
+                val schema = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { schemas.problems(syntax, tables, document.file) }
                 ditto.ide.toml.TomlChecks.problems(syntax, tables, catalog, schema).map { TextProblem(it.start, it.end, it.error, it.message) }
             }
             json -> { text ->
@@ -1239,9 +1239,9 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         analysis?.Run()
         // TOML: a version catalog's names, or the keys and values of the file's JSON Schema, from schemas read already.
         val tomlCompletion = if (toml) remember(document) {
-            val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root.path)
+            val schemas = ditto.ide.toml.TomlSchemas.of(documents.host.root)
             TomlCompletion(editor) { text, offset ->
-                if (catalog) TomlCompletion.catalog(text, offset) else TomlCompletion.schema(schemas.offers(text, offset, document.file.path))
+                if (catalog) TomlCompletion.catalog(text, offset) else TomlCompletion.schema(schemas.offers(text, offset, document.file))
             }
         } else null
         if (tomlCompletion != null) LaunchedEffect(tomlCompletion) { tomlCompletion.follow() }
@@ -1369,7 +1369,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     val length = editor.buffer.length
                     val offset = editor.buffer.offsetOf(place)
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        ditto.ide.toml.TomlSchemas.of(documents.host.root.path).hover(ditto.ide.code.LinesText(lines, length, coroutineContext[kotlinx.coroutines.Job]), offset, document.file.path)
+                        ditto.ide.toml.TomlSchemas.of(documents.host.root).hover(ditto.ide.code.LinesText(lines, length, coroutineContext[kotlinx.coroutines.Job]), offset, document.file)
                     }
                 }
                 else null,

@@ -63,6 +63,17 @@ internal class Decimal private constructor(private val negative: Boolean, privat
         return (if (negative) "-$whole" else whole).toLongOrNull() ?: if (negative) Long.MIN_VALUE else Long.MAX_VALUE
     }
 
+    /** The number to at most [precision] significant digits, a half rounded up (Java's `round(MathContext(precision))`). */
+    fun rounded(precision: Int): Decimal {
+        if (unscaled.length <= precision) return this
+        var kept = unscaled.substring(0, precision)
+        if (unscaled[precision] >= '5') kept = plusOne(kept)
+        return Decimal(negative, kept, scale - (unscaled.length - precision))
+    }
+
+    /** The same number without the zeros that end its digits (Java's `stripTrailingZeros`). */
+    fun stripped(): Decimal = if (signum() == 0) Decimal(false, "0", 0) else Decimal(negative, trimmed, trimmedScale)
+
     /** The number written out without an exponent, its scale kept (Java's `BigDecimal.toPlainString`). */
     fun toPlainString(): String {
         val sign = if (negative && signum() != 0) "-" else ""
@@ -110,6 +121,44 @@ internal class Decimal private constructor(private val negative: Boolean, privat
             if (scale > Int.MAX_VALUE || scale < Int.MIN_VALUE) return null
             val digits = (whole + fraction).trimStart('0').ifEmpty { "0" }
             return Decimal(negative, digits, scale.toInt())
+        }
+
+        /** [value], exactly, as Java's `BigDecimal(double)` makes it (`0.1` is 0.1000000000000000055511151231257827...); [value] is no infinity or NaN. */
+        fun ofDouble(value: Double): Decimal {
+            require(value.isFinite()) { "Infinite or NaN" }
+            if (value == 0.0) return Decimal(false, "0", 0)
+            val bits = value.toRawBits()
+            val exponent = ((bits shr 52) and 0x7ff).toInt()
+            var mantissa = bits and 0xfffffffffffffL
+            var power = if (exponent == 0) -1074 else exponent - 1075
+            if (exponent != 0) mantissa = mantissa or (1L shl 52)
+            while (mantissa and 1L == 0L) {
+                mantissa = mantissa shr 1
+                power++
+            }
+            var digits = mantissa.toString()
+            // Below one the value is the mantissa over a power of two, which is the mantissa times that power of five over as many tens.
+            repeat(kotlin.math.abs(power)) { digits = times(digits, if (power >= 0) 2 else 5) }
+            return Decimal(bits < 0, digits, if (power >= 0) 0 else -power)
+        }
+
+        private fun times(digits: String, by: Int): String {
+            val out = CharArray(digits.length + 1)
+            var carry = 0
+            for (i in digits.length - 1 downTo 0) {
+                val product = (digits[i] - '0') * by + carry
+                out[i + 1] = '0' + product % 10
+                carry = product / 10
+            }
+            out[0] = '0' + carry
+            return out.concatToString().trimStart('0')
+        }
+
+        private fun plusOne(digits: String): String {
+            val out = digits.toCharArray()
+            var i = out.size - 1
+            while (i >= 0 && out[i] == '9') out[i--] = '0'
+            return if (i < 0) "1" + out.concatToString() else out.also { it[i]++ }.concatToString()
         }
 
         // Whether b divides a, both whole numbers in digits, as long division goes: the remainder carried digit by digit.

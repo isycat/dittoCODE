@@ -59,6 +59,16 @@ class JavaEquivalenceTest {
     }
 
     @Test
+    fun doublesRoundAsTheStatusBarsAlwaysDid() {
+        val random = Random(11)
+        val values = (1..3000).map { listOf(random.nextDouble(), random.nextDouble() * 1e6, -random.nextDouble() * 1e-3, random.nextInt(100000) / 100.0, random.nextDouble() * 1e20, random.nextInt(1000) / 8.0).random(random) } +
+            listOf(0.1, 0.3, 1.0000000000005, 2.5, 123456789012.5, 4.9E-324, Double.MAX_VALUE, 1e-7, 0.000123456789012345)
+        for (value in values) {
+            assertEquals(BigDecimal(value).round(java.math.MathContext(12)).stripTrailingZeros().toPlainString(), Decimal.ofDouble(value).rounded(12).stripped().toPlainString(), "$value")
+        }
+    }
+
+    @Test
     fun longDividendsDivideAsBigDecimalDoes() {
         val digits = "12345678901234567890123456789012345678901234567890"
         for (divisor in listOf("123456789012345678", "1234567890123456789012345678901234567890", "5", "25", "0.5")) {

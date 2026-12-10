@@ -12,4 +12,7 @@ internal expect object EditorSettings {
     val store: Preferences?
 
     val home: FilePath
+
+    /** The id of the program the editors run in (`dittocode`), which names its directories (`.dittocode`). */
+    val productId: String
 }

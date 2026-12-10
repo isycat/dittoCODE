@@ -161,4 +161,4 @@ fun TableStatus(state: TableState) {
 /** [value] as the status shows a sum: whole where it is, else to at most 6 places. */
 private fun number(value: Double): String =
     if (value == kotlin.math.floor(value) && kotlin.math.abs(value) < 1e15) value.toLong().toString()
-    else java.math.BigDecimal(value).round(java.math.MathContext(12)).stripTrailingZeros().toPlainString()
+    else ditto.ide.schema.Decimal.ofDouble(value).rounded(12).stripped().toPlainString()

@@ -80,7 +80,7 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
         }
         if (editor.revision != ask.revision || editor.primary.caret != ask.caret || asked !== ask) return
         val (found, typed) = read ?: return close()
-        val offers = found.offers.filter { RustCompletion.matches(it.label, typed) && it.insert != typed }
+        val offers = found.offers.filter { ditto.ide.code.completionMatches(it.label, typed) && it.insert != typed }
         if (offers.isEmpty()) return close()
         val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
         open = Open(offers, found.letter, found.tint, buffer.placeOf(found.from), ask.revision, ask.caret, chosen)

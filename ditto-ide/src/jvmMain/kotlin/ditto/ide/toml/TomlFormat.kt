@@ -1,5 +1,6 @@
 package ditto.ide.toml
 
+import toolkit.files.filePath
 import toolkit.files.path
 import ditto.ide.code.CodeFormat
 import kotlinx.coroutines.Dispatchers
@@ -42,10 +43,7 @@ object TomlFormat : CodeFormat.Formatter {
     @JvmStatic
     private external fun schema(path: ByteArray, config: ByteArray, configDir: ByteArray): ByteArray?
 
-    /** What a Taplo configuration says of a file's schema: [off], or the schema it names ([uri]; null where none). */
-    class ConfigSchema(val off: Boolean, val uri: ditto.ide.schema.SchemaUri?)
-
-    private class Read(val modified: Long, val answer: ConfigSchema?)
+    private class Read(val modified: Long, val answer: TomlConfigSchema?)
 
     private val schemas = java.util.concurrent.ConcurrentHashMap<Pair<Path, Path>, Read>()
 
@@ -53,7 +51,7 @@ object TomlFormat : CodeFormat.Formatter {
      * What the nearest Taplo configuration says of [file]'s schema, as Taplo reads it (its `[[rule]]`s without `keys`,
      * then its `[schema]`); null where there is no configuration or it cannot be read. Read again as it changes.
      */
-    fun configSchema(file: Path): ConfigSchema? {
+    fun configSchema(file: Path): TomlConfigSchema? {
         val at = file.toAbsolutePath().normalize()
         val config = config(at) ?: return null
         val modified = runCatching { Files.getLastModifiedTime(config).toMillis() }.getOrDefault(-1L)
@@ -62,10 +60,10 @@ object TomlFormat : CodeFormat.Formatter {
         val read = answer?.let {
             val rest = it.decodeToString(1, it.size)
             when (it[0].toInt().toChar()) {
-                'n' -> ConfigSchema(false, null)
-                'o' -> ConfigSchema(true, null)
-                'u' -> ConfigSchema(false, runCatching { ditto.ide.schema.SchemaUri(rest) }.getOrNull())
-                'p' -> ConfigSchema(false, TomlSchema.reference(rest, config))
+                'n' -> TomlConfigSchema(false, null)
+                'o' -> TomlConfigSchema(true, null)
+                'u' -> TomlConfigSchema(false, runCatching { ditto.ide.schema.SchemaUri(rest) }.getOrNull())
+                'p' -> TomlConfigSchema(false, TomlSchema.reference(rest, config.filePath))
                 else -> null
             }
         }
