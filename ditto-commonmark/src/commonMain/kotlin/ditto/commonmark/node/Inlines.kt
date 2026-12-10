@@ -1,9 +1,12 @@
+// Ported line for line from commonmark-java 0.32.0 (BSD 2-Clause, Copyright (c) 2015, Robin Stocker).
+// Notices: ditto/commonmark/THIRD-PARTY.txt.
+
 package ditto.commonmark.node
 
 class Text() : Node() {
-    var literal: String? = null
+    var literal: String = ""
 
-    constructor(literal: String?) : this() {
+    constructor(literal: String) : this() {
         this.literal = literal
     }
 
@@ -12,9 +15,9 @@ class Text() : Node() {
 }
 
 class Code() : Node() {
-    var literal: String? = null
+    var literal: String = ""
 
-    constructor(literal: String?) : this() {
+    constructor(literal: String) : this() {
         this.literal = literal
     }
 
@@ -46,10 +49,10 @@ class StrongEmphasis() : Node(), Delimited {
 }
 
 class Link() : Node() {
-    var destination: String? = null
+    var destination: String = ""
     var title: String? = null
 
-    constructor(destination: String?, title: String?) : this() {
+    constructor(destination: String, title: String?) : this() {
         this.destination = destination
         this.title = title
     }
@@ -59,10 +62,10 @@ class Link() : Node() {
 }
 
 class Image() : Node() {
-    var destination: String? = null
+    var destination: String = ""
     var title: String? = null
 
-    constructor(destination: String?, title: String?) : this() {
+    constructor(destination: String, title: String?) : this() {
         this.destination = destination
         this.title = title
     }
@@ -72,7 +75,7 @@ class Image() : Node() {
 }
 
 class HtmlInline : Node() {
-    var literal: String? = null
+    var literal: String = ""
     override fun accept(visitor: Visitor) = visitor.visit(this)
 }
 

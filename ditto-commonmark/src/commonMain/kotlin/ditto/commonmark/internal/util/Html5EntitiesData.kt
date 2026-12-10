@@ -1,3 +1,6 @@
+// Ported line for line from commonmark-java 0.32.0 (BSD 2-Clause, Copyright (c) 2015, Robin Stocker).
+// Notices: ditto/commonmark/THIRD-PARTY.txt.
+
 package ditto.commonmark.internal.util
 
 // HTML5's named character references, from commonmark-java 0.32.0's entities.txt.

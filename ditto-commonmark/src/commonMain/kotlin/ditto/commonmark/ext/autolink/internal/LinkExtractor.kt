@@ -1,6 +1,7 @@
 package ditto.commonmark.ext.autolink.internal
 
-// nibor autolink-java 0.12.0 (MIT), the link extractor commonmark-java's autolink extension uses, ported line for line.
+// nibor autolink-java 0.12.0 (MIT, Copyright (c) 2015 Robin Stocker), the link extractor commonmark-java's autolink
+// extension uses, ported line for line. Notices: ditto/commonmark/THIRD-PARTY.txt.
 
 internal enum class LinkType { URL, EMAIL, WWW }
 

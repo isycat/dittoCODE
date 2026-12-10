@@ -1,3 +1,6 @@
+// Ported line for line from commonmark-java 0.32.0 (BSD 2-Clause, Copyright (c) 2015, Robin Stocker).
+// Notices: ditto/commonmark/THIRD-PARTY.txt.
+
 package ditto.commonmark.text
 
 // Generated from Java 25's Character data (Unicode as that Java has it), so every runtime
