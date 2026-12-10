@@ -181,7 +181,7 @@ blocks, lands and is built.
 - id: IDE-NATIVE-START-c2
   title: Tables, TOML, JSON schemas, Find and the IDE's settings in common code
   area: ide
-  status: open
+  status: in progress
   priority: P0
   difficulty: 3
   model: sonnet
@@ -189,6 +189,7 @@ blocks, lands and is built.
   deps: none
   files: 'ditto-ide jvmMain to commonMain: ditto/ide/table/*, ditto/ide/toml/*, ditto/ide/schema/*, ditto/ide/code/CodeFind.kt, code/FileLanguages.kt, code/CheckMemory.kt, code/rust/RustSyntax.kt, code/languages/JsonFormat.kt, IdeSettings.kt, CodeThemePreferences.kt, keys/KeyPresets.kt, LanguagePicker.kt, Navigation.kt, OpenTrail.kt, WordCompletion.kt, CodeCompletion.kt, TomlCompletion.kt, EditorMenu.kt, RefactoringChoice.kt'
   spec: 'Part of IDE-NATIVE-START-c. Move each to commonMain as it is; java.nio paths become toolkit.files.FilePath, reads and writes go through ditto.ide.Disk or toolkit.files.systemFiles, threads and maps through ditto.ide.code Concurrency.kt, System.* through Disk/Platform; java.util.regex.Pattern through kotlin.text.Regex where they match the same (CodeFind: Find''s regex mode is Java''s regex on the JVM, kept so behind an expect where Kotlin''s differs). A seam that needs a host API goes to the coordinator, never a local copy. No behaviour change.'
+  progress: '12-10 (thread "Port tables, TOML and settings to common"): pushed b978382, 9a2d856, 63a3235; :ditto-ide:jvmTest and compileKotlinLinuxX64 pass on each (jvmTest changed only where Path became FilePath and URI became SchemaUri). In commonMain now: table/*, toml/* but TomlFormat, schema/*, CodeFind, FileLanguages, CheckMemory, JsonFormat, KeyPresets, LanguagePicker, TomlCompletion. Seams made: FindPattern (Java Matcher on the JVM, Kotlin Regex natively), Heap, Disk.write/windows, EditorSettings.productId, schema Identity/Download/StackOverflow, tomlConfigSchema (Taplo, JVM only). Own common code tested against Java on the JVM (JavaEquivalenceTest): SchemaUri vs java.net.URI, Decimal vs BigDecimal, sha256Hex vs MessageDigest, globRegex vs PathMatcher. Natively not run (no linuxX64 tests in ditto-ide): FindMatcher, the schema seams. Native gaps: no HTTP client (schemas come from the cache), no Taplo, no heap limit (CheckMemory always fits). Still in jvmMain, waiting on: WordCompletion (SlangIndex, YamlAnchors), IdeSettings (toolkit.files.Product is JVM only), CodeThemePreferences (toolkit.ui.LocalFileDialogs is JVM only), Navigation (CodeDocuments), RustSyntax and TomlFormat (JNI: toolkit.libraries is JVM only), RefactoringChoice (ChoiceList), OpenTrail (toolkit.crash is JVM only; now -c3).'
   accept: ':ditto-ide:jvmTest passes unchanged; :ditto-ide:compileKotlinLinuxX64 passes; CI green.'
 - id: IDE-NATIVE-START-c3
   title: The Markdown views (Preview, Live, the selection bar) in common code
