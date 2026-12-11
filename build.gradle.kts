@@ -15,7 +15,14 @@ allprojects {
     // Skia's Linux library (skiko) carries its native code as archives inside its own, which the Kotlin/Native compiler's
     // cache of it leaves out: a debug program or test linked from the cache misses every org_jetbrains_skia_* function.
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
-        the<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension>().targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+        val targets = the<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension>().targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+        // Windows tests link on Windows, where they run: linked on Linux they only took CI's build minutes (12-11).
+        targets.matching { it.konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MINGW_X64 }.configureEach {
+            binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
+                linkTaskProvider.configure { enabled = System.getProperty("os.name").startsWith("Windows") }
+            }
+        }
+        targets
             .matching { it.konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_X64 }
             .configureEach {
                 binaries.all {
@@ -35,6 +42,17 @@ val programs = setOf("ditto-ide-program", "ditto-ide-app")
 /** Modules only this repository's tests use, never published. */
 val testOnly = setOf("ditto-ide-testing")
 
+/** Every publication of every module, as group:artifact:version: what a publish promises to upload, each or none. */
+val publicationCoordinates: ListProperty<String> = objects.listProperty<String>()
+tasks.register("publicationManifest") {
+    description = "Writes build/publication-manifest.txt: the publications a publish uploads (checked by scripts/publication-check.py)."
+    group = "publishing"
+    val coordinates = publicationCoordinates
+    val manifest = layout.buildDirectory.file("publication-manifest.txt")
+    outputs.file(manifest)
+    doLast { manifest.get().asFile.writeText(coordinates.get().distinct().sorted().joinToString("\n", postfix = "\n")) }
+}
+
 subprojects {
     // Every library module publishes to https://repo.isycat.com (or /private) from the publish workflow: a program embeds
     // the IDE by taking com.isycat:ditto-ide-module.
@@ -53,8 +71,14 @@ subprojects {
             }
             isycat("isycat", "https://repo.isycat.com")
             isycat("isycatPrivate", "https://repo.isycat.com/private")
+            // Everything is built and checked here (scripts/publication-check.py) before any of it is uploaded.
+            maven {
+                name = "stage"
+                url = rootProject.layout.buildDirectory.dir("stage").get().asFile.toURI()
+            }
         }
         publications.withType<MavenPublication>().configureEach {
+            publicationCoordinates.add(provider { "$groupId:$artifactId:$version" })
             pom {
                 url.set("https://github.com/isycat/dittoCODE")
                 scm {
