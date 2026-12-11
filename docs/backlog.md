@@ -317,12 +317,14 @@ blocks, lands and is built.
 - id: IDE-102
   title: A Rust build that cannot run shows its one cause, not thousands of errors
   area: ide
-  status: open
+  status: in-progress
+  owner: dittoCODE thread "Add full Rust support" (12-11)
   priority: P1
   difficulty: 3
   model: opus
   deps: IDE-101
   spec: 'Measured 12-11: compost (rust-version 1.98) on toolchain 1.97: a terminal''s cargo check says one line, requires rustc 1.98; what the editor shows then is not yet measured; with IDE-101''s errors as you type it would show thousands (rust-analyzer''s command line: 17,436). Where the build cannot run (toolchain too old, a build script or proc macro that fails, a lock file to update), that cause is shown once, as a Gradle build failure is, and the errors that follow from it are held back. The toolchain is the one a terminal in the workspace runs (rust-toolchain file, else rustup''s default).'
+  progress: '12-11: measured through dittoCODE''s client on toolchain 1.97: compost shows 0 errors (the build never runs, so IDE-101 confirms none) while a terminal''s cargo check stops at once (requires rustc 1.98): the cause was never shown. rust-analyzer''s status names none (Failed to load workspaces; Failed to run build scripts, refer to the logs), as VS Code shows it. BuildCause: once rust-analyzer reports its health other than ok, Cargo is run as a terminal in the workspace runs it (metadata, then check); where it fails with no error in the code, its first error, on one line with a build script''s panic message, is told once (a warning, as a Gradle build that cannot be read). BuildCauseTest: a failing build script is the one cause, no error follows. compost on 1.97 through the client: 1,054 files, 0 errors; the main workspace tells rustc 1.97.0 is not supported (cargo-compost@1.1.0 requires rustc 1.98), each of the 5 example workspaces that it believes it is in a workspace when it is not. Left: her PC.'
   accept: 'compost on 1.97: one problem naming the toolchain the build needs; no other error. A build script failing in a fixture: its message, once. Also measured 12-11 (IDE-100): five nested example workspaces in compost fail cargo check itself (package believes it''s in a workspace), and compost-accesskit and compost-android-activity stop at ndk-sys, wayland-sys and objc-sys build scripts on Linux; each such workspace shows its one cause.'
 - id: HOST-CHILD-PROCESS
   title: A program starts another and talks to it through its input and output, on every system natively

@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -285,6 +286,20 @@ object RustAnalyzer {
          */
         val loaded = MutableStateFlow(false)
 
+        /**
+         * Why the workspace's build cannot run, as a terminal in it says it ([BuildCause]); null where it runs. Asked of Cargo
+         * once rust-analyzer, loaded, reports its health other than ok, and again as that report changes.
+         */
+        val cause = MutableStateFlow<String?>(null)
+
+        // The health it last reported once loaded, the asking of Cargo for the cause it reports, and the cause last told.
+        private var health: String? = null
+        private var causing: Job? = null
+        private val told = java.util.concurrent.atomic.AtomicReference<String?>()
+
+        /** Whether [found] is a cause not yet told, for the one telling it: each new cause is told once, however many files show it. */
+        fun tell(found: String): Boolean = told.getAndSet(found) != found
+
         /** How many of its `cargo check` runs have ended (each save starts one), as its progress reports them. */
         val checks = MutableStateFlow(0)
 
@@ -358,6 +373,7 @@ object RustAnalyzer {
                 val quiescent = (params as? JsonObject)?.get("quiescent")?.jsonPrimitive?.booleanOrNull == true
                 loaded.value = quiescent
                 note("status ${(params as? JsonObject)?.get("quiescent")}")
+                if (quiescent) reported((params as JsonObject)["health"]?.jsonPrimitive?.content ?: "ok", params["message"]?.jsonPrimitive?.contentOrNull)
                 // A save while it loads runs no `cargo check`: the load starts its checks afresh. Saved again once loaded.
                 if (quiescent) for (file in savedLoading.toList()) { savedLoading.remove(file); saved(file) }
                 return
@@ -387,6 +403,27 @@ object RustAnalyzer {
             note("problems ${file.fileName} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others${if (sources.isEmpty()) "" else " from " + sources.joinToString()}")
             checked[file] = found
             show(file)
+        }
+
+        // Its health once loaded: other than ok, Cargo is asked why the build cannot run (rust-analyzer's message does not say).
+        @Synchronized
+        private fun reported(health: String, message: String?) {
+            val now = "$health $message"
+            if (now == this.health) return
+            this.health = now
+            causing?.cancel()
+            if (health == "ok") {
+                causing = null
+                cause.value = null
+                told.set(null)
+                return
+            }
+            causing = scope.launch {
+                val found = kotlinx.coroutines.runInterruptible { BuildCause.of(root) }
+                note("cause: $found")
+                cause.value = found
+                if (found == null) told.set(null)
+            }
         }
 
         private fun problemsOf(items: JsonArray): List<Problem> = items.map { d ->

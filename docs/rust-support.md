@@ -15,7 +15,7 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 |---|---|---|---|---|
 | Problems as you type | rust-analyzer's own, false ones included | its own engine, false ones included | rust-analyzer's own, those the compiler refutes hidden (IDE-101) | same |
 | Problems of `cargo check` | on save | on save | on save | on save |
-| A build that cannot run (toolchain older than `rust-version`, a failing build script) | not yet measured | not yet measured | not yet measured | its one cause, as a terminal says it (IDE-102) |
+| A build that cannot run (toolchain older than `rust-version`, a failing build script, a manifest Cargo cannot read) | a status item: "Failed to load workspaces", "refer to the logs" | Cargo's output in its build window | its one cause, once, as a terminal says it; no error follows (IDE-102) | same |
 | Hover, go to definition, completion | yes | yes | yes | yes |
 | Find Usages | yes | yes | no | Alt+F7, Kotlin's list (IDE-104) |
 | Rename | yes, a dialog | yes, in place | no | in place, as Kotlin's Shift+F6 (IDE-105) |
@@ -32,8 +32,8 @@ toolchain's rust-analyzer (1.97 to 1.100.1) no type error shows until a save run
 compost's workspace shows 0 errors and compost-winit (its own workspace) 112, every one false: `cargo check` gives
 none (111 a glob import's `None` read where an explicit import of `Option::None` wins, 1 a cast). IDE-101 step 2 hides
 errors the compiler refutes. rust-analyzer's command line (`rust-analyzer diagnostics`, every check on) gives 123 on
-compost with 1.99.1 and 17,436 with 1.97, which compost does not support (it needs 1.98): what the editor shows for a
-build that cannot run is IDE-102's.
+compost with 1.99.1 and 17,436 with 1.97, which compost does not support (it needs 1.98). Through the editor on 1.97
+compost shows 0 errors (none can be confirmed: the build never runs) and, since IDE-102, the one cause Cargo gives.
 
 Speed (IDE-112): hover, definition and completion are rust-analyzer's own requests; dittoCODE adds nothing measurable
 (one JSON message each way) and edits go as incremental changes. Measured and written here: the workspace's load and
@@ -60,8 +60,12 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
   a check reads it. The compiler's own errors always show. compost-winit 12-11: 112 errors to 0.
 - A file no check reads (code for another system, Android or Windows on a Linux machine, or a crate whose build
   stops before it) is in no dep-info: rust-analyzer's errors there cannot be confirmed and are not shown; its
-  warnings and the compiler's own errors are. compost 12-11 (IDE-100): 6 such errors to 0. Why a build stops is
-  IDE-102's.
+  warnings and the compiler's own errors are. compost 12-11 (IDE-100): 6 such errors to 0.
+- A build that cannot run is said once, by its cause (`BuildCause`), as a Gradle build that cannot be read is: once
+  rust-analyzer, loaded, reports its health other than ok (its message names no cause: "Failed to load workspaces",
+  "refer to the logs"), Cargo is run as a terminal in the workspace runs it (`cargo metadata`, then `cargo check`), and
+  where it fails with no error in the code, its first error is the cause, on one line, with a build script's panic
+  message. Errors that follow from it are not shown: the compiler reaches none of the workspace's files.
 - Completion takes rust-analyzer's snippets with `completion.callable.snippets = add_parentheses`: the caret goes
   to the first tab stop, its text selected.
 - `RustCompletion.kt` is the completion popup, as Kotlin's.
@@ -89,5 +93,5 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - `ErrorsAsYouTypeTest`: a type error typed, never saved, shows (rust-analyzer's own reading, not `cargo check`'s).
 - `CompilerTruthTest`: an error rust-analyzer misreads (the glob `None`) goes once checked, stays gone after an edit
   elsewhere, shows again once its code is edited. `CompilerCheckedTest`: a crate is clean only while it compiles; a crate a
-  check never reaches is not reached.
+  check never reaches is not reached. `BuildCauseTest`: a failing build script is the one cause, and no error follows.
 - They run on the shipped rust-analyzer; left out where there is none.

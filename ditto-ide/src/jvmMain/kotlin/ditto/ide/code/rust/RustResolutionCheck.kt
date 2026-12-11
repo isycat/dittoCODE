@@ -91,6 +91,7 @@ object RustResolutionCheck {
                 }
                 runBlocking { quiet(server) }
                 out.println("after save: ${files.sumOf { server.problems(it).value.count(RustAnalyzer.Problem::error) }} errors, ${since()}")
+                server.cause.value?.let { out.println("the build cannot run: $it") }
                 for (file in files) counted += Counted(file, typing.getValue(file).filter { it.error }, server.problems(file).value.filter { it.error }, compiler.errors.filter { it.file == file })
             } finally {
                 server.close()

@@ -339,9 +339,16 @@ private class RustDocumentAnalysis(
                                     document.hasErrors = found.any { it.error }
                                 }
                             }
+                            // A build that cannot run is said once, by its cause, as a Gradle build that cannot be read is.
+                            val telling = launch {
+                                server.cause.collect { found ->
+                                    if (found != null && server.tell(found)) documents.log.warning("Cargo cannot build ${server.root.fileName}: $found")
+                                }
+                            }
                             server.ended()
                             saving.cancel()
                             showing.cancel()
+                            telling.cancel()
                         }
                     } finally {
                         listening.close()
