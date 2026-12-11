@@ -533,80 +533,80 @@ blocks, lands and is built.
 - id: IDE-116
   title: 'Go to implementation in Kotlin and Rust'
   area: ide
-  status: pushed
+  status: built (511e43e, installed 12-11 19:17 her time)
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+Alt+B (IntelliJ''s key, the host keymap''s where bound) on an interface, trait, abstract or open member lists its implementations in Kotlin''s Find Usages list (one opens at once). Kotlin from its analysis; Rust from rust-analyzer''s textDocument/implementation.'
   accept: 'Kotlin: an interface with two classes lists both. Rust: a trait implemented by two structs lists both; Enter opens the chosen one.'
-  progress: '12-11: Ctrl+Alt+B (IntelliJ''s GotoImplementation; VS Code''s Ctrl+F12, editor.action.goToImplementation; also in the editor menu) lists the implementations in the Find Usages list under "Implementations of <name>", one alone opened at once. Kotlin: KotlinUsages.implementations, the module''s classes that extend the class or interface (a library''s too) however far down, interfaces left out, and the non-abstract overrides of a member (GoToImplementationTest). Rust: rust-analyzer''s textDocument/implementation (RustDocumentTest: a trait''s two impls, its method''s two implementations, Enter opens the chosen one). Left: her PC.'
+  progress: '12-11: Ctrl+Alt+B (IntelliJ''s GotoImplementation; VS Code''s Ctrl+F12, editor.action.goToImplementation; also in the editor menu) lists the implementations in the Find Usages list under "Implementations of <name>", one alone opened at once. Kotlin: KotlinUsages.implementations, the module''s classes that extend the class or interface (a library''s too) however far down, interfaces left out, and the non-abstract overrides of a member (GoToImplementationTest). Rust: rust-analyzer''s textDocument/implementation (RustDocumentTest: a trait''s two impls, its method''s two implementations, Enter opens the chosen one). Left: her PC. 12-11: built in 511e43e (D:\w\dittoCODE-install, 19:17); checked in the installed exe: its classes and all 8 key presets carry the command; smoke start off-screen clean (no snapshot exception).'
 - id: IDE-117
   title: 'Parameter info in Kotlin and Rust'
   area: ide
-  status: pushed
+  status: built (511e43e, installed 12-11 19:17 her time)
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+P inside a call''s parentheses shows the callee''s parameters, the current one marked, following the caret, as IntelliJ''s; also shown as a call''s opening parenthesis is typed. Kotlin from its analysis; Rust from rust-analyzer''s textDocument/signatureHelp. One shared popup, the looks of hover.'
   accept: 'Kotlin and Rust: the caret after the first comma of a two-parameter call marks the second; Esc closes.'
-  progress: '12-11: Ctrl+P (IntelliJ''s ParameterInfo; VS Code''s Ctrl+Shift+Space, editor.action.triggerParameterHints; also on typing a call''s opening parenthesis) shows above the line the callee''s signatures, its overloads too, the parameter the caret''s argument goes to in bold, the chosen overload in the text colour, as a hover tip looks. It follows the caret and the text, closes outside the call, on a selection and on Esc. Kotlin: KotlinParameterInfo from the file''s analysis (named arguments, varargs, defaults shown; KotlinParameterInfoTest). Rust: rust-analyzer''s textDocument/signatureHelp (RustDocumentTest). Left: her PC.'
+  progress: '12-11: Ctrl+P (IntelliJ''s ParameterInfo; VS Code''s Ctrl+Shift+Space, editor.action.triggerParameterHints; also on typing a call''s opening parenthesis) shows above the line the callee''s signatures, its overloads too, the parameter the caret''s argument goes to in bold, the chosen overload in the text colour, as a hover tip looks. It follows the caret and the text, closes outside the call, on a selection and on Esc. Kotlin: KotlinParameterInfo from the file''s analysis (named arguments, varargs, defaults shown; KotlinParameterInfoTest). Rust: rust-analyzer''s textDocument/signatureHelp (RustDocumentTest). Left: her PC. 12-11: built in 511e43e (D:\w\dittoCODE-install, 19:17); checked in the installed exe: its classes and all 8 key presets carry the command; smoke start off-screen clean (no snapshot exception).'
 - id: IDE-118
   title: 'Go to symbol in Kotlin and Rust'
   area: ide
-  status: pushed
+  status: built (511e43e, installed 12-11 19:17 her time)
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+Alt+Shift+N (IntelliJ''s; Ctrl+T in VS Code) asks for a name and lists matching declarations across the project as typed, fuzzy-matched, file and line beside, as Search Everywhere''s symbols. Kotlin from the project''s declarations; Rust from rust-analyzer''s workspace/symbol. Within budget: a list after each key in under 50 ms on compost.'
   accept: 'Typing a partial camel-case name lists the declaration in another file; Enter opens it at the name.'
-  progress: '12-11: Ctrl+Alt+Shift+N (IntelliJ''s GotoSymbol; macOS Cmd+Alt+O; VS Code''s Ctrl+T, workbench.action.showAllSymbols) opens a popup over the editor: a name typed lists the project''s declarations it matches, letters at word starts or running on (GoToSymbolState sqAr, square_area by sqar; SymbolMatch), whole name first, then fewer runs, then from the start, then shorter; each with its kind''s mark as completion shows it, what holds it, and its file and line; Enter opens it at the name. Kotlin: KotlinSymbols parses each .kt/.kts once per size and time (not build, target or hidden directories), no locals; measured in the cloud: dittoCODE 17,059 symbols read in 2.3 s first, 44 ms again, 10 to 17 ms a key; moonshine-engine 83,264 in 7.1 s first, 15 to 20 ms a key. Rust: rust-analyzer''s workspace/symbol, all symbols of the workspace (not only types, as VS Code''s default), its own started for a Cargo.toml directory. Left: compost''s per-key time on her PC; her PC.'
+  progress: '12-11: Ctrl+Alt+Shift+N (IntelliJ''s GotoSymbol; macOS Cmd+Alt+O; VS Code''s Ctrl+T, workbench.action.showAllSymbols) opens a popup over the editor: a name typed lists the project''s declarations it matches, letters at word starts or running on (GoToSymbolState sqAr, square_area by sqar; SymbolMatch), whole name first, then fewer runs, then from the start, then shorter; each with its kind''s mark as completion shows it, what holds it, and its file and line; Enter opens it at the name. Kotlin: KotlinSymbols parses each .kt/.kts once per size and time (not build, target or hidden directories), no locals; measured in the cloud: dittoCODE 17,059 symbols read in 2.3 s first, 44 ms again, 10 to 17 ms a key; moonshine-engine 83,264 in 7.1 s first, 15 to 20 ms a key. Rust: rust-analyzer''s workspace/symbol, all symbols of the workspace (not only types, as VS Code''s default), its own started for a Cargo.toml directory. Left: compost''s per-key time on her PC; her PC. 12-11: built in 511e43e (D:\w\dittoCODE-install, 19:17); checked in the installed exe: its classes and all 8 key presets carry the command; smoke start off-screen clean (no snapshot exception).'
 - id: IDE-119
   title: 'File structure popup in every language'
   area: ide
-  status: pushed
+  status: built (511e43e, installed 12-11 19:17 her time)
   priority: P1
   difficulty: 3
   model: opus
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+F12 (IntelliJ''s File Structure popup; VS Code''s Ctrl+Shift+O) lists the open file''s declarations as a tree, filtered as typed, the one at the caret chosen, Enter goes to it. A popup over the editor, not a panel: the dropped Structure view (12-09) brought back the Files title bar she removed. Kotlin from its analysis, Rust from rust-analyzer''s documentSymbol, JSON/YAML/Markdown/TOML from their own outlines.'
   accept: 'Kotlin, Rust, Markdown: the tree of a fixture file; typing filters it; Enter moves the caret to the declaration.'
-  progress: '12-11: Ctrl+F12 (IntelliJ''s FileStructurePopup; KDE Ctrl+0; VS Code''s Ctrl+Shift+O, workbench.action.gotoSymbol) opens a popup over the editor: the file''s declarations as a tree, indented, each with its kind''s mark and its detail straight after its name (area(): Double, side: u32), the innermost at the caret chosen; typed letters keep matching declarations and those holding them (SymbolMatch), best match chosen; Enter puts the caret at the name, Escape closes. Kotlin: KotlinStructure from the file parsed alone (no locals; receivers, parameter types and written types shown). Rust: rust-analyzer''s hierarchical documentSymbol (impl blocks holding their functions). Markdown: MarkdownOutline (ATX and setext headings nested by level, none in fences). FileStructureTest, RustDocumentTest. JSON (and JSONC), YAML, TOML: DataOutlines, keys holding the keys of the objects they hold, an array''s objects by index, TOML tables holding their keys, marks o object, a array, p value. Left: her PC.'
+  progress: '12-11: Ctrl+F12 (IntelliJ''s FileStructurePopup; KDE Ctrl+0; VS Code''s Ctrl+Shift+O, workbench.action.gotoSymbol) opens a popup over the editor: the file''s declarations as a tree, indented, each with its kind''s mark and its detail straight after its name (area(): Double, side: u32), the innermost at the caret chosen; typed letters keep matching declarations and those holding them (SymbolMatch), best match chosen; Enter puts the caret at the name, Escape closes. Kotlin: KotlinStructure from the file parsed alone (no locals; receivers, parameter types and written types shown). Rust: rust-analyzer''s hierarchical documentSymbol (impl blocks holding their functions). Markdown: MarkdownOutline (ATX and setext headings nested by level, none in fences). FileStructureTest, RustDocumentTest. JSON (and JSONC), YAML, TOML: DataOutlines, keys holding the keys of the objects they hold, an array''s objects by index, TOML tables holding their keys, marks o object, a array, p value. Left: her PC. 12-11: built in 511e43e (D:\w\dittoCODE-install, 19:17); checked in the installed exe: its classes and all 8 key presets carry the command; smoke start off-screen clean (no snapshot exception).'
 - id: IDE-120
   title: 'Expand macro in Rust'
   area: ide
-  status: pushed
+  status: built (511e43e, installed 12-11 19:17 her time)
   priority: P1
   difficulty: 1
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). An action (Alt+Enter''s list and the editor menu) on a macro call shows its expansion, as rust-analyzer''s rust-analyzer/expandMacro gives it, read-only, Rust-coloured, in a popup the size of its text.'
   accept: 'A macro_rules call shows its expanded body.'
-  progress: '12-11: on a macro call, Alt+Enter''s list ends with "Show recursive expansion of <name>!" (as RustRover''s) and the editor menu has Expand Macro: rust-analyzer''s rust-analyzer/expandMacro shown under the call''s line on the code''s own background, coloured as Rust, as wide and tall as its code up to 760 by 480 dp then scrolled, selectable to copy; it closes on Esc, a press outside, or as the caret or text moves (MacroExpansionState; RustDocumentTest). Left: her PC.'
+  progress: '12-11: on a macro call, Alt+Enter''s list ends with "Show recursive expansion of <name>!" (as RustRover''s) and the editor menu has Expand Macro: rust-analyzer''s rust-analyzer/expandMacro shown under the call''s line on the code''s own background, coloured as Rust, as wide and tall as its code up to 760 by 480 dp then scrolled, selectable to copy; it closes on Esc, a press outside, or as the caret or text moves (MacroExpansionState; RustDocumentTest). Left: her PC. 12-11: built in 511e43e (D:\w\dittoCODE-install, 19:17); checked in the installed exe: its classes and all 8 key presets carry the command; smoke start off-screen clean (no snapshot exception).'
 - id: IDE-121
   title: 'Type hints after let in Rust and Kotlin'
   area: ide
-  status: pushed
+  status: built (511e43e, installed 12-11 19:17 her time)
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Inferred types shown after a binding''s name where none is written (Rust: let x = ..., closure parameters; Kotlin: val/var), as RustRover and IntelliJ show them, with IDE-108''s hint looks and rules: not where the type is obvious from the right-hand side (a constructor call, a literal of its own type). Rust from rust-analyzer''s type inlay hints; Kotlin from its analysis.'
   accept: 'Rust: let v = vec![1u8] shows : Vec<u8>; let s = String::new() shows none. Kotlin: val n = list.size shows : Int; val p = Point(1, 2) shows none.'
-  progress: '12-11: types drawn after a binding''s name, in the hints'' looks. Rust: rust-analyzer''s type inlay hints (let bindings, closure parameters and closures), hideNamedConstructor on, so String::new() shows none, and none where a binding is given a literal (= 5;, = "x";). RustDocumentTest: v: Vec<u8>, total: usize, |x: u8|; s and n none. Kotlin: KotlinParameterHints.types, every val/var with no type written, local or not, its type in short names as Specify Type writes it; none for a constructor call, a literal or an error type (TypeHintsTest: n: Int, firsts: List<Int>, pair: Pair<Int, String>; Point(1, 2), 5, "game" none). Left: her PC.'
+  progress: '12-11: types drawn after a binding''s name, in the hints'' looks. Rust: rust-analyzer''s type inlay hints (let bindings, closure parameters and closures), hideNamedConstructor on, so String::new() shows none, and none where a binding is given a literal (= 5;, = "x";). RustDocumentTest: v: Vec<u8>, total: usize, |x: u8|; s and n none. Kotlin: KotlinParameterHints.types, every val/var with no type written, local or not, its type in short names as Specify Type writes it; none for a constructor call, a literal or an error type (TypeHintsTest: n: Int, firsts: List<Int>, pair: Pair<Int, String>; Point(1, 2), 5, "game" none). Left: her PC. 12-11: built in 511e43e (D:\w\dittoCODE-install, 19:17); checked in the installed exe: its classes and all 8 key presets carry the command; smoke start off-screen clean (no snapshot exception).'
 - id: IDE-122
   title: 'Find in Files field: each letter typed replaced the query'
   area: ide
-  status: pushed
+  status: built (511e43e, installed 12-11 19:17 her time)
   priority: P0
   difficulty: 1
   model: opus
   deps: none
   spec: 'Found 12-11 while building Go to Symbol: the field passed the host TextInput live = true with selection = the whole query, which TextInput applies again at every change of the value, so after each letter the query was selected and the next letter replaced it.'
   accept: 'Letters typed one after another, a frame between them, add up to the query (ProjectFindTypingTest, failing before the fix).'
-  progress: '12-11: the field selects what was looked for last as it takes the keyboard (selectOnFocus), not at each key. Left: her PC.'
+  progress: '12-11: the field selects what was looked for last as it takes the keyboard (selectOnFocus), not at each key. Left: her PC. 12-11: built in 511e43e (D:\w\dittoCODE-install, 19:17); checked in the installed exe: its classes and all 8 key presets carry the command; smoke start off-screen clean (no snapshot exception).'
 - id: IDE-123
   title: '"dittoCODE closed unexpectedly" on every launch'
   area: ide
@@ -623,14 +623,14 @@ blocks, lands and is built.
 - id: IDE-124
   title: 'Crash at start: Find in Files state read by a composition older than it'
   area: ide
-  status: pushed
+  status: built (511e43e, installed 12-11 19:17 her time)
   priority: P0
   difficulty: 1
   model: opus
   deps: none
   spec: 'Smoke run of 8f5ebf7 on her PC: IllegalStateException "Reading a state that was created after the snapshot was taken" at ProjectFindState.drawnBy from ProjectFindPopup in the files panel (FilesPanel IdeLayer). Cause (reproduced): the host reads a file it opens off the interface''s thread (HostDocuments opensOn), and the first open made the context''s IdeCode, its Find in Files state with it, there, while the files panel''s composition ran with an older snapshot. Older than the navigation rows (IdeCode has been made by the first open since the module API).'
   accept: 'IdeCodeThreadsTest: the IDE''s code made on another thread while a frame of the IDE''s layer composes leaves Find in Files readable (failed before the fix with the smoke run''s exception). ditto-ide-app IdeWindowTest passes.'
-  progress: '12-11: IdeCode.opened, used by the host''s open, makes the context''s IdeCode on the interface''s thread (ditto.ide.onInterfaceThread) where it is not made yet; made already, it is used as it is. Reverted at once: the ditto-ide-app IdeWindowTest host''s files no longer opened (run 48831062801); being fixed. Fixed instead where it is read: the IDE''s layer takes the code outside the composition (produceState), so a composition draws Find in Files only once the code is older than its snapshot; opening stays as the host does it.'
+  progress: '12-11: IdeCode.opened, used by the host''s open, makes the context''s IdeCode on the interface''s thread (ditto.ide.onInterfaceThread) where it is not made yet; made already, it is used as it is. Reverted at once: the ditto-ide-app IdeWindowTest host''s files no longer opened (run 48831062801); being fixed. Fixed instead where it is read: the IDE''s layer takes the code outside the composition (produceState), so a composition draws Find in Files only once the code is older than its snapshot; opening stays as the host does it. 12-11: built in 511e43e (D:\w\dittoCODE-install, 19:17); checked in the installed exe: its classes and all 8 key presets carry the command; smoke start off-screen clean (no snapshot exception).'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide
