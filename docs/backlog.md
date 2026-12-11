@@ -407,7 +407,7 @@ blocks, lands and is built.
 - id: IDE-106
   title: Alt+Enter actions, quick fixes and the bulb in Rust
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 3
   model: sonnet
@@ -415,6 +415,7 @@ blocks, lands and is built.
   risk: Kotlin's actions list may be typed to Kotlin's intentions; make it take any language's actions without changing its looks.
   spec: 'rust-analyzer''s textDocument/codeAction (assists and quick fixes, resolved as chosen) in Kotlin''s Alt+Enter list and caret-line bulb.'
   accept: 'RustDocumentTest: on an unresolved name, Alt+Enter offers its import and choosing it adds the use line; the bulb shows on that line.'
+  progress: '12-11: Alt+Enter and the bulb are one actions UI for every language (IntentionsUi, a source per language: Kotlin''s unchanged, Rust''s RustIntentionSource). Rust: textDocument/codeAction at the caret (fixes first, as IntelliJ lists them), edits asked by codeAction/resolve as one is chosen, applied as one undo step; edits in other files made in their documents. RustDocumentTest: an unresolved HashMap shows the red bulb on its line, Alt+Enter offers its import, Enter adds the use line, one undo takes it away. Left: CI on three systems, her PC.'
 - id: IDE-107
   title: Extract function, introduce variable and inline in Rust
   area: ide

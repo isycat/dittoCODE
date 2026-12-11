@@ -201,6 +201,34 @@ class RustDocumentTest {
     }
 
     @Test
+    fun anUnresolvedNameOffersItsImportAndChoosingItAddsTheUseLine() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let m: HashMap<i32, i32> = HashMap::new();\n    drop(m);\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            ditto.ide.code.onUi { document.editor.selectOne(Place(1, 12)) }
+            // Its own problems say the name is unresolved; the bulb, red, comes on that line with its fix.
+            scene.renderAsWorkComes("the bulb on the unresolved name's line", said = notes) { document.commands.bulb()?.line == 1 }
+            assertEquals(ditto.ide.code.BulbKind.QUICK_FIX, document.commands.bulb()!!.kind)
+            scene.key(java.awt.event.KeyEvent.VK_ENTER, java.awt.event.InputEvent.ALT_DOWN_MASK)
+            scene.renderAsWorkComes("the list of actions", said = notes) { document.commands.intentionsOffered() != null }
+            val offered = document.commands.intentionsOffered()!!
+            val import = offered.indexOfFirst { it.contains("std::collections::HashMap") }
+            assertTrue(import >= 0, "offers its import: $offered")
+            // The import is the first of the fixes; chosen, it adds the use line in one undo step.
+            repeat(import) { scene.key(java.awt.event.KeyEvent.VK_DOWN) }
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderAsWorkComes("the use line added", said = notes) { document.editor.text.lines().any { it.trim() == "use std::collections::HashMap;" } }
+            assertEquals("use std::collections::HashMap;", document.editor.buffer.line(0).trim())
+            assertEquals(null, document.commands.intentionsOffered(), "the list closed")
+            // Undone in one step.
+            ditto.ide.code.onUi { document.editor.undo.undo() }
+            assertTrue(document.editor.text.lines().none { it.trim().startsWith("use ") }, document.editor.text)
+        }
+    }
+
+    @Test
     fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
         val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))
         first.close()

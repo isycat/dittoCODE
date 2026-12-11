@@ -19,7 +19,7 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 | Hover, go to definition, completion | yes | yes | yes | yes |
 | Find Usages | yes | yes | Alt+F7, Kotlin's list, rust-analyzer's references (IDE-104) | same |
 | Rename | yes, a dialog | yes, in place | in place, as Kotlin's Shift+F6, rust-analyzer's edits, a module's file renamed with it (IDE-105) | same |
-| Actions and quick fixes (Alt+Enter, the bulb) | yes | yes | no | Kotlin's list and bulb (IDE-106) |
+| Actions and quick fixes (Alt+Enter, the bulb) | yes | yes | Kotlin's list and bulb, rust-analyzer's code actions (IDE-106) | same |
 | Extract function, introduce variable, inline | yes (assists) | yes | no | Kotlin's keys (IDE-107) |
 | Parameter names before arguments | yes | yes | no | as Kotlin's (IDE-108) |
 | Uses of the name at the caret marked | yes | yes | no | as Kotlin's (IDE-109) |
@@ -98,5 +98,6 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - `CompilerTruthTest`: an error rust-analyzer misreads (the glob `None`) goes once checked, stays gone after an edit
   elsewhere, shows again once its code is edited. `CompilerCheckedTest`: a crate is clean only while it compiles; a crate a
   check never reaches is not reached. `BuildCauseTest`: a failing build script is the one cause, and no error follows.
+- `RustDocumentTest`: an unresolved name shows the red bulb, Alt+Enter offers its import and choosing it adds the `use` line (undone in one step).
 - `RustDocumentTest`: Find Usages lists a function's uses in two files and opens the chosen one, its name selected.
 - They run on the shipped rust-analyzer; left out where there is none.

@@ -1326,6 +1326,8 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     ?: tomlCompletion?.let { c -> { c.offer() } } ?: wordCompletion?.let { c -> { c.offer() } },
                 showIntentions = analysis?.showIntentions, intentionsUsable = { analysis?.intentionsUsable == true },
                 findShown = { find.visible },
+                intentionsOffered = { analysis?.intentionsOffered },
+                bulb = { analysis?.bulb },
                 offered = {
                     analysis?.offered
                         ?: tomlCompletion?.open?.offers?.map { it.label } ?: wordCompletion?.open?.offers?.map { it.text }

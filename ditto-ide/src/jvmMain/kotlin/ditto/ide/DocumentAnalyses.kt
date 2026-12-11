@@ -91,7 +91,7 @@ private class KotlinDocumentAnalysis(
     private val introduce = KotlinIntroduceVariableUi(editor, document, documents, scope)
     private val extract = KotlinExtractFunctionUi(editor, document, documents, scope)
     private val inlining = KotlinInlineUi(editor, document, documents, scope)
-    private val intentions = KotlinIntentionsUi(editor, document, documents, scope) {
+    private val intentions = IntentionsUi(editor, document, documents, scope, KotlinIntentionSource(editor, document, documents)) {
         completion.open != null || renaming.renaming != null || introduce.active || extract.active || inlining.active
     }
 
@@ -288,6 +288,7 @@ private class KotlinDocumentAnalysis(
     override val showIntentions: () -> Unit = { intentions.show() }
     override val intentionsUsable: Boolean get() = intentions.usable
     override val offered: List<String>? get() = completion.open?.offers?.map { it.text }
+    override val intentionsOffered: List<String>? get() = intentions.open?.actions?.map { it.text }
     override val bulb get() = intentions.bulb
 
     override fun onBulb() {
@@ -307,11 +308,14 @@ private class RustDocumentAnalysis(
     private val editor: CodeEditor = document.editor
     private val completion = RustCompletion(editor, document, scope)
     private val renaming = InPlaceRename(editor, document, documents, scope, RustRename(editor, document, documents, scope))
+    private val intentionSource = RustIntentionSource(editor, document, documents)
+    private val intentions = IntentionsUi(editor, document, documents, scope, intentionSource) { completion.open != null || renaming.renaming != null }
 
     @Composable
     override fun Run() {
         LaunchedEffect(completion) { completion.follow() }
         LaunchedEffect(renaming) { renaming.follow() }
+        LaunchedEffect(intentions) { intentions.follow() }
         LaunchedEffect(editor, document.file) {
             val file = document.file.path
             var said: String? = null
@@ -331,6 +335,7 @@ private class RustDocumentAnalysis(
                                     val buffer = editor.buffer
                                     marks.problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
                                     document.hasErrors = found.any { it.error }
+                                    intentionSource.readings++
                                 }
                             }
                             // A build that cannot run is said once, by its cause, as a Gradle build that cannot be read is.
@@ -359,14 +364,20 @@ private class RustDocumentAnalysis(
         }
     }
 
-    override fun key(event: KeyEvent): Boolean = completion.key(event) || renaming.key(event)
+    override fun key(event: KeyEvent): Boolean = intentions.key(event) || completion.key(event) || renaming.key(event)
 
-    override fun typed(text: String) = completion.typed(text)
+    override fun typed(text: String) {
+        intentions.close()
+        completion.typed(text)
+    }
 
     override fun closeCompletion() = completion.close()
 
     @Composable
-    override fun Popups(layout: CodeLayoutInfo) = completion.Popup(layout)
+    override fun Popups(layout: CodeLayoutInfo) {
+        completion.Popup(layout)
+        intentions.Popup(layout)
+    }
 
     @Composable
     override fun Status() = renaming.Status()
@@ -426,8 +437,17 @@ private class RustDocumentAnalysis(
     override val linkable: suspend (Place) -> Boolean = { place -> RustAnalyzer.running(document.file.path)?.definition(document.file.path, place) != null }
 
     override val complete: () -> Unit = { completion.offer(asked = true) }
-
+    override val showIntentions: () -> Unit = { intentions.show() }
+    override val intentionsUsable: Boolean get() = intentions.usable
     override val offered: List<String>? get() = completion.open?.offers?.map { it.label }
+    override val intentionsOffered: List<String>? get() = intentions.open?.actions?.map { it.title }
+    override val bulb get() = intentions.bulb
+
+    override fun onBulb() {
+        intentions.show()
+    }
+
+    override fun onBlur() = intentions.close()
 }
 
 /** Slang's problems, as slangd (shipped with dittoCODE) publishes them for the project, as VS Code's Slang extension shows them. */

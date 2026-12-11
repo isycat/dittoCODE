@@ -72,6 +72,15 @@ object RustAnalyzer {
      */
     class Completion(val label: String, val insert: String, val from: Place?, val to: Place?, val kind: Int, val detail: String, val sortText: String, val caret: Int = insert.length, val caretEnd: Int = caret, val extraEdits: List<Edit> = emptyList(), internal val item: JsonObject? = null)
 
+    /**
+     * One action rust-analyzer offers at a place (an assist or a quick fix): its [title], its [kind] (the protocol's, as
+     * `quickfix` or `refactor.extract.function`), and whether it is [preferred]. Its edits are worked out as it is chosen ([Server.edits]).
+     */
+    class CodeAction(val title: String, val kind: String, val preferred: Boolean, internal val item: JsonObject) {
+        /** Whether it fixes a problem, as the bulb shows. */
+        val fix: Boolean get() = kind == "quickfix" || kind.startsWith("quickfix.")
+    }
+
     /** An edit elsewhere in the file that comes with a completion: the `use` line of an item not yet imported. */
     class Edit(val from: Place, val to: Place, val text: String)
 
@@ -129,6 +138,9 @@ object RustAnalyzer {
     private val CLIENT_SETTINGS = buildJsonObject {
         putJsonObject("completion") { putJsonObject("callable") { put("snippets", "add_parentheses") } }
     }
+
+    /** The kinds of code action the editor takes, as the protocol names them. */
+    private val CODE_ACTION_KINDS = listOf("", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports")
 
     private val servers = ConcurrentHashMap<Path, Server>()
 
@@ -356,6 +368,17 @@ object RustAnalyzer {
                                     putJsonObject("resolveSupport") { putJsonArray("properties") { add("additionalTextEdits") } }
                                 }
                                 put("contextSupport", true)
+                            }
+                            // Assists and fixes are listed without their edits, which are asked for as one is chosen, as VS Code asks.
+                            putJsonObject("codeAction") {
+                                put("dataSupport", true)
+                                put("isPreferredSupport", true)
+                                putJsonObject("resolveSupport") { putJsonArray("properties") { add("edit") } }
+                                putJsonObject("codeActionLiteralSupport") {
+                                    putJsonObject("codeActionKind") {
+                                        putJsonArray("valueSet") { for (kind in CODE_ACTION_KINDS) add(kind) }
+                                    }
+                                }
                             }
                             putJsonObject("publishDiagnostics") { put("relatedInformation", false); put("versionSupport", true) }
                             // Its own problems are asked for, as VS Code's client asks: then a file opened before the
@@ -671,6 +694,45 @@ object RustAnalyzer {
                 }
             }
             return (edit["changes"] as? JsonObject).orEmpty().mapNotNull { (uri, edits) -> Change.Text(fileOf(uri) ?: return@mapNotNull null, editsOf(edits.jsonArray)) }
+        }
+
+        /**
+         * The actions it offers for the text from [from] to [to] of [file] (the caret where they are equal), in its own order:
+         * assists, and quick fixes for the problems it reads there. Only those of the [only] kinds (and their sub-kinds), where given.
+         */
+        suspend fun codeActions(file: Path, from: Place, to: Place = from, only: List<String>? = null): List<CodeAction> {
+            if (!started()) return emptyList()
+            val asked = buildJsonObject {
+                put("textDocument", document(file))
+                putJsonObject("range") { put("start", LanguageServer.position(from)); put("end", LanguageServer.position(to)) }
+                putJsonObject("context") {
+                    putJsonArray("diagnostics") { }
+                    if (only != null) putJsonArray("only") { for (kind in only) add(kind) }
+                }
+            }
+            val answer = server!!.request("textDocument/codeAction", asked) as? JsonArray
+            note("code actions ${file.fileName} $from: ${answer?.size ?: "none"}")
+            if (answer == null) return emptyList()
+            return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                // A bare command (not an action with edits) is for the editor of the extension that runs it.
+                if (o["command"] is JsonPrimitive) return@mapNotNull null
+                val title = o["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                CodeAction(title, o["kind"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["isPreferred"]?.jsonPrimitive?.booleanOrNull == true, o)
+            }
+        }
+
+        /**
+         * What [action] changes, by file: its edits in each file's text as it is now, worked out as it is chosen
+         * (`codeAction/resolve`); null where it cannot be made (an action that renames or moves files, or only runs a command).
+         */
+        suspend fun edits(action: CodeAction): Map<Path, List<Edit>>? {
+            if (!started()) return null
+            val item = if (action.item["edit"] is JsonObject) action.item
+            else server!!.request("codeAction/resolve", action.item, timeoutMillis = 10_000) as? JsonObject ?: return null
+            val changes = changesOf(item["edit"] as? JsonObject ?: return null)
+            if (changes.any { it !is Change.Text }) return null
+            return changes.filterIsInstance<Change.Text>().groupBy({ it.file }, { it.edits }).mapValues { (_, lists) -> lists.flatten() }.takeIf { it.isNotEmpty() }
         }
 
         /** What it offers to complete at [place], in its own order. */

@@ -82,6 +82,9 @@ interface DocumentAnalysis {
     /** What the completion list offers now, as shown; null while none is open. */
     val offered: List<String>? get() = null
 
+    /** What the actions' list offers now, as shown; null while none is open. */
+    val intentionsOffered: List<String>? get() = null
+
     /** The bulb on the caret's line, where it has actions. */
     val bulb: CodeBulb? get() = null
 
