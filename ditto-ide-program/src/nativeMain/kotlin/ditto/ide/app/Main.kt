@@ -21,7 +21,7 @@ fun main(args: Array<String>) {
     Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
     // A person started this: what it opens for them outside itself, their browser for a link, it may; a test never does.
     toolkit.shell.Outside.forPerson = true
-    runEditor(ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it) }), args, listOf(IdeModule()))
+    runEditor(ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it) }, pages = generalPages(offer = null)), args, listOf(IdeModule()))
 }
 
 /** Its mark at [size]: a bold C in the accent on its round-cornered tile. */

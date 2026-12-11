@@ -21,8 +21,8 @@ import toolkit.ui.Theme
 
 internal actual fun documentsDirectory(): FilePath = toolkit.shell.documentsDirectory()
 
-// The host has no native recycle bin yet (IDE-NATIVE-START-c gaps): deleting is for good.
-internal actual fun systemTrash(path: FilePath): Boolean = false
+// The system's recycle bin through the host (Windows' shell, GIO's trash, Finder's): false leaves the file where it is.
+internal actual fun systemTrash(path: FilePath): Boolean = toolkit.shell.moveToTrash(path)
 
 internal actual val productId: String get() = toolkit.files.Product.id
 
@@ -38,15 +38,4 @@ internal actual fun ModuleDialog(title: String, onClose: () -> Unit, onPreviewKe
             content(Modifier.weight(1f).fillMaxWidth().background(Theme.colors.panel))
         }
     }
-}
-
-// The host reads no file list from the system clipboard natively yet (IDE-NATIVE-START-c gaps): kept in the process.
-actual object FileClipboard {
-    private var held: List<FilePath> = emptyList()
-
-    actual fun copy(paths: List<FilePath>) {
-        held = paths
-    }
-
-    actual fun paths(): List<FilePath> = held
 }
