@@ -277,6 +277,23 @@ class RustDocumentTest {
     }
 
     @Test
+    fun aBindingsTypeShowsAfterItsNameButNotWhereAConstructorOrALiteralSaysIt() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let v = vec![1u8];\n    let s = String::new();\n    let n = 5;\n    let total = v.len();\n    let add = |x| x + 1u8;\n    drop((s, n, total, add(2)));\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("the types after the bindings", said = notes) { document.commands.marks.hints.toList().size >= 3 }
+            val hints = document.commands.marks.hints.toList().map { it.place to it.text }
+            assertEquals(Place(1, 9) to ": Vec<u8>", hints.first { it.first.line == 1 })
+            assertEquals(Place(4, 13) to ": usize", hints.first { it.first.line == 4 })
+            assertEquals(listOf(Place(5, 16) to ": u8"), hints.filter { it.first.line == 5 && it.first.column > 12 }, "the closure's parameter")
+            assertEquals(emptyList(), hints.filter { it.first.line == 2 || it.first.line == 3 }, "String::new() and 5 say their types")
+            scene.save(scene.render(), java.nio.file.Path.of("build/type-hints/rust.png"))
+        }
+    }
+
+    @Test
     fun theNameOfAParameterShowsBeforeItsArgumentAndNotBeforeOneNamedAsIt() {
         Files.writeString(dir.resolve("src/main.rs"), "fn f(width: u32, height: u32) -> u32 {\n    width * height\n}\n\nfn main() {\n    let width = 3;\n    drop(f(width, 4));\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
@@ -403,6 +420,29 @@ class RustDocumentTest {
             ditto.ide.code.onUi { structure.filter("mai") }
             scene.key(java.awt.event.KeyEvent.VK_ENTER)
             scene.renderUntil("at main") { document.editor.primary.caret == Place(10, 3) }
+        }
+    }
+
+    @Test
+    fun expandMacroShowsTheExpandedBodyAndEscapeClosesIt() {
+        Files.writeString(dir.resolve("src/main.rs"), "macro_rules! square {\n    (\$x:expr) => {\n        \$x * \$x\n    };\n}\n\nfn main() {\n    let _ = square!(3);\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file.path)).loaded.first { it } } }
+            ditto.ide.code.onUi {
+                document.editor.selectOne(Place(7, 12))
+                assertNotNull(document.commands.expandMacro)(Place(7, 12))
+            }
+            scene.renderUntil("the expansion") { document.commands.macroExpansionShown() != null }
+            val shown = assertNotNull(document.commands.macroExpansionShown())
+            assertEquals("square", shown.name)
+            assertEquals("3*3", shown.code.filter { !it.isWhitespace() })
+            scene.save(scene.render(), java.nio.file.Path.of("build/expand-macro/rust.png"))
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            scene.renderUntil("closed") { document.commands.macroExpansionShown() == null }
+            // Alt+Enter's list offers it on the call, as RustRover's does.
+            ditto.ide.code.onUi { assertNotNull(document.commands.showIntentions)() }
+            scene.renderUntil("offered in the list") { document.commands.intentionsOffered()?.contains("Show recursive expansion of square!") == true }
         }
     }
 

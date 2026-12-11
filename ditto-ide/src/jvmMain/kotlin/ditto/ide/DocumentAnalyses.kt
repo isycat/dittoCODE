@@ -361,7 +361,10 @@ private class RustDocumentAnalysis(
     private val renaming = InPlaceRename(editor, document, documents, scope, RustRename(editor, document, documents, scope))
     // Counts the times rust-analyzer's reading of the file changed (its problems came): what the actions and the uses at the caret follow.
     private var readings by androidx.compose.runtime.mutableIntStateOf(0)
-    private val intentionSource = RustIntentionSource(editor, document, documents) { readings }
+    private val expansion = MacroExpansionState(editor, scope) { place ->
+        RustAnalyzer.running(document.file.path)?.expandMacro(document.file.path, place)?.let { (name, code) -> MacroExpansion(name, code) }
+    }
+    private val intentionSource = RustIntentionSource(editor, document, documents, expand = { expansion.show(it) }) { readings }
     private val intentions = IntentionsUi(editor, document, documents, scope, intentionSource) { completion.open != null || renaming.renaming != null }
     private val refactoring = RustRefactoring(editor, document, scope, intentionSource) { renaming.start() }
 
@@ -369,6 +372,7 @@ private class RustDocumentAnalysis(
     override fun Run() {
         LaunchedEffect(completion) { completion.follow() }
         LaunchedEffect(renaming) { renaming.follow() }
+        LaunchedEffect(expansion) { expansion.follow() }
         LaunchedEffect(parameters) { parameters.follow() }
         LaunchedEffect(intentions) { intentions.follow() }
         // The uses of the name at the caret, read and written, with a tick for each on the scrollbar, as Kotlin's are.
@@ -430,9 +434,11 @@ private class RustDocumentAnalysis(
                                     // Rested in real time, whatever clock the interface's own coroutines keep.
                                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(HINT_PAUSE_MILLIS) }
                                     val buffer = editor.buffer
-                                    val found = server.parameterHints(file, Place.START, buffer.end) ?: return@collectLatest
+                                    val found = server.hints(file, Place.START, buffer.end) ?: return@collectLatest
                                     if (editor.revision != revision) return@collectLatest
-                                    marks.hints = ditto.ide.code.anchoredHints(found.map { ditto.ide.code.CodeHint(buffer.clamp(it.place), it.text) })
+                                    // A binding given a literal has the literal's own type, plain to see, as RustRover leaves it unsaid.
+                                    val shown = found.filter { !it.type || !givenLiteral(buffer.line(it.place.line), it.place.column) }
+                                    marks.hints = ditto.ide.code.anchoredHints(shown.map { ditto.ide.code.CodeHint(buffer.clamp(it.place), it.text) })
                                 }
                             }
                             // The counts of uses above declarations, asked for once the text rests, and again as it says they changed.
@@ -495,7 +501,7 @@ private class RustDocumentAnalysis(
         }
     }
 
-    override fun key(event: KeyEvent): Boolean = intentions.key(event) || completion.key(event) || renaming.key(event) || parameters.key(event)
+    override fun key(event: KeyEvent): Boolean = intentions.key(event) || completion.key(event) || renaming.key(event) || parameters.key(event) || expansion.key(event)
 
     override fun typed(text: String) {
         intentions.close()
@@ -509,6 +515,7 @@ private class RustDocumentAnalysis(
     override fun Popups(layout: CodeLayoutInfo) {
         completion.Popup(layout)
         parameters.Popup(layout)
+        expansion.Popup(layout)
         intentions.Popup(layout)
     }
 
@@ -557,6 +564,9 @@ private class RustDocumentAnalysis(
     override val parameterInfoShown: ParameterInfo? get() = parameters.shown?.info
 
     /** Lists the implementations of the Rust trait, type or method at a place, as rust-analyzer finds them, or goes to the one there is. */
+    override val expandMacro: (Place) -> Unit = { place -> expansion.show(place) }
+    override val macroExpansionShown: MacroExpansion? get() = expansion.shown?.expansion
+
     override val structure: suspend () -> List<StructureNode> = {
         fun node(outline: RustAnalyzer.Server.Outline): StructureNode {
             val (mark, tint) = ProjectSymbols.rustMark(outline.kind)
@@ -690,3 +700,11 @@ internal fun offsetIn(text: String, starts: IntArray, place: Place): Int =
 /** The uses as Find Usages lists them. */
 internal fun KotlinColouring.Uses.listed(): Usages =
     Usages(name, byFile.mapKeys { it.key.filePath }, declared.mapKeys { it.key.filePath }, texts.mapKeys { it.key.filePath })
+
+/**
+ * Whether the binding ending at [column] of Rust [line] is given a literal there and nothing more: `= 5;`, `= 1u8;`,
+ * `= 2.5;`, `= "text";`, `= 'c';`, `= true;`.
+ */
+internal fun givenLiteral(line: String, column: Int): Boolean = RUST_LITERAL_GIVEN.matches(line.substring(column.coerceIn(0, line.length)))
+
+private val RUST_LITERAL_GIVEN = Regex("""\s*=\s*(-?[0-9][0-9_]*(\.[0-9_]+)?([eE][+-]?[0-9_]+)?([iu](8|16|32|64|128|size)|f32|f64)?|b?"([^"\\]|\\.)*"|b?'([^'\\]|\\.)+'|true|false)\s*;\s*(//.*)?""")

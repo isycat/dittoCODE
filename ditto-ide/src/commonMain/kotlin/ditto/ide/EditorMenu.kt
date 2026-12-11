@@ -32,7 +32,7 @@ class CodeCommands(
     val find: ((replace: Boolean) -> Unit)? = null, val findStep: ((forward: Boolean) -> Unit)? = null, val findInFiles: (() -> Unit)? = null,
     val complete: (() -> Unit)? = null, val showIntentions: (() -> Unit)? = null,
     val goToImplementation: ((Place) -> Unit)? = null, val parameterInfo: (() -> Unit)? = null, val goToSymbol: (() -> Unit)? = null,
-    val fileStructure: (() -> Unit)? = null,
+    val fileStructure: (() -> Unit)? = null, val expandMacro: ((Place) -> Unit)? = null,
     /** Whether the find bar shows, which find next and previous step through. */
     val findShown: () -> Boolean = { false },
     /** Whether intentions can be listed now: one caret, a writable file, nothing else under way. */
@@ -43,6 +43,8 @@ class CodeCommands(
     val intentionsOffered: () -> List<String>? = { null },
     /** What Parameter Info shows now; null while it is closed. */
     val parameterInfoShown: () -> ParameterInfo? = { null },
+    /** The macro expansion shown now; null while none is. */
+    val macroExpansionShown: () -> MacroExpansion? = { null },
     /** The light bulb shown on the caret's line, where there is one. */
     val bulb: () -> ditto.ide.code.CodeBulb? = { null },
     /** What the analysis has marked in the text now: problems, hints, usage counts, the uses of the name at the caret. */
@@ -143,10 +145,11 @@ class EditorMenuState(
         val introduce = here.introduceVariable
         val extract = here.extractFunction
         val inline = here.inline
-        if (definition != null || implementation != null || usages != null || rename != null || introduce != null || extract != null || inline != null) add(MenuItem.SEPARATOR)
+        if (definition != null || implementation != null || usages != null || here.expandMacro != null || rename != null || introduce != null || extract != null || inline != null) add(MenuItem.SEPARATOR)
         if (definition != null) add(MenuItem("Go to Definition".loc, keys("go-to-definition")) { definition(open.place) })
         if (implementation != null) add(MenuItem("Go to Implementation".loc, keys("go-to-implementation")) { implementation(open.place) })
         if (usages != null) add(MenuItem("Find Usages".loc, keys("find-usages")) { usages(open.place) })
+        here.expandMacro?.let { expand -> add(MenuItem("Expand Macro".loc, null) { expand(open.place) }) }
         if (rename != null) add(MenuItem("Rename…".loc, keys("rename"), enabled = write) { rename() })
         if (introduce != null) add(MenuItem("Introduce Variable…".loc, keys("introduce-variable"), enabled = write) { introduce() })
         if (extract != null) add(MenuItem("Extract Function…".loc, keys("extract-function"), enabled = write) { extract() })

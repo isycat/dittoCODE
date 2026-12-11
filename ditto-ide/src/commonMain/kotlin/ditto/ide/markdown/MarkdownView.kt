@@ -736,7 +736,7 @@ private fun codeText(node: Node, literal: String, language: Language?, context: 
 }
 
 /** [code] coloured line by line by [language]'s lexer in [theme], or plain where none is known or ready. */
-private fun colour(code: String, language: Language?, theme: CodeTheme): AnnotatedString {
+internal fun colour(code: String, language: Language?, theme: CodeTheme): AnnotatedString {
     if (language == null) return AnnotatedString(code)
     val textMate = theme.textMate
     val lexer = (if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.readyLexer()) ?: return AnnotatedString(code)
