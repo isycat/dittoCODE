@@ -5,6 +5,7 @@ package ditto.ide.yaml.format
 import ditto.ide.code.appendCodePointOf
 import ditto.ide.code.hex
 import ditto.ide.yaml.isStackOverflow
+import ditto.ide.yaml.nestingLimit
 import kotlin.math.pow
 
 /** A composed node: yaml's Scalar, Alias, YAMLMap or YAMLSeq. */
@@ -460,6 +461,9 @@ private class Ctx(val directives: Directives, val schema: Schema) {
 
 private class ScalarResult(val value: String, val type: ScalarType?, val comment: String, val range: IntArray)
 
+/** What yaml's Composer says where a document nests deeper than the stack holds: JavaScript's RangeError. */
+private const val STACK_EXCEEDED = "Maximum call stack size exceeded"
+
 /** yaml's Composer, with keepSourceTokens, over [options] (yaml-unist-parser's by default). */
 internal class YamlComposer(private val options: YamlComposeOptions = YamlComposeOptions()) {
     private val directives = Directives()
@@ -467,6 +471,9 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
     private var doc: YDocument? = null
     private val docs = ArrayList<YDocument>()
     private var firstError: YamlSyntaxError? = null
+
+    // How many collections deep the node being composed is ([nestingLimit]).
+    private var depth = 0
 
     // What yaml's Composer has found since the last document it gave one to.
     private val errors = ArrayList<YamlProblem>()
@@ -739,14 +746,17 @@ internal class YamlComposer(private val options: YamlComposeOptions = YamlCompos
                 node = composeScalar(ctx, token, props.tag)
                 if (anchor != null) node.anchor = anchor.source.substring(1)
             }
-            token is CollectionToken -> try {
+            token is CollectionToken -> if (depth >= nestingLimit) error(token, STACK_EXCEEDED) else try {
+                depth++
                 node = composeCollection(ctx, token, props)
                 if (anchor != null) node.anchor = anchor.source.substring(1)
             } catch (e: RuntimeException) {
                 error(token, e.message ?: e.toString())
             } catch (e: Error) {
                 if (!isStackOverflow(e)) throw e
-                error(token, "Maximum call stack size exceeded")
+                error(token, STACK_EXCEEDED)
+            } finally {
+                depth--
             }
             else -> {
                 error(token, if (token is ErrorToken) token.message else "Unsupported token (type: ${token.type})")

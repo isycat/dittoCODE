@@ -11,7 +11,9 @@ These rules apply to every change, by people and agents alike. Read this file be
 - Modules: `ditto-ide` (the code editors; multiplatform: common code in `commonMain` builds for the JVM and natively,
   the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-testing` (the off-screen scene tests share;
   never published), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
-  editor module) and `ditto-ide-app` (the standalone dittoCODE: its program, brand, start page, `main` and packaging).
+  editor module), `ditto-ide-program` (the standalone dittoCODE's program, brand and start page in common code, and its
+  native `main` on the host's native frame, linked as `ditto-ide`) and `ditto-ide-app` (the standalone dittoCODE on the
+  JVM: its `main`, its General page and its packaging).
   `ditto-ide`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
   The standalone app is never published: there is one IDE program, dittoCODE's `ditto-ide`, built from this repository.
 - No product's code lives here, and no product builds dittoCODE. Another program's languages plug in from outside,
