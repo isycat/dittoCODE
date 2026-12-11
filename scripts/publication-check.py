@@ -24,6 +24,13 @@ def read_manifest(path):
     return sorted({l.strip() for l in open(path, encoding="utf-8") if l.strip()})
 
 
+def each(function, items):
+    """function over items on sixteen threads (the checks make hundreds of requests), the results in order."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(16) as pool:
+        return list(pool.map(function, items))
+
+
 def split(coord):
     group, artifact, version = coord.split(":")
     return group, artifact, version
@@ -72,16 +79,17 @@ def fetch(url, token, tries=1):
 
 def absent(manifest, repo):
     token = os.environ.get("ISYCAT_REPO_MASTER_TOKEN", "")
-    problems = []
-    for coord in read_manifest(manifest):
+    def one(coord):
         group, artifact, version = split(coord)
         status, body = fetch(f"{repo}/{group.replace('.', '/')}/{artifact}/maven-metadata.xml", token, 3)
         if status == 404:
-            continue
+            return []
         if status != 200:
-            problems.append(f"{coord}: the repository answered {status} for its metadata")
-        elif f"<version>{version}</version>" in body.decode("utf-8", "replace"):
-            problems.append(f"{coord}: already published, the repository refuses a second upload: take a new version")
+            return [f"{coord}: the repository answered {status} for its metadata"]
+        if f"<version>{version}</version>" in body.decode("utf-8", "replace"):
+            return [f"{coord}: already published, the repository refuses a second upload: take a new version"]
+        return []
+    problems = [p for found in each(one, read_manifest(manifest)) for p in found]
     finish(problems, f"absent: no artifact has the version yet ({repo})")
 
 
@@ -226,13 +234,13 @@ def keeps(manifest, stage_dir, repo, allowed_file):
         elif line:
             sys.exit(f"{allowed_file}: not 'artifact feature' or 'artifact feature moved-to other': {' '.join(line)}")
     staged = {split(c)[1] for c in read_manifest(manifest)}
-    problems = []
-    for coord in read_manifest(manifest):
+    def one(coord):
+        problems = []
         group, artifact, version = split(coord)
         path = f"{group.replace('.', '/')}"
         status, body = fetch(f"{repo}/{path}/{artifact}/maven-metadata.xml", token, 3)
         if status != 200:
-            continue
+            return []
         older = sorted((v for v in re.findall(r"<version>([^<]+)</version>", body.decode("utf-8", "replace")) if v != version), key=version_key)
         def ours_load(art):
             module = os.path.join(stage_dir, path, art, version, f"{art}-{version}.module")
@@ -253,18 +261,21 @@ def keeps(manifest, stage_dir, repo, allowed_file):
                     problems += moved_checks(artifact, gone, old, moved[(artifact, gone)], staged, version, stage_dir, path, repo, token)
                 elif (artifact, gone) not in allowed:
                     problems.append(f"{artifact}: {old} had {gone}, {version} has not (if intended, name it in {allowed_file} with the reason)")
+        return problems
+
+    problems = [p for found in each(one, read_manifest(manifest)) for p in found]
     finish(sorted(set(problems)), f"keeps: nothing the last {RELEASES_COMPARED} releases offered is lost, but what {allowed_file} allows")
 
 
 def remote(manifest, stage_dir, repo):
     token = os.environ.get("ISYCAT_REPO_MASTER_TOKEN", "")
-    problems = []
-    for coord in read_manifest(manifest):
+    def one(coord):
+        problems = []
         group, artifact, version = split(coord)
         status, body = fetch(f"{repo}/{group.replace('.', '/')}/{artifact}/maven-metadata.xml", token, 9)
         if status != 200 or f"<version>{version}</version>" not in body.decode("utf-8", "replace"):
             problems.append(f"{coord}: maven-metadata.xml on {repo} does not list {version} (answered {status})")
-            continue
+            return problems
         base = os.path.join(stage_dir, directory(coord))
         for name in sorted(os.listdir(base)):
             if name.endswith((".md5", ".sha1", ".sha256", ".sha512")) or name == "maven-metadata.xml":
@@ -274,6 +285,9 @@ def remote(manifest, stage_dir, repo):
                 problems.append(f"{coord} {name}: the repository answered {status}")
             elif hashlib.sha256(served).hexdigest() != sha256(os.path.join(base, name)):
                 problems.append(f"{coord} {name}: the repository serves other bytes than were staged")
+        return problems
+
+    problems = [p for found in each(one, read_manifest(manifest)) for p in found]
     finish(problems, f"remote: the repository serves all {len(read_manifest(manifest))} artifacts at their version, byte for byte as staged ({repo})")
 
 
