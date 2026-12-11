@@ -54,11 +54,16 @@ jobs:
             # The library is made only of the crate (ditto-ide-native) and the host's build logic (its version in the
             # catalog, its plugin in settings.gradle.kts): built once for those, then taken as built (an Intel Mac took 7
             # of a publish's 21 minutes making it again, 12-11).
+            - name: The host's build logic the library is built with
+              id: host
+              shell: bash
+              run: echo "version=$(sed -n 's/^editor-module-host *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+
             - uses: actions/cache@v4
               id: native
               with:
                   path: ditto-ide-native/build/native
-                  key: ditto-ide-native-${{ matrix.runner }}-${{ hashFiles('ditto-ide-native/**', 'gradle/libs.versions.toml', 'settings.gradle.kts') }}
+                  key: ditto-ide-native-${{ matrix.runner }}-${{ steps.host.outputs.version }}-${{ hashFiles('ditto-ide-native/**', 'settings.gradle.kts') }}
 
             - uses: actions/setup-java@v4
               if: steps.native.outputs.cache-hit != 'true'
@@ -66,8 +71,18 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
 
+            # Where the library is made again (a new host, a changed crate): Gradle warm, and Cargo's builds of the
+            # crates it depends on kept (Cargo rebuilds what changed), as an Intel Mac took 8 minutes cold.
             - uses: gradle/actions/setup-gradle@v4
               if: steps.native.outputs.cache-hit != 'true'
+              with:
+                  cache-read-only: false
+
+            - uses: actions/cache@v4
+              if: steps.native.outputs.cache-hit != 'true'
+              with:
+                  path: ditto-ide-native/build/cargo
+                  key: ditto-ide-native-cargo-${{ matrix.runner }}-${{ hashFiles('ditto-ide-native/src/native/Cargo.lock', 'ditto-ide-native/src/native/rust-toolchain.toml') }}
 
             - name: Native IDE library
               if: steps.native.outputs.cache-hit != 'true'
