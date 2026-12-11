@@ -125,6 +125,9 @@ def staged_files(stage, coord):
     pom = os.path.join(base, f"{artifact}-{version}.pom")
     module = os.path.join(base, f"{artifact}-{version}.module")
     check_file(pom, f"{coord} pom", problems)
+    # A Gradle plugin's marker (<id>.gradle.plugin) is its pom alone, as every release of it has been.
+    if artifact.endswith(".gradle.plugin"):
+        return problems, []
     named = []
     if check_file(module, f"{coord} module metadata", problems):
         meta = json.load(open(module, encoding="utf-8"))
