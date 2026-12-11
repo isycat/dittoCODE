@@ -139,7 +139,10 @@ function Step([string]$name, [string]$command, [string]$out, [string]$gate, [str
         while (-not $s.MainEnded) {
             if ($session.HasExited) { exit 0 }
             Status $dev
-            $why = & $gate $false; if ($why) { $s.Terminate($why); $result = "stopped $why"; break }
+            $why = & $gate $false
+            # A builder that knows nothing of this one can start the same head after it: this one gives the head up.
+            if (-not $why) { $why = Other $dev }
+            if ($why) { $s.Terminate($why); $result = "stopped $why"; break }
             if ((Get-Date) -gt $until) { $s.Terminate("over $minutes minutes"); $result = 'failed timeout'; break }
             Start-Sleep 5
         }
