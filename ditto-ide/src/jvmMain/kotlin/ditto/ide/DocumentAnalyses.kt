@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEvent
@@ -298,6 +300,9 @@ private class KotlinDocumentAnalysis(
     override fun onBlur() = intentions.close()
 }
 
+/** How long the caret rests before the uses of the name under it are asked for, in milliseconds. */
+private const val USES_PAUSE_MILLIS = 40L
+
 /** How long the text rests before the names before its arguments are asked for again, in milliseconds. */
 private const val HINT_PAUSE_MILLIS = 150L
 
@@ -311,7 +316,9 @@ private class RustDocumentAnalysis(
     private val editor: CodeEditor = document.editor
     private val completion = RustCompletion(editor, document, scope)
     private val renaming = InPlaceRename(editor, document, documents, scope, RustRename(editor, document, documents, scope))
-    private val intentionSource = RustIntentionSource(editor, document, documents)
+    // Counts the times rust-analyzer's reading of the file changed (its problems came): what the actions and the uses at the caret follow.
+    private var readings by androidx.compose.runtime.mutableIntStateOf(0)
+    private val intentionSource = RustIntentionSource(editor, document, documents) { readings }
     private val intentions = IntentionsUi(editor, document, documents, scope, intentionSource) { completion.open != null || renaming.renaming != null }
     private val refactoring = RustRefactoring(editor, document, scope, intentionSource) { renaming.start() }
 
@@ -320,6 +327,36 @@ private class RustDocumentAnalysis(
         LaunchedEffect(completion) { completion.follow() }
         LaunchedEffect(renaming) { renaming.follow() }
         LaunchedEffect(intentions) { intentions.follow() }
+        // The uses of the name at the caret, read and written, with a tick for each on the scrollbar, as Kotlin's are.
+        LaunchedEffect(editor, document.file) {
+            val file = document.file.path
+            snapshotFlow { Triple(editor.primary, editor.revision, readings) to (CodeThemes.current to editor.colouredByKeys) }.collectLatest { (state, theme) ->
+                val (primary, revision, _) = state
+                if (!primary.empty) {
+                    editor.markOver(emptyMap())
+                    editor.uses = null
+                    marks.stripes = emptyList()
+                    return@collectLatest
+                }
+                // Rested on in real time (keys held down move the caret fast), whatever clock the interface's own coroutines keep.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(USES_PAUSE_MILLIS) }
+                val server = RustAnalyzer.running(file) ?: return@collectLatest
+                // No answer is none: marks of the name the caret left must not stay.
+                val found = server.uses(file, primary.caret).orEmpty()
+                if (editor.revision != revision) return@collectLatest
+                val buffer = editor.buffer
+                val uses = found.map { ditto.ide.code.kotlin.KotlinOccurrences.Occurrence(buffer.offsetOf(buffer.clamp(it.start)), buffer.offsetOf(buffer.clamp(it.end)), it.write) }.sortedBy { it.start }
+                // Marked by a theme's keys where it colours by them; painted in its word highlight where a grammar colours the text.
+                if (theme.second) {
+                    editor.uses = null
+                    editor.markOver(ditto.ide.code.kotlin.KotlinOccurrences.byLine(uses, buffer::placeOf))
+                } else {
+                    editor.markOver(emptyMap())
+                    editor.uses = ditto.ide.code.FoundMatches(uses.map { it.start }.toIntArray(), uses.map { it.end }.toIntArray(), -1, revision)
+                }
+                marks.stripes = uses.map { use -> ditto.ide.code.CodeStripe(buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrences.keyOf(use)) }
+            }
+        }
         LaunchedEffect(editor, document.file) {
             val file = document.file.path
             var said: String? = null
@@ -339,7 +376,7 @@ private class RustDocumentAnalysis(
                                     val buffer = editor.buffer
                                     marks.problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
                                     document.hasErrors = found.any { it.error }
-                                    intentionSource.readings++
+                                    readings++
                                 }
                             }
                             // The names before arguments, asked for a moment after the text stops changing, and again as it says they changed.

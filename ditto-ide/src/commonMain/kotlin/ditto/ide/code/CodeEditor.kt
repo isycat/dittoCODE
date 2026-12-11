@@ -224,6 +224,13 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
         styleRevision++
     }
 
+    /**
+     * The uses of the name at the caret, as offsets of the text at their revision, which the view paints in the theme's word
+     * highlight where the text is not coloured by keys (a VS Code theme's grammar colours it), as a theme's keys mark them
+     * otherwise ([markOver]). Taken away by the next edit, as marks are. Null for none.
+     */
+    var uses: FoundMatches? by mutableStateOf(null)
+
     /** The find bar's matches the view paints, of the text as it stood at their [FoundMatches.revision]; null for none. */
     var found: FoundMatches? by mutableStateOf(null)
         private set

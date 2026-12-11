@@ -1501,6 +1501,14 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             fill(skia, palette.selection, shift + laid.x(a), top, shift + x1, top + lh)
         }
         found?.get(line)?.let { matches -> drawFound(skia, line, matches, laid, top, shift, from, to, palette) }
+        // The uses of the name at the caret, where the theme's keys do not mark them (a grammar colours the text).
+        editor.uses?.takeIf { it.revision == editor.revision && !editor.colouredByKeys }?.on(editor.buffer, line, line)?.let { uses ->
+            for ((start, end, _) in uses) {
+                val a = if (start.line == line) max(start.column, from) else from
+                val b = if (end.line == line) min(end.column, to) else to
+                if (b > a) fill(skia, palette.wordHighlight, shift + laid.x(a), top, shift + laid.x(b), top + lineHeight)
+            }
+        }
         if (guides) indentGuides(skia, line, top, textLeft - editor.scrollX, palette)
         skia.save()
         if (!lastSegment || segment > 0) skia.clipRect(org.jetbrains.skia.Rect.makeLTRB(shift + laid.xStart(from) - 1f, top, if (lastSegment) width else shift + laid.xStart(to), top + lh))

@@ -293,6 +293,27 @@ class RustDocumentTest {
     }
 
     @Test
+    fun theUsesOfTheNameAtTheCaretAreMarkedAndClearedAsTheCaretLeaves() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let n = 1;\n    drop(n + n);\n    drop(n);\n\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file)?.loaded?.value == true }
+            // The caret on the first use: the declaration and the three uses are marked, a tick for each .
+            ditto.ide.code.onUi { document.editor.selectOne(Place(2, 9)) }
+            scene.renderAsWorkComes("the uses of n marked", said = notes) { document.commands.marks.stripes.size == 4 }
+            assertEquals(listOf(1, 2, 2, 3), document.commands.marks.stripes.map { it.line }.sorted())
+            // Painted in the theme's word highlight (this theme is a VS Code one, whose grammar colours Rust), the four ranges on their lines.
+            val painted = assertNotNull(document.editor.uses)
+            assertEquals(listOf(1 to 8, 2 to 9, 2 to 13, 3 to 9), painted.on(document.editor.buffer, 0, 5).map { it.first.line to it.first.column })
+            // The caret on an empty line: none.
+            ditto.ide.code.onUi { document.editor.selectOne(Place(4, 0)) }
+            scene.renderAsWorkComes("the marks cleared", said = notes) { document.commands.marks.stripes.isEmpty() }
+        }
+    }
+
+    @Test
     fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
         val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))
         first.close()

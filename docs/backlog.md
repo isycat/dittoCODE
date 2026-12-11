@@ -441,13 +441,14 @@ blocks, lands and is built.
 - id: IDE-109
   title: Uses of the Rust name at the caret are marked
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'textDocument/documentHighlight marks the uses of the name at the caret and their scrollbar ticks (DocumentMarks.stripes), as Kotlin''s do.'
   accept: 'RustDocumentTest: caret on a local marks its three uses; moving off clears them.'
+  progress: '12-11: textDocument/documentHighlight at the caret (a short rest first) marks the uses and a scrollbar tick for each (DocumentMarks.stripes), cleared as the caret leaves or selects. Under a theme whose grammar colours Rust (every VS Code theme, her default GitHub Dark Default) the marks cannot go through keys (CodeEditor.colouredByKeys is false, so Kotlin''s markOver is a no-op there), so the view paints them in the theme''s word highlight (CodeEditor.uses, drawn as the find bar''s matches are); under a JetBrains scheme the same keys as Kotlin''s. Looked at: four n marked on a fixture in GitHub Dark Default. Ticks show where the theme styles the key, as Kotlin''s. RustDocumentTest: caret on a local marks its declaration and three uses, an empty line clears them. Left: CI, her PC.'
 - id: IDE-110
   title: Usage counts above Rust declarations
   area: ide

@@ -81,6 +81,9 @@ object RustAnalyzer {
         val fix: Boolean get() = kind == "quickfix" || kind.startsWith("quickfix.")
     }
 
+    /** A use of the name at the caret, from [start] to [end]: [write] where it is written (the protocol's kind 3), else read. */
+    class Use(val start: Place, val end: Place, val write: Boolean)
+
     /** A name shown before an argument at [place], as `width:` (rust-analyzer's parameter-name inlay hint). */
     class Hint(val place: Place, val text: String)
 
@@ -736,6 +739,22 @@ object RustAnalyzer {
                 }
             }
             return (edit["changes"] as? JsonObject).orEmpty().mapNotNull { (uri, edits) -> Change.Text(fileOf(uri) ?: return@mapNotNull null, editsOf(edits.jsonArray)) }
+        }
+
+        /**
+         * The uses in [file] of what the name at [place] stands for, the declaration among them (`textDocument/documentHighlight`);
+         * null where it gave no answer or the caret is on no name.
+         */
+        suspend fun uses(file: Path, place: Place): List<Use>? {
+            if (!started()) return null
+            val answer = server!!.request("textDocument/documentHighlight", at(file, place)) as? JsonArray
+            note("uses ${file.fileName} $place: ${answer?.size ?: "none"}")
+            if (answer == null) return null
+            return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val range = o["range"]?.jsonObject ?: return@mapNotNull null
+                Use(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), (o["kind"] as? JsonPrimitive)?.intOrNull == 3)
+            }
         }
 
         /**

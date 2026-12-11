@@ -1,8 +1,5 @@
 package ditto.ide
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import ditto.ide.code.BulbKind
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Place
@@ -18,14 +15,13 @@ import toolkit.files.path
  */
 class RustIntentionSource(
     private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments,
+    /** What changes as rust-analyzer's reading of the file does (its problems), which asks for the actions again; read where the interface follows it. */
+    private val reading: () -> Any?,
 ) : IntentionSource<RustAnalyzer.CodeAction> {
-    /** Counts the times its reading of the file changed (its problems), which asks for the actions again. */
-    var readings by mutableIntStateOf(0)
-
     // Answers come once it has read the workspace and for the text it has been told: a caret rested a moment on is asked.
     override val pause: Long get() = 60
 
-    override fun trigger(): Any? = readings
+    override fun trigger(): Any? = reading()
 
     override fun text(action: RustAnalyzer.CodeAction) = action.title
 
