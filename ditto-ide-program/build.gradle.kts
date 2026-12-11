@@ -14,6 +14,10 @@ kotlin {
     for (target in listOf(linuxX64(), mingwX64(), macosArm64())) target.binaries.executable(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)) {
         entryPoint = "ditto.ide.app.main"
         baseName = "ditto-ide"
+        // LLVM optimises the whole program once, in its link-time pipeline (lto<O3>), not also before it: Kotlin/Native's
+        // default runs default<O3> over the same whole-program module first, which took 2 of the release link's 6.5
+        // minutes on a Windows PC (12-11) for no measured difference in the program (start, CPU time drawing a large file).
+        freeCompilerArgs += "-Xllvm-module-passes=globaldce"
         // No console window beside it on Windows.
         ditto.gradle.WindowedProgram.apply(this)
         // The Windows program links on Windows, where it is packaged and run: linked on Linux it took CI's build five
