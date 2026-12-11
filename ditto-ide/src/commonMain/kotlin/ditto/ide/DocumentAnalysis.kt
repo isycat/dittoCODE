@@ -62,6 +62,9 @@ interface DocumentAnalysis {
     /** Lists the implementations of the class, interface or member named at a place, or goes to the one there is. */
     val goToImplementation: ((Place) -> Unit)? get() = null
 
+    /** Shows the recursive expansion of the macro call at a place; null where the language has no macros. */
+    val expandMacro: ((Place) -> Unit)? get() = null
+
     /** The file's declarations as a tree, for File Structure; null where the language cannot say. */
     val structure: (suspend () -> List<StructureNode>)? get() = null
 
@@ -96,6 +99,9 @@ interface DocumentAnalysis {
 
     /** What Parameter Info shows now; null while it is closed. */
     val parameterInfoShown: ParameterInfo? get() = null
+
+    /** The macro expansion shown now; null while none is. */
+    val macroExpansionShown: MacroExpansion? get() = null
 
     /** The bulb on the caret's line, where it has actions. */
     val bulb: CodeBulb? get() = null

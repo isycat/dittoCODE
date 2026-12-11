@@ -407,6 +407,29 @@ class RustDocumentTest {
     }
 
     @Test
+    fun expandMacroShowsTheExpandedBodyAndEscapeClosesIt() {
+        Files.writeString(dir.resolve("src/main.rs"), "macro_rules! square {\n    (\$x:expr) => {\n        \$x * \$x\n    };\n}\n\nfn main() {\n    let _ = square!(3);\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file.path)).loaded.first { it } } }
+            ditto.ide.code.onUi {
+                document.editor.selectOne(Place(7, 12))
+                assertNotNull(document.commands.expandMacro)(Place(7, 12))
+            }
+            scene.renderUntil("the expansion") { document.commands.macroExpansionShown() != null }
+            val shown = assertNotNull(document.commands.macroExpansionShown())
+            assertEquals("square", shown.name)
+            assertEquals("3*3", shown.code.filter { !it.isWhitespace() })
+            scene.save(scene.render(), java.nio.file.Path.of("build/expand-macro/rust.png"))
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            scene.renderUntil("closed") { document.commands.macroExpansionShown() == null }
+            // Alt+Enter's list offers it on the call, as RustRover's does.
+            ditto.ide.code.onUi { assertNotNull(document.commands.showIntentions)() }
+            scene.renderUntil("offered in the list") { document.commands.intentionsOffered()?.contains("Show recursive expansion of square!") == true }
+        }
+    }
+
+    @Test
     fun aFunctionUsedTwiceShowsItsCountAboveItAndAClickListsTheUses() {
         Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn unused() {}\n\nfn main() {\n    let a = add_one(1);\n    let b = add_one(a);\n    drop(b);\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))

@@ -529,13 +529,14 @@ blocks, lands and is built.
 - id: IDE-120
   title: 'Expand macro in Rust'
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 1
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). An action (Alt+Enter''s list and the editor menu) on a macro call shows its expansion, as rust-analyzer''s rust-analyzer/expandMacro gives it, read-only, Rust-coloured, in a popup the size of its text.'
   accept: 'A macro_rules call shows its expanded body.'
+  progress: '12-11: on a macro call, Alt+Enter''s list ends with "Show recursive expansion of <name>!" (as RustRover''s) and the editor menu has Expand Macro: rust-analyzer''s rust-analyzer/expandMacro shown under the call''s line on the code''s own background, coloured as Rust, as wide and tall as its code up to 760 by 480 dp then scrolled, selectable to copy; it closes on Esc, a press outside, or as the caret or text moves (MacroExpansionState; RustDocumentTest). Left: her PC.'
 - id: IDE-121
   title: 'Type hints after let in Rust and Kotlin'
   area: ide

@@ -1331,6 +1331,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 introduceVariable = analysis?.introduceVariable, extractFunction = analysis?.extractFunction, inline = analysis?.inline,
                 find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
                 findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },
+                expandMacro = analysis?.expandMacro,
                 fileStructure = (analysis?.structure ?: outline(editor))?.let { find -> { documents.structure.open(editor, find) } },
                 goToSymbol = documents.symbols?.let { symbols -> { symbols.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) } },
                 complete = analysis?.complete
@@ -1338,6 +1339,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 showIntentions = analysis?.showIntentions, intentionsUsable = { analysis?.intentionsUsable == true },
                 findShown = { find.visible },
                 intentionsOffered = { analysis?.intentionsOffered }, parameterInfoShown = { analysis?.parameterInfoShown },
+                macroExpansionShown = { analysis?.macroExpansionShown },
                 bulb = { analysis?.bulb },
                 marks = marks,
                 offered = {

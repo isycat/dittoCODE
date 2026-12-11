@@ -15,6 +15,8 @@ import toolkit.files.path
  */
 class RustIntentionSource(
     private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments,
+    /** Shows the expansion of the macro call at a place, which the list offers on one. */
+    private val expand: (Place) -> Unit = {},
     /** What changes as rust-analyzer's reading of the file does (its problems), which asks for the actions again; read where the interface follows it. */
     private val reading: () -> Any?,
 ) : IntentionSource<RustAnalyzer.CodeAction> {
@@ -29,11 +31,18 @@ class RustIntentionSource(
 
     override suspend fun at(caret: Place, analyse: Boolean): List<RustAnalyzer.CodeAction>? {
         val server = RustAnalyzer.running(document.file.path) ?: return null
-        // Fixes of problems come first, as IntelliJ lists them; each kind in rust-analyzer's own order.
-        return server.codeActions(document.file.path, caret).sortedBy { !it.fix }
+        // Fixes of problems come first, as IntelliJ lists them; each kind in rust-analyzer's own order; on a macro call,
+        // showing its expansion last, as RustRover lists it.
+        val actions = server.codeActions(document.file.path, caret).sortedBy { !it.fix }
+        val macro = server.expandMacro(document.file.path, caret) ?: return actions
+        return actions + RustAnalyzer.CodeAction("Show recursive expansion of ${macro.first}!", EXPAND, false, kotlinx.serialization.json.JsonObject(emptyMap()))
     }
 
     override suspend fun change(action: RustAnalyzer.CodeAction, text: String, caret: Place): IntentionChange? {
+        if (action.kind == EXPAND) {
+            expand(caret)
+            return null
+        }
         val made = made(action, text, caret) ?: return null
         return IntentionChange(made.edits.map { CodeEditor.Replacement(it.from, it.to, it.text) }, made.caret, made.anchor)
     }
@@ -83,6 +92,11 @@ class RustIntentionSource(
         var start = 0
         for (i in 0 until offset.coerceIn(0, text.length)) if (text[i] == '\n') { line++; start = i + 1 }
         return Place(line, offset.coerceIn(0, text.length) - start)
+    }
+
+    private companion object {
+        /** The kind of the action that shows a macro call's expansion, the editor's own, not rust-analyzer's. */
+        const val EXPAND = "ditto.expandMacro"
     }
 }
 

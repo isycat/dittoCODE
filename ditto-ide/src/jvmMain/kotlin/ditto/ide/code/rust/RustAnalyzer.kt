@@ -799,6 +799,15 @@ object RustAnalyzer {
             }
         }
 
+        /** The recursive expansion of the macro call round [place] (`rust-analyzer/expandMacro`): its name and code; null where it is in none. */
+        suspend fun expandMacro(file: Path, place: Place): Pair<String, String>? {
+            if (!started()) return null
+            val answer = server!!.request("rust-analyzer/expandMacro", at(file, place)) as? JsonObject ?: return null
+            // Its name as rust-analyzer gives it, `square!`, without the `!`.
+            val name = answer["name"]?.jsonPrimitive?.contentOrNull?.removeSuffix("!") ?: return null
+            return name to (answer["expansion"]?.jsonPrimitive?.contentOrNull ?: return null)
+        }
+
         /** A declaration of a file as `textDocument/documentSymbol` gives it, the declarations in it as its [children]. */
         class Outline(val name: String, val detail: String?, val kind: Int, val at: Place, val start: Place, val end: Place, val children: List<Outline>)
 
