@@ -81,6 +81,9 @@ object RustAnalyzer {
         val fix: Boolean get() = kind == "quickfix" || kind.startsWith("quickfix.")
     }
 
+    /** A name shown before an argument at [place], as `width:` (rust-analyzer's parameter-name inlay hint). */
+    class Hint(val place: Place, val text: String)
+
     /**
      * An edit: [text] in place of [from] to [to]. An edit rust-analyzer gives as a snippet is [text] as it reads, and where the
      * caret goes in it ([stop], the first tab stop's offsets in [text], selected: the name a refactoring has made, to be renamed).
@@ -141,6 +144,21 @@ object RustAnalyzer {
      */
     private val CLIENT_SETTINGS = buildJsonObject {
         putJsonObject("completion") { putJsonObject("callable") { put("snippets", "add_parentheses") } }
+        // Hints before arguments are all the editor shows, as Kotlin's are: the others are not worked out.
+        putJsonObject("inlayHints") {
+            putJsonObject("parameterHints") { put("enable", true) }
+            putJsonObject("typeHints") { put("enable", false) }
+            putJsonObject("chainingHints") { put("enable", false) }
+            putJsonObject("closingBraceHints") { put("enable", false) }
+            putJsonObject("bindingModeHints") { put("enable", false) }
+            putJsonObject("lifetimeElisionHints") { put("enable", "never") }
+            putJsonObject("closureReturnTypeHints") { put("enable", "never") }
+            putJsonObject("discriminantHints") { put("enable", "never") }
+            putJsonObject("genericParameterHints") { putJsonObject("lifetime") { put("enable", false) }; putJsonObject("type") { put("enable", false) }; putJsonObject("const") { put("enable", false) } }
+            putJsonObject("implicitDrops") { put("enable", false) }
+            putJsonObject("expressionAdjustmentHints") { put("enable", "never") }
+            putJsonObject("rangeExclusiveHints") { put("enable", false) }
+        }
     }
 
     /** The kinds of code action the editor takes, as the protocol names them. */
@@ -384,6 +402,7 @@ object RustAnalyzer {
                                     }
                                 }
                             }
+                            putJsonObject("inlayHint") { put("dynamicRegistration", false) }
                             putJsonObject("publishDiagnostics") { put("relatedInformation", false); put("versionSupport", true) }
                             // Its own problems are asked for, as VS Code's client asks: then a file opened before the
                             // workspace loaded gets them once it has, at its refresh, which a published file never did.
@@ -398,6 +417,7 @@ object RustAnalyzer {
                             put("configuration", true)
                             put("workspaceFolders", true)
                             putJsonObject("diagnostics") { put("refreshSupport", true) }
+                            putJsonObject("inlayHint") { put("refreshSupport", true) }
                         }
                         putJsonObject("window") { put("workDoneProgress", true) }
                         putJsonObject("experimental") {
@@ -537,7 +557,11 @@ object RustAnalyzer {
             })?.cancel()
         }
 
+        /** Counts the times it said its hints changed (the workspace loaded, a build script ran): they are asked for again. */
+        val hintsRefreshed = MutableStateFlow(0)
+
         private fun asked(method: String, params: JsonElement?): JsonElement? = when (method) {
+            "workspace/inlayHint/refresh" -> { hintsRefreshed.value += 1; JsonNull }
             // rust-analyzer's own section gets what the editor itself needs; every other setting stays as rust-analyzer has it.
             // Its reading changed (the workspace loaded, a build script ran): every open file asked again.
             "workspace/diagnostic/refresh" -> { for (file in versions.keys) ask(file); JsonNull }
@@ -712,6 +736,29 @@ object RustAnalyzer {
                 }
             }
             return (edit["changes"] as? JsonObject).orEmpty().mapNotNull { (uri, edits) -> Change.Text(fileOf(uri) ?: return@mapNotNull null, editsOf(edits.jsonArray)) }
+        }
+
+        /**
+         * The names it shows before the arguments in [file] from [from] to [to] (`textDocument/inlayHint`, those of the parameter
+         * kind), in order; null where it gave no answer. The label, as `width:`, is as it draws it, ended by a colon.
+         */
+        suspend fun parameterHints(file: Path, from: Place, to: Place): List<Hint>? {
+            if (!started()) return null
+            val asked = buildJsonObject {
+                put("textDocument", document(file))
+                putJsonObject("range") { put("start", LanguageServer.position(from)); put("end", LanguageServer.position(to)) }
+            }
+            val answer = server!!.request("textDocument/inlayHint", asked) as? JsonArray ?: return null
+            return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                if ((o["kind"] as? JsonPrimitive)?.intOrNull != 2) return@mapNotNull null
+                val label = when (val l = o["label"]) {
+                    is JsonPrimitive -> l.content
+                    is JsonArray -> l.joinToString("") { (it as? JsonObject)?.get("value")?.jsonPrimitive?.contentOrNull.orEmpty() }
+                    else -> return@mapNotNull null
+                }.trim()
+                Hint(LanguageServer.place(o["position"]!!), if (label.endsWith(":")) label else "$label:")
+            }
         }
 
         /**

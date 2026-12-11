@@ -1328,6 +1328,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 findShown = { find.visible },
                 intentionsOffered = { analysis?.intentionsOffered },
                 bulb = { analysis?.bulb },
+                marks = marks,
                 offered = {
                     analysis?.offered
                         ?: tomlCompletion?.open?.offers?.map { it.label } ?: wordCompletion?.open?.offers?.map { it.text }

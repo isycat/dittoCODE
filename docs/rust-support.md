@@ -21,7 +21,7 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 | Rename | yes, a dialog | yes, in place | in place, as Kotlin's Shift+F6, rust-analyzer's edits, a module's file renamed with it (IDE-105) | same |
 | Actions and quick fixes (Alt+Enter, the bulb) | yes | yes | Kotlin's list and bulb, rust-analyzer's code actions (IDE-106) | same |
 | Extract function, introduce variable, inline | yes (assists) | yes | Kotlin's keys, rust-analyzer's assists, the new name renamed in place (IDE-107) | same |
-| Parameter names before arguments | yes | yes | no | as Kotlin's (IDE-108) |
+| Parameter names before arguments | yes | yes | rust-analyzer's parameter hints, drawn as Kotlin's (IDE-108) | same |
 | Uses of the name at the caret marked | yes | yes | no | as Kotlin's (IDE-109) |
 | Usage counts above declarations | code lens, off by default | yes | no | as Kotlin's (IDE-110) |
 | Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | grammar only | the theme's semantic colours (IDE-111) |
@@ -100,5 +100,6 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
   check never reaches is not reached. `BuildCauseTest`: a failing build script is the one cause, and no error follows.
 - `RustDocumentTest`: an unresolved name shows the red bulb, Alt+Enter offers its import and choosing it adds the `use` line (undone in one step).
 - `RustDocumentTest`: extract function, introduce variable and inline give rust-analyzer's code; the new name is typed at both its uses and Enter gives it.
+- `RustDocumentTest`: `height:` shows before an argument and nothing before one named as its parameter.
 - `RustDocumentTest`: Find Usages lists a function's uses in two files and opens the chosen one, its name selected.
 - They run on the shipped rust-analyzer; left out where there is none.

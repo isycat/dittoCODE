@@ -277,6 +277,22 @@ class RustDocumentTest {
     }
 
     @Test
+    fun theNameOfAParameterShowsBeforeItsArgumentAndNotBeforeOneNamedAsIt() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn f(width: u32, height: u32) -> u32 {\n    width * height\n}\n\nfn main() {\n    let width = 3;\n    drop(f(width, 4));\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("a name before the argument 4", said = notes) { document.commands.marks.hints.toList().isNotEmpty() }
+            // `width:` is not shown before `width`, which is named as its parameter; `height:` before 4 is, as Kotlin's `name:`.
+            assertEquals(listOf(Place(6, 18) to "height:"), document.commands.marks.hints.toList().map { it.place to it.text })
+            // It moves with the text typed before it.
+            ditto.ide.code.onUi { document.editor.buffer.replace(Place(6, 4), Place(6, 4), " ") }
+            assertEquals(listOf(Place(6, 19) to "height:"), document.commands.marks.hints.toList().map { it.place to it.text })
+        }
+    }
+
+    @Test
     fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
         val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))
         first.close()

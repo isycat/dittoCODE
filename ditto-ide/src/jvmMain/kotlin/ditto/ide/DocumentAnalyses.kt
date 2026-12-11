@@ -298,6 +298,9 @@ private class KotlinDocumentAnalysis(
     override fun onBlur() = intentions.close()
 }
 
+/** How long the text rests before the names before its arguments are asked for again, in milliseconds. */
+private const val HINT_PAUSE_MILLIS = 150L
+
 /** Rust, as rust-analyzer analyses it: its problems as it publishes them, completion, hover, go to definition, Find Usages and Rename. */
 private class RustDocumentAnalysis(
     private val document: CodeDocument,
@@ -339,6 +342,18 @@ private class RustDocumentAnalysis(
                                     intentionSource.readings++
                                 }
                             }
+                            // The names before arguments, asked for a moment after the text stops changing, and again as it says they changed.
+                            val hinting = launch {
+                                kotlinx.coroutines.flow.combine(snapshotFlow { editor.revision }, server.loaded, server.hintsRefreshed) { revision, loaded, _ -> revision to loaded }.collectLatest { (revision, loaded) ->
+                                    if (!loaded) return@collectLatest
+                                    // Rested in real time, whatever clock the interface's own coroutines keep.
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(HINT_PAUSE_MILLIS) }
+                                    val buffer = editor.buffer
+                                    val found = server.parameterHints(file, Place.START, buffer.end) ?: return@collectLatest
+                                    if (editor.revision != revision) return@collectLatest
+                                    marks.hints = ditto.ide.code.anchoredHints(found.map { ditto.ide.code.CodeHint(buffer.clamp(it.place), it.text) })
+                                }
+                            }
                             // A build that cannot run is said once, by its cause, as a Gradle build that cannot be read is.
                             val telling = launch {
                                 server.cause.collect { found ->
@@ -348,12 +363,14 @@ private class RustDocumentAnalysis(
                             server.ended()
                             saving.cancel()
                             showing.cancel()
+                            hinting.cancel()
                             telling.cancel()
                         }
                     } finally {
                         listening.close()
                         server.closed(file)
                         marks.problems = ditto.ide.code.Anchored.none()
+                        marks.hints = ditto.ide.code.Anchored.none()
                         document.hasErrors = false
                     }
                 }

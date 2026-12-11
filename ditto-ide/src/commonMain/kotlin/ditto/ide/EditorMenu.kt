@@ -41,6 +41,8 @@ class CodeCommands(
     val intentionsOffered: () -> List<String>? = { null },
     /** The light bulb shown on the caret's line, where there is one. */
     val bulb: () -> ditto.ide.code.CodeBulb? = { null },
+    /** What the analysis has marked in the text now: problems, hints, usage counts, the uses of the name at the caret. */
+    val marks: DocumentMarks = DocumentMarks(),
 )
 
 /**

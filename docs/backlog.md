@@ -430,13 +430,14 @@ blocks, lands and is built.
 - id: IDE-108
   title: Parameter names before arguments in Rust
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'rust-analyzer''s inlay hints of parameter kind as DocumentMarks.hints, with Kotlin''s looks and rules.'
   accept: 'RustDocumentTest: a call to fn f(width: u32) shows width: before its argument; a variable named width shows none.'
+  progress: '12-11: rust-analyzer''s parameter-kind inlay hints (textDocument/inlayHint over the file, a moment after the text rests and again at its workspace/inlayHint/refresh) are DocumentMarks.hints, drawn and moved with edits as Kotlin''s; only parameter hints are worked out (the other kinds are off in its settings). RustDocumentTest: f(width, 4) shows height: before 4 and nothing before width, and the hint moves with text typed before it. Left: CI, her PC; the whole file is asked for, not its visible lines.'
 - id: IDE-109
   title: Uses of the Rust name at the caret are marked
   area: ide
