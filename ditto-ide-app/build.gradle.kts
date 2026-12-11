@@ -371,6 +371,8 @@ val nativeImage by tasks.registering(Sync::class) {
             rename("ditto_ide_native\\.dll", "ditto-ide-native.dll")
         }
         from(rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")) { into("ditto/ide") }
+        // Its mark, which the window wears (ditto.ide.app.WindowIcon): the launcher's own icon's picture.
+        from(dittoCodeIcons) { include("dittocode.png") }
         val archives = objects.newInstance<NativeArchives>().archives
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }
     } else {
@@ -380,6 +382,7 @@ val nativeImage by tasks.registering(Sync::class) {
         from(project(":ditto-ide-program").layout.buildDirectory.dir("bin/linuxX64/releaseExecutable")) {
             rename("ditto-ide\\.kexe", "ditto-ide-native")
         }
+        from(dittoCodeIcons) { include("dittocode.png") }
     }
     into(layout.buildDirectory.dir("native-image"))
 }

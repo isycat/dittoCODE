@@ -1,48 +1,45 @@
 package ditto.ide.app
 
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.geometry.CornerRadius
-import org.jetbrains.skia.Font
-import org.jetbrains.skia.FontMgr
-import org.jetbrains.skia.FontStyle
-import org.jetbrains.skia.Paint
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.painter.Painter
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.MipmapMode
+import org.jetbrains.skia.Rect
+import toolkit.files.programDirectory
+import toolkit.files.systemFiles
 
 /**
- * dittoCODE's mark as the window's icon, drawn as the JVM's logo is (DittoCode.logo): a bold C in the accent on its
- * round-cornered tile, the glyph centred by the font's metrics. It needs no composition, so the window wears it before
- * its first frame, and it is drawn at whatever size the system asks.
+ * dittoCODE's mark as the window's icon: `dittocode.png`, which the build draws from the same mark as the launcher's icon
+ * (DittoCodeIcons) and puts beside the program, so the window wears what the executable wears, on every system and
+ * whatever fonts it has. It needs no composition, so the window wears it before its first frame; it is drawn at whatever
+ * size the system asks, smoothed down from the picture's.
  */
-internal object WindowIcon : Painter() {
-    override val intrinsicSize: Size = Size(256f, 256f)
-
-    private val tile = Color(0xFF000000 or DittoCodeBrand.TILE.toLong())
-    private val accent = Color(0xFF000000 or DittoCodeBrand.ACCENT.toLong())
+internal class WindowIcon private constructor(private val picture: Image) : Painter() {
+    override val intrinsicSize: Size = Size(picture.width.toFloat(), picture.height.toFloat())
 
     override fun DrawScope.onDraw() {
-        val side = size.width
-        drawRoundRect(tile, cornerRadius = CornerRadius(side * DittoCodeBrand.CORNER))
-        val typeface = FontMgr.default.matchFamilyStyle(null, FontStyle.BOLD)
-        val font = Font(typeface, side * DittoCodeBrand.LETTER)
-        try {
-            val metrics = font.metrics
-            val width = font.measureTextWidth("C")
-            val paint = Paint()
-            try {
-                paint.color = accent.toArgb()
-                paint.isAntiAlias = true
-                // Centred as the JVM's: the glyph's advance across, the baseline at half of the side plus the ascent less the descent (Skia's ascent is negative).
-                drawIntoCanvas { canvas -> canvas.nativeCanvas.drawString("C", (side - width) / 2f, (side - metrics.ascent - metrics.descent) / 2f, font, paint) }
-            } finally {
-                paint.close()
-            }
-        } finally {
-            font.close()
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawImageRect(
+                picture, Rect.makeWH(picture.width.toFloat(), picture.height.toFloat()), Rect.makeWH(size.width, size.height),
+                FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR), null, true,
+            )
         }
+    }
+
+    companion object {
+        /** The icon read from beside the program, or null where the program has no such file (the window then wears the system's). */
+        fun beside(): WindowIcon? {
+            val file = programDirectory()?.resolve(FILE) ?: return null
+            val bytes = runCatching { runBlocking { systemFiles.read(file) } }.getOrNull() ?: return null
+            return Image.makeFromEncoded(bytes).let(::WindowIcon)
+        }
+
+        const val FILE = "dittocode.png"
     }
 }
