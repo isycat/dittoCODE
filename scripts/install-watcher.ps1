@@ -122,16 +122,16 @@ function Other([string]$dev) {
 }
 
 # The status line, rewritten every turn: its age says the watcher runs, and -Check reads it.
-$script:devSince = @{}; $script:state = 'starting'
+$script:devSince = @{}; $script:doing = 'starting'
 function Status([string]$dev) {
     if ($dev -and -not $script:devSince[$dev]) { $script:devSince = @{ $dev = (Get-Date -Format s) } }
-    $text = "$(Get-Date -Format s) watcher $PID dev $dev since $($script:devSince[$dev]) installed $(Installed): $script:state"
+    $text = "$(Get-Date -Format s) watcher $PID dev $dev since $($script:devSince[$dev]) installed $(Installed): $script:doing"
     for ($i = 0; ; $i++) { try { [IO.File]::WriteAllText($status, $text); return } catch { if ($i -ge 50) { throw }; Start-Sleep -Milliseconds 50 } }
 }
 
 # Runs one step to its end: 'ok', 'failed <code>' or 'stopped <why>'. Nothing of the step is left when it returns.
 function Step([string]$name, [string]$command, [string]$out, [string]$gate, [string]$dev, [int]$minutes = 30) {
-    Say "$name starts"; $script:state = "$name since $(Get-Date -Format s)"; Status $dev
+    Say "$name starts"; $script:doing = "$name since $(Get-Date -Format s)"; Status $dev
     $script:low = 0; Share
     $s = [JobHost]::Start("cmd /d /s /c `"$command > `"$out`" 2>&1`"", $Checkout)
     $until = (Get-Date).AddMinutes($minutes); $result = $null
@@ -212,7 +212,7 @@ function Install-Head([string]$head) {
     if ($r -eq 'ok') {
         $step = 'smoke'
         do {
-            while (((Game) -or [JobHost]::FullScreen()) -and -not $session.HasExited) { Share; $script:state = "smoke of $head waits: $(if (Game) { Game } else { 'a full-screen application' })"; Status $head; Start-Sleep 10 }
+            while (((Game) -or [JobHost]::FullScreen()) -and -not $session.HasExited) { Share; $script:doing = "smoke of $head waits: $(if (Game) { Game } else { 'a full-screen application' })"; Status $head; Start-Sleep 10 }
             $r = Step "$head smoke" "$($desktop.FullName) $gradle :ditto-ide-app:smokeIde --no-configuration-cache" "$dir\smoke.log" 'SmokeHeld' $head
         } while ($r -like 'stopped*runs' -and -not $session.HasExited)
     }
@@ -245,8 +245,8 @@ while (-not $session.HasExited) {
         # A new head is left 30 s to other builders, which look every 10 s, so two never start it at once.
         Status $dev
         if (-not $why -and ((Get-Date) - [datetime]$script:devSince[$dev]).TotalSeconds -lt 30) { $why = "$dev is new: other builders have 30 s to take it" }
-        if ($why) { $script:state = "waits: $why" }
-        elseif ($retry.Head -eq $dev -and (Get-Date) -lt $retry.At) { $script:state = "attempt $($retry.Count + 1) at $($retry.At.ToString('HH:mm:ss')) after $($retry.Count) failed" }
+        if ($why) { $script:doing = "waits: $why" }
+        elseif ($retry.Head -eq $dev -and (Get-Date) -lt $retry.At) { $script:doing = "attempt $($retry.Count + 1) at $($retry.At.ToString('HH:mm:ss')) after $($retry.Count) failed" }
         else {
             # Changes only in docs/ or the backlog page's scripts since the installed head: marked current, not built.
             $files = if ($have) { @(git -C $Checkout diff --name-only $have $dev 2>$null) } else { @() }
@@ -267,12 +267,12 @@ while (-not $session.HasExited) {
         }
         $have = Installed
         if ($dev -ne $have -and $script:devSince[$dev] -and ((Get-Date) - [datetime]$script:devSince[$dev]).TotalMinutes -ge $behindMinutes -and $alerted -ne $dev) {
-            Say "BEHIND: dev $dev not installed after $behindMinutes min (installed $have): $script:state"; $alerted = $dev
+            Say "BEHIND: dev $dev not installed after $behindMinutes min (installed $have): $script:doing"; $alerted = $dev
         }
-    } else { $script:state = 'idle' }
+    } else { $script:doing = 'idle' }
     # A wait is written once, not again while only its numbers change.
-    if ($script:state -match '^(waits|attempt)' -and ($script:state -replace '\d+', '') -ne ($waiting -replace '\d+', '')) { Say $script:state }
-    $waiting = $script:state
+    if ($script:doing -match '^(waits|attempt)' -and ($script:doing -replace '\d+', '') -ne ($waiting -replace '\d+', '')) { Say $script:doing }
+    $waiting = $script:doing
     Status $dev
     Start-Sleep 10
 }
