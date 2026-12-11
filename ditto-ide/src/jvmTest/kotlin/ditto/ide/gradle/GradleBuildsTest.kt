@@ -462,6 +462,29 @@ class GradleBuildsTest {
         assertTrue("Reading 2" !in out.toString(), out.toString())
     }
 
+    /**
+     * A script plugin a build script applies (`apply(from = rootProject.file("gradle/v8.gradle.kts"))`, as ktox's): given
+     * its classpath by Gradle, which models it only where it is named, and analysed as Gradle compiles it, its project
+     * the implicit receiver. Counted by the check, with no error.
+     */
+    @Test
+    fun aScriptPluginABuildScriptAppliesResolves() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"game\"\ninclude(\"app\")\n")
+        write("app/build.gradle.kts", "plugins { java }\napply(from = rootProject.file(\"gradle/hello.gradle.kts\"))\n")
+        write("gradle/hello.gradle.kts", "version = \"1\"\n\ntasks.register(\"hello\") {\n    doLast { println(project.name) }\n}\n")
+        val root = build.toRealPath()
+        val plugin = root.resolve("gradle/hello.gradle.kts")
+        val out = java.io.ByteArrayOutputStream()
+        val result = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(out), gradleMinutes = 5)
+        ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
+        assertEquals(emptyMap(), result.buildFailures, out.toString())
+        assertTrue(result.files.any { it.file == plugin }, "the script plugin is checked: $out")
+        assertEquals(0, result.errors, out.toString())
+    }
+
     /** The errors the IDE's analysis finds in [file] holding [text]. */
     private suspend fun errorsIn(file: Path, text: String, sourceDirectory: Path? = null): List<String> = kotlinx.coroutines.coroutineScope {
         var problems: List<KotlinColouring.Problem>? = null

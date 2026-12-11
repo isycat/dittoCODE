@@ -48,12 +48,14 @@ blocks, lands and is built.
 - id: IDE-115
   title: An applied script plugin (apply(from = "gradle/x.gradle.kts")) is analysed as Gradle compiles it
   area: ide
-  status: open
+  status: in-progress
+  owner: dittoCODE thread "Zero errors in her Gradle projects" (12-11)
   priority: P0
   difficulty: 2
   model: opus
   spec: 'Check 12-11: ktox/gradle/ktox-v8.gradle.kts, ktox-zig.gradle.kts and ktox-conformance-ledger.gradle.kts are scripts of no project in the model, so --check-resolution skips them and the editor analyses them without the Kotlin DSL''s classpath.'
   accept: 'The three files counted by --check-resolution of D:\w\ktox with 0 errors, on her installed exe.'
+  notes: 'Fix: after the build''s scripts are read, a .gradle.kts under the build root that is no build, settings or init script and not one Gradle listed (not under src, buildSrc, made directories or a nested build that is no project) is asked for once more by the Kotlin DSL model''s explicit scripts property, as Gradle compiles a script plugin. Model format 13 so kept models are read again. Test: GradleBuildsTest.aScriptPluginABuildScriptAppliesResolves. Dev build on her PC 12-11: ktox 2336 files, 0 errors (the three counted).'
 
 
 - id: IDE-96
