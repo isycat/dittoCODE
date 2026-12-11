@@ -452,13 +452,14 @@ blocks, lands and is built.
 - id: IDE-110
   title: Usage counts above Rust declarations
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: sonnet
   deps: IDE-104
   spec: 'As Kotlin''s usage counts above declarations (DocumentMarks.visions), from rust-analyzer''s reference code lenses; a click lists them (IDE-104).'
   accept: 'RustDocumentTest: a function used twice shows 2 usages above it.'
+  progress: '12-11: rust-analyzer''s reference lenses (textDocument/codeLens, each resolved; counts are the locations of its showReferences command, which it gives a client that declares the command) are DocumentMarks.visions in Kotlin''s row above the declaration ("2 usages", "no usages"), asked 400 ms after the text rests and at workspace/codeLens/refresh; a click is Find Usages on the name (IDE-104). Run, debug and implementations lenses are off in its settings. Looked at: a fixture in GitHub Dark Default, same row as Kotlin''s. RustDocumentTest: add_one used twice shows 2 usages, an unused function no usages, the click lists lines 8 and 9. Left: CI, her PC.'
 - id: IDE-111
   title: Rust colours from analysis
   area: ide

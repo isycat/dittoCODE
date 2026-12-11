@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -84,6 +86,9 @@ object RustAnalyzer {
     /** A use of the name at the caret, from [start] to [end]: [write] where it is written (the protocol's kind 3), else read. */
     class Use(val start: Place, val end: Place, val write: Boolean)
 
+    /** The count of uses above a declaration: [count] uses of the one that begins at [place], whose name is at [target]. */
+    class Lens(val place: Place, val target: Place, val count: Int)
+
     /** A name shown before an argument at [place], as `width:` (rust-analyzer's parameter-name inlay hint). */
     class Hint(val place: Place, val text: String)
 
@@ -147,6 +152,16 @@ object RustAnalyzer {
      */
     private val CLIENT_SETTINGS = buildJsonObject {
         putJsonObject("completion") { putJsonObject("callable") { put("snippets", "add_parentheses") } }
+        // The lenses the editor shows are the counts of references above declarations, as Kotlin's usage counts; none to run or debug.
+        putJsonObject("lens") {
+            put("enable", true)
+            putJsonObject("run") { put("enable", false) }
+            putJsonObject("debug") { put("enable", false) }
+            putJsonObject("implementations") { put("enable", false) }
+            putJsonObject("references") {
+                for (kind in listOf("adt", "trait", "method", "enumVariant")) putJsonObject(kind) { put("enable", true) }
+            }
+        }
         // Hints before arguments are all the editor shows, as Kotlin's are: the others are not worked out.
         putJsonObject("inlayHints") {
             putJsonObject("parameterHints") { put("enable", true) }
@@ -406,6 +421,7 @@ object RustAnalyzer {
                                 }
                             }
                             putJsonObject("inlayHint") { put("dynamicRegistration", false) }
+                            putJsonObject("codeLens") { put("dynamicRegistration", false) }
                             putJsonObject("publishDiagnostics") { put("relatedInformation", false); put("versionSupport", true) }
                             // Its own problems are asked for, as VS Code's client asks: then a file opened before the
                             // workspace loaded gets them once it has, at its refresh, which a published file never did.
@@ -421,12 +437,15 @@ object RustAnalyzer {
                             put("workspaceFolders", true)
                             putJsonObject("diagnostics") { put("refreshSupport", true) }
                             putJsonObject("inlayHint") { put("refreshSupport", true) }
+                            putJsonObject("codeLens") { put("refreshSupport", true) }
                         }
                         putJsonObject("window") { put("workDoneProgress", true) }
                         putJsonObject("experimental") {
                             put("serverStatusNotification", true)
                             // Edits that name where the caret goes (the name an extracted function is given) say so, as VS Code takes them.
                             put("snippetTextEdit", true)
+                            // The lenses' counts are the locations of its showReferences command, which it gives only to a client that runs one.
+                            putJsonObject("commands") { putJsonArray("commands") { add("rust-analyzer.showReferences") } }
                         }
                     }
                 }, timeoutMillis = 60_000)
@@ -563,8 +582,12 @@ object RustAnalyzer {
         /** Counts the times it said its hints changed (the workspace loaded, a build script ran): they are asked for again. */
         val hintsRefreshed = MutableStateFlow(0)
 
+        /** Counts the times it said its lenses changed: the counts are asked for again. */
+        val lensesRefreshed = MutableStateFlow(0)
+
         private fun asked(method: String, params: JsonElement?): JsonElement? = when (method) {
             "workspace/inlayHint/refresh" -> { hintsRefreshed.value += 1; JsonNull }
+            "workspace/codeLens/refresh" -> { lensesRefreshed.value += 1; JsonNull }
             // rust-analyzer's own section gets what the editor itself needs; every other setting stays as rust-analyzer has it.
             // Its reading changed (the workspace loaded, a build script ran): every open file asked again.
             "workspace/diagnostic/refresh" -> { for (file in versions.keys) ask(file); JsonNull }
@@ -754,6 +777,31 @@ object RustAnalyzer {
                 val o = item as? JsonObject ?: return@mapNotNull null
                 val range = o["range"]?.jsonObject ?: return@mapNotNull null
                 Use(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), (o["kind"] as? JsonPrimitive)?.intOrNull == 3)
+            }
+        }
+
+        /**
+         * How many times each declaration in [file] is used, as its reference lenses count them (`textDocument/codeLens`, each
+         * resolved by `codeLens/resolve`): one for each declaration it counts, in order; null where it gave no answer.
+         */
+        suspend fun lenses(file: Path): List<Lens>? {
+            if (!started()) return null
+            val server = server!!
+            val answer = server.request("textDocument/codeLens", buildJsonObject { put("textDocument", document(file)) }) as? JsonArray ?: return null
+            return kotlinx.coroutines.coroutineScope {
+                answer.map { item ->
+                    async {
+                        val lens = item as? JsonObject ?: return@async null
+                        val resolved = if (lens["command"] is JsonObject) lens else server.request("codeLens/resolve", lens, timeoutMillis = 20_000) as? JsonObject ?: return@async null
+                        val command = resolved["command"] as? JsonObject ?: return@async null
+                        if (command["command"]?.jsonPrimitive?.contentOrNull != "rust-analyzer.showReferences") return@async null
+                        // Its arguments: the file, the declaration's name, and the places of its uses.
+                        val arguments = command["arguments"] as? JsonArray ?: return@async null
+                        val uses = (arguments.getOrNull(2) as? JsonArray)?.size ?: return@async null
+                        val name = (arguments.getOrNull(1) as? JsonObject)?.let(LanguageServer::place) ?: return@async null
+                        Lens(LanguageServer.place(resolved["range"]!!.jsonObject["start"]!!), name, uses)
+                    }
+                }.awaitAll().filterNotNull()
             }
         }
 

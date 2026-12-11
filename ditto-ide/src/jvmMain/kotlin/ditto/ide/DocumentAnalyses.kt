@@ -300,6 +300,9 @@ private class KotlinDocumentAnalysis(
     override fun onBlur() = intentions.close()
 }
 
+/** How long the text rests before the counts of uses above its declarations are asked for again, in milliseconds. */
+private const val COUNT_PAUSE_MILLIS = 400L
+
 /** How long the caret rests before the uses of the name under it are asked for, in milliseconds. */
 private const val USES_PAUSE_MILLIS = 40L
 
@@ -391,6 +394,17 @@ private class RustDocumentAnalysis(
                                     marks.hints = ditto.ide.code.anchoredHints(found.map { ditto.ide.code.CodeHint(buffer.clamp(it.place), it.text) })
                                 }
                             }
+                            // The counts of uses above declarations, asked for once the text rests, and again as it says they changed.
+                            val counting = launch {
+                                kotlinx.coroutines.flow.combine(snapshotFlow { editor.revision }, server.loaded, server.lensesRefreshed) { revision, loaded, _ -> revision to loaded }.collectLatest { (revision, loaded) ->
+                                    if (!loaded || document.readOnly) return@collectLatest
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(COUNT_PAUSE_MILLIS) }
+                                    val found = server.lenses(file) ?: return@collectLatest
+                                    if (editor.revision != revision) return@collectLatest
+                                    val buffer = editor.buffer
+                                    marks.visions = ditto.ide.code.anchoredVisions(found.map { ditto.ide.code.CodeVision(buffer.clamp(it.place), usagesText(it.count), buffer.clamp(it.target)) })
+                                }
+                            }
                             // A build that cannot run is said once, by its cause, as a Gradle build that cannot be read is.
                             val telling = launch {
                                 server.cause.collect { found ->
@@ -401,6 +415,7 @@ private class RustDocumentAnalysis(
                             saving.cancel()
                             showing.cancel()
                             hinting.cancel()
+                            counting.cancel()
                             telling.cancel()
                         }
                     } finally {
@@ -408,6 +423,7 @@ private class RustDocumentAnalysis(
                         server.closed(file)
                         marks.problems = ditto.ide.code.Anchored.none()
                         marks.hints = ditto.ide.code.Anchored.none()
+                        marks.visions = ditto.ide.code.Anchored.none()
                         document.hasErrors = false
                     }
                 }

@@ -314,6 +314,26 @@ class RustDocumentTest {
     }
 
     @Test
+    fun aFunctionUsedTwiceShowsItsCountAboveItAndAClickListsTheUses() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn unused() {}\n\nfn main() {\n    let a = add_one(1);\n    let b = add_one(a);\n    drop(b);\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("the counts above the declarations", said = notes) { document.commands.marks.visions.toList().size >= 2 }
+            val counts = document.commands.marks.visions.toList().associate { it.place.line to it.text }
+            assertEquals("2 usages", counts[0], counts.toString())
+            assertEquals("no usages", counts[4], counts.toString())
+            // Its target is the name, which Find Usages lists the uses of.
+            val vision = document.commands.marks.visions.toList().first { it.place.line == 0 }
+            assertEquals(Place(0, 3), vision.target)
+            ditto.ide.code.onUi { assertNotNull(document.commands.findUsages)(vision.target) }
+            scene.renderAsWorkComes("the usages listed", said = notes) { documents.usages.visible }
+            assertEquals(listOf(7, 8), documents.usages.hits.map { it.line }.sorted())
+        }
+    }
+
+    @Test
     fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
         val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))
         first.close()

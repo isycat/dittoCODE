@@ -1363,7 +1363,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             )
             MarkdownMode.SOURCE -> CodeView(
                 editor, CodeThemes.current, Modifier.weight(1f), marks = shown, hints = marks.hints, stripes = marks.stripes,
-                visions = if (kotlin) marks.visions else ditto.ide.code.Anchored.none(), onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
+                visions = if (kotlin || rust) marks.visions else ditto.ide.code.Anchored.none(), onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
                 bulb = analysis?.bulb, onBulb = { analysis?.onBulb() }, onBlur = { analysis?.onBlur() }, focusRequester = focus, takeKeys = takeKeys,
                 onKey = { event -> analysis?.key(event) == true || tomlCompletion?.key(event) == true || wordCompletion?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
                 onTyped = { typed -> analysis?.typed(typed); tomlCompletion?.typed(typed); wordCompletion?.typed(typed) },

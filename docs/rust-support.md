@@ -23,7 +23,7 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 | Extract function, introduce variable, inline | yes (assists) | yes | Kotlin's keys, rust-analyzer's assists, the new name renamed in place (IDE-107) | same |
 | Parameter names before arguments | yes | yes | rust-analyzer's parameter hints, drawn as Kotlin's (IDE-108) | same |
 | Uses of the name at the caret marked | yes | yes | rust-analyzer's document highlights, in the theme's word highlight (IDE-109) | same |
-| Usage counts above declarations | code lens, off by default | yes | no | as Kotlin's (IDE-110) |
+| Usage counts above declarations | code lens, off by default | yes | rust-analyzer's reference lenses, in Kotlin's row (IDE-110) | same |
 | Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | grammar only | the theme's semantic colours (IDE-111) |
 | The native program | n/a | n/a | none | the same, rust-analyzer run by the native program (HOST-CHILD-PROCESS, IDE-103) |
 
@@ -102,5 +102,6 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - `RustDocumentTest`: extract function, introduce variable and inline give rust-analyzer's code; the new name is typed at both its uses and Enter gives it.
 - `RustDocumentTest`: `height:` shows before an argument and nothing before one named as its parameter.
 - `RustDocumentTest`: caret on a local marks its uses (four ranges, painted), an empty line clears them.
+- `RustDocumentTest`: a function used twice shows `2 usages` above it, an unused one `no usages`; the click lists the uses.
 - `RustDocumentTest`: Find Usages lists a function's uses in two files and opens the chosen one, its name selected.
 - They run on the shipped rust-analyzer; left out where there is none.
