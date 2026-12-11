@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -195,6 +196,12 @@ internal fun TextLines(
         // Where each line's glyphs stand in it, as Skia draws them.
         val scale = density * fontScale
         firsts = IntArray(lines.size) { i -> CssText.glyphBaseline(text, lines[i].first, lines[i].second, style, families, placeholders, scale) }
+        // A line whose picture reaches over its glyphs has its baseline below the picture.
+        for (i in lines.indices) {
+            val layout = laidOut[i] ?: continue
+            val held = placeholders.any { it.start >= lines[i].first && it.start < lines[i].second && it.item.placeholderVerticalAlign == PlaceholderVerticalAlign.AboveBaseline }
+            if (held) firsts[i] = kotlin.math.max(firsts[i], layout.firstBaseline.roundToInt())
+        }
         // How wide each line's text is without those spaces, which hang past it as a browser's do: what it is aligned by.
         fun shownWidth(i: Int): Int {
             val layout = laidOut[i] ?: return widths[i]
@@ -206,11 +213,20 @@ internal fun TextLines(
         // Each line's top, its baseline below that and its height, in pixels at fractions of one; the lines below a
         // taller line follow it.
         val count = lines.size
+        // How far each line's pictures reach over its baseline, on which they stand (CSS pixels).
+        val pictures = FloatArray(count)
+        for (range in placeholders) {
+            if (text.getStringAnnotations(INLINE_CONTENT_TAG, range.start, range.end).firstOrNull()?.item in blank) continue
+            val placeholder = range.item
+            if (placeholder.placeholderVerticalAlign != PlaceholderVerticalAlign.AboveBaseline || !placeholder.height.isSp) continue
+            val line = lines.indexOfFirst { range.start >= it.first && range.start < it.second }
+            if (line >= 0) pictures[line] = kotlin.math.max(pictures[line], placeholder.height.value * fontScale)
+        }
         val tops = FloatArray(count + 1)
         val aboves = FloatArray(count)
         val pictured = BooleanArray(count)
         for (i in 0 until count) {
-            var above = baseline
+            var above = kotlin.math.max(baseline, pictures[i])
             var below = lineHeight - baseline
             for (box in boxes) if (box.start < lines[i].second && box.end > lines[i].first) {
                 above = kotlin.math.max(above, box.above)

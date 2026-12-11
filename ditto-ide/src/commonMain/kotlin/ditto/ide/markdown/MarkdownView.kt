@@ -1030,7 +1030,11 @@ private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, widths: an
                     else -> {
                         val spare = space - least.sum()
                         val growth = (most.sum() - least.sum()).coerceAtLeast(1)
-                        IntArray(columns) { c -> least[c] + ((most[c] - least[c]).toLong() * spare / growth).toInt() }
+                        val grown = IntArray(columns) { c -> least[c] + ((most[c] - least[c]).toLong() * spare / growth).toInt() }
+                        // The pixels the shares rounded off, one each to the first columns: the table fills the room.
+                        val left = space - grown.sum()
+                        for (c in 0 until minOf(left, columns)) grown[c]++
+                        grown
                     }
                 }
                 val lefts = IntArray(columns + 1)
@@ -1234,8 +1238,10 @@ private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, I
                 }
             }
         }
-        val size = if (shown == null) Placeholder(1.sp, 1.sp, PlaceholderVerticalAlign.TextBottom)
-        else with(density) { Placeholder(shown.width.toDp().toSp(), shown.height.toDp().toSp(), PlaceholderVerticalAlign.TextBottom) }
+        // A picture is as many CSS pixels as it has pixels, at every scale, standing on the line's baseline, as a
+        // browser's img is.
+        val size = if (shown == null) Placeholder(1.sp, 1.sp, PlaceholderVerticalAlign.AboveBaseline)
+        else with(density) { Placeholder(shown.width.dp.toSp(), shown.height.dp.toSp(), PlaceholderVerticalAlign.AboveBaseline) }
         InlineTextContent(size) { _ ->
             if (shown != null) Spacer(
                 Modifier.fillMaxSize().semantics { contentDescription = image.alt }.drawBehind {
