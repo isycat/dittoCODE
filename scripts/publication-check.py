@@ -97,7 +97,8 @@ def check_file(path, label, problems):
         problems.append(f"{label}: empty")
         return False
     name = os.path.basename(path)
-    if name.endswith(ARCHIVES) and "-sources." not in name and "-javadoc." not in name:
+    # A -metadata.jar is Kotlin's placeholder for an Apple target's shared sources: empty where it has none (0.7.1 too).
+    if name.endswith(ARCHIVES) and not name.endswith(("-sources.jar", "-javadoc.jar", "-metadata.jar")):
         try:
             if not real_entries(path):
                 problems.append(f"{label}: an archive with nothing in it")
