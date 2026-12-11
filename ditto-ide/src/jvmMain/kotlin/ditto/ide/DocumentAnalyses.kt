@@ -309,6 +309,10 @@ private const val USES_PAUSE_MILLIS = 40L
 /** How long the text rests before the names before its arguments are asked for again, in milliseconds. */
 private const val HINT_PAUSE_MILLIS = 150L
 
+// How rust-analyzer's semantic tokens are laid on: as semantic classes a VS Code theme styles, or as a JetBrains scheme's keys.
+private const val SEMANTIC = 0
+private const val KEYS = 1
+
 /** Rust, as rust-analyzer analyses it: its problems as it publishes them, completion, hover, go to definition, Find Usages and Rename. */
 private class RustDocumentAnalysis(
     private val document: CodeDocument,
@@ -410,15 +414,17 @@ private class RustDocumentAnalysis(
                             // coloured by a grammar that takes them. Laid only over the text they were read from.
                             val colouring = launch {
                                 kotlinx.coroutines.flow.combine(
-                                    snapshotFlow { editor.revision to editor.styleRevision.let { editor.takesSemantic } },
+                                    snapshotFlow { editor.revision to editor.styleRevision.let { if (editor.takesSemantic) SEMANTIC else if (editor.colouredByKeys) KEYS else null } },
                                     server.loaded, server.semanticRefreshes,
                                 ) { text, loaded, _ -> Triple(text.first, text.second, loaded) }
-                                    .collectLatest { (revision, takes, loaded) ->
-                                        if (!loaded || !takes) return@collectLatest
+                                    .collectLatest { (revision, laid, loaded) ->
+                                        if (!loaded || laid == null) return@collectLatest
                                         // Rested in real time, whatever clock the interface's own coroutines keep.
                                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(RustAnalyzer.ASK_PAUSE_MILLIS) }
                                         val lines = server.semanticTokens(file) ?: return@collectLatest
-                                        if (editor.revision == revision) editor.markSemantic(lines)
+                                        if (editor.revision != revision) return@collectLatest
+                                        // Under a VS Code theme styled as the theme styles the classes; under a JetBrains scheme as its Rust keys.
+                                        if (laid == SEMANTIC) editor.markSemantic(lines) else editor.mark(ditto.ide.code.languages.RustKeys.marks(lines))
                                     }
                             }
                             // A build that cannot run is said once, by its cause, as a Gradle build that cannot be read is.

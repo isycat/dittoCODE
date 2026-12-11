@@ -11,7 +11,7 @@ import toolkit.files.FilePath
  * them (IntelliJ IDEA 2025.3's `AbstractColorsScheme`): each kind of text's attributes (colour, background, bold and
  * italic, and a line drawn along or round it in its own colour), and the editor's colours. A scheme built on Darcula
  * or the light Default finds what it leaves out there; the IDE carries both, as IntelliJ IDEA 2025.3 ships them
- * (from intellij-community, Apache 2.0), with what the Kotlin, YAML and Markdown plugins add to Darcula.
+ * (from intellij-community, Apache 2.0), with what the Kotlin, YAML, Markdown and Rust plugins add to Darcula.
  */
 object JetBrainsSchemes {
     /** A scheme as its file holds it, before any parent is looked to. */
@@ -25,17 +25,17 @@ object JetBrainsSchemes {
     )
 
     /**
-     * Darcula, as IntelliJ IDEA 2025.3 ships it, with the Kotlin, Compose, YAML and Markdown plugins' additions. The Markdown
+     * Darcula, as IntelliJ IDEA 2025.3 ships it, with the Kotlin, Compose, YAML, Markdown and Rust plugins' additions. The Markdown
      * plugin's Default-scheme attributes (bold, italic, reference links) apply where Darcula has none, as IntelliJ takes
      * a key's default attributes from the Default scheme.
      */
-    val darcula: CodeTheme by lazy { bundled("Darcula", dark = true, additions = listOf("Darcula_Kotlin.xml", "IntelliJComposeColorSchemeDarcula.xml", "YAMLDarcula.xml", "MarkdownDarcula.xml", "MarkdownDefault.xml")) }
+    val darcula: CodeTheme by lazy { bundled("Darcula", dark = true, additions = listOf("Darcula_Kotlin.xml", "IntelliJComposeColorSchemeDarcula.xml", "YAMLDarcula.xml", "MarkdownDarcula.xml", "MarkdownDefault.xml", "RustDarcula.xml")) }
 
     /** Islands Dark, IntelliJ IDEA 2025.3's default dark scheme (its default Islands Dark theme's), on Darcula. */
     val islandsDark: CodeTheme by lazy { load(resource("IslandsDark.xml"), "Islands Dark") }
 
-    /** The light Default scheme, as IntelliJ IDEA 2025.3 ships it, with the Kotlin, Compose and Markdown plugins' additions. */
-    val default: CodeTheme by lazy { bundled("Default", dark = false, additions = listOf("Default_Kotlin.xml", "IntelliJComposeColorSchemeDefault.xml", "MarkdownDefault.xml")) }
+    /** The light Default scheme, as IntelliJ IDEA 2025.3 ships it, with the Kotlin, Compose, Markdown and Rust plugins' additions. */
+    val default: CodeTheme by lazy { bundled("Default", dark = false, additions = listOf("Default_Kotlin.xml", "IntelliJComposeColorSchemeDefault.xml", "MarkdownDefault.xml", "RustDefault.xml")) }
 
     private fun bundled(name: String, dark: Boolean, additions: List<String>): CodeTheme {
         val scheme = parse(resource("$name.xml"))

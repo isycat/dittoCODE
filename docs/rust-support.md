@@ -24,7 +24,7 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 | Parameter names before arguments | yes | yes | rust-analyzer's parameter hints, drawn as Kotlin's (IDE-108) | same |
 | Uses of the name at the caret marked | yes | yes | rust-analyzer's document highlights, in the theme's word highlight (IDE-109) | same |
 | Usage counts above declarations | code lens, off by default | yes | rust-analyzer's reference lenses, in Kotlin's row (IDE-110) | same |
-| Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | rust-analyzer's semantic tokens under VS Code themes, as VS Code styles them; grammar only under JetBrains schemes (IDE-111) | the theme's semantic colours under every theme (IDE-111) |
+| Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | rust-analyzer's semantic tokens: under VS Code themes as VS Code styles them, under JetBrains schemes as the Rust plugin's keys (IDE-111) | the theme's semantic colours under every theme (IDE-111) |
 | The native program | n/a | n/a | none | the same, rust-analyzer run by the native program (HOST-CHILD-PROCESS, IDE-103) |
 
 Measured 12-11 (cloud, 4 cores, the editor's own requests: every file opened as dittoCODE opens it). With the
@@ -78,6 +78,9 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
   `SemanticTokenDefaults.kt`) through its `tokenColors`, only where the theme turns semantic highlighting on. A mutable
   binding is underlined (`*.mutable` probes `markup.underline`); a macro call takes `entity.name.function.preprocessor`'s
   colour.
+  Under a JetBrains scheme each token is laid on as the Rust plugin's key (`org.rust.*`, `RustKeys.kt`, falling back as
+  its RsColor does) over the grammar's, and the bundled Darcula and Default carry what that plugin adds to them
+  (`schemes/RustDarcula.xml`, `RustDefault.xml`): a mutable binding underlined, a macro call in its own colour.
 - Rename (`RustRename.kt`) is Kotlin's in-place rename (`InPlaceRename.kt`) with rust-analyzer behind it: its
   `prepareRename` says whether the name can be renamed, the carets go on its references in the file, and Enter puts the
   old name back and applies `textDocument/rename`'s edits, in order, a module's file renamed with it, as one step undone

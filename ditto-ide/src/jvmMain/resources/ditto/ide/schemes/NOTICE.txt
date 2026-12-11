@@ -9,6 +9,10 @@ what the Kotlin, Compose and Markdown plugins add to Default.
 
 The licence's full text is ../licenses/Apache-2.0.txt.
 
+RustDarcula.xml and RustDefault.xml are what JetBrains' Rust plugin adds to Darcula and Default, from intellij-rust
+(c6657c0, src/main/resources/org/rust/ide/colors; Copyright (c) 2015 Aleksey Kladov, Evgeny Kurbatsky, Alexey Kudinkin
+and contributors, Copyright (c) 2016 JetBrains; MIT License, full text in intellij-rust.LICENSE.txt).
+
 intellij-community's NOTICE file reads:
 
     This software includes code from IntelliJ IDEA Community Edition

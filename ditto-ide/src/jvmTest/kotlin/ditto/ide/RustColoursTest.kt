@@ -27,6 +27,7 @@ import kotlin.test.assertTrue
  * Rust coloured from rust-analyzer's semantic tokens under each VS Code theme dittoCODE carries, as VS Code with
  * rust-analyzer colours it: a mutable binding and a macro call, which the grammar cannot tell apart from others, take
  * the theme's styles; the rest stays as the grammar colours it. Each theme's picture is kept in build/rust-colours.
+ * Under a JetBrains scheme, as RustRover colours it, by the Rust plugin's keys.
  */
 class RustColoursTest {
     private lateinit var dir: Path
@@ -92,7 +93,8 @@ class RustColoursTest {
                 }
                 // `let` as this theme's grammar colours it, read apart from the editor: the editor is this theme's once it shows that.
                 val lexer = assertNotNull(textMate.lexer(ditto.ide.code.languages.RustLanguage))
-                val letStyle = run {
+                // On the interface's thread, as the editor lexes: a grammar is read by one thread at a time.
+                val letStyle = ditto.ide.code.onUi {
                     var state = lexer.start
                     val out = ditto.ide.code.LineTokens()
                     for (line in 0..3) { out.clear(); state = lexer.line(editor.buffer.line(line), state, out) }
@@ -139,8 +141,52 @@ class RustColoursTest {
         assertEquals("#569CD6", styles.style(macro.type, macro.modifiers, "rust")?.foreground?.uppercase())
     }
 
+    /**
+     * Under IntelliJ IDEA's Islands Dark (on Darcula), as the Rust plugin colours Rust there: the mutable binding underlined
+     * in #BCA5C4, the macro call in #4EADE5 (what the plugin adds to Darcula, `org.rust.MUT_BINDING` and `org.rust.MACRO`),
+     * and `let` as the grammar's keyword.
+     */
+    @Test
+    fun underAJetBrainsSchemeRustIsColouredByTheRustPluginsKeys() {
+        // The kept choice loaded first, so the theme put back after is the one the other tests take.
+        CodeThemes.ensureLoaded()
+        CodeThemes.settle()
+        val was = CodeThemes.currentId
+        val choices = CodeThemes.choices()
+        CodeThemes.choose(choices.first { it.id == "jetbrains:Islands Dark" })
+        CodeThemes.settle()
+        try {
+            val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+            val file = document.file.path
+            val editor = document.editor
+            val theme = ditto.ide.code.JetBrainsSchemes.islandsDark
+            fun styleAt(line: Int, column: Int): TokenStyle {
+                val spans = editor.highlighter.tokens(line)
+                val code = (spans.indices step 3).firstOrNull { spans[it] <= column && column < spans[it + 1] }?.let { spans[it + 2] } ?: return TokenStyle.PLAIN
+                return theme.style(code)
+            }
+            CodeScene(editor, theme, width = 520, height = 140) { CodeDocumentPanel(documents, document) }.use { scene ->
+                runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+                val keyword = styleAt(1, 4)
+                scene.renderUntil("the mutable binding underlined") { editor.colouredByKeys && styleAt(1, 12).effect == TextEffect.UNDERLINE }
+                scene.save(scene.render(), Path.of("build/rust-colours/Islands-Dark.png"))
+                assertEquals(0xFFBCA5C4.toInt(), styleAt(1, 12).effectColor?.toArgb())
+                assertEquals(0xFF4EADE5.toInt(), styleAt(4, 4).foreground?.toArgb(), "println!'s colour")
+                assertEquals(theme.style(ditto.ide.code.DefaultKeys.KEYWORD).foreground, keyword.foreground, "let as the scheme's keyword")
+                assertEquals(keyword, styleAt(1, 4), "let as the grammar colours it")
+                assertTrue(styleAt(3, 8).effect == null, "total is not mutable")
+            }
+        } finally {
+            choices.firstOrNull { it.id == was }?.let(CodeThemes::choose)
+            CodeThemes.settle()
+        }
+    }
+
     @Test
     fun theOpenFileIsColouredAsRustAnalyzerReadsItAndKeepsItsColoursAsItIsEdited() {
+        // The kept choice loaded first, so the theme put back after is the one the other tests take.
+        CodeThemes.ensureLoaded()
+        CodeThemes.settle()
         val was = CodeThemes.currentId
         val choices = CodeThemes.choices()
         CodeThemes.choose(choices.first { it.id == CodeThemes.DEFAULT_ID })
