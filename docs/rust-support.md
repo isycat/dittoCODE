@@ -47,6 +47,10 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - `code/rust/RustAnalyzer.kt`: one rust-analyzer per Cargo workspace, started as its first file opens and asked to
   exit with the IDE (a shutdown hook; its input closes with the IDE's process otherwise). UTF-16 positions, which
   are Kotlin string indices. `experimental/serverStatus` says when the workspace is loaded.
+- Its own problems are asked for (LSP 3.17 `textDocument/diagnostic`, as VS Code's client asks) as a file opens, 50 ms
+  after an edit, and for every open file at its `workspace/diagnostic/refresh`; `cargo check`'s are those it publishes.
+  A file shows both; where both report an error over the same code, the compiler's words are kept. Published alone, a
+  file opened before the workspace loaded never got rust-analyzer's own problems until an edit (tested 12-11).
 - Completion takes rust-analyzer's snippets with `completion.callable.snippets = add_parentheses`: the caret goes
   to the first tab stop, its text selected.
 - `RustCompletion.kt` is the completion popup, as Kotlin's.

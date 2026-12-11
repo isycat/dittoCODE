@@ -3,7 +3,13 @@ package ditto.ide.code.rust
 import ditto.ide.code.LanguageServer
 import ditto.ide.code.Place
 import ditto.ide.code.TextChange
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -155,6 +161,9 @@ object RustAnalyzer {
 
     const val RETRY_MILLIS = 30_000L
 
+    /** How long after an edit its file's problems are asked for, so a burst of typing asks once. */
+    const val ASK_PAUSE_MILLIS = 50L
+
     /**
      * The rust-analyzer for the workspace at [root]: the one dittoCODE ships (`ditto.ide.rustAnalyzer`), as VS Code's
      * extension runs the one it ships, whatever the toolchain; else, in a dittoCODE that ships none (run from its build),
@@ -212,6 +221,15 @@ object RustAnalyzer {
         private val diagnostics = ConcurrentHashMap<Path, MutableStateFlow<List<Problem>>>()
         private val versions = ConcurrentHashMap<Path, Int>()
         private val savedLoading: MutableSet<Path> = ConcurrentHashMap.newKeySet()
+
+        // Its own problems (its reading of the text), asked of it for each open file (LSP 3.17's textDocument/diagnostic,
+        // as VS Code's client asks), and those it publishes, which are `cargo check`'s: a file shows both.
+        private val own = ConcurrentHashMap<Path, List<Problem>>()
+        private val checked = ConcurrentHashMap<Path, List<Problem>>()
+
+        // The ask under way for each file, replaced by the next as the text changes.
+        private val asking = ConcurrentHashMap<Path, Job>()
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         // What passed between it and the editor lately, each with its time from the start: said where a test of it fails.
         private val notes = java.util.ArrayDeque<String>()
@@ -288,8 +306,15 @@ object RustAnalyzer {
                                 put("contextSupport", true)
                             }
                             putJsonObject("publishDiagnostics") { put("relatedInformation", false); put("versionSupport", true) }
+                            // Its own problems are asked for, as VS Code's client asks: then a file opened before the
+                            // workspace loaded gets them once it has, at its refresh, which a published file never did.
+                            putJsonObject("diagnostic") { put("dynamicRegistration", false); put("relatedDocumentSupport", false) }
                         }
-                        putJsonObject("workspace") { put("configuration", true); put("workspaceFolders", true) }
+                        putJsonObject("workspace") {
+                            put("configuration", true)
+                            put("workspaceFolders", true)
+                            putJsonObject("diagnostics") { put("refreshSupport", true) }
+                        }
                         putJsonObject("window") { put("workDoneProgress", true) }
                         putJsonObject("experimental") { put("serverStatusNotification", true) }
                     }
@@ -323,18 +348,53 @@ object RustAnalyzer {
             val version = (o["version"] as? JsonPrimitive)?.intOrNull
             if (version != null && version < (versions[file] ?: version)) { note("problems ${file.fileName} v$version dropped: text is v${versions[file]}"); return }
             val sources = o["diagnostics"]!!.jsonArray.mapNotNull { (it.jsonObject["source"] as? JsonPrimitive)?.content }.distinct()
-            val found = o["diagnostics"]!!.jsonArray.map { d ->
-                val diagnostic = d.jsonObject
-                val range = diagnostic["range"]!!.jsonObject
-                val severity = (diagnostic["severity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1
-                Problem(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), severity == 1, diagnostic["message"]!!.jsonPrimitive.content)
-            }
+            val found = problemsOf(o["diagnostics"]!!.jsonArray)
             note("problems ${file.fileName} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others${if (sources.isEmpty()) "" else " from " + sources.joinToString()}")
-            flowOf(file).value = found
+            checked[file] = found
+            show(file)
+        }
+
+        private fun problemsOf(items: JsonArray): List<Problem> = items.map { d ->
+            val diagnostic = d.jsonObject
+            val range = diagnostic["range"]!!.jsonObject
+            val severity = (diagnostic["severity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1
+            Problem(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), severity == 1, diagnostic["message"]!!.jsonPrimitive.content)
+        }
+
+        /**
+         * Shows [file]'s problems: `cargo check`'s, and rust-analyzer's own reading of its text but where the compiler
+         * reports an error over the same code (one problem, said by both: the compiler's words are kept).
+         */
+        private fun show(file: Path) {
+            val compiler = checked[file].orEmpty()
+            val reading = own[file].orEmpty().filter { mine -> !mine.error || compiler.none { it.error && it.start <= mine.end && mine.start <= it.end } }
+            flowOf(file).value = reading + compiler
+        }
+
+        /**
+         * Asks for open [file]'s own problems, for its text as it is now, [after] a pause in which a further edit asks again
+         * instead. An answer for a text since changed is dropped: the ask the change made answers for the new text.
+         */
+        private fun ask(file: Path, after: Long = 0) {
+            val server = server ?: return
+            asking.put(file, scope.launch {
+                if (after > 0) delay(after)
+                if (!started()) return@launch
+                val version = versions[file] ?: return@launch
+                val answer = server.request("textDocument/diagnostic", buildJsonObject { put("textDocument", document(file)) }) as? JsonObject ?: return@launch
+                if (versions[file] != version) return@launch
+                val items = (answer["items"] as? JsonArray) ?: return@launch
+                val found = problemsOf(items)
+                note("asked ${file.fileName} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others")
+                own[file] = found
+                show(file)
+            })?.cancel()
         }
 
         private fun asked(method: String, params: JsonElement?): JsonElement? = when (method) {
             // rust-analyzer's own section gets what the editor itself needs; every other setting stays as rust-analyzer has it.
+            // Its reading changed (the workspace loaded, a build script ran): every open file asked again.
+            "workspace/diagnostic/refresh" -> { for (file in versions.keys) ask(file); JsonNull }
             "workspace/configuration" -> buildJsonArray {
                 params?.jsonObject?.get("items")?.jsonArray?.forEach { item ->
                     add(if ((item as? JsonObject)?.get("section")?.jsonPrimitive?.content == "rust-analyzer") CLIENT_SETTINGS else JsonNull)
@@ -358,6 +418,7 @@ object RustAnalyzer {
             server!!.notify("textDocument/didOpen", buildJsonObject {
                 putJsonObject("textDocument") { put("uri", uriOf(file)); put("languageId", "rust"); put("version", 1); put("text", text) }
             })
+            ask(file)
         }
 
         /** Tells it of [change] to open [file], in the text's lines and columns before it, as an incremental change. */
@@ -374,6 +435,7 @@ object RustAnalyzer {
                     }
                 }
             })
+            ask(file, ASK_PAUSE_MILLIS)
         }
 
         /** Tells it [file] was saved, which runs `cargo check` over the workspace, as VS Code's rust-analyzer does. */
@@ -386,6 +448,8 @@ object RustAnalyzer {
 
         fun closed(file: Path) {
             if (versions.remove(file) == null) return
+            asking.remove(file)?.cancel()
+            own.remove(file)
             note("closed ${file.fileName}")
             server?.notify("textDocument/didClose", buildJsonObject { put("textDocument", document(file)) })
         }
@@ -469,6 +533,7 @@ object RustAnalyzer {
         }
 
         override fun close() {
+            scope.cancel()
             server?.close()
         }
     }
