@@ -67,7 +67,7 @@ blocks, lands and is built.
 - id: IDE-95
   title: Publish ditto-ide-module 0.7.0 on editor module host 0.12.0
   area: ide
-  status: in-progress
+  status: done
   owner: this project
   priority: P1
   difficulty: 1
@@ -78,7 +78,8 @@ blocks, lands and is built.
   spec: 'Moonshine needs a ditto-ide built on host 0.12.0: ditto-ide 0.6.0 fails 157 moonshine tests there. Raise the catalog to 0.12.0, CI green, publish 0.7.0 only after the exe from that commit (or later) is installed on her PC, then tell moonshine.'
   accept: 'repo.isycat.com serves com.isycat:ditto-ide, ditto-ide-module and ditto-ide-native 0.7.0 built from a commit whose exe is installed on her PC.'
   progress: '12-10: catalog raised to 0.12.0 (10b23df), 2 local commits of the aborted host move brought over (114b376, af9dc6e), publish.yml publishes from one macOS job (1e11fc6, CI green, exe 1e11fc66 installed on her PC 18:33). Publish run 48605776829 FAILED at :ditto-ide:generateMetadataFileForLinuxX64Publication: ditto-ide declares linuxX64, mingwX64 and macosArm64 but has no commonMain sources, so compileKotlinLinuxX64 and linuxX64Klib are NO-SOURCE and no klib exists. Left on repo.isycat.com from that run: ditto-ide, ditto-ide-native, ditto-ide-textmate and ditto-ide-oniguruma 0.7.0 (partial); ditto-ide-module stays 0.6.0. Next: ditto-ide needs common code (IDE-NATIVE-START), then publish again.'
-
+  landed: '10b23df (host 0.12.0 catalog), 114b376, af9dc6e, 1e11fc6 (publish.yml: one macOS job); host later raised to 0.13.0 (e5a65c8)'
+  built: 'published 0.7.1 from 90843f0 (Publish run 48695015745, green): ditto-ide, ditto-ide-module, ditto-ide-native, ditto-ide-textmate, ditto-ide-oniguruma at 0.7.1 on repo.isycat.com. 90843f04 installed on her PC 12-10 22:32 (local) before the publish. 0.7.0 was a partial, failed publish (ditto-ide-module stayed 0.6.0): moonshine uses 0.7.1.'
 - id: IDE-NATIVE-START
   title: dittoCODE runs as a native program; its usable window in under 0.5 s on her PC
   area: ide
