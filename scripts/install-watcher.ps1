@@ -162,7 +162,9 @@ function Desktop {
         New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
         try { Copy-Item $src.FullName $dst -Force } catch { if (-not (Test-Path $dst)) { return $null } }
     }
-    Get-Item $dst -ErrorAction SilentlyContinue
+    $d = Get-Item $dst -ErrorAction SilentlyContinue -ErrorVariable failed
+    if (-not $d) { Say "no desktop program at ${dst}: $failed" }
+    $d
 }
 
 $gradle = "$Checkout\gradlew.bat --no-daemon --max-workers=8 `"-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC`" -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false --project-dir $Checkout"
