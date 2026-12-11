@@ -156,11 +156,16 @@ object RustAnalyzer {
     const val RETRY_MILLIS = 30_000L
 
     /**
-     * The rust-analyzer for the workspace at [root]: its toolchain's own where it has one (rustup's component, as the
-     * project's rust-toolchain file picks it, matched to its compiler), else the one dittoCODE ships (`ditto.ide.rustAnalyzer`,
-     * as VS Code's extension ships one); null where there is neither.
+     * The rust-analyzer for the workspace at [root]: the one dittoCODE ships (`ditto.ide.rustAnalyzer`), as VS Code's
+     * extension runs the one it ships, whatever the toolchain; else, in a dittoCODE that ships none (run from its build),
+     * the toolchain's own (rustup's component, as the project's rust-toolchain file picks it); null where there is
+     * neither. Not the toolchain's first: rustup's lags rust-analyzer's own releases by months, and every one up to
+     * 1.100.1 never publishes its own errors once the workspace's build scripts have run (fixed in its 2026-11-02 release),
+     * so errors would come only from `cargo check` on save. Macros are expanded by the toolchain's own proc-macro server
+     * either way, which rust-analyzer finds in the toolchain, so they match its compiler.
      */
     fun command(root: Path): String? {
+        System.getProperty("ditto.ide.rustAnalyzer")?.takeIf { Files.isRegularFile(Path.of(it)) }?.let { return it }
         val toolchain = RustFormat.tool("rust-analyzer")
         val runs = runCatching {
             val process = ProcessBuilder(toolchain, "--version").directory(root.toFile()).redirectErrorStream(true)
@@ -168,8 +173,7 @@ object RustAnalyzer {
             process.inputStream.readAllBytes()
             process.waitFor(20, TimeUnit.SECONDS) && process.exitValue() == 0
         }.getOrDefault(false)
-        if (runs) return toolchain
-        return System.getProperty("ditto.ide.rustAnalyzer")?.takeIf { Files.isRegularFile(Path.of(it)) }
+        return toolchain.takeIf { runs }
     }
 
     // Where Cargo keeps the crates it fetched and where rustup keeps the toolchains, with the standard library's sources.

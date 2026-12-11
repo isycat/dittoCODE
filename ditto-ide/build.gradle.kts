@@ -1,3 +1,7 @@
+import java.net.URI
+import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipInputStream
 
 plugins {
     kotlin("multiplatform")
@@ -158,6 +162,57 @@ val slangProperties = ditto.code.gradle.SlangCompilerProperties(gradle.gradleUse
 val stdlibSources: Configuration by configurations.creating { isTransitive = false }
 dependencies { stdlibSources("org.jetbrains.kotlin:kotlin-stdlib:${libs.versions.kotlin.get()}:sources") }
 
+/**
+ * rust-analyzer as dittoCODE ships it, for a Rust project whose toolchain has none of its own (rustup leaves it out of
+ * its default profile), as VS Code's rust-analyzer extension ships it: one release, pinned with each platform's
+ * SHA-256, into build/rust-analyzer for this platform. jpackage takes it in with the jars, into the app directory; the
+ * tests analyse Rust with it, as the person's dittoCODE does.
+ */
+val rustAnalyzerRelease = "2026-12-07"
+val rustAnalyzerAssets = mapOf(
+    "x86_64-unknown-linux-gnu.gz" to "d31e5f520870877b137d24ea24bc6764d4bc901758b95d84bbd2c5292da8bb9f",
+    "aarch64-unknown-linux-gnu.gz" to "11f90183ce911c8f9485dd9edfefe56e8cba51fd5e92fef58b06f7c0ddaac174",
+    "x86_64-pc-windows-msvc.zip" to "d64c934956b50792f121edc8286c1995c8d54ab127de6c061b6e5ded99a18fe5",
+    "aarch64-pc-windows-msvc.zip" to "ed287da3d07b72e8ae608b7f9998e2628ff3ac0beadbc8cc6aa6184ee9129f11",
+    "x86_64-apple-darwin.gz" to "18a5a622ff6f14b01660d82636b5ea8fd65347099c0dddd10cf6876589c043da",
+    "aarch64-apple-darwin.gz" to "47d30cff7d3437433e55f182fa60f44a5a71ae7133c177617140a59202adf2ae",
+)
+val rustAnalyzerProgram = if (System.getProperty("os.name").startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
+
+val rustAnalyzer by tasks.registering {
+    description = "Fetches the rust-analyzer release dittoCODE ships, for this platform, into build/rust-analyzer."
+    val os = System.getProperty("os.name")
+    val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "aarch64" else "x86_64"
+    val asset = arch + when {
+        os.startsWith("Windows") -> "-pc-windows-msvc.zip"
+        os.startsWith("Mac") -> "-apple-darwin.gz"
+        else -> "-unknown-linux-gnu.gz"
+    }
+    val sha256 = rustAnalyzerAssets.getValue(asset)
+    val url = "https://github.com/rust-lang/rust-analyzer/releases/download/$rustAnalyzerRelease/rust-analyzer-$asset"
+    val program = rustAnalyzerProgram
+    val release = rustAnalyzerRelease
+    inputs.property("url", url)
+    inputs.property("sha256", sha256)
+    val dir = layout.buildDirectory.dir("rust-analyzer")
+    outputs.dir(dir)
+    doLast {
+        val bytes = URI(url).toURL().openStream().use { it.readAllBytes() }
+        val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        check(got == sha256) { "rust-analyzer $release ($asset) has SHA-256 $got, not the pinned $sha256" }
+        val target = dir.get().asFile.apply { deleteRecursively(); mkdirs() }.resolve(program)
+        if (asset.endsWith(".zip")) {
+            ZipInputStream(bytes.inputStream()).use { zip ->
+                generateSequence { zip.nextEntry }.first { it.name == program }
+                target.outputStream().use { zip.copyTo(it) }
+            }
+        } else {
+            GZIPInputStream(bytes.inputStream()).use { input -> target.outputStream().use { input.copyTo(it) } }
+        }
+        target.setExecutable(true, false)
+    }
+}
+
 tasks.withType<Test>().configureEach {
     // Resolved before the tests run, so they find the sources in the cache rather than download them.
     inputs.files(stdlibSources).withPropertyName("stdlibSources").withNormalizer(ClasspathNormalizer::class.java)
@@ -171,6 +226,9 @@ tasks.withType<Test>().configureEach {
     // Nor the machine's VS Code: its grammars and themes would colour over the IDE's own, so a test's colours would
     // depend on whether VS Code is installed (12-09, JetBrainsConformanceTest: Rust 29 characters off with VS Code 1.150).
     systemProperty("ditto.ide.vscode.read", "false")
+    // Rust analysed by the rust-analyzer dittoCODE ships, as the person's dittoCODE analyses it.
+    inputs.files(rustAnalyzer).withPropertyName("rustAnalyzer")
+    systemProperty("ditto.ide.rustAnalyzer", layout.buildDirectory.file("rust-analyzer/$rustAnalyzerProgram").get().asFile.absolutePath)
     // The editor's tips and previews open off the screen: a test never shows anything on the screen of whoever uses the machine.
     systemProperty("toolkit.offScreen", "true")
     jvmArgumentProviders += slangProperties
