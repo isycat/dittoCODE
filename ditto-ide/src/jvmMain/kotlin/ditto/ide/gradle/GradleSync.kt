@@ -109,7 +109,41 @@ internal object GradleSync {
         // Where the run gave no scripts' model, it is asked for alone, as where the build fails.
         val scripts = read.scripts?.map { GradleModel.Script(it.file, it.classpath, it.imports) }
             ?: runCatching { model(KotlinDslScriptsModel::class.java, CLASSPATH_MODE) }.getOrNull()?.let(::scriptsOf)
-        return model(root, IdeModelText.read(read.lines.joinToString("\n")), read.included, scripts)
+        val text = IdeModelText.read(read.lines.joinToString("\n"))
+        // Script plugins (`apply(from = "gradle/x.gradle.kts")`), which Gradle models only where named, as IntelliJ names them.
+        val plugins = scriptPlugins(root, text, scripts.orEmpty())
+        val pluginScripts = if (plugins.isEmpty()) emptyList()
+        else runCatching { model(KotlinDslScriptsModel::class.java, CLASSPATH_MODE, "-P$SCRIPTS_PROPERTY=" + plugins.joinToString("|")) }.getOrNull()?.let(::scriptsOf).orEmpty()
+        return model(root, text, read.included, scripts?.let { known -> known + pluginScripts.filter { plugin -> known.none { it.file == plugin.file } } })
+    }
+
+    /** The project property naming the scripts Gradle gives the Kotlin DSL's model of (`KotlinDslScriptsModel`), joined by `|`. */
+    private const val SCRIPTS_PROPERTY = "org.gradle.tooling.model.kotlin.dsl.scripts"
+
+    /**
+     * The Kotlin scripts of [root]'s projects that are none of those Gradle models by itself (settings, build scripts,
+     * init scripts, precompiled script plugins in `src`): the script plugins build scripts apply, under a directory of the
+     * build that no build of its own holds (a directory with settings of its own counts where the build has a project there).
+     */
+    private fun scriptPlugins(root: Path, ide: IdeModelText.Read, scripts: List<GradleModel.Script>): List<String> {
+        val projects = (ide.scripts.mapNotNull { Path.of(it).parent } + ide.sourceSets.map { Path.of(it.directory) }).toSet()
+        val known = scripts.mapTo(HashSet()) { Path.of(it.file) } + ide.scripts.map { Path.of(it) }
+        val found = ArrayList<String>()
+        fun walk(dir: Path) {
+            val children = runCatching { java.nio.file.Files.list(dir).use { it.sorted().toList() } }.getOrDefault(emptyList())
+            for (child in children) {
+                val name = child.fileName.toString()
+                if (child.isDirectory()) {
+                    if (BuildFiles.isMade(name) || name == "src" || name == "buildSrc") continue
+                    if (child !in projects && listOf("settings.gradle.kts", "settings.gradle").any { java.nio.file.Files.isRegularFile(child.resolve(it)) }) continue
+                    walk(child)
+                } else if (name.endsWith(".gradle.kts") && child !in known && name != "build.gradle.kts" && name != "settings.gradle.kts" &&
+                    !name.endsWith(".settings.gradle.kts") && name != "init.gradle.kts" && !name.endsWith(".init.gradle.kts")
+                ) found.add(child.toString())
+            }
+        }
+        walk(root)
+        return found
     }
 
     /**

@@ -20,7 +20,7 @@ object ResolutionCheck {
 
     /**
      * What the check found: each file's errors, the builds Gradle could not read, and the Kotlin files of a build that
-     * are code of none of its source sets (test data in resources, a build among them too, which is not read) or scripts of none of its projects (a project the
+     * are code of none of its source sets (test data in resources, a build among them too, which is not read), scripts of no definition their project's classpath carries, or build scripts of none of its projects (a project the
      * settings include only with a property set), which Gradle does not compile and which are not counted.
      */
     class Result(
@@ -33,7 +33,7 @@ object ResolutionCheck {
     }
 
     /**
-     * Checks the Kotlin files (`.kt`) and Gradle scripts (`.gradle.kts`) under [root], whose modules are read from [sourceDirectory] where no
+     * Checks the Kotlin files (`.kt`) and scripts (`.kts`: Gradle's, and those of a definition on their project's classpath) under [root], whose modules are read from [sourceDirectory] where no
      * build says (the directory the IDE opened's, `Workspace.sourceDirectoryOf`). Waits for Gradle at most [gradleMinutes].
      * Tells [out] of each module as it is checked.
      */
@@ -50,8 +50,10 @@ object ResolutionCheck {
             val outer = pending.filter { root -> pending.none { it != root && root.startsWith(it) } }
             if (outer.isEmpty()) break
             pending.removeAll(outer.toSet())
-            out.println("Reading ${outer.size} Gradle build(s)")
-            val read = outer.mapNotNull(GradleBuilds::buildOf)
+            // A build's directory an outer build includes as a project is that build's ([GradleBuilds.buildOf]): read once.
+            val read = outer.mapNotNull(GradleBuilds::buildOf).distinct().filter { it !in builds }
+            if (read.isEmpty()) continue
+            out.println("Reading ${read.size} Gradle build(s)")
             GradleBuilds.awaitIdle(gradleMinutes * 60_000)
             builds += read
             resources += read.flatMap { build -> build.model?.sourceSets.orEmpty().flatMap { set -> set.resources.map { build.inIde(Path.of(it)) } } }
@@ -66,7 +68,7 @@ object ResolutionCheck {
             if (file.fileName.toString().endsWith(".gradle.kts")) {
                 // Where Gradle gave no scripts (its scripts' model failed), every script is checked.
                 model != null && model.scripts.isNotEmpty() && GradleBuilds.scriptOf(file) == null
-            } else GradleBuilds.sourceSetOf(file) == null && model != null
+            } else KotlinColouring.sourceSetOf(file) == null && model != null
         }.toSet()
         val checkedFiles = files.filter { it !in outside }
         val problems = KotlinColouring.problemsOf(checkedFiles, sourceDirectory) { checked, millis ->
@@ -110,7 +112,7 @@ object ResolutionCheck {
             for (child in children) {
                 if (child.isDirectory()) {
                     if (!BuildFiles.isMade(child.name)) walk(child)
-                } else if (child.name.endsWith(".kt") || child.name.endsWith(".gradle.kts")) found.add(child.toAbsolutePath().normalize())
+                } else if (child.name.endsWith(".kt") || child.name.endsWith(".kts")) found.add(child.toAbsolutePath().normalize())
             }
         }
         walk(root)

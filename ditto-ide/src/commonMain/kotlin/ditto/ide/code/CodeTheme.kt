@@ -24,8 +24,11 @@ class TextMateColouring(val theme: VsCodeTheme, val grammars: Grammars) {
     /** [language]'s grammar, or null where none is known, when the language's own lexer colours it. */
     fun grammar(language: Language): Grammar? = synchronized(lock) { grammars.grammar(registry, language.id) }
 
+    /** The styles the theme gives an analysis' semantic tokens, as VS Code's. */
+    val semantic: ditto.ide.textmate.SemanticTokenStyles by lazy { ditto.ide.textmate.SemanticTokenStyles(theme) }
+
     /** A lexer for [language] under this theme, or null where no grammar is known for it. */
-    fun lexer(language: Language): TextMateLexer? = grammar(language)?.let(::TextMateLexer)
+    fun lexer(language: Language): TextMateLexer? = grammar(language)?.let { TextMateLexer(it, semantic = semantic) }
 
     /** Whether [language] is coloured through its grammar under this theme. */
     fun colours(language: Language): Boolean = grammars.scopeOf(language.id) != null

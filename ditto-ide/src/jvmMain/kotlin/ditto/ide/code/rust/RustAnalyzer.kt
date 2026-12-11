@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -21,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -50,14 +53,51 @@ object RustAnalyzer {
     /** A place in a file. */
     class Location(val file: Path, val place: Place)
 
+    /** A stretch of a file's text, from [start] to [end]. */
+    class Span(val file: Path, val start: Place, val end: Place)
+
+    /** One part of a change rust-analyzer gives across the workspace (a rename's), done in its order. */
+    sealed interface Change {
+        /** [edits] to [file]'s text as it stands at this part, none overlapping, each in the text before any of them. */
+        class Text(val file: Path, val edits: List<Edit>) : Change
+
+        /** The file [from] renamed [to] (a module renamed with its file). */
+        class Moved(val from: Path, val to: Path) : Change
+    }
+
+    /** What rust-analyzer gave for a change: its parts, or [why] it gave none. */
+    class Changes(val parts: List<Change>, val why: String?)
+
     /**
      * One completion rust-analyzer offers: what shows, what it puts in, where the caret goes in it ([caret], the first
      * tab stop of its snippet, selected from [caret] to [caretEnd]), its kind (the protocol's number) and its detail.
      */
     class Completion(val label: String, val insert: String, val from: Place?, val to: Place?, val kind: Int, val detail: String, val sortText: String, val caret: Int = insert.length, val caretEnd: Int = caret, val extraEdits: List<Edit> = emptyList(), internal val item: JsonObject? = null)
 
-    /** An edit elsewhere in the file that comes with a completion: the `use` line of an item not yet imported. */
-    class Edit(val from: Place, val to: Place, val text: String)
+    /**
+     * One action rust-analyzer offers at a place (an assist or a quick fix): its [title], its [kind] (the protocol's, as
+     * `quickfix` or `refactor.extract.function`), and whether it is [preferred]. Its edits are worked out as it is chosen ([Server.edits]).
+     */
+    class CodeAction(val title: String, val kind: String, val preferred: Boolean, internal val item: JsonObject) {
+        /** Whether it fixes a problem, as the bulb shows. */
+        val fix: Boolean get() = kind == "quickfix" || kind.startsWith("quickfix.")
+    }
+
+    /** A use of the name at the caret, from [start] to [end]: [write] where it is written (the protocol's kind 3), else read. */
+    class Use(val start: Place, val end: Place, val write: Boolean)
+
+    /** The count of uses above a declaration: [count] uses of the one that begins at [place], whose name is at [target]. */
+    class Lens(val place: Place, val target: Place, val count: Int)
+
+    /** A name shown before an argument at [place], as `width:` (rust-analyzer's parameter-name inlay hint). */
+    class Hint(val place: Place, val text: String)
+
+    /**
+     * An edit: [text] in place of [from] to [to]. An edit rust-analyzer gives as a snippet is [text] as it reads, and where the
+     * caret goes in it ([stop], the first tab stop's offsets in [text], selected: the name a refactoring has made, to be renamed).
+     * Also an edit elsewhere in the file that comes with a completion: the `use` line of an item not yet imported.
+     */
+    class Edit(val from: Place, val to: Place, val text: String, val stop: IntRange? = null)
 
     /**
      * A snippet (the protocol's syntax: `$1`, `${1:text}`, `${1|a,b|}`, `$0`) read as the text it puts in, with the
@@ -112,7 +152,35 @@ object RustAnalyzer {
      */
     private val CLIENT_SETTINGS = buildJsonObject {
         putJsonObject("completion") { putJsonObject("callable") { put("snippets", "add_parentheses") } }
+        // The lenses the editor shows are the counts of references above declarations, as Kotlin's usage counts; none to run or debug.
+        putJsonObject("lens") {
+            put("enable", true)
+            putJsonObject("run") { put("enable", false) }
+            putJsonObject("debug") { put("enable", false) }
+            putJsonObject("implementations") { put("enable", false) }
+            putJsonObject("references") {
+                for (kind in listOf("adt", "trait", "method", "enumVariant")) putJsonObject(kind) { put("enable", true) }
+            }
+        }
+        // Hints before arguments are all the editor shows, as Kotlin's are: the others are not worked out.
+        putJsonObject("inlayHints") {
+            putJsonObject("parameterHints") { put("enable", true) }
+            putJsonObject("typeHints") { put("enable", false) }
+            putJsonObject("chainingHints") { put("enable", false) }
+            putJsonObject("closingBraceHints") { put("enable", false) }
+            putJsonObject("bindingModeHints") { put("enable", false) }
+            putJsonObject("lifetimeElisionHints") { put("enable", "never") }
+            putJsonObject("closureReturnTypeHints") { put("enable", "never") }
+            putJsonObject("discriminantHints") { put("enable", "never") }
+            putJsonObject("genericParameterHints") { putJsonObject("lifetime") { put("enable", false) }; putJsonObject("type") { put("enable", false) }; putJsonObject("const") { put("enable", false) } }
+            putJsonObject("implicitDrops") { put("enable", false) }
+            putJsonObject("expressionAdjustmentHints") { put("enable", "never") }
+            putJsonObject("rangeExclusiveHints") { put("enable", false) }
+        }
     }
+
+    /** The kinds of code action the editor takes, as the protocol names them. */
+    private val CODE_ACTION_KINDS = listOf("", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports")
 
     private val servers = ConcurrentHashMap<Path, Server>()
 
@@ -160,6 +228,10 @@ object RustAnalyzer {
     }
 
     const val RETRY_MILLIS = 30_000L
+
+    /** Variables the servers of a workspace root (and the Cargo runs they start) are given beside the IDE's own: none in the editor. */
+    @Volatile
+    var cargoEnvironment: (Path) -> Map<String, String> = { emptyMap() }
 
     /** How long after an edit its file's problems are asked for, so a burst of typing asks once. */
     const val ASK_PAUSE_MILLIS = 50L
@@ -269,7 +341,7 @@ object RustAnalyzer {
                 failure = "rust-analyzer is not installed: the project's toolchain has none (rustup component add rust-analyzer) and this dittoCODE ships none"
                 null
             } else {
-                val process = ProcessBuilder(command).directory(root.toFile()).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
+                val process = ProcessBuilder(command).directory(root.toFile()).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0"; environment() += cargoEnvironment(root) }.start()
                 LanguageServer(process, "rust-analyzer", ::notified, ::asked)
             }
         } catch (failure: java.io.IOException) {
@@ -284,6 +356,20 @@ object RustAnalyzer {
          * as VS Code's status item shows it). Until then hover, definition and completion can answer nothing.
          */
         val loaded = MutableStateFlow(false)
+
+        /**
+         * Why the workspace's build cannot run, as a terminal in it says it ([BuildCause]); null where it runs. Asked of Cargo
+         * once rust-analyzer, loaded, reports its health other than ok, and again as that report changes.
+         */
+        val cause = MutableStateFlow<String?>(null)
+
+        // The health it last reported once loaded, the asking of Cargo for the cause it reports, and the cause last told.
+        private var health: String? = null
+        private var causing: Job? = null
+        private val told = java.util.concurrent.atomic.AtomicReference<String?>()
+
+        /** Whether [found] is a cause not yet told, for the one telling it: each new cause is told once, however many files show it. */
+        fun tell(found: String): Boolean = told.getAndSet(found) != found
 
         /** How many of its `cargo check` runs have ended (each save starts one), as its progress reports them. */
         val checks = MutableStateFlow(0)
@@ -317,6 +403,18 @@ object RustAnalyzer {
                             putJsonObject("synchronization") { put("didSave", true) }
                             putJsonObject("hover") { putJsonArray("contentFormat") { add("markdown"); add("plaintext") } }
                             putJsonObject("definition") { put("linkSupport", false) }
+                            putJsonObject("rename") { put("prepareSupport", true) }
+                            // As VS Code asks: whole files, the grammar's tokens (comments, strings, keywords) left to it.
+                            putJsonObject("semanticTokens") {
+                                put("dynamicRegistration", false)
+                                putJsonObject("requests") { put("range", false); put("full", true) }
+                                putJsonArray("tokenTypes") { for (type in SEMANTIC_TYPES) add(type) }
+                                putJsonArray("tokenModifiers") { for (modifier in SEMANTIC_MODIFIERS) add(modifier) }
+                                putJsonArray("formats") { add("relative") }
+                                put("overlappingTokenSupport", false)
+                                put("multilineTokenSupport", false)
+                                put("augmentsSyntaxTokens", true)
+                            }
                             putJsonObject("completion") {
                                 putJsonObject("completionItem") {
                                     put("snippetSupport", true)
@@ -326,18 +424,45 @@ object RustAnalyzer {
                                 }
                                 put("contextSupport", true)
                             }
+                            // Assists and fixes are listed without their edits, which are asked for as one is chosen, as VS Code asks.
+                            putJsonObject("codeAction") {
+                                put("dataSupport", true)
+                                put("isPreferredSupport", true)
+                                putJsonObject("resolveSupport") { putJsonArray("properties") { add("edit") } }
+                                putJsonObject("codeActionLiteralSupport") {
+                                    putJsonObject("codeActionKind") {
+                                        putJsonArray("valueSet") { for (kind in CODE_ACTION_KINDS) add(kind) }
+                                    }
+                                }
+                            }
+                            putJsonObject("inlayHint") { put("dynamicRegistration", false) }
+                            putJsonObject("codeLens") { put("dynamicRegistration", false) }
                             putJsonObject("publishDiagnostics") { put("relatedInformation", false); put("versionSupport", true) }
                             // Its own problems are asked for, as VS Code's client asks: then a file opened before the
                             // workspace loaded gets them once it has, at its refresh, which a published file never did.
                             putJsonObject("diagnostic") { put("dynamicRegistration", false); put("relatedDocumentSupport", false) }
                         }
                         putJsonObject("workspace") {
+                            // A rename's edits come in order with the files it renames (a module's), as VS Code takes them.
+                            putJsonObject("workspaceEdit") {
+                                put("documentChanges", true)
+                                putJsonArray("resourceOperations") { add("rename") }
+                            }
                             put("configuration", true)
                             put("workspaceFolders", true)
                             putJsonObject("diagnostics") { put("refreshSupport", true) }
+                            putJsonObject("inlayHint") { put("refreshSupport", true) }
+                            putJsonObject("codeLens") { put("refreshSupport", true) }
+                            putJsonObject("semanticTokens") { put("refreshSupport", true) }
                         }
                         putJsonObject("window") { put("workDoneProgress", true) }
-                        putJsonObject("experimental") { put("serverStatusNotification", true) }
+                        putJsonObject("experimental") {
+                            put("serverStatusNotification", true)
+                            // Edits that name where the caret goes (the name an extracted function is given) say so, as VS Code takes them.
+                            put("snippetTextEdit", true)
+                            // The lenses' counts are the locations of its showReferences command, which it gives only to a client that runs one.
+                            putJsonObject("commands") { putJsonArray("commands") { add("rust-analyzer.showReferences") } }
+                        }
                     }
                 }, timeoutMillis = 60_000)
             }
@@ -345,6 +470,10 @@ object RustAnalyzer {
                 failure = "rust-analyzer did not start${server.stopped?.let { ": $it" } ?: ""}"
                 ready.complete(false)
                 return
+            }
+            (answer as? JsonObject)?.get("capabilities")?.let { it as? JsonObject }?.get("semanticTokensProvider")?.let { it as? JsonObject }?.get("legend")?.let { it as? JsonObject }?.let { legend ->
+                semanticTypes = (legend["tokenTypes"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+                semanticModifiers = (legend["tokenModifiers"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
             }
             server.notify("initialized", buildJsonObject { })
             ready.complete(true)
@@ -358,6 +487,7 @@ object RustAnalyzer {
                 val quiescent = (params as? JsonObject)?.get("quiescent")?.jsonPrimitive?.booleanOrNull == true
                 loaded.value = quiescent
                 note("status ${(params as? JsonObject)?.get("quiescent")}")
+                if (quiescent) reported((params as JsonObject)["health"]?.jsonPrimitive?.content ?: "ok", params["message"]?.jsonPrimitive?.contentOrNull)
                 // A save while it loads runs no `cargo check`: the load starts its checks afresh. Saved again once loaded.
                 if (quiescent) for (file in savedLoading.toList()) { savedLoading.remove(file); saved(file) }
                 return
@@ -387,6 +517,27 @@ object RustAnalyzer {
             note("problems ${file.fileName} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others${if (sources.isEmpty()) "" else " from " + sources.joinToString()}")
             checked[file] = found
             show(file)
+        }
+
+        // Its health once loaded: other than ok, Cargo is asked why the build cannot run (rust-analyzer's message does not say).
+        @Synchronized
+        private fun reported(health: String, message: String?) {
+            val now = "$health $message"
+            if (now == this.health) return
+            this.health = now
+            causing?.cancel()
+            if (health == "ok") {
+                causing = null
+                cause.value = null
+                told.set(null)
+                return
+            }
+            causing = scope.launch {
+                val found = kotlinx.coroutines.runInterruptible { BuildCause.of(root) }
+                note("cause: $found")
+                cause.value = found
+                if (found == null) told.set(null)
+            }
         }
 
         private fun problemsOf(items: JsonArray): List<Problem> = items.map { d ->
@@ -448,10 +599,20 @@ object RustAnalyzer {
             })?.cancel()
         }
 
+        /** Counts the times it said its hints changed (the workspace loaded, a build script ran): they are asked for again. */
+        val hintsRefreshed = MutableStateFlow(0)
+
+        /** Counts the times it said its lenses changed: the counts are asked for again. */
+        val lensesRefreshed = MutableStateFlow(0)
+
         private fun asked(method: String, params: JsonElement?): JsonElement? = when (method) {
+            "workspace/inlayHint/refresh" -> { hintsRefreshed.value += 1; JsonNull }
+            "workspace/codeLens/refresh" -> { lensesRefreshed.value += 1; JsonNull }
             // rust-analyzer's own section gets what the editor itself needs; every other setting stays as rust-analyzer has it.
             // Its reading changed (the workspace loaded, a build script ran): every open file asked again.
             "workspace/diagnostic/refresh" -> { for (file in versions.keys) ask(file); JsonNull }
+            // Its reading changed: the open files' semantic tokens are asked for again.
+            "workspace/semanticTokens/refresh" -> { semanticRefreshes.value++; JsonNull }
             "workspace/configuration" -> buildJsonArray {
                 params?.jsonObject?.get("items")?.jsonArray?.forEach { item ->
                     add(if ((item as? JsonObject)?.get("section")?.jsonPrimitive?.content == "rust-analyzer") CLIENT_SETTINGS else JsonNull)
@@ -554,6 +715,221 @@ object RustAnalyzer {
             return Location(fileOf(uri) ?: return null, LanguageServer.place(range["start"]!!))
         }
 
+        /** Where the name at [place] is used across the workspace, with its declaration where [declaration]; empty where it finds none. */
+        suspend fun references(file: Path, place: Place, declaration: Boolean = false): List<Span> {
+            if (!started()) return emptyList()
+            val asked = buildJsonObject {
+                put("textDocument", document(file))
+                put("position", LanguageServer.position(place))
+                putJsonObject("context") { put("includeDeclaration", declaration) }
+            }
+            val answer = server!!.request("textDocument/references", asked) as? JsonArray ?: return emptyList()
+            return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val range = o["range"]?.jsonObject ?: return@mapNotNull null
+                Span(fileOf(o["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null, LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!))
+            }
+        }
+
+        /** Why the name at [place] cannot be renamed, as rust-analyzer says it (`textDocument/prepareRename`); null where it can. */
+        suspend fun cannotRename(file: Path, place: Place): String? {
+            if (!started()) return failure ?: "rust-analyzer is not running"
+            val answer = server!!.ask("textDocument/prepareRename", at(file, place)) ?: return "rust-analyzer gave no answer"
+            return answer.error ?: if (answer.result == null || answer.result is JsonNull) "it names nothing rust-analyzer can rename" else null
+        }
+
+        /** The edits renaming what the name at [place] stands for to [newName] across the workspace, its files renamed with it (`textDocument/rename`). */
+        suspend fun rename(file: Path, place: Place, newName: String): Changes {
+            if (!started()) return Changes(emptyList(), failure ?: "rust-analyzer is not running")
+            val asked = buildJsonObject {
+                put("textDocument", document(file))
+                put("position", LanguageServer.position(place))
+                put("newName", newName)
+            }
+            val answer = server!!.ask("textDocument/rename", asked, timeoutMillis = 60_000) ?: return Changes(emptyList(), "rust-analyzer gave no answer")
+            answer.error?.let { return Changes(emptyList(), it) }
+            val edit = answer.result as? JsonObject ?: return Changes(emptyList(), "rust-analyzer found nothing to rename")
+            return Changes(changesOf(edit), null)
+        }
+
+        // A text edit as rust-analyzer gives it: plain, or (insertTextFormat 2) a snippet, read as the text it puts in and its first tab stop.
+        private fun snippetEdit(o: JsonObject, r: JsonObject): Edit {
+            val text = o["newText"]!!.jsonPrimitive.content
+            val from = LanguageServer.place(r["start"]!!)
+            val to = LanguageServer.place(r["end"]!!)
+            if ((o["insertTextFormat"] as? JsonPrimitive)?.intOrNull != 2) return Edit(from, to, text)
+            val (plain, stopFrom, stopTo) = snippet(text)
+            return Edit(from, to, plain, stopFrom until stopTo)
+        }
+
+        // A WorkspaceEdit's parts in order: its documentChanges (edits and renames), or its changes (edits alone).
+        private fun changesOf(edit: JsonObject): List<Change> {
+            fun editsOf(items: JsonArray) = items.map { e ->
+                val o = e.jsonObject
+                val r = o["range"]!!.jsonObject
+                snippetEdit(o, r)
+            }
+            (edit["documentChanges"] as? JsonArray)?.let { parts ->
+                return parts.mapNotNull { part ->
+                    val o = part as? JsonObject ?: return@mapNotNull null
+                    when (o["kind"]?.jsonPrimitive?.content) {
+                        "rename" -> Change.Moved(fileOf(o["oldUri"]!!.jsonPrimitive.content) ?: return@mapNotNull null, fileOf(o["newUri"]!!.jsonPrimitive.content) ?: return@mapNotNull null)
+                        null -> Change.Text(
+                            fileOf(o["textDocument"]!!.jsonObject["uri"]!!.jsonPrimitive.content) ?: return@mapNotNull null,
+                            editsOf(o["edits"]?.jsonArray ?: return@mapNotNull null),
+                        )
+                        // Files made or deleted: none that a rename gives, and asked for by no capability.
+                        else -> null
+                    }
+                }
+            }
+            return (edit["changes"] as? JsonObject).orEmpty().mapNotNull { (uri, edits) -> Change.Text(fileOf(uri) ?: return@mapNotNull null, editsOf(edits.jsonArray)) }
+        }
+
+        /**
+         * The uses in [file] of what the name at [place] stands for, the declaration among them (`textDocument/documentHighlight`);
+         * null where it gave no answer or the caret is on no name.
+         */
+        suspend fun uses(file: Path, place: Place): List<Use>? {
+            if (!started()) return null
+            val answer = server!!.request("textDocument/documentHighlight", at(file, place)) as? JsonArray
+            note("uses ${file.fileName} $place: ${answer?.size ?: "none"}")
+            if (answer == null) return null
+            return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val range = o["range"]?.jsonObject ?: return@mapNotNull null
+                Use(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), (o["kind"] as? JsonPrimitive)?.intOrNull == 3)
+            }
+        }
+
+        /**
+         * How many times each declaration in [file] is used, as its reference lenses count them (`textDocument/codeLens`, each
+         * resolved by `codeLens/resolve`): one for each declaration it counts, in order; null where it gave no answer.
+         */
+        suspend fun lenses(file: Path): List<Lens>? {
+            if (!started()) return null
+            val server = server!!
+            val answer = server.request("textDocument/codeLens", buildJsonObject { put("textDocument", document(file)) }) as? JsonArray ?: return null
+            return kotlinx.coroutines.coroutineScope {
+                answer.map { item ->
+                    async {
+                        val lens = item as? JsonObject ?: return@async null
+                        val resolved = if (lens["command"] is JsonObject) lens else server.request("codeLens/resolve", lens, timeoutMillis = 20_000) as? JsonObject ?: return@async null
+                        val command = resolved["command"] as? JsonObject ?: return@async null
+                        if (command["command"]?.jsonPrimitive?.contentOrNull != "rust-analyzer.showReferences") return@async null
+                        // Its arguments: the file, the declaration's name, and the places of its uses.
+                        val arguments = command["arguments"] as? JsonArray ?: return@async null
+                        val uses = (arguments.getOrNull(2) as? JsonArray)?.size ?: return@async null
+                        val name = (arguments.getOrNull(1) as? JsonObject)?.let(LanguageServer::place) ?: return@async null
+                        Lens(LanguageServer.place(resolved["range"]!!.jsonObject["start"]!!), name, uses)
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        }
+
+        /**
+         * The names it shows before the arguments in [file] from [from] to [to] (`textDocument/inlayHint`, those of the parameter
+         * kind), in order; null where it gave no answer. The label, as `width:`, is as it draws it, ended by a colon.
+         */
+        suspend fun parameterHints(file: Path, from: Place, to: Place): List<Hint>? {
+            if (!started()) return null
+            val asked = buildJsonObject {
+                put("textDocument", document(file))
+                putJsonObject("range") { put("start", LanguageServer.position(from)); put("end", LanguageServer.position(to)) }
+            }
+            val answer = server!!.request("textDocument/inlayHint", asked) as? JsonArray ?: return null
+            return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                if ((o["kind"] as? JsonPrimitive)?.intOrNull != 2) return@mapNotNull null
+                val label = when (val l = o["label"]) {
+                    is JsonPrimitive -> l.content
+                    is JsonArray -> l.joinToString("") { (it as? JsonObject)?.get("value")?.jsonPrimitive?.contentOrNull.orEmpty() }
+                    else -> return@mapNotNull null
+                }.trim()
+                Hint(LanguageServer.place(o["position"]!!), if (label.endsWith(":")) label else "$label:")
+            }
+        }
+
+        /**
+         * The actions it offers for the text from [from] to [to] of [file] (the caret where they are equal), in its own order:
+         * assists, and quick fixes for the problems it reads there. Only those of the [only] kinds (and their sub-kinds), where given.
+         */
+        suspend fun codeActions(file: Path, from: Place, to: Place = from, only: List<String>? = null): List<CodeAction> {
+            if (!started()) return emptyList()
+            val asked = buildJsonObject {
+                put("textDocument", document(file))
+                putJsonObject("range") { put("start", LanguageServer.position(from)); put("end", LanguageServer.position(to)) }
+                putJsonObject("context") {
+                    putJsonArray("diagnostics") { }
+                    if (only != null) putJsonArray("only") { for (kind in only) add(kind) }
+                }
+            }
+            val answer = server!!.request("textDocument/codeAction", asked) as? JsonArray
+            note("code actions ${file.fileName} $from: ${answer?.size ?: "none"}")
+            if (answer == null) return emptyList()
+            return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                // A bare command (not an action with edits) is for the editor of the extension that runs it.
+                if (o["command"] is JsonPrimitive) return@mapNotNull null
+                val title = o["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                CodeAction(title, o["kind"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["isPreferred"]?.jsonPrimitive?.booleanOrNull == true, o)
+            }
+        }
+
+        /**
+         * What [action] changes, by file: its edits in each file's text as it is now, worked out as it is chosen
+         * (`codeAction/resolve`); null where it cannot be made (an action that renames or moves files, or only runs a command).
+         */
+        suspend fun edits(action: CodeAction): Map<Path, List<Edit>>? {
+            if (!started()) return null
+            val item = if (action.item["edit"] is JsonObject) action.item
+            else server!!.request("codeAction/resolve", action.item, timeoutMillis = 10_000) as? JsonObject ?: return null
+            val changes = changesOf(item["edit"] as? JsonObject ?: return null)
+            if (changes.any { it !is Change.Text }) return null
+            return changes.filterIsInstance<Change.Text>().groupBy({ it.file }, { it.edits }).mapValues { (_, lists) -> lists.flatten() }.takeIf { it.isNotEmpty() }
+        }
+
+        // The semantic token types and modifiers its tokens are numbered by (its legend), as it answered initialize.
+        @Volatile private var semanticTypes: List<String> = emptyList()
+        @Volatile private var semanticModifiers: List<String> = emptyList()
+
+        /** Counts the times it said its semantic tokens changed for reasons other than an edit (the workspace loaded). */
+        val semanticRefreshes = MutableStateFlow(0)
+
+        /**
+         * [file]'s semantic tokens as it reads the text it was last told of (`textDocument/semanticTokens/full`), by line,
+         * as `[start, end, class id]` triples of columns ([ditto.ide.code.SemanticTokenClasses], language `rust`); null
+         * where it gave none.
+         */
+        suspend fun semanticTokens(file: Path): List<IntArray?>? {
+            if (!started() || semanticTypes.isEmpty()) return null
+            val answer = server!!.request("textDocument/semanticTokens/full", buildJsonObject { put("textDocument", document(file)) }) as? JsonObject
+            val data = (answer?.get("data") as? JsonArray)?.map { (it as JsonPrimitive).int }
+            note("semantic tokens ${file.fileName} v${versions[file]}: ${data?.let { it.size / 5 } ?: "none"}")
+            if (data == null) return null
+            val lines = ArrayList<ArrayList<Int>?>()
+            var line = 0
+            var start = 0
+            var i = 0
+            while (i + 4 < data.size) {
+                val deltaLine = data[i]
+                line += deltaLine
+                start = if (deltaLine == 0) start + data[i + 1] else data[i + 1]
+                val type = semanticTypes.getOrNull(data[i + 3])
+                if (type != null) {
+                    val bits = data[i + 4]
+                    val modifiers = semanticModifiers.filterIndexed { bit, _ -> bits and (1 shl bit) != 0 }
+                    while (lines.size <= line) lines += null
+                    val on = lines[line] ?: ArrayList<Int>().also { lines[line] = it }
+                    on += start
+                    on += start + data[i + 2]
+                    on += ditto.ide.code.SemanticTokenClasses.of("rust", type, modifiers).id
+                }
+                i += 5
+            }
+            return lines.map { it?.toIntArray() }
+        }
+
         /** What it offers to complete at [place], in its own order. */
         suspend fun completion(file: Path, place: Place): List<Completion> {
             if (!started()) return emptyList()
@@ -605,6 +981,25 @@ object RustAnalyzer {
             server?.close()
         }
     }
+
+    // The semantic token types and modifiers the client knows, as VS Code with rust-analyzer's extension knows them:
+    // the protocol's, then those the extension adds (its package.json's semanticTokenTypes and semanticTokenModifiers).
+    private val SEMANTIC_TYPES = listOf(
+        "namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property",
+        "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp",
+        "operator", "decorator", "label",
+        "angle", "arithmetic", "attribute", "attributeBracket", "bitwise", "boolean", "brace", "bracket", "builtinAttribute",
+        "builtinType", "character", "colon", "comma", "comparison", "constParameter", "const", "derive", "deriveHelper", "dot",
+        "escapeSequence", "formatSpecifier", "invalidEscapeSequence", "lifetime", "logical", "macroBang", "parenthesis",
+        "procMacro", "punctuation", "selfKeyword", "selfTypeKeyword", "semicolon", "static", "toolModule", "typeAlias", "union",
+        "unresolvedReference",
+    )
+    private val SEMANTIC_MODIFIERS = listOf(
+        "declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation",
+        "defaultLibrary",
+        "attribute", "callable", "constant", "consuming", "controlFlow", "crateRoot", "injected", "intraDocLink", "library",
+        "macro", "mutable", "procMacro", "public", "reference", "trait", "unsafe",
+    )
 
     /** Markdown as rust-analyzer's hover writes it, read as plain text: code fences and rules dropped, the text kept. */
     fun plainText(markdown: String): String = markdown.lines()

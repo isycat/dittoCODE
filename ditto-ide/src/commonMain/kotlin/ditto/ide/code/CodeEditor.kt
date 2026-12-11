@@ -194,9 +194,9 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
             return
         }
         highlightedAs = language
-        // An analysis' marks go over keys a theme styles, not a VS Code theme's own spans: they move to the new highlighter
-        // where both colour by keys.
-        val marks = if (highlighter.lexer !is StyledLexer && lexer !is StyledLexer) highlighter.marks().takeIf { lines -> lines.any { it != null } } else null
+        // An analysis' marks go over keys a theme styles, and its semantic tokens over a VS Code theme's own spans: they
+        // move to the new highlighter where both colour by keys, or both style their own spans.
+        val marks = if ((highlighter.lexer is StyledLexer) == (lexer is StyledLexer)) highlighter.marks().takeIf { lines -> lines.any { it != null } } else null
         highlighter.close()
         val overlaid = if (marks != null) highlighter.overlaid() else emptyMap()
         highlighter = Highlighter(buffer, lexer ?: PlainLexer)
@@ -217,12 +217,33 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
         styleRevision++
     }
 
+    /**
+     * Lays an analysis' semantic tokens over the grammar's colours, styled as the theme styles them, where the theme's
+     * grammar colours the text (a VS Code theme, as VS Code lays them): [lines] by line, `[start, end, class id]`
+     * triples ([SemanticTokenClasses]). They move with the text as it is edited; whether any show, the theme says.
+     */
+    fun markSemantic(lines: List<IntArray?>) {
+        if (highlighter.lexer !is StyledLexer) return
+        highlighter.mark(lines)
+        styleRevision++
+    }
+
+    /** Whether [markSemantic]'s tokens are laid over the text now: its lexer styles its own spans (a VS Code theme's grammar). */
+    val takesSemantic: Boolean get() = highlighter.lexer is StyledLexer
+
     /** Paints [lines]' marks (as [mark]'s) over all the others until the next edit, as the uses of the name at the caret. */
     fun markOver(lines: Map<Int, IntArray>) {
         if (!colouredByKeys && lines.isNotEmpty()) return
         highlighter.overlay(lines)
         styleRevision++
     }
+
+    /**
+     * The uses of the name at the caret, as offsets of the text at their revision, which the view paints in the theme's word
+     * highlight where the text is not coloured by keys (a VS Code theme's grammar colours it), as a theme's keys mark them
+     * otherwise ([markOver]). Taken away by the next edit, as marks are. Null for none.
+     */
+    var uses: FoundMatches? by mutableStateOf(null)
 
     /** The find bar's matches the view paints, of the text as it stood at their [FoundMatches.revision]; null for none. */
     var found: FoundMatches? by mutableStateOf(null)

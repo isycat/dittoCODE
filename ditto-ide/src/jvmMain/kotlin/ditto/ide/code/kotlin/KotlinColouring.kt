@@ -77,7 +77,17 @@ object KotlinColouring {
         val optIns: List<String> = emptyList(),
         /** How many times its build made the files of [classpath] its tasks make (GradleBuilds.madeFor): read again after each. */
         val made: Long = 0,
+        /** Whether a Kotlin script is analysed: its definitions are read from [classpath] ([ScriptTemplates]). */
+        val scripts: Boolean = false,
     )
+
+    /**
+     * The Gradle source set [file] is analysed with: the set whose code it is, else for a Kotlin script (not a build
+     * script) the set of its project whose classpath carries script definitions ([GradleModel.scriptSetOf]).
+     */
+    internal fun sourceSetOf(file: Path): ditto.ide.gradle.GradleModel.SourceSet? = ditto.ide.gradle.GradleBuilds.sourceSetOf(file)
+        ?: if (!ScriptTemplates.isScript(file.fileName.toString())) null
+        else ditto.ide.gradle.GradleBuilds.scriptSetOf(file) { set -> ScriptTemplates.namesIn(set.classpath.map { java.io.File(it) }).isNotEmpty() }
 
     /**
      * What [file] is analysed against with [sources], the module's others: a Gradle build script, the classpath Gradle
@@ -86,7 +96,7 @@ object KotlinColouring {
      */
     private fun libraries(file: Path, sources: List<KotlinAnalysis.Source>): Environment {
         ditto.ide.gradle.GradleBuilds.scriptOf(file)?.let { script -> return Environment(script.classpath.map { java.io.File(it) }, script.imports) }
-        val set = ditto.ide.gradle.GradleBuilds.sourceSetOf(file)
+        val set = sourceSetOf(file)
         val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(file) }
         val platform = set?.platform ?: ditto.ide.gradle.GradleModel.Platform.JVM
         // The editor's own classes are JVM classes: klib code is not read against them.
@@ -105,7 +115,7 @@ object KotlinColouring {
         // The projects it uses are read with their libraries too, which its own code does not see (KotlinAnalysis.Module.classpath).
         val modules = sources.mapNotNull { it.module?.classpath }.flatten().map { it.absoluteFile.normalize() }.distinct()
         val all = (own + modules).distinct()
-        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = set?.compilerPlugins.orEmpty(), platform = platform, optIns = set?.optIns.orEmpty(), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0)
+        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = set?.compilerPlugins.orEmpty(), platform = platform, optIns = set?.optIns.orEmpty(), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0, scripts = platform.jvm && ScriptTemplates.isScript(file.fileName.toString()))
     }
 
     /**
@@ -153,7 +163,7 @@ object KotlinColouring {
             stamps[environment] = stampsOf(environment)
             // A multiplatform source set's code is compiled as part of a multiplatform project: `expect` and `actual` are its.
             val features = if (environment.multiplatform) setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects) else emptySet()
-            KotlinAnalysis(environment.classpath, features, environment.gradleScripts, environment.javaSources, environment.compilerPlugins, environment.moduleClasspath, environment.platform, environment.optIns)
+            KotlinAnalysis(environment.classpath, features, environment.gradleScripts, environment.javaSources, environment.compilerPlugins, environment.moduleClasspath, environment.platform, environment.optIns, environment.scripts)
         }.also { used ->
             // The modules the others keep are freed: those of one source set's projects can be hundreds of megabytes.
             for (analysis in analyses.values) if (analysis !== used) analysis.releaseModules()
@@ -907,7 +917,7 @@ object KotlinColouring {
         // their own, the projects it depends on; else the directory the host names.
         // A Gradle build script is compiled alone, as Gradle compiles each: no other file is its module's.
         if (target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
-        val set = ditto.ide.gradle.GradleBuilds.sourceSetOf(target)
+        val set = sourceSetOf(target)
         val roots = if (set != null) gradleModules(set, ditto.ide.gradle.GradleBuilds.modelOf(target))
         else directoriesOf(target, sourceDirectory).map { Triple(it, null, null) }
         if (roots.isNotEmpty()) {
@@ -947,9 +957,10 @@ object KotlinColouring {
         fun problems(diagnostics: List<KotlinAnalysis.Diagnostic>) = diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
             diagnostic.ranges.ifEmpty { listOf(org.jetbrains.kotlin.com.intellij.openapi.util.TextRange(0, 0)) }.map { Problem(it.startOffset, it.endOffset, diagnostic.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR, diagnostic.message, KotlinColours.diagnosticKey(diagnostic), diagnostic.name) }
         }
-        // A build script alone; a source set's code by its source set; else by the directory its module is read from.
+        // A script alone (a build script, or one of a definition); a source set's code by its source set; else by the
+        // directory its module is read from.
         val modules = files.map { it.toAbsolutePath().normalize() }.distinct().groupBy { file ->
-            if (file.fileName.toString().endsWith(".gradle.kts")) return@groupBy file
+            if (file.fileName.toString().endsWith(".kts")) return@groupBy file
             ditto.ide.gradle.GradleBuilds.sourceSetOf(file) ?: sourceDirectory?.takeIf { file.startsWith(it.toAbsolutePath().normalize()) } ?: file
         }
         try {

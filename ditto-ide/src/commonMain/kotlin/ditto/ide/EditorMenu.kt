@@ -37,6 +37,12 @@ class CodeCommands(
     val intentionsUsable: () -> Boolean = { true },
     /** What the completion list offers now, as shown; null while none is open. */
     val offered: () -> List<String>? = { null },
+    /** What the actions' list (Alt+Enter) offers now, as shown; null while none is open. */
+    val intentionsOffered: () -> List<String>? = { null },
+    /** The light bulb shown on the caret's line, where there is one. */
+    val bulb: () -> ditto.ide.code.CodeBulb? = { null },
+    /** What the analysis has marked in the text now: problems, hints, usage counts, the uses of the name at the caret. */
+    val marks: DocumentMarks = DocumentMarks(),
 )
 
 /**

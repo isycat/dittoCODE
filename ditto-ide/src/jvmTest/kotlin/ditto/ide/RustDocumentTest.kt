@@ -116,6 +116,224 @@ class RustDocumentTest {
     }
 
     @Test
+    fun findUsagesListsTheUsesInEveryFileAndOpensTheChosenOne() {
+        Files.writeString(dir.resolve("src/main.rs"), "mod other;\n\nfn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    let two = add_one(1);\n}\n")
+        Files.writeString(dir.resolve("src/other.rs"), "pub fn three() -> i32 {\n    crate::add_one(2)\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file)?.loaded?.value == true }
+            // Alt+F7 on the declaration's name.
+            ditto.ide.code.onUi { assertNotNull(document.commands.findUsages)(Place(2, 4)) }
+            scene.renderAsWorkComes("the usages listed", said = notes) { documents.usages.visible }
+            val hits = documents.usages.hits
+            assertEquals("add_one", documents.usages.name)
+            assertEquals(listOf("main.rs" to 7, "other.rs" to 1), hits.map { it.file.path.fileName.toString() to it.line }.sortedBy { it.first }, hits.toString())
+            val other = hits.first { it.file.path.fileName.toString() == "other.rs" }
+            ditto.ide.code.onUi { documents.usages.go(other) }
+            scene.renderAsWorkComes("the chosen use opened") { documents.documents.any { it.file.path.fileName.toString() == "other.rs" } }
+            val opened = documents.documents.first { it.file.path.fileName.toString() == "other.rs" }.editor
+            assertEquals(Place(1, 11) to Place(1, 18), opened.primary.let { it.anchor to it.caret }, "its name selected")
+        }
+    }
+
+    // Shift+F6 at [at] in [document], [newName] typed over the name at every use here, then Enter; done once [done].
+    private fun renameInPlace(document: CodeDocument, at: Place, newName: String, done: () -> Boolean) {
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            // Loading gives the scene no work of its own to wake it: waited for as it comes.
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+            ditto.ide.code.onUi { document.editor.selectOne(at) }
+            scene.key(java.awt.event.KeyEvent.VK_F6, java.awt.event.InputEvent.SHIFT_DOWN_MASK)
+            scene.renderAsWorkComes("the uses here selected", said = notes) { document.editor.selections.size > 1 || document.editor.selections.any { !it.empty } }
+            scene.type(newName)
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderAsWorkComes("renamed", said = notes, done = done)
+        }
+    }
+
+    @Test
+    fun renameInPlaceRenamesAStructInEveryFileAsOneStep() {
+        Files.writeString(dir.resolve("src/main.rs"), "mod other;\n\npub struct Point {\n    pub x: i32,\n}\n\nfn main() {\n    let p: Point = Point { x: 1 };\n    other::show(&p);\n}\n")
+        Files.writeString(dir.resolve("src/other.rs"), "use crate::Point;\n\npub fn show(p: &Point) -> i32 {\n    p.x\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val editor = document.editor
+        renameInPlace(document, Place(2, 12), "Spot") { Files.readString(dir.resolve("src/other.rs")).contains("Spot") }
+        assertEquals("pub struct Spot {", editor.buffer.line(2))
+        assertEquals("    let p: Spot = Spot { x: 1 };", editor.buffer.line(7))
+        assertEquals("use crate::Spot;\n\npub fn show(p: &Spot) -> i32 {\n    p.x\n}\n", Files.readString(dir.resolve("src/other.rs")))
+        // One step, here and in the file on disk: undone from here, both are as they were.
+        ditto.ide.code.onUi { editor.undo.undo() }
+        assertEquals("pub struct Point {", editor.buffer.line(2))
+        assertEquals("    let p: Point = Point { x: 1 };", editor.buffer.line(7))
+        assertTrue(Files.readString(dir.resolve("src/other.rs")).startsWith("use crate::Point;"))
+    }
+
+    @Test
+    fun renameInPlaceOfAFieldKeepsAShorthandInitialisersValue() {
+        Files.writeString(dir.resolve("src/main.rs"), "struct Point {\n    x: i32,\n}\n\nfn main() {\n    let x = 1;\n    let p = Point { x };\n    let _ = p.x;\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val editor = document.editor
+        renameInPlace(document, Place(1, 4), "width") { editor.buffer.line(7).contains("width") }
+        assertEquals("    width: i32,", editor.buffer.line(1))
+        assertEquals("    let x = 1;", editor.buffer.line(5))
+        assertEquals("    let p = Point { width: x };", editor.buffer.line(6), "as rust-analyzer gives it")
+        assertEquals("    let _ = p.width;", editor.buffer.line(7))
+    }
+
+    @Test
+    fun renameInPlaceOfAModuleRenamesItsFile() {
+        Files.writeString(dir.resolve("src/main.rs"), "mod other;\n\nfn main() {\n    other::show();\n}\n")
+        Files.writeString(dir.resolve("src/other.rs"), "pub fn show() {}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val editor = document.editor
+        renameInPlace(document, Place(0, 5), "shown") { Files.exists(dir.resolve("src/shown.rs")) }
+        assertEquals("mod shown;", editor.buffer.line(0))
+        assertEquals("    shown::show();", editor.buffer.line(3))
+        assertTrue(!Files.exists(dir.resolve("src/other.rs")))
+        assertEquals("pub fn show() {}\n", Files.readString(dir.resolve("src/shown.rs")))
+        // Undone, the file has its old name again.
+        ditto.ide.code.onUi { editor.undo.undo() }
+        assertEquals("mod other;", editor.buffer.line(0))
+        assertTrue(Files.exists(dir.resolve("src/other.rs")) && !Files.exists(dir.resolve("src/shown.rs")))
+    }
+
+    @Test
+    fun anUnresolvedNameOffersItsImportAndChoosingItAddsTheUseLine() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let m: HashMap<i32, i32> = HashMap::new();\n    drop(m);\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            ditto.ide.code.onUi { document.editor.selectOne(Place(1, 12)) }
+            // Its own problems say the name is unresolved; the bulb, red, comes on that line with its fix.
+            scene.renderAsWorkComes("the bulb on the unresolved name's line", said = notes) { document.commands.bulb()?.line == 1 }
+            assertEquals(ditto.ide.code.BulbKind.QUICK_FIX, document.commands.bulb()!!.kind)
+            scene.key(java.awt.event.KeyEvent.VK_ENTER, java.awt.event.InputEvent.ALT_DOWN_MASK)
+            scene.renderAsWorkComes("the list of actions", said = notes) { document.commands.intentionsOffered() != null }
+            val offered = document.commands.intentionsOffered()!!
+            val import = offered.indexOfFirst { it.contains("std::collections::HashMap") }
+            assertTrue(import >= 0, "offers its import: $offered")
+            // The import is the first of the fixes; chosen, it adds the use line in one undo step.
+            repeat(import) { scene.key(java.awt.event.KeyEvent.VK_DOWN) }
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderAsWorkComes("the use line added", said = notes) { document.editor.text.lines().any { it.trim() == "use std::collections::HashMap;" } }
+            assertEquals("use std::collections::HashMap;", document.editor.buffer.line(0).trim())
+            assertEquals(null, document.commands.intentionsOffered(), "the list closed")
+            // Undone in one step.
+            ditto.ide.code.onUi { document.editor.undo.undo() }
+            assertTrue(document.editor.text.lines().none { it.trim().startsWith("use ") }, document.editor.text)
+        }
+    }
+
+    /**
+     * Runs [command] with [source] open and [from] to [to] selected (the caret at [from] where equal), once rust-analyzer has
+     * loaded, and [then] with the scene once [done] holds of the document.
+     */
+    private fun refactored(source: String, from: Place, to: Place, command: (CodeCommands) -> (() -> Unit)?, done: (CodeDocument) -> Boolean, then: (CodeScene, CodeDocument) -> Unit) {
+        Files.writeString(dir.resolve("src/main.rs"), source)
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file)?.loaded?.value == true }
+            ditto.ide.code.onUi { document.editor.select(listOf(ditto.ide.code.Selection(from, to)), 0) }
+            ditto.ide.code.onUi { assertNotNull(command(document.commands))() }
+            scene.renderAsWorkComes("the refactoring made", said = notes) { done(document) }
+            then(scene, document)
+        }
+    }
+
+    @Test
+    fun introduceVariableTakesTheSelectionAndRenamesTheNewNameInPlace() {
+        refactored("fn main() {\n    let total = 1 + 2 * 3;\n    drop(total);\n}\n", Place(1, 20), Place(1, 25), { it.introduceVariable }, { it.editor.text.contains("var_name") }) { scene, document ->
+            assertEquals("fn main() {\n    let var_name = 2 * 3;\n    let total = 1 + var_name;\n    drop(total);\n}\n", document.editor.text)
+            // Its name is renamed in place: a caret on each of its two uses, so what is typed names them both.
+            scene.renderAsWorkComes("the name's uses under carets") { document.editor.selections.size == 2 }
+            scene.type("sum")
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderAsWorkComes("the name given") { document.editor.text == "fn main() {\n    let sum = 2 * 3;\n    let total = 1 + sum;\n    drop(total);\n}\n" && document.editor.selections.size == 1 }
+        }
+    }
+
+    @Test
+    fun extractFunctionTakesTheSelectionAndRenamesTheNewNameInPlace() {
+        refactored("fn main() {\n    let a = 1;\n    let b = a + 2;\n    drop(b);\n}\n", Place(2, 4), Place(2, 19), { it.extractFunction }, { it.editor.text.contains("fun_name") }) { scene, document ->
+            assertEquals("fn main() {\n    let a = 1;\n    let b = fun_name(a);\n    drop(b);\n}\n\nfn fun_name(a: i32) -> i32 {\n    let b = a + 2;\n    b\n}\n", document.editor.text)
+            scene.renderAsWorkComes("the name's uses under carets") { document.editor.selections.size == 2 }
+            scene.type("plus_two")
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderAsWorkComes("the name given") { document.editor.text.contains("fn plus_two(a: i32)") && document.editor.text.contains("let b = plus_two(a);") && document.editor.selections.size == 1 }
+        }
+    }
+
+    @Test
+    fun inlineTakesTheVariableAtTheCaret() {
+        refactored("fn main() {\n    let n = 1 + 2;\n    drop(n * 3);\n}\n", Place(1, 8), Place(1, 8), { it.inline }, { !it.editor.text.contains("let n") }) { _, document ->
+            assertEquals("fn main() {\n    drop((1 + 2) * 3);\n}\n", document.editor.text)
+        }
+    }
+
+    @Test
+    fun theNameOfAParameterShowsBeforeItsArgumentAndNotBeforeOneNamedAsIt() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn f(width: u32, height: u32) -> u32 {\n    width * height\n}\n\nfn main() {\n    let width = 3;\n    drop(f(width, 4));\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("a name before the argument 4", said = notes) { document.commands.marks.hints.toList().isNotEmpty() }
+            // `width:` is not shown before `width`, which is named as its parameter; `height:` before 4 is, as Kotlin's `name:`.
+            assertEquals(listOf(Place(6, 18) to "height:"), document.commands.marks.hints.toList().map { it.place to it.text })
+            // It moves with the text typed before it.
+            ditto.ide.code.onUi { document.editor.buffer.replace(Place(6, 4), Place(6, 4), " ") }
+            assertEquals(listOf(Place(6, 19) to "height:"), document.commands.marks.hints.toList().map { it.place to it.text })
+        }
+    }
+
+    @Test
+    fun theUsesOfTheNameAtTheCaretAreMarkedAndClearedAsTheCaretLeaves() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let n = 1;\n    drop(n + n);\n    drop(n);\n\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file)?.loaded?.value == true }
+            // The caret on the first use: the declaration and the three uses are marked, a tick for each .
+            ditto.ide.code.onUi { document.editor.selectOne(Place(2, 9)) }
+            scene.renderAsWorkComes("the uses of n marked", said = notes) { document.commands.marks.stripes.size == 4 }
+            assertEquals(listOf(1, 2, 2, 3), document.commands.marks.stripes.map { it.line }.sorted())
+            // Painted in the theme's word highlight (this theme is a VS Code one, whose grammar colours Rust), the four ranges on their lines.
+            val painted = assertNotNull(document.editor.uses)
+            assertEquals(listOf(1 to 8, 2 to 9, 2 to 13, 3 to 9), painted.on(document.editor.buffer, 0, 5).map { it.first.line to it.first.column })
+            // The caret on an empty line: none.
+            ditto.ide.code.onUi { document.editor.selectOne(Place(4, 0)) }
+            scene.renderAsWorkComes("the marks cleared", said = notes) { document.commands.marks.stripes.isEmpty() }
+        }
+    }
+
+    @Test
+    fun aFunctionUsedTwiceShowsItsCountAboveItAndAClickListsTheUses() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn unused() {}\n\nfn main() {\n    let a = add_one(1);\n    let b = add_one(a);\n    drop(b);\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("the counts above the declarations", said = notes) { document.commands.marks.visions.toList().size >= 2 }
+            val counts = document.commands.marks.visions.toList().associate { it.place.line to it.text }
+            assertEquals("2 usages", counts[0], counts.toString())
+            assertEquals("no usages", counts[4], counts.toString())
+            // Its target is the name, which Find Usages lists the uses of.
+            val vision = document.commands.marks.visions.toList().first { it.place.line == 0 }
+            assertEquals(Place(0, 3), vision.target)
+            ditto.ide.code.onUi { assertNotNull(document.commands.findUsages)(vision.target) }
+            scene.renderAsWorkComes("the usages listed", said = notes) { documents.usages.visible }
+            assertEquals(listOf(7, 8), documents.usages.hits.map { it.line }.sorted())
+        }
+    }
+
+    @Test
     fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
         val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))
         first.close()

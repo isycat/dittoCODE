@@ -129,6 +129,11 @@ class KotlinAnalysis(
     private val platform: GradleModel.Platform = GradleModel.Platform.JVM,
     /** The opt-in requirements the analysed module's code is compiled with (`languageSettings.optIn`), as its compiler is given them. */
     optIns: List<String> = emptyList(),
+    /**
+     * Whether Kotlin scripts (`hud.dota.xml.kts`) are analysed: by the script definitions [classpath] carries, as the
+     * compiler finds them there ([ScriptTemplates]).
+     */
+    scripts: Boolean = false,
 ) : AutoCloseable {
     private val disposable: Disposable = Disposer.newDisposable("ditto Kotlin analysis")
     @OptIn(ExperimentalCompilerApi::class)
@@ -161,6 +166,7 @@ class KotlinAnalysis(
         add(org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar.PLUGIN_COMPONENT_REGISTRARS, ScriptingCompilerConfigurationComponentRegistrar())
         add(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, ScriptingK2CompilerPluginRegistrar())
         if (gradleScripts != null) GradleScriptDefinitions.configure(this, gradleScripts)
+        else if (scripts) ScriptTemplates.definitions(classpath).takeIf { it.isNotEmpty() }?.let { put(org.jetbrains.kotlin.scripting.configuration.ScriptingConfigurationKeys.SCRIPT_DEFINITIONS, it) }
         CompilerPlugins.configure(this, compilerPlugins)
     }
     // The compiler's own environment, which its K2 pipeline makes too, though the class is named part of K1's API.
