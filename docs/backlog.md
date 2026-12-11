@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-95 on 12-10), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-112 on 12-11), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -289,6 +289,153 @@ blocks, lands and is built.
   deps: IDE-74 (host worker process and service protocol), IDE-NATIVE-START-c
   spec: 'Step (4) of IDE-NATIVE-START: ditto/ide/code/kotlin and ditto/ide/gradle run in the worker process the program starts beside its first frame; their results (colours, problems, completions, the Gradle model) cross as data.'
   accept: 'In her installed native ditto-ide.exe, Kotlin colours and problems and the Gradle model arrive from the worker, the same as the JVM build shows them; the first frame does not wait for the worker.'
+- id: IDE-100
+  title: The resolution check counts Rust's errors too, beside the compiler's
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: none
+  files: ditto-ide/src/jvmMain/kotlin/ditto/ide/code/kotlin/ResolutionCheck.kt (or a Rust one beside it), ditto-ide-app Main.kt
+  spec: 'Part of full Rust support (ella 12-11, docs/rust-support.md). `--check-resolution <dir>` also opens every .rs file of each Cargo workspace under the directory through dittoCODE''s own rust-analyzer client (RustAnalyzer.Server: opened, the problems it publishes once loaded), as the editor shows them, and prints each file''s errors and the totals, with what `cargo check --workspace --all-targets --message-format json` (the compiler) reports for the same files beside them. Exit 1 on any editor error.'
+  accept: 'On compost with toolchain 1.99.1, before IDE-101: the editor''s errors (123, from rust-analyzer diagnostics 12-11) and the compiler''s 0 listed per file; within 10 minutes on 4 cores. Test on a small Cargo fixture.'
+- id: IDE-101
+  title: Rust shows only the errors the compiler confirms
+  area: ide
+  status: in-progress
+  owner: dittoCODE thread "Add full Rust support" (12-11)
+  priority: P1
+  difficulty: 4
+  model: opus
+  deps: none
+  files: ditto-ide/src/jvmMain/kotlin/ditto/ide/code/rust/RustAnalyzer.kt, DocumentAnalyses.kt, RustDocumentTest
+  spec: 'Zero false errors. rust-analyzer''s own errors are its reading, not the compiler''s: on compost 123 errors where cargo check gives none (12-11). The compiler is the truth. As you type, rust-analyzer''s errors show (the compiler has not read that text). Once a check (`cargo check` on save) has read the file''s text, an error of rust-analyzer''s own that the compiler does not report there was false: it stays hidden while the code it covers is unchanged, moving with edits elsewhere, and shows again once that code is edited. The compiler''s own errors always show. Files the check does not compile (another system''s code) keep rust-analyzer''s errors.'
+  accept: 'Fixture (a glob import''s None beside an explicit import of Option::None; rust-analyzer 1.99.1 says E0308, the compiler nothing): the error goes once the file is saved and checked and stays gone after an edit on another line; a real type error still shows before and after saving. compost: 0 errors in the resolution check (IDE-100) and on her PC.'
+- id: IDE-102
+  title: A Rust build that cannot run shows its one cause, not thousands of errors
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: IDE-101
+  spec: 'Measured 12-11: compost (rust-version 1.98) on toolchain 1.97 gives 17,436 rust-analyzer errors (build scripts and proc macros never ran) where a terminal''s cargo check says one line: requires rustc 1.98. Where the build cannot run (toolchain too old, a build script or proc macro that fails, a lock file to update), that cause is shown once, as a Gradle build failure is, and the errors that follow from it are held back. The toolchain is the one a terminal in the workspace runs (rust-toolchain file, else rustup''s default).'
+  accept: 'compost on 1.97: one problem naming the toolchain the build needs; no other error. A build script failing in a fixture: its message, once.'
+- id: HOST-CHILD-PROCESS
+  title: A program starts another and talks to it through its input and output, on every system natively
+  area: host
+  status: open
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: none
+  files: 'isycat/ditto-editor-module-host: toolkit-shell'
+  spec: 'For Rust (and slangd) in the native dittoCODE: a common ChildProcess in toolkit-shell: start(command, dir, environment), write to its input, read its output and errors as bytes, its exit, end it. JVM on ProcessBuilder; Linux and macOS posix_spawn with pipes; Windows CreateProcessW with pipes, in a job object so every child ends with the program (no leftovers on her PC). One interface, one implementation per system.'
+  accept: 'linuxX64, mingwX64, macosArm64 and JVM tests on CI: a child echoes what it is sent, its exit code is read, ending it ends it, a child left running ends with the program.'
+- id: IDE-103
+  title: Rust analysis in the native dittoCODE
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 4
+  model: opus
+  deps: HOST-CHILD-PROCESS, IDE-NATIVE-START-c
+  files: ditto-ide code/LanguageServer.kt, code/rust/RustAnalyzer.kt, RustCompletion.kt (jvmMain to commonMain), LanguageServices.native.kt
+  spec: 'The language server client and the Rust analysis move to common code (kotlinx.serialization JSON already; java.nio paths to FilePath, threads to coroutines) on HOST-CHILD-PROCESS. The native program starts rust-analyzer itself: no JVM worker for Rust.'
+  accept: 'Her installed native ditto-ide.exe on compost: problems, hover, definition and completion as the JVM build gives them; RustAnalyzerTest and RustDocumentTest run on linuxX64 too.'
+- id: IDE-104
+  title: Find Usages in Rust
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: none
+  spec: 'Alt+F7 on a Rust name lists its uses from rust-analyzer''s textDocument/references (declaration left out) in Kotlin''s Find Usages list (FindUsagesState, a Usages for Rust), across the workspace.'
+  accept: 'RustDocumentTest: Alt+F7 on a function used in two files lists both uses; Enter opens the chosen one.'
+- id: IDE-105
+  title: Rename in place in Rust
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: none
+  files: ditto-ide KotlinRename.kt (made one in-place rename with a language behind it)
+  spec: 'Shift+F6 on a Rust name renames it in place as Kotlin''s does (every use in the file edited at once, Enter applies the rest, Esc puts it back). rust-analyzer''s prepareRename says whether it can; its rename gives the edits, a module''s file renamed with it. Kotlin''s rename becomes the shared in-place rename with Kotlin and Rust behind it; its looks and keys unchanged.'
+  accept: 'Kotlin rename tests unchanged and green; Rust: a struct used in two files renamed, both files edited; a field renamed through shorthand initialisers as rust-analyzer gives it.'
+- id: IDE-106
+  title: Alt+Enter actions, quick fixes and the bulb in Rust
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: none
+  risk: Kotlin's actions list may be typed to Kotlin's intentions; make it take any language's actions without changing its looks.
+  spec: 'rust-analyzer''s textDocument/codeAction (assists and quick fixes, resolved as chosen) in Kotlin''s Alt+Enter list and caret-line bulb.'
+  accept: 'RustDocumentTest: on an unresolved name, Alt+Enter offers its import and choosing it adds the use line; the bulb shows on that line.'
+- id: IDE-107
+  title: Extract function, introduce variable and inline in Rust
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: IDE-106
+  spec: 'Kotlin''s keys for extract function, introduce variable and inline run rust-analyzer''s matching assists (refactor.extract.function, refactor.extract.variable, refactor.inline) on the selection or caret; the new name is then renamed in place.'
+  accept: 'RustDocumentTest: each of the three on a fixture gives the code rust-analyzer gives.'
+- id: IDE-108
+  title: Parameter names before arguments in Rust
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: none
+  spec: 'rust-analyzer''s inlay hints of parameter kind as DocumentMarks.hints, with Kotlin''s looks and rules.'
+  accept: 'RustDocumentTest: a call to fn f(width: u32) shows width: before its argument; a variable named width shows none.'
+- id: IDE-109
+  title: Uses of the Rust name at the caret are marked
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: none
+  spec: 'textDocument/documentHighlight marks the uses of the name at the caret and their scrollbar ticks (DocumentMarks.stripes), as Kotlin''s do.'
+  accept: 'RustDocumentTest: caret on a local marks its three uses; moving off clears them.'
+- id: IDE-110
+  title: Usage counts above Rust declarations
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: IDE-104
+  spec: 'As Kotlin''s usage counts above declarations (DocumentMarks.visions), from rust-analyzer''s reference code lenses; a click lists them (IDE-104).'
+  accept: 'RustDocumentTest: a function used twice shows 2 usages above it.'
+- id: IDE-111
+  title: Rust colours from analysis
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: none
+  spec: 'rust-analyzer''s semantic tokens colour Rust as Kotlin''s analysis colours Kotlin: macros, mutable bindings, unsafe calls, traits and types told apart, through the theme''s existing semantic colours. The grammar''s colours stay until the analysis answers, with no flicker; where analysis agrees with the grammar nothing changes.'
+  accept: 'Picture test on a fixture per bundled theme: tokens the grammar cannot tell apart (a macro call, a mutable binding) take the theme''s colours; the rest unchanged.'
+- id: IDE-112
+  title: Rust speed measured against VS Code and written down
+  area: ide
+  status: open
+  priority: P2
+  difficulty: 2
+  model: opus
+  deps: IDE-101
+  spec: 'docs/rust-support.md gets the numbers: compost opened in her installed exe, time to rust-analyzer loaded and to the first problems; hover, completion and definition p50 and p95 over 50 requests each; the same in VS Code on the same rust-analyzer. Anything dittoCODE adds over rust-analyzer''s own time is a bug.'
+  accept: 'The numbers from her PC in the doc; dittoCODE within 5 ms of rust-analyzer''s own answer time at p95.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide

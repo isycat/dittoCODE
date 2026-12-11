@@ -6,21 +6,36 @@ the file's directory, the build is the project's own Cargo.
 
 ## The bar
 
-What VS Code with rust-analyzer and RustRover give, and dittoCODE must give too:
+"Full" Rust support (Isabella 12-11: "we need full rust support") is everything dittoCODE gives Kotlin, for Rust, with
+the errors the compiler would give and no others. Measured against VS Code with rust-analyzer and RustRover, on
+compost (isycat/compost, 1,054 Rust files, 486K lines, a proc-macro crate, `cargo check` clean) as the acceptance
+project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.md).
 
-| Feature | VS Code + rust-analyzer | RustRover | dittoCODE |
-|---|---|---|---|
-| Problems as you type (rust-analyzer's own) | yes | yes | yes, underlined, in the problems marks |
-| Problems of `cargo check` | on save | on save (external linter) | on save |
-| Hover: signature and docs | yes | yes | yes (Ctrl+hover and the documentation popup) |
-| Go to definition | yes, also into the standard library | yes | yes (Ctrl+click, F12), across files |
-| Completion | members, paths, keywords, snippets | yes | yes: on 2 letters, after `.` and `::`, Ctrl+Space |
-| A function's parentheses | caret inside when it takes arguments | same | same (rust-analyzer decides) |
-| Setup | the extension ships rust-analyzer | ships its engine | ships rust-analyzer; the toolchain's own is preferred |
+| Feature | VS Code + rust-analyzer | RustRover | dittoCODE now | dittoCODE goal (row) |
+|---|---|---|---|---|
+| Problems as you type | rust-analyzer's own, false ones included | its own engine, false ones included | rust-analyzer's own | only what the compiler confirms (IDE-101) |
+| Problems of `cargo check` | on save | on save | on save | on save |
+| A build that cannot run (toolchain older than `rust-version`, a failing build script) | thousands of errors | thousands of errors | thousands of errors | its one cause, as a terminal says it (IDE-102) |
+| Hover, go to definition, completion | yes | yes | yes | yes |
+| Find Usages | yes | yes | no | Alt+F7, Kotlin's list (IDE-104) |
+| Rename | yes, a dialog | yes, in place | no | in place, as Kotlin's Shift+F6 (IDE-105) |
+| Actions and quick fixes (Alt+Enter, the bulb) | yes | yes | no | Kotlin's list and bulb (IDE-106) |
+| Extract function, introduce variable, inline | yes (assists) | yes | no | Kotlin's keys (IDE-107) |
+| Parameter names before arguments | yes | yes | no | as Kotlin's (IDE-108) |
+| Uses of the name at the caret marked | yes | yes | no | as Kotlin's (IDE-109) |
+| Usage counts above declarations | code lens, off by default | yes | no | as Kotlin's (IDE-110) |
+| Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | grammar only | the theme's semantic colours (IDE-111) |
+| The native program | n/a | n/a | none | the same, rust-analyzer run by the native program (HOST-CHILD-PROCESS, IDE-103) |
 
-Speed: hover, definition and completion are rust-analyzer's own requests, answered in milliseconds once the
-workspace is loaded; dittoCODE adds nothing measurable (one JSON message each way). Edits go to rust-analyzer as
-incremental changes, never as the whole file.
+Measured 12-11 (cloud, 4 cores, `rust-analyzer diagnostics` on compost, which is what the editor would show file by
+file): with toolchain 1.99.1, 123 errors where `cargo check` gives none (117 in compost-winit's X11 code: a glob
+import's `None` read where an explicit import wins); with 1.97 (compost needs 1.98), 17,436 errors where `cargo check`
+gives one line, "requires rustc 1.98". Both editors above show these; dittoCODE must show none (zero false errors).
+
+Speed (IDE-112): hover, definition and completion are rust-analyzer's own requests; dittoCODE adds nothing measurable
+(one JSON message each way) and edits go as incremental changes. Measured and written here: the workspace's load and
+first problems after opening compost, and hover, completion and definition at p50 and p95, against VS Code on the same
+rust-analyzer. The native program reaches rust-analyzer without the JVM.
 
 ## How it works
 
