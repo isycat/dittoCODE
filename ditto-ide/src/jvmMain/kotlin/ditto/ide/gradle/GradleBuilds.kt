@@ -100,15 +100,16 @@ object GradleBuilds {
     /**
      * The root of the build [root]'s code is built by: a directory with settings of its own that a build around it
      * includes as one of its projects (ktox's `ktox-core`) is that build's project, as a terminal in the outer build's
-     * directory builds it; else its own. A build around it not read yet is read first, and holds it until then.
+     * directory builds it; else its own. Only a build around it that is read already (its directory opened, or checked
+     * first) is looked at: a build opened alone is never the reason another is read.
      */
     private fun ownerOf(root: Path): Path {
         // A `buildSrc` is never a project of the build around it.
         if (isBuildSrc(root)) return root
         val outer = root.parent?.let(::rootOf) ?: return root
         val owner = ownerOf(outer)
-        val build = build(owner)
-        val model = build.model ?: return if (build.failure == null) owner else root
+        val build = builds[owner] ?: return root
+        val model = build.model ?: return root
         return if (model.hasProject(build.inModel(root))) owner else root
     }
 
