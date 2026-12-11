@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-115 on 12-11), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-121 on 12-11), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -482,6 +482,66 @@ blocks, lands and is built.
   deps: IDE-101
   spec: 'docs/rust-support.md gets the numbers: compost opened in her installed exe, time to rust-analyzer loaded and to the first problems; hover, completion and definition p50 and p95 over 50 requests each; the same in VS Code on the same rust-analyzer. Anything dittoCODE adds over rust-analyzer''s own time is a bug.'
   accept: 'The numbers from her PC in the doc; dittoCODE within 5 ms of rust-analyzer''s own answer time at p95.'
+- id: IDE-116
+  title: 'Go to implementation in Kotlin and Rust'
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: none
+  spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+Alt+B (IntelliJ''s key, the host keymap''s where bound) on an interface, trait, abstract or open member lists its implementations in Kotlin''s Find Usages list (one opens at once). Kotlin from its analysis; Rust from rust-analyzer''s textDocument/implementation.'
+  accept: 'Kotlin: an interface with two classes lists both. Rust: a trait implemented by two structs lists both; Enter opens the chosen one.'
+- id: IDE-117
+  title: 'Parameter info in Kotlin and Rust'
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: none
+  spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+P inside a call''s parentheses shows the callee''s parameters, the current one marked, following the caret, as IntelliJ''s; also shown as a call''s opening parenthesis is typed. Kotlin from its analysis; Rust from rust-analyzer''s textDocument/signatureHelp. One shared popup, the looks of hover.'
+  accept: 'Kotlin and Rust: the caret after the first comma of a two-parameter call marks the second; Esc closes.'
+- id: IDE-118
+  title: 'Go to symbol in Kotlin and Rust'
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: none
+  spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+Alt+Shift+N (IntelliJ''s; Ctrl+T in VS Code) asks for a name and lists matching declarations across the project as typed, fuzzy-matched, file and line beside, as Search Everywhere''s symbols. Kotlin from the project''s declarations; Rust from rust-analyzer''s workspace/symbol. Within budget: a list after each key in under 50 ms on compost.'
+  accept: 'Typing a partial camel-case name lists the declaration in another file; Enter opens it at the name.'
+- id: IDE-119
+  title: 'File structure popup in every language'
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: none
+  spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+F12 (IntelliJ''s File Structure popup; VS Code''s Ctrl+Shift+O) lists the open file''s declarations as a tree, filtered as typed, the one at the caret chosen, Enter goes to it. A popup over the editor, not a panel: the dropped Structure view (12-09) brought back the Files title bar she removed. Kotlin from its analysis, Rust from rust-analyzer''s documentSymbol, JSON/YAML/Markdown/TOML from their own outlines.'
+  accept: 'Kotlin, Rust, Markdown: the tree of a fixture file; typing filters it; Enter moves the caret to the declaration.'
+- id: IDE-120
+  title: 'Expand macro in Rust'
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 1
+  model: sonnet
+  deps: none
+  spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). An action (Alt+Enter''s list and the editor menu) on a macro call shows its expansion, as rust-analyzer''s rust-analyzer/expandMacro gives it, read-only, Rust-coloured, in a popup the size of its text.'
+  accept: 'A macro_rules call shows its expanded body.'
+- id: IDE-121
+  title: 'Type hints after let in Rust and Kotlin'
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: none
+  spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Inferred types shown after a binding''s name where none is written (Rust: let x = ..., closure parameters; Kotlin: val/var), as RustRover and IntelliJ show them, with IDE-108''s hint looks and rules: not where the type is obvious from the right-hand side (a constructor call, a literal of its own type). Rust from rust-analyzer''s type inlay hints; Kotlin from its analysis.'
+  accept: 'Rust: let v = vec![1u8] shows : Vec<u8>; let s = String::new() shows none. Kotlin: val n = list.size shows : Int; val p = Point(1, 2) shows none.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide
