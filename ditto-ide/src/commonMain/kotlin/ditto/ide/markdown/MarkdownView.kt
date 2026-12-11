@@ -1163,7 +1163,7 @@ private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: 
         built.text, style, lineHeight, baseline, look.families, place = exact, report = exact,
         modifier = Modifier.fillMaxWidth(), inset = inset, extra = extra, boxes = codeBoxes, kept = kept, firstLine = firstLine,
         inlineContent = inlineContent(built, look), blank = BLANK_INLINE,
-        decorate = { layout, start -> drawBoxes(layout, start, built.boxes, look, CodeSet.of(node)) },
+        decorate = { layout, start -> drawBoxes(layout, start, built.boxes, look, CodeSet.of(node)); drawUnderlines(layout, start, built.underlines, look) },
         leaf = leaf,
     )
 }
@@ -1304,6 +1304,36 @@ private fun DrawScope.drawBoxes(layout: TextLayoutResult, start: Int, boxes: Lis
     }
 }
 
+/**
+ * The lines under links within one line of text, which begins at [start] of the whole, as GitHub draws them
+ * (`text-underline-offset: .2rem`): 0.2 of the page's 16 px below the baseline the glyphs stand on, as thick as the text
+ * font's underline, a pixel at least, in the link's colour.
+ */
+private fun DrawScope.drawUnderlines(layout: TextLayoutResult, start: Int, underlines: List<IntRange>, look: MarkdownLook) {
+    if (underlines.isEmpty()) return
+    val input = layout.layoutInput
+    val length = input.text.length
+    val baseline = CssText.glyphBaseline(input.text, 0, length, input.style, look.families, input.placeholders, density * fontScale).toFloat()
+    val metrics = CssText.metrics(look.bodyFamilyName, input.style.fontSize.value)
+    val top = kotlin.math.round(baseline + UNDERLINE_OFFSET * density)
+    val thick = max(1f, kotlin.math.round(metrics.underline * density))
+    for (run in underlines) {
+        val a = (run.first - start).coerceIn(0, length)
+        val b = (run.last + 1 - start).coerceIn(0, length)
+        if (b <= a) continue
+        // A line's spaces at its end hang past it, unlined.
+        var end = b
+        while (end > a && input.text[end - 1] == ' ' && end == length) end--
+        if (end <= a) continue
+        val left = layout.getHorizontalPosition(a, true)
+        val right = if (end == length) layout.size.width.toFloat() else layout.getHorizontalPosition(end, true)
+        drawRect(look.link, Offset(left, top), Size(right - left, thick))
+    }
+}
+
+/** GitHub's `text-underline-offset: .2rem`, of its 16 px rem. */
+private const val UNDERLINE_OFFSET = 0.2f * 16f
+
 private const val PAD = "pad"
 
 /** A key's padding and border, 4 px and 1 px, each side. */
@@ -1413,6 +1443,8 @@ private class BuiltInline(
     val images: Map<String, ImageRef>,
     val map: SourceMap,
     val links: List<LinkSpan>,
+    /** The runs of text underlined as links, pictures left out (CSS draws no line under a replaced element). */
+    val underlines: List<IntRange> = emptyList(),
 )
 
 /** An image in the text: a file beside the document, or a web address, with its alternative text. */
@@ -1575,6 +1607,23 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
     private val live = context.live
     private val map = SourceMap()
     private val links = ArrayList<LinkSpan>()
+    private val linkLines = ArrayList<IntRange>()
+
+    // Where the link being built began its underline; -1 outside a link.
+    private var underlineFrom = -1
+
+    /** Appends what [content] appends, underlined as GitHub underlines a link. */
+    private fun AnnotatedString.Builder.underlined(content: AnnotatedString.Builder.() -> Unit) {
+        val outer = underlineFrom
+        if (outer >= 0) {
+            content()
+            return
+        }
+        underlineFrom = length
+        content()
+        if (length > underlineFrom) linkLines += underlineFrom until length
+        underlineFrom = -1
+    }
 
     private var codeSet = CodeSet.TEXT
 
@@ -1607,7 +1656,7 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
                 stands(start, 1 + BACK_LINK.length, to, to)
             }
         }
-        return BuiltInline(text, boxes, images, map, links)
+        return BuiltInline(text, boxes, images, map, links, linkLines)
     }
 
     /**
@@ -1616,10 +1665,10 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
      */
     private fun AnnotatedString.Builder.jump(destination: String, content: AnnotatedString.Builder.() -> Unit) {
         if (live == null) {
-            withLink(LinkAnnotation.Clickable(destination, TextLinkStyles(hoveredStyle = SpanStyle(textDecoration = TextDecoration.Underline))) { context.onLink(destination) }) { content() }
+            withLink(LinkAnnotation.Clickable(destination) { context.onLink(destination) }) { underlined(content) }
         } else {
             val start = length
-            content()
+            underlined(content)
             links += LinkSpan(start, length, destination)
         }
     }
@@ -1719,17 +1768,23 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
             is Link -> {
                 val destination = node.destination
                 if (live == null) {
-                    withLink(LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = look.link), hoveredStyle = SpanStyle(color = look.link, textDecoration = TextDecoration.Underline))) { context.onLink(destination) }) {
-                        children(node).forEach { inline(it) }
+                    withLink(LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = look.link))) { context.onLink(destination) }) {
+                        underlined { children(node).forEach { inline(it) } }
                     }
                 } else {
                     val start = length
-                    marked(node, SpanStyle(color = look.link))
+                    underlined { marked(node, SpanStyle(color = look.link)) }
                     links += LinkSpan(start, length, destination)
                 }
             }
             is ImageNode -> {
                 val id = "image${images.size}"
+                // No line under a picture: a link's underline stops before it and goes on after.
+                val linked = underlineFrom >= 0
+                if (linked) {
+                    if (length > underlineFrom) linkLines += underlineFrom until length
+                    underlineFrom = -1
+                }
                 images[id] = imageOf(node.destination, altOf(node))
                 val from = startOf(node)
                 val to = endOf(node)
@@ -1744,6 +1799,7 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
                     appendInlineContent(id, OBJECT)
                     stands(start, OBJECT.length, from, to)
                 }
+                if (linked) underlineFrom = length
             }
             is FootnoteReference -> {
                 val from = startOf(node)

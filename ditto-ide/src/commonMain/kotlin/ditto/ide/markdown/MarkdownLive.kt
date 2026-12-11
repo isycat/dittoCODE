@@ -310,14 +310,6 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
     }
 
     /** Underlines the link that Ctrl and the pointer are on, in the link's colour: a Ctrl+click opens it. */
-    fun drawLink(scope: DrawScope) = with(scope) {
-        val (leaf, link) = state.hoveredLink ?: return@with
-        if (leaf !== this@Leaf) return@with
-        val thickness = max(1f, density)
-        // Just under the baseline, as a browser underlines a link.
-        for (line in hits.underlines(link.start, link.end)) drawRect(state.look.link, Offset(line.left, line.top + thickness), androidx.compose.ui.geometry.Size(line.width, thickness))
-    }
-
     /** Underlines the misspelled words in this run of text, as a code view does. */
     fun drawSpelling(scope: DrawScope) = with(scope) {
         val spelling = state.spelling ?: return@with

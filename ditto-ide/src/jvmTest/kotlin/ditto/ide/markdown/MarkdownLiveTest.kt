@@ -98,7 +98,7 @@ class MarkdownLiveTest {
     }
 
     @Test
-    fun ctrlHeldOverALinkShowsItAsOneWithTheHandAndACtrlClickOpensIt() {
+    fun ctrlHeldOverALinkShowsTheHandAndACtrlClickOpensIt() {
         warm()
         val text = "Read [the docs](https://example.com/docs) now.\n"
         val editor = CodeEditor(text, MarkdownLanguage)
@@ -116,22 +116,15 @@ class MarkdownLiveTest {
             assertEquals(null, view.hoveredLink)
             assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Text, view.pointerIcon)
             val plain = pixels(scene.render())
-            // Ctrl pressed with the pointer still: the link shows as one, underlined, with the hand.
+            // Ctrl pressed with the pointer still: the hand over the link, which is drawn as it was (underlined, as
+            // every link is).
             scene.press(java.awt.event.KeyEvent.VK_CONTROL, java.awt.event.InputEvent.CTRL_DOWN_MASK)
             scene.renderUntil("the link shown") { view.hoveredLink != null }
             assertEquals("https://example.com/docs", view.hoveredLink?.second?.destination)
             assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Hand, view.pointerIcon)
             val shown = scene.render()
             save(shown, "markdown-live-ctrl-link.png")
-            val underlined = pixels(shown)
-            val width = shown.width
-            val changed = underlined.indices.filter { underlined[it] != plain[it] }
-            assertTrue(changed.isNotEmpty(), "the link looks different")
-            // Only under the link's own words, on one line just under them.
-            val linkLeft = view.caretRect(editor.buffer.placeOf(text.indexOf("the docs"))).left
-            val linkRight = view.caretRect(editor.buffer.placeOf(text.indexOf("]("))).left
-            assertTrue(changed.all { it % width >= linkLeft - 1 && it % width <= linkRight + 1 }, "changed only under the link")
-            assertTrue(changed.all { it / width > on.center.y && it / width <= on.bottom }, "changed only under the text's middle")
+            assertTrue(pixels(shown).contentEquals(plain), "no second line under the link")
             // Ctrl held onto plain text: the I-beam, nothing shown.
             scene.move(off.left, off.center.y, ctrl = true)
             scene.render()

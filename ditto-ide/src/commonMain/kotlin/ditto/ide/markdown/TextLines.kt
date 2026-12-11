@@ -101,7 +101,6 @@ internal fun TextLines(
         .drawWithContent {
             leaf.drawSelections(this)
             drawContent()
-            leaf.drawLink(this)
             leaf.drawSpelling(this)
             leaf.drawCarets(this)
         }).then(drawing)
@@ -389,19 +388,6 @@ internal class TextHits {
 
     /** Display offset nearest [point]. */
     fun offsetAt(point: Offset): Int = if (starts.isEmpty()) 0 else offsetAt(lineAt(point.y), point.x)
-
-    /** Each line's part of display range [from]..[to] at its text's baseline: left, right and baseline, for an underline. */
-    fun underlines(from: Int, to: Int): List<Rect> {
-        val out = ArrayList<Rect>()
-        for (line in starts.indices) {
-            val next = if (line + 1 < starts.size) starts[line + 1] else length
-            val a = maxOf(from, starts[line])
-            val b = minOf(to, next, ends[line])
-            if (b <= a) continue
-            out += Rect(x(a, line), baselines[line], x(b, line), baselines[line])
-        }
-        return out
-    }
 
     /** Selection rectangles for display range [from]..[to], one per line. */
     fun boxes(from: Int, to: Int): List<Rect> {
