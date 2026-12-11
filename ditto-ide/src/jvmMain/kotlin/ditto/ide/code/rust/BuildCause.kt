@@ -33,7 +33,7 @@ internal object BuildCause {
         try {
             val process = ProcessBuilder(RustFormat.tool("cargo"), *args).directory(workspace.toFile())
                 .redirectOutput(out.toFile()).redirectError(err.toFile())
-                .apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
+                .apply { environment()["RUSTUP_AUTO_INSTALL"] = "0"; environment() += RustAnalyzer.cargoEnvironment(workspace) }.start()
             val ended = try {
                 process.waitFor(MINUTES, TimeUnit.MINUTES)
             } catch (stopped: InterruptedException) {

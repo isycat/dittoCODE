@@ -229,6 +229,10 @@ object RustAnalyzer {
 
     const val RETRY_MILLIS = 30_000L
 
+    /** Variables the servers of a workspace root (and the Cargo runs they start) are given beside the IDE's own: none in the editor. */
+    @Volatile
+    var cargoEnvironment: (Path) -> Map<String, String> = { emptyMap() }
+
     /** How long after an edit its file's problems are asked for, so a burst of typing asks once. */
     const val ASK_PAUSE_MILLIS = 50L
 
@@ -337,7 +341,7 @@ object RustAnalyzer {
                 failure = "rust-analyzer is not installed: the project's toolchain has none (rustup component add rust-analyzer) and this dittoCODE ships none"
                 null
             } else {
-                val process = ProcessBuilder(command).directory(root.toFile()).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
+                val process = ProcessBuilder(command).directory(root.toFile()).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0"; environment() += cargoEnvironment(root) }.start()
                 LanguageServer(process, "rust-analyzer", ::notified, ::asked)
             }
         } catch (failure: java.io.IOException) {
