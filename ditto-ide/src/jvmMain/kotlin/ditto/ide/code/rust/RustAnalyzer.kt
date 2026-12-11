@@ -400,6 +400,17 @@ object RustAnalyzer {
                             putJsonObject("hover") { putJsonArray("contentFormat") { add("markdown"); add("plaintext") } }
                             putJsonObject("definition") { put("linkSupport", false) }
                             putJsonObject("rename") { put("prepareSupport", true) }
+                            // As VS Code asks: whole files, the grammar's tokens (comments, strings, keywords) left to it.
+                            putJsonObject("semanticTokens") {
+                                put("dynamicRegistration", false)
+                                putJsonObject("requests") { put("range", false); put("full", true) }
+                                putJsonArray("tokenTypes") { for (type in SEMANTIC_TYPES) add(type) }
+                                putJsonArray("tokenModifiers") { for (modifier in SEMANTIC_MODIFIERS) add(modifier) }
+                                putJsonArray("formats") { add("relative") }
+                                put("overlappingTokenSupport", false)
+                                put("multilineTokenSupport", false)
+                                put("augmentsSyntaxTokens", true)
+                            }
                             putJsonObject("completion") {
                                 putJsonObject("completionItem") {
                                     put("snippetSupport", true)
@@ -438,6 +449,7 @@ object RustAnalyzer {
                             putJsonObject("diagnostics") { put("refreshSupport", true) }
                             putJsonObject("inlayHint") { put("refreshSupport", true) }
                             putJsonObject("codeLens") { put("refreshSupport", true) }
+                            putJsonObject("semanticTokens") { put("refreshSupport", true) }
                         }
                         putJsonObject("window") { put("workDoneProgress", true) }
                         putJsonObject("experimental") {
@@ -454,6 +466,10 @@ object RustAnalyzer {
                 failure = "rust-analyzer did not start${server.stopped?.let { ": $it" } ?: ""}"
                 ready.complete(false)
                 return
+            }
+            (answer as? JsonObject)?.get("capabilities")?.let { it as? JsonObject }?.get("semanticTokensProvider")?.let { it as? JsonObject }?.get("legend")?.let { it as? JsonObject }?.let { legend ->
+                semanticTypes = (legend["tokenTypes"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+                semanticModifiers = (legend["tokenModifiers"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
             }
             server.notify("initialized", buildJsonObject { })
             ready.complete(true)
@@ -591,6 +607,8 @@ object RustAnalyzer {
             // rust-analyzer's own section gets what the editor itself needs; every other setting stays as rust-analyzer has it.
             // Its reading changed (the workspace loaded, a build script ran): every open file asked again.
             "workspace/diagnostic/refresh" -> { for (file in versions.keys) ask(file); JsonNull }
+            // Its reading changed: the open files' semantic tokens are asked for again.
+            "workspace/semanticTokens/refresh" -> { semanticRefreshes.value++; JsonNull }
             "workspace/configuration" -> buildJsonArray {
                 params?.jsonObject?.get("items")?.jsonArray?.forEach { item ->
                     add(if ((item as? JsonObject)?.get("section")?.jsonPrimitive?.content == "rust-analyzer") CLIENT_SETTINGS else JsonNull)
@@ -867,6 +885,47 @@ object RustAnalyzer {
             return changes.filterIsInstance<Change.Text>().groupBy({ it.file }, { it.edits }).mapValues { (_, lists) -> lists.flatten() }.takeIf { it.isNotEmpty() }
         }
 
+        // The semantic token types and modifiers its tokens are numbered by (its legend), as it answered initialize.
+        @Volatile private var semanticTypes: List<String> = emptyList()
+        @Volatile private var semanticModifiers: List<String> = emptyList()
+
+        /** Counts the times it said its semantic tokens changed for reasons other than an edit (the workspace loaded). */
+        val semanticRefreshes = MutableStateFlow(0)
+
+        /**
+         * [file]'s semantic tokens as it reads the text it was last told of (`textDocument/semanticTokens/full`), by line,
+         * as `[start, end, class id]` triples of columns ([ditto.ide.code.SemanticTokenClasses], language `rust`); null
+         * where it gave none.
+         */
+        suspend fun semanticTokens(file: Path): List<IntArray?>? {
+            if (!started() || semanticTypes.isEmpty()) return null
+            val answer = server!!.request("textDocument/semanticTokens/full", buildJsonObject { put("textDocument", document(file)) }) as? JsonObject
+            val data = (answer?.get("data") as? JsonArray)?.map { (it as JsonPrimitive).int }
+            note("semantic tokens ${file.fileName} v${versions[file]}: ${data?.let { it.size / 5 } ?: "none"}")
+            if (data == null) return null
+            val lines = ArrayList<ArrayList<Int>?>()
+            var line = 0
+            var start = 0
+            var i = 0
+            while (i + 4 < data.size) {
+                val deltaLine = data[i]
+                line += deltaLine
+                start = if (deltaLine == 0) start + data[i + 1] else data[i + 1]
+                val type = semanticTypes.getOrNull(data[i + 3])
+                if (type != null) {
+                    val bits = data[i + 4]
+                    val modifiers = semanticModifiers.filterIndexed { bit, _ -> bits and (1 shl bit) != 0 }
+                    while (lines.size <= line) lines += null
+                    val on = lines[line] ?: ArrayList<Int>().also { lines[line] = it }
+                    on += start
+                    on += start + data[i + 2]
+                    on += ditto.ide.code.SemanticTokenClasses.of("rust", type, modifiers).id
+                }
+                i += 5
+            }
+            return lines.map { it?.toIntArray() }
+        }
+
         /** What it offers to complete at [place], in its own order. */
         suspend fun completion(file: Path, place: Place): List<Completion> {
             if (!started()) return emptyList()
@@ -918,6 +977,25 @@ object RustAnalyzer {
             server?.close()
         }
     }
+
+    // The semantic token types and modifiers the client knows, as VS Code with rust-analyzer's extension knows them:
+    // the protocol's, then those the extension adds (its package.json's semanticTokenTypes and semanticTokenModifiers).
+    private val SEMANTIC_TYPES = listOf(
+        "namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property",
+        "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp",
+        "operator", "decorator", "label",
+        "angle", "arithmetic", "attribute", "attributeBracket", "bitwise", "boolean", "brace", "bracket", "builtinAttribute",
+        "builtinType", "character", "colon", "comma", "comparison", "constParameter", "const", "derive", "deriveHelper", "dot",
+        "escapeSequence", "formatSpecifier", "invalidEscapeSequence", "lifetime", "logical", "macroBang", "parenthesis",
+        "procMacro", "punctuation", "selfKeyword", "selfTypeKeyword", "semicolon", "static", "toolModule", "typeAlias", "union",
+        "unresolvedReference",
+    )
+    private val SEMANTIC_MODIFIERS = listOf(
+        "declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation",
+        "defaultLibrary",
+        "attribute", "callable", "constant", "consuming", "controlFlow", "crateRoot", "injected", "intraDocLink", "library",
+        "macro", "mutable", "procMacro", "public", "reference", "trait", "unsafe",
+    )
 
     /** Markdown as rust-analyzer's hover writes it, read as plain text: code fences and rules dropped, the text kept. */
     fun plainText(markdown: String): String = markdown.lines()

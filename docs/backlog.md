@@ -463,12 +463,14 @@ blocks, lands and is built.
 - id: IDE-111
   title: Rust colours from analysis
   area: ide
-  status: open
+  status: in-progress
+  owner: dittoCODE thread "Add Rust rename and refactorings" (12-11)
   priority: P1
   difficulty: 3
   model: opus
   deps: none
   spec: 'rust-analyzer''s semantic tokens colour Rust as Kotlin''s analysis colours Kotlin: macros, mutable bindings, unsafe calls, traits and types told apart, through the theme''s existing semantic colours. The grammar''s colours stay until the analysis answers, with no flicker; where analysis agrees with the grammar nothing changes.'
+  progress: '12-11: done under VS Code themes (the default and every bundled one), JetBrains schemes next. Under a VS Code theme (the default), as VS Code with rust-analyzer colours Rust: textDocument/semanticTokens (augmentsSyntaxTokens, as VS Code asks) give each token a class (language, type, modifiers; SemanticTokenClasses), marked in the highlighter as an analysis'' marks are; the TextMate lexer lays each class''s style over the grammar''s, resolved as VS Code''s ColorThemeData.getTokenStyle does: the theme''s semanticTokenColors by selector score, else the default rules'' scopes (VS Code''s registry and rust-analyzer''s semanticTokenScopes, as `*.mutable` underlined) through its tokenColors, only where the theme turns semantic highlighting on. Marks move with edits until the next answer, so nothing flickers. Tests: RustColoursTest (each bundled VS Code theme: the mutable binding and macro call take its semantic styles, `let` keeps the grammar''s; Dark 2026 worked out by hand: underline, #569CD6; the open file coloured and its colours moving with an edit). Pictures in build/rust-colours. Left: JetBrains schemes (RustRover''s keys), her PC.'
   accept: 'Picture test on a fixture per bundled theme: tokens the grammar cannot tell apart (a macro call, a mutable binding) take the theme''s colours; the rest unchanged.'
 - id: IDE-112
   title: Rust speed measured against VS Code and written down

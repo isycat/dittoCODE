@@ -194,9 +194,9 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
             return
         }
         highlightedAs = language
-        // An analysis' marks go over keys a theme styles, not a VS Code theme's own spans: they move to the new highlighter
-        // where both colour by keys.
-        val marks = if (highlighter.lexer !is StyledLexer && lexer !is StyledLexer) highlighter.marks().takeIf { lines -> lines.any { it != null } } else null
+        // An analysis' marks go over keys a theme styles, and its semantic tokens over a VS Code theme's own spans: they
+        // move to the new highlighter where both colour by keys, or both style their own spans.
+        val marks = if ((highlighter.lexer is StyledLexer) == (lexer is StyledLexer)) highlighter.marks().takeIf { lines -> lines.any { it != null } } else null
         highlighter.close()
         val overlaid = if (marks != null) highlighter.overlaid() else emptyMap()
         highlighter = Highlighter(buffer, lexer ?: PlainLexer)
@@ -216,6 +216,20 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
         highlighter.mark(lines)
         styleRevision++
     }
+
+    /**
+     * Lays an analysis' semantic tokens over the grammar's colours, styled as the theme styles them, where the theme's
+     * grammar colours the text (a VS Code theme, as VS Code lays them): [lines] by line, `[start, end, class id]`
+     * triples ([SemanticTokenClasses]). They move with the text as it is edited; whether any show, the theme says.
+     */
+    fun markSemantic(lines: List<IntArray?>) {
+        if (highlighter.lexer !is StyledLexer) return
+        highlighter.mark(lines)
+        styleRevision++
+    }
+
+    /** Whether [markSemantic]'s tokens are laid over the text now: its lexer styles its own spans (a VS Code theme's grammar). */
+    val takesSemantic: Boolean get() = highlighter.lexer is StyledLexer
 
     /** Paints [lines]' marks (as [mark]'s) over all the others until the next edit, as the uses of the name at the caret. */
     fun markOver(lines: Map<Int, IntArray>) {

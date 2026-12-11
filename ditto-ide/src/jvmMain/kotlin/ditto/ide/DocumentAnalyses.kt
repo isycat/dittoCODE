@@ -405,6 +405,22 @@ private class RustDocumentAnalysis(
                                     marks.visions = ditto.ide.code.anchoredVisions(found.map { ditto.ide.code.CodeVision(buffer.clamp(it.place), usagesText(it.count), buffer.clamp(it.target)) })
                                 }
                             }
+                            // Its semantic tokens over the grammar's colours, as VS Code lays them: asked once it has read the
+                            // workspace, after each pause in typing, as it says they changed, and as the text comes to be
+                            // coloured by a grammar that takes them. Laid only over the text they were read from.
+                            val colouring = launch {
+                                kotlinx.coroutines.flow.combine(
+                                    snapshotFlow { editor.revision to editor.styleRevision.let { editor.takesSemantic } },
+                                    server.loaded, server.semanticRefreshes,
+                                ) { text, loaded, _ -> Triple(text.first, text.second, loaded) }
+                                    .collectLatest { (revision, takes, loaded) ->
+                                        if (!loaded || !takes) return@collectLatest
+                                        // Rested in real time, whatever clock the interface's own coroutines keep.
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(RustAnalyzer.ASK_PAUSE_MILLIS) }
+                                        val lines = server.semanticTokens(file) ?: return@collectLatest
+                                        if (editor.revision == revision) editor.markSemantic(lines)
+                                    }
+                            }
                             // A build that cannot run is said once, by its cause, as a Gradle build that cannot be read is.
                             val telling = launch {
                                 server.cause.collect { found ->
@@ -416,6 +432,7 @@ private class RustDocumentAnalysis(
                             showing.cancel()
                             hinting.cancel()
                             counting.cancel()
+                            colouring.cancel()
                             telling.cancel()
                         }
                     } finally {

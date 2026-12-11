@@ -24,7 +24,7 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 | Parameter names before arguments | yes | yes | rust-analyzer's parameter hints, drawn as Kotlin's (IDE-108) | same |
 | Uses of the name at the caret marked | yes | yes | rust-analyzer's document highlights, in the theme's word highlight (IDE-109) | same |
 | Usage counts above declarations | code lens, off by default | yes | rust-analyzer's reference lenses, in Kotlin's row (IDE-110) | same |
-| Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | grammar only | the theme's semantic colours (IDE-111) |
+| Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | rust-analyzer's semantic tokens under VS Code themes, as VS Code styles them; grammar only under JetBrains schemes (IDE-111) | the theme's semantic colours under every theme (IDE-111) |
 | The native program | n/a | n/a | none | the same, rust-analyzer run by the native program (HOST-CHILD-PROCESS, IDE-103) |
 
 Measured 12-11 (cloud, 4 cores, the editor's own requests: every file opened as dittoCODE opens it). With the
@@ -69,6 +69,15 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - Completion takes rust-analyzer's snippets with `completion.callable.snippets = add_parentheses`: the caret goes
   to the first tab stop, its text selected.
 - `RustCompletion.kt` is the completion popup, as Kotlin's.
+- Colours from analysis (IDE-111): rust-analyzer's semantic tokens (`textDocument/semanticTokens/full`, with
+  `augmentsSyntaxTokens` as VS Code asks, so the grammar keeps comments, strings and keywords) are asked for once the
+  workspace has loaded, after each pause in typing and at its `workspace/semanticTokens/refresh`, and laid over the
+  grammar's colours as marks that move with edits until the next answer. Under a VS Code theme each token's style is
+  worked out as VS Code's `ColorThemeData.getTokenStyle` does (`SemanticTokenStyles.kt`): the theme's
+  `semanticTokenColors`, else the default rules (VS Code's and rust-analyzer's extension's `semanticTokenScopes`,
+  `SemanticTokenDefaults.kt`) through its `tokenColors`, only where the theme turns semantic highlighting on. A mutable
+  binding is underlined (`*.mutable` probes `markup.underline`); a macro call takes `entity.name.function.preprocessor`'s
+  colour.
 - Rename (`RustRename.kt`) is Kotlin's in-place rename (`InPlaceRename.kt`) with rust-analyzer behind it: its
   `prepareRename` says whether the name can be renamed, the carets go on its references in the file, and Enter puts the
   old name back and applies `textDocument/rename`'s edits, in order, a module's file renamed with it, as one step undone

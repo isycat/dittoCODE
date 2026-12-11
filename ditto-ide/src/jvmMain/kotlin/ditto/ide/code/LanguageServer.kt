@@ -83,7 +83,13 @@ class LanguageServer(
             put("method", method)
             if (params != null) put("params", params)
         })
-        val got = withTimeoutOrNull(timeoutMillis) { answer.await() }
+        val got = try {
+            withTimeoutOrNull(timeoutMillis) { answer.await() }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // No longer wanted (newer text asks again): the server stops working on it, as VS Code cancels a request.
+            if (waiting.remove(id) != null) notify("$/cancelRequest", buildJsonObject { put("id", id) })
+            throw cancelled
+        }
         if (waiting.remove(id) != null && got == null) {
             // Not answered in time: the server is told to stop working on it, as VS Code cancels a request.
             notify("$/cancelRequest", buildJsonObject { put("id", id) })

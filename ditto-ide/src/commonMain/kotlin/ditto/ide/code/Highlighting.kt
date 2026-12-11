@@ -136,6 +136,9 @@ interface StyledLexer : Lexer {
 
     /** Whether a span is a string's. */
     fun string(code: Int): Boolean
+
+    /** [code] with the semantic token class [semanticClass]'s style laid over it ([SemanticTokenClasses]); [code] where this lexer lays none. */
+    fun over(code: Int, semanticClass: Int): Int = code
 }
 
 /**
@@ -201,8 +204,11 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         val lexed = if (readUpTo(index, nanoTime() + budgetNanos)) read(index) ?: EMPTY else stale[index] ?: tokens[index] ?: if (guess) guessed(index) else EMPTY
         val kept = merged[index]
         if (kept != null && mergedFrom[index] === lexed) return kept
-        val marked = stack(stack(stack(marks[index], overlay[index]), searched[index]), linked?.takeIf { it.first == index }?.second) ?: return lexed
-        return merge(lexed, marked).also {
+        val styled = lexer as? StyledLexer
+        // Under a lexer that styles its own spans, the marks are semantic token classes, laid over by the lexer itself.
+        val marked = if (styled != null) marks[index] ?: return lexed
+        else stack(stack(stack(marks[index], overlay[index]), searched[index]), linked?.takeIf { it.first == index }?.second) ?: return lexed
+        return merge(lexed, marked, styled).also {
             merged[index] = it
             mergedFrom[index] = lexed
         }
@@ -295,7 +301,7 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
      * stacked. One pass over the edges in order, the lexer's spans (in order, apart) and the marks (by start) taken as
      * the edges reach them, so a long line's many spans merge in time with their number.
      */
-    private fun merge(lexed: IntArray, marked: IntArray): IntArray {
+    private fun merge(lexed: IntArray, marked: IntArray, styled: StyledLexer? = null): IntArray {
         val marks = marked.size / 3
         val edges = IntArray(lexed.size / 3 * 2 + marks * 2)
         var e = 0
@@ -322,6 +328,14 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                     over.add(-over.binarySearch(m) - 1, m)
                 }
                 if (over.isNotEmpty()) over.removeAll { marked[it * 3 + 1] <= from }
+                if (styled != null) {
+                    // The lexer's span with each semantic class over it laid on in turn; where it gave none, plain text's (0).
+                    var code = if (lexer >= 0) lexer else 0
+                    for (m in over) code = styled.over(code, marked[m * 3 + 2])
+                    if (lexer >= 0 || over.isNotEmpty()) out.add(from, edge, code)
+                    from = edge
+                    continue
+                }
                 ids.clear()
                 for (m in over) ids += marked[m * 3 + 2]
                 // The lexer's key first, under the marks: where it gave none, plain text's, as every character of
