@@ -13,9 +13,9 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 
 | Feature | VS Code + rust-analyzer | RustRover | dittoCODE now | dittoCODE goal (row) |
 |---|---|---|---|---|
-| Problems as you type | rust-analyzer's own, false ones included | its own engine, false ones included | rust-analyzer's own | only what the compiler confirms (IDE-101) |
+| Problems as you type | rust-analyzer's own | its own engine, false ones included | syntax only (measured) | type errors as you type, only what the compiler confirms (IDE-101) |
 | Problems of `cargo check` | on save | on save | on save | on save |
-| A build that cannot run (toolchain older than `rust-version`, a failing build script) | thousands of errors | thousands of errors | thousands of errors | its one cause, as a terminal says it (IDE-102) |
+| A build that cannot run (toolchain older than `rust-version`, a failing build script) | not yet measured | not yet measured | not yet measured | its one cause, as a terminal says it (IDE-102) |
 | Hover, go to definition, completion | yes | yes | yes | yes |
 | Find Usages | yes | yes | no | Alt+F7, Kotlin's list (IDE-104) |
 | Rename | yes, a dialog | yes, in place | no | in place, as Kotlin's Shift+F6 (IDE-105) |
@@ -27,10 +27,13 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 | Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | grammar only | the theme's semantic colours (IDE-111) |
 | The native program | n/a | n/a | none | the same, rust-analyzer run by the native program (HOST-CHILD-PROCESS, IDE-103) |
 
-Measured 12-11 (cloud, 4 cores, `rust-analyzer diagnostics` on compost, which is what the editor would show file by
-file): with toolchain 1.99.1, 123 errors where `cargo check` gives none (117 in compost-winit's X11 code: a glob
-import's `None` read where an explicit import wins); with 1.97 (compost needs 1.98), 17,436 errors where `cargo check`
-gives one line, "requires rustc 1.98". Both editors above show these; dittoCODE must show none (zero false errors).
+Measured 12-11 (cloud, 4 cores). `rust-analyzer diagnostics` (its command line, every check on) gives 123 errors on
+compost with toolchain 1.99.1 where `cargo check` gives none (117 in compost-winit's X11 code: a glob import's `None`
+read where an explicit import wins), and 17,436 with 1.97 (compost needs 1.98). The editor does not show those: through
+dittoCODE's client (as through VS Code's) rust-analyzer published no semantic errors as files open or change, only
+syntax errors; the errors shown are `cargo check`'s. So today Rust's type errors arrive only on save; what a check that
+cannot run (1.97) shows is IDE-102's first step. Why rust-analyzer publishes none as you type is IDE-101's first step; the editor's own count
+on compost is IDE-100's.
 
 Speed (IDE-112): hover, definition and completion are rust-analyzer's own requests; dittoCODE adds nothing measurable
 (one JSON message each way) and edits go as incremental changes. Measured and written here: the workspace's load and

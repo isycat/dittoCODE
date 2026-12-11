@@ -301,16 +301,16 @@ blocks, lands and is built.
   spec: 'Part of full Rust support (ella 12-11, docs/rust-support.md). `--check-resolution <dir>` also opens every .rs file of each Cargo workspace under the directory through dittoCODE''s own rust-analyzer client (RustAnalyzer.Server: opened, the problems it publishes once loaded), as the editor shows them, and prints each file''s errors and the totals, with what `cargo check --workspace --all-targets --message-format json` (the compiler) reports for the same files beside them. Exit 1 on any editor error.'
   accept: 'On compost with toolchain 1.99.1, before IDE-101: the editor''s errors (123, from rust-analyzer diagnostics 12-11) and the compiler''s 0 listed per file; within 10 minutes on 4 cores. Test on a small Cargo fixture.'
 - id: IDE-101
-  title: Rust shows only the errors the compiler confirms
+  title: Rust errors as you type, only those the compiler confirms
   area: ide
-  status: in-progress
-  owner: dittoCODE thread "Add full Rust support" (12-11)
+  status: open
   priority: P1
   difficulty: 4
   model: opus
   deps: none
   files: ditto-ide/src/jvmMain/kotlin/ditto/ide/code/rust/RustAnalyzer.kt, DocumentAnalyses.kt, RustDocumentTest
-  spec: 'Zero false errors. rust-analyzer''s own errors are its reading, not the compiler''s: on compost 123 errors where cargo check gives none (12-11). The compiler is the truth. As you type, rust-analyzer''s errors show (the compiler has not read that text). Once a check (`cargo check` on save) has read the file''s text, an error of rust-analyzer''s own that the compiler does not report there was false: it stays hidden while the code it covers is unchanged, moving with edits elsewhere, and shows again once that code is edited. The compiler''s own errors always show. Files the check does not compile (another system''s code) keep rust-analyzer''s errors.'
+  spec: 'Measured 12-11: through dittoCODE''s client rust-analyzer publishes only syntax errors as files open and change (its log: fetch_native_diagnostics ran syntax_diagnostics alone, also with diagnostics.experimental.enable); every error shown comes from cargo check on save. Step 1: find why (test the cause) and get its semantic errors as you type, as RustRover gives them. Step 2, zero false errors: its own errors are its reading, not the compiler''s (its command line gives 123 on compost where cargo check gives none). The compiler is the truth. As you type, rust-analyzer''s errors show (the compiler has not read that text). Once a check (`cargo check` on save) has read the file''s text, an error of rust-analyzer''s own that the compiler does not report there was false: it stays hidden while the code it covers is unchanged, moving with edits elsewhere, and shows again once that code is edited. The compiler''s own errors always show. Files the check does not compile (another system''s code) keep rust-analyzer''s errors.'
+  progress: '12-11: draft of step 2 (not landed: step 1 first): /mnt/project-files/dittocode/ide-101-compiler-truth-draft.patch. CompilerChecked reads rustc''s dep-info (<target>/debug/deps/*.d) and calls a file compiled clean where a crate''s .rmeta is newer than every file it read (tested: a failed check rewrites the .d but not the .rmeta); refuted errors move with edits; a flycheck $/progress end shows every file again. Its test (CompilerTruthTest) skips: no semantic error is published.'
   accept: 'Fixture (a glob import''s None beside an explicit import of Option::None; rust-analyzer 1.99.1 says E0308, the compiler nothing): the error goes once the file is saved and checked and stays gone after an edit on another line; a real type error still shows before and after saving. compost: 0 errors in the resolution check (IDE-100) and on her PC.'
 - id: IDE-102
   title: A Rust build that cannot run shows its one cause, not thousands of errors
@@ -320,7 +320,7 @@ blocks, lands and is built.
   difficulty: 3
   model: opus
   deps: IDE-101
-  spec: 'Measured 12-11: compost (rust-version 1.98) on toolchain 1.97 gives 17,436 rust-analyzer errors (build scripts and proc macros never ran) where a terminal''s cargo check says one line: requires rustc 1.98. Where the build cannot run (toolchain too old, a build script or proc macro that fails, a lock file to update), that cause is shown once, as a Gradle build failure is, and the errors that follow from it are held back. The toolchain is the one a terminal in the workspace runs (rust-toolchain file, else rustup''s default).'
+  spec: 'Measured 12-11: compost (rust-version 1.98) on toolchain 1.97: a terminal''s cargo check says one line, requires rustc 1.98; what the editor shows then is not yet measured; with IDE-101''s errors as you type it would show thousands (rust-analyzer''s command line: 17,436). Where the build cannot run (toolchain too old, a build script or proc macro that fails, a lock file to update), that cause is shown once, as a Gradle build failure is, and the errors that follow from it are held back. The toolchain is the one a terminal in the workspace runs (rust-toolchain file, else rustup''s default).'
   accept: 'compost on 1.97: one problem naming the toolchain the build needs; no other error. A build script failing in a fixture: its message, once.'
 - id: HOST-CHILD-PROCESS
   title: A program starts another and talks to it through its input and output, on every system natively
