@@ -1452,8 +1452,15 @@ internal fun usagesText(count: Int): String = when (count) {
 
 /** The declarations of [editor]'s text as its language's own outline reads them, for File Structure; null for none. */
 internal fun outline(editor: CodeEditor): (suspend () -> List<StructureNode>)? = when (editor.language) {
-    MarkdownLanguage -> {
-        { editor.text.let { text -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ditto.ide.markdown.MarkdownOutline.of(text) } } }
-    }
+    MarkdownLanguage -> outlined(editor) { ditto.ide.markdown.MarkdownOutline.of(it) }
+    ditto.ide.code.languages.JsonLanguage -> outlined(editor) { ditto.ide.code.languages.DataOutlines.json(it) }
+    ditto.ide.code.languages.YamlLanguage -> outlined(editor) { ditto.ide.code.languages.DataOutlines.yaml(it) }
+    ditto.ide.code.languages.TomlLanguage -> outlined(editor) { ditto.ide.code.languages.DataOutlines.toml(it) }
     else -> null
+}
+
+/** [read] of [editor]'s text as it stands when asked, off the interface's thread. */
+private fun outlined(editor: CodeEditor, read: (String) -> List<StructureNode>): suspend () -> List<StructureNode> = {
+    val text = editor.text
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { read(text) }
 }

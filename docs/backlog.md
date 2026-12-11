@@ -518,14 +518,14 @@ blocks, lands and is built.
 - id: IDE-119
   title: 'File structure popup in every language'
   area: ide
-  status: in-progress (this thread)
+  status: pushed
   priority: P1
   difficulty: 3
   model: opus
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+F12 (IntelliJ''s File Structure popup; VS Code''s Ctrl+Shift+O) lists the open file''s declarations as a tree, filtered as typed, the one at the caret chosen, Enter goes to it. A popup over the editor, not a panel: the dropped Structure view (12-09) brought back the Files title bar she removed. Kotlin from its analysis, Rust from rust-analyzer''s documentSymbol, JSON/YAML/Markdown/TOML from their own outlines.'
   accept: 'Kotlin, Rust, Markdown: the tree of a fixture file; typing filters it; Enter moves the caret to the declaration.'
-  progress: '12-11: Ctrl+F12 (IntelliJ''s FileStructurePopup; KDE Ctrl+0; VS Code''s Ctrl+Shift+O, workbench.action.gotoSymbol) opens a popup over the editor: the file''s declarations as a tree, indented, each with its kind''s mark and its detail straight after its name (area(): Double, side: u32), the innermost at the caret chosen; typed letters keep matching declarations and those holding them (SymbolMatch), best match chosen; Enter puts the caret at the name, Escape closes. Kotlin: KotlinStructure from the file parsed alone (no locals; receivers, parameter types and written types shown). Rust: rust-analyzer''s hierarchical documentSymbol (impl blocks holding their functions). Markdown: MarkdownOutline (ATX and setext headings nested by level, none in fences). FileStructureTest, RustDocumentTest. Next: JSON, YAML, TOML outlines.'
+  progress: '12-11: Ctrl+F12 (IntelliJ''s FileStructurePopup; KDE Ctrl+0; VS Code''s Ctrl+Shift+O, workbench.action.gotoSymbol) opens a popup over the editor: the file''s declarations as a tree, indented, each with its kind''s mark and its detail straight after its name (area(): Double, side: u32), the innermost at the caret chosen; typed letters keep matching declarations and those holding them (SymbolMatch), best match chosen; Enter puts the caret at the name, Escape closes. Kotlin: KotlinStructure from the file parsed alone (no locals; receivers, parameter types and written types shown). Rust: rust-analyzer''s hierarchical documentSymbol (impl blocks holding their functions). Markdown: MarkdownOutline (ATX and setext headings nested by level, none in fences). FileStructureTest, RustDocumentTest. JSON (and JSONC), YAML, TOML: DataOutlines, keys holding the keys of the objects they hold, an array''s objects by index, TOML tables holding their keys, marks o object, a array, p value. Left: her PC.'
 - id: IDE-120
   title: 'Expand macro in Rust'
   area: ide

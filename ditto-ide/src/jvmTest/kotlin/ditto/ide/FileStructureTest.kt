@@ -3,6 +3,7 @@ package ditto.ide
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Place
 import ditto.ide.code.kotlin.KotlinStructure
+import ditto.ide.code.languages.DataOutlines
 import ditto.ide.markdown.MarkdownOutline
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -59,6 +60,28 @@ class FileStructureTest {
         val title = MarkdownOutline.of(text).single()
         assertEquals(Place(4, 0), title.children[0].start)
         assertEquals(11, title.children[0].end.line)
+    }
+
+    @Test
+    fun jsonYamlAndTomlKeysNestAsTheirObjectsDo() {
+        val json = "{\n  // a comment\n  \"name\": \"game\",\n  \"window\": { \"width\": 800, \"title\": \"a } b\" },\n  \"levels\": [ { \"id\": 1 }, 2, { \"id\": 3 } ]\n}\n"
+        assertEquals(
+            listOf("p name @2:3", "o window @3:3", "  p width @3:15", "  p title @3:29", "a levels @4:3", "  o 0 @4:14", "    p id @4:17", "  o 2 @4:30", "    p id @4:33"),
+            lines(DataOutlines.json(json)),
+        )
+        val yaml = "name: game\nwindow:\n  width: 800\n  # a comment\n  title: |\n    text: not a key\n  size: [1, 2]\nlevels:\n  - id: 1\n    name: one\n  - plain\n  - id: 3\n---\n\"quoted key\": 1\n"
+        assertEquals(
+            listOf(
+                "p name @0:0", "o window @1:0", "  p width @2:2", "  p title @4:2", "  a size @6:2",
+                "a levels @7:0", "  o 0 @8:2", "    p id @8:4", "    p name @9:4", "  o 2 @11:2", "    p id @11:4", "p quoted key @13:1",
+            ),
+            lines(DataOutlines.yaml(yaml)),
+        )
+        val toml = "title = \"game\"\n\n[window]\nwidth = 800\nsize = { w = 1, h = 2 }\n\n[[level]]\nid = 1\n\n[[level]]\nid = 2\n"
+        assertEquals(
+            listOf("p title @0:0", "o window @2:1", "  p width @3:0", "  o size @4:0", "    p w @4:9", "    p h @4:16", "a level @6:2", "  p id @7:0", "a level @9:2", "  p id @10:0"),
+            lines(DataOutlines.toml(toml)),
+        )
     }
 
     @Test
