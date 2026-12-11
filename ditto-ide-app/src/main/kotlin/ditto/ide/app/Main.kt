@@ -48,7 +48,7 @@ private const val OPENING_TIMINGS = "ide-opening-times.txt"
  * `--check-resolution <directory> [file]` analyses every Kotlin file under the directory as the IDE would open it, with no
  * window, prints (to the file, where named) each file's errors and their totals ([ditto.ide.code.kotlin.ResolutionCheck]), and ends: 0 where there
  * are none, 1 where there are. Rust files are counted too, as the editor shows them as typed and after a save, beside
- * `cargo check`'s ([ditto.ide.code.rust.RustResolutionCheck]).
+ * `cargo check`'s ([ditto.ide.code.rust.RustResolutionCheck]); `--check-resolution-rust` counts the Rust files alone.
  */
 fun runIde(args: Array<String>, product: IdeProduct) {
     toolkit.files.Product.start(product.id, product.company)
@@ -58,12 +58,14 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // The toolkit's own steps (the first window's surface and first frame) printed with the IDE's.
     if (timed) toolkit.ui.StartSteps.program = product.program
     if (timed) startStep("main started")
-    if (args.firstOrNull() == "--check-resolution") {
+    if (args.firstOrNull() == "--check-resolution" || args.firstOrNull() == "--check-resolution-rust") {
+        val rustOnly = args.first() == "--check-resolution-rust"
         require(args.size in 2..3) { "--check-resolution needs the directory to check, and may name the file to write to" }
         val dir = Path.of(args[1]).toAbsolutePath().normalize()
         val out = args.getOrNull(2)?.let { java.io.PrintStream(Files.newOutputStream(Path.of(it)), true, Charsets.UTF_8) } ?: System.out
-        val result = ditto.ide.code.kotlin.ResolutionCheck.check(dir, IdeDirectory.sourceDirectoryOf(dir.filePath).path, out)
-        ditto.ide.code.kotlin.ResolutionCheck.report(dir, result, out)
+        val result = if (rustOnly) ditto.ide.code.kotlin.ResolutionCheck.Result(emptyList(), emptyMap())
+        else ditto.ide.code.kotlin.ResolutionCheck.check(dir, IdeDirectory.sourceDirectoryOf(dir.filePath).path, out)
+        if (!rustOnly) ditto.ide.code.kotlin.ResolutionCheck.report(dir, result, out)
         // The Rust files too: rust-analyzer's problems as the editor shows them, beside `cargo check`'s.
         val rust = ditto.ide.code.rust.RustResolutionCheck.check(dir, out)
         ditto.ide.code.rust.RustResolutionCheck.report(dir, rust, out)

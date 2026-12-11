@@ -84,8 +84,11 @@ object RustResolutionCheck {
                 val checks = server.checks.value
                 server.saved(files.first())
                 // Where the workspace has nothing for `cargo check` to build, none runs: said, not failed.
-                val checked = runBlocking { withTimeoutOrNull(CHECK_MILLIS) { server.checks.first { it > checks } } }
-                if (checked == null) out.println("no check of rust-analyzer's ended in ${CHECK_MILLIS / 1000} s after the save")
+                // Nor where `cargo check` itself cannot run there: no check of rust-analyzer's ends either.
+                if (compiler.failure == null) {
+                    val checked = runBlocking { withTimeoutOrNull(CHECK_MILLIS) { server.checks.first { it > checks } } }
+                    if (checked == null) out.println("no check of rust-analyzer's ended in ${CHECK_MILLIS / 1000} s after the save")
+                }
                 runBlocking { quiet(server) }
                 out.println("after save: ${files.sumOf { server.problems(it).value.count(RustAnalyzer.Problem::error) }} errors, ${since()}")
                 for (file in files) counted += Counted(file, typing.getValue(file).filter { it.error }, server.problems(file).value.filter { it.error }, compiler.errors.filter { it.file == file })
