@@ -351,12 +351,14 @@ blocks, lands and is built.
 - id: IDE-104
   title: Find Usages in Rust
   area: ide
-  status: open
+  status: in-progress
+  owner: dittoCODE thread "Add full Rust support" (12-11)
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'Alt+F7 on a Rust name lists its uses from rust-analyzer''s textDocument/references (declaration left out) in Kotlin''s Find Usages list (FindUsagesState, a Usages for Rust), across the workspace.'
+  progress: '12-11: Alt+F7 (and the menu''s Find Usages) on a Rust name asks rust-analyzer''s textDocument/references, declaration left out, and lists them in Kotlin''s list; an open file''s ranges are read in its text as edited, another''s on disk. RustDocumentTest: a function used in main.rs and other.rs lists both; the chosen one opens with its name selected. Left: her PC.'
   accept: 'RustDocumentTest: Alt+F7 on a function used in two files lists both uses; Enter opens the chosen one.'
 - id: IDE-105
   title: Rename in place in Rust

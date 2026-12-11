@@ -51,6 +51,9 @@ object RustAnalyzer {
     /** A place in a file. */
     class Location(val file: Path, val place: Place)
 
+    /** A stretch of a file's text, from [start] to [end]. */
+    class Span(val file: Path, val start: Place, val end: Place)
+
     /**
      * One completion rust-analyzer offers: what shows, what it puts in, where the caret goes in it ([caret], the first
      * tab stop of its snippet, selected from [caret] to [caretEnd]), its kind (the protocol's number) and its detail.
@@ -589,6 +592,22 @@ object RustAnalyzer {
             val uri = (first["uri"] ?: first["targetUri"])?.jsonPrimitive?.content ?: return null
             val range = (first["range"] ?: first["targetSelectionRange"])?.jsonObject ?: return null
             return Location(fileOf(uri) ?: return null, LanguageServer.place(range["start"]!!))
+        }
+
+        /** Where the name at [place] is used across the workspace, its declaration left out; empty where it finds none. */
+        suspend fun references(file: Path, place: Place): List<Span> {
+            if (!started()) return emptyList()
+            val asked = buildJsonObject {
+                put("textDocument", document(file))
+                put("position", LanguageServer.position(place))
+                putJsonObject("context") { put("includeDeclaration", false) }
+            }
+            val answer = server!!.request("textDocument/references", asked) as? JsonArray ?: return emptyList()
+            return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val range = o["range"]?.jsonObject ?: return@mapNotNull null
+                Span(fileOf(o["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null, LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!))
+            }
         }
 
         /** What it offers to complete at [place], in its own order. */

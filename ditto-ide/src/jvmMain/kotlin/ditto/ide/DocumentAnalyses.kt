@@ -395,6 +395,38 @@ private class RustDocumentAnalysis(
 
     override val documentation: suspend (Place) -> String? = { place -> RustAnalyzer.running(document.file.path)?.hover(document.file.path, place) }
 
+    /** Lists the uses of the Rust name at a place across the workspace, as rust-analyzer finds them (Find Usages). */
+    override val findUsages: (Place, Boolean) -> Unit = { place, _ ->
+        val revision = editor.revision
+        val name = editor.text.let { text ->
+            val at = editor.buffer.offsetOf(place).coerceIn(0, text.length)
+            var from = at
+            var to = at
+            while (from > 0 && text[from - 1].let { it.isLetterOrDigit() || it == '_' }) from--
+            while (to < text.length && text[to].let { it.isLetterOrDigit() || it == '_' }) to++
+            text.substring(from, to)
+        }
+        scope.launch {
+            val server = RustAnalyzer.running(document.file.path) ?: return@launch
+            val found = server.references(document.file.path, place)
+            if (editor.revision != revision) return@launch
+            // The ranges are in each file's text as rust-analyzer has it: an open file's as edited, another's as on disk.
+            val texts = found.map { it.file }.distinct().associateWith { file ->
+                documents.documents.firstOrNull { it.file.path == file }?.editor?.text
+                    ?: runCatching { java.nio.file.Files.readString(file) }.getOrNull()
+            }
+            val byFile = found.groupBy { it.file }.mapNotNull { (file, spans) ->
+                val text = texts[file] ?: return@mapNotNull null
+                val starts = lineStarts(text)
+                file.filePath to spans.map { offsetIn(text, starts, it.start) until offsetIn(text, starts, it.end) }
+            }.toMap()
+            val uses = Usages(name, byFile, texts = texts.mapNotNull { (file, text) -> text?.let { file.filePath to it } }.toMap())
+            if (name.isEmpty() || !documents.usages.show(uses)) {
+                editor.hint = if (name.isEmpty()) "Nothing here to find the usages of" else "No usages of $name found in the project"
+            }
+        }
+    }
+
     override val linkable: suspend (Place) -> Boolean = { place -> RustAnalyzer.running(document.file.path)?.definition(document.file.path, place) != null }
 
     override val complete: () -> Unit = { completion.offer(asked = true) }
@@ -460,6 +492,17 @@ private class SlangDocumentAnalysis(
     @Composable
     override fun Status() {}
 }
+
+// Where each line of a text starts.
+private fun lineStarts(text: String): IntArray {
+    val starts = ArrayList<Int>().apply { add(0) }
+    text.forEachIndexed { i, c -> if (c == '\n') starts += i + 1 }
+    return starts.toIntArray()
+}
+
+// The offset of a place (its column in UTF-16 units, as a language server's) in a text.
+private fun offsetIn(text: String, starts: IntArray, place: Place): Int =
+    if (place.line >= starts.size) text.length else (starts[place.line] + place.column).coerceAtMost(text.length)
 
 /** The uses as Find Usages lists them. */
 internal fun KotlinColouring.Uses.listed(): Usages =

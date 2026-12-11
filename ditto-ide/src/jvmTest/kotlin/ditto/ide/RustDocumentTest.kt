@@ -116,6 +116,29 @@ class RustDocumentTest {
     }
 
     @Test
+    fun findUsagesListsTheUsesInEveryFileAndOpensTheChosenOne() {
+        Files.writeString(dir.resolve("src/main.rs"), "mod other;\n\nfn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    let two = add_one(1);\n}\n")
+        Files.writeString(dir.resolve("src/other.rs"), "pub fn three() -> i32 {\n    crate::add_one(2)\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file)?.loaded?.value == true }
+            // Alt+F7 on the declaration's name.
+            ditto.ide.code.onUi { assertNotNull(document.commands.findUsages)(Place(2, 4)) }
+            scene.renderAsWorkComes("the usages listed", said = notes) { documents.usages.visible }
+            val hits = documents.usages.hits
+            assertEquals("add_one", documents.usages.name)
+            assertEquals(listOf("main.rs" to 7, "other.rs" to 1), hits.map { it.file.path.fileName.toString() to it.line }.sortedBy { it.first }, hits.toString())
+            val other = hits.first { it.file.path.fileName.toString() == "other.rs" }
+            ditto.ide.code.onUi { documents.usages.go(other) }
+            scene.renderAsWorkComes("the chosen use opened") { documents.documents.any { it.file.path.fileName.toString() == "other.rs" } }
+            val opened = documents.documents.first { it.file.path.fileName.toString() == "other.rs" }.editor
+            assertEquals(Place(1, 11) to Place(1, 18), opened.primary.let { it.anchor to it.caret }, "its name selected")
+        }
+    }
+
+    @Test
     fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
         val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))
         first.close()
