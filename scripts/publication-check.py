@@ -4,6 +4,9 @@
   expected <expected-file> <manifest>     the build's publications are exactly the ones the repository promises
   absent   <manifest> <repo-url>          no promised artifact has the version yet (the repository refuses a second upload)
   stage    <manifest> <stage-dir>         every promised artifact is staged, whole, with every file its metadata names
+  keeps    <manifest> <stage-dir> <repo> <allowed>
+                                          nothing the last releases offered is gone: no capability (test fixtures), file kind
+                                          (sources) or target, unless <allowed> names it with its reason
   remote   <manifest> <stage-dir> <repo>  the repository serves every artifact at the version, byte for byte as staged
 
 The manifest is written by `./gradlew publicationManifest` (group:artifact:version per publication) and the stage by
@@ -56,6 +59,8 @@ def fetch(url, token, tries=1):
                 return r.status, r.read()
         except urllib.error.HTTPError as e:
             status = e.code
+            if status == 404:
+                break
         except OSError:
             status = 0
         if attempt + 1 < tries:
@@ -147,6 +152,76 @@ def stage(manifest, stage_dir):
     finish(problems, f"stage: {len(read_manifest(manifest))} artifacts staged whole, {count} files named by their metadata all present")
 
 
+RELEASES_COMPARED = 4
+
+
+def version_key(v):
+    return tuple(int(p) if p.isdigit() else -1 for p in re.split(r"[.\-]", v))
+
+
+def features(load, names, artifact, version):
+    """What a release offers its users, by name and independent of how its modules are split: each capability (test
+    fixtures), each kind of file (sources, test fixtures, klib) and each target of the module and of the modules its
+    metadata redirects to."""
+    found = set()
+
+    def visit(art):
+        # Every file the version holds, whether its metadata names it or not (the JDK parameter names are a plain classifier).
+        for n in names(art):
+            if n.startswith(f"{art}-{version}") and not n.endswith((".md5", ".sha1", ".sha256", ".sha512", ".pom", ".module")):
+                found.add("file:" + n.removeprefix(f"{art}-{version}"))
+        meta = load(art)
+        if meta is None:
+            return
+        for variant in meta.get("variants", []):
+            for cap in variant.get("capabilities", []):
+                if cap["name"] != art:
+                    found.add("capability:" + cap["name"].removeprefix(art))
+            for f in variant.get("files", []):
+                found.add("file:" + f["url"].removeprefix(f"{art}-{version}"))
+            for at in [variant["available-at"]] if variant.get("available-at") else []:
+                found.add("target:" + at["module"].removeprefix(artifact))
+                visit(at["module"])
+
+    visit(artifact)
+    return found
+
+
+def keeps(manifest, stage_dir, repo, allowed_file):
+    token = os.environ.get("ISYCAT_REPO_MASTER_TOKEN", "")
+    allowed = set()
+    for line in open(allowed_file, encoding="utf-8"):
+        line = line.split("#")[0].split()
+        if len(line) == 2:
+            allowed.add(tuple(line))
+    problems = []
+    for coord in read_manifest(manifest):
+        group, artifact, version = split(coord)
+        path = f"{group.replace('.', '/')}"
+        status, body = fetch(f"{repo}/{path}/{artifact}/maven-metadata.xml", token, 3)
+        if status != 200:
+            continue
+        older = sorted((v for v in re.findall(r"<version>([^<]+)</version>", body.decode("utf-8", "replace")) if v != version), key=version_key)
+        def ours_load(art):
+            module = os.path.join(stage_dir, path, art, version, f"{art}-{version}.module")
+            return json.load(open(module, encoding="utf-8")) if os.path.isfile(module) else None
+        def staged_names(art):
+            d = os.path.join(stage_dir, path, art, version)
+            return os.listdir(d) if os.path.isdir(d) else []
+        ours = features(ours_load, staged_names, artifact, version)
+        for old in older[-RELEASES_COMPARED:]:
+            def load(art, old=old):
+                st, text = fetch(f"{repo}/{path}/{art}/{old}/{art}-{old}.module", token, 3)
+                return json.loads(text) if st == 200 else None
+            def old_names(art, old=old):
+                st, page = fetch(f"{repo}/{path}/{art}/{old}/", token, 3)
+                return re.findall(r'href="([^"/][^"]*)"', page.decode("utf-8", "replace")) if st == 200 else []
+            for gone in sorted(features(load, old_names, artifact, old) - ours):
+                if (artifact, gone) not in allowed:
+                    problems.append(f"{artifact}: {old} had {gone}, {version} has not (if intended, name it in {allowed_file} with the reason)")
+    finish(sorted(set(problems)), f"keeps: nothing the last {RELEASES_COMPARED} releases offered is lost, but what {allowed_file} allows")
+
+
 def remote(manifest, stage_dir, repo):
     token = os.environ.get("ISYCAT_REPO_MASTER_TOKEN", "")
     problems = []
@@ -169,7 +244,7 @@ def remote(manifest, stage_dir, repo):
 
 
 if __name__ == "__main__":
-    commands = {"expected": (expected, 2), "absent": (absent, 2), "stage": (stage, 2), "remote": (remote, 3)}
+    commands = {"expected": (expected, 2), "absent": (absent, 2), "stage": (stage, 2), "remote": (remote, 3), "keeps": (keeps, 4)}
     if len(sys.argv) < 2 or sys.argv[1] not in commands or len(sys.argv) != commands[sys.argv[1]][1] + 2:
         sys.exit(__doc__)
     commands[sys.argv[1]][0](*sys.argv[2:])

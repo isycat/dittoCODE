@@ -133,7 +133,10 @@ again). The workflow builds every artifact of every target into `build/stage` fi
 and `scripts/publication-check.py` fails the run before any upload when a promised artifact (`scripts/published-artifacts.txt`,
 changed in the same commit as a module or target added or dropped) is not built, a file its metadata names is missing, empty or
 holds nothing, or the version already exists. After the upload it fetches every artifact's `maven-metadata.xml` and files from
-repo.isycat.com and fails unless each lists the version and serves the staged bytes. Dispatch with `-f inputs[dry_run]=true`
+repo.isycat.com and fails unless each lists the version and serves the staged bytes. Before the upload it also fails a release that lost anything the last four offered (a capability such as test fixtures,
+a kind of file such as sources or JDK parameter names, a target) unless `scripts/allowed-losses.txt` names it with its reason (`keeps`), and
+builds `consumer-check/`, a program taking the staged modules, test fixtures, sources and parameter names as other programs do
+(`./gradlew -p consumer-check -Pstage=<dir> -Pversion=<v> consumerCheck`). Dispatch with `-f inputs[dry_run]=true`
 to run everything but the upload.
 
 | Artifact | Dispatch | Needs |

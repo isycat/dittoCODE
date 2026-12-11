@@ -154,6 +154,10 @@ jobs:
                   python3 scripts/publication-check.py expected scripts/published-artifacts.txt build/publication-manifest.txt
                   python3 scripts/publication-check.py stage build/publication-manifest.txt build/stage
                   python3 scripts/publication-check.py absent build/publication-manifest.txt "$REPO_URL"
+                  python3 scripts/publication-check.py keeps build/publication-manifest.txt build/stage "$REPO_URL" scripts/allowed-losses.txt
+
+            - name: A program taking the staged modules, their test fixtures, sources and JDK parameter names, compiles against them
+              run: ./gradlew -p consumer-check "-Pstage=$GITHUB_WORKSPACE/build/stage" "-Pversion=$VERSION" consumerCheck
 
             - name: Upload the checked stage
               if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}

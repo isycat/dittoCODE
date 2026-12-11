@@ -1,0 +1,2 @@
+# What a release may stop offering, each line: artifact feature, then # why. A feature a release lost without a line here fails the publish
+# (scripts/publication-check.py keeps). Features are capability:..., file:... or target:..., as that command prints them.
