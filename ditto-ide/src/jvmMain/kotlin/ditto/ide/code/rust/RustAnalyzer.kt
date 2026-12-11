@@ -231,6 +231,19 @@ object RustAnalyzer {
         private val asking = ConcurrentHashMap<Path, Job>()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        // The version of each open file whose text is what is on disk: as opened, and as last saved.
+        private val diskVersions = ConcurrentHashMap<Path, Int>()
+
+        // Its own errors the compiler refuted (it compiled their code clean as it is), moved with each edit; one whose code
+        // is edited is taken away, and shows again as it is read anew. Each file's list is guarded by itself.
+        private val refuted = ConcurrentHashMap<Path, MutableList<Problem>>()
+
+        // Which files the compiler compiled clean, read as the first problems come and after each check.
+        private val compiled = CompilerChecked(root)
+
+        @Volatile
+        private var compiledRead = false
+
         // What passed between it and the editor lately, each with its time from the start: said where a test of it fails.
         private val notes = java.util.ArrayDeque<String>()
 
@@ -341,6 +354,19 @@ object RustAnalyzer {
                 if (quiescent) for (file in savedLoading.toList()) { savedLoading.remove(file); saved(file) }
                 return
             }
+            // A check (`cargo check`, rust-analyzer's "flycheck") ended: what the compiler compiled clean is read again,
+            // and every open file shown again by it.
+            if (method == "\$/progress") {
+                val o = params as? JsonObject ?: return
+                val token = (o["token"] as? JsonPrimitive)?.content ?: return
+                if ("flycheck" in token && (o["value"] as? JsonObject)?.get("kind")?.jsonPrimitive?.content == "end") {
+                    compiled.read()
+                    compiledRead = true
+                    note("check ended")
+                    for (file in versions.keys) show(file)
+                }
+                return
+            }
             if (method != "textDocument/publishDiagnostics" || params == null) return
             val o = params.jsonObject
             val file = fileOf(o["uri"]!!.jsonPrimitive.content) ?: return
@@ -362,14 +388,32 @@ object RustAnalyzer {
         }
 
         /**
-         * Shows [file]'s problems: `cargo check`'s, and rust-analyzer's own reading of its text but where the compiler
-         * reports an error over the same code (one problem, said by both: the compiler's words are kept).
+         * Shows [file]'s problems: `cargo check`'s always; rust-analyzer's own reading of its text but where the compiler
+         * reports an error over the same code (one problem, said by both: the compiler's words are kept), and but its
+         * errors the compiler refuted. The compiler refutes an error where it compiled the file clean as it is on disk
+         * (its crate's metadata written after every file the crate read, [CompilerChecked]) and the editor's text is that:
+         * a crate with any error keeps no such metadata, so no error of a crate that does not compile is ever refuted.
+         * A refuted error stays refuted while its code is unedited; as code is typed the compiler has not read it, and
+         * rust-analyzer's reading is all there is.
          */
         private fun show(file: Path) {
             val compiler = checked[file].orEmpty()
             val reading = own[file].orEmpty().filter { mine -> !mine.error || compiler.none { it.error && it.start <= mine.end && mine.start <= it.end } }
-            flowOf(file).value = reading + compiler
+            val errors = reading.filter { it.error }
+            if (errors.isNotEmpty() && versions[file]?.let { it == diskVersions[file] } == true) {
+                if (!compiledRead) { compiled.read(); compiledRead = true }
+                if (compiled.clean(file)) {
+                    val list = refuted.getOrPut(file) { ArrayList() }
+                    synchronized(list) { for (e in errors) if (list.none { it.same(e) }) list += e }
+                }
+            }
+            val gone = refuted[file]?.let { list -> synchronized(list) { list.toList() } }.orEmpty()
+            val shown = reading.filter { mine -> !mine.error || gone.none { it.same(mine) } }
+            if (shown.size != reading.size) note("problems ${file.fileName}: ${reading.size - shown.size} of rust-analyzer's errors refuted by the compiler")
+            flowOf(file).value = shown + compiler
         }
+
+        private fun Problem.same(other: Problem) = start == other.start && end == other.end && message == other.message
 
         /**
          * Asks for open [file]'s own problems, for its text as it is now, [after] a pause in which a further edit asks again
@@ -414,6 +458,7 @@ object RustAnalyzer {
         fun opened(file: Path, text: String) {
             if (!alive) return
             versions[file] = 1
+            diskVersions[file] = 1
             note("opened ${file.fileName}")
             server!!.notify("textDocument/didOpen", buildJsonObject {
                 putJsonObject("textDocument") { put("uri", uriOf(file)); put("languageId", "rust"); put("version", 1); put("text", text) }
@@ -426,6 +471,13 @@ object RustAnalyzer {
             val server = server ?: return
             val version = versions.computeIfPresent(file) { _, v -> v + 1 } ?: return
             note("changed ${file.fileName} v$version")
+            // Refuted errors move with the edit; one whose code it touched goes, and shows again as rust-analyzer reads it anew.
+            refuted[file]?.let { list ->
+                synchronized(list) {
+                    list.removeAll { it.end >= change.start && it.start <= change.oldEnd }
+                    list.replaceAll { Problem(change.map(it.start), change.map(it.end), it.error, it.message) }
+                }
+            }
             server.notify("textDocument/didChange", buildJsonObject {
                 putJsonObject("textDocument") { put("uri", uriOf(file)); put("version", version) }
                 putJsonArray("contentChanges") {
@@ -441,6 +493,7 @@ object RustAnalyzer {
         /** Tells it [file] was saved, which runs `cargo check` over the workspace, as VS Code's rust-analyzer does. */
         fun saved(file: Path) {
             if (!versions.containsKey(file)) return
+            versions[file]?.let { diskVersions[file] = it }
             if (!loaded.value) savedLoading.add(file)
             note("saved ${file.fileName}${if (loaded.value) "" else " while it loads"}")
             server?.notify("textDocument/didSave", buildJsonObject { put("textDocument", document(file)) })
@@ -450,6 +503,8 @@ object RustAnalyzer {
             if (versions.remove(file) == null) return
             asking.remove(file)?.cancel()
             own.remove(file)
+            diskVersions.remove(file)
+            refuted.remove(file)
             note("closed ${file.fileName}")
             server?.notify("textDocument/didClose", buildJsonObject { put("textDocument", document(file)) })
         }
