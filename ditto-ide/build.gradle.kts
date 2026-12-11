@@ -217,3 +217,27 @@ val timingBudgets by tasks.registering(Test::class) {
 // Linux or Windows window. So the code shared by Linux and Windows on compose-native's window (composeNativeMain)
 // compiles into each system's library, as compose-native's own shared code does, never as metadata of its own.
 tasks.matching { it.name == "compileComposeNativeMainKotlinMetadata" }.configureEach { enabled = false }
+
+// Natively the IDE reads its files (ditto/ide) from beside its executable (Bundled), as the program carries them: each
+// native test executable gets them beside it too.
+interface BesideOperations {
+    @get:javax.inject.Inject val files: FileSystemOperations
+}
+val bundled = file("src/jvmMain/resources/ditto/ide")
+kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
+    binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
+        val executable = this
+        linkTaskProvider.configure {
+            val directory = executable.outputDirectory
+            val files = bundled
+            val operations = objects.newInstance<BesideOperations>()
+            inputs.dir(files)
+            doLast {
+                operations.files.sync {
+                    from(files)
+                    into(directory.resolve("ditto/ide"))
+                }
+            }
+        }
+    }
+}

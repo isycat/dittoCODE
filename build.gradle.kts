@@ -12,6 +12,21 @@ allprojects {
     group = "com.isycat"
     version = providers.gradleProperty("version").get()
     tasks.configureEach { if (this is org.gradle.process.ProcessForkOptions) ditto.gradle.Utf8Locale.apply(this) }
+    // Skia's Linux library (skiko) carries its native code as archives inside its own, which the Kotlin/Native compiler's
+    // cache of it leaves out: a debug program or test linked from the cache misses every org_jetbrains_skia_* function.
+    plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        the<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension>().targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+            .matching { it.konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_X64 }
+            .configureEach {
+                binaries.all {
+                    @OptIn(org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeCacheApi::class)
+                    disableNativeCache(
+                        org.jetbrains.kotlin.gradle.plugin.mpp.DisableCacheInKotlinVersion.`2_3_20`,
+                        "skiko's linuxX64 klib embeds Skia's static archives, which its compiler cache does not link",
+                    )
+                }
+            }
+    }
 }
 
 /** The standalone program (its common code and native main, its JVM app), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */

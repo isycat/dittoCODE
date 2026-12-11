@@ -16,6 +16,11 @@ kotlin {
         baseName = "ditto-ide"
         // No console window beside it on Windows.
         ditto.gradle.WindowedProgram.apply(this)
+        // The Windows program links on Windows, where it is packaged and run: linked on Linux it took CI's build five
+        // minutes more (12-11), for a link every Windows build of it makes anyway.
+        if (target.konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MINGW_X64) {
+            linkTaskProvider.configure { enabled = System.getProperty("os.name").startsWith("Windows") }
+        }
     }
 
     sourceSets {
