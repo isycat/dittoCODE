@@ -31,3 +31,4 @@ ditto-commonmark-linuxx64
 ditto-commonmark-mingwx64
 ditto-commonmark-macosarm64
 ditto-ide-native
+ditto-ide-test-fixtures

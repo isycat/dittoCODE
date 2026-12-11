@@ -9,8 +9,8 @@ These rules apply to every change, by people and agents alike. Read this file be
   its own program, `ditto-ide`, and as an editor module any program on the
   [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds as its module.
 - Modules: `ditto-ide` (the code editors; multiplatform: common code in `commonMain` builds for the JVM and natively,
-  the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-testing` (the off-screen scene tests share;
-  never published), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
+  the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-testing` (the off-screen scene tests share, published as
+  `com.isycat:ditto-ide-test-fixtures` for other programs' tests of their editors), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
   editor module), `ditto-ide-program` (the standalone dittoCODE's program, brand and start page in common code, and its
   native `main` on the host's native frame, linked as `ditto-ide`) and `ditto-ide-app` (the standalone dittoCODE on the
   JVM: its `main`, its General page and its packaging).
