@@ -98,7 +98,7 @@ class MarkdownLiveTest {
     }
 
     @Test
-    fun ctrlHeldOverALinkShowsItAsOneWithTheHandAndACtrlClickOpensIt() {
+    fun ctrlHeldOverALinkShowsTheHandAndACtrlClickOpensIt() {
         warm()
         val text = "Read [the docs](https://example.com/docs) now.\n"
         val editor = CodeEditor(text, MarkdownLanguage)
@@ -116,22 +116,15 @@ class MarkdownLiveTest {
             assertEquals(null, view.hoveredLink)
             assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Text, view.pointerIcon)
             val plain = pixels(scene.render())
-            // Ctrl pressed with the pointer still: the link shows as one, underlined, with the hand.
+            // Ctrl pressed with the pointer still: the hand over the link, which is drawn as it was (underlined, as
+            // every link is).
             scene.press(java.awt.event.KeyEvent.VK_CONTROL, java.awt.event.InputEvent.CTRL_DOWN_MASK)
             scene.renderUntil("the link shown") { view.hoveredLink != null }
             assertEquals("https://example.com/docs", view.hoveredLink?.second?.destination)
             assertEquals(androidx.compose.ui.input.pointer.PointerIcon.Hand, view.pointerIcon)
             val shown = scene.render()
             save(shown, "markdown-live-ctrl-link.png")
-            val underlined = pixels(shown)
-            val width = shown.width
-            val changed = underlined.indices.filter { underlined[it] != plain[it] }
-            assertTrue(changed.isNotEmpty(), "the link looks different")
-            // Only under the link's own words, on one line just under them.
-            val linkLeft = view.caretRect(editor.buffer.placeOf(text.indexOf("the docs"))).left
-            val linkRight = view.caretRect(editor.buffer.placeOf(text.indexOf("]("))).left
-            assertTrue(changed.all { it % width >= linkLeft - 1 && it % width <= linkRight + 1 }, "changed only under the link")
-            assertTrue(changed.all { it / width > on.center.y && it / width <= on.bottom }, "changed only under the text's middle")
+            assertTrue(pixels(shown).contentEquals(plain), "no second line under the link")
             // Ctrl held onto plain text: the I-beam, nothing shown.
             scene.move(off.left, off.center.y, ctrl = true)
             scene.render()
@@ -205,6 +198,59 @@ class MarkdownLiveTest {
             val space = CssText.metrics(look.bodyFamilyName, look.fontSize).space
             assertEquals(64f, at(second).left, 0.5f, "the task's second line at the item's indent")
             assertEquals(64f - 1.4f * 16f + 13f + 0.2f * 16f + space, at(task).left, 0.5f, "the task's first line after its box")
+        }
+    }
+
+    @Test
+    fun anHtmlTablesCodeIsEditedInPlaceAndItsHtmlShowsAsSource() {
+        val text = resources.resolve("markdown/html-tables.md").readText()
+        val base = resources.resolve("markdown").filePath
+        warm()
+        val editor = CodeEditor(text, MarkdownLanguage)
+        editor.selectOne(editor.buffer.placeOf(text.indexOf("After the tables") + 2))
+        val read = MarkdownViewState()
+        val preview = OffScreenScene(1000, 1100, 1f) { MarkdownView(text, green, Modifier, base = base, state = read) }
+        val live = OffScreenScene(1000, 1100, 1f) { MarkdownLive(editor, green, Modifier, base = base) }
+        try {
+            val a = settle(preview) { read.readText == text }
+            val b = settle(live)
+            save(b, "markdown-live-html-table-away.png")
+            val pa = pixels(a)
+            val pb = pixels(b)
+            assertEquals(0, pa.indices.count { pa[it] != pb[it] }, "pixels that differ from the preview, the caret away from the table")
+            // The caret in a cell's code: the table stays drawn, the code edited where it stands.
+            editor.selectOne(editor.buffer.placeOf(text.indexOf("Modifier::new") + 3))
+            val codeShot = settle(live)
+            save(codeShot, "markdown-live-html-table-code.png")
+            val inCode = pixels(codeShot)
+            // Down to its head row's lower line, the table is as it was; below, its first row holds the code's fences.
+            val above = 0 until 165
+            assertTrue(above.all { y -> (0 until 1000).all { x -> pa[y * 1000 + x] == inCode[y * 1000 + x] } }, "the table stays drawn round the code")
+            val tableRows = 165 until 600
+            // The caret in its HTML: the table shows as its source.
+            editor.selectOne(editor.buffer.placeOf(text.indexOf("<th>Kotlin") + 2))
+            val inHtml = settle(live)
+            save(inHtml, "markdown-live-html-table-source.png")
+            val source = pixels(inHtml)
+            assertTrue(tableRows.count { y -> (0 until 1000).any { x -> pa[y * 1000 + x] != source[y * 1000 + x] } } > 100, "the source replaces the table")
+        } finally {
+            preview.close()
+            live.close()
+        }
+    }
+
+    @Test
+    fun aCodeBlocksCopyButtonPutsItsCodeOnTheClipboardAndLeavesTheCaret() {
+        val text = "Before.\n\n```kotlin\nval answer = 42\n```\n\nAfter.\n"
+        val (editor, scene) = live(text, 2)
+        scene.use {
+            // GitHub's: 16 px in from the block's top and right, the block below the paragraph and its 16 px.
+            val blockTop = 32f + 24f + 16f
+            scene.click(900f - 32f - 16f - 8f, blockTop + 16f + 8f)
+            scene.render()
+            assertEquals("val answer = 42", editor.clipboard.text)
+            assertEquals(2, editor.buffer.offsetOf(editor.primary.caret), "the caret stays where it was")
+            save(scene.render(), "markdown-live-copied.png")
         }
     }
 

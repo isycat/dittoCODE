@@ -41,6 +41,12 @@ class MarkdownLook(
     val codeFamilyName: String,
     /** The key font's family, as the system knows it, for its metrics. */
     val keyFamilyName: String,
+    /** Quieter marks: a code block's copy button. */
+    val muted: Color = foreground.copy(alpha = 0.6f),
+    /** Behind a button under the pointer. */
+    val hover: Color = muted.copy(alpha = 0.2f),
+    /** A done mark: the copy button once it copied. */
+    val success: Color = if (dark) Color(0xFF3FB950) else Color(0xFF1A7F37),
     /** The text's size; what is sized in ems follows it. */
     val fontSize: Float = 16f,
 ) {
@@ -61,7 +67,7 @@ class MarkdownLook(
     fun sized(size: Float): MarkdownLook = MarkdownLook(
         dark, background, foreground, link, inlineCode, inlineCodeBackground, quoteBorder, codeBlockBackground,
         codeBlockBorder, rule, keyBackground, keyForeground, keyBorder, body, code, key, bodyFamilyName, codeFamilyName,
-        keyFamilyName, size,
+        keyFamilyName, muted, hover, success, size,
     )
 
     companion object {
@@ -97,6 +103,9 @@ class MarkdownLook(
                 bodyFamilyName = bodyName,
                 codeFamilyName = codeName,
                 keyFamilyName = keyName,
+                muted = colour("descriptionForeground") ?: foreground.copy(alpha = 0.6f),
+                hover = colour("toolbar.hoverBackground") ?: (colour("descriptionForeground") ?: foreground).copy(alpha = 0.2f),
+                success = colour("testing.iconPassed") ?: if (dark) Color(0xFF3FB950) else Color(0xFF1A7F37),
             )
         }
 

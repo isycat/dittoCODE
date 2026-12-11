@@ -84,13 +84,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     toolkit.shell.AppUserModel.claim()
     // A person started this: what it opens for them outside itself, as their code editor, it may; a test never does.
     toolkit.shell.Outside.forPerson = true
-    // Whatever ends the IDE is kept in a report, and shown as it next opens.
-    toolkit.crash.Crashes.install("ide")
-    // An exception out of its start ends the IDE: kept as its crash report, then said as Java says it.
-    Thread.currentThread().uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { thread, failure ->
-        toolkit.crash.Crashes.exception(thread, failure)
-        thread.threadGroup?.uncaughtException(thread, failure) ?: failure.printStackTrace()
-    }
+    startCrashReports(args)
     if (timed) startStep("crash reports installed")
     if (args.firstOrNull() == "--smoke") return smoke(product, Path.of(args[1]), Path.of(args[2]))
     if ("--off-screen" in args) System.setProperty("toolkit.offScreen", "true").also { toolkit.ui.OffScreen.install() }
@@ -208,6 +202,21 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     ditto.ide.gradle.GradleBuilds.reads = false
     ditto.ide.gradle.GradleBuilds.stopDaemons()
     kotlin.system.exitProcess(0)
+}
+
+/**
+ * Whatever ends the IDE is kept in a report, and shown as it next opens. A run off the screen is a check's, never the
+ * person's, and keeps nothing of theirs (preferences, opening times): nor its end, which a check that stops it outright
+ * (an install's warm run) would show them as their crash. Its failures are its exit code and its output.
+ */
+internal fun startCrashReports(args: Array<String>) {
+    if ("--off-screen" in args) return
+    toolkit.crash.Crashes.install("ide")
+    // An exception out of its start ends the IDE: kept as its crash report, then said as Java says it.
+    Thread.currentThread().uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { thread, failure ->
+        toolkit.crash.Crashes.exception(thread, failure)
+        thread.threadGroup?.uncaughtException(thread, failure) ?: failure.printStackTrace()
+    }
 }
 
 /**

@@ -27,7 +27,7 @@ internal object CssText {
      * A font's ascent and descent at a size, exact and as Chromium rounds them, its x-height and the width of its
      * space, in pixels.
      */
-    class Metrics(val ascent: Float, val descent: Float, val xHeight: Float, val space: Float, val leading: Float = 0f) {
+    class Metrics(val ascent: Float, val descent: Float, val xHeight: Float, val space: Float, val leading: Float = 0f, val underline: Float = 1f) {
         val roundedAscent: Int = ascent.roundToInt()
         val roundedDescent: Int = descent.roundToInt()
 
@@ -75,7 +75,7 @@ internal object CssText {
     fun metrics(family: String, size: Float): Metrics = metrics.getOrPut(family to size) {
         val font = Font(face(family), size)
         val metrics = font.metrics
-        Metrics(-metrics.ascent, metrics.descent, metrics.xHeight, font.measureTextWidth(" "), metrics.leading)
+        Metrics(-metrics.ascent, metrics.descent, metrics.xHeight, font.measureTextWidth(" "), metrics.leading, metrics.underlineThickness ?: (size / 16f))
     }
 
     /**

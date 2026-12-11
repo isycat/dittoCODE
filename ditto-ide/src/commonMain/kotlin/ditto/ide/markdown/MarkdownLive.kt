@@ -310,14 +310,6 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
     }
 
     /** Underlines the link that Ctrl and the pointer are on, in the link's colour: a Ctrl+click opens it. */
-    fun drawLink(scope: DrawScope) = with(scope) {
-        val (leaf, link) = state.hoveredLink ?: return@with
-        if (leaf !== this@Leaf) return@with
-        val thickness = max(1f, density)
-        // Just under the baseline, as a browser underlines a link.
-        for (line in hits.underlines(link.start, link.end)) drawRect(state.look.link, Offset(line.left, line.top + thickness), androidx.compose.ui.geometry.Size(line.width, thickness))
-    }
-
     /** Underlines the misspelled words in this run of text, as a code view does. */
     fun drawSpelling(scope: DrawScope) = with(scope) {
         val spelling = state.spelling ?: return@with
@@ -714,7 +706,7 @@ internal class LiveState(
             val lastBlock = blocks.lastOrNull()
             val unclosed = lastBlock is FencedCodeBlock && lastBlock.closingFenceLength == null
             // Before a part not read, only an unclosed fence goes on: the part starts where nothing else does.
-            val open = unclosed || (lastBlock is ditto.commonmark.node.ListBlock || lastBlock is HtmlBlock) && !(sectioned && entries.getOrNull(b + 1)?.node is Pending)
+            val open = unclosed || (lastBlock is ditto.commonmark.node.ListBlock || lastBlock is HtmlBlock || lastBlock is HtmlTable) && !(sectioned && entries.getOrNull(b + 1)?.node is Pending)
             if (open && b < entries.lastIndex) {
                 b++
                 return@repeat
@@ -859,6 +851,11 @@ internal class LiveState(
         val to = endOf(node) ?: return false
         val inside = carets.filter { it in from..to }
         if (inside.isEmpty()) return false
+        // An HTML table's Markdown is edited in place; its HTML shows as source.
+        if (node is HtmlTable) {
+            val blocks = node.members.filter { it !is HtmlBlock }
+            return inside.any { caret -> blocks.none { block -> caret in (startOf(block) ?: -1)..(endOf(block) ?: -2) } }
+        }
         if (node !is TableBlock) return true
         val cells = ArrayList<Node>()
         fun collect(n: Node) {
@@ -1293,7 +1290,8 @@ internal class LiveState(
             val from = startOf(node) ?: continue
             val to = endOf(node) ?: continue
             if (raw !in from..to) continue
-            var deepest: Node = node
+            // In an HTML table, the block of it that holds the offset.
+            var deepest: Node = (node as? HtmlTable)?.members?.firstOrNull { raw in (startOf(it) ?: -1)..(endOf(it) ?: -2) } ?: node
             while (true) {
                 var child = deepest.firstChild
                 var inner: Node? = null
@@ -1398,7 +1396,7 @@ internal object LiveKeys {
                 return editor.replaceEach(EditKind.NEW_LINE) { CodeEditor.Replacement(it.start, it.end, text, caretAt = at) }
             }
         }
-        if (block is FencedCodeBlock || block is IndentedCodeBlock || block is HtmlBlock || block is TableBlock) return false
+        if (block is FencedCodeBlock || block is IndentedCodeBlock || block is HtmlBlock || block is TableBlock || block is HtmlTable) return false
         val line = selection.start.line
         val lineText = buffer.line(line)
         val lineStart = buffer.offsetOf(Place(line, 0))
