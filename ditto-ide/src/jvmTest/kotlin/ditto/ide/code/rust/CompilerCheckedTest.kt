@@ -44,6 +44,7 @@ class CompilerCheckedTest {
             compiled.read()
             assertFalse(compiled.clean(other), "other.rs has an error")
             assertFalse(compiled.clean(lib), "lib.rs is in a crate that does not compile")
+            assertTrue(compiled.reached(other), "the compiler read other.rs: its errors are its own")
 
             // Fixed: clean again.
             Files.writeString(other, "pub fn two() -> u32 { 2 }\n")
@@ -51,6 +52,35 @@ class CompilerCheckedTest {
             compiled.read()
             assertTrue(compiled.clean(lib))
             assertTrue(compiled.clean(other))
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aCrateACheckNeverReachesIsNotReached() {
+        val cargo = RustFormat.tool("cargo")
+        Assumptions.assumeTrue(runCatching { ProcessBuilder(cargo, "--version").start().waitFor() == 0 }.getOrDefault(false), "cargo")
+        val dir = Files.createTempDirectory("rust-unreached")
+        try {
+            // A dependency whose build script refuses this machine, as a crate for another system's does: the check stops
+            // there, and the crate using it is never compiled.
+            Files.writeString(dir.resolve("Cargo.toml"), "[workspace]\nmembers = [\"dep\", \"app\"]\nresolver = \"2\"\n")
+            for (name in listOf("dep", "app")) Files.createDirectories(dir.resolve("$name/src"))
+            Files.writeString(dir.resolve("dep/Cargo.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+            Files.writeString(dir.resolve("dep/build.rs"), "fn main() { panic!(\"dep builds only for another system\"); }\n")
+            Files.writeString(dir.resolve("dep/src/lib.rs"), "pub fn two() -> u32 { 2 }\n")
+            Files.writeString(dir.resolve("app/Cargo.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n")
+            val app = dir.resolve("app/src/lib.rs")
+            Files.writeString(app, "pub fn one() -> u32 { dep::two() - 1 }\n")
+            val process = ProcessBuilder(cargo, "check", "--quiet", "--workspace").directory(dir.toFile()).redirectErrorStream(true).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
+            process.inputStream.readAllBytes()
+            assertTrue(process.waitFor(120, TimeUnit.SECONDS))
+            assertEquals(101, process.exitValue())
+            val compiled = CompilerChecked(dir)
+            compiled.read()
+            assertFalse(compiled.reached(app), "app was never compiled")
+            assertFalse(compiled.clean(app))
         } finally {
             dir.toFile().deleteRecursively()
         }

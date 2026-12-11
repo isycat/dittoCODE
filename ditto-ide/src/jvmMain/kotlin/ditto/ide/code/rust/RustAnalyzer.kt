@@ -397,28 +397,31 @@ object RustAnalyzer {
         }
 
         /**
-         * Shows [file]'s problems: `cargo check`'s always; rust-analyzer's own reading of its text but where the compiler
-         * reports an error over the same code (one problem, said by both: the compiler's words are kept), and but its
-         * errors the compiler refuted. The compiler refutes an error where it compiled the file clean as it is on disk
-         * (its crate's metadata written after every file the crate read, [CompilerChecked]) and the editor's text is that:
-         * a crate with any error keeps no such metadata, so no error of a crate that does not compile is ever refuted.
-         * A refuted error stays refuted while its code is unedited; as code is typed the compiler has not read it, and
-         * rust-analyzer's reading is all there is.
+         * Shows [file]'s problems: `cargo check`'s always, and rust-analyzer's own reading of its text, less three kinds of
+         * its errors:
+         * - one where the compiler reports an error over the same code (said by both: the compiler's words are kept);
+         * - one the compiler refuted: it compiled the file clean as it is on disk ([CompilerChecked.clean]) and the
+         *   editor's text is that. A crate with any error is never clean, so no error of a crate that does not compile is
+         *   refuted. A refuted error stays refuted while its code is unedited; edited, it shows until a check reads it;
+         * - one in a file the compiler never read for this machine's target ([CompilerChecked.reached]: code for another
+         *   system whose crate cannot be built here, a check stopped at a build script before it), which nothing here
+         *   can confirm.
          */
         private fun show(file: Path) {
             val compiler = checked[file].orEmpty()
             val reading = own[file].orEmpty().filter { mine -> !mine.error || compiler.none { it.error && it.start <= mine.end && mine.start <= it.end } }
             val errors = reading.filter { it.error }
-            if (errors.isNotEmpty() && versions[file]?.let { it == diskVersions[file] } == true) {
-                if (!compiledRead) { compiled.read(); compiledRead = true }
-                if (compiled.clean(file)) {
-                    val list = refuted.getOrPut(file) { ArrayList() }
-                    synchronized(list) { for (e in errors) if (list.none { it.same(e) }) list += e }
-                }
+            if (errors.isNotEmpty() && !compiledRead) { compiled.read(); compiledRead = true }
+            if (errors.isNotEmpty() && versions[file]?.let { it == diskVersions[file] } == true && compiled.clean(file)) {
+                val list = refuted.getOrPut(file) { ArrayList() }
+                synchronized(list) { for (e in errors) if (list.none { it.same(e) }) list += e }
             }
             val gone = refuted[file]?.let { list -> synchronized(list) { list.toList() } }.orEmpty()
-            val shown = reading.filter { mine -> !mine.error || gone.none { it.same(mine) } }
-            if (shown.size != reading.size) note("problems ${file.fileName}: ${reading.size - shown.size} of rust-analyzer's errors refuted by the compiler")
+            // A file the compiler never read for this machine's target (code for another system whose crate cannot be
+            // built here, a check stopped at a build script before it): its reading can be neither confirmed nor refuted.
+            val unconfirmable = errors.isNotEmpty() && !compiled.reached(file)
+            val shown = reading.filter { mine -> !mine.error || (!unconfirmable && gone.none { it.same(mine) }) }
+            if (shown.size != reading.size) note("problems ${file.fileName}: ${reading.size - shown.size} of rust-analyzer's errors ${if (unconfirmable) "unconfirmable: the compiler never read it" else "refuted by the compiler"}")
             lastPublished = System.currentTimeMillis()
             flowOf(file).value = shown + compiler
         }
