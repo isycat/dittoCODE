@@ -284,6 +284,11 @@ private class KotlinDocumentAnalysis(
     override val parameterInfo: () -> Unit = { parameters.show() }
     override val parameterInfoShown: ParameterInfo? get() = parameters.shown?.info
 
+    override val structure: suspend () -> List<StructureNode> = {
+        val text = editor.text
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ditto.ide.code.kotlin.KotlinStructure.of(document.file.name, text) }
+    }
+
     override val goToImplementation: (Place) -> Unit = { place ->
         val text = editor.text
         val offset = editor.buffer.offsetOf(place)
@@ -552,6 +557,16 @@ private class RustDocumentAnalysis(
     override val parameterInfoShown: ParameterInfo? get() = parameters.shown?.info
 
     /** Lists the implementations of the Rust trait, type or method at a place, as rust-analyzer finds them, or goes to the one there is. */
+    override val structure: suspend () -> List<StructureNode> = {
+        fun node(outline: RustAnalyzer.Server.Outline): StructureNode {
+            val (mark, tint) = ProjectSymbols.rustMark(outline.kind)
+            // A function's detail is its signature, `fn(side: u32) -> u32`: shown after its name as `(side: u32) -> u32`; a field's, its type.
+            val detail = outline.detail?.removePrefix("pub ")?.let { if (it.startsWith("fn(")) it.removePrefix("fn") else ": $it" }
+            return StructureNode(outline.name, detail, mark, tint, outline.at, outline.start, outline.end, outline.children.map(::node))
+        }
+        RustAnalyzer.running(document.file.path)?.outline(document.file.path).orEmpty().map(::node)
+    }
+
     override val goToImplementation: (Place) -> Unit = { place ->
         val revision = editor.revision
         scope.launch {

@@ -384,6 +384,29 @@ class RustDocumentTest {
     }
 
     @Test
+    fun fileStructureIsRustAnalyzersOutlineAndEnterGoesToTheChosenDeclaration() {
+        Files.writeString(dir.resolve("src/main.rs"), "struct Square {\n    side: u32,\n}\n\nimpl Square {\n    fn area(&self) -> u32 {\n        self.side * self.side\n    }\n}\n\nfn main() {\n    let _ = Square { side: 2 }.area();\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val structure = documents.structure
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file.path)).loaded.first { it } } }
+            ditto.ide.code.onUi {
+                document.editor.selectOne(Place(6, 12))
+                assertNotNull(document.commands.fileStructure)()
+            }
+            scene.renderUntil("the tree, area chosen") { structure.rows.isNotEmpty() && structure.rows[structure.chosen].node.name == "area" }
+            assertEquals(
+                listOf("Square: 0", "side: u32: 1", "impl Square: 0", "area(&self) -> u32: 1", "main(): 0"),
+                structure.rows.map { "${it.node.name}${it.node.detail.orEmpty()}: ${it.depth}" },
+            )
+            scene.save(scene.render(), java.nio.file.Path.of("build/file-structure/rust.png"))
+            ditto.ide.code.onUi { structure.filter("mai") }
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderUntil("at main") { document.editor.primary.caret == Place(10, 3) }
+        }
+    }
+
+    @Test
     fun aFunctionUsedTwiceShowsItsCountAboveItAndAClickListsTheUses() {
         Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn unused() {}\n\nfn main() {\n    let a = add_one(1);\n    let b = add_one(a);\n    drop(b);\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))

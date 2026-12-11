@@ -62,6 +62,9 @@ interface DocumentAnalysis {
     /** Lists the implementations of the class, interface or member named at a place, or goes to the one there is. */
     val goToImplementation: ((Place) -> Unit)? get() = null
 
+    /** The file's declarations as a tree, for File Structure; null where the language cannot say. */
+    val structure: (suspend () -> List<StructureNode>)? get() = null
+
     /** Shows what the call round the caret can be given (Parameter Info); null where the language cannot say. */
     val parameterInfo: (() -> Unit)? get() = null
 

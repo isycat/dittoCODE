@@ -427,6 +427,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         LanguageServices.symbolsOf(host.root)?.let { source -> GoToSymbolState(source, { host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) } }
     }
 
+    /** File Structure (Ctrl+F12), which every code editor here shares. */
+    val structure = FileStructureState()
+
     /** Find Usages (Alt+F7), which every code editor here shares. */
     val usages = FindUsagesState({ host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) }
 
@@ -1328,6 +1331,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 introduceVariable = analysis?.introduceVariable, extractFunction = analysis?.extractFunction, inline = analysis?.inline,
                 find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
                 findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },
+                fileStructure = (analysis?.structure ?: outline(editor))?.let { find -> { documents.structure.open(editor, find) } },
                 goToSymbol = documents.symbols?.let { symbols -> { symbols.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) } },
                 complete = analysis?.complete
                     ?: tomlCompletion?.let { c -> { c.offer() } } ?: wordCompletion?.let { c -> { c.offer() } },
@@ -1348,6 +1352,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         ProjectFindPopup(documents.projectFind)
         FindUsagesPopup(documents.usages)
         documents.symbols?.let { GoToSymbolPopup(it) }
+        FileStructurePopup(documents.structure)
         if (tableShown) ditto.ide.table.TableView(table!!, CodeThemes.current, Modifier.weight(1f), focusRequester = focus, takeKeys = takeKeys) { event ->
             // Saving is the document's; every other key is the table's, the text's own keys being for its source.
             val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
@@ -1444,3 +1449,11 @@ internal fun usagesText(count: Int): String = when (count) {
     else -> "$count usages"
 }
 
+
+/** The declarations of [editor]'s text as its language's own outline reads them, for File Structure; null for none. */
+internal fun outline(editor: CodeEditor): (suspend () -> List<StructureNode>)? = when (editor.language) {
+    MarkdownLanguage -> {
+        { editor.text.let { text -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ditto.ide.markdown.MarkdownOutline.of(text) } } }
+    }
+    else -> null
+}

@@ -414,6 +414,7 @@ object RustAnalyzer {
                             putJsonObject("hover") { putJsonArray("contentFormat") { add("markdown"); add("plaintext") } }
                             putJsonObject("definition") { put("linkSupport", false) }
                             putJsonObject("implementation") { put("linkSupport", false) }
+                            putJsonObject("documentSymbol") { put("hierarchicalDocumentSymbolSupport", true) }
                             putJsonObject("signatureHelp") {
                                 putJsonObject("signatureInformation") {
                                     putJsonObject("parameterInformation") { put("labelOffsetSupport", true) }
@@ -796,6 +797,26 @@ object RustAnalyzer {
                 val range = o["range"]?.jsonObject ?: return@mapNotNull null
                 Span(fileOf(o["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null, LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!))
             }
+        }
+
+        /** A declaration of a file as `textDocument/documentSymbol` gives it, the declarations in it as its [children]. */
+        class Outline(val name: String, val detail: String?, val kind: Int, val at: Place, val start: Place, val end: Place, val children: List<Outline>)
+
+        /** [file]'s declarations as a tree (`textDocument/documentSymbol`), as VS Code's outline shows them. */
+        suspend fun outline(file: Path): List<Outline> {
+            if (!started()) return emptyList()
+            val answer = server!!.request("textDocument/documentSymbol", buildJsonObject { putJsonObject("textDocument") { put("uri", uriOf(file)) } }) as? JsonArray ?: return emptyList()
+            fun of(item: JsonElement): Outline? {
+                val o = item as? JsonObject ?: return null
+                val range = o["range"] as? JsonObject ?: return null
+                val selection = o["selectionRange"] as? JsonObject ?: range
+                return Outline(
+                    o["name"]?.jsonPrimitive?.content ?: return null, (o["detail"] as? JsonPrimitive)?.contentOrNull, o["kind"]?.jsonPrimitive?.intOrNull ?: 0,
+                    LanguageServer.place(selection["start"]!!), LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!),
+                    (o["children"] as? JsonArray)?.mapNotNull(::of).orEmpty(),
+                )
+            }
+            return answer.mapNotNull(::of)
         }
 
         /** A declaration `workspace/symbol` found: its name, its kind (the protocol's SymbolKind), what holds it and where its name is. */

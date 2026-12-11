@@ -91,5 +91,6 @@ code/find-next = F3, Ctrl+L
 code/find-previous = Shift+F3, Ctrl+Shift+L
 code/find-in-files = Ctrl+Shift+F
 code/go-to-symbol = Ctrl+Shift+Alt+N
+code/file-structure = Ctrl+F12
 code/complete = Ctrl+Space
 code/show-intentions = Alt+Enter

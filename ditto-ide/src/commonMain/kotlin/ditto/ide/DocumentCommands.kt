@@ -91,6 +91,10 @@ object DocumentCommands {
             listOf(KeyChord(KeyCodes.N, control = true, alt = true, shift = true)), writes = false,
         ) { c -> c.goToSymbol?.let { go -> { _: CodeDocument -> go() } } },
         DocumentCommand(
+            CodeEditor.FILE_STRUCTURE, "File structure", "Lists the file's declarations as a tree, and goes to the chosen one",
+            listOf(KeyChord(KeyCodes.F12, control = true)), writes = false,
+        ) { c -> c.fileStructure?.let { show -> { _: CodeDocument -> show() } } },
+        DocumentCommand(
             CodeEditor.COMPLETE, "Complete", "Lists what the word at the caret can be completed to",
             listOf(KeyChord(KeyCodes.SPACE, control = true)), writes = true,
             macChords = listOf(KeyChord(KeyCodes.SPACE, macControl = true)),
