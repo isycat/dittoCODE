@@ -140,20 +140,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 
     companion object {
         /** The code documents of [context], made the first time they are asked for. */
-        fun of(context: DocumentContext): IdeCode = context.shared(IdeCode::class) { IdeCode(context).also { context.shared(Made::class) { Made() }.code = it } }
-
-        /**
-         * [of], from a host's opening of a file, which reads it off the interface's thread: where not made yet, made on
-         * the interface's thread, between compositions, as a composition drawing it (the files panel's Find in Files)
-         * may run while the file is read, and state made then is newer than its snapshot.
-         */
-        suspend fun opened(context: DocumentContext): IdeCode = context.shared(Made::class) { Made() }.code ?: ditto.ide.onInterfaceThread { of(context) }
-    }
-
-    /** The context's code once made, to be told without making it: nothing a snapshot keeps. */
-    private class Made {
-        @Volatile
-        var code: IdeCode? = null
+        fun of(context: DocumentContext): IdeCode = context.shared(IdeCode::class) { IdeCode(context) }
     }
 }
 

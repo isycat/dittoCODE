@@ -41,13 +41,13 @@ class IdeModule : EditorExtension {
     }
 
     /** Text files: any a host's other modules do not take, as a text editor opens them. */
-    internal object CodeFiles : FileDocumentType {
+    private object CodeFiles : FileDocumentType {
         override val id: String = "ditto.ide.code"
         override val name: SourceText = "Text files"
         override val icon = Icons.Code
         override val extensions: List<String> = emptyList()
 
-        override suspend fun open(context: DocumentContext, file: toolkit.files.FilePath): EditorDocument? = IdeCode.opened(context).open(file)
+        override suspend fun open(context: DocumentContext, file: toolkit.files.FilePath): EditorDocument? = IdeCode.of(context).open(file)
 
         /** An empty text file, never saved, as a text editor's New makes. */
         override fun new(context: DocumentContext): EditorDocument = IdeCode.of(context).untitled()

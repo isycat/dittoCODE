@@ -42,8 +42,6 @@ class IdeModuleTest {
         val host = HostDocuments("Notes", extensions, Log(), dialogs, CoroutineScope(Dispatchers.Unconfined), platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined))
         val file = scratch.resolve("Bag.kt").also { Files.writeString(it, "class Bag\n") }
         host.open(file.filePath)
-        // Its code made on the interface's thread, and the file opened there after it.
-        javax.swing.SwingUtilities.invokeAndWait {}
         val tab = host.front as IdeTab
         assertEquals("Bag.kt", tab.title)
         assertEquals("class Bag\n", tab.text)
