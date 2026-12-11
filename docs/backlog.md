@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-112 on 12-11), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-115 on 12-11), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,38 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-113
+  title: A Kotlin script of a definition on its project's classpath (.dota.xml.kts) resolves
+  area: ide
+  status: in-progress
+  owner: dittoCODE thread "Zero errors in her Gradle projects" (12-11)
+  priority: P0
+  difficulty: 3
+  model: opus
+  spec: 'Her 12-11: "we have to support .dota.xml.kts by inferring and loading the DSL from gradle". ktox-panorama puts com.isycat.ktox:dota-panorama-layout-dsl on the panorama project''s compileOnly; its jar names the template DotaPanoramaScript in META-INF/kotlin/script/templates (fileExtension dota.xml.kts). The IDE knew only Gradle''s script definitions, and --check-resolution walked only .kt and .gradle.kts: the scripts in src/main/layout were analysed by no definition and never counted.'
+  accept: '--check-resolution of roshandatingsim, pocket2 and ktox-dota-example counts their .dota.xml.kts files, 0 errors, on her installed exe.'
+  notes: 'Fix: a script (.kts, not .gradle.kts) in no set''s code is analysed with the main JVM set of its project (the deepest whose directory holds it) whose classpath carries a template; the definitions are read from that classpath as kotlinc finds them (META-INF/kotlin/script/templates), the loader closed once made. The check walks every .kts. Test: GradleBuildsTest.aScriptOfADefinitionOnItsProjectsClasspathResolves (a Java template in a jar; "Unresolved reference ''panel''" before the definition was read, 0 after). Dev build on her PC 12-11: rosh 96 files (3 scripts), pocket2 632 (2), ktox-dota-example 46, 0 errors each.'
+- id: IDE-114
+  title: A project with settings of its own that the build around it includes is that build's project
+  area: ide
+  status: in-progress
+  owner: dittoCODE thread "Zero errors in her Gradle projects" (12-11)
+  priority: P0
+  difficulty: 2
+  model: opus
+  spec: 'Check 12-11 (dev build, her PC): ktox 22242 errors in 58 files, all of ktox-core; ktox-dota 495 false errors in 24 files of ktox-dota-lib. Both directories have a settings.gradle.kts and are also projects of the outer build (include("ktox-core")). The IDE took the nearest settings as the build: their own builds, which fail alone ("Gradle could not read ktox-core"), so nothing resolved.'
+  accept: '--check-resolution of D:\w\ktox and D:\w\ktox-dota: no build failure for those directories and 0 errors in their files (true errors from uncommitted ktox work aside), on her installed exe.'
+  notes: 'Fix: a build root whose enclosing build lists it as a project (a build script Gradle compiles, or source sets there; not an included build or buildSrc) is that build''s, as a terminal in the outer directory builds it; an enclosing build not read yet holds it until read. Test: GradleBuildsTest.aProjectWithSettingsOfItsOwnIsTheOuterBuildsWhereThatIncludesIt.'
+- id: IDE-115
+  title: An applied script plugin (apply(from = "gradle/x.gradle.kts")) is analysed as Gradle compiles it
+  area: ide
+  status: open
+  priority: P0
+  difficulty: 2
+  model: opus
+  spec: 'Check 12-11: ktox/gradle/ktox-v8.gradle.kts, ktox-zig.gradle.kts and ktox-conformance-ledger.gradle.kts are scripts of no project in the model, so --check-resolution skips them and the editor analyses them without the Kotlin DSL''s classpath.'
+  accept: 'The three files counted by --check-resolution of D:\w\ktox with 0 errors, on her installed exe.'
+
 
 - id: IDE-96
   title: Opening a build with Kotlin/Native targets shows no false Gradle error

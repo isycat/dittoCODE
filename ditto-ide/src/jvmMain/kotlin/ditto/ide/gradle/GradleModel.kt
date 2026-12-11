@@ -178,6 +178,24 @@ class GradleModel(
             .thenBy { set -> set.platform.kind != Platform.NATIVE || set.platform.target.startsWith(Platform.HOST_FAMILY) },
     )
 
+    /**
+     * The source set a Kotlin script [file] (`hud.dota.xml.kts`, under a project's directory but in no set's code) is
+     * analysed with: of the main JVM sets of the deepest project whose directory holds it, the first whose classpath
+     * [carries] a script definition. The script sees that set's code and libraries.
+     */
+    fun scriptSetOf(file: Path, carries: (SourceSet) -> Boolean): SourceSet? {
+        val sets = sourceSets.filter { file.startsWith(it.directory) && it.platform.jvm && !it.test }
+        val deepest = sets.maxOfOrNull { it.directory.length } ?: return null
+        return sets.filter { it.directory.length == deepest }.firstOrNull(carries)
+    }
+
+    /**
+     * Whether [dir] is the directory of one of the build's projects (one with a build script Gradle compiles, or with
+     * source sets): not that of a build it includes, or its `buildSrc`, which are builds of their own.
+     */
+    fun hasProject(dir: Path): Boolean =
+        buildCode.none { Path.of(it) == dir } && (scripts.any { Path.of(it.file).parent == dir } || sourceSets.any { Path.of(it.directory) == dir })
+
     /** The build script [file] is, where Gradle compiles it. */
     fun scriptOf(file: Path): Script? = scripts.firstOrNull { Path.of(it.file) == file }
 

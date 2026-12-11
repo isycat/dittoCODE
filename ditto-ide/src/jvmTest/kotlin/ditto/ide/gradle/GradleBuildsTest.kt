@@ -388,6 +388,80 @@ class GradleBuildsTest {
         assertTrue("Reading 1 Gradle build(s)" in out.toString() && "Reading 2" !in out.toString(), out.toString())
     }
 
+    /**
+     * A script of a definition its project's classpath carries (her `hud.dota.xml.kts`, by ktox's DSL), outside every
+     * source set's code: read by the template its library names in `META-INF/kotlin/script/templates`, whose members
+     * it calls, with its project's main code, which it uses. Counted by the check, with no error; a wrong name in it is one.
+     */
+    @Test
+    fun aScriptOfADefinitionOnItsProjectsClasspathResolves() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"game\"\ninclude(\"app\")\n")
+        // The DSL's library: a template (`@KotlinScript`, of the files `*.layout.kts`) and its marker.
+        val classes = Files.createTempDirectory(build, "classes")
+        val source = classes.resolve("LayoutScript.java").also {
+            it.writeText("package acme.dsl;\n\n@kotlin.script.experimental.annotations.KotlinScript(fileExtension = \"layout.kts\")\npublic abstract class LayoutScript {\n    public void panel(String title) {}\n}\n")
+        }
+        val compiler = javax.tools.ToolProvider.getSystemJavaCompiler()
+        assertEquals(0, compiler.run(null, null, null, "-cp", jar("kotlin-scripting-common"), "-d", classes.toString(), source.toString()), "the template compiles")
+        val dsl = build.resolve("libs/layout-dsl.jar").also { it.parent.createDirectories() }
+        java.util.jar.JarOutputStream(Files.newOutputStream(dsl)).use { out ->
+            out.putNextEntry(java.util.zip.ZipEntry("acme/dsl/LayoutScript.class"))
+            Files.copy(classes.resolve("acme/dsl/LayoutScript.class"), out)
+            out.putNextEntry(java.util.zip.ZipEntry("META-INF/kotlin/script/templates/acme.dsl.LayoutScript"))
+        }
+        classes.toFile().deleteRecursively()
+        write("app/build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies {\n" +
+            "    compileOnly(files(\"${jar("kotlin-stdlib-")}\", \"${dsl.toRealPath().toString().replace('\\', '/')}\"))\n}\n")
+        write("app/src/acme/app/Titles.kt", "package acme.app\n\nfun title(): String = \"Shop\"\n")
+        val text = "panel(acme.app.title())\n"
+        write("app/layout/hud.layout.kts", text)
+        val root = build.toRealPath()
+        val script = root.resolve("app/layout/hud.layout.kts")
+        val out = java.io.ByteArrayOutputStream()
+        val result = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(out), gradleMinutes = 5)
+        ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
+        assertEquals(emptyMap(), result.buildFailures, out.toString())
+        assertTrue(result.files.any { it.file == script }, "the script is checked: $out")
+        assertEquals(0, result.errors, out.toString())
+        // In the editor too, where a wrong name is an error.
+        assertEquals(emptyList(), errorsIn(script, text))
+        val wrong = "panel(acme.app.titel())\n"
+        assertEquals(listOf("titel: Unresolved reference 'titel'."), errorsIn(script, wrong))
+    }
+
+    /**
+     * A project with settings of its own that the build around it includes (ktox's `ktox-core`, which alone names a
+     * project it has not): built as the outer build's project, as a terminal in the outer directory builds it. Its own
+     * build, which fails, is never read; its code resolves the outer build's other project.
+     */
+    @Test
+    fun aProjectWithSettingsOfItsOwnIsTheOuterBuildsWhereThatIncludesIt() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"suite\"\ninclude(\"core\", \"lib\")\n")
+        write("lib/build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies { implementation(files(\"${jar("kotlin-stdlib-")}\")) }\n")
+        write("lib/src/acme/lib/Rules.kt", "package acme.lib\n\nobject Rules\n")
+        write("core/settings.gradle.kts", "rootProject.name = \"core\"\n")
+        write("core/build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies {\n    implementation(project(\":lib\"))\n" +
+            "    implementation(files(\"${jar("kotlin-stdlib-")}\"))\n}\n")
+        val text = "package acme.core\n\nval rules = acme.lib.Rules\n"
+        write("core/src/acme/core/Use.kt", text)
+        val root = build.toRealPath()
+        val code = root.resolve("core/src/acme/core/Use.kt")
+        val out = java.io.ByteArrayOutputStream()
+        val result = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(out), gradleMinutes = 5)
+        ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
+        assertEquals(root, assertNotNull(GradleBuilds.buildOf(code)).root, "the file is the outer build's")
+        assertEquals(emptyMap(), result.buildFailures, out.toString())
+        assertTrue(result.files.any { it.file == code }, "its code is checked: $out")
+        assertEquals(0, result.errors, out.toString())
+        assertTrue("Reading 2" !in out.toString(), out.toString())
+    }
+
     /** The errors the IDE's analysis finds in [file] holding [text]. */
     private suspend fun errorsIn(file: Path, text: String, sourceDirectory: Path? = null): List<String> = kotlinx.coroutines.coroutineScope {
         var problems: List<KotlinColouring.Problem>? = null

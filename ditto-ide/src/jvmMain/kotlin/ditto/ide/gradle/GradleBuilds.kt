@@ -95,7 +95,22 @@ object GradleBuilds {
     }
 
     /** The build [file] (a file or directory) belongs to, or null outside every Gradle build. Never waits on Gradle. */
-    fun buildOf(file: Path): Build? = rootOf(file)?.let(::build)
+    fun buildOf(file: Path): Build? = rootOf(file)?.let { build(ownerOf(it)) }
+
+    /**
+     * The root of the build [root]'s code is built by: a directory with settings of its own that a build around it
+     * includes as one of its projects (ktox's `ktox-core`) is that build's project, as a terminal in the outer build's
+     * directory builds it; else its own. A build around it not read yet is read first, and holds it until then.
+     */
+    private fun ownerOf(root: Path): Path {
+        // A `buildSrc` is never a project of the build around it.
+        if (isBuildSrc(root)) return root
+        val outer = root.parent?.let(::rootOf) ?: return root
+        val owner = ownerOf(outer)
+        val build = build(owner)
+        val model = build.model ?: return if (build.failure == null) owner else root
+        return if (model.hasProject(build.inModel(root))) owner else root
+    }
 
     /** What is read of [file]'s build now: its model and why its last read failed; null outside a build. */
     fun readOf(file: Path): Pair<GradleModel?, String?>? = buildOf(file)?.let { it.model to it.failure }
@@ -124,6 +139,10 @@ object GradleBuilds {
 
     /** The source set [file] is code of, where its build says ([keptModelOf]). */
     fun sourceSetOf(file: Path): GradleModel.SourceSet? = keptBuildOf(file)?.let { build -> build.model?.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) }
+
+    /** The source set the Kotlin script [file] is analysed with, where no set's code holds it ([GradleModel.scriptSetOf]). */
+    fun scriptSetOf(file: Path, carries: (GradleModel.SourceSet) -> Boolean): GradleModel.SourceSet? =
+        keptBuildOf(file)?.let { build -> build.model?.scriptSetOf(build.inModel(file.toAbsolutePath().normalize()), carries) }
 
     /**
      * Where [file]'s code is compiled against files a task of its build makes ([GradleModel.made]): whether Gradle is
