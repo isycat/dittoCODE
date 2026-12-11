@@ -19,7 +19,7 @@ class TextMateLexer(private val grammar: Grammar, private val maxLineLength: Int
 
     // Colours semantic styles bring that the theme's TextMate rules do not use, numbered on from the theme's own.
     private val semanticColours = ArrayList<String>()
-    private val colourIds = HashMap<String, Int>().also { ids -> colorMap.forEachIndexed { i, c -> if (c != null && i != 0) ids.putIfAbsent(c.uppercase(), i) } }
+    private val colourIds = HashMap<String, Int>().also { ids -> colorMap.forEachIndexed { i, c -> if (c != null && i != 0) ids.getOrPut(c.uppercase()) { i } } }
     private val laid = HashMap<Long, Int>()
 
     override val start: Any = StateStack.NULL
