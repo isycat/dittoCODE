@@ -157,7 +157,7 @@ object KeyPresetSources {
         "code/fold-selection" to listOf("editor.createFoldingRangeFromSelection"),
         "code/go-to-definition" to listOf("editor.action.revealDefinition"), "code/find-usages" to listOf("references-view.findReferences"),
         "code/go-to-implementation" to listOf("editor.action.goToImplementation"), "code/parameter-info" to listOf("editor.action.triggerParameterHints"),
-        "code/go-to-symbol" to listOf("workbench.action.showAllSymbols"),
+        "code/go-to-symbol" to listOf("workbench.action.showAllSymbols"), "code/file-structure" to listOf("workbench.action.gotoSymbol"),
         "code/rename" to listOf("editor.action.rename"),
         "code/find" to listOf("actions.find"), "code/replace" to listOf("editor.action.startFindReplaceAction"),
         "code/find-next" to listOf("editor.action.nextMatchFindAction"), "code/find-previous" to listOf("editor.action.previousMatchFindAction"),

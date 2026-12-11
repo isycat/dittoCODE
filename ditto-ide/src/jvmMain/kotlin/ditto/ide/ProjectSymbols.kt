@@ -83,6 +83,7 @@ internal class ProjectSymbols(private val root: Path) : SymbolSource {
             13 -> "v" to Color(0xFF8AB4FF) // variable
             14 -> "c" to Color(0xFFE8C46A) // constant
             2, 3, 4 -> "m" to Color(0xFF6FD0C5) // module, namespace, package
+            19 -> "i" to Color(0xFF6FD0C5) // object: an impl block
             else -> "·" to Color(0xFFA3A7B3)
         }
 

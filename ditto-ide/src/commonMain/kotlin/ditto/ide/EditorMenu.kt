@@ -32,6 +32,7 @@ class CodeCommands(
     val find: ((replace: Boolean) -> Unit)? = null, val findStep: ((forward: Boolean) -> Unit)? = null, val findInFiles: (() -> Unit)? = null,
     val complete: (() -> Unit)? = null, val showIntentions: (() -> Unit)? = null,
     val goToImplementation: ((Place) -> Unit)? = null, val parameterInfo: (() -> Unit)? = null, val goToSymbol: (() -> Unit)? = null,
+    val fileStructure: (() -> Unit)? = null,
     /** Whether the find bar shows, which find next and previous step through. */
     val findShown: () -> Boolean = { false },
     /** Whether intentions can be listed now: one caret, a writable file, nothing else under way. */
