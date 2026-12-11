@@ -25,17 +25,14 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         // The modules this publish is about: from the stage alone, so a resolution never falls back on an earlier release.
-        exclusiveContent {
-            forRepository { maven(uri(stage)) }
-            filter { includeModuleByRegex("com\\.isycat", "ditto-(ide|commonmark).*") }
+        maven(uri(stage)) {
+            content { includeModuleByRegex("com\\.isycat", "ditto-.*") }
         }
         // The host and toolkit they stand on, as published.
-        exclusiveContent {
-            forRepository { maven("https://repo.isycat.com") }
-            // Not the modules above: two exclusive repositories claiming one module leave it in neither.
-            filter {
-                includeGroupByRegex("""com\.isycat\..*""")
-                includeModuleByRegex("com\\.isycat", "(?!ditto-(ide|commonmark)).*")
+        maven("https://repo.isycat.com") {
+            content {
+                includeGroupAndSubgroups("com.isycat")
+                excludeModuleByRegex("com\\.isycat", "ditto-.*")
             }
         }
         exclusiveContent {

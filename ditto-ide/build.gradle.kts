@@ -143,7 +143,11 @@ val jdkParameterNamesJar by tasks.registering(Jar::class) {
 
 // Published beside the jar, for a host program that packages the IDE module from repo.isycat.com with its own Java runtime.
 extensions.configure<PublishingExtension> {
-    publications.named<MavenPublication>("jvm") { artifact(jdkParameterNamesJar) { classifier = "jdk-parameter-names" } }
+    // On the jar of each coordinate a program names it by: com.isycat:ditto-ide (the root, which a classifier is looked up
+    // beside: variantOf(libs.ditto.ide) { classifier("jdk-parameter-names") }, as 0.6.0 had it) and its JVM module.
+    for (publication in listOf("kotlinMultiplatform", "jvm")) {
+        publications.named<MavenPublication>(publication) { artifact(jdkParameterNamesJar) { classifier = "jdk-parameter-names" } }
+    }
 }
 
 /** The pinned Slang compiler, which shaders are checked with; the IDE's tests read none of the engine's shader modules. */
