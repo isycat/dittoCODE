@@ -314,6 +314,76 @@ class RustDocumentTest {
     }
 
     @Test
+    fun goToImplementationListsATraitsImplsAndOpensTheChosenOne() {
+        Files.writeString(dir.resolve("src/main.rs"), "trait Shape {\n    fn area(&self) -> f64;\n}\n\nstruct Square(f64);\nstruct Circle(f64);\n\n" +
+            "impl Shape for Square {\n    fn area(&self) -> f64 { self.0 * self.0 }\n}\n\nimpl Shape for Circle {\n    fn area(&self) -> f64 { 3.14 * self.0 * self.0 }\n}\n\nfn main() {}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+            ditto.ide.code.onUi { assertNotNull(document.commands.goToImplementation)(Place(0, 7)) }
+            scene.renderUntil("the impls listed") { documents.usages.visible }
+            assertTrue(documents.usages.implementations)
+            assertEquals(listOf(7, 11), documents.usages.hits.map { it.line }.sorted(), documents.usages.hits.joinToString { it.lineText })
+            // Enter opens the chosen one: the caret on its line.
+            ditto.ide.code.onUi { documents.usages.chosen = documents.usages.hits.indexOfFirst { it.line == 11 }; documents.usages.go(documents.usages.hits[documents.usages.chosen]) }
+            scene.renderUntil("Circle's impl opened") { document.editor.primary.caret.line == 11 }
+            // On the trait's method: its two implementations.
+            ditto.ide.code.onUi { assertNotNull(document.commands.goToImplementation)(Place(1, 8)) }
+            scene.renderUntil("the methods listed") { documents.usages.visible && documents.usages.hits.map { it.line }.sorted() == listOf(8, 12) }
+        }
+    }
+
+    @Test
+    fun parameterInfoMarksTheParameterTheCaretsArgumentGoesToAndFollowsTheCaret() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn area(width: u32, height: u32) -> u32 {\n    width * height\n}\n\nfn main() {\n    let _ = area(2, 3);\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val editor = document.editor
+        CodeScene(editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+            // After the first comma: the second parameter.
+            ditto.ide.code.onUi { editor.selectOne(Place(5, 20)); assertNotNull(document.commands.parameterInfo)() }
+            fun shown() = document.commands.parameterInfoShown()?.let { it.signatures[it.chosen] }
+            fun active(): String? = shown()?.let { s -> s.parameters.getOrNull(s.active)?.let { s.text.substring(it.first, it.last + 1) } }
+            scene.renderUntil("height marked") { active() == "height: u32" }
+            scene.save(scene.render(), java.nio.file.Path.of("build/parameter-info/rust.png"))
+            assertEquals("width: u32, height: u32", shown()?.text)
+            // Back before the comma: the first; out of the call: closed.
+            ditto.ide.code.onUi { editor.selectOne(Place(5, 17)) }
+            scene.renderUntil("width marked") { active() == "width: u32" }
+            ditto.ide.code.onUi { editor.selectOne(Place(5, 4)) }
+            scene.renderUntil("closed outside the call") { shown() == null }
+            // Shown again, Esc closes it.
+            ditto.ide.code.onUi { editor.selectOne(Place(5, 20)); assertNotNull(document.commands.parameterInfo)() }
+            scene.renderUntil("shown again") { shown() != null }
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            scene.renderUntil("closed by Esc") { shown() == null }
+        }
+    }
+
+    @Test
+    fun goToSymbolListsAFunctionOfAnotherFileByAPartialNameAndEnterOpensIt() {
+        Files.writeString(dir.resolve("src/main.rs"), "mod shapes;\n\nfn main() {\n    let _ = shapes::square_area(2);\n}\n")
+        Files.writeString(dir.resolve("src/shapes.rs"), "pub struct Square;\n\npub fn square_area(side: u32) -> u32 {\n    side * side\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val symbols = assertNotNull(documents.symbols)
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file.path)).loaded.first { it } } }
+            ditto.ide.code.onUi { assertNotNull(document.commands.goToSymbol)() }
+            scene.renderUntil("opened") { symbols.visible }
+            repeat(3) { scene.render().close() }
+            scene.type("sqar")
+            scene.renderUntil("square_area listed") { symbols.found.firstOrNull()?.symbol?.name == "square_area" }
+            assertEquals("shapes.rs", symbols.found.first().symbol.file.name)
+            scene.save(scene.render(), java.nio.file.Path.of("build/go-to-symbol/rust.png"))
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderUntil("shapes.rs opened at the name") { documents.documents.any { it.file.name == "shapes.rs" && it.editor.primary.caret == Place(2, 7) } }
+        }
+    }
+
+    @Test
     fun aFunctionUsedTwiceShowsItsCountAboveItAndAClickListsTheUses() {
         Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn unused() {}\n\nfn main() {\n    let a = add_one(1);\n    let b = add_one(a);\n    drop(b);\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))

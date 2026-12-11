@@ -869,6 +869,38 @@ object KotlinColouring {
         }
 
     /**
+     * What the call round [offset] of [file] holding [text] can be given ([KotlinParameterInfo]), the file analysed with
+     * its module's sources; null where the offset is in no call.
+     */
+    suspend fun parameterInfo(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): ditto.ide.ParameterInfo? =
+        withContext(dispatcher) {
+            val target = file.toAbsolutePath().normalize()
+            val (others, _) = moduleSources(target, sourceDirectory, open)
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@withContext null
+            KotlinParameterInfo.of(resolved, offset)
+        }
+
+    /**
+     * The implementations across the module of what the name at [offset] of [file] holding [text] stands for, as Go to
+     * Implementation lists them ([KotlinUsages.implementations]): each one's own name, as [Uses] (none of them declared,
+     * so the list shows each); null where it is nothing that can be implemented, or nothing implements it.
+     */
+    suspend fun implementations(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): Uses? =
+        withContext(dispatcher) {
+            val target = file.toAbsolutePath().normalize()
+            val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
+            val module = analysisFor(target, others).analyseModule(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others)
+            val found = KotlinUsages.implementations(module, 0, offset).ifEmpty { return@withContext null }
+            val allPaths = listOf(target) + paths
+            val leaf = module[0].file.findElementAt(offset)
+            val name = (leaf?.text?.takeIf { leaf.node.elementType == org.jetbrains.kotlin.lexer.KtTokens.IDENTIFIER } ?: "").removeSurrounding("`")
+            val texts = HashMap<Path, String>()
+            texts[target] = text
+            for ((i, path) in paths.withIndex()) texts[path] = others[i].text
+            Uses(name, found.groupBy({ allPaths[it.file] }, { it.start until it.end }), texts = found.map { allPaths[it.file] }.distinct().associateWith { texts.getValue(it) })
+        }
+
+    /**
      * The declarations of [file] holding [text] that IntelliJ counts the usages of, each with its count across the
      * module, as Find Usages of it alone ([uses] with exact) lists them ([KotlinUsages.counts]). Only the module's sources
      * that hold one of their names as text are resolved in full, as IntelliJ's word index finds where a name may be used.

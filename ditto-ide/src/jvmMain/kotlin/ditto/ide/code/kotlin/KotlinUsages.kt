@@ -10,6 +10,9 @@ import org.jetbrains.kotlin.fir.containingClassLookupTag
 import org.jetbrains.kotlin.fir.originalForSubstitutionOverride
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.resolve.toClassSymbol
+import org.jetbrains.kotlin.fir.resolve.lookupSuperTypes
+import org.jetbrains.kotlin.descriptors.ClassKind
+import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
@@ -148,6 +151,32 @@ object KotlinUsages {
             else -> {}
         }
         return out
+    }
+
+    /**
+     * The implementations in [module] of what the name at [offset] of its file [file] stands for, as IntelliJ's Go to
+     * Implementation lists them: of a class or interface (the module's or a library's), the classes that extend it,
+     * however far down, interfaces left out; of a member, those that override it and are not abstract. Each by its
+     * declaration's own name. Empty where it is none of those, or nothing implements it.
+     */
+    fun implementations(module: List<KotlinAnalysis.Resolved>, file: Int, offset: Int): List<Usage> {
+        if (module.isEmpty()) return emptyList()
+        val targets = symbolsAt(module, file, offset, ownOnly = false)
+        val classes = targets.filterIsInstance<FirClassSymbol<*>>().map { it.classId }.toSet()
+        val members = targets.filterIsInstance<FirCallableSymbol<*>>().filter { it is FirNamedFunctionSymbol || it is FirPropertySymbol }
+        if (classes.isEmpty() && members.isEmpty()) return emptyList()
+        val first = module.first()
+        val found = LinkedHashSet<FirBasedSymbol<*>>()
+        for (symbol in module.flatMap { it.declarations.values.flatten() }.distinct()) {
+            when {
+                symbol is FirClassSymbol<*> && classes.isNotEmpty() && symbol.classKind != ClassKind.INTERFACE && symbol.classId !in classes ->
+                    if (lookupSuperTypes(symbol, lookupInterfaces = true, deep = true, useSiteSession = first.session).any { it.lookupTag.classId in classes }) found += symbol
+                symbol is FirCallableSymbol<*> && members.isNotEmpty() && symbol !in members && symbol.callableId?.classId != null &&
+                    (symbol is FirNamedFunctionSymbol || symbol is FirPropertySymbol) && symbol.rawStatus.modality != Modality.ABSTRACT ->
+                    if (overriddenOf(first, symbol).any { base -> base in members || members.any { it.callableId == (base as? FirCallableSymbol<*>)?.callableId } }) found += symbol
+            }
+        }
+        return declared(module, found)
     }
 
     /** The own names of [targets]' declarations in [module]'s files: those of [usages] that are not uses. */

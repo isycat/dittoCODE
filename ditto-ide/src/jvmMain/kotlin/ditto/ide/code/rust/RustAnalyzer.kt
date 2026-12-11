@@ -162,6 +162,10 @@ object RustAnalyzer {
                 for (kind in listOf("adt", "trait", "method", "enumVariant")) putJsonObject(kind) { put("enable", true) }
             }
         }
+        // Go to Symbol lists functions, fields and constants as well as types, as IntelliJ's does; the workspace's own.
+        putJsonObject("workspace") {
+            putJsonObject("symbol") { putJsonObject("search") { put("kind", "all_symbols"); put("scope", "workspace"); put("limit", 256) } }
+        }
         // Hints before arguments are all the editor shows, as Kotlin's are: the others are not worked out.
         putJsonObject("inlayHints") {
             putJsonObject("parameterHints") { put("enable", true) }
@@ -201,6 +205,12 @@ object RustAnalyzer {
         lent[at]?.takeIf { it.alive }?.let { return it }
         if (isLibrary(at)) return null
         return workspaceOf(at)?.let { servers[it] }?.takeIf { it.alive }
+    }
+
+    /** The servers running for workspaces in [directory], or holding it. */
+    fun runningIn(directory: Path): List<Server> {
+        val at = directory.toAbsolutePath().normalize()
+        return servers.entries.filter { (root, server) -> server.alive && (root.startsWith(at) || at.startsWith(root)) }.map { it.value }
     }
 
     /** Has [server] answer for [file], a library source it led to, as VS Code's rust-analyzer does: no server of its own. */
@@ -403,6 +413,13 @@ object RustAnalyzer {
                             putJsonObject("synchronization") { put("didSave", true) }
                             putJsonObject("hover") { putJsonArray("contentFormat") { add("markdown"); add("plaintext") } }
                             putJsonObject("definition") { put("linkSupport", false) }
+                            putJsonObject("implementation") { put("linkSupport", false) }
+                            putJsonObject("signatureHelp") {
+                                putJsonObject("signatureInformation") {
+                                    putJsonObject("parameterInformation") { put("labelOffsetSupport", true) }
+                                    put("activeParameterSupport", true)
+                                }
+                            }
                             putJsonObject("rename") { put("prepareSupport", true) }
                             // As VS Code asks: whole files, the grammar's tokens (comments, strings, keywords) left to it.
                             putJsonObject("semanticTokens") {
@@ -728,6 +745,75 @@ object RustAnalyzer {
                 val o = item as? JsonObject ?: return@mapNotNull null
                 val range = o["range"]?.jsonObject ?: return@mapNotNull null
                 Span(fileOf(o["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null, LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!))
+            }
+        }
+
+        /**
+         * What the call round [place] can be given (`textDocument/signatureHelp`), as Parameter Info shows it: each
+         * signature's parameters alone (`x: i32, y: i32`), as IntelliJ shows a call's, the one at the caret marked; null
+         * where the place is in no call.
+         */
+        suspend fun parameterInfo(file: Path, place: Place): ditto.ide.ParameterInfo? {
+            if (!started()) return null
+            val answer = server!!.request("textDocument/signatureHelp", at(file, place)) as? JsonObject ?: return null
+            val signatures = (answer["signatures"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            if (signatures.isEmpty()) return null
+            val chosen = (answer["activeSignature"] as? JsonPrimitive)?.intOrNull ?: 0
+            val outerActive = (answer["activeParameter"] as? JsonPrimitive)?.intOrNull ?: 0
+            return ditto.ide.ParameterInfo(signatures.map { signature ->
+                val label = signature["label"]?.jsonPrimitive?.content.orEmpty()
+                val ranges = (signature["parameters"] as? JsonArray).orEmpty().mapNotNull { parameter ->
+                    when (val at = (parameter as? JsonObject)?.get("label")) {
+                        is JsonArray -> at[0].jsonPrimitive.int until at[1].jsonPrimitive.int
+                        is JsonPrimitive -> label.indexOf(at.content).takeIf { it >= 0 }?.let { it until it + at.content.length }
+                        else -> null
+                    }
+                }
+                val active = (signature["activeParameter"] as? JsonPrimitive)?.intOrNull ?: outerActive
+                if (ranges.isEmpty()) ditto.ide.ParameterInfo.Signature("", emptyList(), -1)
+                else {
+                    // The parameters alone, from the first's start to the last's end.
+                    val from = ranges.first().first
+                    ditto.ide.ParameterInfo.Signature(label.substring(from, ranges.last().last + 1), ranges.map { (it.first - from)..(it.last - from) }, active)
+                }
+            }, chosen.coerceIn(0, signatures.lastIndex))
+        }
+
+        /**
+         * The implementations of what the name at [place] stands for (`textDocument/implementation`), as VS Code's Go to
+         * Implementations lists them: a trait's impls, a trait method's implementations, a type's impls; each by its name.
+         */
+        suspend fun implementations(file: Path, place: Place): List<Span> {
+            if (!started()) return emptyList()
+            val answer = server!!.request("textDocument/implementation", at(file, place))
+            val items = when (answer) {
+                is JsonArray -> answer
+                is JsonObject -> JsonArray(listOf(answer))
+                else -> return emptyList()
+            }
+            return items.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val range = o["range"]?.jsonObject ?: return@mapNotNull null
+                Span(fileOf(o["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null, LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!))
+            }
+        }
+
+        /** A declaration `workspace/symbol` found: its name, its kind (the protocol's SymbolKind), what holds it and where its name is. */
+        class Symbol(val name: String, val kind: Int, val container: String?, val file: Path, val place: Place)
+
+        /** The workspace's declarations whose names match [query], as rust-analyzer's fuzzy search finds them (`workspace/symbol`). */
+        suspend fun symbols(query: String): List<Symbol> {
+            if (!started()) return emptyList()
+            val answer = server!!.request("workspace/symbol", buildJsonObject { put("query", query) }) as? JsonArray ?: return emptyList()
+            return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val location = o["location"] as? JsonObject ?: return@mapNotNull null
+                val range = location["range"] as? JsonObject ?: return@mapNotNull null
+                val file = fileOf(location["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null
+                Symbol(
+                    o["name"]?.jsonPrimitive?.content ?: return@mapNotNull null, o["kind"]?.jsonPrimitive?.intOrNull ?: 0,
+                    (o["containerName"] as? JsonPrimitive)?.contentOrNull, file, LanguageServer.place(range["start"]!!),
+                )
             }
         }
 

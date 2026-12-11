@@ -177,17 +177,20 @@ class KotlinCompletion(private val editor: CodeEditor, private val document: Cod
         }
     }
 
-    private fun mark(kind: KotlinCompletions.Kind): Pair<String, Color> = when (kind) {
-        KotlinCompletions.Kind.CLASS -> "C" to Color(0xFF6FD0C5)
-        KotlinCompletions.Kind.INTERFACE -> "I" to Color(0xFF6FD0C5)
-        KotlinCompletions.Kind.OBJECT -> "O" to Color(0xFF6FD0C5)
-        KotlinCompletions.Kind.ENUM -> "E" to Color(0xFF6FD0C5)
-        KotlinCompletions.Kind.TYPE_ALIAS -> "T" to Color(0xFF6FD0C5)
-        KotlinCompletions.Kind.FUNCTION -> "f" to Color(0xFFC59BFF)
-        KotlinCompletions.Kind.PROPERTY -> "p" to Color(0xFFE8C46A)
-        KotlinCompletions.Kind.ENUM_ENTRY -> "e" to Color(0xFFF2B07A)
-        KotlinCompletions.Kind.LOCAL -> "v" to Color(0xFF8AB4FF)
-        KotlinCompletions.Kind.PARAMETER -> "v" to Color(0xFF8AB4FF)
-        KotlinCompletions.Kind.KEYWORD -> "k" to Color(0xFFA3A7B3)
+    internal companion object {
+        /** A kind's letter and colour, as the completion list and Go to Symbol mark them. */
+        fun mark(kind: KotlinCompletions.Kind): Pair<String, Color> = when (kind) {
+            KotlinCompletions.Kind.CLASS -> "C" to Color(0xFF6FD0C5)
+            KotlinCompletions.Kind.INTERFACE -> "I" to Color(0xFF6FD0C5)
+            KotlinCompletions.Kind.OBJECT -> "O" to Color(0xFF6FD0C5)
+            KotlinCompletions.Kind.ENUM -> "E" to Color(0xFF6FD0C5)
+            KotlinCompletions.Kind.TYPE_ALIAS -> "T" to Color(0xFF6FD0C5)
+            KotlinCompletions.Kind.FUNCTION -> "f" to Color(0xFFC59BFF)
+            KotlinCompletions.Kind.PROPERTY -> "p" to Color(0xFFE8C46A)
+            KotlinCompletions.Kind.ENUM_ENTRY -> "e" to Color(0xFFF2B07A)
+            KotlinCompletions.Kind.LOCAL -> "v" to Color(0xFF8AB4FF)
+            KotlinCompletions.Kind.PARAMETER -> "v" to Color(0xFF8AB4FF)
+            KotlinCompletions.Kind.KEYWORD -> "k" to Color(0xFFA3A7B3)
+        }
     }
 }

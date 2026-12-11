@@ -78,6 +78,8 @@ code/collapse-recursively = Ctrl+Alt+Num -, Ctrl+Alt+-
 code/expand-recursively = Ctrl+Alt+Num +, Ctrl+Alt+=
 code/fold-selection = Ctrl+.
 code/go-to-definition = Ctrl+B
+code/go-to-implementation = Ctrl+Alt+B
+code/parameter-info = Ctrl+P
 code/find-usages = Shift+Alt+7
 code/rename = Shift+F6
 code/introduce-variable = Shift+Alt+V
@@ -88,5 +90,6 @@ code/replace = Ctrl+R
 code/find-next = F3, Ctrl+L
 code/find-previous = Shift+F3, Ctrl+Shift+L
 code/find-in-files = Ctrl+Shift+F
+code/go-to-symbol = Ctrl+Shift+Alt+N
 code/complete = Ctrl+Space
 code/show-intentions = Alt+Enter

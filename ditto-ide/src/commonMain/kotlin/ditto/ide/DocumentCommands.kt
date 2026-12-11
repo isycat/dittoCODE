@@ -39,6 +39,14 @@ object DocumentCommands {
             listOf(KeyChord(KeyCodes.F12), KeyChord(KeyCodes.B, control = true), KeyChord(KeyCodes.ENTER, control = true)), writes = false,
         ) { c -> c.goToDefinition?.let { go -> { d: CodeDocument -> go(d.editor.primary.caret) } } },
         DocumentCommand(
+            CodeEditor.GO_TO_IMPLEMENTATION, "Go to implementation", "Lists the implementations of the class, interface or member at the caret, or goes to the one there is",
+            listOf(ctrlAlt(KeyCodes.B)), writes = false,
+        ) { c -> c.goToImplementation?.let { go -> { d: CodeDocument -> go(d.editor.primary.caret) } } },
+        DocumentCommand(
+            CodeEditor.PARAMETER_INFO, "Parameter info", "Shows what the call round the caret can be given, the parameter its argument goes to in bold",
+            listOf(KeyChord(KeyCodes.P, control = true)), writes = false,
+        ) { c -> c.parameterInfo?.let { show -> { _: CodeDocument -> show() } } },
+        DocumentCommand(
             CodeEditor.FIND_USAGES, "Find usages", "Lists every use of the name at the caret in the project",
             listOf(KeyChord(KeyCodes.F7, alt = true)), writes = false,
         ) { c -> c.findUsages?.let { find -> { d: CodeDocument -> find(d.editor.primary.caret) } } },
@@ -78,6 +86,10 @@ object DocumentCommands {
             CodeEditor.FIND_IN_FILES, "Find in files", "Looks for text in every file of the project, what is selected as what to look for",
             listOf(KeyChord(KeyCodes.F, control = true, shift = true)), writes = false,
         ) { c -> c.findInFiles?.let { find -> { _: CodeDocument -> find() } } },
+        DocumentCommand(
+            CodeEditor.GO_TO_SYMBOL, "Go to symbol", "Lists the project's declarations whose names match what is typed, and opens the chosen one",
+            listOf(KeyChord(KeyCodes.N, control = true, alt = true, shift = true)), writes = false,
+        ) { c -> c.goToSymbol?.let { go -> { _: CodeDocument -> go() } } },
         DocumentCommand(
             CodeEditor.COMPLETE, "Complete", "Lists what the word at the caret can be completed to",
             listOf(KeyChord(KeyCodes.SPACE, control = true)), writes = true,
