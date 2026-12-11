@@ -163,7 +163,7 @@ subprojects {
 }
 
 /** Fails on any file here that names another product (product-free.txt): dittoCODE holds no product's code. */
-val productFree by tasks.registering(ditto.code.gradle.ProductFree::class) {
+val productFree by tasks.registering(ditto.gradle.ProductFree::class) {
     description = "Checks that no file of this repository names another product."
     group = "verification"
     names.set(layout.projectDirectory.file("product-free.txt"))
