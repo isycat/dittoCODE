@@ -571,7 +571,19 @@ blocks, lands and is built.
   spec: 'ella 12-11: every launch shows the card for a run that ended just now. Cause (tested): every report since 12-10 is the install loop''s warm run (directory D:\w\zz-scratch\installs), which starts the installed exe with --off-screen and stops it outright once it has started; its crash session sat in her apps\crashes\ide and her next launch reported it. An off-screen run is a check''s, never hers, and keeps nothing of hers (preferences, opening timings): its crash reports neither.'
   accept: 'A run ended outright is reported as the next opens; one off the screen ended outright leaves nothing in the crash reports (IdeCrashReportsTest, failing before the fix). On her PC: after an install and its warm run, her launch shows no card.'
   landed: 8f5ebf7
-  built: '8f5ebf7 installed on her PC 12-11 17:48 her time (D:\w\dittoCODE-install\ditto-ide.exe). Checked there: the install''s warm run (pid 14388) was stopped by taskkill /F at 17:48:52 and left no session in apps\crashes\ideunning. The session of the 17:28 warm run (pid 9720, from before the fix) is still there and shows once more as she next opens it.'
+  built: '8f5ebf7 installed on her PC 12-11 17:48 her time (D:\w\dittoCODE-install\ditto-ide.exe). Checked there: the install''s warm run (pid 14388) was stopped by taskkill /F at 17:48:52 and left no session in apps\crashes\ide
+unning. The session of the 17:28 warm run (pid 9720, from before the fix) is still there and shows once more as she next opens it.'
+- id: IDE-124
+  title: 'Crash at start: Find in Files state read by a composition older than it'
+  area: ide
+  status: pushed
+  priority: P0
+  difficulty: 1
+  model: opus
+  deps: none
+  spec: 'Smoke run of 8f5ebf7 on her PC: IllegalStateException "Reading a state that was created after the snapshot was taken" at ProjectFindState.drawnBy from ProjectFindPopup in the files panel (FilesPanel IdeLayer). Cause (reproduced): the host reads a file it opens off the interface''s thread (HostDocuments opensOn), and the first open made the context''s IdeCode, its Find in Files state with it, there, while the files panel''s composition ran with an older snapshot. Older than the navigation rows (IdeCode has been made by the first open since the module API).'
+  accept: 'IdeCodeThreadsTest: a file opened off the interface thread while a composition''s snapshot is open leaves Find in Files readable in it (failed before the fix with the smoke run''s exception).'
+  progress: '12-11: IdeCode.opened, used by the host''s open, makes the context''s IdeCode on the interface''s thread (ditto.ide.onInterfaceThread) where it is not made yet; made already, it is used as it is. Left: her PC smoke run.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide
