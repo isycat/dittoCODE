@@ -419,13 +419,14 @@ blocks, lands and is built.
 - id: IDE-107
   title: Extract function, introduce variable and inline in Rust
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: sonnet
   deps: IDE-106
   spec: 'Kotlin''s keys for extract function, introduce variable and inline run rust-analyzer''s matching assists (refactor.extract.function, refactor.extract.variable, refactor.inline) on the selection or caret; the new name is then renamed in place.'
   accept: 'RustDocumentTest: each of the three on a fixture gives the code rust-analyzer gives.'
+  progress: '12-11: Kotlin''s keys for introduce variable, extract function and inline run rust-analyzer''s assists (Extract into variable, Extract into function, Inline variable or call) on the selection or caret, one undo step; the edits'' snippet tab stop (client capability snippetTextEdit) says where the new name is and it is renamed in place (InPlaceRename). RustDocumentTest: each of the three gives the code rust-analyzer gives, and the new name typed at both its uses. Left: CI, her PC.'
 - id: IDE-108
   title: Parameter names before arguments in Rust
   area: ide

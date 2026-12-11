@@ -81,8 +81,12 @@ object RustAnalyzer {
         val fix: Boolean get() = kind == "quickfix" || kind.startsWith("quickfix.")
     }
 
-    /** An edit elsewhere in the file that comes with a completion: the `use` line of an item not yet imported. */
-    class Edit(val from: Place, val to: Place, val text: String)
+    /**
+     * An edit: [text] in place of [from] to [to]. An edit rust-analyzer gives as a snippet is [text] as it reads, and where the
+     * caret goes in it ([stop], the first tab stop's offsets in [text], selected: the name a refactoring has made, to be renamed).
+     * Also an edit elsewhere in the file that comes with a completion: the `use` line of an item not yet imported.
+     */
+    class Edit(val from: Place, val to: Place, val text: String, val stop: IntRange? = null)
 
     /**
      * A snippet (the protocol's syntax: `$1`, `${1:text}`, `${1|a,b|}`, `$0`) read as the text it puts in, with the
@@ -396,7 +400,11 @@ object RustAnalyzer {
                             putJsonObject("diagnostics") { put("refreshSupport", true) }
                         }
                         putJsonObject("window") { put("workDoneProgress", true) }
-                        putJsonObject("experimental") { put("serverStatusNotification", true) }
+                        putJsonObject("experimental") {
+                            put("serverStatusNotification", true)
+                            // Edits that name where the caret goes (the name an extracted function is given) say so, as VS Code takes them.
+                            put("snippetTextEdit", true)
+                        }
                     }
                 }, timeoutMillis = 60_000)
             }
@@ -672,12 +680,22 @@ object RustAnalyzer {
             return Changes(changesOf(edit), null)
         }
 
+        // A text edit as rust-analyzer gives it: plain, or (insertTextFormat 2) a snippet, read as the text it puts in and its first tab stop.
+        private fun snippetEdit(o: JsonObject, r: JsonObject): Edit {
+            val text = o["newText"]!!.jsonPrimitive.content
+            val from = LanguageServer.place(r["start"]!!)
+            val to = LanguageServer.place(r["end"]!!)
+            if ((o["insertTextFormat"] as? JsonPrimitive)?.intOrNull != 2) return Edit(from, to, text)
+            val (plain, stopFrom, stopTo) = snippet(text)
+            return Edit(from, to, plain, stopFrom until stopTo)
+        }
+
         // A WorkspaceEdit's parts in order: its documentChanges (edits and renames), or its changes (edits alone).
         private fun changesOf(edit: JsonObject): List<Change> {
             fun editsOf(items: JsonArray) = items.map { e ->
                 val o = e.jsonObject
                 val r = o["range"]!!.jsonObject
-                Edit(LanguageServer.place(r["start"]!!), LanguageServer.place(r["end"]!!), o["newText"]!!.jsonPrimitive.content)
+                snippetEdit(o, r)
             }
             (edit["documentChanges"] as? JsonArray)?.let { parts ->
                 return parts.mapNotNull { part ->

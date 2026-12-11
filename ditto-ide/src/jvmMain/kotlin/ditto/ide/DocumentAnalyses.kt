@@ -310,6 +310,7 @@ private class RustDocumentAnalysis(
     private val renaming = InPlaceRename(editor, document, documents, scope, RustRename(editor, document, documents, scope))
     private val intentionSource = RustIntentionSource(editor, document, documents)
     private val intentions = IntentionsUi(editor, document, documents, scope, intentionSource) { completion.open != null || renaming.renaming != null }
+    private val refactoring = RustRefactoring(editor, document, scope, intentionSource) { renaming.start() }
 
     @Composable
     override fun Run() {
@@ -383,6 +384,9 @@ private class RustDocumentAnalysis(
     override fun Status() = renaming.Status()
 
     override val rename: () -> Unit = { renaming.start() }
+    override val introduceVariable: () -> Unit = { refactoring.run(listOf("Extract into variable"), "Nothing here to introduce a variable for") }
+    override val extractFunction: () -> Unit = { refactoring.run(listOf("Extract into function"), "Nothing here to extract a function from") }
+    override val inline: () -> Unit = { refactoring.run(listOf("Inline variable", "Inline call", "Inline"), "Nothing here to inline") }
 
     /** Goes to where the Rust name at a place is declared, as rust-analyzer finds it: here, in another file, or in a crate's source. */
     override val goToDefinition: (Place) -> Unit = { place ->

@@ -93,8 +93,8 @@ interface IntentionSource<A : Any> {
     suspend fun change(action: A, text: String, caret: Place): IntentionChange?
 }
 
-/** What an action does to the text: [edits] (their places in the text before), and where the caret goes in the text after them. */
-class IntentionChange(val edits: List<CodeEditor.Replacement>, val caret: Place)
+/** What an action does to the text: [edits] (their places in the text before), and the selection after them, from [anchor] to [caret]. */
+class IntentionChange(val edits: List<CodeEditor.Replacement>, val caret: Place, val anchor: Place = caret)
 
 /**
  * IntelliJ's light bulb and Alt+Enter: after each analysis, the actions for the caret are worked out off the interface's
@@ -211,7 +211,7 @@ class IntentionsUi<A : Any>(
                 null
             } ?: return@launch
             if (editor.revision != now.revision) return@launch
-            editor.change(EditKind.INTENTION, change.edits, listOf(Selection(change.caret)), title = source.text(action))
+            editor.change(EditKind.INTENTION, change.edits, listOf(Selection(change.anchor, change.caret)), title = source.text(action))
         }
     }
 

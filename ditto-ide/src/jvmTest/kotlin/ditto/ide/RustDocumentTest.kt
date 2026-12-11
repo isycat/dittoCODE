@@ -228,6 +228,54 @@ class RustDocumentTest {
         }
     }
 
+    /**
+     * Runs [command] with [source] open and [from] to [to] selected (the caret at [from] where equal), once rust-analyzer has
+     * loaded, and [then] with the scene once [done] holds of the document.
+     */
+    private fun refactored(source: String, from: Place, to: Place, command: (CodeCommands) -> (() -> Unit)?, done: (CodeDocument) -> Boolean, then: (CodeScene, CodeDocument) -> Unit) {
+        Files.writeString(dir.resolve("src/main.rs"), source)
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file)?.loaded?.value == true }
+            ditto.ide.code.onUi { document.editor.select(listOf(ditto.ide.code.Selection(from, to)), 0) }
+            ditto.ide.code.onUi { assertNotNull(command(document.commands))() }
+            scene.renderAsWorkComes("the refactoring made", said = notes) { done(document) }
+            then(scene, document)
+        }
+    }
+
+    @Test
+    fun introduceVariableTakesTheSelectionAndRenamesTheNewNameInPlace() {
+        refactored("fn main() {\n    let total = 1 + 2 * 3;\n    drop(total);\n}\n", Place(1, 20), Place(1, 25), { it.introduceVariable }, { it.editor.text.contains("var_name") }) { scene, document ->
+            assertEquals("fn main() {\n    let var_name = 2 * 3;\n    let total = 1 + var_name;\n    drop(total);\n}\n", document.editor.text)
+            // Its name is renamed in place: a caret on each of its two uses, so what is typed names them both.
+            scene.renderAsWorkComes("the name's uses under carets") { document.editor.selections.size == 2 }
+            scene.type("sum")
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderAsWorkComes("the name given") { document.editor.text == "fn main() {\n    let sum = 2 * 3;\n    let total = 1 + sum;\n    drop(total);\n}\n" && document.editor.selections.size == 1 }
+        }
+    }
+
+    @Test
+    fun extractFunctionTakesTheSelectionAndRenamesTheNewNameInPlace() {
+        refactored("fn main() {\n    let a = 1;\n    let b = a + 2;\n    drop(b);\n}\n", Place(2, 4), Place(2, 19), { it.extractFunction }, { it.editor.text.contains("fun_name") }) { scene, document ->
+            assertEquals("fn main() {\n    let a = 1;\n    let b = fun_name(a);\n    drop(b);\n}\n\nfn fun_name(a: i32) -> i32 {\n    let b = a + 2;\n    b\n}\n", document.editor.text)
+            scene.renderAsWorkComes("the name's uses under carets") { document.editor.selections.size == 2 }
+            scene.type("plus_two")
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderAsWorkComes("the name given") { document.editor.text.contains("fn plus_two(a: i32)") && document.editor.text.contains("let b = plus_two(a);") && document.editor.selections.size == 1 }
+        }
+    }
+
+    @Test
+    fun inlineTakesTheVariableAtTheCaret() {
+        refactored("fn main() {\n    let n = 1 + 2;\n    drop(n * 3);\n}\n", Place(1, 8), Place(1, 8), { it.inline }, { !it.editor.text.contains("let n") }) { _, document ->
+            assertEquals("fn main() {\n    drop((1 + 2) * 3);\n}\n", document.editor.text)
+        }
+    }
+
     @Test
     fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
         val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))
