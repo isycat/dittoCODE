@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-129 on 12-11), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-130 on 12-11), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,18 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-130
+  title: A fresh build of the installable exes is fast
+  area: packaging
+  status: in-progress
+  priority: P0
+  difficulty: 4
+  model: opus
+  deps: none
+  files: ditto-ide-program/build.gradle.kts, ditto-ide-program-library/build.gradle.kts, build.gradle.kts, ditto-ide/build.gradle.kts
+  spec: 'ella 12-11: "A FRESH BUILD SHOULD NOT TAKE 10 FUCKING MINUTES"; reuse (build cache, kept outputs) is not the answer, the clean build itself must be fast. The install build is :ditto-ide-app:singleIde and :ditto-ide-app:singleIdeNative, run on her PC at 50% CPU.'
+  accept: 'A clean worktree build of both exes on her PC (no build cache, 50% CPU job), measured per task before and after each change; every cut keeps the program as fast (native start and CPU time measured).'
+  progress: '12-11 measured on her PC, 511e43e, clean worktree, --no-build-cache, 50% CPU job: 11 m 13 s. Critical path: the native DLL''s release link (:ditto-ide-program-library:linkReleaseSharedMingwX64) 8.3 min, alone 6.4 min: Kotlin/Native lowering ~1.7 min, LLVM module O3 116 s, LLVM LTO O3 74 s, machine code 81 s (one core each; -Xbackend-threads=0 no change). Before the link: Gradle start and buildSrc 31 s, configuration 20 s, compiles 125 s. JVM exe done at 7 min, in parallel. Tried, no gain over noise (6 to 7 min links, noise about 30 s): module O2, lto-pre-link<O3>, smallBinary (-Oz), release binary caches (option unknown in 2.3.20). Landed here: 7440016 LLVM optimises the whole program once, in its LTO pipeline (module passes globaldce): link 384 -> 259 s alone, DLL 31.2 MB (was 31.8), CPU of 10 starts drawing README.md 1.83 vs 1.87 s and docs/backlog.md 5.85 vs 5.78 s (same); clean build 7 m 41 s. 8265e76 no buildSrc (it held a copy of the host''s ProductFree and the Slang toolchain): configuration-only run 32 -> 17 s. Left on the critical path: the link''s Kotlin/Native lowering (~100 s) and LLVM (~160 s).'
 - id: IDE-125
   title: 'Markdown: an HTML table whose cells hold Markdown is drawn as GitHub draws it'
   area: ide
