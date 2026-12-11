@@ -246,6 +246,21 @@ class MarkdownLiveTest {
         }
     }
 
+    @Test
+    fun aCodeBlocksCopyButtonPutsItsCodeOnTheClipboardAndLeavesTheCaret() {
+        val text = "Before.\n\n```kotlin\nval answer = 42\n```\n\nAfter.\n"
+        val (editor, scene) = live(text, 2)
+        scene.use {
+            // GitHub's: 16 px in from the block's top and right, the block below the paragraph and its 16 px.
+            val blockTop = 32f + 24f + 16f
+            scene.click(900f - 32f - 16f - 8f, blockTop + 16f + 8f)
+            scene.render()
+            assertEquals("val answer = 42", editor.clipboard.text)
+            assertEquals(2, editor.buffer.offsetOf(editor.primary.caret), "the caret stays where it was")
+            save(scene.render(), "markdown-live-copied.png")
+        }
+    }
+
     /** A live view of [text] in a test scene, the caret put at [caret] (an offset), focused. */
     private fun live(text: String, caret: Int, width: Int = 900, height: Int = 700, density: Float = 1f): Pair<CodeEditor, CodeScene> {
         warm()

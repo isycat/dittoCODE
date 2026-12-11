@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -633,6 +635,13 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
     if (leaf != null) CaretInSight(leaf, sideways, padding * LocalDensity.current.density)
     Box(
         Modifier.fillMaxWidth()
+            // At least as tall as its copy button needs (GitHub's `pre:has(+ .zeroclipboard-container)`).
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                if (exact.heightOr(placeable.height) < CODE_LEAST) exact.height = CODE_LEAST
+                val height = max(placeable.height, CODE_LEAST.dp.roundToPx())
+                layout(placeable.width, height) { placeable.place(0, 0) }
+            }
             .drawBehind {
                 drawRoundRect(look.codeBlockBackground, cornerRadius = CornerRadius(ROUNDING.dp.toPx()))
                 look.codeBlockBorder?.let { insetStroke(it, CornerRadius(ROUNDING.dp.toPx())) }
@@ -650,6 +659,7 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
                 leaf = leaf,
             )
         }
+        CopyButton(literal.removeSuffix("\n"), look, context.live?.state?.editor?.clipboard ?: ditto.ide.code.CodeClipboard.SYSTEM, Modifier.align(Alignment.TopEnd))
         if (sideways.maxValue > 0) {
             HorizontalScrollbar(
                 rememberScrollbarAdapter(sideways),
@@ -1326,6 +1336,67 @@ private const val ROUNDING = 6f
 
 /** GitHub's pre's padding: 1rem. */
 private const val CODE_PADDING = 16f
+
+/** A code block's least height, its copy button's: 52 px. */
+private const val CODE_LEAST = 52f
+
+/**
+ * GitHub's copy button at a code block's top right: the copy octicon, 16 px, in a 32 px button 8 px in from the
+ * corner, in the muted colour; under the pointer the button's background shows; a click puts [code] on [clipboard], and
+ * the check octicon stands in the success colour for two seconds.
+ */
+@Composable
+private fun CopyButton(code: String, look: MarkdownLook, clipboard: ditto.ide.code.CodeClipboard, modifier: Modifier) {
+    var copied by remember { mutableStateOf(false) }
+    var hovered by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+    val icon = if (copied) CHECK_ICON else COPY_ICON
+    Box(
+        modifier.padding(8.dp).width(32.dp).height(32.dp)
+            .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Default)
+            .semantics { contentDescription = "Copy" }
+            .pointerInput(code, clipboard) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        when (event.type) {
+                            androidx.compose.ui.input.pointer.PointerEventType.Enter -> hovered = true
+                            androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovered = false
+                            androidx.compose.ui.input.pointer.PointerEventType.Press -> {
+                                event.changes.forEach { it.consume() }
+                                clipboard.text = code
+                                copied = true
+                            }
+                        }
+                    }
+                }
+            }
+            .drawBehind {
+                if (hovered) drawRoundRect(look.hover, cornerRadius = CornerRadius(ROUNDING.dp.toPx()))
+                val unit = 1.dp.toPx()
+                val inset = (size.width - 16 * unit) / 2
+                translate(inset, inset) {
+                    scale(unit, unit, pivot = Offset.Zero) {
+                        drawPath(icon, if (copied) look.success else look.muted)
+                    }
+                }
+            },
+    )
+}
+
+/** GitHub's octicons copy-16 and check-16 (MIT). */
+private val COPY_ICON = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+    "M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z" +
+        "M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z",
+).toPath()
+private val CHECK_ICON = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+    "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z",
+).toPath()
 
 /**
  * What stands in the text for an image: one character, as the layout counts an inline object as one. Longer text, as an
