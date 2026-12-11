@@ -89,8 +89,11 @@ object RustAnalyzer {
     /** The count of uses above a declaration: [count] uses of the one that begins at [place], whose name is at [target]. */
     class Lens(val place: Place, val target: Place, val count: Int)
 
-    /** A name shown before an argument at [place], as `width:` (rust-analyzer's parameter-name inlay hint). */
-    class Hint(val place: Place, val text: String)
+    /**
+     * A hint drawn at [place]: a parameter's name before an argument, as `width:`, or a binding's type after its name, as
+     * `: Vec<u8>` ([type]) (rust-analyzer's parameter and type inlay hints).
+     */
+    class Hint(val place: Place, val text: String, val type: Boolean = false)
 
     /**
      * An edit: [text] in place of [from] to [to]. An edit rust-analyzer gives as a snippet is [text] as it reads, and where the
@@ -166,10 +169,11 @@ object RustAnalyzer {
         putJsonObject("workspace") {
             putJsonObject("symbol") { putJsonObject("search") { put("kind", "all_symbols"); put("scope", "workspace"); put("limit", 256) } }
         }
-        // Hints before arguments are all the editor shows, as Kotlin's are: the others are not worked out.
+        // Names before arguments and types after bindings (not where a constructor names it) are all the editor shows, as
+        // Kotlin's are: the others are not worked out.
         putJsonObject("inlayHints") {
             putJsonObject("parameterHints") { put("enable", true) }
-            putJsonObject("typeHints") { put("enable", false) }
+            putJsonObject("typeHints") { put("enable", true); put("hideNamedConstructor", true); put("hideClosureInitialization", false) }
             putJsonObject("chainingHints") { put("enable", false) }
             putJsonObject("closingBraceHints") { put("enable", false) }
             putJsonObject("bindingModeHints") { put("enable", false) }
@@ -944,10 +948,11 @@ object RustAnalyzer {
         }
 
         /**
-         * The names it shows before the arguments in [file] from [from] to [to] (`textDocument/inlayHint`, those of the parameter
-         * kind), in order; null where it gave no answer. The label, as `width:`, is as it draws it, ended by a colon.
+         * The names it shows before the arguments and the types after the bindings in [file] from [from] to [to]
+         * (`textDocument/inlayHint`, those of the parameter and type kinds), in order; null where it gave no answer. The
+         * label is as it draws it: a name ended by a colon (`width:`), a type begun by one (`: u32`).
          */
-        suspend fun parameterHints(file: Path, from: Place, to: Place): List<Hint>? {
+        suspend fun hints(file: Path, from: Place, to: Place): List<Hint>? {
             if (!started()) return null
             val asked = buildJsonObject {
                 put("textDocument", document(file))
@@ -956,13 +961,15 @@ object RustAnalyzer {
             val answer = server!!.request("textDocument/inlayHint", asked) as? JsonArray ?: return null
             return answer.mapNotNull { item ->
                 val o = item as? JsonObject ?: return@mapNotNull null
-                if ((o["kind"] as? JsonPrimitive)?.intOrNull != 2) return@mapNotNull null
+                val kind = (o["kind"] as? JsonPrimitive)?.intOrNull
+                if (kind != 1 && kind != 2) return@mapNotNull null
                 val label = when (val l = o["label"]) {
                     is JsonPrimitive -> l.content
                     is JsonArray -> l.joinToString("") { (it as? JsonObject)?.get("value")?.jsonPrimitive?.contentOrNull.orEmpty() }
                     else -> return@mapNotNull null
                 }.trim()
-                Hint(LanguageServer.place(o["position"]!!), if (label.endsWith(":")) label else "$label:")
+                if (kind == 1) Hint(LanguageServer.place(o["position"]!!), if (label.startsWith(":")) label else ": $label", type = true)
+                else Hint(LanguageServer.place(o["position"]!!), if (label.endsWith(":")) label else "$label:")
             }
         }
 

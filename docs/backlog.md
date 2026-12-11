@@ -540,13 +540,14 @@ blocks, lands and is built.
 - id: IDE-121
   title: 'Type hints after let in Rust and Kotlin'
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Inferred types shown after a binding''s name where none is written (Rust: let x = ..., closure parameters; Kotlin: val/var), as RustRover and IntelliJ show them, with IDE-108''s hint looks and rules: not where the type is obvious from the right-hand side (a constructor call, a literal of its own type). Rust from rust-analyzer''s type inlay hints; Kotlin from its analysis.'
   accept: 'Rust: let v = vec![1u8] shows : Vec<u8>; let s = String::new() shows none. Kotlin: val n = list.size shows : Int; val p = Point(1, 2) shows none.'
+  progress: '12-11: types drawn after a binding''s name, in the hints'' looks. Rust: rust-analyzer''s type inlay hints (let bindings, closure parameters and closures), hideNamedConstructor on, so String::new() shows none, and none where a binding is given a literal (= 5;, = "x";). RustDocumentTest: v: Vec<u8>, total: usize, |x: u8|; s and n none. Kotlin: KotlinParameterHints.types, every val/var with no type written, local or not, its type in short names as Specify Type writes it; none for a constructor call, a literal or an error type (TypeHintsTest: n: Int, firsts: List<Int>, pair: Pair<Int, String>; Point(1, 2), 5, "game" none). Left: her PC.'
 - id: IDE-122
   title: 'Find in Files field: each letter typed replaced the query'
   area: ide

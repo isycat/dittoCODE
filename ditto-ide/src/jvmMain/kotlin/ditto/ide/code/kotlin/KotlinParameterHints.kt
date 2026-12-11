@@ -42,6 +42,37 @@ internal object KotlinParameterHints {
         return out.sortedBy { it.offset }
     }
 
+    /**
+     * The type hints IntelliJ draws after a `val` or `var` with no type written (`: Int`), local or not, as its type
+     * says it with short names; not where the type is plain from what it is given: a constructor call (`Point(1, 2)`),
+     * a literal (`5`, `"text"`), or where the compiler cannot type it.
+     */
+    fun types(resolved: KotlinAnalysis.Resolved): List<Hint> {
+        val analysis = KotlinIntentions.Analysis(resolved)
+        val text = KotlinTypeText(resolved)
+        val out = ArrayList<Hint>()
+        for (property in resolved.file.collectDescendantsOfType<org.jetbrains.kotlin.psi.KtProperty>()) {
+            if (property.typeReference != null) continue
+            val initializer = KtPsiUtil.safeDeparenthesize(property.initializer ?: continue) ?: continue
+            if (literal(initializer) || constructed(analysis, initializer)) continue
+            val type = with(KotlinIntentions) { analysis.declaredType(property) } ?: continue
+            if (type is org.jetbrains.kotlin.fir.types.ConeErrorType) continue
+            val name = property.nameIdentifier ?: continue
+            out += Hint(name.textRange.endOffset, ": " + runCatching { text.render(text.approximate(type)) }.getOrNull().orEmpty().ifEmpty { continue })
+        }
+        return out
+    }
+
+    /** Whether [e] is a call of a constructor, its class named there, as `Point(1, 2)` or `shapes.Point(1, 2)`. */
+    private fun constructed(analysis: KotlinIntentions.Analysis, e: KtExpression): Boolean {
+        val call = when (e) {
+            is KtCallExpression -> e
+            is org.jetbrains.kotlin.psi.KtDotQualifiedExpression -> e.selectorExpression as? KtCallExpression
+            else -> null
+        } ?: return false
+        return analysis.function(call) is org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
+    }
+
     /** Whether [e] is a literal: it says nothing of what it is for. */
     private fun literal(e: KtExpression?): Boolean = when (val inner = KtPsiUtil.safeDeparenthesize(e ?: return false)) {
         is KtConstantExpression -> true

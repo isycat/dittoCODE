@@ -434,9 +434,11 @@ private class RustDocumentAnalysis(
                                     // Rested in real time, whatever clock the interface's own coroutines keep.
                                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(HINT_PAUSE_MILLIS) }
                                     val buffer = editor.buffer
-                                    val found = server.parameterHints(file, Place.START, buffer.end) ?: return@collectLatest
+                                    val found = server.hints(file, Place.START, buffer.end) ?: return@collectLatest
                                     if (editor.revision != revision) return@collectLatest
-                                    marks.hints = ditto.ide.code.anchoredHints(found.map { ditto.ide.code.CodeHint(buffer.clamp(it.place), it.text) })
+                                    // A binding given a literal has the literal's own type, plain to see, as RustRover leaves it unsaid.
+                                    val shown = found.filter { !it.type || !givenLiteral(buffer.line(it.place.line), it.place.column) }
+                                    marks.hints = ditto.ide.code.anchoredHints(shown.map { ditto.ide.code.CodeHint(buffer.clamp(it.place), it.text) })
                                 }
                             }
                             // The counts of uses above declarations, asked for once the text rests, and again as it says they changed.
@@ -698,3 +700,11 @@ internal fun offsetIn(text: String, starts: IntArray, place: Place): Int =
 /** The uses as Find Usages lists them. */
 internal fun KotlinColouring.Uses.listed(): Usages =
     Usages(name, byFile.mapKeys { it.key.filePath }, declared.mapKeys { it.key.filePath }, texts.mapKeys { it.key.filePath })
+
+/**
+ * Whether the binding ending at [column] of Rust [line] is given a literal there and nothing more: `= 5;`, `= 1u8;`,
+ * `= 2.5;`, `= "text";`, `= 'c';`, `= true;`.
+ */
+internal fun givenLiteral(line: String, column: Int): Boolean = RUST_LITERAL_GIVEN.matches(line.substring(column.coerceIn(0, line.length)))
+
+private val RUST_LITERAL_GIVEN = Regex("""\s*=\s*(-?[0-9][0-9_]*(\.[0-9_]+)?([eE][+-]?[0-9_]+)?([iu](8|16|32|64|128|size)|f32|f64)?|b?"([^"\\]|\\.)*"|b?'([^'\\]|\\.)+'|true|false)\s*;\s*(//.*)?""")

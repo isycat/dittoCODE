@@ -277,6 +277,23 @@ class RustDocumentTest {
     }
 
     @Test
+    fun aBindingsTypeShowsAfterItsNameButNotWhereAConstructorOrALiteralSaysIt() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let v = vec![1u8];\n    let s = String::new();\n    let n = 5;\n    let total = v.len();\n    let add = |x| x + 1u8;\n    drop((s, n, total, add(2)));\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.renderAsWorkComes("the types after the bindings", said = notes) { document.commands.marks.hints.toList().size >= 3 }
+            val hints = document.commands.marks.hints.toList().map { it.place to it.text }
+            assertEquals(Place(1, 9) to ": Vec<u8>", hints.first { it.first.line == 1 })
+            assertEquals(Place(4, 13) to ": usize", hints.first { it.first.line == 4 })
+            assertEquals(listOf(Place(5, 16) to ": u8"), hints.filter { it.first.line == 5 && it.first.column > 12 }, "the closure's parameter")
+            assertEquals(emptyList(), hints.filter { it.first.line == 2 || it.first.line == 3 }, "String::new() and 5 say their types")
+            scene.save(scene.render(), java.nio.file.Path.of("build/type-hints/rust.png"))
+        }
+    }
+
+    @Test
     fun theNameOfAParameterShowsBeforeItsArgumentAndNotBeforeOneNamedAsIt() {
         Files.writeString(dir.resolve("src/main.rs"), "fn f(width: u32, height: u32) -> u32 {\n    width * height\n}\n\nfn main() {\n    let width = 3;\n    drop(f(width, 4));\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))

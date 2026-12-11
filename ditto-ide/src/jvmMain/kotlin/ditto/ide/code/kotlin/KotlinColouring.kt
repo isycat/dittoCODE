@@ -1219,7 +1219,7 @@ object KotlinColouring {
         kept[editor] = Kept(text, resolved, resolved.others.zip(sourcePaths).toMap(), analysis)
         lastMillis = (System.nanoTime() - started) / 1_000_000
         // Read here, off the interface's thread, with the rest of the analysis, so drawing only draws.
-        val hints = runCatching { KotlinParameterHints.of(resolved) }.getOrDefault(emptyList())
+        val hints = (runCatching { KotlinParameterHints.of(resolved) }.getOrDefault(emptyList()) + runCatching { KotlinParameterHints.types(resolved) }.getOrDefault(emptyList())).sortedBy { it.offset }
         return Colouring(lines, problems, hints, read)
     }
 
