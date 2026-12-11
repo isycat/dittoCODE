@@ -51,14 +51,26 @@ jobs:
               with:
                   ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.commit || github.ref_name) || github.ref_name }}
 
+            # The library is made only of the crate (ditto-ide-native) and the host's build logic (its version in the
+            # catalog, its plugin in settings.gradle.kts): built once for those, then taken as built (an Intel Mac took 7
+            # of a publish's 21 minutes making it again, 12-11).
+            - uses: actions/cache@v4
+              id: native
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ditto-ide-native-${{ matrix.runner }}-${{ hashFiles('ditto-ide-native/**', 'gradle/libs.versions.toml', 'settings.gradle.kts') }}
+
             - uses: actions/setup-java@v4
+              if: steps.native.outputs.cache-hit != 'true'
               with:
                   java-version: '21'
                   distribution: 'temurin'
 
             - uses: gradle/actions/setup-gradle@v4
+              if: steps.native.outputs.cache-hit != 'true'
 
             - name: Native IDE library
+              if: steps.native.outputs.cache-hit != 'true'
               run: ./gradlew :ditto-ide-native:nativeLibrary
 
             - uses: actions/upload-artifact@v4
@@ -86,7 +98,12 @@ jobs:
                   java-version: '21'
                   distribution: 'temurin'
 
+            # The last publish's Gradle home and build cache: a module unchanged since is not built again (the Mac builds
+            # every target cold otherwise, 8 of a publish's 21 minutes, 12-11). The action writes it only on the default
+            # branch unless told, and publishes run from dev.
             - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: false
 
             # Kotlin/Native's compilers and the other systems' sysroots (download.jetbrains.com), the same for one Kotlin.
             - uses: actions/cache@v4
