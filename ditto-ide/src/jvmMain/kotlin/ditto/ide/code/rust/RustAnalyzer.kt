@@ -54,6 +54,18 @@ object RustAnalyzer {
     /** A stretch of a file's text, from [start] to [end]. */
     class Span(val file: Path, val start: Place, val end: Place)
 
+    /** One part of a change rust-analyzer gives across the workspace (a rename's), done in its order. */
+    sealed interface Change {
+        /** [edits] to [file]'s text as it stands at this part, none overlapping, each in the text before any of them. */
+        class Text(val file: Path, val edits: List<Edit>) : Change
+
+        /** The file [from] renamed [to] (a module renamed with its file). */
+        class Moved(val from: Path, val to: Path) : Change
+    }
+
+    /** What rust-analyzer gave for a change: its parts, or [why] it gave none. */
+    class Changes(val parts: List<Change>, val why: String?)
+
     /**
      * One completion rust-analyzer offers: what shows, what it puts in, where the caret goes in it ([caret], the first
      * tab stop of its snippet, selected from [caret] to [caretEnd]), its kind (the protocol's number) and its detail.
@@ -335,6 +347,7 @@ object RustAnalyzer {
                             putJsonObject("synchronization") { put("didSave", true) }
                             putJsonObject("hover") { putJsonArray("contentFormat") { add("markdown"); add("plaintext") } }
                             putJsonObject("definition") { put("linkSupport", false) }
+                            putJsonObject("rename") { put("prepareSupport", true) }
                             putJsonObject("completion") {
                                 putJsonObject("completionItem") {
                                     put("snippetSupport", true)
@@ -350,6 +363,11 @@ object RustAnalyzer {
                             putJsonObject("diagnostic") { put("dynamicRegistration", false); put("relatedDocumentSupport", false) }
                         }
                         putJsonObject("workspace") {
+                            // A rename's edits come in order with the files it renames (a module's), as VS Code takes them.
+                            putJsonObject("workspaceEdit") {
+                                put("documentChanges", true)
+                                putJsonArray("resourceOperations") { add("rename") }
+                            }
                             put("configuration", true)
                             put("workspaceFolders", true)
                             putJsonObject("diagnostics") { put("refreshSupport", true) }
@@ -594,13 +612,13 @@ object RustAnalyzer {
             return Location(fileOf(uri) ?: return null, LanguageServer.place(range["start"]!!))
         }
 
-        /** Where the name at [place] is used across the workspace, its declaration left out; empty where it finds none. */
-        suspend fun references(file: Path, place: Place): List<Span> {
+        /** Where the name at [place] is used across the workspace, with its declaration where [declaration]; empty where it finds none. */
+        suspend fun references(file: Path, place: Place, declaration: Boolean = false): List<Span> {
             if (!started()) return emptyList()
             val asked = buildJsonObject {
                 put("textDocument", document(file))
                 put("position", LanguageServer.position(place))
-                putJsonObject("context") { put("includeDeclaration", false) }
+                putJsonObject("context") { put("includeDeclaration", declaration) }
             }
             val answer = server!!.request("textDocument/references", asked) as? JsonArray ?: return emptyList()
             return answer.mapNotNull { item ->
@@ -608,6 +626,51 @@ object RustAnalyzer {
                 val range = o["range"]?.jsonObject ?: return@mapNotNull null
                 Span(fileOf(o["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null, LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!))
             }
+        }
+
+        /** Why the name at [place] cannot be renamed, as rust-analyzer says it (`textDocument/prepareRename`); null where it can. */
+        suspend fun cannotRename(file: Path, place: Place): String? {
+            if (!started()) return failure ?: "rust-analyzer is not running"
+            val answer = server!!.ask("textDocument/prepareRename", at(file, place)) ?: return "rust-analyzer gave no answer"
+            return answer.error ?: if (answer.result == null || answer.result is JsonNull) "it names nothing rust-analyzer can rename" else null
+        }
+
+        /** The edits renaming what the name at [place] stands for to [newName] across the workspace, its files renamed with it (`textDocument/rename`). */
+        suspend fun rename(file: Path, place: Place, newName: String): Changes {
+            if (!started()) return Changes(emptyList(), failure ?: "rust-analyzer is not running")
+            val asked = buildJsonObject {
+                put("textDocument", document(file))
+                put("position", LanguageServer.position(place))
+                put("newName", newName)
+            }
+            val answer = server!!.ask("textDocument/rename", asked, timeoutMillis = 60_000) ?: return Changes(emptyList(), "rust-analyzer gave no answer")
+            answer.error?.let { return Changes(emptyList(), it) }
+            val edit = answer.result as? JsonObject ?: return Changes(emptyList(), "rust-analyzer found nothing to rename")
+            return Changes(changesOf(edit), null)
+        }
+
+        // A WorkspaceEdit's parts in order: its documentChanges (edits and renames), or its changes (edits alone).
+        private fun changesOf(edit: JsonObject): List<Change> {
+            fun editsOf(items: JsonArray) = items.map { e ->
+                val o = e.jsonObject
+                val r = o["range"]!!.jsonObject
+                Edit(LanguageServer.place(r["start"]!!), LanguageServer.place(r["end"]!!), o["newText"]!!.jsonPrimitive.content)
+            }
+            (edit["documentChanges"] as? JsonArray)?.let { parts ->
+                return parts.mapNotNull { part ->
+                    val o = part as? JsonObject ?: return@mapNotNull null
+                    when (o["kind"]?.jsonPrimitive?.content) {
+                        "rename" -> Change.Moved(fileOf(o["oldUri"]!!.jsonPrimitive.content) ?: return@mapNotNull null, fileOf(o["newUri"]!!.jsonPrimitive.content) ?: return@mapNotNull null)
+                        null -> Change.Text(
+                            fileOf(o["textDocument"]!!.jsonObject["uri"]!!.jsonPrimitive.content) ?: return@mapNotNull null,
+                            editsOf(o["edits"]?.jsonArray ?: return@mapNotNull null),
+                        )
+                        // Files made or deleted: none that a rename gives, and asked for by no capability.
+                        else -> null
+                    }
+                }
+            }
+            return (edit["changes"] as? JsonObject).orEmpty().mapNotNull { (uri, edits) -> Change.Text(fileOf(uri) ?: return@mapNotNull null, editsOf(edits.jsonArray)) }
         }
 
         /** What it offers to complete at [place], in its own order. */

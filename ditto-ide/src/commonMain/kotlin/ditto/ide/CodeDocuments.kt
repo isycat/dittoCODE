@@ -508,13 +508,25 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * says, what was written saved and an edit made meanwhile still unsaved.
      */
     fun savedAs(document: CodeDocument, file: FilePath, text: String) {
-        val normal = file
-        val root = host.root
-        moved(document, if (normal.startsWith(root)) normal.relativeTo(root) else normal.shown, normal)
+        moved(document, shownPath(file), file)
         document.untitled = false
         document.saved = lines(text)
-        watched[document] = Stamp.of(normal)
+        watched[document] = Stamp.of(file)
         document.relanguage()
+    }
+
+    /** [file] as a document shows it: from the project's root where it is in it. */
+    private fun shownPath(file: FilePath): String = if (file.startsWith(host.root)) file.relativeTo(host.root) else file.shown
+
+    /**
+     * [document]'s file was renamed [file] (a refactoring renamed it, [MovedFile]): the document is [file]'s from now on,
+     * its unsaved text kept, read in the language [file]'s name says.
+     */
+    internal fun renamedTo(document: CodeDocument, file: FilePath) {
+        val language = document.file.extension != file.extension
+        moved(document, shownPath(file), file)
+        watched.updateIfPresent(document) { Stamp.of(file) }
+        if (language) document.relanguage()
     }
 
     /** [document] moved: shown as [path] from now on, its file [file]. */

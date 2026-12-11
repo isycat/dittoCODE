@@ -138,6 +138,68 @@ class RustDocumentTest {
         }
     }
 
+    // Shift+F6 at [at] in [document], [newName] typed over the name at every use here, then Enter; done once [done].
+    private fun renameInPlace(document: CodeDocument, at: Place, newName: String, done: () -> Boolean) {
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            // Loading gives the scene no work of its own to wake it: waited for as it comes.
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+            ditto.ide.code.onUi { document.editor.selectOne(at) }
+            scene.key(java.awt.event.KeyEvent.VK_F6, java.awt.event.InputEvent.SHIFT_DOWN_MASK)
+            scene.renderAsWorkComes("the uses here selected", said = notes) { document.editor.selections.size > 1 || document.editor.selections.any { !it.empty } }
+            scene.type(newName)
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderAsWorkComes("renamed", said = notes, done = done)
+        }
+    }
+
+    @Test
+    fun renameInPlaceRenamesAStructInEveryFileAsOneStep() {
+        Files.writeString(dir.resolve("src/main.rs"), "mod other;\n\npub struct Point {\n    pub x: i32,\n}\n\nfn main() {\n    let p: Point = Point { x: 1 };\n    other::show(&p);\n}\n")
+        Files.writeString(dir.resolve("src/other.rs"), "use crate::Point;\n\npub fn show(p: &Point) -> i32 {\n    p.x\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val editor = document.editor
+        renameInPlace(document, Place(2, 12), "Spot") { Files.readString(dir.resolve("src/other.rs")).contains("Spot") }
+        assertEquals("pub struct Spot {", editor.buffer.line(2))
+        assertEquals("    let p: Spot = Spot { x: 1 };", editor.buffer.line(7))
+        assertEquals("use crate::Spot;\n\npub fn show(p: &Spot) -> i32 {\n    p.x\n}\n", Files.readString(dir.resolve("src/other.rs")))
+        // One step, here and in the file on disk: undone from here, both are as they were.
+        ditto.ide.code.onUi { editor.undo.undo() }
+        assertEquals("pub struct Point {", editor.buffer.line(2))
+        assertEquals("    let p: Point = Point { x: 1 };", editor.buffer.line(7))
+        assertTrue(Files.readString(dir.resolve("src/other.rs")).startsWith("use crate::Point;"))
+    }
+
+    @Test
+    fun renameInPlaceOfAFieldKeepsAShorthandInitialisersValue() {
+        Files.writeString(dir.resolve("src/main.rs"), "struct Point {\n    x: i32,\n}\n\nfn main() {\n    let x = 1;\n    let p = Point { x };\n    let _ = p.x;\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val editor = document.editor
+        renameInPlace(document, Place(1, 4), "width") { editor.buffer.line(7).contains("width") }
+        assertEquals("    width: i32,", editor.buffer.line(1))
+        assertEquals("    let x = 1;", editor.buffer.line(5))
+        assertEquals("    let p = Point { width: x };", editor.buffer.line(6), "as rust-analyzer gives it")
+        assertEquals("    let _ = p.width;", editor.buffer.line(7))
+    }
+
+    @Test
+    fun renameInPlaceOfAModuleRenamesItsFile() {
+        Files.writeString(dir.resolve("src/main.rs"), "mod other;\n\nfn main() {\n    other::show();\n}\n")
+        Files.writeString(dir.resolve("src/other.rs"), "pub fn show() {}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val editor = document.editor
+        renameInPlace(document, Place(0, 5), "shown") { Files.exists(dir.resolve("src/shown.rs")) }
+        assertEquals("mod shown;", editor.buffer.line(0))
+        assertEquals("    shown::show();", editor.buffer.line(3))
+        assertTrue(!Files.exists(dir.resolve("src/other.rs")))
+        assertEquals("pub fn show() {}\n", Files.readString(dir.resolve("src/shown.rs")))
+        // Undone, the file has its old name again.
+        ditto.ide.code.onUi { editor.undo.undo() }
+        assertEquals("mod other;", editor.buffer.line(0))
+        assertTrue(Files.exists(dir.resolve("src/other.rs")) && !Files.exists(dir.resolve("src/shown.rs")))
+    }
+
     @Test
     fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
         val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))

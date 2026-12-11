@@ -33,7 +33,7 @@ class LanguageServer(
 ) : AutoCloseable {
     private val output: OutputStream = process.outputStream
     private val ids = AtomicInteger()
-    private val waiting = ConcurrentHashMap<Int, CompletableDeferred<JsonElement?>>()
+    private val waiting = ConcurrentHashMap<Int, CompletableDeferred<Answer?>>()
 
     /** Why the server stopped, once it has; null while it runs. */
     @Volatile
@@ -61,11 +61,19 @@ class LanguageServer(
     /** The last lines it wrote to its standard error. */
     fun errorTail(): String = synchronized(errors) { errors.toString().trim().lines().takeLast(5).joinToString("\n") }
 
+    /** A server's answer: its [result], or the [error] it answered with instead (its message). */
+    class Answer(val result: JsonElement?, val error: String?)
+
     /** Asks [method] of the server and waits for its answer, at most [timeoutMillis]; null where it gave none in time or failed. */
-    suspend fun request(method: String, params: JsonElement?, timeoutMillis: Long = 30_000): JsonElement? {
+    suspend fun request(method: String, params: JsonElement?, timeoutMillis: Long = 30_000): JsonElement? =
+        // An error answers as null: the feature that asked shows nothing, as VS Code's do.
+        ask(method, params, timeoutMillis)?.takeIf { it.error == null }?.result
+
+    /** Asks [method] of the server and waits for its answer, an error's message included, at most [timeoutMillis]; null where it gave none in time. */
+    suspend fun ask(method: String, params: JsonElement?, timeoutMillis: Long = 30_000): Answer? {
         if (stopped != null) return null
         val id = ids.incrementAndGet()
-        val answer = CompletableDeferred<JsonElement?>()
+        val answer = CompletableDeferred<Answer?>()
         waiting[id] = answer
         // Stopped as it was asked: answered now, not at the time limit.
         if (stopped != null) { waiting.remove(id); return null }
@@ -155,8 +163,8 @@ class LanguageServer(
             id != null -> {
                 val key = (id as? JsonPrimitive)?.intOrNull ?: return
                 val answer = waiting.remove(key) ?: return
-                // An error answers as null: the feature that asked shows nothing, as VS Code's do.
-                answer.complete(if (message["error"] != null) null else message["result"])
+                val error = message["error"] as? JsonObject
+                answer.complete(Answer(message["result"], error?.let { (it["message"] as? JsonPrimitive)?.content ?: "error" }))
             }
         }
     }

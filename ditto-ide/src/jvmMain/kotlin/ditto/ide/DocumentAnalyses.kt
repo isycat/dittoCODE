@@ -87,7 +87,7 @@ private class KotlinDocumentAnalysis(
 ) : DocumentAnalysis {
     private val editor: CodeEditor = document.editor
     private val completion = KotlinCompletion(editor, document, documents, scope)
-    private val renaming = KotlinRename(editor, document, documents, scope)
+    private val renaming = InPlaceRename(editor, document, documents, scope, KotlinRename(editor, document, documents, scope))
     private val introduce = KotlinIntroduceVariableUi(editor, document, documents, scope)
     private val extract = KotlinExtractFunctionUi(editor, document, documents, scope)
     private val inlining = KotlinInlineUi(editor, document, documents, scope)
@@ -211,15 +211,7 @@ private class KotlinDocumentAnalysis(
 
     @Composable
     override fun Status() {
-        renaming.renaming?.let { renaming ->
-            Spacer(Modifier.width(10.dp))
-            val others = renaming.elsewhere.size
-            Label(
-                if (others == 0) "Renaming {name}: Enter renames it in this file, Esc here only".loc("name" to renaming.oldName)
-                else "Renaming {name}: Enter renames it in {count} other file too, Esc here only".loc(others, "Renaming {name}: Enter renames it in {count} other files too, Esc here only", "name" to renaming.oldName),
-                style = Theme.type.small, color = Theme.colors.textSecondary,
-            )
-        }
+        renaming.Status()
         introduce.naming?.let { naming ->
             Spacer(Modifier.width(10.dp))
             Label(
@@ -305,7 +297,7 @@ private class KotlinDocumentAnalysis(
     override fun onBlur() = intentions.close()
 }
 
-/** Rust, as rust-analyzer analyses it: its problems as it publishes them, completion, hover and go to definition. */
+/** Rust, as rust-analyzer analyses it: its problems as it publishes them, completion, hover, go to definition, Find Usages and Rename. */
 private class RustDocumentAnalysis(
     private val document: CodeDocument,
     private val documents: CodeDocuments,
@@ -314,10 +306,12 @@ private class RustDocumentAnalysis(
 ) : DocumentAnalysis {
     private val editor: CodeEditor = document.editor
     private val completion = RustCompletion(editor, document, scope)
+    private val renaming = InPlaceRename(editor, document, documents, scope, RustRename(editor, document, documents, scope))
 
     @Composable
     override fun Run() {
         LaunchedEffect(completion) { completion.follow() }
+        LaunchedEffect(renaming) { renaming.follow() }
         LaunchedEffect(editor, document.file) {
             val file = document.file.path
             var said: String? = null
@@ -365,7 +359,7 @@ private class RustDocumentAnalysis(
         }
     }
 
-    override fun key(event: KeyEvent): Boolean = completion.key(event)
+    override fun key(event: KeyEvent): Boolean = completion.key(event) || renaming.key(event)
 
     override fun typed(text: String) = completion.typed(text)
 
@@ -375,7 +369,9 @@ private class RustDocumentAnalysis(
     override fun Popups(layout: CodeLayoutInfo) = completion.Popup(layout)
 
     @Composable
-    override fun Status() {}
+    override fun Status() = renaming.Status()
+
+    override val rename: () -> Unit = { renaming.start() }
 
     /** Goes to where the Rust name at a place is declared, as rust-analyzer finds it: here, in another file, or in a crate's source. */
     override val goToDefinition: (Place) -> Unit = { place ->
@@ -494,14 +490,14 @@ private class SlangDocumentAnalysis(
 }
 
 // Where each line of a text starts.
-private fun lineStarts(text: String): IntArray {
+internal fun lineStarts(text: String): IntArray {
     val starts = ArrayList<Int>().apply { add(0) }
     text.forEachIndexed { i, c -> if (c == '\n') starts += i + 1 }
     return starts.toIntArray()
 }
 
 // The offset of a place (its column in UTF-16 units, as a language server's) in a text.
-private fun offsetIn(text: String, starts: IntArray, place: Place): Int =
+internal fun offsetIn(text: String, starts: IntArray, place: Place): Int =
     if (place.line >= starts.size) text.length else (starts[place.line] + place.column).coerceAtMost(text.length)
 
 /** The uses as Find Usages lists them. */

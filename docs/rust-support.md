@@ -18,7 +18,7 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 | A build that cannot run (toolchain older than `rust-version`, a failing build script, a manifest Cargo cannot read) | a status item: "Failed to load workspaces", "refer to the logs" | Cargo's output in its build window | its one cause, once, as a terminal says it; no error follows (IDE-102) | same |
 | Hover, go to definition, completion | yes | yes | yes | yes |
 | Find Usages | yes | yes | Alt+F7, Kotlin's list, rust-analyzer's references (IDE-104) | same |
-| Rename | yes, a dialog | yes, in place | no | in place, as Kotlin's Shift+F6 (IDE-105) |
+| Rename | yes, a dialog | yes, in place | in place, as Kotlin's Shift+F6, rust-analyzer's edits, a module's file renamed with it (IDE-105) | same |
 | Actions and quick fixes (Alt+Enter, the bulb) | yes | yes | no | Kotlin's list and bulb (IDE-106) |
 | Extract function, introduce variable, inline | yes (assists) | yes | no | Kotlin's keys (IDE-107) |
 | Parameter names before arguments | yes | yes | no | as Kotlin's (IDE-108) |
@@ -69,6 +69,10 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - Completion takes rust-analyzer's snippets with `completion.callable.snippets = add_parentheses`: the caret goes
   to the first tab stop, its text selected.
 - `RustCompletion.kt` is the completion popup, as Kotlin's.
+- Rename (`RustRename.kt`) is Kotlin's in-place rename (`InPlaceRename.kt`) with rust-analyzer behind it: its
+  `prepareRename` says whether the name can be renamed, the carets go on its references in the file, and Enter puts the
+  old name back and applies `textDocument/rename`'s edits, in order, a module's file renamed with it, as one step undone
+  from any file it changed. Its edits are the truth: a shorthand field `Foo { x }` renamed becomes `Foo { y: x }`.
 
 ## Where rust-analyzer comes from
 
