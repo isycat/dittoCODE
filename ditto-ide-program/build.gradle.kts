@@ -22,6 +22,11 @@ kotlin {
             linkTaskProvider.configure { enabled = System.getProperty("os.name").startsWith("Windows") }
         }
     }
+    // On Windows the program is also a library, which the single-file launcher runs in its own process (toolkit_program_main).
+    mingwX64().binaries.sharedLib(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)) {
+        baseName = "ditto-ide"
+        linkTaskProvider.configure { enabled = System.getProperty("os.name").startsWith("Windows") }
+    }
 
     sourceSets {
         commonMain.dependencies {
@@ -54,7 +59,7 @@ interface BesideOperations {
 }
 val ideFiles = rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
-    binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>().configureEach {
+    binaries.matching { it is org.jetbrains.kotlin.gradle.plugin.mpp.Executable || it is org.jetbrains.kotlin.gradle.plugin.mpp.SharedLibrary }.configureEach {
         val executable = this
         linkTaskProvider.configure {
             val directory = executable.outputDirectory
