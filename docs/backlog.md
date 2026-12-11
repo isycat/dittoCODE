@@ -64,6 +64,17 @@ blocks, lands and is built.
   spec: 'Found 12-10 by IDE-96''s check on her PC: ditto-ide-oniguruma/src/onigurumaNative/kotlin/ditto/ide/textmate/Oniguruma.native.kt, 48 errors from "Unresolved reference ''onig''" (lines 3-5). The directory is added to each native target''s main; the model now gives the cinterop klib (9c136b4) but the file is not analysed with it (the klib may be missing until built, or the directory not matched to the compilation).'
   accept: '--check-resolution of the dittoCODE directory: 0 errors in Oniguruma.native.kt, on her installed exe.'
   notes: 'Cause (tested): the 49 errors left after IDE-97 are code compiled against files a build task makes, absent in a checkout not yet built: Oniguruma.kt against onigurumaMachine''s classes (built in the cloud, its error went), Oniguruma.native.kt against its cinterop klib. Fix (coordinator approved 12-10, terminal-like): the model names each file of an analysed compilation''s classpath that a task of the project makes and that is not its code''s classes or jars (make lines, from the classpath collections'' build dependencies: no module named); after a read (or on open where any is missing) GradleBuilds runs those tasks on a thread of its own, after the start, in a low-priority Gradle daemon (org.gradle.priority=low: nice 10) on half the cores, with --continue; the files compiled against them wait as resolving, then are analysed again (a new environment per make). A directory given to several native targets'' sets is read as the host target''s. Fixture app compiled against a Sync task''s output: unresolved before, 0 after. Cloud check of dittoCODE: onigurumaMachine made, Oniguruma.kt 0; the cinterop fails here only on download.jetbrains.com (blocked), shown as the build''s failure. Left: her PC (cinterop made, Oniguruma.native.kt 0, added time warm). Her PC 12-10, exe ce62db8b on D:\w\dittoCODE: cold (cinterop not made) Gradle read 169.7 s (IDE-96''s read 43.8 s; other sessions'' builds ran meanwhile), cinterop and generated classes made, 445 files 0 errors; warm read 23.8 s, 0 errors.'
+- id: IDE-99
+  title: Publishing is all or nothing
+  area: ide
+  status: in-progress
+  owner: this project
+  priority: P0
+  difficulty: 2
+  model: sonnet
+  files: .github/workflows/publish.yml, build.gradle.kts, scripts/publication-check.py, scripts/published-artifacts.txt
+  spec: 'ella 12-11: "That can NEVER happen". The 0.7.0 publish uploaded ditto-ide but not ditto-ide-module (native targets built empty) and the repository refuses the version a second time. Every artifact and variant of every system is built into a local stage and checked before any upload (promised list, files named by each .module present, non-empty, archives with content, version not yet on the repository); after the upload every artifact''s maven-metadata.xml must list the version and every file must be served byte for byte as staged. Same in the editor module host.'
+  accept: 'A dry-run dispatch builds and checks the stage and uploads nothing; a publish that misses any artifact fails before the first upload; after a publish each artifact is verified on repo.isycat.com.'
 - id: IDE-95
   title: Publish ditto-ide-module 0.7.0 on editor module host 0.12.0
   area: ide

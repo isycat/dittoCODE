@@ -32,6 +32,11 @@ on:
                 options:
                     - public
                     - private
+            dry_run:
+                description: 'Build and check every artifact, upload nothing'
+                required: false
+                type: boolean
+                default: false
 
 jobs:
     natives:
@@ -116,18 +121,50 @@ jobs:
                   path: natives
                   merge-multiple: true
 
-            - name: Publish
+            # All or nothing: every artifact of every target is built and checked in a local stage before the first byte is
+            # uploaded, and the repository is checked after it. A version the repository has half of cannot be published
+            # again (it refuses a second upload), so nothing may reach it that is not whole.
+            - name: Version and visibility
               env:
                   RAW_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
                   VISIBILITY: ${{ github.event_name == 'workflow_dispatch' && inputs.visibility || 'public' }}
+              run: |
+                  # Strip 'release-' prefix if present
+                  echo "VERSION=${RAW_VERSION#release-}" >> "$GITHUB_ENV"
+                  if [ "$VISIBILITY" = "private" ]; then
+                    echo "REPO=IsycatPrivate" >> "$GITHUB_ENV"
+                    echo "REPO_URL=https://repo.isycat.com/private" >> "$GITHUB_ENV"
+                  else
+                    echo "REPO=Isycat" >> "$GITHUB_ENV"
+                    echo "REPO_URL=https://repo.isycat.com" >> "$GITHUB_ENV"
+                  fi
+
+            - name: Build every artifact into the stage, nothing uploaded
+              run: |
+                  ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$VERSION" publicationManifest publishAllPublicationsToStageRepository
+
+            - name: Check the promised artifacts are the ones built, whole, and not yet published
+              env:
                   ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
               run: |
                   if [ -z "$ISYCAT_REPO_MASTER_TOKEN" ]; then
                     echo "::error::The ISYCAT_REPO_MASTER_TOKEN secret is not set for this repository"
                     exit 1
                   fi
-                  # Strip 'release-' prefix if present
-                  CLEAN_VERSION="${RAW_VERSION#release-}"
-                  if [ "$VISIBILITY" = "private" ]; then REPO=IsycatPrivate; else REPO=Isycat; fi
-                  echo "Publishing $CLEAN_VERSION to $REPO"
-                  ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$CLEAN_VERSION" "publishAllPublicationsTo${REPO}Repository"
+                  python3 scripts/publication-check.py expected scripts/published-artifacts.txt build/publication-manifest.txt
+                  python3 scripts/publication-check.py stage build/publication-manifest.txt build/stage
+                  python3 scripts/publication-check.py absent build/publication-manifest.txt "$REPO_URL"
+
+            - name: Upload the checked stage
+              if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+              env:
+                  ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
+              run: |
+                  echo "Publishing $VERSION to $REPO"
+                  ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$VERSION" "publishAllPublicationsTo${REPO}Repository"
+
+            - name: Check the repository serves every artifact at the version, as staged
+              if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+              env:
+                  ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
+              run: python3 scripts/publication-check.py remote build/publication-manifest.txt build/stage "$REPO_URL"

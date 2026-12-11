@@ -1,0 +1,33 @@
+# The artifacts (group com.isycat) one Publish uploads, each or none: the build's publications must be exactly these
+# (scripts/publication-check.py expected). A module or target added or dropped changes this file in the same commit.
+ditto-ide
+ditto-ide-jvm
+ditto-ide-linuxx64
+ditto-ide-mingwx64
+ditto-ide-macosarm64
+ditto-ide-module
+ditto-ide-module-jvm
+ditto-ide-module-linuxx64
+ditto-ide-module-mingwx64
+ditto-ide-module-macosarm64
+ditto-ide-textmate
+ditto-ide-textmate-jvm
+ditto-ide-textmate-linuxx64
+ditto-ide-textmate-mingwx64
+ditto-ide-textmate-macosarm64
+ditto-ide-oniguruma
+ditto-ide-oniguruma-jvm
+ditto-ide-oniguruma-linuxx64
+ditto-ide-oniguruma-mingwx64
+ditto-ide-oniguruma-macosarm64
+ditto-ide-services
+ditto-ide-services-jvm
+ditto-ide-services-linuxx64
+ditto-ide-services-mingwx64
+ditto-ide-services-macosarm64
+ditto-commonmark
+ditto-commonmark-jvm
+ditto-commonmark-linuxx64
+ditto-commonmark-mingwx64
+ditto-commonmark-macosarm64
+ditto-ide-native

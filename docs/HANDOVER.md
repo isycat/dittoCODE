@@ -128,6 +128,14 @@ her before publishing our own libraries (host, compose, ditto-ide); if auto mode
 already told us not to ask ("yes stop asking this shit", 12-10 13:43). repo.isycat.com refuses republishing an
 existing version (HTTP 400): bump the version.
 
+A publish is all or nothing (IDE-99; 0.7.0 went out without ditto-ide-module, and the repository cannot take that version
+again). The workflow builds every artifact of every target into `build/stage` first (`publishAllPublicationsToStageRepository`),
+and `scripts/publication-check.py` fails the run before any upload when a promised artifact (`scripts/published-artifacts.txt`,
+changed in the same commit as a module or target added or dropped) is not built, a file its metadata names is missing, empty or
+holds nothing, or the version already exists. After the upload it fetches every artifact's `maven-metadata.xml` and files from
+repo.isycat.com and fails unless each lists the version and serves the staged bytes. Dispatch with `-f inputs[dry_run]=true`
+to run everything but the upload.
+
 | Artifact | Dispatch | Needs |
 |---|---|---|
 | host modules + plugins (`editor-module-*`, `toolkit-*`, `com.isycat.native`, `com.isycat.packaging`) | `gh api -X POST repos/isycat/ditto-editor-module-host/actions/workflows/publish.yml/dispatches -f ref=dev -f inputs[version]=X -f inputs[commit]=<sha> -f inputs[what]=modules` | a green Build run on that exact commit (it refuses otherwise); about 14 min |
