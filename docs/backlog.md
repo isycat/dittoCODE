@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-121 on 12-11), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-123 on 12-11), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -559,6 +559,17 @@ blocks, lands and is built.
   spec: 'Found 12-11 while building Go to Symbol: the field passed the host TextInput live = true with selection = the whole query, which TextInput applies again at every change of the value, so after each letter the query was selected and the next letter replaced it.'
   accept: 'Letters typed one after another, a frame between them, add up to the query (ProjectFindTypingTest, failing before the fix).'
   progress: '12-11: the field selects what was looked for last as it takes the keyboard (selectOnFocus), not at each key. Left: her PC.'
+- id: IDE-123
+  title: '"dittoCODE closed unexpectedly" on every launch'
+  area: ide
+  status: in-progress
+  owner: thread "Fix false closed-unexpectedly card" (12-11)
+  priority: P0
+  difficulty: 2
+  model: opus
+  deps: none
+  spec: 'ella 12-11: every launch shows the card for a run that ended just now. Cause (tested): every report since 12-10 is the install loop''s warm run (directory D:\w\zz-scratch\installs), which starts the installed exe with --off-screen and stops it outright once it has started; its crash session sat in her apps\crashes\ide and her next launch reported it. An off-screen run is a check''s, never hers, and keeps nothing of hers (preferences, opening timings): its crash reports neither.'
+  accept: 'A run ended outright is reported as the next opens; one off the screen ended outright leaves nothing in the crash reports (IdeCrashReportsTest, failing before the fix). On her PC: after an install and its warm run, her launch shows no card.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide
