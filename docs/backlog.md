@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-128 on 12-11), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-129 on 12-11), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -71,6 +71,17 @@ blocks, lands and is built.
   accept: 'Beside GitHub''s at 1000 px: each link''s underline on the same pixel rows.'
   progress: '12-11: pushed 791cbaa. Underline on the same pixel row as Chromium''s under GitHub''s HTML at 1000 px. Ctrl over a link in the live view no longer draws a second line (the hand remains). Built: her installed exe (511e43e) drew the compost README off-screen with both tables and their pictures in place.'
   landed: 791cbaa
+- id: IDE-129
+  title: dittoCODE's own colours over the host's theme base, on every surface
+  area: ide
+  status: in-progress
+  priority: P1
+  difficulty: 2
+  model: opus
+  deps: host 80a5830 (theme keeps the colours provided around it), 6435b40 (EditorProgram.colors), f9206ef (native bar icon); published host version
+  spec: 'ella 12-11: the host repainted its blue over every window, menu, popup and dialog; it is fixed on host dev (the theme is a base that keeps a program''s colours). Move dittoCODE onto the newest published host, put its own theme, colours and icon on the base, check every surface (title bar, menus, popups, dialogs, settings) for host blue or moonshine colours, and add a test that fails where a host default colour shows where dittoCODE sets its own. dittoCODE''s own colours: its logo purple (#9085E9) for the accent family, the base''s greys kept (decision card 12-11, recommended option).'
+  accept: 'IdeColoursTest: the start page, the window with code, its menu, quick search, Find in Files, the save prompt and every Preferences page show none of the base''s accent, strong accent, selection or focus colours, and the same surfaces in the base do; native bar shows the dittoCODE mark; checked in her installed exe.'
+  progress: '12-11: dittoCODE side ready against host dev (DittoCodeBrand.colors, ideProgram, ditto Dark caret/selection/brackets, IdeColoursTest passing); host commits 6435b40 and f9206ef on host branch claude/project-thread-613itd, waiting to land on host dev and be published.'
 - id: IDE-113
   title: A Kotlin script of a definition on its project's classpath (.dota.xml.kts) resolves
   area: ide
