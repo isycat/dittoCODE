@@ -6,7 +6,6 @@ import toolkit.files.filePath
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Place
 import ditto.ide.code.rust.RustAnalyzer
-import ditto.ide.code.rust.RustFormat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
@@ -26,8 +25,7 @@ class RustDocumentTest {
 
     @BeforeEach
     fun fixture() {
-        val version = runCatching { ProcessBuilder(RustFormat.tool("rust-analyzer"), "--version").apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start().let { it.waitFor(); it.exitValue() } }.getOrDefault(-1)
-        Assumptions.assumeTrue(version == 0, "the toolchain has rust-analyzer")
+        Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".")) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
         dir = Files.createTempDirectory("rust-document")
         Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
         Files.createDirectories(dir.resolve("src"))

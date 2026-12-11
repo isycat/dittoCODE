@@ -25,14 +25,15 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         // The modules this publish is about: from the stage alone, so a resolution never falls back on an earlier release.
-        exclusiveContent {
-            forRepository { maven(uri(stage)) }
-            filter { includeModuleByRegex("com\\.isycat", "ditto-.*") }
+        maven(uri(stage)) {
+            content { includeModuleByRegex("com\\.isycat", "ditto-.*") }
         }
         // The host and toolkit they stand on, as published.
-        exclusiveContent {
-            forRepository { maven("https://repo.isycat.com") }
-            filter { includeGroupAndSubgroups("com.isycat") }
+        maven("https://repo.isycat.com") {
+            content {
+                includeGroupAndSubgroups("com.isycat")
+                excludeModuleByRegex("com\\.isycat", "ditto-.*")
+            }
         }
         exclusiveContent {
             forRepository { google() }

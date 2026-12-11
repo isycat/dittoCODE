@@ -1,2 +1,4 @@
 # What a release may stop offering, each line: artifact feature, then # why. A feature a release lost without a line here fails the publish
 # (scripts/publication-check.py keeps). Features are capability:..., file:... or target:..., as that command prints them.
+ditto-ide capability:-test-fixtures moved-to ditto-ide-test-fixtures  # efc175b: the fixtures are their own artifact since ditto-ide became multiplatform
+ditto-ide file:-test-fixtures.jar moved-to ditto-ide-test-fixtures  # the same; the new jar must hold every file the old one did

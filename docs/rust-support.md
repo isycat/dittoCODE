@@ -13,7 +13,7 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 
 | Feature | VS Code + rust-analyzer | RustRover | dittoCODE now | dittoCODE goal (row) |
 |---|---|---|---|---|
-| Problems as you type | rust-analyzer's own | its own engine, false ones included | syntax only (measured) | type errors as you type, only what the compiler confirms (IDE-101) |
+| Problems as you type | rust-analyzer's own, false ones included | its own engine, false ones included | rust-analyzer's own, those the compiler refutes hidden (IDE-101) | same |
 | Problems of `cargo check` | on save | on save | on save | on save |
 | A build that cannot run (toolchain older than `rust-version`, a failing build script) | not yet measured | not yet measured | not yet measured | its one cause, as a terminal says it (IDE-102) |
 | Hover, go to definition, completion | yes | yes | yes | yes |
@@ -27,13 +27,13 @@ project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.
 | Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | grammar only | the theme's semantic colours (IDE-111) |
 | The native program | n/a | n/a | none | the same, rust-analyzer run by the native program (HOST-CHILD-PROCESS, IDE-103) |
 
-Measured 12-11 (cloud, 4 cores). `rust-analyzer diagnostics` (its command line, every check on) gives 123 errors on
-compost with toolchain 1.99.1 where `cargo check` gives none (117 in compost-winit's X11 code: a glob import's `None`
-read where an explicit import wins), and 17,436 with 1.97 (compost needs 1.98). The editor does not show those: through
-dittoCODE's client (as through VS Code's) rust-analyzer published no semantic errors as files open or change, only
-syntax errors; the errors shown are `cargo check`'s. So today Rust's type errors arrive only on save; what a check that
-cannot run (1.97) shows is IDE-102's first step. Why rust-analyzer publishes none as you type is IDE-101's first step; the editor's own count
-on compost is IDE-100's.
+Measured 12-11 (cloud, 4 cores, the editor's own requests: every file opened as dittoCODE opens it). With the
+toolchain's rust-analyzer (1.97 to 1.100.1) no type error shows until a save runs `cargo check`. With the shipped one,
+compost's workspace shows 0 errors and compost-winit (its own workspace) 112, every one false: `cargo check` gives
+none (111 a glob import's `None` read where an explicit import of `Option::None` wins, 1 a cast). IDE-101 step 2 hides
+errors the compiler refutes. rust-analyzer's command line (`rust-analyzer diagnostics`, every check on) gives 123 on
+compost with 1.99.1 and 17,436 with 1.97, which compost does not support (it needs 1.98): what the editor shows for a
+build that cannot run is IDE-102's.
 
 Speed (IDE-112): hover, definition and completion are rust-analyzer's own requests; dittoCODE adds nothing measurable
 (one JSON message each way) and edits go as incremental changes. Measured and written here: the workspace's load and
@@ -47,18 +47,34 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - `code/rust/RustAnalyzer.kt`: one rust-analyzer per Cargo workspace, started as its first file opens and asked to
   exit with the IDE (a shutdown hook; its input closes with the IDE's process otherwise). UTF-16 positions, which
   are Kotlin string indices. `experimental/serverStatus` says when the workspace is loaded.
+- Its own problems are asked for (LSP 3.17 `textDocument/diagnostic`, as VS Code's client asks) as a file opens, 50 ms
+  after an edit, and for every open file at its `workspace/diagnostic/refresh`; `cargo check`'s are those it publishes.
+  A file shows both; where both report an error over the same code, the compiler's words are kept. Published alone, a
+  file opened before the workspace loaded never got rust-analyzer's own problems until an edit (tested 12-11).
+- Zero false errors (`CompilerChecked`): the compiler is the truth. rust-analyzer's own error is refuted where the
+  compiler compiled the file clean as it is on disk and the editor's text is that: rustc writes each crate's dep-info
+  (`<target>/debug/deps/*.d`, every file it read) on each check and its `.rmeta` only when the crate compiles, so a
+  crate whose `.rmeta` is newer than every file it read compiled clean with them (Cargo's own freshness rule; a
+  crate with any error keeps an older one, so no error of a crate that does not compile is refuted). A refuted error
+  stays hidden while its code is unedited, moving with edits elsewhere; once its code is edited it shows again until
+  a check reads it. The compiler's own errors always show. compost-winit 12-11: 112 errors to 0.
 - Completion takes rust-analyzer's snippets with `completion.callable.snippets = add_parentheses`: the caret goes
   to the first tab stop, its text selected.
 - `RustCompletion.kt` is the completion popup, as Kotlin's.
 
 ## Where rust-analyzer comes from
 
-- The project's toolchain's own (`rust-analyzer --version` run in the workspace, so its rust-toolchain file picks it),
-  matched to its compiler.
-- Else the one dittoCODE ships: release 2026-12-07, fetched by `:ditto-ide-app:rustAnalyzer` for the platform it is
-  packaged on, its SHA-256 checked against the pinned one, put in the app directory beside the jars and named by
-  `-Dditto.ide.rustAnalyzer=$APPDIR/rust-analyzer`. Its notice is in THIRD-PARTY-NOTICES.txt. rustup leaves
-  rust-analyzer out of its default profile, so most people have no toolchain copy: with this, nothing but cargo is needed.
+- The one dittoCODE ships, as VS Code's extension runs the one it ships, whatever the toolchain: release 2026-12-07,
+  fetched by `:ditto-ide:rustAnalyzer` for the platform it is built on, its SHA-256 checked against the pinned one, put
+  in the app directory beside the jars and named by `-Dditto.ide.rustAnalyzer=$APPDIR/rust-analyzer`; the tests run on
+  it too. Its notice is in THIRD-PARTY-NOTICES.txt.
+- Not the toolchain's first: rustup's copy lags rust-analyzer's releases by months, and every one up to 1.100.1 (the
+  stable toolchain on 12-11) publishes no errors of its own once the workspace's build scripts have run (its
+  `fetch_semantic` test was inverted; fixed in its 2026-11-02 release), so errors came only from `cargo check` on save.
+  Tested 12-11: ErrorsAsYouTypeTest fails on the toolchain's 1.97 and passes on the shipped one.
+- Macros are expanded by the toolchain's own proc-macro server (`libexec/rust-analyzer-proc-macro-srv`, in rustup's
+  rustc component), which rust-analyzer finds in the toolchain, so they match its compiler either way.
+- The toolchain's own only in a dittoCODE run from its build without the shipped one.
 
 ## Tests
 
@@ -66,4 +82,7 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - `RustDocumentTest`: the editor panel on that fixture: problems show and go once fixed and saved; completion puts a
   call in with the caret between its parentheses.
 - `SnippetTest`: snippets read as text and caret.
-- They are left out where the toolchain has no rust-analyzer.
+- `ErrorsAsYouTypeTest`: a type error typed, never saved, shows (rust-analyzer's own reading, not `cargo check`'s).
+- `CompilerTruthTest`: an error rust-analyzer misreads (the glob `None`) goes once checked, stays gone after an edit
+  elsewhere, shows again once its code is edited. `CompilerCheckedTest`: a crate is clean only while it compiles.
+- They run on the shipped rust-analyzer; left out where there is none.

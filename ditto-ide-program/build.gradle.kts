@@ -36,6 +36,7 @@ kotlin {
         }
         nativeMain.dependencies {
             implementation(libs.editor.module.frame)
+            implementation(libs.toolkit.shell)
         }
         jvmMain.dependencies {
             implementation(libs.compose.foundation)

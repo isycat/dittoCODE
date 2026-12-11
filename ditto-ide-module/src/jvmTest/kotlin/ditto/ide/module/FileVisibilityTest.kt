@@ -2,6 +2,8 @@ package ditto.ide.module
 
 import androidx.compose.runtime.mutableStateListOf
 import toolkit.files.GitIgnore
+import toolkit.files.of
+import toolkit.ui.within
 import toolkit.ui.FileVisibility
 import toolkit.files.filePath
 import toolkit.files.path

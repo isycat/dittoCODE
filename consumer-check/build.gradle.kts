@@ -15,7 +15,7 @@ dependencies {
     api("com.isycat:ditto-ide:$version")
     api("com.isycat:ditto-ide-module:$version")
     runtimeOnly("com.isycat:ditto-ide-native:$version")
-    testImplementation(testFixtures("com.isycat:ditto-ide:$version"))
+    testImplementation("com.isycat:ditto-ide-test-fixtures:$version")
     testImplementation(kotlin("test"))
     sources("com.isycat:ditto-ide:$version:sources@jar")
     sources("com.isycat:ditto-ide-module:$version:sources@jar")

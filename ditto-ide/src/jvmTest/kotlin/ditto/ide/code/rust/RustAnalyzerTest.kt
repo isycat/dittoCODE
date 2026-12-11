@@ -41,8 +41,7 @@ class RustAnalyzerTest {
 
     @BeforeAll
     fun start() {
-        val version = runCatching { ProcessBuilder(RustFormat.tool("rust-analyzer"), "--version").apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start().let { it.waitFor(); it.exitValue() } }.getOrDefault(-1)
-        Assumptions.assumeTrue(version == 0, "the toolchain has rust-analyzer")
+        Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".")) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
         dir = Files.createTempDirectory("rust-fixture")
         Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n")
         Files.createDirectories(dir.resolve("src"))
