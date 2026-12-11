@@ -80,6 +80,7 @@ code/collapse-recursively = Ctrl+K Ctrl+[
 code/expand-recursively = Ctrl+K Ctrl+]
 code/fold-selection = Ctrl+K Ctrl+,
 code/go-to-definition = F12
+code/go-to-implementation = Ctrl+F12
 code/find-usages = Shift+Alt+F12
 code/rename = F2
 code/find = Ctrl+F

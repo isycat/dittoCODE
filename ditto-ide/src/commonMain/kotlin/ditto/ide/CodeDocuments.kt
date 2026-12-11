@@ -1319,6 +1319,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             document.commands = CodeCommands(
                 goToDefinition = goToDefinition, rename = analysis?.rename,
                 findUsages = analysis?.findUsages?.let { f -> { place -> f(place, false) } } ?: if (catalog) ::findCatalogUsages else null,
+                goToImplementation = analysis?.goToImplementation,
                 introduceVariable = analysis?.introduceVariable, extractFunction = analysis?.extractFunction, inline = analysis?.inline,
                 find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
                 findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },

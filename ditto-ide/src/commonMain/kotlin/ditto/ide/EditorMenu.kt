@@ -31,6 +31,7 @@ class CodeCommands(
     val introduceVariable: (() -> Unit)? = null, val extractFunction: (() -> Unit)? = null, val inline: (() -> Unit)? = null,
     val find: ((replace: Boolean) -> Unit)? = null, val findStep: ((forward: Boolean) -> Unit)? = null, val findInFiles: (() -> Unit)? = null,
     val complete: (() -> Unit)? = null, val showIntentions: (() -> Unit)? = null,
+    val goToImplementation: ((Place) -> Unit)? = null,
     /** Whether the find bar shows, which find next and previous step through. */
     val findShown: () -> Boolean = { false },
     /** Whether intentions can be listed now: one caret, a writable file, nothing else under way. */
@@ -135,11 +136,13 @@ class EditorMenuState(
         val definition = here.goToDefinition
         val rename = here.rename
         val usages = here.findUsages
+        val implementation = here.goToImplementation
         val introduce = here.introduceVariable
         val extract = here.extractFunction
         val inline = here.inline
-        if (definition != null || usages != null || rename != null || introduce != null || extract != null || inline != null) add(MenuItem.SEPARATOR)
+        if (definition != null || implementation != null || usages != null || rename != null || introduce != null || extract != null || inline != null) add(MenuItem.SEPARATOR)
         if (definition != null) add(MenuItem("Go to Definition".loc, keys("go-to-definition")) { definition(open.place) })
+        if (implementation != null) add(MenuItem("Go to Implementation".loc, keys("go-to-implementation")) { implementation(open.place) })
         if (usages != null) add(MenuItem("Find Usages".loc, keys("find-usages")) { usages(open.place) })
         if (rename != null) add(MenuItem("Rename…".loc, keys("rename"), enabled = write) { rename() })
         if (introduce != null) add(MenuItem("Introduce Variable…".loc, keys("introduce-variable"), enabled = write) { introduce() })

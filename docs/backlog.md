@@ -485,13 +485,14 @@ blocks, lands and is built.
 - id: IDE-116
   title: 'Go to implementation in Kotlin and Rust'
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+Alt+B (IntelliJ''s key, the host keymap''s where bound) on an interface, trait, abstract or open member lists its implementations in Kotlin''s Find Usages list (one opens at once). Kotlin from its analysis; Rust from rust-analyzer''s textDocument/implementation.'
   accept: 'Kotlin: an interface with two classes lists both. Rust: a trait implemented by two structs lists both; Enter opens the chosen one.'
+  progress: '12-11: Ctrl+Alt+B (IntelliJ''s GotoImplementation; VS Code''s Ctrl+F12, editor.action.goToImplementation; also in the editor menu) lists the implementations in the Find Usages list under "Implementations of <name>", one alone opened at once. Kotlin: KotlinUsages.implementations, the module''s classes that extend the class or interface (a library''s too) however far down, interfaces left out, and the non-abstract overrides of a member (GoToImplementationTest). Rust: rust-analyzer''s textDocument/implementation (RustDocumentTest: a trait''s two impls, its method''s two implementations, Enter opens the chosen one). Left: her PC.'
 - id: IDE-117
   title: 'Parameter info in Kotlin and Rust'
   area: ide

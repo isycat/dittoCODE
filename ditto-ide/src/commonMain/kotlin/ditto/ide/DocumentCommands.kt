@@ -39,6 +39,10 @@ object DocumentCommands {
             listOf(KeyChord(KeyCodes.F12), KeyChord(KeyCodes.B, control = true), KeyChord(KeyCodes.ENTER, control = true)), writes = false,
         ) { c -> c.goToDefinition?.let { go -> { d: CodeDocument -> go(d.editor.primary.caret) } } },
         DocumentCommand(
+            CodeEditor.GO_TO_IMPLEMENTATION, "Go to implementation", "Lists the implementations of the class, interface or member at the caret, or goes to the one there is",
+            listOf(ctrlAlt(KeyCodes.B)), writes = false,
+        ) { c -> c.goToImplementation?.let { go -> { d: CodeDocument -> go(d.editor.primary.caret) } } },
+        DocumentCommand(
             CodeEditor.FIND_USAGES, "Find usages", "Lists every use of the name at the caret in the project",
             listOf(KeyChord(KeyCodes.F7, alt = true)), writes = false,
         ) { c -> c.findUsages?.let { find -> { d: CodeDocument -> find(d.editor.primary.caret) } } },

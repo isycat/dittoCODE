@@ -156,6 +156,7 @@ object KeyPresetSources {
         "code/collapse-recursively" to listOf("editor.foldRecursively"), "code/expand-recursively" to listOf("editor.unfoldRecursively"),
         "code/fold-selection" to listOf("editor.createFoldingRangeFromSelection"),
         "code/go-to-definition" to listOf("editor.action.revealDefinition"), "code/find-usages" to listOf("references-view.findReferences"),
+        "code/go-to-implementation" to listOf("editor.action.goToImplementation"),
         "code/rename" to listOf("editor.action.rename"),
         "code/find" to listOf("actions.find"), "code/replace" to listOf("editor.action.startFindReplaceAction"),
         "code/find-next" to listOf("editor.action.nextMatchFindAction"), "code/find-previous" to listOf("editor.action.previousMatchFindAction"),

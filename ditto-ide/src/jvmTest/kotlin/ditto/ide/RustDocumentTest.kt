@@ -314,6 +314,28 @@ class RustDocumentTest {
     }
 
     @Test
+    fun goToImplementationListsATraitsImplsAndOpensTheChosenOne() {
+        Files.writeString(dir.resolve("src/main.rs"), "trait Shape {\n    fn area(&self) -> f64;\n}\n\nstruct Square(f64);\nstruct Circle(f64);\n\n" +
+            "impl Shape for Square {\n    fn area(&self) -> f64 { self.0 * self.0 }\n}\n\nimpl Shape for Circle {\n    fn area(&self) -> f64 { 3.14 * self.0 * self.0 }\n}\n\nfn main() {}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+            ditto.ide.code.onUi { assertNotNull(document.commands.goToImplementation)(Place(0, 7)) }
+            scene.renderUntil("the impls listed") { documents.usages.visible }
+            assertTrue(documents.usages.implementations)
+            assertEquals(listOf(7, 11), documents.usages.hits.map { it.line }.sorted(), documents.usages.hits.joinToString { it.lineText })
+            // Enter opens the chosen one: the caret on its line.
+            ditto.ide.code.onUi { documents.usages.chosen = documents.usages.hits.indexOfFirst { it.line == 11 }; documents.usages.go(documents.usages.hits[documents.usages.chosen]) }
+            scene.renderUntil("Circle's impl opened") { document.editor.primary.caret.line == 11 }
+            // On the trait's method: its two implementations.
+            ditto.ide.code.onUi { assertNotNull(document.commands.goToImplementation)(Place(1, 8)) }
+            scene.renderUntil("the methods listed") { documents.usages.visible && documents.usages.hits.map { it.line }.sorted() == listOf(8, 12) }
+        }
+    }
+
+    @Test
     fun aFunctionUsedTwiceShowsItsCountAboveItAndAClickListsTheUses() {
         Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn unused() {}\n\nfn main() {\n    let a = add_one(1);\n    let b = add_one(a);\n    drop(b);\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))

@@ -631,6 +631,7 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
         const val GO_TO_DEFINITION = "go-to-definition"
         const val RENAME = "rename"
         const val FIND_USAGES = "find-usages"
+        const val GO_TO_IMPLEMENTATION = "go-to-implementation"
         const val INTRODUCE_VARIABLE = "introduce-variable"
         const val EXTRACT_FUNCTION = "extract-function"
         const val INLINE = "inline"

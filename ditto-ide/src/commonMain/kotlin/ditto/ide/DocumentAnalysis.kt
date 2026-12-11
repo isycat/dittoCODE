@@ -59,6 +59,9 @@ interface DocumentAnalysis {
     /** Lists the uses of the name at a place; [exact], of the declaration alone, as its usages are counted. */
     val findUsages: ((place: Place, exact: Boolean) -> Unit)? get() = null
 
+    /** Lists the implementations of the class, interface or member named at a place, or goes to the one there is. */
+    val goToImplementation: ((Place) -> Unit)? get() = null
+
     /** Whether the name at a place has a declaration to go to, as Ctrl underlines it. */
     val linkable: (suspend (Place) -> Boolean)? get() = null
 

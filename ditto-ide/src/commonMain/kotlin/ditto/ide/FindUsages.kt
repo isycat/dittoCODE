@@ -63,6 +63,10 @@ class FindUsagesState(
     /** The name whose uses are listed. */
     var name by mutableStateOf("")
         private set
+
+    /** Whether the list is of implementations ([showImplementations]) rather than uses. */
+    var implementations by mutableStateOf(false)
+        private set
     var hits by mutableStateOf(emptyList<ProjectFind.Hit>())
         private set
     var chosen by mutableIntStateOf(0)
@@ -85,9 +89,22 @@ class FindUsagesState(
     fun textOf(file: FilePath): String? = texts[file]
 
     /** Shows [uses], as the texts they were found in hold them: whether there are any besides the declaration, where there are none nothing shows. */
-    fun show(uses: Usages): Boolean {
+    fun show(uses: Usages): Boolean = show(uses, implementing = false)
+
+    /**
+     * Go to Implementation, as IntelliJ's: [found] (each implementation's own name, none of them declared) listed as uses
+     * are, under their own heading; one alone opened at once. Whether there were any.
+     */
+    fun showImplementations(found: Usages): Boolean = show(found, implementing = true)
+
+    private fun show(uses: Usages, implementing: Boolean): Boolean {
         val found = hits(uses) { uses.texts[it] }
         if (found.isEmpty()) return false
+        if (implementing && found.size == 1) {
+            go(found.single())
+            return true
+        }
+        implementations = implementing
         texts = uses.texts
         name = uses.name
         hits = found
@@ -188,10 +205,11 @@ fun FindUsagesContent(state: FindUsagesState) {
             .focusRequester(state.focus).focusable(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Label("Usages of {name}".loc("name" to state.name), style = Theme.type.heading)
+            Label(if (state.implementations) "Implementations of {name}".loc("name" to state.name) else "Usages of {name}".loc("name" to state.name), style = Theme.type.heading)
             Spacer(Modifier.weight(1f))
             val files = hits.distinctBy { it.file }.size
-            Label("{usages} in {files}".loc("usages" to "{count} usage".loc(hits.size, "{count} usages"), "files" to "{count} file".loc(files, "{count} files")), style = Theme.type.small, color = colors.textSecondary)
+            val count = if (state.implementations) "{count} implementation".loc(hits.size, "{count} implementations") else "{count} usage".loc(hits.size, "{count} usages")
+            Label("{usages} in {files}".loc("usages" to count, "files" to "{count} file".loc(files, "{count} files")), style = Theme.type.small, color = colors.textSecondary)
         }
         Spacer(Modifier.height(8.dp))
         val list = rememberLazyListState()

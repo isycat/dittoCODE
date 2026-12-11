@@ -192,7 +192,7 @@ object IntelliJKeys {
         "code/collapse-all" to listOf("CollapseAllRegions"), "code/expand-all" to listOf("ExpandAllRegions"),
         "code/collapse-recursively" to listOf("CollapseRegionRecursively"), "code/expand-recursively" to listOf("ExpandRegionRecursively"),
         "code/fold-selection" to listOf("CollapseSelection"),
-        "code/go-to-definition" to listOf("GotoDeclaration"), "code/find-usages" to listOf("FindUsages"), "code/rename" to listOf("RenameElement"),
+        "code/go-to-definition" to listOf("GotoDeclaration"), "code/find-usages" to listOf("FindUsages"), "code/go-to-implementation" to listOf("GotoImplementation"), "code/rename" to listOf("RenameElement"),
         "code/introduce-variable" to listOf("IntroduceVariable"), "code/extract-function" to listOf("ExtractMethod"), "code/inline" to listOf("Inline"),
         "code/find" to listOf("Find"), "code/replace" to listOf("Replace"), "code/find-next" to listOf("FindNext"), "code/find-previous" to listOf("FindPrevious"),
         "code/find-in-files" to listOf("FindInPath"), "code/complete" to listOf("CodeCompletion"), "code/show-intentions" to listOf("ShowIntentionActions"),

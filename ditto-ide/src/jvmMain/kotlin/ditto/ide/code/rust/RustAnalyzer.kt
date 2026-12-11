@@ -403,6 +403,7 @@ object RustAnalyzer {
                             putJsonObject("synchronization") { put("didSave", true) }
                             putJsonObject("hover") { putJsonArray("contentFormat") { add("markdown"); add("plaintext") } }
                             putJsonObject("definition") { put("linkSupport", false) }
+                            putJsonObject("implementation") { put("linkSupport", false) }
                             putJsonObject("rename") { put("prepareSupport", true) }
                             // As VS Code asks: whole files, the grammar's tokens (comments, strings, keywords) left to it.
                             putJsonObject("semanticTokens") {
@@ -725,6 +726,25 @@ object RustAnalyzer {
             }
             val answer = server!!.request("textDocument/references", asked) as? JsonArray ?: return emptyList()
             return answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val range = o["range"]?.jsonObject ?: return@mapNotNull null
+                Span(fileOf(o["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null, LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!))
+            }
+        }
+
+        /**
+         * The implementations of what the name at [place] stands for (`textDocument/implementation`), as VS Code's Go to
+         * Implementations lists them: a trait's impls, a trait method's implementations, a type's impls; each by its name.
+         */
+        suspend fun implementations(file: Path, place: Place): List<Span> {
+            if (!started()) return emptyList()
+            val answer = server!!.request("textDocument/implementation", at(file, place))
+            val items = when (answer) {
+                is JsonArray -> answer
+                is JsonObject -> JsonArray(listOf(answer))
+                else -> return emptyList()
+            }
+            return items.mapNotNull { item ->
                 val o = item as? JsonObject ?: return@mapNotNull null
                 val range = o["range"]?.jsonObject ?: return@mapNotNull null
                 Span(fileOf(o["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null, LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!))

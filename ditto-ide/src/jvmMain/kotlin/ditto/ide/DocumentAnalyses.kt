@@ -272,6 +272,25 @@ private class KotlinDocumentAnalysis(
         }
     }
 
+    /** Lists the implementations of the Kotlin class, interface or member at a place across the module, or goes to the one there is. */
+    override val goToImplementation: (Place) -> Unit = { place ->
+        val text = editor.text
+        val offset = editor.buffer.offsetOf(place)
+        val revision = editor.revision
+        scope.launch {
+            val found = try {
+                KotlinColouring.implementations(document.file.path, text, offset, documents.kotlinSources, documents.openKotlin())
+            } catch (failure: kotlinx.coroutines.CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                documents.log.error("Finding the implementations in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                return@launch
+            }
+            if (editor.revision != revision) return@launch
+            if (found == null || !documents.usages.showImplementations(found.listed())) editor.hint = "No implementations found"
+        }
+    }
+
     override val linkable: suspend (Place) -> Boolean = { place -> KotlinColouring.hasDefinition(editor, document.file.path, editor.text, editor.buffer.offsetOf(place)) }
 
     override val documentation: suspend (Place) -> String? = { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) }
@@ -502,33 +521,51 @@ private class RustDocumentAnalysis(
     /** Lists the uses of the Rust name at a place across the workspace, as rust-analyzer finds them (Find Usages). */
     override val findUsages: (Place, Boolean) -> Unit = { place, _ ->
         val revision = editor.revision
-        val name = editor.text.let { text ->
-            val at = editor.buffer.offsetOf(place).coerceIn(0, text.length)
-            var from = at
-            var to = at
-            while (from > 0 && text[from - 1].let { it.isLetterOrDigit() || it == '_' }) from--
-            while (to < text.length && text[to].let { it.isLetterOrDigit() || it == '_' }) to++
-            text.substring(from, to)
-        }
+        val name = nameAt(place)
         scope.launch {
             val server = RustAnalyzer.running(document.file.path) ?: return@launch
             val found = server.references(document.file.path, place)
             if (editor.revision != revision) return@launch
-            // The ranges are in each file's text as rust-analyzer has it: an open file's as edited, another's as on disk.
-            val texts = found.map { it.file }.distinct().associateWith { file ->
-                documents.documents.firstOrNull { it.file.path == file }?.editor?.text
-                    ?: runCatching { java.nio.file.Files.readString(file) }.getOrNull()
-            }
-            val byFile = found.groupBy { it.file }.mapNotNull { (file, spans) ->
-                val text = texts[file] ?: return@mapNotNull null
-                val starts = lineStarts(text)
-                file.filePath to spans.map { offsetIn(text, starts, it.start) until offsetIn(text, starts, it.end) }
-            }.toMap()
-            val uses = Usages(name, byFile, texts = texts.mapNotNull { (file, text) -> text?.let { file.filePath to it } }.toMap())
+            val uses = usagesOf(name, found)
             if (name.isEmpty() || !documents.usages.show(uses)) {
                 editor.hint = if (name.isEmpty()) "Nothing here to find the usages of" else "No usages of $name found in the project"
             }
         }
+    }
+
+    /** Lists the implementations of the Rust trait, type or method at a place, as rust-analyzer finds them, or goes to the one there is. */
+    override val goToImplementation: (Place) -> Unit = { place ->
+        val revision = editor.revision
+        scope.launch {
+            val server = RustAnalyzer.running(document.file.path) ?: return@launch
+            val found = server.implementations(document.file.path, place)
+            if (editor.revision != revision) return@launch
+            if (!documents.usages.showImplementations(usagesOf(nameAt(place), found))) editor.hint = "No implementations found"
+        }
+    }
+
+    // The word of a Rust name at [place], as the list's heading names it.
+    private fun nameAt(place: Place): String = editor.text.let { text ->
+        val at = editor.buffer.offsetOf(place).coerceIn(0, text.length)
+        var from = at
+        var to = at
+        while (from > 0 && text[from - 1].let { it.isLetterOrDigit() || it == '_' }) from--
+        while (to < text.length && text[to].let { it.isLetterOrDigit() || it == '_' }) to++
+        text.substring(from, to)
+    }
+
+    // [spans] as the uses list shows them, in each file's text as rust-analyzer has it: an open file's as edited, another's as on disk.
+    private fun usagesOf(name: String, spans: List<RustAnalyzer.Span>): Usages {
+        val texts = spans.map { it.file }.distinct().associateWith { file ->
+            documents.documents.firstOrNull { it.file.path == file }?.editor?.text
+                ?: runCatching { java.nio.file.Files.readString(file) }.getOrNull()
+        }
+        val byFile = spans.groupBy { it.file }.mapNotNull { (file, found) ->
+            val text = texts[file] ?: return@mapNotNull null
+            val starts = lineStarts(text)
+            file.filePath to found.map { offsetIn(text, starts, it.start) until offsetIn(text, starts, it.end) }
+        }.toMap()
+        return Usages(name, byFile, texts = texts.mapNotNull { (file, text) -> text?.let { file.filePath to it } }.toMap())
     }
 
     override val linkable: suspend (Place) -> Boolean = { place -> RustAnalyzer.running(document.file.path)?.definition(document.file.path, place) != null }
