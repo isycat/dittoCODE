@@ -1,0 +1,23 @@
+// dittoCODE's native program as a library, ditto-ide-native.dll, which Windows' single-file launcher runs in its own
+// process (toolkit_program_main, toolkit-single-native's program.h). A module of its own because a library exports
+// its module's whole public API, and the C export fails on ditto-ide-program's Compose functions ("No file for
+// ditto.ide.app/ideProgram"). Linux's launcher starts the executable itself. Never published.
+plugins {
+    kotlin("multiplatform")
+    id("com.isycat.native")
+}
+
+kotlin {
+    mingwX64().binaries.sharedLib(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)) {
+        // Named apart from the JVM program's launcher (ditto-ide.exe): the launcher's name is its app's name, which
+        // keys the directory it unpacks into, so each program keeps one unpacked copy of its own.
+        baseName = "ditto-ide-native"
+        // Links on Windows, where it is packaged and run, as the program's executable does.
+        linkTaskProvider.configure { enabled = System.getProperty("os.name").startsWith("Windows") }
+    }
+    sourceSets {
+        mingwX64Main.dependencies {
+            implementation(project(":ditto-ide-program"))
+        }
+    }
+}

@@ -342,29 +342,54 @@ val smokeIde by tasks.registering(Exec::class) {
  * (ditto-ide.dll), which the single-file launcher runs in its own process, on Linux its executable (ditto-ide); each with
  * Skia's library where the system needs it, the IDE's files (ditto/ide) and Toolkit Symbols beside it (ditto-ide-program).
  */
+/** Toolkit Symbols, from the host's widgets, which the native program reads from beside itself. */
+val nativeSymbolsFont: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+/** Opens the font's jar, kept with the task for the configuration cache. */
+interface NativeArchives {
+    @get:javax.inject.Inject val archives: ArchiveOperations
+}
+dependencies {
+    nativeSymbolsFont("com.isycat:toolkit-widgets-jvm:${libs.versions.editor.module.host.get()}")
+}
+
 val nativeImage by tasks.registering(Sync::class) {
     description = "Gathers the native dittoCODE's app directory."
     group = "distribution"
-    val windows = System.getProperty("os.name").startsWith("Windows")
-    val program = project(":ditto-ide-program")
-    dependsOn(if (windows) ":ditto-ide-program:linkReleaseSharedMingwX64" else ":ditto-ide-program:linkReleaseExecutableLinuxX64")
-    from(program.layout.buildDirectory.dir(if (windows) "bin/mingwX64/releaseShared" else "bin/linuxX64/releaseExecutable")) {
-        // The library's C header and import files are for programs that link it, not for the app.
-        exclude("*.h", "*.def", "*.a", "*.lib")
-        rename("ditto-ide.kexe", "ditto-ide")
+    if (System.getProperty("os.name").startsWith("Windows")) {
+        // The program as a library (ditto-ide-native.dll), which the launcher runs in its own process, with the files
+        // it reads from beside itself: the IDE's own (ditto/ide) and Toolkit Symbols.
+        val library = project(":ditto-ide-program-library")
+        dependsOn(":ditto-ide-program-library:linkReleaseSharedMingwX64")
+        from(library.layout.buildDirectory.dir("bin/mingwX64/releaseShared")) {
+            // The library's C header and import files are for programs that link it, not for the app.
+            exclude("*.h", "*.def", "*.a", "*.lib")
+        }
+        from(rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")) { into("ditto/ide") }
+        val archives = objects.newInstance<NativeArchives>().archives
+        from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }
+    } else {
+        // The executable, with its files beside it (ditto-ide-program's link), named apart from the JVM program's
+        // launcher: the launcher's name is its app's name, which keys the directory it unpacks into.
+        dependsOn(":ditto-ide-program:linkReleaseExecutableLinuxX64")
+        from(project(":ditto-ide-program").layout.buildDirectory.dir("bin/linuxX64/releaseExecutable")) {
+            rename("ditto-ide\\.kexe", "ditto-ide-native")
+        }
     }
     into(layout.buildDirectory.dir("native-image"))
 }
 
 /**
- * The native dittoCODE as one program, build/package-native/ditto-ide(.exe), with the JVM program's opening card and,
+ * The native dittoCODE as one program, build/package-native/ditto-ide-native(.exe), with the JVM program's opening card and,
  * on Windows, its icon. Windows and Linux; macOS packages a bundle, which the native program does not have yet.
  */
 val singleIdeNative = singleFileTask(
     "singleIdeNative",
     nativeImage.map { layout.buildDirectory.dir("native-image").get() },
-    if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
-    layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide")) },
+    if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide-native.dll" else "ditto-ide-native",
+    layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide-native")) },
     "dittocode",
     ideSplash.map { layout.buildDirectory.dir("splash").get() },
     icon = dittoCodeIcons.map { layout.buildDirectory.file("icons/dittocode.ico").get() },

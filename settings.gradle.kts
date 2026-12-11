@@ -67,4 +67,5 @@ include(":ditto-ide-textmate")
 include(":ditto-ide-module")
 // dittoCODE's program in common code (its start page, its brand) and its native main on the host's native frame.
 include(":ditto-ide-program")
+include(":ditto-ide-program-library")
 include(":ditto-ide-app")
