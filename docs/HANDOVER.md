@@ -166,6 +166,15 @@ to run everything but the upload.
   starts it once hidden (so the antivirus scan and the one-time unpack happen before her click), then smoke-tests it
   (`ditto-ide --smoke --off-screen <dir>`: opens a project, analyses and draws a Kotlin file, exits 0). It records each
   install's commit and time; ask for that record to know which commit she has.
+- The watcher is `scripts/install-watcher.ps1` (job object: `scripts/install-watcher.cs`), dittoCODE's own: a
+  background command of the session that runs dittoCODE's installs, in its own kill-on-close job, so no other
+  program's installs stopping ends it. It builds in its own clone `D:\w\dittoCODE-watch` (a head another builder works
+  on in `D:\w\dittoCODE-package` is left to it), installs to `D:\w\dittoCODE-install`,
+  records the installed commit in `D:\w\zz-scratch\installs\ditto-installed.txt`, its state every 10 s in
+  `ditto-watch.txt` and its log in `ditto-watch.log` there. `install-watcher.ps1 -Check` prints whether the installed
+  commit is dev's head and exits 1 when it is behind: no watcher running (state older than 2 min), or dev's head not
+  installed 20 min after the watcher saw it. A request to spare her PC never stops the watcher: it already drops to
+  Below Normal and 20% while a game runs and holds a start then.
 - Her rules for her PC: never open windows on her desktop, no focus stealing, no real OS input, every process we
   start dies with the session (no detached or scheduled processes), capped at 50% CPU and 16 GB; while a game runs,
   Below Normal and 20% CPU, no GPU work, install when the game closes. Freshness: a new dev head is built at once

@@ -2279,15 +2279,16 @@ blocks, lands and is built.
 - id: PKG-3
   title: 'The install watcher lives in the repository, product-free'
   area: packaging
-  status: open
+  status: in-progress (owner: install watcher thread 12-11)
   priority: P1
   difficulty: 3
   model: opus
   risk: It builds and installs every dev head on her PC; a rewrite must keep the live behaviour (CPU and memory caps, game hold, smoke, warm start, retry with backoff).
   deps: none
-  files: scripts/install-holder.ps1 (new); on her PC D:\w\zz-scratch\installs\holder.ps1
+  files: scripts/install-watcher.ps1, scripts/install-watcher.cs (new); on her PC D:\w\zz-scratch\installs\holder.ps1 (its ditto mode retired)
   spec: '12-10: the watcher that builds and installs each dev head is holder.ps1 on her PC, in no repository, and it holds another product''s install loop and paths (19 lines name it), so it cannot be committed here (productFree). It needs dittoCODE''s own: its own install directory, its own source of the desktop program, its own start and restart, its own lock and log. The retry with backoff (a failed head is retried 1, 2, 4, 8, then every 10 minutes while it is dev''s head; a new head replaces it) is in the live file since 12-10 20:01.'
-  accept: 'scripts/install-holder.ps1 passes productFree, runs the same job on her PC with the old holder retired, and a failed head is seen retried in its log.'
+  accept: 'scripts/install-watcher.ps1 passes productFree, runs the same job on her PC with the old holder retired, a new dev head is built and installed by it with no step by anyone, and install-watcher.ps1 -Check exits 1 while the install is behind.'
+  progress: '12-11 cause of the missed heads (tested from the holder''s logs and the installs session''s transcript): dittoCODE was built only by a child of the other product''s holder. At 18:00:53 that session stopped its holder over PC load (dota2 running, another agent''s cargo build), which killed a25a979''s build mid-way (its build.log ends at singleIde, no process of the job after 18:00:43); its restart at 18:01:56 was refused by the session''s auto-mode classifier, so nothing followed dev until she asked at 19:11. Fix: dittoCODE''s own watcher in this repository, its own job and lock, a status line every 10 s and a -Check that fails when behind; holder.ps1''s ditto mode retired (its child only waits).'
 - id: HOST-CI-TARGETS
   title: 'The host''s Build jobs check their own system''s targets, in parallel'
   area: ci
