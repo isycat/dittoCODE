@@ -496,13 +496,14 @@ blocks, lands and is built.
 - id: IDE-117
   title: 'Parameter info in Kotlin and Rust'
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+P inside a call''s parentheses shows the callee''s parameters, the current one marked, following the caret, as IntelliJ''s; also shown as a call''s opening parenthesis is typed. Kotlin from its analysis; Rust from rust-analyzer''s textDocument/signatureHelp. One shared popup, the looks of hover.'
   accept: 'Kotlin and Rust: the caret after the first comma of a two-parameter call marks the second; Esc closes.'
+  progress: '12-11: Ctrl+P (IntelliJ''s ParameterInfo; VS Code''s Ctrl+Shift+Space, editor.action.triggerParameterHints; also on typing a call''s opening parenthesis) shows above the line the callee''s signatures, its overloads too, the parameter the caret''s argument goes to in bold, the chosen overload in the text colour, as a hover tip looks. It follows the caret and the text, closes outside the call, on a selection and on Esc. Kotlin: KotlinParameterInfo from the file''s analysis (named arguments, varargs, defaults shown; KotlinParameterInfoTest). Rust: rust-analyzer''s textDocument/signatureHelp (RustDocumentTest). Left: her PC.'
 - id: IDE-118
   title: 'Go to symbol in Kotlin and Rust'
   area: ide

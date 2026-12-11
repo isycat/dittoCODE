@@ -81,6 +81,7 @@ code/expand-recursively = Ctrl+K Ctrl+]
 code/fold-selection = Ctrl+K Ctrl+,
 code/go-to-definition = F12
 code/go-to-implementation = Ctrl+F12
+code/parameter-info = Ctrl+Shift+Space
 code/find-usages = Shift+Alt+F12
 code/rename = F2
 code/find = Ctrl+F

@@ -89,6 +89,9 @@ private class KotlinDocumentAnalysis(
 ) : DocumentAnalysis {
     private val editor: CodeEditor = document.editor
     private val completion = KotlinCompletion(editor, document, documents, scope)
+    private val parameters = ParameterInfoState(editor, scope) { place ->
+        KotlinColouring.parameterInfo(document.file.path, editor.text, editor.buffer.offsetOf(place), documents.kotlinSources, documents.openKotlin())
+    }
     private val renaming = InPlaceRename(editor, document, documents, scope, KotlinRename(editor, document, documents, scope))
     private val introduce = KotlinIntroduceVariableUi(editor, document, documents, scope)
     private val extract = KotlinExtractFunctionUi(editor, document, documents, scope)
@@ -187,17 +190,19 @@ private class KotlinDocumentAnalysis(
         }
         LaunchedEffect(intentions) { intentions.follow() }
         LaunchedEffect(renaming) { renaming.follow() }
+        LaunchedEffect(parameters) { parameters.follow() }
     }
 
     // Whether a refactoring's list is open.
     private fun listing() = introduce.choice != null || extract.choice != null || inlining.choice != null
 
     override fun key(event: KeyEvent): Boolean =
-        introduce.key(event) || extract.key(event) || inlining.key(event) || intentions.key(event) || completion.key(event) || renaming.key(event)
+        introduce.key(event) || extract.key(event) || inlining.key(event) || intentions.key(event) || completion.key(event) || renaming.key(event) || parameters.key(event)
 
     override fun typed(text: String) {
         intentions.close()
         completion.typed(text)
+        parameters.typed(text)
     }
 
     override fun closeCompletion() = completion.close()
@@ -205,6 +210,7 @@ private class KotlinDocumentAnalysis(
     @Composable
     override fun Popups(layout: CodeLayoutInfo) {
         completion.Popup(layout)
+        parameters.Popup(layout)
         intentions.Popup(layout)
         introduce.Popup(layout)
         extract.Popup(layout)
@@ -273,6 +279,9 @@ private class KotlinDocumentAnalysis(
     }
 
     /** Lists the implementations of the Kotlin class, interface or member at a place across the module, or goes to the one there is. */
+    override val parameterInfo: () -> Unit = { parameters.show() }
+    override val parameterInfoShown: ParameterInfo? get() = parameters.shown?.info
+
     override val goToImplementation: (Place) -> Unit = { place ->
         val text = editor.text
         val offset = editor.buffer.offsetOf(place)
@@ -341,6 +350,7 @@ private class RustDocumentAnalysis(
 ) : DocumentAnalysis {
     private val editor: CodeEditor = document.editor
     private val completion = RustCompletion(editor, document, scope)
+    private val parameters = ParameterInfoState(editor, scope) { place -> RustAnalyzer.running(document.file.path)?.parameterInfo(document.file.path, place) }
     private val renaming = InPlaceRename(editor, document, documents, scope, RustRename(editor, document, documents, scope))
     // Counts the times rust-analyzer's reading of the file changed (its problems came): what the actions and the uses at the caret follow.
     private var readings by androidx.compose.runtime.mutableIntStateOf(0)
@@ -352,6 +362,7 @@ private class RustDocumentAnalysis(
     override fun Run() {
         LaunchedEffect(completion) { completion.follow() }
         LaunchedEffect(renaming) { renaming.follow() }
+        LaunchedEffect(parameters) { parameters.follow() }
         LaunchedEffect(intentions) { intentions.follow() }
         // The uses of the name at the caret, read and written, with a tick for each on the scrollbar, as Kotlin's are.
         LaunchedEffect(editor, document.file) {
@@ -477,11 +488,12 @@ private class RustDocumentAnalysis(
         }
     }
 
-    override fun key(event: KeyEvent): Boolean = intentions.key(event) || completion.key(event) || renaming.key(event)
+    override fun key(event: KeyEvent): Boolean = intentions.key(event) || completion.key(event) || renaming.key(event) || parameters.key(event)
 
     override fun typed(text: String) {
         intentions.close()
         completion.typed(text)
+        parameters.typed(text)
     }
 
     override fun closeCompletion() = completion.close()
@@ -489,6 +501,7 @@ private class RustDocumentAnalysis(
     @Composable
     override fun Popups(layout: CodeLayoutInfo) {
         completion.Popup(layout)
+        parameters.Popup(layout)
         intentions.Popup(layout)
     }
 
@@ -532,6 +545,9 @@ private class RustDocumentAnalysis(
             }
         }
     }
+
+    override val parameterInfo: () -> Unit = { parameters.show() }
+    override val parameterInfoShown: ParameterInfo? get() = parameters.shown?.info
 
     /** Lists the implementations of the Rust trait, type or method at a place, as rust-analyzer finds them, or goes to the one there is. */
     override val goToImplementation: (Place) -> Unit = { place ->

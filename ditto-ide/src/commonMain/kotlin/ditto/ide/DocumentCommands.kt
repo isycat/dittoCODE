@@ -43,6 +43,10 @@ object DocumentCommands {
             listOf(ctrlAlt(KeyCodes.B)), writes = false,
         ) { c -> c.goToImplementation?.let { go -> { d: CodeDocument -> go(d.editor.primary.caret) } } },
         DocumentCommand(
+            CodeEditor.PARAMETER_INFO, "Parameter info", "Shows what the call round the caret can be given, the parameter its argument goes to in bold",
+            listOf(KeyChord(KeyCodes.P, control = true)), writes = false,
+        ) { c -> c.parameterInfo?.let { show -> { _: CodeDocument -> show() } } },
+        DocumentCommand(
             CodeEditor.FIND_USAGES, "Find usages", "Lists every use of the name at the caret in the project",
             listOf(KeyChord(KeyCodes.F7, alt = true)), writes = false,
         ) { c -> c.findUsages?.let { find -> { d: CodeDocument -> find(d.editor.primary.caret) } } },

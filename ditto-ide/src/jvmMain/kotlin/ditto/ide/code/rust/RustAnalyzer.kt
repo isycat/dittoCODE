@@ -404,6 +404,12 @@ object RustAnalyzer {
                             putJsonObject("hover") { putJsonArray("contentFormat") { add("markdown"); add("plaintext") } }
                             putJsonObject("definition") { put("linkSupport", false) }
                             putJsonObject("implementation") { put("linkSupport", false) }
+                            putJsonObject("signatureHelp") {
+                                putJsonObject("signatureInformation") {
+                                    putJsonObject("parameterInformation") { put("labelOffsetSupport", true) }
+                                    put("activeParameterSupport", true)
+                                }
+                            }
                             putJsonObject("rename") { put("prepareSupport", true) }
                             // As VS Code asks: whole files, the grammar's tokens (comments, strings, keywords) left to it.
                             putJsonObject("semanticTokens") {
@@ -730,6 +736,37 @@ object RustAnalyzer {
                 val range = o["range"]?.jsonObject ?: return@mapNotNull null
                 Span(fileOf(o["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null, LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!))
             }
+        }
+
+        /**
+         * What the call round [place] can be given (`textDocument/signatureHelp`), as Parameter Info shows it: each
+         * signature's parameters alone (`x: i32, y: i32`), as IntelliJ shows a call's, the one at the caret marked; null
+         * where the place is in no call.
+         */
+        suspend fun parameterInfo(file: Path, place: Place): ditto.ide.ParameterInfo? {
+            if (!started()) return null
+            val answer = server!!.request("textDocument/signatureHelp", at(file, place)) as? JsonObject ?: return null
+            val signatures = (answer["signatures"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            if (signatures.isEmpty()) return null
+            val chosen = (answer["activeSignature"] as? JsonPrimitive)?.intOrNull ?: 0
+            val outerActive = (answer["activeParameter"] as? JsonPrimitive)?.intOrNull ?: 0
+            return ditto.ide.ParameterInfo(signatures.map { signature ->
+                val label = signature["label"]?.jsonPrimitive?.content.orEmpty()
+                val ranges = (signature["parameters"] as? JsonArray).orEmpty().mapNotNull { parameter ->
+                    when (val at = (parameter as? JsonObject)?.get("label")) {
+                        is JsonArray -> at[0].jsonPrimitive.int until at[1].jsonPrimitive.int
+                        is JsonPrimitive -> label.indexOf(at.content).takeIf { it >= 0 }?.let { it until it + at.content.length }
+                        else -> null
+                    }
+                }
+                val active = (signature["activeParameter"] as? JsonPrimitive)?.intOrNull ?: outerActive
+                if (ranges.isEmpty()) ditto.ide.ParameterInfo.Signature("", emptyList(), -1)
+                else {
+                    // The parameters alone, from the first's start to the last's end.
+                    val from = ranges.first().first
+                    ditto.ide.ParameterInfo.Signature(label.substring(from, ranges.last().last + 1), ranges.map { (it.first - from)..(it.last - from) }, active)
+                }
+            }, chosen.coerceIn(0, signatures.lastIndex))
         }
 
         /**

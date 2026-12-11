@@ -31,7 +31,7 @@ class CodeCommands(
     val introduceVariable: (() -> Unit)? = null, val extractFunction: (() -> Unit)? = null, val inline: (() -> Unit)? = null,
     val find: ((replace: Boolean) -> Unit)? = null, val findStep: ((forward: Boolean) -> Unit)? = null, val findInFiles: (() -> Unit)? = null,
     val complete: (() -> Unit)? = null, val showIntentions: (() -> Unit)? = null,
-    val goToImplementation: ((Place) -> Unit)? = null,
+    val goToImplementation: ((Place) -> Unit)? = null, val parameterInfo: (() -> Unit)? = null,
     /** Whether the find bar shows, which find next and previous step through. */
     val findShown: () -> Boolean = { false },
     /** Whether intentions can be listed now: one caret, a writable file, nothing else under way. */
@@ -40,6 +40,8 @@ class CodeCommands(
     val offered: () -> List<String>? = { null },
     /** What the actions' list (Alt+Enter) offers now, as shown; null while none is open. */
     val intentionsOffered: () -> List<String>? = { null },
+    /** What Parameter Info shows now; null while it is closed. */
+    val parameterInfoShown: () -> ParameterInfo? = { null },
     /** The light bulb shown on the caret's line, where there is one. */
     val bulb: () -> ditto.ide.code.CodeBulb? = { null },
     /** What the analysis has marked in the text now: problems, hints, usage counts, the uses of the name at the caret. */

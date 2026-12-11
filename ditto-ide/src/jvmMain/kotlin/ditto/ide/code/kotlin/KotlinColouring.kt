@@ -869,6 +869,18 @@ object KotlinColouring {
         }
 
     /**
+     * What the call round [offset] of [file] holding [text] can be given ([KotlinParameterInfo]), the file analysed with
+     * its module's sources; null where the offset is in no call.
+     */
+    suspend fun parameterInfo(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): ditto.ide.ParameterInfo? =
+        withContext(dispatcher) {
+            val target = file.toAbsolutePath().normalize()
+            val (others, _) = moduleSources(target, sourceDirectory, open)
+            val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false) ?: return@withContext null
+            KotlinParameterInfo.of(resolved, offset)
+        }
+
+    /**
      * The implementations across the module of what the name at [offset] of [file] holding [text] stands for, as Go to
      * Implementation lists them ([KotlinUsages.implementations]): each one's own name, as [Uses] (none of them declared,
      * so the list shows each); null where it is nothing that can be implemented, or nothing implements it.

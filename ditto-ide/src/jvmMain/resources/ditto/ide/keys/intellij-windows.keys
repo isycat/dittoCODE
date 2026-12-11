@@ -79,6 +79,7 @@ code/expand-recursively = Ctrl+Alt+Num +, Ctrl+Alt+=
 code/fold-selection = Ctrl+.
 code/go-to-definition = Ctrl+B
 code/go-to-implementation = Ctrl+Alt+B
+code/parameter-info = Ctrl+P
 code/find-usages = Alt+F7
 code/rename = Shift+F6
 code/introduce-variable = Ctrl+Alt+V

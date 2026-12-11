@@ -336,6 +336,34 @@ class RustDocumentTest {
     }
 
     @Test
+    fun parameterInfoMarksTheParameterTheCaretsArgumentGoesToAndFollowsTheCaret() {
+        Files.writeString(dir.resolve("src/main.rs"), "fn area(width: u32, height: u32) -> u32 {\n    width * height\n}\n\nfn main() {\n    let _ = area(2, 3);\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val editor = document.editor
+        CodeScene(editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+            // After the first comma: the second parameter.
+            ditto.ide.code.onUi { editor.selectOne(Place(5, 20)); assertNotNull(document.commands.parameterInfo)() }
+            fun shown() = document.commands.parameterInfoShown()?.let { it.signatures[it.chosen] }
+            fun active(): String? = shown()?.let { s -> s.parameters.getOrNull(s.active)?.let { s.text.substring(it.first, it.last + 1) } }
+            scene.renderUntil("height marked") { active() == "height: u32" }
+            scene.save(scene.render(), java.nio.file.Path.of("build/parameter-info/rust.png"))
+            assertEquals("width: u32, height: u32", shown()?.text)
+            // Back before the comma: the first; out of the call: closed.
+            ditto.ide.code.onUi { editor.selectOne(Place(5, 17)) }
+            scene.renderUntil("width marked") { active() == "width: u32" }
+            ditto.ide.code.onUi { editor.selectOne(Place(5, 4)) }
+            scene.renderUntil("closed outside the call") { shown() == null }
+            // Shown again, Esc closes it.
+            ditto.ide.code.onUi { editor.selectOne(Place(5, 20)); assertNotNull(document.commands.parameterInfo)() }
+            scene.renderUntil("shown again") { shown() != null }
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            scene.renderUntil("closed by Esc") { shown() == null }
+        }
+    }
+
+    @Test
     fun aFunctionUsedTwiceShowsItsCountAboveItAndAClickListsTheUses() {
         Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn unused() {}\n\nfn main() {\n    let a = add_one(1);\n    let b = add_one(a);\n    drop(b);\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))

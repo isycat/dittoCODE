@@ -62,6 +62,9 @@ interface DocumentAnalysis {
     /** Lists the implementations of the class, interface or member named at a place, or goes to the one there is. */
     val goToImplementation: ((Place) -> Unit)? get() = null
 
+    /** Shows what the call round the caret can be given (Parameter Info); null where the language cannot say. */
+    val parameterInfo: (() -> Unit)? get() = null
+
     /** Whether the name at a place has a declaration to go to, as Ctrl underlines it. */
     val linkable: (suspend (Place) -> Boolean)? get() = null
 
@@ -87,6 +90,9 @@ interface DocumentAnalysis {
 
     /** What the actions' list offers now, as shown; null while none is open. */
     val intentionsOffered: List<String>? get() = null
+
+    /** What Parameter Info shows now; null while it is closed. */
+    val parameterInfoShown: ParameterInfo? get() = null
 
     /** The bulb on the caret's line, where it has actions. */
     val bulb: CodeBulb? get() = null

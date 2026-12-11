@@ -1319,7 +1319,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             document.commands = CodeCommands(
                 goToDefinition = goToDefinition, rename = analysis?.rename,
                 findUsages = analysis?.findUsages?.let { f -> { place -> f(place, false) } } ?: if (catalog) ::findCatalogUsages else null,
-                goToImplementation = analysis?.goToImplementation,
+                goToImplementation = analysis?.goToImplementation, parameterInfo = analysis?.parameterInfo,
                 introduceVariable = analysis?.introduceVariable, extractFunction = analysis?.extractFunction, inline = analysis?.inline,
                 find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
                 findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },
@@ -1327,7 +1327,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     ?: tomlCompletion?.let { c -> { c.offer() } } ?: wordCompletion?.let { c -> { c.offer() } },
                 showIntentions = analysis?.showIntentions, intentionsUsable = { analysis?.intentionsUsable == true },
                 findShown = { find.visible },
-                intentionsOffered = { analysis?.intentionsOffered },
+                intentionsOffered = { analysis?.intentionsOffered }, parameterInfoShown = { analysis?.parameterInfoShown },
                 bulb = { analysis?.bulb },
                 marks = marks,
                 offered = {
