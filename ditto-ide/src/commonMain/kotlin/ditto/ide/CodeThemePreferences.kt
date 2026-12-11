@@ -1,6 +1,5 @@
 package ditto.ide
 
-import toolkit.files.FilePath
 import toolkit.files.shown
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -95,11 +94,11 @@ fun CodeThemePage(modifier: Modifier) {
                 Checkbox(CodeThemes.themeBackground, CodeThemes::chooseThemeBackground)
                 Spacer(Modifier.weight(1f))
             }
-            val files = rememberFileOpener()
+            val files = toolkit.ui.LocalFileDialogs.current
             PreferenceRow("Import".loc, "A JetBrains scheme (.icls), a VS Code theme (.json), or VS Code settings (.json, .jsonc)".loc, false, "", {}) {
-                Button("Import a theme…".loc, icon = Icons.File, enabled = files != null) {
+                Button("Import a theme…".loc, icon = Icons.File) {
                     scope.launch {
-                        val file = files?.invoke("Import a code theme".loc, listOf("*.icls", "*.json", "*.jsonc"), "JetBrains schemes, VS Code themes or settings".loc) ?: return@launch
+                        val file = files.openFile("Import a code theme".loc, null, listOf("*.icls", "*.json", "*.jsonc"), "JetBrains schemes, VS Code themes or settings".loc) ?: return@launch
                         status = null
                         CodeThemes.import(file) { result ->
                             status = result.fold({ "Imported {theme} from {file}.".loc("theme" to it.name, "file" to file.name) }, { "Could not import {file}: {why}".loc("file" to file.name, "why" to it.message) })
@@ -178,9 +177,3 @@ private fun SettingsSource() {
     }
 }
 
-/**
- * Asks the person for a file to open, [title]d, among those [patterns] match ([description] names them): the file, or
- * null where they chose none. Null where the platform has no file dialog yet (natively, IDE-NATIVE-START-c gaps).
- */
-@Composable
-internal expect fun rememberFileOpener(): (suspend (title: String, patterns: List<String>, description: String) -> FilePath?)?

@@ -26,16 +26,6 @@ internal actual fun systemTrash(path: FilePath): Boolean = false
 
 internal actual val productId: String get() = toolkit.files.Product.id
 
-// The host's FileVisibility and GitIgnore are JVM-only until they are common (IDE-NATIVE-START-c gaps): every file shows.
-internal actual class TreeVisibility actual constructor(dir: FilePath) {
-    actual val choice: Any get() = Unit
-
-    actual fun within(within: FilePath): (name: String, directory: Boolean) -> Boolean = { _, _ -> true }
-
-    @Composable
-    actual fun Menu(modifier: Modifier) = Unit
-}
-
 // A native program has one window: the dialog is a layer of it, as the host frame's own (LayerWindows).
 @Composable
 internal actual fun ModuleDialog(title: String, onClose: () -> Unit, onPreviewKey: (KeyEvent) -> Boolean, content: @Composable (Modifier) -> Unit) {

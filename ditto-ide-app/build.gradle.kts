@@ -336,3 +336,36 @@ val smokeIde by tasks.registering(Exec::class) {
         display.get().display()?.let { environment("DISPLAY", it) }
     }
 }
+
+/**
+ * The native dittoCODE's app directory (IDE-NATIVE-START), build/native-image: on Windows the program as its library
+ * (ditto-ide.dll), which the single-file launcher runs in its own process, on Linux its executable (ditto-ide); each with
+ * Skia's library where the system needs it, the IDE's files (ditto/ide) and Toolkit Symbols beside it (ditto-ide-program).
+ */
+val nativeImage by tasks.registering(Sync::class) {
+    description = "Gathers the native dittoCODE's app directory."
+    group = "distribution"
+    val windows = System.getProperty("os.name").startsWith("Windows")
+    val program = project(":ditto-ide-program")
+    dependsOn(if (windows) ":ditto-ide-program:linkReleaseSharedMingwX64" else ":ditto-ide-program:linkReleaseExecutableLinuxX64")
+    from(program.layout.buildDirectory.dir(if (windows) "bin/mingwX64/releaseShared" else "bin/linuxX64/releaseExecutable")) {
+        // The library's C header and import files are for programs that link it, not for the app.
+        exclude("*.h", "*.def", "*.a", "*.lib")
+        rename("ditto-ide.kexe", "ditto-ide")
+    }
+    into(layout.buildDirectory.dir("native-image"))
+}
+
+/**
+ * The native dittoCODE as one program, build/package-native/ditto-ide(.exe), with the JVM program's opening card and,
+ * on Windows, its icon. Windows and Linux; macOS packages a bundle, which the native program does not have yet.
+ */
+val singleIdeNative = singleFileTask(
+    "singleIdeNative",
+    nativeImage.map { layout.buildDirectory.dir("native-image").get() },
+    if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
+    layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide")) },
+    "dittocode",
+    ideSplash.map { layout.buildDirectory.dir("splash").get() },
+    icon = dittoCodeIcons.map { layout.buildDirectory.file("icons/dittocode.ico").get() },
+)

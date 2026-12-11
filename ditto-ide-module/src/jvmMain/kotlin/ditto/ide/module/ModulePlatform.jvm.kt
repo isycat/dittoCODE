@@ -26,18 +26,6 @@ internal actual fun systemTrash(path: FilePath): Boolean {
 
 internal actual val productId: String get() = toolkit.files.Product.id
 
-internal actual class TreeVisibility actual constructor(dir: FilePath) {
-    private val visibility = toolkit.ui.FileVisibility.shared
-    private val ignore = toolkit.files.GitIgnore.of(dir.path)
-
-    actual val choice: Any get() = visibility.dotfiles to visibility.ignored
-
-    actual fun within(within: FilePath): (name: String, directory: Boolean) -> Boolean = visibility.filter(ignore).within(within.path)
-
-    @Composable
-    actual fun Menu(modifier: Modifier) = toolkit.ui.FileVisibilityMenu(visibility, modifier)
-}
-
 @Composable
 internal actual fun ModuleDialog(title: String, onClose: () -> Unit, onPreviewKey: (KeyEvent) -> Boolean, content: @Composable (Modifier) -> Unit) {
     toolkit.ui.host.AppDialog(

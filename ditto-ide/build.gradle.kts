@@ -42,6 +42,8 @@ kotlin {
             api(libs.toolkit.app.shell)
             // The widgets and theme the code views draw with.
             api(libs.toolkit.widgets)
+            // The system's file dialogs, on every target (a theme imported from a file).
+            implementation(libs.toolkit.dialogs)
             // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
             api(project(":ditto-ide-textmate"))
             // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
@@ -52,6 +54,10 @@ kotlin {
             implementation(libs.intellij.markdown)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.atomicfu)
+        }
+        nativeMain.dependencies {
+            // What a native program opens for the person outside itself (a document's links).
+            implementation(libs.toolkit.shell)
         }
         jvmMain.dependencies {
             // The services a host in another runtime calls (KotlinChecks), implemented here (JvmKotlinChecks).
