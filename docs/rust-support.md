@@ -58,6 +58,10 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
   crate with any error keeps an older one, so no error of a crate that does not compile is refuted). A refuted error
   stays hidden while its code is unedited, moving with edits elsewhere; once its code is edited it shows again until
   a check reads it. The compiler's own errors always show. compost-winit 12-11: 112 errors to 0.
+- A file no check reads (code for another system, Android or Windows on a Linux machine, or a crate whose build
+  stops before it) is in no dep-info: rust-analyzer's errors there cannot be confirmed and are not shown; its
+  warnings and the compiler's own errors are. compost 12-11 (IDE-100): 6 such errors to 0. Why a build stops is
+  IDE-102's.
 - Completion takes rust-analyzer's snippets with `completion.callable.snippets = add_parentheses`: the caret goes
   to the first tab stop, its text selected.
 - `RustCompletion.kt` is the completion popup, as Kotlin's.
@@ -84,5 +88,6 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - `SnippetTest`: snippets read as text and caret.
 - `ErrorsAsYouTypeTest`: a type error typed, never saved, shows (rust-analyzer's own reading, not `cargo check`'s).
 - `CompilerTruthTest`: an error rust-analyzer misreads (the glob `None`) goes once checked, stays gone after an edit
-  elsewhere, shows again once its code is edited. `CompilerCheckedTest`: a crate is clean only while it compiles.
+  elsewhere, shows again once its code is edited. `CompilerCheckedTest`: a crate is clean only while it compiles; a crate a
+  check never reaches is not reached.
 - They run on the shipped rust-analyzer; left out where there is none.

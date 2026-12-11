@@ -21,6 +21,10 @@ internal class CompilerChecked(private val root: Path) {
     @Volatile
     private var clean: Map<Path, FileTime> = emptyMap()
 
+    // Each file the compiler has read for this machine's target, in a check that compiled its crate or failed in it.
+    @Volatile
+    private var reached: Set<Path> = emptySet()
+
     // Where Cargo builds the workspace: `cargo metadata`'s build directory (its target directory before Cargo had one), as a
     // terminal's Cargo has it (CARGO_TARGET_DIR, CARGO_BUILD_BUILD_DIR, .cargo/config).
     private val target: Path? by lazy {
@@ -43,12 +47,14 @@ internal class CompilerChecked(private val root: Path) {
             listOf(profile.resolve("deps")) + children(profile.resolve("build")).flatMap { crate -> children(crate).map { it.resolve("out") } }
         }.filter { Files.isDirectory(it) }
         val found = HashMap<Path, FileTime>()
+        val read = HashSet<Path>()
         for (dir in deps) {
             val infos = runCatching { Files.newDirectoryStream(dir, "*.d").use { it.toList() } }.getOrDefault(emptyList())
             for (info in infos) {
                 val text = runCatching { Files.readString(info) }.getOrNull() ?: continue
                 for ((output, inputs) in rules(text)) {
                     if (!output.endsWith(".rmeta")) continue
+                    inputs.mapTo(read) { root.resolve(it).toAbsolutePath().normalize() }
                     val metadata = root.resolve(output).normalize()
                     val written = modified(metadata) ?: continue
                     val files = inputs.map { root.resolve(it).toAbsolutePath().normalize() }
@@ -59,7 +65,15 @@ internal class CompilerChecked(private val root: Path) {
             }
         }
         clean = found
+        reached = read
     }
+
+    /**
+     * Whether the compiler has read [file] for this machine's target, by the last [read]: its crate compiled, or failed
+     * in its own code. A file it never read (a crate for another system whose dependencies refuse this one, a check
+     * that stopped at a build script before it) it can neither confirm nor refute.
+     */
+    fun reached(file: Path): Boolean = file.toAbsolutePath().normalize() in reached
 
     /** Whether the compiler compiled [file] clean as it is on disk now, by the last [read]. */
     fun clean(file: Path): Boolean {
