@@ -45,7 +45,7 @@ import java.util.concurrent.TimeUnit
  */
 object RustAnalyzer {
     /** One problem rust-analyzer or `cargo check` reports in a file. */
-    class Problem(val start: Place, val end: Place, val error: Boolean, val message: String)
+    class Problem(val start: Place, val end: Place, val error: Boolean, val message: String, val source: String = "")
 
     /** A place in a file. */
     class Location(val file: Path, val place: Place)
@@ -285,6 +285,14 @@ object RustAnalyzer {
          */
         val loaded = MutableStateFlow(false)
 
+        /** How many of its `cargo check` runs have ended (each save starts one), as its progress reports them. */
+        val checks = MutableStateFlow(0)
+
+        /** When it last published problems, in milliseconds since the epoch; 0 before any. */
+        @Volatile
+        var lastPublished = 0L
+            private set
+
         val alive: Boolean get() = server != null && server.stopped == null
 
         /** Waits until it has stopped (at once where it never ran), and says why. */
@@ -363,6 +371,7 @@ object RustAnalyzer {
                     compiled.read()
                     compiledRead = true
                     note("check ended")
+                    checks.value += 1
                     for (file in versions.keys) show(file)
                 }
                 return
@@ -384,7 +393,7 @@ object RustAnalyzer {
             val diagnostic = d.jsonObject
             val range = diagnostic["range"]!!.jsonObject
             val severity = (diagnostic["severity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1
-            Problem(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), severity == 1, diagnostic["message"]!!.jsonPrimitive.content)
+            Problem(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), severity == 1, diagnostic["message"]!!.jsonPrimitive.content, (diagnostic["source"] as? JsonPrimitive)?.content.orEmpty())
         }
 
         /**
@@ -410,6 +419,7 @@ object RustAnalyzer {
             val gone = refuted[file]?.let { list -> synchronized(list) { list.toList() } }.orEmpty()
             val shown = reading.filter { mine -> !mine.error || gone.none { it.same(mine) } }
             if (shown.size != reading.size) note("problems ${file.fileName}: ${reading.size - shown.size} of rust-analyzer's errors refuted by the compiler")
+            lastPublished = System.currentTimeMillis()
             flowOf(file).value = shown + compiler
         }
 

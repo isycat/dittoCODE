@@ -292,13 +292,14 @@ blocks, lands and is built.
 - id: IDE-100
   title: The resolution check counts Rust's errors too, beside the compiler's
   area: ide
-  status: open
+  status: in-progress
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   files: ditto-ide/src/jvmMain/kotlin/ditto/ide/code/kotlin/ResolutionCheck.kt (or a Rust one beside it), ditto-ide-app Main.kt
   spec: 'Part of full Rust support (ella 12-11, docs/rust-support.md). `--check-resolution <dir>` also opens every .rs file of each Cargo workspace under the directory through dittoCODE''s own rust-analyzer client (RustAnalyzer.Server: opened, the problems it publishes once loaded), as the editor shows them, and prints each file''s errors and the totals, with what `cargo check --workspace --all-targets --message-format json` (the compiler) reports for the same files beside them. Exit 1 on any editor error.'
+  progress: '12-11: landed as RustResolutionCheck (`--check-resolution` counts Rust too). Measured on compost, toolchain 1.99.1, 4 cores, 1,054 .rs files in 8 Cargo workspaces: editor 0 errors as files open and 0 after a save and check, per file none; cargo check 0 (main workspace 731 files: as typed 31 s, after save 58 s). The 123 of rust-analyzer''s command line are not shown by the editor (it publishes syntax errors only, IDE-101). 6 nested example workspaces: cargo check itself fails (package believes it is in a workspace, or no network for macOS dependencies), the editor shows none. Not built into her exe yet.'
   accept: 'On compost with toolchain 1.99.1, before IDE-101: the editor''s errors (123, from rust-analyzer diagnostics 12-11) and the compiler''s 0 listed per file; within 10 minutes on 4 cores. Test on a small Cargo fixture.'
 - id: IDE-101
   title: Rust errors as you type, only those the compiler confirms
