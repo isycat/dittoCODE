@@ -6,7 +6,9 @@
   stage    <manifest> <stage-dir>         every promised artifact is staged, whole, with every file its metadata names
   keeps    <manifest> <stage-dir> <repo> <allowed>
                                           nothing the last releases offered is gone: no capability (test fixtures), file kind
-                                          (sources) or target, unless <allowed> names it with its reason
+                                          (sources) or target, unless <allowed> names it with its reason: "artifact feature"
+                                          for a loss on purpose, "artifact feature moved-to other" for what now is the other
+                                          artifact (which must be staged and, for a file, hold every class the old one held)
   remote   <manifest> <stage-dir> <repo>  the repository serves every artifact at the version, byte for byte as staged
 
 The manifest is written by `./gradlew publicationManifest` (group:artifact:version per publication) and the stage by
@@ -191,13 +193,39 @@ def features(load, names, artifact, version):
     return found
 
 
+def moved_checks(artifact, gone, old, target, staged, version, stage_dir, path, repo, token):
+    """A feature that moved to another artifact: that artifact is staged and, for a file, holds every class the old file held."""
+    if target not in staged:
+        return [f"{artifact}: {old} had {gone}, which moved to {target}, and {target} is not among the artifacts built"]
+    if not gone.startswith("file:"):
+        return []
+    import io
+    status, body = fetch(f"{repo}/{path}/{artifact}/{old}/{artifact}-{old}{gone[5:]}", token, 3)
+    if status != 200:
+        return []
+    with zipfile.ZipFile(io.BytesIO(body)) as z:
+        before = {n for n in z.namelist() if not n.endswith("/") and not n.startswith("META-INF/")}
+    jar = os.path.join(stage_dir, path, target, version, f"{target}-{version}.jar")
+    if not os.path.isfile(jar):
+        return [f"{target}: {version} has no jar to hold what {artifact} {old} had as {gone[5:]}"]
+    with zipfile.ZipFile(jar) as z:
+        now = set(z.namelist())
+    lost = sorted(before - now)
+    return [f"{target}: lacks {len(lost)} of the {len(before)} files {artifact} {old} had as {gone[5:]}, among them {', '.join(lost[:5])}"] if lost else []
+
+
 def keeps(manifest, stage_dir, repo, allowed_file):
     token = os.environ.get("ISYCAT_REPO_MASTER_TOKEN", "")
-    allowed = set()
+    allowed, moved = set(), {}
     for line in open(allowed_file, encoding="utf-8"):
         line = line.split("#")[0].split()
         if len(line) == 2:
             allowed.add(tuple(line))
+        elif len(line) == 4 and line[2] == "moved-to":
+            moved[(line[0], line[1])] = line[3]
+        elif line:
+            sys.exit(f"{allowed_file}: not 'artifact feature' or 'artifact feature moved-to other': {' '.join(line)}")
+    staged = {split(c)[1] for c in read_manifest(manifest)}
     problems = []
     for coord in read_manifest(manifest):
         group, artifact, version = split(coord)
@@ -221,7 +249,9 @@ def keeps(manifest, stage_dir, repo, allowed_file):
                 st, page = fetch(f"{repo}/{path}/{art}/{old}/", token, 3)
                 return re.findall(r'href="([^"/][^"]*)"', page.decode("utf-8", "replace")) if st == 200 else []
             for gone in sorted(features(load, old_names, artifact, old) - ours):
-                if (artifact, gone) not in allowed:
+                if (artifact, gone) in moved:
+                    problems += moved_checks(artifact, gone, old, moved[(artifact, gone)], staged, version, stage_dir, path, repo, token)
+                elif (artifact, gone) not in allowed:
                     problems.append(f"{artifact}: {old} had {gone}, {version} has not (if intended, name it in {allowed_file} with the reason)")
     finish(sorted(set(problems)), f"keeps: nothing the last {RELEASES_COMPARED} releases offered is lost, but what {allowed_file} allows")
 
