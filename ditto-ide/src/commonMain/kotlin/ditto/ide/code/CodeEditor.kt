@@ -633,6 +633,7 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
         const val FIND_USAGES = "find-usages"
         const val GO_TO_IMPLEMENTATION = "go-to-implementation"
         const val PARAMETER_INFO = "parameter-info"
+        const val GO_TO_SYMBOL = "go-to-symbol"
         const val INTRODUCE_VARIABLE = "introduce-variable"
         const val EXTRACT_FUNCTION = "extract-function"
         const val INLINE = "inline"

@@ -87,6 +87,10 @@ object DocumentCommands {
             listOf(KeyChord(KeyCodes.F, control = true, shift = true)), writes = false,
         ) { c -> c.findInFiles?.let { find -> { _: CodeDocument -> find() } } },
         DocumentCommand(
+            CodeEditor.GO_TO_SYMBOL, "Go to symbol", "Lists the project's declarations whose names match what is typed, and opens the chosen one",
+            listOf(KeyChord(KeyCodes.N, control = true, alt = true, shift = true)), writes = false,
+        ) { c -> c.goToSymbol?.let { go -> { _: CodeDocument -> go() } } },
+        DocumentCommand(
             CodeEditor.COMPLETE, "Complete", "Lists what the word at the caret can be completed to",
             listOf(KeyChord(KeyCodes.SPACE, control = true)), writes = true,
             macChords = listOf(KeyChord(KeyCodes.SPACE, macControl = true)),

@@ -18,6 +18,8 @@ internal actual object LanguageServices {
 
     actual fun learnProjectWords(root: FilePath) = Unit
 
+    actual fun symbolsOf(root: FilePath): SymbolSource? = null
+
     actual fun settingsReloaded() = Unit
 }
 

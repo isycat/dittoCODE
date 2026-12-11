@@ -89,5 +89,6 @@ code/replace = Ctrl+Alt+F
 code/find-next = Ctrl+G, F3
 code/find-previous = Ctrl+Shift+G, Shift+F3
 code/find-in-files = Ctrl+Shift+F
+code/go-to-symbol = Ctrl+T
 code/complete = MacCtrl+Space, Alt+Escape, Ctrl+I
 code/show-intentions = Ctrl+.

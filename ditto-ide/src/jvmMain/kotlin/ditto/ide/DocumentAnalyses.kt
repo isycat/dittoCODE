@@ -58,6 +58,8 @@ internal actual object LanguageServices {
 
     actual fun dialectName(fileName: String): String? = ditto.ide.code.kotlin.KotlinDialects.of(fileName)?.displayName
 
+    actual fun symbolsOf(root: FilePath): SymbolSource? = ProjectSymbols.of(root)
+
     actual fun settingsReloaded() = IntroduceVariableChoices.reload()
 
     actual fun learnProjectWords(root: FilePath) {

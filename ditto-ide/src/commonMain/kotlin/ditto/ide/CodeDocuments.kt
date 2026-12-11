@@ -422,6 +422,11 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** Where jumps left the caret, to go back and forward through. */
     val navigation = Navigation(this)
 
+    /** Go to Symbol over the host's directory; null where no language here finds declarations. */
+    val symbols: GoToSymbolState? by lazy {
+        LanguageServices.symbolsOf(host.root)?.let { source -> GoToSymbolState(source, { host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) } }
+    }
+
     /** Find Usages (Alt+F7), which every code editor here shares. */
     val usages = FindUsagesState({ host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) }
 
@@ -1323,6 +1328,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 introduceVariable = analysis?.introduceVariable, extractFunction = analysis?.extractFunction, inline = analysis?.inline,
                 find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
                 findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },
+                goToSymbol = documents.symbols?.let { symbols -> { symbols.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) } },
                 complete = analysis?.complete
                     ?: tomlCompletion?.let { c -> { c.offer() } } ?: wordCompletion?.let { c -> { c.offer() } },
                 showIntentions = analysis?.showIntentions, intentionsUsable = { analysis?.intentionsUsable == true },
@@ -1341,6 +1347,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         if (tableShown) ditto.ide.table.TableFindBar(table!!) { focus.requestFocus() }
         ProjectFindPopup(documents.projectFind)
         FindUsagesPopup(documents.usages)
+        documents.symbols?.let { GoToSymbolPopup(it) }
         if (tableShown) ditto.ide.table.TableView(table!!, CodeThemes.current, Modifier.weight(1f), focusRequester = focus, takeKeys = takeKeys) { event ->
             // Saving is the document's; every other key is the table's, the text's own keys being for its source.
             val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed

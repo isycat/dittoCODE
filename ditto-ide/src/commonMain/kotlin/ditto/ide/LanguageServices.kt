@@ -24,6 +24,9 @@ internal expect object LanguageServices {
     /** Teaches the spell checker the words of the project in [root]: its names and its libraries' classes. Blocks. */
     fun learnProjectWords(root: FilePath)
 
+    /** The declarations of the project in [root], for Go to Symbol; null where no language here finds them. */
+    fun symbolsOf(root: FilePath): SymbolSource?
+
     /** The code editors' settings were read again from where they are kept now: the services read theirs again. */
     fun settingsReloaded()
 }

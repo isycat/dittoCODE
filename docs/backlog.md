@@ -507,13 +507,14 @@ blocks, lands and is built.
 - id: IDE-118
   title: 'Go to symbol in Kotlin and Rust'
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: sonnet
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Ctrl+Alt+Shift+N (IntelliJ''s; Ctrl+T in VS Code) asks for a name and lists matching declarations across the project as typed, fuzzy-matched, file and line beside, as Search Everywhere''s symbols. Kotlin from the project''s declarations; Rust from rust-analyzer''s workspace/symbol. Within budget: a list after each key in under 50 ms on compost.'
   accept: 'Typing a partial camel-case name lists the declaration in another file; Enter opens it at the name.'
+  progress: '12-11: Ctrl+Alt+Shift+N (IntelliJ''s GotoSymbol; macOS Cmd+Alt+O; VS Code''s Ctrl+T, workbench.action.showAllSymbols) opens a popup over the editor: a name typed lists the project''s declarations it matches, letters at word starts or running on (GoToSymbolState sqAr, square_area by sqar; SymbolMatch), whole name first, then fewer runs, then from the start, then shorter; each with its kind''s mark as completion shows it, what holds it, and its file and line; Enter opens it at the name. Kotlin: KotlinSymbols parses each .kt/.kts once per size and time (not build, target or hidden directories), no locals; measured in the cloud: dittoCODE 17,059 symbols read in 2.3 s first, 44 ms again, 10 to 17 ms a key; moonshine-engine 83,264 in 7.1 s first, 15 to 20 ms a key. Rust: rust-analyzer''s workspace/symbol, all symbols of the workspace (not only types, as VS Code''s default), its own started for a Cargo.toml directory. Left: compost''s per-key time on her PC; her PC.'
 - id: IDE-119
   title: 'File structure popup in every language'
   area: ide

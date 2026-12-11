@@ -364,6 +364,26 @@ class RustDocumentTest {
     }
 
     @Test
+    fun goToSymbolListsAFunctionOfAnotherFileByAPartialNameAndEnterOpensIt() {
+        Files.writeString(dir.resolve("src/main.rs"), "mod shapes;\n\nfn main() {\n    let _ = shapes::square_area(2);\n}\n")
+        Files.writeString(dir.resolve("src/shapes.rs"), "pub struct Square;\n\npub fn square_area(side: u32) -> u32 {\n    side * side\n}\n")
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val symbols = assertNotNull(documents.symbols)
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file.path)).loaded.first { it } } }
+            ditto.ide.code.onUi { assertNotNull(document.commands.goToSymbol)() }
+            scene.renderUntil("opened") { symbols.visible }
+            repeat(3) { scene.render().close() }
+            scene.type("sqar")
+            scene.renderUntil("square_area listed") { symbols.found.firstOrNull()?.symbol?.name == "square_area" }
+            assertEquals("shapes.rs", symbols.found.first().symbol.file.name)
+            scene.save(scene.render(), java.nio.file.Path.of("build/go-to-symbol/rust.png"))
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            scene.renderUntil("shapes.rs opened at the name") { documents.documents.any { it.file.name == "shapes.rs" && it.editor.primary.caret == Place(2, 7) } }
+        }
+    }
+
+    @Test
     fun aFunctionUsedTwiceShowsItsCountAboveItAndAClickListsTheUses() {
         Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn unused() {}\n\nfn main() {\n    let a = add_one(1);\n    let b = add_one(a);\n    drop(b);\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
