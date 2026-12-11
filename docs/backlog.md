@@ -562,7 +562,7 @@ blocks, lands and is built.
 - id: IDE-123
   title: '"dittoCODE closed unexpectedly" on every launch'
   area: ide
-  status: in-progress
+  status: done
   owner: thread "Fix false closed-unexpectedly card" (12-11)
   priority: P0
   difficulty: 2
@@ -570,6 +570,8 @@ blocks, lands and is built.
   deps: none
   spec: 'ella 12-11: every launch shows the card for a run that ended just now. Cause (tested): every report since 12-10 is the install loop''s warm run (directory D:\w\zz-scratch\installs), which starts the installed exe with --off-screen and stops it outright once it has started; its crash session sat in her apps\crashes\ide and her next launch reported it. An off-screen run is a check''s, never hers, and keeps nothing of hers (preferences, opening timings): its crash reports neither.'
   accept: 'A run ended outright is reported as the next opens; one off the screen ended outright leaves nothing in the crash reports (IdeCrashReportsTest, failing before the fix). On her PC: after an install and its warm run, her launch shows no card.'
+  landed: 8f5ebf7
+  built: '8f5ebf7 installed on her PC 12-11 17:48 her time (D:\w\dittoCODE-install\ditto-ide.exe). Checked there: the install''s warm run (pid 14388) was stopped by taskkill /F at 17:48:52 and left no session in apps\crashes\ideunning. The session of the 17:28 warm run (pid 9720, from before the fix) is still there and shows once more as she next opens it.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide
