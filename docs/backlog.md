@@ -545,6 +545,17 @@ blocks, lands and is built.
   deps: none
   spec: 'ella 12-11 (decision card in the Rust support thread: navigation VS Code and RustRover have that dittoCODE lacks, in every language, and type hints after let). Inferred types shown after a binding''s name where none is written (Rust: let x = ..., closure parameters; Kotlin: val/var), as RustRover and IntelliJ show them, with IDE-108''s hint looks and rules: not where the type is obvious from the right-hand side (a constructor call, a literal of its own type). Rust from rust-analyzer''s type inlay hints; Kotlin from its analysis.'
   accept: 'Rust: let v = vec![1u8] shows : Vec<u8>; let s = String::new() shows none. Kotlin: val n = list.size shows : Int; val p = Point(1, 2) shows none.'
+- id: IDE-122
+  title: 'Find in Files field: each letter typed replaced the query'
+  area: ide
+  status: pushed
+  priority: P0
+  difficulty: 1
+  model: opus
+  deps: none
+  spec: 'Found 12-11 while building Go to Symbol: the field passed the host TextInput live = true with selection = the whole query, which TextInput applies again at every change of the value, so after each letter the query was selected and the next letter replaced it.'
+  accept: 'Letters typed one after another, a frame between them, add up to the query (ProjectFindTypingTest, failing before the fix).'
+  progress: '12-11: the field selects what was looked for last as it takes the keyboard (selectOnFocus), not at each key. Left: her PC.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide

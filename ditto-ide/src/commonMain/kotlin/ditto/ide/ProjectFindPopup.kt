@@ -237,7 +237,8 @@ fun ProjectFindContent(state: ProjectFindState) {
             Box(Modifier.weight(1f)) {
                 TextInput(
                     state.query.text, { state.query = state.query.copy(text = it) }, placeholder = "Search in every file of the project".loc, live = true,
-                    focusRequester = state.focus, selection = androidx.compose.ui.text.TextRange(0, state.query.text.length),
+                    // What was looked for last selected as it opens, to type over; not again at each key.
+                    focusRequester = state.focus, selectOnFocus = true,
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             FindToggles(state.query) { state.query = it }
