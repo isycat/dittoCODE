@@ -14,6 +14,8 @@ kotlin {
         baseName = "ditto-ide-native"
         // Links on Windows, where it is packaged and run, as the program's executable does.
         linkTaskProvider.configure { enabled = System.getProperty("os.name").startsWith("Windows") }
+        // Whole-program optimisation once, at link time (ditto-ide-program's build says why).
+        freeCompilerArgs += "-Xllvm-module-passes=globaldce"
     }
     sourceSets {
         mingwX64Main.dependencies {
