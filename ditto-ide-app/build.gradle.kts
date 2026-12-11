@@ -366,6 +366,9 @@ val nativeImage by tasks.registering(Sync::class) {
         from(library.layout.buildDirectory.dir("bin/mingwX64/releaseShared")) {
             // The library's C header and import files are for programs that link it, not for the app.
             exclude("*.h", "*.def", "*.a", "*.lib")
+            // Kotlin/Native writes a library's hyphens as underscores (ditto_ide_native.dll); the launcher's name is
+            // its app's name, which stays the program's own.
+            rename("ditto_ide_native\\.dll", "ditto-ide-native.dll")
         }
         from(rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")) { into("ditto/ide") }
         val archives = objects.newInstance<NativeArchives>().archives
