@@ -66,43 +66,16 @@ jobs:
                   name: natives-${{ matrix.runner }}
                   path: ditto-ide-native/build/native
 
-    test:
-        needs: natives
-        runs-on: ubuntu-latest
-        permissions:
-            contents: read
-        steps:
-            - name: Checkout
-              uses: actions/checkout@v4
-              with:
-                  ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.commit || github.ref_name) || github.ref_name }}
-
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-
-            - uses: gradle/actions/setup-gradle@v4
-
-            - uses: actions/download-artifact@v4
-              with:
-                  pattern: natives-*
-                  path: natives
-                  merge-multiple: true
-
-            - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
-              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
-
-            - name: Test
-              run: ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" build integrationTest
-
     # On macOS: ditto-ide, ditto-ide-textmate and ditto-ide-oniguruma have a macosArm64 target (Kotlin/Native cinterop) that only a Mac
     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
     publish:
-        needs: test
+        needs: natives
         runs-on: macos-latest
+        # Tests are not run again here: the commit must already have passed Build (build.yml), which runs
+        # `build integrationTest`, the same tests the publish ran a second time (8 of its 30 minutes, 12-11).
         permissions:
             contents: read
+            actions: read
         steps:
             - uses: actions/checkout@v4
               with:
@@ -115,11 +88,29 @@ jobs:
 
             - uses: gradle/actions/setup-gradle@v4
 
+            # Kotlin/Native's compilers and the other systems' sysroots (download.jetbrains.com), the same for one Kotlin.
+            - uses: actions/cache@v4
+              with:
+                  path: ~/.konan
+                  key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
+
             - uses: actions/download-artifact@v4
               with:
                   pattern: natives-*
                   path: natives
                   merge-multiple: true
+
+            - name: Build passed on this commit
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  SHA=$(git rev-parse HEAD)
+                  PASSED=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq .total_count)
+                  if [ "$PASSED" = "0" ]; then
+                    echo "::error::Build (build.yml) has not passed on $SHA; publish only a commit it passed on"
+                    exit 1
+                  fi
+                  echo "Build passed on $SHA"
 
             # All or nothing: every artifact of every target is built and checked in a local stage before the first byte is
             # uploaded, and the repository is checked after it. A version the repository has half of cannot be published
@@ -159,13 +150,15 @@ jobs:
             - name: A program taking the staged modules, their test fixtures, sources and JDK parameter names, compiles against them
               run: ./gradlew -p consumer-check "-Pstage=$GITHUB_WORKSPACE/build/stage" "-Pversion=$VERSION" consumerCheck
 
+            # The stage itself goes up, the bytes the checks passed, 32 files at a time: Gradle's own upload built the
+            # publications again and sent them one request after another (3 to 4 minutes, 12-11).
             - name: Upload the checked stage
               if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
               env:
                   ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
               run: |
-                  echo "Publishing $VERSION to $REPO"
-                  ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$VERSION" "publishAllPublicationsTo${REPO}Repository"
+                  echo "Publishing $VERSION to $REPO_URL"
+                  python3 scripts/publication-check.py upload build/publication-manifest.txt build/stage "$REPO_URL"
 
             - name: Check the repository serves every artifact at the version, as staged
               if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}

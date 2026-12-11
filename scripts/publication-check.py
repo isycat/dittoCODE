@@ -9,6 +9,9 @@
                                           (sources) or target, unless <allowed> names it with its reason: "artifact feature"
                                           for a loss on purpose, "artifact feature moved-to other" for what now is the other
                                           artifact (which must be staged and, for a file, hold every class the old one held)
+  upload   <manifest> <stage-dir> <repo>  puts the checked stage on the repository as it is, every file at once (32 at a
+                                          time), then each artifact's maven-metadata.xml with the version added to the list
+                                          the repository holds, as Gradle's upload would: the bytes checked are the ones sent
   remote   <manifest> <stage-dir> <repo>  the repository serves every artifact at the version, byte for byte as staged
 
 The manifest is written by `./gradlew publicationManifest` (group:artifact:version per publication) and the stage by
@@ -24,10 +27,10 @@ def read_manifest(path):
     return sorted({l.strip() for l in open(path, encoding="utf-8") if l.strip()})
 
 
-def each(function, items):
+def each(function, items, threads=16):
     """function over items on sixteen threads (the checks make hundreds of requests), the results in order."""
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(16) as pool:
+    with ThreadPoolExecutor(threads) as pool:
         return list(pool.map(function, items))
 
 
@@ -267,6 +270,100 @@ def keeps(manifest, stage_dir, repo, allowed_file):
     finish(sorted(set(problems)), f"keeps: nothing the last {RELEASES_COMPARED} releases offered is lost, but what {allowed_file} allows")
 
 
+CHECKSUMS = {".md5": hashlib.md5, ".sha1": hashlib.sha1, ".sha256": hashlib.sha256, ".sha512": hashlib.sha512}
+
+
+def put(url, body, token):
+    """PUT body to url; None when stored, else the problem. A refusal (4xx) is final; a failure of the network or the
+    server (5xx, 429) is tried again, four times in all, as a busy router or registry answers so for a moment."""
+    for attempt in range(4):
+        req = urllib.request.Request(url, data=body, method="PUT")
+        req.add_header("Authorization", "Bearer " + token)
+        req.add_header("Content-Type", "application/octet-stream")
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                r.read()
+                return None
+        except urllib.error.HTTPError as e:
+            status = e.code
+            if 400 <= status < 500 and status != 429:
+                return f"{url}: refused ({status})"
+        except OSError as e:
+            status = str(e)
+        time.sleep(2 << attempt)
+    return f"{url}: failed four times (last: {status})"
+
+
+def merged_metadata(held, staged, version):
+    """The artifact's maven-metadata.xml as the repository holds it (None where it holds none), with the staged version
+    added and made the latest (and the release, for a release), as Gradle's upload writes it."""
+    import xml.etree.ElementTree as ET
+    new = ET.fromstring(staged)
+    if held is None:
+        return staged
+    root = ET.fromstring(held)
+    versioning = root.find("versioning")
+    if versioning is None:
+        versioning = ET.SubElement(root, "versioning")
+    versions = versioning.find("versions")
+    if versions is None:
+        versions = ET.SubElement(versioning, "versions")
+    if version not in [v.text for v in versions.findall("version")]:
+        ET.SubElement(versions, "version").text = version
+    def set_field(name, value):
+        node = versioning.find(name)
+        if node is None:
+            node = ET.Element(name)
+            versioning.insert(0, node)
+        node.text = value
+    if not version.endswith("-SNAPSHOT"):
+        set_field("release", version)
+    set_field("latest", version)
+    updated = versioning.find("lastUpdated")
+    if updated is None:
+        updated = ET.SubElement(versioning, "lastUpdated")
+    updated.text = new.findtext("versioning/lastUpdated") or time.strftime("%Y%m%d%H%M%S", time.gmtime())
+    ET.indent(root, "  ")
+    return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8") + b"\n"
+
+
+def upload(manifest, stage_dir, repo):
+    token = os.environ.get("ISYCAT_REPO_MASTER_TOKEN", "")
+    if not token:
+        sys.exit("upload: ISYCAT_REPO_MASTER_TOKEN is not set")
+    coords = read_manifest(manifest)
+    started = time.time()
+    # Every file of every version directory (a SNAPSHOT's own maven-metadata.xml after its files), then the artifacts'
+    # metadata: a version is listed only once all of it is there.
+    files, version_metadata = [], []
+    for coord in coords:
+        for name in sorted(os.listdir(os.path.join(stage_dir, directory(coord)))):
+            (version_metadata if name.startswith("maven-metadata.xml") else files).append(f"{directory(coord)}/{name}")
+    def send(path):
+        with open(os.path.join(stage_dir, path), "rb") as f:
+            return put(f"{repo}/{path}", f.read(), token)
+    for batch in (files, version_metadata):
+        problems = [p for p in each(send, batch, 32) if p]
+        if problems:
+            print(f"FAILED: {len(problems)} file(s) not stored; stopped before any maven-metadata.xml lists the version:")
+            for p in problems:
+                print("  - " + p)
+            sys.exit(1)
+    def metadata(coord):
+        group, artifact, version = split(coord)
+        path = f"{group.replace('.', '/')}/{artifact}/maven-metadata.xml"
+        status, held = fetch(f"{repo}/{path}", token, 3)
+        if status not in (200, 404):
+            return [f"{coord}: the repository answered {status} for its metadata"]
+        with open(os.path.join(stage_dir, path), "rb") as f:
+            body = merged_metadata(held if status == 200 else None, f.read(), version)
+        sent = [put(f"{repo}/{path}", body, token)]
+        sent += [put(f"{repo}/{path}{ext}", digest(body).hexdigest().encode(), token) for ext, digest in CHECKSUMS.items()]
+        return [p for p in sent if p]
+    problems = [p for found in each(metadata, coords, 32) for p in found]
+    finish(problems, f"upload: {len(files) + len(version_metadata)} files of {len(coords)} artifacts and their metadata stored in {time.time() - started:.0f} s ({repo})")
+
+
 def remote(manifest, stage_dir, repo):
     token = os.environ.get("ISYCAT_REPO_MASTER_TOKEN", "")
     def one(coord):
@@ -292,7 +389,7 @@ def remote(manifest, stage_dir, repo):
 
 
 if __name__ == "__main__":
-    commands = {"expected": (expected, 2), "absent": (absent, 2), "stage": (stage, 2), "remote": (remote, 3), "keeps": (keeps, 4)}
+    commands = {"expected": (expected, 2), "absent": (absent, 2), "stage": (stage, 2), "upload": (upload, 3), "remote": (remote, 3), "keeps": (keeps, 4)}
     if len(sys.argv) < 2 or sys.argv[1] not in commands or len(sys.argv) != commands[sys.argv[1]][1] + 2:
         sys.exit(__doc__)
     commands[sys.argv[1]][0](*sys.argv[2:])
