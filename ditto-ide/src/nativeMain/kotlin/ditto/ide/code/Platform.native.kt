@@ -1,6 +1,7 @@
 package ditto.ide.code
 
 import androidx.compose.ui.input.key.KeyEvent
+import toolkit.ui.isAltGraph
 import kotlin.time.TimeSource
 
 private val started = TimeSource.Monotonic.markNow()
@@ -21,8 +22,9 @@ internal actual fun isIdentifierPart(c: Char): Boolean = when (c.category) {
 internal actual val KeyEvent.millis: Long
     get() = started.elapsedNow().inWholeMilliseconds
 
-// The host's native key events do not say whether AltGr was held (IDE-NATIVE-START-c gaps).
-internal actual val KeyEvent.altGraph: Boolean get() = false
+// Whether AltGr was held, as the host's native key events say it (X11's level-3 modifier, Windows' right Alt with its added
+// left Ctrl; false on macOS): AltGr+L types a character on keyboards that have one, it never reformats.
+internal actual val KeyEvent.altGraph: Boolean get() = this.isAltGraph
 
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 internal actual fun warn(message: String) {
