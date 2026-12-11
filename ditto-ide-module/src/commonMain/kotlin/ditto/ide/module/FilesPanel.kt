@@ -100,7 +100,10 @@ internal fun DeletePrompt(path: FilePath, unsaved: List<IdeTab>, onDelete: () ->
  */
 @Composable
 internal fun IdeLayer(place: PanelPlace) {
-    ditto.ide.ProjectFindPopup(IdeCode.of(place.documents).projectFind)
+    // The code taken outside the composition: a host's opening of a file, off the interface's thread, may make it while a
+    // composition runs, and state made then is newer than that composition's snapshot (IDE-124).
+    val code = androidx.compose.runtime.produceState<IdeCode?>(null, place.documents) { value = IdeCode.of(place.documents) }.value
+    if (code != null) ditto.ide.ProjectFindPopup(code.projectFind)
     val directory = IdeDirectory.of(place.documents) ?: return
     LaunchedEffect(directory) {
         var told: String? = null

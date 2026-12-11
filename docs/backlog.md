@@ -623,14 +623,14 @@ blocks, lands and is built.
 - id: IDE-124
   title: 'Crash at start: Find in Files state read by a composition older than it'
   area: ide
-  status: in-progress (navigation thread)
+  status: pushed
   priority: P0
   difficulty: 1
   model: opus
   deps: none
   spec: 'Smoke run of 8f5ebf7 on her PC: IllegalStateException "Reading a state that was created after the snapshot was taken" at ProjectFindState.drawnBy from ProjectFindPopup in the files panel (FilesPanel IdeLayer). Cause (reproduced): the host reads a file it opens off the interface''s thread (HostDocuments opensOn), and the first open made the context''s IdeCode, its Find in Files state with it, there, while the files panel''s composition ran with an older snapshot. Older than the navigation rows (IdeCode has been made by the first open since the module API).'
-  accept: 'IdeCodeThreadsTest: a file opened off the interface thread while a composition''s snapshot is open leaves Find in Files readable in it (failed before the fix with the smoke run''s exception).'
-  progress: '12-11: IdeCode.opened, used by the host''s open, makes the context''s IdeCode on the interface''s thread (ditto.ide.onInterfaceThread) where it is not made yet; made already, it is used as it is. Reverted at once: the ditto-ide-app IdeWindowTest host''s files no longer opened (run 48831062801); being fixed.'
+  accept: 'IdeCodeThreadsTest: the IDE''s code made on another thread while a frame of the IDE''s layer composes leaves Find in Files readable (failed before the fix with the smoke run''s exception). ditto-ide-app IdeWindowTest passes.'
+  progress: '12-11: IdeCode.opened, used by the host''s open, makes the context''s IdeCode on the interface''s thread (ditto.ide.onInterfaceThread) where it is not made yet; made already, it is used as it is. Reverted at once: the ditto-ide-app IdeWindowTest host''s files no longer opened (run 48831062801); being fixed. Fixed instead where it is read: the IDE''s layer takes the code outside the composition (produceState), so a composition draws Find in Files only once the code is older than its snapshot; opening stays as the host does it.'
 - id: IDE-83
   title: dittoCODE's own shader editor (no moonshine), with input values and a render preview
   area: ide
