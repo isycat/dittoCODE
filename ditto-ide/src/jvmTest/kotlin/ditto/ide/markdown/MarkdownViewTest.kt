@@ -47,8 +47,8 @@ class MarkdownViewTest {
         val captures = CodeScene.captures ?: return
         val green = VsCodeThemes.fromSettings(resources.resolve("themes/green.vscode-settings.jsonc").readText(), "green", "test", install = null)
         // wraps: lines a narrow view breaks (paths, inline code, a long task), beside GitHub's at the same width.
-        for ((name, size) in listOf("sample" to (1000 to 1600), "mini" to (1000 to 1600), "project-tenets" to (1000 to 2400), "documents/3d-mice" to (1000 to 3000), "wraps" to (520 to 900))) {
-            val file = captures.resolve("markdown-${name.substringAfterLast('/')}-green.png")
+        for ((name, size) in listOf("sample" to (1000 to 1600), "mini" to (1000 to 1600), "project-tenets" to (1000 to 2400), "documents/3d-mice" to (1000 to 3000), "wraps" to (520 to 900), "html-tables" to (1000 to 1100), "html-tables" to (600 to 1100))) {
+            val file = captures.resolve("markdown-${name.substringAfterLast('/')}${if (size.first == 1000) "" else "-${size.first}"}-green.png")
             file.parent.createDirectories()
             file.writeBytes(render(green, name, width = size.first, height = size.second).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }

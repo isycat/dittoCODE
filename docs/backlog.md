@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-123 on 12-11), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-128 on 12-11), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,46 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-125
+  title: 'Markdown: an HTML table whose cells hold Markdown is drawn as GitHub draws it'
+  area: ide
+  status: in-progress
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: none
+  spec: 'ella 12-11 ("markdown renderer needs SO much work still", her picture beside GitHub''s of a README section): a <table> of <tr>/<th>/<td> HTML blocks with fenced code between them (two versions of one change side by side) was drawn as code blocks one under another, no table, head or lines. GitHub reads the HTML blocks and the blocks between as one table: head cells semibold and centred, cells padded 6 by 13 px, a 1 px line round each, cells centred in their rows, columns as wide as their content (a code block never wraps), and the table scrolls sideways where it is wider than the page (display: block; width: max-content; max-width: 100%; overflow: auto).'
+  accept: 'Beside GitHub''s HTML for the README in github-markdown-css 5.9.0 drawn by Chromium at the same width (1000 and 700 px): the same columns, rows and lines to the pixel; at 700 px the table scrolls; in the live view the code in a cell is edited where it stands and the HTML shows as its source while the caret is in it (HtmlTablesTest, MarkdownLiveTest.anHtmlTablesCodeIsEditedInPlaceAndItsHtmlShowsAsSource).'
+- id: IDE-126
+  title: 'Markdown: a table of pictures fills the page as GitHub''s does'
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: opus
+  deps: none
+  spec: 'ella 12-11, same picture: a Markdown table whose cells hold pictures (bold text then a picture) drew tiny pictures in narrow columns; GitHub''s columns grow to the pictures'' own widths (max-width: 100% pictures take none of a column''s least width) and fill the page. Also: a picture stands on the line''s baseline as a browser''s does, its line reaching below it by the text''s descent; and a picture is as many CSS pixels as it has pixels at every display scale (it was one device pixel each, so smaller on her 150% screen).'
+  accept: 'The README''s picture table beside GitHub''s at 1000 px: same column widths, same picture sizes, same row heights.'
+- id: IDE-127
+  title: 'Markdown: code blocks carry GitHub''s copy button'
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: opus
+  deps: none
+  spec: 'ella 12-11, same picture: GitHub draws a copy button at a code block''s top right (the copy octicon, 16 px, 16 px in from the top and right, muted colour; a check after copying); a block with one is at least 52 px tall.'
+  accept: 'Beside GitHub''s: the icon at the same place and size; a click puts the block''s code on the clipboard (test), in the preview and the live view.'
+- id: IDE-128
+  title: 'Markdown: links underlined as GitHub underlines them'
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: opus
+  deps: none
+  spec: 'ella 12-11, same picture: GitHub underlines every link in its colour, 0.2rem below the baseline (text-underline-offset: .2rem); dittoCODE underlined them only under the pointer.'
+  accept: 'Beside GitHub''s at 1000 px: each link''s underline on the same pixel rows.'
 - id: IDE-113
   title: A Kotlin script of a definition on its project's classpath (.dota.xml.kts) resolves
   area: ide

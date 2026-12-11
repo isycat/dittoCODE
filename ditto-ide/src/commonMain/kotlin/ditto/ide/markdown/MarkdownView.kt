@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -249,8 +251,8 @@ internal fun topBlocks(document: Node): List<Node> {
     val blocks = ArrayList<Node>()
     val footnotes = ArrayList<FootnoteDefinition>()
     for (child in children(document)) if (child is FootnoteDefinition) footnotes += child else blocks += child
-    if (footnotes.isNotEmpty()) blocks += Footnotes(footnotes)
-    return blocks
+    val grouped = HtmlTables.group(blocks)
+    return if (footnotes.isEmpty()) grouped else grouped + Footnotes(footnotes)
 }
 
 /** GitHub's anchors: a footnote's, which its references link to, and its first reference's, which it links back to. */
@@ -312,6 +314,9 @@ internal class RenderContext(
     /** A copy rendering in [look] (shares the margin cache). */
     fun withLook(look: MarkdownLook): RenderContext = RenderContext(look, theme, base, onLink, live, cache)
 
+    /** A copy rendering as the preview does, as no live block (shares the margin cache). */
+    fun withoutLive(): RenderContext = if (live == null) this else RenderContext(look, theme, base, onLink, null, cache)
+
     fun margins(node: Node, nest: Nest): Margins = cache.getOrPut(node) {
         // GitHub's: blocks keep 1rem below them and nothing above; headings 1.5rem above.
         when (node) {
@@ -326,7 +331,7 @@ internal class RenderContext(
             // Each item after the first stands a quarter em below the last (`li + li`).
             is ListItem -> throughChildren(node, Margins(if (node.previous != null) CssText.unit(0.25f * look.fontSize) else 0f, 0f), nest.copy(inItem = true))
             // What a quote holds keeps its margins inside it (`blockquote > :first-child`, `> :last-child`).
-            is BlockQuote, is FencedCodeBlock, is IndentedCodeBlock, is TableBlock -> Margins(0f, BLOCK_GAP)
+            is BlockQuote, is FencedCodeBlock, is IndentedCodeBlock, is TableBlock, is HtmlTable -> Margins(0f, BLOCK_GAP)
             is ThematicBreak -> Margins(HEADING_GAP, HEADING_GAP)
             is Footnotes -> Margins(0f, BLOCK_GAP)
             else -> Margins(0f, 0f)
@@ -386,7 +391,7 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
     // Live view: rules, tables, link definitions and HTML blocks show their source while a caret is in them. Table
     // cells are edited in place.
     val live = context.live
-    if (live != null && (node is ThematicBreak || node is TableBlock || node is HtmlBlock || node is LinkReferenceDefinition)) {
+    if (live != null && (node is ThematicBreak || node is TableBlock || node is HtmlTable || node is HtmlBlock || node is LinkReferenceDefinition)) {
         val source by remember(node, live.entry) { derivedStateOf { live.state.showsSource(node, live.entry.shift) } }
         if (source) {
             SourceBlock(node, context, exact, code = node !is ThematicBreak && node !is LinkReferenceDefinition)
@@ -415,6 +420,7 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
             Box(Modifier.fillMaxWidth().height(tall.dp).drawBehind { drawRect(look.rule) })
         }
         is TableBlock -> Table(node, context, exact)
+        is HtmlTable -> HtmlTableView(node, context, exact)
         is HtmlBlock -> Inline(node, context, bodyStyle(look), exact)
         is Footnotes -> Footnotes(node, context, exact)
         else -> Blocks(children(node), context, nest, exact)
@@ -620,7 +626,7 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
     // GitHub's pre: its code on its own lines, 85% of the text on lines of 1.45, 16 px in from its edges; a border the
     // theme draws stands inside those 16 px, so blocks keep GitHub's size in every theme.
     val codeBaseline = CssText.metrics(look.codeFamilyName, look.codeFontSize).baseline(look.codeLineHeight)
-    val padding = 16f
+    val padding = CODE_PADDING
     // A line longer than the block stays inside it: the block scrolls sideways, its padding with it, as a browser's pre
     // with `overflow: auto` does (GitHub's and VS Code's), and shows a scrollbar while it can.
     val sideways = remember(node) { ScrollState(0) }
@@ -778,20 +784,19 @@ private class TableLines {
     var columns = IntArray(0)
 }
 
-/**
- * A table as GitHub draws one: as wide as its content, each column as wide as its widest cell, cells padded 6 by 13 px
- * and centred in their rows, a 1 px line round every cell (`border-collapse`).
- */
 /** GitHub's table cells' padding: 13 px either side, 6 px above and below. */
 private const val CELL_X = 13f
 private const val CELL_Y = 6f
 
+/**
+ * A table as GitHub draws one: as wide as its content, each column as wide as its widest cell, cells padded 6 by 13 px
+ * and centred in their rows, a 1 px line round every cell (`border-collapse`).
+ */
 @Composable
 private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
     val look = context.look
     val rows = children(table).flatMap { section -> children(section).filterIsInstance<TableRow>().map { row -> section to row } }
     val columns = rows.maxOfOrNull { (_, row) -> children(row).size } ?: 0
-    val drawn = remember { TableLines() }
     val cells = rows.flatMap { (section, row) ->
         children(row).filterIsInstance<TableCell>().map { cell ->
             val align = when (cell.alignment) {
@@ -807,88 +812,267 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
     }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val builts = remember(table, look) { cells.map { (cell, _) -> InlineBuilder(context).build(cell) } }
-    val texts = builts.map { it.text }
-    Layout(
-        content = {
-            for ((cell, style) in cells) {
+    val pictures = pictureWidths(builts)
+    TableGrid(
+        columns, exact, look,
+        widths = { pad ->
+            val most = IntArray(cells.size)
+            val least = IntArray(cells.size)
+            for (index in cells.indices) {
+                val (width, word) = inlineWidths(builts[index], cells[index].second, measurer, this, pictures[index])
+                most[index] = width + pad
+                least[index] = word + pad
+            }
+            most to least
+        },
+    ) {
+        for ((cell, style) in cells) {
+            val cellExact = remember(cell) { Exact() }
+            Box(Modifier.then(ExactData(cellExact)).padding(horizontal = CELL_X.dp, vertical = CELL_Y.dp)) { Inline(cell, context, style, cellExact, extra = 2 * CELL_Y, inset = CELL_Y) }
+        }
+    }
+}
+
+/**
+ * An HTML table as GitHub draws one ([HtmlTable]): set as a Markdown table is ([Table]), its cells holding blocks, a head
+ * cell's text in semibold and centred; the blocks a browser puts before it above it.
+ */
+@Composable
+private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact) {
+    val look = context.look
+    val columns = table.rows.maxOfOrNull { it.cells.size } ?: 0
+    val cells = table.rows.flatMap { row -> List(columns) { row.cells.getOrNull(it) } }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val head = remember(look) { bodyStyle(look).copy(textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum") }
+    val body = remember(look) { bodyStyle(look).copy(fontFeatureSettings = "tnum") }
+    // The HTML's own text is no source the live view edits: only the Markdown in the cells is.
+    val htmlContext = remember(context) { context.withoutLive() }
+    val built = remember(table, look) {
+        cells.map { cell -> cell?.blocks.orEmpty().map { block -> if (block is Paragraph && block.sourceSpans.isEmpty()) InlineBuilder(htmlContext).build(block) else null } }
+    }
+    val grid = remember { Exact() }
+    val gridBlock: @Composable () -> Unit = {
+        TableGrid(
+            columns, grid, look,
+            widths = { pad ->
+                val most = IntArray(cells.size)
+                val least = IntArray(cells.size)
+                for ((index, cell) in cells.withIndex()) {
+                    val style = if (cell?.head == true) head else body
+                    for ((at, block) in cell?.blocks.orEmpty().withIndex()) {
+                        val (width, word) = blockWidths(block, built[index][at], style, context, measurer, this)
+                        most[index] = max(most[index], width)
+                        least[index] = max(least[index], word)
+                    }
+                    most[index] += pad
+                    least[index] += pad
+                }
+                most to least
+            },
+        ) {
+            for ((index, cell) in cells.withIndex()) {
                 val cellExact = remember(cell) { Exact() }
-                Box(Modifier.then(ExactData(cellExact)).padding(horizontal = CELL_X.dp, vertical = CELL_Y.dp)) { Inline(cell, context, style, cellExact, extra = 2 * CELL_Y, inset = CELL_Y) }
-            }
-        },
-        modifier = Modifier.drawBehind {
-            val one = 1.dp.toPx()
-            for (y in drawn.rows) drawRect(look.rule, Offset(0f, y.toFloat()), Size(size.width, one))
-            for (x in drawn.columns) drawRect(look.rule, Offset(x.toFloat(), 0f), Size(one, size.height))
-        },
-    ) { measurables, constraints ->
-        val line = 1.dp.toPx()
-        // Each column as wide as its widest cell and the cells' padding, where the table fits the page; where it does
-        // not, the columns' cells wrap, each column kept as wide as its longest word and given the rest of the room
-        // as far as it would grow (a browser's automatic table layout, GitHub's `max-width: 100%`). A line stands
-        // left of each column and right of the last.
-        val pad = (2 * CELL_X).dp.roundToPx()
-        val most = IntArray(columns)
-        val least = IntArray(columns)
-        fun styleOf(index: Int) = cells[index].second.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
-        // Each cell laid out once, on one line: its width, and where each of its words starts and ends.
-        val laid = texts.mapIndexed { index, text -> measurer.measure(text, styleOf(index), softWrap = false, density = this) }
-        for (index in texts.indices) most[index % columns] = max(most[index % columns], laid[index].size.width + pad)
-        val room = constraints.maxWidth - (columns + 1) * line.roundToInt()
-        // How narrow each column goes, worked out only where the table does not fit.
-        if (most.sum() > room) for ((index, text) in texts.withIndex()) {
-            // The longest run of the cell's text between the spaces a line may end at (not code's or keys' padding),
-            // as wide as it is set, is as narrow as the cell goes.
-            val layout = laid[index]
-            val padding = builts[index].boxes.flatMapTo(HashSet()) { (from, to) -> listOf(from, to - 1) }
-            var word = 0
-            var from = 0
-            for (at in 0..text.length) {
-                if (at < text.length && (!text[at].isWhitespace() || at in padding)) continue
-                if (at > from) word = max(word, ceil(layout.getHorizontalPosition(at, usePrimaryDirection = true) - layout.getHorizontalPosition(from, usePrimaryDirection = true)).toInt())
-                from = at + 1
-            }
-            least[index % columns] = max(least[index % columns], word + pad)
-        }
-        val widths = if (most.sum() <= room) most else {
-            val spare = (room - least.sum()).coerceAtLeast(0)
-            val growth = (most.sum() - least.sum()).coerceAtLeast(1)
-            IntArray(columns) { c -> least[c] + ((most[c] - least[c]).toLong() * spare / growth).toInt() }
-        }
-        val lefts = IntArray(columns + 1)
-        for (c in 0 until columns) lefts[c + 1] = lefts[c] + widths[c] + line.roundToInt()
-        // Each row's cells are told where the row stands, below its line, before they are measured.
-        val placeables = ArrayList<androidx.compose.ui.layout.Placeable>(measurables.size)
-        var rowTop = exact.origin + line
-        for ((index, measurable) in measurables.withIndex()) {
-            if (index > 0 && index % columns == 0) {
-                val previous = (index - columns until index).maxOf { (measurables[it].parentData as? Exact)?.heightOr(placeables[it].height) ?: 0f } * density
-                rowTop += previous + line
-            }
-            (measurable.parentData as? Exact)?.origin = rowTop
-            placeables += measurable.measure(Constraints.fixedWidth(widths[index % columns]))
-        }
-        val rowCount = placeables.size / max(1, columns)
-        val heights = FloatArray(rowCount) { r ->
-            (0 until columns).maxOf { c ->
-                val index = r * columns + c
-                val placeable = placeables.getOrNull(index) ?: return@maxOf 0f
-                ((measurables[index].parentData as? Exact)?.heightOr(placeable.height) ?: placeable.height.toFloat()) * density
+                PaddedCell(cellExact) { inner ->
+                    if (cell != null) {
+                        val nodes = cell.blocks
+                        val style = if (cell.head) head else body
+                        val gaps = FloatArray(nodes.size) { index -> if (index == 0) 0f else collapse(context.margins(nodes[index - 1], Nest()).bottom, context.margins(nodes[index], Nest()).top) }
+                        Column(gaps, inner, Modifier.fillMaxWidth()) {
+                            for ((at, node) in nodes.withIndex()) {
+                                val nodeExact = remember(node) { Exact() }
+                                Box(Modifier.fillMaxWidth().then(ExactData(nodeExact))) {
+                                    if (built[index][at] != null) Inline(node, htmlContext, style, nodeExact)
+                                    else Block(node, context, Nest(), nodeExact)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-        val width = (lefts[columns] + line.roundToInt()).coerceAtMost(constraints.maxWidth)
-        // A line above each row and below the last, each a pixel.
-        val tops = FloatArray(rowCount + 1)
-        for (r in 0 until rowCount) tops[r + 1] = tops[r] + line + heights[r]
-        val height = tops[rowCount] + line
-        drawn.rows = IntArray(rowCount + 1) { tops[it].roundToInt() }
-        drawn.columns = lefts
-        exact.height = height / density
-        layout(width, height.roundToInt()) {
-            for ((index, placeable) in placeables.withIndex()) {
-                val r = index / columns
-                val c = index % columns
-                placeable.place(lefts[c] + line.roundToInt(), (tops[r] + line + (heights[r] - placeable.height) / 2).roundToInt())
+    }
+    if (table.before.isEmpty()) {
+        // The grid is the block: it tells the table's exact height.
+        TableGridHolder(exact, grid) { gridBlock() }
+        return
+    }
+    val gaps = FloatArray(table.before.size + 1) { index -> if (index == 0) 0f else collapse(context.margins((table.before + table).getOrNull(index - 1) ?: table, Nest()).bottom, 0f) }
+    Column(gaps, exact, Modifier.fillMaxWidth()) {
+        for (node in table.before) {
+            val nodeExact = remember(node) { Exact() }
+            Box(Modifier.fillMaxWidth().then(ExactData(nodeExact))) { Block(node, context, Nest(), nodeExact) }
+        }
+        Box(Modifier.fillMaxWidth().then(ExactData(grid))) { gridBlock() }
+    }
+}
+
+/** [content], a table's grid laid out into [grid], as the block [exact] is: the same height, the same place. */
+@Composable
+private fun TableGridHolder(exact: Exact, grid: Exact, content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        grid.origin = exact.origin
+        val placeable = measurables.single().measure(constraints)
+        exact.height = grid.heightOr(placeable.height)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+}
+
+/** A cell's blocks inside its padding, 6 by 13 px; its exact height, padding with it, told to [exact]. */
+@Composable
+private fun PaddedCell(exact: Exact, content: @Composable (Exact) -> Unit) {
+    val inner = remember { Exact() }
+    Layout({ Box { content(inner) } }, Modifier.then(ExactData(exact))) { measurables, constraints ->
+        val x = CELL_X.dp.roundToPx()
+        val y = CELL_Y * density
+        inner.origin = exact.origin + y
+        val placeable = measurables.single().measure(Constraints(maxWidth = (constraints.maxWidth - 2 * x).coerceAtLeast(0), maxHeight = Constraints.Infinity))
+        exact.height = inner.heightOr(placeable.height) + 2 * CELL_Y
+        val height = (exact.height * density).roundToInt()
+        layout(constraints.maxWidth, height) { placeable.place(x, ((exact.origin + y).roundToInt() - exact.origin.roundToInt())) }
+    }
+}
+
+/** The widths of what each picture of [builts]' cells takes once read (CSS pixels; 0 until read). */
+@Composable
+private fun pictureWidths(builts: List<BuiltInline>): List<IntArray> = builts.mapIndexed { index, built ->
+    val widths = built.images.entries.map { (id, image) ->
+        key(index, id) { produceState(Pictures.kept(image), image.path, image.url) { value = Pictures.read(image) } }
+    }
+    IntArray(widths.size) { widths[it].value?.first?.width ?: 0 }
+}
+
+/**
+ * How wide [built], set in [style], is on one line, and its longest run between the spaces a line may end at (not
+ * code's or keys' padding), in pixels: a picture at its own width on the one line, and none in the run, as a browser
+ * sizes a picture of `max-width: 100%` in a table.
+ */
+private fun inlineWidths(built: BuiltInline, style: TextStyle, measurer: androidx.compose.ui.text.TextMeasurer, density: Density, pictures: IntArray = IntArray(0)): Pair<Int, Int> {
+    val text = built.text
+    val layout = measurer.measure(text, style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), softWrap = false, density = density)
+    val width = layout.size.width + with(density) { pictures.sum().dp.roundToPx() }
+    val padding = built.boxes.flatMapTo(HashSet()) { (from, to) -> listOf(from, to - 1) }
+    var word = 0
+    var from = 0
+    for (at in 0..text.length) {
+        if (at < text.length && (!text[at].isWhitespace() || at in padding)) continue
+        if (at > from) word = max(word, ceil(layout.getHorizontalPosition(at, usePrimaryDirection = true) - layout.getHorizontalPosition(from, usePrimaryDirection = true)).toInt())
+        from = at + 1
+    }
+    return width to word
+}
+
+/**
+ * How wide [block] is at most and at least, in pixels: a code block its longest line and its padding (it never wraps),
+ * text as [inlineWidths] gives, anything else as the widest of what it holds.
+ */
+private fun blockWidths(block: Node, built: BuiltInline?, style: TextStyle, context: RenderContext, measurer: androidx.compose.ui.text.TextMeasurer, density: Density): Pair<Int, Int> {
+    if (built != null) return inlineWidths(built, style, measurer, density)
+    val literal = (block as? FencedCodeBlock)?.literal ?: (block as? IndentedCodeBlock)?.literal
+    if (literal != null) {
+        val line = measurer.measure(literal.removeSuffix("\n"), codeStyle(context.look).copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), softWrap = false, density = density).size.width
+        val width = line + with(density) { (2 * CODE_PADDING).dp.roundToPx() }
+        return width to width
+    }
+    if (block is Paragraph || block is Heading) return inlineWidths(InlineBuilder(context.withoutLive()).build(block), style, measurer, density)
+    var most = 0
+    var least = 0
+    for (child in children(block)) {
+        val (m, l) = blockWidths(child, null, style, context, measurer, density)
+        most = max(most, m)
+        least = max(least, l)
+    }
+    return most to least
+}
+
+/**
+ * A grid of cells [columns] to a row, as GitHub's `table` sets it (`display: block; width: max-content; max-width:
+ * 100%; overflow: auto`): each column as wide as its widest cell ([widths] gives each cell's widest and narrowest,
+ * padding [pad] included) where the table fits; where not, each column as narrow as its narrowest cell and given the
+ * rest of the room as far as it would grow (a browser's automatic table layout); where even that does not fit, as
+ * narrow as it goes, the table scrolling sideways with a scrollbar while it can. A line stands round every cell.
+ */
+@Composable
+private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
+    val drawn = remember { TableLines() }
+    val sideways = rememberScrollState()
+    val room = remember { IntArray(1) }
+    Box(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .layout { measurable, constraints ->
+                    room[0] = constraints.maxWidth
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+                .horizontalScroll(sideways),
+        ) {
+            Layout(
+                content = content,
+                modifier = Modifier.drawBehind {
+                    val one = 1.dp.toPx()
+                    for (y in drawn.rows) drawRect(look.rule, Offset(0f, y.toFloat()), Size(size.width, one))
+                    for (x in drawn.columns) drawRect(look.rule, Offset(x.toFloat(), 0f), Size(one, size.height))
+                },
+            ) { measurables, _ ->
+                val line = 1.dp.toPx()
+                val lineWidth = line.roundToInt()
+                val (cellMost, cellLeast) = widths((2 * CELL_X).dp.roundToPx())
+                val most = IntArray(columns)
+                val least = IntArray(columns)
+                for (index in cellMost.indices) {
+                    most[index % columns] = max(most[index % columns], cellMost[index])
+                    least[index % columns] = max(least[index % columns], cellLeast[index])
+                }
+                val space = room[0] - (columns + 1) * lineWidth
+                val widthsOf = when {
+                    most.sum() <= space -> most
+                    least.sum() >= space -> least
+                    else -> {
+                        val spare = space - least.sum()
+                        val growth = (most.sum() - least.sum()).coerceAtLeast(1)
+                        IntArray(columns) { c -> least[c] + ((most[c] - least[c]).toLong() * spare / growth).toInt() }
+                    }
+                }
+                val lefts = IntArray(columns + 1)
+                for (c in 0 until columns) lefts[c + 1] = lefts[c] + widthsOf[c] + lineWidth
+                // Each row's cells are told where the row stands, below its line, before they are measured.
+                val placeables = ArrayList<androidx.compose.ui.layout.Placeable>(measurables.size)
+                var rowTop = exact.origin + line
+                for ((index, measurable) in measurables.withIndex()) {
+                    if (index > 0 && index % columns == 0) {
+                        val previous = (index - columns until index).maxOf { (measurables[it].parentData as? Exact)?.heightOr(placeables[it].height) ?: 0f } * density
+                        rowTop += previous + line
+                    }
+                    (measurable.parentData as? Exact)?.origin = rowTop
+                    placeables += measurable.measure(Constraints.fixedWidth(widthsOf[index % columns]))
+                }
+                val rowCount = placeables.size / max(1, columns)
+                val heights = FloatArray(rowCount) { r ->
+                    (0 until columns).maxOf { c ->
+                        val index = r * columns + c
+                        val placeable = placeables.getOrNull(index) ?: return@maxOf 0f
+                        ((measurables[index].parentData as? Exact)?.heightOr(placeable.height) ?: placeable.height.toFloat()) * density
+                    }
+                }
+                val width = lefts[columns] + lineWidth
+                // A line above each row and below the last, each a pixel.
+                val tops = FloatArray(rowCount + 1)
+                for (r in 0 until rowCount) tops[r + 1] = tops[r] + line + heights[r]
+                val height = tops[rowCount] + line
+                drawn.rows = IntArray(rowCount + 1) { tops[it].roundToInt() }
+                drawn.columns = lefts
+                exact.height = height / density
+                layout(width, height.roundToInt()) {
+                    for ((index, placeable) in placeables.withIndex()) {
+                        val r = index / columns
+                        val c = index % columns
+                        placeable.place(lefts[c] + lineWidth, (tops[r] + line + (heights[r] - placeable.height) / 2).roundToInt())
+                    }
+                }
             }
+        }
+        if (sideways.maxValue > 0) {
+            HorizontalScrollbar(rememberScrollbarAdapter(sideways), Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 2.dp))
         }
     }
 }
@@ -985,9 +1169,20 @@ private fun SourceBlock(node: Node, context: RenderContext, exact: Exact, code: 
         val built = buildAnnotatedString {
             for ((index, span) in node.sourceSpans.withIndex()) {
                 if (index > 0) {
+                    // Each line break between spans, blank lines' too (an HTML table's blocks stand apart), as one.
                     val before = node.sourceSpans[index - 1]
-                    map.add(length, 1, before.inputIndex + before.length, span.inputIndex - before.inputIndex - before.length)
-                    append('\n')
+                    var from = before.inputIndex + before.length
+                    val breaks = (from until span.inputIndex).filter { source[it] == '\n' }
+                    for ((at, newline) in breaks.withIndex()) {
+                        val to = if (at == breaks.lastIndex) span.inputIndex else newline + 1
+                        map.add(length, 1, from, to - from)
+                        append('\n')
+                        from = to
+                    }
+                    if (breaks.isEmpty()) {
+                        map.add(length, 1, from, span.inputIndex - from)
+                        append('\n')
+                    }
                 }
                 map.add(length, span.length, span.inputIndex, span.length)
                 if (code) append(source.subSequence(span.inputIndex, span.inputIndex + span.length))
@@ -1122,6 +1317,9 @@ private const val KEY_PADDING = 5f
 
 /** The corners of GitHub's code, blocks and keys. */
 private const val ROUNDING = 6f
+
+/** GitHub's pre's padding: 1rem. */
+private const val CODE_PADDING = 16f
 
 /**
  * What stands in the text for an image: one character, as the layout counts an inline object as one. Longer text, as an

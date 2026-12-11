@@ -208,6 +208,44 @@ class MarkdownLiveTest {
         }
     }
 
+    @Test
+    fun anHtmlTablesCodeIsEditedInPlaceAndItsHtmlShowsAsSource() {
+        val text = resources.resolve("markdown/html-tables.md").readText()
+        val base = resources.resolve("markdown").filePath
+        warm()
+        val editor = CodeEditor(text, MarkdownLanguage)
+        editor.selectOne(editor.buffer.placeOf(text.indexOf("After the tables") + 2))
+        val read = MarkdownViewState()
+        val preview = OffScreenScene(1000, 1100, 1f) { MarkdownView(text, green, Modifier, base = base, state = read) }
+        val live = OffScreenScene(1000, 1100, 1f) { MarkdownLive(editor, green, Modifier, base = base) }
+        try {
+            val a = settle(preview) { read.readText == text }
+            val b = settle(live)
+            save(b, "markdown-live-html-table-away.png")
+            val pa = pixels(a)
+            val pb = pixels(b)
+            assertEquals(0, pa.indices.count { pa[it] != pb[it] }, "pixels that differ from the preview, the caret away from the table")
+            // The caret in a cell's code: the table stays drawn, the code edited where it stands.
+            editor.selectOne(editor.buffer.placeOf(text.indexOf("Modifier::new") + 3))
+            val codeShot = settle(live)
+            save(codeShot, "markdown-live-html-table-code.png")
+            val inCode = pixels(codeShot)
+            // Down to its head row's lower line, the table is as it was; below, its first row holds the code's fences.
+            val above = 0 until 165
+            assertTrue(above.all { y -> (0 until 1000).all { x -> pa[y * 1000 + x] == inCode[y * 1000 + x] } }, "the table stays drawn round the code")
+            val tableRows = 165 until 600
+            // The caret in its HTML: the table shows as its source.
+            editor.selectOne(editor.buffer.placeOf(text.indexOf("<th>Kotlin") + 2))
+            val inHtml = settle(live)
+            save(inHtml, "markdown-live-html-table-source.png")
+            val source = pixels(inHtml)
+            assertTrue(tableRows.count { y -> (0 until 1000).any { x -> pa[y * 1000 + x] != source[y * 1000 + x] } } > 100, "the source replaces the table")
+        } finally {
+            preview.close()
+            live.close()
+        }
+    }
+
     /** A live view of [text] in a test scene, the caret put at [caret] (an offset), focused. */
     private fun live(text: String, caret: Int, width: Int = 900, height: Int = 700, density: Float = 1f): Pair<CodeEditor, CodeScene> {
         warm()

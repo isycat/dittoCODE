@@ -137,7 +137,10 @@ internal object MarkdownSections {
         // Whether the line before was a paragraph's, which an HTML block of kind 7 cannot break into.
         private var paragraph = false
 
-        fun outside(): Boolean = fenceLength == 0 && closer == null && !kindOne && !untilBlank
+        // How many HTML tables the HTML blocks read leave open: what is between their blocks is in the table.
+        private var tables = 0
+
+        fun outside(): Boolean = fenceLength == 0 && closer == null && !kindOne && !untilBlank && tables == 0
 
         fun reset() {
             fenceLength = 0
@@ -146,6 +149,7 @@ internal object MarkdownSections {
             untilBlank = false
             paragraph = false
             listIndent = 0
+            tables = 0
         }
 
         private fun closesKindOne(text: String) = HTML_CLOSERS.any { text.contains(it, ignoreCase = true) }
@@ -167,6 +171,12 @@ internal object MarkdownSections {
         }
 
         fun read(line: String) {
+            val html = untilBlank
+            readLine(line)
+            if (html || untilBlank) tables = maxOf(0, tables + HtmlTables.depth(line))
+        }
+
+        private fun readLine(line: String) {
             val wasParagraph = paragraph
             paragraph = false
             if (untilBlank) {
