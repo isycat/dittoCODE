@@ -26,43 +26,51 @@ blocks, lands and is built.
 - id: IDE-125
   title: 'Markdown: an HTML table whose cells hold Markdown is drawn as GitHub draws it'
   area: ide
-  status: in-progress
+  status: pushed
   priority: P1
   difficulty: 3
   model: opus
   deps: none
   spec: 'ella 12-11 ("markdown renderer needs SO much work still", her picture beside GitHub''s of a README section): a <table> of <tr>/<th>/<td> HTML blocks with fenced code between them (two versions of one change side by side) was drawn as code blocks one under another, no table, head or lines. GitHub reads the HTML blocks and the blocks between as one table: head cells semibold and centred, cells padded 6 by 13 px, a 1 px line round each, cells centred in their rows, columns as wide as their content (a code block never wraps), and the table scrolls sideways where it is wider than the page (display: block; width: max-content; max-width: 100%; overflow: auto).'
   accept: 'Beside GitHub''s HTML for the README in github-markdown-css 5.9.0 drawn by Chromium at the same width (1000 and 700 px): the same columns, rows and lines to the pixel; at 700 px the table scrolls; in the live view the code in a cell is edited where it stands and the HTML shows as its source while the caret is in it (HtmlTablesTest, MarkdownLiveTest.anHtmlTablesCodeIsEditedInPlaceAndItsHtmlShowsAsSource).'
+  progress: '12-11: pushed 38875b8. Beside GitHub''s HTML for the README in github-markdown-css 5.9.0, Chromium, 1000 px: column and row lines on the same pixels (HTML table bottom 1 px off); at 700 px it scrolls sideways as GitHub''s. Pictures /mnt/project-files/dittocode/markdown-github/. Left: her PC.'
+  landed: 38875b8
 - id: IDE-126
   title: 'Markdown: a table of pictures fills the page as GitHub''s does'
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: opus
   deps: none
   spec: 'ella 12-11, same picture: a Markdown table whose cells hold pictures (bold text then a picture) drew tiny pictures in narrow columns; GitHub''s columns grow to the pictures'' own widths (max-width: 100% pictures take none of a column''s least width) and fill the page. Also: a picture stands on the line''s baseline as a browser''s does, its line reaching below it by the text''s descent; and a picture is as many CSS pixels as it has pixels at every display scale (it was one device pixel each, so smaller on her 150% screen).'
   accept: 'The README''s picture table beside GitHub''s at 1000 px: same column widths, same picture sizes, same row heights.'
+  progress: '12-11: pushed 0b7309f (column sizing by pictures in 38875b8). Beside GitHub''s at 1000 px: column lines and row lines on the same pixels. Left: her PC.'
+  landed: 0b7309f
 - id: IDE-127
   title: 'Markdown: code blocks carry GitHub''s copy button'
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: opus
   deps: none
   spec: 'ella 12-11, same picture: GitHub draws a copy button at a code block''s top right (the copy octicon, 16 px, 16 px in from the top and right, muted colour; a check after copying); a block with one is at least 52 px tall.'
   accept: 'Beside GitHub''s: the icon at the same place and size; a click puts the block''s code on the clipboard (test), in the preview and the live view.'
+  progress: '12-11: pushed 11aa127. Icon on GitHub''s pixels beside its HTML; MarkdownLiveTest: a click copies the code, caret unmoved. Left: her PC.'
+  landed: 11aa127
 - id: IDE-128
   title: 'Markdown: links underlined as GitHub underlines them'
   area: ide
-  status: open
+  status: pushed
   priority: P1
   difficulty: 2
   model: opus
   deps: none
   spec: 'ella 12-11, same picture: GitHub underlines every link in its colour, 0.2rem below the baseline (text-underline-offset: .2rem); dittoCODE underlined them only under the pointer.'
   accept: 'Beside GitHub''s at 1000 px: each link''s underline on the same pixel rows.'
+  progress: '12-11: pushed 791cbaa. Underline on the same pixel row as Chromium''s under GitHub''s HTML at 1000 px. Ctrl over a link in the live view no longer draws a second line (the hand remains). Left: her PC.'
+  landed: 791cbaa
 - id: IDE-113
   title: A Kotlin script of a definition on its project's classpath (.dota.xml.kts) resolves
   area: ide
