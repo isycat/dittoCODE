@@ -10,8 +10,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Which of a Cargo workspace's files the compiler compiled clean as they are on disk now, by Cargo's own rule for a crate
- * being fresh: rustc writes each crate's dep-info (`<target>/debug/deps/<crate>-<hash>.d`, every file it read) on every
- * check, and its metadata (`.rmeta`) only when the crate compiled with no error. A crate whose `.rmeta` is newer than
+ * being fresh: rustc writes each crate's dep-info (`<crate>-<hash>.d`, every file it read) on every check, and its
+ * metadata (`.rmeta`) beside it only when the crate compiled with no error. Cargo keeps them in its build directory:
+ * `debug/deps` until 1.99, `debug/build/<crate>/<hash>/out` from 1.100. A crate whose `.rmeta` is newer than
  * every file it read compiled clean with those files as they are; one whose check failed keeps an older `.rmeta`, or none.
  * Read again with [read] after each check.
  */
@@ -20,24 +21,26 @@ internal class CompilerChecked(private val root: Path) {
     @Volatile
     private var clean: Map<Path, FileTime> = emptyMap()
 
-    // Where Cargo builds the workspace: `cargo metadata`'s target directory, as a terminal's Cargo has it (CARGO_TARGET_DIR, .cargo/config).
+    // Where Cargo builds the workspace: `cargo metadata`'s build directory (its target directory before Cargo had one), as a
+    // terminal's Cargo has it (CARGO_TARGET_DIR, CARGO_BUILD_BUILD_DIR, .cargo/config).
     private val target: Path? by lazy {
         runCatching {
             val process = ProcessBuilder(RustFormat.tool("cargo"), "metadata", "--format-version", "1", "--no-deps", "--offline")
                 .directory(root.toFile()).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.redirectError(ProcessBuilder.Redirect.DISCARD).start()
             val out = process.inputStream.readAllBytes().decodeToString()
             if (!process.waitFor(30, TimeUnit.SECONDS) || process.exitValue() != 0) null
-            else Path.of(Json.parseToJsonElement(out).jsonObject["target_directory"]!!.jsonPrimitive.content)
+            else Json.parseToJsonElement(out).jsonObject.let { (it["build_directory"] ?: it["target_directory"])!!.jsonPrimitive.content }.let(Path::of)
         }.getOrNull()
     }
 
     /** Reads the dep-info of every crate the last checks compiled. Blocks: off the interface's thread. */
     fun read() {
         val target = target ?: return
-        // The dev profile's, as `cargo check` builds it: the host's and each target triple's.
-        val deps = buildList {
-            add(target.resolve("debug/deps"))
-            runCatching { Files.list(target).use { all -> all.forEach { add(it.resolve("debug/deps")) } } }
+        // The dev profile's, as `cargo check` builds it: the host's and each target triple's, in either layout.
+        fun children(dir: Path): List<Path> = runCatching { Files.newDirectoryStream(dir).use { it.filter(Files::isDirectory) } }.getOrDefault(emptyList())
+        val profiles = (listOf(target) + children(target)).map { it.resolve("debug") }.filter { Files.isDirectory(it) }
+        val deps = profiles.flatMap { profile ->
+            listOf(profile.resolve("deps")) + children(profile.resolve("build")).flatMap { crate -> children(crate).map { it.resolve("out") } }
         }.filter { Files.isDirectory(it) }
         val found = HashMap<Path, FileTime>()
         for (dir in deps) {
