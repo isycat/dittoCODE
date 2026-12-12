@@ -1,13 +1,14 @@
 package ditto.ide.gradle
 
+import com.isycat.editormodule.services.call
 import toolkit.files.FilePath
 
 /** What a source root holds: a source set's code, or a test set's. */
 enum class CodeRoot { SOURCE, TEST }
 
 /**
- * What a project's build says of its directories, for the file tree: on the JVM Gradle's model ([GradleBuilds]);
- * natively none yet, until the build is read in the worker (IDE-NATIVE-START-d).
+ * What a project's build says of its directories, for the file tree: Gradle's model ([GradleBuilds]), read on the JVM,
+ * natively in the JVM the program starts inside itself ([BuildModels]).
  */
 expect object ProjectBuilds {
     /** Whether [dir] is in a Gradle build, found without reading it. */
@@ -16,12 +17,72 @@ expect object ProjectBuilds {
     /** What [dir] is as a source root, as its build names one; null where it names none (or is not read yet). */
     fun codeRootOf(dir: FilePath): CodeRoot?
 
-    /** Makes the Kotlin parser ready ahead of the first file a build's person opens. */
-    fun prepareKotlin()
+    /** The build [dir] is in opened: the Kotlin parser made ready ahead of the first file of it the person opens. */
+    fun opened(dir: FilePath)
 
     /** Counts the builds' models read, as state: what shows them reads it to show them again. */
     val revision: Long
 
     /** What went wrong reading the build [dir] is in, in a line, where something did; null where nothing did. */
     fun failureOf(dir: FilePath): String?
+}
+
+/** Gradle's settings scripts: a directory with one is a build's root, as Gradle 9 finds one (a build script alone is none). */
+val GRADLE_SETTINGS = listOf("settings.gradle.kts", "settings.gradle")
+
+/**
+ * The builds' models as a service, for the native program, which reads them in the JVM it starts inside itself, as the
+ * JVM program reads them ([ProjectBuilds]).
+ */
+interface BuildModels {
+    /** The build [dir] is in opened: read, and the Kotlin parser made ready. */
+    suspend fun open(dir: String)
+
+    /** Waits until the builds' models have been read past [revision]; the revision then. */
+    suspend fun next(revision: Long): Long
+
+    /** The source roots of every build read, by their paths: true for a test set's. */
+    suspend fun codeRoots(): Map<String, Boolean>
+
+    /** [ProjectBuilds.failureOf] of [dir]. */
+    suspend fun failureOf(dir: String): String?
+}
+
+/** [BuildModels]' calls as messages. */
+object BuildModelsCodec : com.isycat.editormodule.services.ServiceCodec<BuildModels> {
+    override val id = "ditto.ide.gradle.BuildModels"
+    override val version = 1
+
+    /** The JVM's implementation. */
+    const val IMPLEMENTATION = "ditto.ide.gradle.JvmBuildModels"
+
+    private const val OPEN = 0
+    private const val NEXT = 1
+    private const val CODE_ROOTS = 2
+    private const val FAILURE = 3
+
+    override fun client(calls: com.isycat.editormodule.services.ServiceCalls): BuildModels = object : BuildModels {
+        override suspend fun open(dir: String) = calls.call(OPEN, { string(dir) }) { }
+
+        override suspend fun next(revision: Long) = calls.call(NEXT, { long(revision) }) { long() }
+
+        override suspend fun codeRoots() = calls.call(CODE_ROOTS, { }) { list { string() to boolean() }.toMap() }
+
+        override suspend fun failureOf(dir: String) = calls.call(FAILURE, { string(dir) }) { if (boolean()) string() else null }
+    }
+
+    override suspend fun dispatch(
+        service: BuildModels, method: Int, request: com.isycat.editormodule.services.MessageReader, reply: com.isycat.editormodule.services.MessageWriter,
+    ) = when (method) {
+        OPEN -> service.open(request.string())
+        NEXT -> reply.long(service.next(request.long()))
+        CODE_ROOTS -> reply.list(service.codeRoots().entries.toList()) { (dir, test) -> string(dir); boolean(test) }
+        FAILURE -> {
+            val failure = service.failureOf(request.string())
+            reply.boolean(failure != null)
+            if (failure != null) reply.string(failure)
+            Unit
+        }
+        else -> error("$id has no call $method")
+    }
 }

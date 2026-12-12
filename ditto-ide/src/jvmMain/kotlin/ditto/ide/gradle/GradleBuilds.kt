@@ -211,6 +211,9 @@ object GradleBuilds {
 
     private val builds = ConcurrentHashMap<Path, Build>()
 
+    /** The source roots of every build read, as the IDE names them: true for a test set's. */
+    internal fun codeRoots(): Map<Path, Boolean> = builds.values.fold(emptyMap()) { all, build -> all + build.codeRoots }
+
     private fun build(root: Path): Build = builds[root] ?: builds.computeIfAbsent(root) { made -> Build(made).also { keptReader.execute { load(it) } } }
 
     /** Reads the models kept on disk, apart from [executor], so a build's kept model never waits on another's Gradle run. */
@@ -438,6 +441,6 @@ object GradleBuilds {
     /** How often a build's files are looked at for changes, in seconds. */
     const val CHECK_SECONDS = 3L
 
-    private val SETTINGS = listOf("settings.gradle.kts", "settings.gradle")
+    private val SETTINGS = GRADLE_SETTINGS
     private val BUILDS = listOf("build.gradle.kts", "build.gradle")
 }

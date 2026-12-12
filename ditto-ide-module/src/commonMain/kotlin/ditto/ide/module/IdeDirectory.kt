@@ -26,7 +26,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
 
     init {
         // A Gradle build's code is Kotlin: its parser made ready before the person opens a file of it.
-        if (ProjectBuilds.inBuild(dir)) ProjectBuilds.prepareKotlin()
+        if (ProjectBuilds.inBuild(dir)) ProjectBuilds.opened(dir)
     }
 
     /** The file of the document in front, read as state. */
