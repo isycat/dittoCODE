@@ -120,7 +120,7 @@ class IntelliJExtractFunctionConformanceTest {
             }
             if (why.isNotEmpty()) return "refused: ${why.joinToString(" | ")}"
             val extracted = result?.extracted ?: return "nothing extracted"
-            val made = KotlinIntentions.apply(text, extracted.change)
+            val made = KotlinChanges.apply(text, extracted.change)
             if (!afterFile.exists()) return "IntelliJ has no result"
             val want = afterFile.readText().replace("\r\n", "\n").replace("<caret>", "").replace("<selection>", "").replace("</selection>", "")
             // As IntelliJ's test compares them (`assertEqualsToFile`): blanks at the ends of lines left out.

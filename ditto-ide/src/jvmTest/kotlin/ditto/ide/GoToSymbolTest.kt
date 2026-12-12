@@ -1,5 +1,6 @@
 package ditto.ide
 
+import ditto.ide.code.kotlin.KotlinSymbolKind
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Place
 import ditto.ide.code.SymbolMatch
@@ -70,7 +71,7 @@ class GoToSymbolTest {
             ),
             listed,
         )
-        assertEquals(KotlinCompletions.Kind.CLASS, KotlinSymbols.declarations("A.kt", "class A").single().kind)
+        assertEquals(KotlinSymbolKind.CLASS, KotlinSymbols.declarations("A.kt", "class A").single().kind)
     }
 
     @Test

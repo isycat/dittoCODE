@@ -73,7 +73,7 @@ class InterfaceEditsCompileTest {
     }
 
     private fun checked(what: String, written: InterfaceEdits.Written?) {
-        val text = KotlinIntentions.apply(hud, assertNotNull(written, what).change)
+        val text = KotlinChanges.apply(hud, assertNotNull(written, what).change)
         assertEquals(emptyList(), errors(text), what)
     }
 

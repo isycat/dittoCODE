@@ -2,10 +2,8 @@ package ditto.ide.code.kotlin
 
 import ditto.ide.code.kotlin.KotlinIntentions.Action
 import ditto.ide.code.kotlin.KotlinIntentions.Analysis
-import ditto.ide.code.kotlin.KotlinIntentions.Change
-import ditto.ide.code.kotlin.KotlinIntentions.Edit
 import ditto.ide.code.kotlin.KotlinIntentions.Intention
-import ditto.ide.code.kotlin.KotlinIntentions.Kind
+import ditto.ide.code.kotlin.KotlinActionKind
 import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.fir.types.ConeErrorType
@@ -54,7 +52,7 @@ internal object KotlinQuickFixes {
     private fun Analysis.within(range: TextRange) = caret in range.startOffset..range.endOffset
 
     /** The edit that deletes [element]'s line, where it alone is on it, else [element] and the spaces after it. */
-    private fun deleteStatement(element: PsiElement): Edit {
+    private fun deleteStatement(element: PsiElement): KotlinEdit {
         val text = element.containingFile.text
         val start = element.textRange.startOffset
         var end = element.textRange.endOffset
@@ -63,33 +61,33 @@ internal object KotlinQuickFixes {
         val whole = from == 0 || text[from - 1] == '\n'
         var after = end
         while (after < text.length && (text[after] == ' ' || text[after] == '\t')) after++
-        if (whole && (after == text.length || text[after] == '\n')) return Edit(from, if (after < text.length) after + 1 else after, "")
+        if (whole && (after == text.length || text[after] == '\n')) return KotlinEdit(from, if (after < text.length) after + 1 else after, "")
         end = after
-        return Edit(start, end, "")
+        return KotlinEdit(start, end, "")
     }
 
     /** `useless cast`: the cast the compiler says changes nothing. */
     object RemoveUselessCast : Intention<KtBinaryExpressionWithTypeRHS>(KtBinaryExpressionWithTypeRHS::class.java) {
         override val family: SourceText = "Remove redundant cast"
-        override val kind = Kind.INSPECTION_FIX
+        override val kind = KotlinActionKind.INSPECTION_FIX
         override fun byPsi(element: KtBinaryExpressionWithTypeRHS) = true
 
         override fun offer(analysis: Analysis, element: KtBinaryExpressionWithTypeRHS): Action? {
             analysis.diagnostic("USELESS_CAST").firstOrNull { element.textRange.contains(it) && analysis.within(it) } ?: return null
-            return action(family.loc) { Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, element.left.text))) }
+            return action(family.loc) { KotlinChange(listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, element.left.text))) }
         }
     }
 
     /** A `!!` on what cannot be null. */
     object RemoveUnnecessaryAssertion : Intention<KtPostfixExpression>(KtPostfixExpression::class.java) {
         override val family: SourceText = "Remove unnecessary non-null assertion (!!)"
-        override val kind = Kind.INSPECTION_FIX
+        override val kind = KotlinActionKind.INSPECTION_FIX
         override fun byPsi(element: KtPostfixExpression) = element.operationToken == KtTokens.EXCLEXCL
 
         override fun offer(analysis: Analysis, element: KtPostfixExpression): Action? {
             analysis.diagnostic("UNNECESSARY_NOT_NULL_ASSERTION").firstOrNull { element.operationReference.textRange.contains(it) && analysis.within(it) } ?: return null
             val operation = element.operationReference.textRange
-            return action(family.loc) { Change(listOf(Edit(operation.startOffset, operation.endOffset, ""))) }
+            return action(family.loc) { KotlinChange(listOf(KotlinEdit(operation.startOffset, operation.endOffset, ""))) }
         }
     }
 
@@ -108,7 +106,7 @@ internal object KotlinQuickFixes {
     /** A local variable nothing reads or writes. */
     object RemoveUnusedVariable : Intention<KtProperty>(KtProperty::class.java) {
         override val family: SourceText = "Remove variable"
-        override val kind = Kind.INSPECTION_FIX
+        override val kind = KotlinActionKind.INSPECTION_FIX
         override fun byPsi(element: KtProperty) = element.isLocal && element.nameIdentifier != null && !element.hasDelegate()
 
         override fun offer(analysis: Analysis, element: KtProperty): Action? {
@@ -119,8 +117,8 @@ internal object KotlinQuickFixes {
             val label = "Remove variable '${element.name}'"
             // What the initializer does stays, as a statement of its own. As IntelliJ names it, its family is its text.
             return Action(label, label, kind, {
-                if (initializer != null && mayAct(initializer)) Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, initializer.text)))
-                else Change(listOf(deleteStatement(element)))
+                if (initializer != null && mayAct(initializer)) KotlinChange(listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, initializer.text)))
+                else KotlinChange(listOf(deleteStatement(element)))
             })
         }
     }
@@ -128,7 +126,7 @@ internal object KotlinQuickFixes {
     /** A local `var` that is never assigned again. */
     object ChangeToVal : Intention<KtProperty>(KtProperty::class.java) {
         override val family: SourceText = "Change to 'val'"
-        override val kind = Kind.INSPECTION_FIX
+        override val kind = KotlinActionKind.INSPECTION_FIX
         override fun byPsi(element: KtProperty) = element.isLocal && element.isVar && element.initializer != null && !element.hasDelegate()
 
         private fun assigns(reference: PsiElement): Boolean {
@@ -142,20 +140,20 @@ internal object KotlinQuickFixes {
             if (!analysis.within(keyword)) return null
             val used = references(analysis, element)
             if (used.isEmpty() || used.any(::assigns)) return null
-            return action(family.loc) { Change(listOf(Edit(keyword.startOffset, keyword.endOffset, "val"))) }
+            return action(family.loc) { KotlinChange(listOf(KotlinEdit(keyword.startOffset, keyword.endOffset, "val"))) }
         }
     }
 
     /** A member that hides its supertype's without saying `override`. */
     object AddOverride : Intention<KtCallableDeclaration>(KtCallableDeclaration::class.java) {
         override val family: SourceText = "Add 'override' modifier"
-        override val kind = Kind.ERROR_FIX
+        override val kind = KotlinActionKind.ERROR_FIX
         override fun byPsi(element: KtCallableDeclaration) = element is KtNamedFunction || element is KtProperty
 
         override fun offer(analysis: Analysis, element: KtCallableDeclaration): Action? {
             val name = element.nameIdentifier?.textRange ?: return null
             analysis.diagnostic("VIRTUAL_MEMBER_HIDDEN").firstOrNull { name.contains(it) && analysis.within(it) } ?: return null
-            return action(family.loc, KotlinIntentions.Priority.TOP) { Change(KotlinIntentions.addModifier(element, KtTokens.OVERRIDE_KEYWORD)) }
+            return action(family.loc, KotlinIntentions.Priority.TOP) { KotlinChange(KotlinIntentions.addModifier(element, KtTokens.OVERRIDE_KEYWORD)) }
         }
     }
 
@@ -196,7 +194,7 @@ internal object KotlinQuickFixes {
     /** `x` where `x as T` says what the declaration asks, T being a type `x`'s own is a supertype of. */
     object CastToExpected : Intention<KtExpression>(KtExpression::class.java) {
         override val family: SourceText = "Cast expression"
-        override val kind = Kind.ERROR_FIX
+        override val kind = KotlinActionKind.ERROR_FIX
         override fun byPsi(element: KtExpression) = true
 
         override fun offer(analysis: Analysis, element: KtExpression): Action? {
@@ -206,7 +204,7 @@ internal object KotlinQuickFixes {
             val wrapped = element is KtBinaryExpression || element is KtIsExpression || element is KtIfExpression || element is KtWhenExpression || element is KtTryExpression
             val expression = if (wrapped) "(${element.text})" else element.text
             return action("Cast expression '{expression}' to '{type}'".loc("expression" to element.text, "type" to m.expected.text)) {
-                Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, "$expression as ${m.expected.text}")))
+                KotlinChange(listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, "$expression as ${m.expected.text}")))
             }
         }
     }
@@ -214,7 +212,7 @@ internal object KotlinQuickFixes {
     /** The declaration's type changed to the one its value has. */
     object ChangeDeclaredType : Intention<KtExpression>(KtExpression::class.java) {
         override val family: SourceText = "Change type"
-        override val kind = Kind.ERROR_FIX
+        override val kind = KotlinActionKind.ERROR_FIX
         override fun byPsi(element: KtExpression) = true
 
         override fun offer(analysis: Analysis, element: KtExpression): Action? {
@@ -225,7 +223,7 @@ internal object KotlinQuickFixes {
             val label = if (m.owner is KtNamedFunction) "Change return type of enclosing function '$name' to '$written'" else "Change type of '$name' to '$written'"
             return action(label) {
                 val range = m.expected.textRange
-                Change(KotlinIntentions.importEdits(m.owner.containingKtFile, text.imports) + Edit(range.startOffset, range.endOffset, written))
+                KotlinChange(KotlinIntentions.importEdits(m.owner.containingKtFile, text.imports) + KotlinEdit(range.startOffset, range.endOffset, written))
             }
         }
     }
@@ -233,7 +231,7 @@ internal object KotlinQuickFixes {
     /** A name nothing declares, imported from where the project or its libraries do. */
     object AddImport : Intention<KtNameReferenceExpression>(KtNameReferenceExpression::class.java) {
         override val family: SourceText = "Import"
-        override val kind = Kind.ERROR_FIX
+        override val kind = KotlinActionKind.ERROR_FIX
         override fun byPsi(element: KtNameReferenceExpression) = element.getReferencedName().isNotEmpty() && element.parent !is org.jetbrains.kotlin.psi.KtImportDirective
 
         override fun offer(analysis: Analysis, element: KtNameReferenceExpression): Action? {
@@ -246,7 +244,7 @@ internal object KotlinQuickFixes {
             val file = element.containingKtFile
             val found = KotlinImportIndex.candidates(element.getReferencedName(), file, analysis.resolved.others, analysis.resolved.libraries)
             if (found.isEmpty()) return null
-            fun import(fq: org.jetbrains.kotlin.name.FqName) = action("Import '{name}'".loc("name" to fq.asString()), KotlinIntentions.Priority.TOP) { Change(KotlinIntentions.importEdits(file, listOf(fq))) }
+            fun import(fq: org.jetbrains.kotlin.name.FqName) = action("Import '{name}'".loc("name" to fq.asString()), KotlinIntentions.Priority.TOP) { KotlinChange(KotlinIntentions.importEdits(file, listOf(fq))) }
             if (found.size == 1) return import(found.first())
             return Action("Import…".loc, family, kind, { error("choose one of its actions") }, KotlinIntentions.Priority.TOP, KotlinIntentions.Choice("Import".loc, found.map(::import)))
         }

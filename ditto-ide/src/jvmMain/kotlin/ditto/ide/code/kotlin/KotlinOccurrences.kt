@@ -103,47 +103,6 @@ import org.jetbrains.kotlin.types.expressions.OperatorConventions
  * and labels are uses too. A lambda's implicit `it` has none.
  */
 object KotlinOccurrences {
-    /** A use from [start] to just before [end], and whether it writes. */
-    class Occurrence(val start: Int, val end: Int, val write: Boolean)
-
-    /** IntelliJ's keys for the element under the caret, read and written. */
-    val READ = ditto.ide.code.HighlightKey.of("IDENTIFIER_UNDER_CARET_ATTRIBUTES")
-    val WRITE = ditto.ide.code.HighlightKey.of("WRITE_IDENTIFIER_UNDER_CARET_ATTRIBUTES")
-
-    fun keyOf(use: Occurrence) = if (use.write) WRITE else READ
-
-    /** [found] in [text] as marks by line ([ditto.ide.code.Highlighter.overlay]'s): columns of each line, in IntelliJ's keys. */
-    fun byLine(text: String, found: List<Occurrence>): Map<Int, IntArray> {
-        if (found.isEmpty()) return emptyMap()
-        val starts = ArrayList<Int>()
-        starts += 0
-        for (i in text.indices) if (text[i] == '\n') starts += i + 1
-        return byLine(found) { offset ->
-            val index = starts.binarySearch(offset)
-            val line = if (index >= 0) index else -index - 2
-            ditto.ide.code.Place(line, offset - starts[line])
-        }
-    }
-
-    /**
-     * [found] as marks by line, each offset's line and column given by [placeOf]: an exit that spans lines (a `return`
-     * of a call written over several) is marked on each, from its start to the line's end, then from each line's start.
-     */
-    fun byLine(found: List<Occurrence>, placeOf: (Int) -> ditto.ide.code.Place): Map<Int, IntArray> {
-        if (found.isEmpty()) return emptyMap()
-        val out = HashMap<Int, ditto.ide.code.LineTokens>()
-        for (use in found) {
-            val start = placeOf(use.start)
-            val end = placeOf(use.end)
-            for (line in start.line..end.line) {
-                val from = if (line == start.line) start.column else 0
-                val to = if (line == end.line) end.column else Int.MAX_VALUE / 2
-                if (to > from) out.getOrPut(line) { ditto.ide.code.LineTokens() }.add(from, to, keyOf(use))
-            }
-        }
-        return out.mapValues { it.value.toArray() }
-    }
-
     /** Lets go of what was worked out for the analyses seen, as the analysis is let go of. */
     @Synchronized
     fun forget() = kept.clear()
@@ -152,7 +111,7 @@ object KotlinOccurrences {
      * What to highlight with the caret at [offset] (or on the name just before it, as `TargetElementUtil.adjustOffset`
      * moves it): the uses of what the name there stands for, or a function's or loop's exits; null where nothing.
      */
-    fun at(resolved: KotlinAnalysis.Resolved, offset: Int): List<Occurrence>? {
+    fun at(resolved: KotlinAnalysis.Resolved, offset: Int): List<KotlinOccurrence>? {
         val text = resolved.file.text
         if (text.isEmpty()) return null
         var at = if (offset >= text.length) text.length - 1 else if (!Character.isJavaIdentifierPart(text[offset])) offset - 1 else offset
@@ -238,11 +197,11 @@ object KotlinOccurrences {
         val session = resolved.session
         val known: Known = knownFor(resolved)
         val kdoc: KDocLinks = known.kdoc
-        val found = java.util.TreeMap<Int, Occurrence>()
+        val found = java.util.TreeMap<Int, KotlinOccurrence>()
         lateinit var targets: Set<FirBasedSymbol<*>>
         var variable = false
 
-        fun run(leaf: PsiElement, offset: Int): List<Occurrence>? {
+        fun run(leaf: PsiElement, offset: Int): List<KotlinOccurrence>? {
             special(leaf)?.let { return it }
             // A constructor's `val` parameter is the parameter and the property both, as their one declaration is.
             targets = targetsAt(leaf, offset).flatMap { target -> listOf(target) + ((target.source as? KtPsiSourceElement)?.psi?.let(::ownSymbols) ?: emptyList()) }.toSet().ifEmpty { return null }
@@ -254,13 +213,13 @@ object KotlinOccurrences {
         fun add(start: Int, end: Int, write: Boolean) {
             val kept = found[start]
             // A range both read and written (a declaration that is also a reference) is drawn as written.
-            if (kept == null || write && !kept.write) found[start] = Occurrence(start, end, write)
+            if (kept == null || write && !kept.write) found[start] = KotlinOccurrence(start, end, write)
         }
 
         fun add(element: PsiElement, write: Boolean) = add(element.textRange.startOffset, element.textRange.endOffset, write)
 
         /** Places IntelliJ answers without a symbol: a function's or a loop's exits, labels, packages. */
-        fun special(leaf: PsiElement): List<Occurrence>? {
+        fun special(leaf: PsiElement): List<KotlinOccurrence>? {
             val parent = leaf.parent
             KotlinExits(resolved).at(leaf)?.let { return it }
             if (parent is KtLabelReferenceExpression) labelled(parent)?.let { return it }
@@ -269,13 +228,13 @@ object KotlinOccurrences {
         }
 
         /** A label's: an explicit label and the jumps to it, or a lambda's braces and its labelled returns. */
-        fun labelled(label: KtLabelReferenceExpression): List<Occurrence>? {
+        fun labelled(label: KtLabelReferenceExpression): List<KotlinOccurrence>? {
             val name = label.getReferencedName()
             val declaring = label.getParentOfType<KtLabeledExpression>(true)?.takeIf { it.getTargetLabel() === label }
             val jump = label.getParentOfType<KtExpressionWithLabel>(true)?.takeIf { it.getTargetLabel() === label }
             val labelled = declaring ?: jump?.let { j -> generateSequence<PsiElement>(j) { it.parent }.filterIsInstance<KtLabeledExpression>().firstOrNull { it.getLabelName() == name } }
             if (labelled != null) {
-                val out = ArrayList<Occurrence>()
+                val out = ArrayList<KotlinOccurrence>()
                 labelled.getTargetLabel()?.let { out += nameOf(it) }
                 labelled.accept(object : PsiRecursiveElementWalkingVisitor() {
                     override fun visitElement(element: PsiElement) {
@@ -301,23 +260,23 @@ object KotlinOccurrences {
             }
 
         /** A label's name, without its `@`. */
-        fun nameOf(label: KtSimpleNameExpression): Occurrence {
+        fun nameOf(label: KtSimpleNameExpression): KotlinOccurrence {
             val element = label.getReferencedNameElement()
             val range = element.textRange
             val start = if (element.text.startsWith("@")) range.startOffset + 1 else range.startOffset
-            return Occurrence(start, if (element.text.endsWith("@")) range.endOffset - 1 else range.endOffset, false)
+            return KotlinOccurrence(start, if (element.text.endsWith("@")) range.endOffset - 1 else range.endOffset, false)
         }
 
         /** A package's name in the package directive or an import: every place the file names that package. */
-        fun packageSegment(leaf: PsiElement): List<Occurrence>? {
+        fun packageSegment(leaf: PsiElement): List<KotlinOccurrence>? {
             val name = leaf.parent as? KtSimpleNameExpression ?: return null
             val fq = segmentName(name) ?: return null
             if (!session.symbolProvider.hasPackage(fq) && name.getParentOfType<KtPackageDirective>(true) == null) return null
-            val out = ArrayList<Occurrence>()
+            val out = ArrayList<KotlinOccurrence>()
             for (directive in listOfNotNull(resolved.file.packageDirective) + resolved.file.importDirectives) {
                 directive.accept(object : PsiRecursiveElementWalkingVisitor() {
                     override fun visitElement(element: PsiElement) {
-                        if (element is KtSimpleNameExpression && segmentName(element) == fq) out += Occurrence(element.textRange.startOffset, element.textRange.endOffset, false)
+                        if (element is KtSimpleNameExpression && segmentName(element) == fq) out += KotlinOccurrence(element.textRange.startOffset, element.textRange.endOffset, false)
                         super.visitElement(element)
                     }
                 })

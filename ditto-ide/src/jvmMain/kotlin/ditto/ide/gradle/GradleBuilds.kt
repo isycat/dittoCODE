@@ -1,8 +1,6 @@
 package ditto.ide.gradle
 
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.setValue
 import org.gradle.tooling.GradleConnector
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -50,8 +48,17 @@ object GradleBuilds {
     }
 
     /** Counts the models given (on any thread), which what reads them follows to read them again. */
-    var revision by mutableLongStateOf(0)
-        internal set
+    var revision: Long
+        get() = counted.longValue
+        internal set(value) {
+            counted.longValue = value
+            given.value = value
+        }
+    private val counted = mutableLongStateOf(0)
+    private val given = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
+    /** [revision] followed without Compose's snapshots, which a JVM with no window (the native program's) never applies. */
+    val revisions: kotlinx.coroutines.flow.StateFlow<Long> = given
 
     /** What is known of one build: its model, whether Gradle is reading it, and why the last read failed. */
     class Build internal constructor(val root: Path) {

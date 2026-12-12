@@ -170,14 +170,14 @@ fun runIde(args: Array<String>, product: IdeProduct) {
                     // Where the file's marks were kept from before ([ditto.ide.code.kotlin.StoredMarks]), when they are drawn.
                     if (timed && kotlinFile != null) {
                         // Given before the first frame, they were drawn in it.
-                        if (ditto.ide.code.kotlin.KotlinColouring.storedGiven > 0) println("${product.program} stored colours: with the window")
+                        if (ditto.ide.code.kotlin.KotlinFollow.storedGiven > 0) println("${product.program} stored colours: with the window")
                         else launch {
-                            androidx.compose.runtime.snapshotFlow { ditto.ide.code.kotlin.KotlinColouring.storedGiven }.first { it > 0 }
+                            androidx.compose.runtime.snapshotFlow { ditto.ide.code.kotlin.KotlinFollow.storedGiven }.first { it > 0 }
                             androidx.compose.runtime.withFrameNanos {}
                             println("${product.program} stored colours: ${sinceStart()} ms")
                         }
                     }
-                    if (kotlinFile != null) androidx.compose.runtime.snapshotFlow { ditto.ide.code.kotlin.KotlinColouring.ended }.first { it > 0 }
+                    if (kotlinFile != null) androidx.compose.runtime.snapshotFlow { ditto.ide.code.kotlin.KotlinFollow.ended }.first { it > 0 }
                     // The start shown, the build is read from Gradle; a timed start ends here, so it starts no Gradle.
                     if (!timed) startShown.complete(Unit)
                     else {
@@ -187,7 +187,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
                             // However long it takes: what ends a start that never gets there is its runner's limit
                             // on the work it does (packaging's work limit), not the time passing,
                             // which a busy machine stretches.
-                            androidx.compose.runtime.snapshotFlow { ditto.ide.code.kotlin.KotlinColouring.analysed }.first { it > 0 }
+                            androidx.compose.runtime.snapshotFlow { ditto.ide.code.kotlin.KotlinFollow.analysed }.first { it > 0 }
                             androidx.compose.runtime.withFrameNanos {}
                             println("${product.program} file analysed: ${sinceStart()} ms")
                         }
@@ -284,13 +284,13 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
             // Frames as the window draws them, a frame's time apart, until the file has opened and the Kotlin file's
             // first analysis has given its colours and problems (the interface's thread is free between frames, as that
             // analysis' results come in on it), then a few more: the picture shows the file as it reads once analysed.
-            val analysedBefore = ditto.ide.code.kotlin.KotlinColouring.analysed
+            val analysedBefore = ditto.ide.code.kotlin.KotlinFollow.analysed
             val deadline = System.nanoTime() + SMOKE_ANALYSIS_SECONDS * 1_000_000_000L
             var frame = 0L
             var image: org.jetbrains.skia.Image? = null
             fun render() = javax.swing.SwingUtilities.invokeAndWait { image = scene!!.render(frame++ * 16_666_667L) }
             repeat(30) { render() }
-            while (kotlin != null && (documents.documents.isEmpty() || ditto.ide.code.kotlin.KotlinColouring.analysed == analysedBefore) && System.nanoTime() < deadline) {
+            while (kotlin != null && (documents.documents.isEmpty() || ditto.ide.code.kotlin.KotlinFollow.analysed == analysedBefore) && System.nanoTime() < deadline) {
                 Thread.sleep(16)
                 render()
             }

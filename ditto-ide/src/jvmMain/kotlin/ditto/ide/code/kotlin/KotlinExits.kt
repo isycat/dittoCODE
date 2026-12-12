@@ -49,16 +49,16 @@ import org.jetbrains.kotlin.psi.psiUtil.parents
  * `AbstractKotlinHighlightExitPointsHandlerFactory` (IntelliJ IDEA 2025.3, Apache 2.0), all read.
  */
 internal class KotlinExits(private val resolved: KotlinAnalysis.Resolved) {
-    private val found = java.util.TreeMap<Int, KotlinOccurrences.Occurrence>()
+    private val found = java.util.TreeMap<Int, KotlinOccurrence>()
 
     private fun add(element: PsiElement?) {
         if (element == null) return
         val range = element.textRange
-        found.putIfAbsent(range.startOffset, KotlinOccurrences.Occurrence(range.startOffset, range.endOffset, false))
+        found.putIfAbsent(range.startOffset, KotlinOccurrence(range.startOffset, range.endOffset, false))
     }
 
     /** The exits for the caret on [leaf], or null where the caret is on none of the places above. */
-    fun at(leaf: PsiElement): List<KotlinOccurrences.Occurrence>? {
+    fun at(leaf: PsiElement): List<KotlinOccurrence>? {
         val exit = exitTarget(leaf)
         if (exit != null) {
             exits(exit)

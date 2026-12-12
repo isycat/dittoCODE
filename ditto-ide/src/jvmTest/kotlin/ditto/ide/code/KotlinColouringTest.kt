@@ -1,6 +1,8 @@
 package ditto.ide.code
 
 import androidx.compose.runtime.snapshots.Snapshot
+import ditto.ide.code.kotlin.KotlinFollow
+import toolkit.files.filePath
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import ditto.ide.code.kotlin.KotlinAnalysis
@@ -34,11 +36,12 @@ class KotlinColouringTest {
     @Test
     fun marksArriveMoveWithEditsAndStaleOnesAreDropped() = runBlocking {
         val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+        val document = KotlinFollow.newDocument()
         val theme = JetBrainsSchemes.load(themes.resolve("isycat.icls"))
         editor.colourFor(theme)
         val file = Path.of("Bag.kt")
-        var problems = emptyList<KotlinColouring.Problem>()
-        val following = launch { KotlinColouring.follow(editor, file, null, { emptyMap() }, failed = { throw it }, problems = { problems = it }) }
+        var problems = emptyList<ditto.ide.code.kotlin.KotlinProblem>()
+        val following = launch { KotlinFollow.follow(editor, document, file.filePath, null, { emptyList() }, failed = { throw it }, problems = { problems = it }) }
         fun keyAt(line: Int, column: Int): HighlightKey? {
             val tokens = editor.highlighter.tokens(line, Long.MAX_VALUE / 4)
             for (i in tokens.indices step 3) if (column >= tokens[i] && column < tokens[i + 1]) return HighlightKey.byId(tokens[i + 2])
@@ -74,10 +77,11 @@ class KotlinColouringTest {
     @Test
     fun aChangeOfThemeGivesTheLastAnalysisMarksAgainAndAnalysesNothing() = runBlocking {
         val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+        val document = KotlinFollow.newDocument()
         val scheme = JetBrainsSchemes.load(themes.resolve("isycat.icls"))
         editor.colourFor(scheme)
         var analyses = 0
-        val following = launch { KotlinColouring.follow(editor, Path.of("Bag.kt"), null, { emptyMap() }, failed = { throw it }, problems = { analyses++ }) }
+        val following = launch { KotlinFollow.follow(editor, document, Path.of("Bag.kt").filePath, null, { emptyList() }, failed = { throw it }, problems = { analyses++ }) }
         fun keyAt(line: Int, column: Int): HighlightKey? {
             val tokens = editor.highlighter.tokens(line, Long.MAX_VALUE / 4)
             for (i in tokens.indices step 3) if (column >= tokens[i] && column < tokens[i + 1]) return HighlightKey.byId(tokens[i + 2])
@@ -107,9 +111,10 @@ class KotlinColouringTest {
     @Test
     fun anotherBuildsModelAnalysesNothing() = runBlocking {
         val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+        val document = KotlinFollow.newDocument()
         editor.colourFor(JetBrainsSchemes.load(themes.resolve("isycat.icls")))
         var analyses = 0
-        val following = launch { KotlinColouring.follow(editor, Path.of("Bag.kt"), null, { emptyMap() }, failed = { throw it }, problems = { analyses++ }) }
+        val following = launch { KotlinFollow.follow(editor, document, Path.of("Bag.kt").filePath, null, { emptyList() }, failed = { throw it }, problems = { analyses++ }) }
         try {
             awaitThat("the analysis", step = { Snapshot.sendApplyNotifications() }) { analyses == 1 }
             // As a model another build was given counts it (GradleBuilds.publish).
@@ -190,9 +195,10 @@ class KotlinColouringTest {
             val file = sources.resolve("Use.kt")
             file.toFile().writeText(text)
             val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+            val document = KotlinFollow.newDocument()
             editor.colourFor(JetBrainsSchemes.load(themes.resolve("isycat.icls")))
             var analyses = 0
-            val following = launch { KotlinColouring.follow(editor, file, sources, { emptyMap() }, failed = { throw it }, problems = { analyses++ }) }
+            val following = launch { KotlinFollow.follow(editor, document, file.filePath, sources.filePath, { emptyList() }, failed = { throw it }, problems = { analyses++ }) }
             try {
                 awaitThat("the analysis", step = { Snapshot.sendApplyNotifications() }) { analyses > 0 }
             } finally {
@@ -234,9 +240,10 @@ class KotlinColouringTest {
             val file = sources.resolve("Use.kt")
             file.toFile().writeText(text)
             val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+            val document = KotlinFollow.newDocument()
             editor.colourFor(JetBrainsSchemes.load(themes.resolve("isycat.icls")))
-            var problems = emptyList<KotlinColouring.Problem>()
-            val following = launch { KotlinColouring.follow(editor, file, sources, { emptyMap() }, failed = { throw it }, problems = { problems = it }) }
+            var problems = emptyList<ditto.ide.code.kotlin.KotlinProblem>()
+            val following = launch { KotlinFollow.follow(editor, document, file.filePath, sources.filePath, { emptyList() }, failed = { throw it }, problems = { problems = it }) }
             try {
                 awaitThat("the analysis's problems", step = { Snapshot.sendApplyNotifications() }) { problems.isNotEmpty() }
                 // `missing` is not declared: one error, on it, with the compiler's message.
@@ -254,11 +261,11 @@ class KotlinColouringTest {
                     editor.colourFor(JetBrainsSchemes.load(themes.resolve("isycat.icls")))
                 }
                 // `Bag` goes to its class in Bag.kt; `items` to its property there; `bag` to the parameter here.
-                val toBag = KotlinColouring.definition(editor, file, text, text.indexOf(": Bag") + 3, sources, emptyMap())!!
+                val toBag = KotlinColouring.definition(document, file, text, text.indexOf(": Bag") + 3, sources, emptyMap())!!
                 assertEquals(sources.resolve("Bag.kt").toAbsolutePath().normalize() to declared.indexOf("Bag("), toBag.file to toBag.offset)
-                val toItems = KotlinColouring.definition(editor, file, text, text.indexOf("items") + 1, sources, emptyMap())!!
+                val toItems = KotlinColouring.definition(document, file, text, text.indexOf("items") + 1, sources, emptyMap())!!
                 assertEquals(declared.indexOf("items"), toItems.offset)
-                val toParameter = KotlinColouring.definition(editor, file, text, text.indexOf("bag.items"), sources, emptyMap())!!
+                val toParameter = KotlinColouring.definition(document, file, text, text.indexOf("bag.items"), sources, emptyMap())!!
                 assertEquals(file.toAbsolutePath().normalize() to text.indexOf("bag:"), toParameter.file to toParameter.offset)
             } finally {
                 following.cancel()

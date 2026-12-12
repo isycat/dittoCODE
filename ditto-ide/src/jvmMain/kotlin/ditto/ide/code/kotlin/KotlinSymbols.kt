@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object KotlinSymbols {
     /** A declaration: its [name], [kind], what holds it (its classes, else its package) and where its name is. */
-    class Declared(val name: String, val kind: KotlinCompletions.Kind, val container: String?, val line: Int, val column: Int)
+    class Declared(val name: String, val kind: KotlinSymbolKind, val container: String?, val line: Int, val column: Int)
 
     private class Read(val size: Long, val time: Long, val declared: List<Declared>)
 
@@ -71,7 +71,7 @@ object KotlinSymbols {
     fun declarations(name: String, text: String): List<Declared> = KotlinParsing.parse(name, text) { file ->
         val starts = ArrayList<Int>().apply { add(0); for ((i, c) in text.withIndex()) if (c == '\n') add(i + 1) }
         val found = ArrayList<Declared>()
-        fun add(declaration: KtNamedDeclaration, kind: KotlinCompletions.Kind, container: String?) {
+        fun add(declaration: KtNamedDeclaration, kind: KotlinSymbolKind, container: String?) {
             val named = declaration.name ?: return
             val offset = declaration.nameIdentifier?.textOffset ?: declaration.textOffset
             val line = starts.binarySearch(offset).let { if (it >= 0) it else -it - 2 }
@@ -79,25 +79,25 @@ object KotlinSymbols {
         }
         fun collect(declarations: List<KtDeclaration>, container: String?) {
             for (declaration in declarations) when (declaration) {
-                is KtEnumEntry -> add(declaration, KotlinCompletions.Kind.ENUM_ENTRY, container)
+                is KtEnumEntry -> add(declaration, KotlinSymbolKind.ENUM_ENTRY, container)
                 is KtClassOrObject -> {
                     val kind = when {
-                        declaration is KtObjectDeclaration -> KotlinCompletions.Kind.OBJECT
-                        declaration is KtClass && declaration.isInterface() -> KotlinCompletions.Kind.INTERFACE
-                        declaration is KtClass && declaration.isEnum() -> KotlinCompletions.Kind.ENUM
-                        else -> KotlinCompletions.Kind.CLASS
+                        declaration is KtObjectDeclaration -> KotlinSymbolKind.OBJECT
+                        declaration is KtClass && declaration.isInterface() -> KotlinSymbolKind.INTERFACE
+                        declaration is KtClass && declaration.isEnum() -> KotlinSymbolKind.ENUM
+                        else -> KotlinSymbolKind.CLASS
                     }
                     // A companion named by no one is its class's part, not a symbol of its own.
                     if (!(declaration is KtObjectDeclaration && declaration.isCompanion() && declaration.nameIdentifier == null)) add(declaration, kind, container)
                     // A companion's members are its class's, as IntelliJ shows them.
                     val inner = declaration.name?.takeIf { !(declaration is KtObjectDeclaration && declaration.isCompanion()) }
                     val holder = if (inner == null) container else if (container == null || container == packageName(file)) inner else "$container.$inner"
-                    for (parameter in declaration.primaryConstructorParameters) if (parameter.hasValOrVar()) add(parameter, KotlinCompletions.Kind.PROPERTY, holder)
+                    for (parameter in declaration.primaryConstructorParameters) if (parameter.hasValOrVar()) add(parameter, KotlinSymbolKind.PROPERTY, holder)
                     collect(declaration.declarations, holder)
                 }
-                is KtNamedFunction -> add(declaration, KotlinCompletions.Kind.FUNCTION, container)
-                is KtProperty -> add(declaration, KotlinCompletions.Kind.PROPERTY, container)
-                is KtTypeAlias -> add(declaration, KotlinCompletions.Kind.TYPE_ALIAS, container)
+                is KtNamedFunction -> add(declaration, KotlinSymbolKind.FUNCTION, container)
+                is KtProperty -> add(declaration, KotlinSymbolKind.PROPERTY, container)
+                is KtTypeAlias -> add(declaration, KotlinSymbolKind.TYPE_ALIAS, container)
                 is KtScript -> collect(declaration.declarations, container)
             }
         }

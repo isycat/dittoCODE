@@ -291,7 +291,7 @@ class AddImportTest {
         val resolved = analysis.analyse(KotlinAnalysis.Source("Use.kt", text), others) ?: error("no tree")
         val listed = KotlinIntentions.at(resolved, caret).filter { it.family == "Import" }
         val action = listed.flatMap { it.choose?.actions ?: listOf(it) }.first { it.text == pick }
-        KotlinIntentions.apply(text, action.change())
+        KotlinChanges.apply(text, action.change())
     }
 
     @Test fun unresolvedTypeIsImportedFromTheProject() {

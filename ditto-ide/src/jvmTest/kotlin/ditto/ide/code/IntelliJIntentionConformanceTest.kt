@@ -96,13 +96,13 @@ class IntelliJIntentionConformanceTest {
                         if (EXCUSED.any { (f, l, n) -> f == file && l == text.substring(0, caret).count { it == '\n' } + 1 && n == name }) continue
                         applied++
                         val change = action.change()
-                        val after = KotlinIntentions.apply(text, change)
+                        val after = ditto.ide.code.kotlin.KotlinChanges.apply(text, change)
                         val wantStart = r[1].jsonPrimitive.int
                         val wantEnd = r[2].jsonPrimitive.int
                         val wantText = r[3].jsonPrimitive.content
                         val want = text.substring(0, wantStart) + wantText + text.substring(wantEnd)
                         val wantCaret = r[4].jsonPrimitive.int
-                        val gotCaret = KotlinIntentions.caretAfter(text, change, caret)
+                        val gotCaret = ditto.ide.code.kotlin.KotlinChanges.caretAfter(text, change, caret)
                         if (after != want || gotCaret != wantCaret) {
                             differ++
                             report.append("$where '$name'\n  IntelliJ ${diff(text, want)} caret $wantCaret\n  dittocode ${diff(text, after)} caret $gotCaret\n")

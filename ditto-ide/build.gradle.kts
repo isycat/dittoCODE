@@ -58,10 +58,14 @@ kotlin {
             implementation(libs.intellij.markdown)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.atomicfu)
+            // The services whose part runs in another runtime (KotlinAnalyses): their calls as messages.
+            implementation(libs.editor.module.api)
         }
         nativeMain.dependencies {
             // What a native program opens for the person outside itself (a document's links).
             implementation(libs.toolkit.shell)
+            // Kotlin's analysis in the JVM the program starts inside itself (KotlinAnalyses).
+            implementation(libs.editor.module.bridge)
         }
         jvmMain.dependencies {
             // The services a host in another runtime calls (KotlinChecks), implemented here (JvmKotlinChecks).

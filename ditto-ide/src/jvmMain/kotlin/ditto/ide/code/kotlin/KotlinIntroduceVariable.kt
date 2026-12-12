@@ -3,8 +3,6 @@
 package ditto.ide.code.kotlin
 
 import ditto.ide.code.kotlin.KotlinIntentions.Analysis
-import ditto.ide.code.kotlin.KotlinIntentions.Change
-import ditto.ide.code.kotlin.KotlinIntentions.Edit
 import ditto.ide.code.kotlin.KotlinIntentions.declaredType
 import ditto.ide.code.kotlin.KotlinIntentions.importEdits
 import ditto.ide.code.kotlin.KotlinIntentions.indentOf
@@ -172,7 +170,7 @@ object KotlinIntroduceVariable {
      * ([uses]), for its name to be edited in place, where the caret goes, and the names suggested for it, best first
      * ([suggestions], the first the one written).
      */
-    class Introduced(val change: Change, val declared: IntRange, val uses: List<IntRange>, val caret: Int, val names: List<String>, val suggestions: List<String> = names)
+    class Introduced(val change: KotlinChange, val declared: IntRange, val uses: List<IntRange>, val caret: Int, val names: List<String>, val suggestions: List<String> = names)
 
     /** How the variable is written: `var` rather than `val`, its type written out, and taken apart ([destructure]). */
     class Options(val all: Boolean = true, val isVar: Boolean = false, val explicitType: Boolean = false, val destructure: Boolean = true)
@@ -1274,13 +1272,13 @@ object KotlinIntroduceVariable {
         val type: String? = if (explicitType) valueType(analysis, selected)?.let { typeText.render(typeText.approximate(it)) } else null
 
         /** Where each name the change writes ends up, as offsets into the analysed text with what the edits put there. */
-        private val nameMarks = ArrayList<Pair<Edit, IntRange>>()
-        private var declarationMark: Pair<Edit, IntRange>? = null
+        private val nameMarks = ArrayList<Pair<KotlinEdit, IntRange>>()
+        private var declarationMark: Pair<KotlinEdit, IntRange>? = null
 
         fun write(container: KtElement, commonParent: PsiElement, anchorIn: KtElement, all: List<Occurrence>, replaceFirst: Boolean): Introduced? {
             if (container is KtDeclarationWithBody) return blockBody(container, all, replaceFirst)
             val needBraces = container !is KtBlockExpression && container !is KtClassBody && container !is KtFile
-            val edits = ArrayList<Edit>()
+            val edits = ArrayList<KotlinEdit>()
             if (!needBraces) {
                 var placed = false
                 for ((index, occurrence) in all.withIndex()) {
@@ -1289,7 +1287,7 @@ object KotlinIntroduceVariable {
                         if (physical === anchorIn || physical.parentsWithSelf.firstOrNull { it.parent === container } === anchorIn && physical.textRange == anchorIn.textRange) {
                             // The declaration takes the statement's place.
                             val declaration = declaration(container, anchorIn)
-                            val edit = Edit(anchorIn.textRange.startOffset, anchorIn.textRange.endOffset, declaration.first)
+                            val edit = KotlinEdit(anchorIn.textRange.startOffset, anchorIn.textRange.endOffset, declaration.first)
                             edits += edit
                             declarationMark = edit to declaration.second
                             placed = true
@@ -1343,7 +1341,7 @@ object KotlinIntroduceVariable {
         }
 
         /** The declaration put before [anchor] in [container], on a line of its own. */
-        private fun insertion(container: PsiElement, anchor: PsiElement): Edit {
+        private fun insertion(container: PsiElement, anchor: PsiElement): KotlinEdit {
             val (declaration, nameAt) = declaration(container, anchor)
             val indent = childIndent(container)
             val start = anchor.textRange.startOffset
@@ -1357,24 +1355,24 @@ object KotlinIntroduceVariable {
             val between = if (classAfter) "\n\n" else "\n"
             val edit = if (firstOnLine) {
                 val before = if (gapBefore) "\n" else ""
-                Edit(lineStart, start, before + indent + declaration + between + indent).also { declarationMark = it to (before.length + indent.length + nameAt.first until before.length + indent.length + nameAt.last + 1) }
+                KotlinEdit(lineStart, start, before + indent + declaration + between + indent).also { declarationMark = it to (before.length + indent.length + nameAt.first until before.length + indent.length + nameAt.last + 1) }
             } else {
-                Edit(start, start, declaration + between + indent).also { declarationMark = it to nameAt }
+                KotlinEdit(start, start, declaration + between + indent).also { declarationMark = it to nameAt }
             }
             return edit
         }
 
         /** An occurrence that is a statement of no use, taken away. */
-        private fun deletion(physical: PsiElement): Edit {
+        private fun deletion(physical: PsiElement): KotlinEdit {
             var start = physical.textRange.startOffset
             val end = physical.textRange.endOffset
             val lineStart = text.lastIndexOf('\n', start - 1) + 1
             if (text.substring(lineStart, start).isBlank() && lineStart > 0) start = lineStart - 1
-            return Edit(start, end, "")
+            return KotlinEdit(start, end, "")
         }
 
         /** The name in [occurrence]'s place (`replaceExpression`): a lambda after the parentheses goes in them, a string's part becomes `${name}`. */
-        fun replacement(occurrence: Occurrence, container: PsiElement?): Edit {
+        fun replacement(occurrence: Occurrence, container: PsiElement?): KotlinEdit {
             val sub = occurrence.substring
             if (sub != null) {
                 val prefix = sub.template.interpolationPrefix?.text ?: "$"
@@ -1382,7 +1380,7 @@ object KotlinIntroduceVariable {
                 val braces = after != null && (after.isLetterOrDigit() || after == '_')
                 val inserted = if (braces) "$prefix{$name}" else "$prefix$name"
                 val at = prefix.length + if (braces) 1 else 0
-                return Edit(sub.contentStart, sub.contentEnd, inserted).also { nameMarks += it to (at until at + name.length) }
+                return KotlinEdit(sub.contentStart, sub.contentEnd, inserted).also { nameMarks += it to (at until at + name.length) }
             }
             val physical = occurrence.expression
             var lambdaArgument: PsiElement? = physical.parent
@@ -1398,11 +1396,11 @@ object KotlinIntroduceVariable {
                     val rpar = list.rightParenthesis ?: list
                     val comma = if (list.arguments.isNotEmpty()) ", " else ""
                     val start = rpar.textRange.startOffset
-                    Edit(start, end, "$comma$argument)").also { nameMarks += it to (comma.length + argument.length - name.length until comma.length + argument.length) }
+                    KotlinEdit(start, end, "$comma$argument)").also { nameMarks += it to (comma.length + argument.length - name.length until comma.length + argument.length) }
                 } else {
                     var start = lambdaArgument.textRange.startOffset
                     while (start > 0 && text[start - 1].isWhitespace() && text[start - 1] != '\n') start--
-                    Edit(start, end, "($argument)").also { nameMarks += it to (1 + argument.length - name.length until 1 + argument.length) }
+                    KotlinEdit(start, end, "($argument)").also { nameMarks += it to (1 + argument.length - name.length until 1 + argument.length) }
                 }
             }
             // `${x}` becomes `$name` where the name can stand alone.
@@ -1413,7 +1411,7 @@ object KotlinIntroduceVariable {
                 val braces = after != null && (after.isLetterOrDigit() || after == '_')
                 val inserted = if (braces) "$prefix{$name}" else "$prefix$name"
                 val at = prefix.length + if (braces) 1 else 0
-                return Edit(entry.textRange.startOffset, entry.textRange.endOffset, inserted).also { nameMarks += it to (at until at + name.length) }
+                return KotlinEdit(entry.textRange.startOffset, entry.textRange.endOffset, inserted).also { nameMarks += it to (at until at + name.length) }
             }
             val start = physical.textRange.startOffset
             val end = physical.textRange.endOffset
@@ -1422,7 +1420,7 @@ object KotlinIntroduceVariable {
             var afterText = if (text.getOrNull(end) == '}' && isLambdaBrace(end)) " " else ""
             var editEnd = end
             closingBreak(end, container)?.let { (to, inserted) -> editEnd = to; afterText = inserted }
-            return Edit(start, editEnd, before + name + afterText).also { nameMarks += it to (before.length until before.length + name.length) }
+            return KotlinEdit(start, editEnd, before + name + afterText).also { nameMarks += it to (before.length until before.length + name.length) }
         }
 
         private fun isLambdaBrace(at: Int): Boolean = resolved.file.findElementAt(at)?.parent is KtFunctionLiteral
@@ -1442,16 +1440,16 @@ object KotlinIntroduceVariable {
         }
 
         /** `{`, the declaration, what [anchor] was (its occurrences replaced) and `}` in [anchor]'s place, for a branch or body without braces. */
-        private fun braced(container: KtElement, anchor: KtElement, all: List<Occurrence>, replaceFirst: Boolean): List<Edit> {
+        private fun braced(container: KtElement, anchor: KtElement, all: List<Occurrence>, replaceFirst: Boolean): List<KotlinEdit> {
             val outer = indentOf(container.parentOfConstruct())
             val inner = "$outer    "
-            val edits = ArrayList<Edit>()
+            val edits = ArrayList<KotlinEdit>()
             val (declaration, nameAt) = declaration(container, anchor)
             val have = replaceFirst || all.size > 1
             val anchorRange = anchor.textRange
-            val blockEdit: Edit
+            val blockEdit: KotlinEdit
             if (have) {
-                val inside = ArrayList<Edit>()
+                val inside = ArrayList<KotlinEdit>()
                 for ((index, occurrence) in all.withIndex()) {
                     if (index == 0 && !replaceFirst) continue
                     val edit = replacement(occurrence, container)
@@ -1459,7 +1457,7 @@ object KotlinIntroduceVariable {
                 }
                 val body = rewritten(anchor, inside, inner.length - indentOf(anchor).length)
                 val prefix = "{\n$inner"
-                blockEdit = Edit(anchorRange.startOffset, anchorRange.endOffset, "$prefix$declaration\n$inner${body.first}\n$outer}")
+                blockEdit = KotlinEdit(anchorRange.startOffset, anchorRange.endOffset, "$prefix$declaration\n$inner${body.first}\n$outer}")
                 declarationMark = blockEdit to (prefix.length + nameAt.first until prefix.length + nameAt.last + 1)
                 // The names written inside, where they are in the block's text.
                 val base = prefix.length + declaration.length + 1 + inner.length
@@ -1469,14 +1467,14 @@ object KotlinIntroduceVariable {
                 val end = container.textRange.endOffset
                 val rest = text.substring(anchorRange.endOffset, end)
                 val prefix = "{\n$inner"
-                blockEdit = Edit(anchorRange.startOffset, end, "$prefix$declaration$rest\n$outer}")
+                blockEdit = KotlinEdit(anchorRange.startOffset, end, "$prefix$declaration$rest\n$outer}")
                 declarationMark = blockEdit to (prefix.length + nameAt.first until prefix.length + nameAt.last + 1)
             }
             edits += blockEdit
             // `}` and `else` on one line.
             if (container is KtContainerNode && container.parent is KtIfExpression) {
                 val next = container.nextSibling
-                if (next is PsiWhiteSpace && next.nextSibling?.node?.elementType == KtTokens.ELSE_KEYWORD) edits += Edit(next.textRange.startOffset, next.textRange.endOffset, " ")
+                if (next is PsiWhiteSpace && next.nextSibling?.node?.elementType == KtTokens.ELSE_KEYWORD) edits += KotlinEdit(next.textRange.startOffset, next.textRange.endOffset, " ")
             }
             return edits
         }
@@ -1492,11 +1490,11 @@ object KotlinIntroduceVariable {
          * [element]'s text with [inside] (edits within it) applied and its further lines moved [by] columns, with where
          * each name those edits wrote is in it.
          */
-        fun rewritten(element: PsiElement, inside: List<Edit>, by: Int): Pair<String, List<Pair<Edit, IntRange>>> {
+        fun rewritten(element: PsiElement, inside: List<KotlinEdit>, by: Int): Pair<String, List<Pair<KotlinEdit, IntRange>>> {
             val start = element.textRange.startOffset
             val end = element.textRange.endOffset
             val out = StringBuilder()
-            val marks = ArrayList<Pair<Edit, IntRange>>()
+            val marks = ArrayList<Pair<KotlinEdit, IntRange>>()
             var at = start
             for (edit in inside.sortedBy { it.start }) {
                 appendMoved(out, at, edit.start, by)
@@ -1529,7 +1527,7 @@ object KotlinIntroduceVariable {
             val equals = declaration.equalsToken ?: return null
             val function = declaration as? KtNamedFunction ?: (declaration as? KtFunction)
             val accessor = declaration as? KtPropertyAccessor
-            val edits = ArrayList<Edit>()
+            val edits = ArrayList<KotlinEdit>()
             val returnType = (resolved.declarations[declaration]?.firstOrNull { it is FirFunctionSymbol<*> } as? FirFunctionSymbol<*>)?.resolvedReturnType
             val unit = returnType?.isUnit == true
             val nothing = returnType?.let { it is ConeClassLikeType && it.lookupTag.classId == StandardClassIds.Nothing && !it.isMarkedNullable } == true
@@ -1538,7 +1536,7 @@ object KotlinIntroduceVariable {
             val returns = if (function != null) !unit && !nothing else accessor?.isGetter == true
             val outer = indentOf(declaration)
             val inner = "$outer    "
-            val inside = ArrayList<Edit>()
+            val inside = ArrayList<KotlinEdit>()
             var statementTaken = false
             for ((index, occurrence) in all.withIndex()) {
                 if (index == 0 && !replaceFirst) {
@@ -1552,7 +1550,7 @@ object KotlinIntroduceVariable {
             val head = "$typeWritten {\n$inner"
             val (bodyText, marks) = rewritten(body, inside, inner.length - indentOf(body).length)
             val statement = if (statementTaken) "" else "\n$inner" + (if (returns) "return " else "") + bodyText
-            val whole = Edit(start, body.textRange.endOffset, "$head$declarationText$statement\n$outer}")
+            val whole = KotlinEdit(start, body.textRange.endOffset, "$head$declarationText$statement\n$outer}")
             declarationMark = whole to (head.length + nameAt.first until head.length + nameAt.last + 1)
             val base = head.length + declarationText.length + 1 + inner.length + (if (returns) "return ".length else 0)
             for ((_, at) in marks) nameMarks += whole to (base + at.first until base + at.last + 1)
@@ -1582,21 +1580,21 @@ object KotlinIntroduceVariable {
         }
 
         /** The edits, sorted, with where the names they wrote end up in the text made. */
-        private fun finish(raw: List<Edit>): Introduced {
+        private fun finish(raw: List<KotlinEdit>): Introduced {
             val edits = (raw + importEdits(resolved.file, typeText.imports)).sortedBy { it.start }
-            val placed = HashMap<Edit, Int>()
+            val placed = HashMap<KotlinEdit, Int>()
             var shift = 0
             for (edit in edits) {
                 placed[edit] = edit.start + shift
                 shift += edit.text.length - (edit.end - edit.start)
             }
-            fun where(mark: Pair<Edit, IntRange>): IntRange {
+            fun where(mark: Pair<KotlinEdit, IntRange>): IntRange {
                 val at = placed.getValue(mark.first)
                 return at + mark.second.first until at + mark.second.last + 1
             }
             val declared = declarationMark?.let(::where) ?: (0 until 0)
             val uses = nameMarks.map(::where).sortedBy { it.first }
-            return Introduced(Change(edits), declared, uses, declared.first, names)
+            return Introduced(KotlinChange(edits), declared, uses, declared.first, names)
         }
     }
 
@@ -1621,14 +1619,14 @@ object KotlinIntroduceVariable {
         // Read as the expression's is (a platform type by its lower bound).
         val rendered = propertyType?.takeIf { it !is ConeErrorType }?.let { text.render(text.approximate(lowerBound(it))) }
         val ambiguous = initializer is KtObjectLiteralExpression && after.diagnostics.any { it.name == "AMBIGUOUS_ANONYMOUS_TYPE_INFERRED" && it.ranges.any { r -> property.textRange.contains(r) } }
-        val madeText = KotlinIntentions.apply(before.file.text, introduced.change)
+        val madeText = KotlinChanges.apply(before.file.text, introduced.change)
         if (ambiguous || (rendered != expected && initializer is KtLambdaExpression)) {
             // `val name: Type = ...`, the type written as the code names it (imports added).
             val beforeText = KotlinTypeText(before)
             val type = valueType(analysis, selected) ?: return introduced
             val written = beforeText.render(beforeText.approximate(type))
             val nameEnd = property.nameIdentifier?.textRange?.endOffset ?: return introduced
-            val extra = listOf(Edit(nameEnd, nameEnd, ": $written")) + importEdits(after.file, beforeText.imports)
+            val extra = listOf(KotlinEdit(nameEnd, nameEnd, ": $written")) + importEdits(after.file, beforeText.imports)
             return reapplied(madeText, introduced, extra)
         }
         if (rendered == expected) return introduced
@@ -1642,7 +1640,7 @@ object KotlinIntroduceVariable {
         val written = arguments.joinToString(", ", "<", ">") { beforeText.render(beforeText.approximate(lowerBound(it))) }
         val newCall = callOf(initializer) ?: return introduced
         val calleeEnd = newCall.calleeExpression?.textRange?.endOffset ?: return introduced
-        val extra = listOf(Edit(calleeEnd, calleeEnd, written)) + importEdits(after.file, beforeText.imports)
+        val extra = listOf(KotlinEdit(calleeEnd, calleeEnd, written)) + importEdits(after.file, beforeText.imports)
         return reapplied(madeText, introduced, extra)
     }
 
@@ -1654,9 +1652,9 @@ object KotlinIntroduceVariable {
     }
 
     /** [introduced] with [extra] edits of the text it made folded in: one change of the original text still. */
-    private fun reapplied(made: String, introduced: Introduced, extra: List<Edit>): Introduced {
+    private fun reapplied(made: String, introduced: Introduced, extra: List<KotlinEdit>): Introduced {
         // The original's edits stay; the extra ones, of the made text, map back where they fall in an edit's text or between edits.
-        val edits = introduced.change.edits.sortedBy { it.start }.map { Edit(it.start, it.end, it.text) }.toMutableList()
+        val edits = introduced.change.edits.sortedBy { it.start }.map { KotlinEdit(it.start, it.end, it.text) }.toMutableList()
         fun shiftOf(offset: Int) = extra.filter { it.start < offset || it.start == offset && it.end > it.start }.sumOf { it.text.length - (it.end - it.start) }
         for (x in extra.sortedByDescending { it.start }) {
             var shift = 0
@@ -1666,23 +1664,23 @@ object KotlinIntroduceVariable {
                 val endMade = startMade + edit.text.length
                 if (x.start >= startMade && x.end <= endMade) {
                     val local = x.start - startMade
-                    edits[i] = Edit(edit.start, edit.end, edit.text.substring(0, local) + x.text + edit.text.substring(local + (x.end - x.start)))
+                    edits[i] = KotlinEdit(edit.start, edit.end, edit.text.substring(0, local) + x.text + edit.text.substring(local + (x.end - x.start)))
                     placed = true
                     break
                 }
                 if (x.end <= startMade) {
-                    edits.add(i, Edit(x.start - shift, x.end - shift, x.text))
+                    edits.add(i, KotlinEdit(x.start - shift, x.end - shift, x.text))
                     placed = true
                     break
                 }
                 shift += edit.text.length - (edit.end - edit.start)
             }
-            if (!placed) edits += Edit(x.start - shift, x.end - shift, x.text)
+            if (!placed) edits += KotlinEdit(x.start - shift, x.end - shift, x.text)
         }
         fun moved(r: IntRange): IntRange {
             val s = shiftOf(r.first)
             return r.first + s..r.last + s
         }
-        return Introduced(Change(edits.sortedBy { it.start }), moved(introduced.declared), introduced.uses.map(::moved), moved(introduced.declared).first, introduced.names, introduced.suggestions)
+        return Introduced(KotlinChange(edits.sortedBy { it.start }), moved(introduced.declared), introduced.uses.map(::moved), moved(introduced.declared).first, introduced.names, introduced.suggestions)
     }
 }

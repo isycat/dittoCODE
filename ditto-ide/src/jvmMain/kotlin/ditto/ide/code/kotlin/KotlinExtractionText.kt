@@ -4,8 +4,6 @@ package ditto.ide.code.kotlin
 
 import ditto.ide.code.kotlin.KotlinExtraction.Output
 import ditto.ide.code.kotlin.KotlinExtraction.Replacement
-import ditto.ide.code.kotlin.KotlinIntentions.Change
-import ditto.ide.code.kotlin.KotlinIntentions.Edit
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
@@ -151,7 +149,7 @@ internal class KotlinExtractionText(
         return (if (conflicts.isEmpty()) made else KotlinExtractFunction.Extracted(made.change, made.declared, made.calls, made.caret, made.name, made.suggestions, conflicts)) to after
     }
 
-    private fun analyse(made: KotlinExtractFunction.Extracted) = extraction.analyseText(KotlinIntentions.apply(this.text, made.change))
+    private fun analyse(made: KotlinExtractFunction.Extracted) = extraction.analyseText(KotlinChanges.apply(this.text, made.change))
 
     private fun declarationIn(after: KotlinAnalysis.Resolved, made: KotlinExtractFunction.Extracted): KtNamedFunction? =
         after.file.findElementAt(made.declared.first)?.getParentOfType<KtNamedFunction>(false)
@@ -219,7 +217,7 @@ internal class KotlinExtractionText(
     private fun capitalized(s: String) = s.replaceFirstChar { it.uppercaseChar() }
 
     /** Where [offset] of the text made was in the text before: null in what the change put there. */
-    private fun originalOffset(change: Change, offset: Int): Int? {
+    private fun originalOffset(change: KotlinChange, offset: Int): Int? {
         var shift = 0
         for (e in change.edits) {
             val at = e.start + shift
@@ -390,28 +388,28 @@ internal class KotlinExtractionText(
             bodyAt = head.length
             head + laid + trailing.joinToString("") { "\n$bodyIndent$it" } + "\n" + siblingIndent + "}"
         }
-        val edits = ArrayList<Edit>()
+        val edits = ArrayList<KotlinEdit>()
         val declarationAt: Int
         val anchor = anchor()
         val insertion = if (selection.insertBefore) {
             declarationAt = 0
-            Edit(anchor.textRange.startOffset, anchor.textRange.startOffset, declaration + "\n\n" + siblingIndent)
+            KotlinEdit(anchor.textRange.startOffset, anchor.textRange.startOffset, declaration + "\n\n" + siblingIndent)
         } else if (anchor is KtEnumEntry) {
             // After the entries: after their semicolon, which is put there where there is none.
             val semicolon = PsiTreeUtil.skipWhitespacesAndCommentsForward(anchor)?.takeIf { it.node.elementType == KtTokens.SEMICOLON }
             val before = (if (semicolon == null) ";" else "") + "\n\n" + siblingIndent
             declarationAt = before.length
             val at = (semicolon ?: anchor).textRange.endOffset
-            Edit(at, at, before + declaration)
+            KotlinEdit(at, at, before + declaration)
         } else {
             val enum = (anchor.parent as? KtClassBody)?.parent.let { it is KtClass && it.isEnum() }
             val before = (if (enum) "\n" else "\n\n") + siblingIndent
             declarationAt = before.length
-            Edit(anchor.textRange.endOffset, anchor.textRange.endOffset, before + declaration)
+            KotlinEdit(anchor.textRange.endOffset, anchor.textRange.endOffset, before + declaration)
         }
         edits += insertion
         // Each call, in the order of the text: the blanks between two are the first's to lay out.
-        val callSite = ArrayList<Edit>()
+        val callSite = ArrayList<KotlinEdit>()
         val sites = g.duplicates.map { Triple(it.start, it.elements, it) } + Triple(start, elements, null)
         for ((_, siteElements, d) in sites.sortedBy { it.first }) {
             val floor = callSite.maxOfOrNull { it.end } ?: 0
@@ -421,7 +419,7 @@ internal class KotlinExtractionText(
         }
         edits += callSite
         edits += KotlinIntentions.importEdits(file, typeText.imports)
-        val change = Change(edits.sortedBy { it.start })
+        val change = KotlinChange(edits.sortedBy { it.start })
         val declaredAt = located(change, insertion, declarationAt + nameInSignature)
         val callsAt = callNameOffsets(change, callSite)
         // Where each name of the code is in the function made, for what it then reads.
@@ -664,7 +662,7 @@ internal class KotlinExtractionText(
         }
 
         /** The edits that put the call where the code was, with what goes before the statement it is in. */
-        fun callEdits(call: String): List<Edit> {
+        fun callEdits(call: String): List<KotlinEdit> {
             val anchor = elements.first()
             val inBlock = anchor.parentsWithSelfOrNull { it.parent is KtBlockExpression }
             val statement = inBlock ?: anchor
@@ -673,13 +671,13 @@ internal class KotlinExtractionText(
             val nl = "\n" + indent
             // Statements put before the one the code is in, and what takes the code's place (null: nothing).
             val head = ArrayList<String>()
-            fun edits(replacement: String?): List<Edit> {
+            fun edits(replacement: String?): List<KotlinEdit> {
                 val before = head.joinToString("") { it + nl }
                 trailingLambda(replacement)?.let { moved ->
-                    return listOfNotNull(Edit(statementStart, statementStart, before).takeIf { before.isNotEmpty() }) + moved
+                    return listOfNotNull(KotlinEdit(statementStart, statementStart, before).takeIf { before.isNotEmpty() }) + moved
                 }
                 return if (statementStart >= start) listOf(formatted(if (replacement == null) before.removeSuffix(nl) else before + replacement, indent))
-                else listOfNotNull(Edit(statementStart, statementStart, before).takeIf { before.isNotEmpty() }, if (replacement == null) Edit(start, end, "") else formatted(replacement, indent))
+                else listOfNotNull(KotlinEdit(statementStart, statementStart, before).takeIf { before.isNotEmpty() }, if (replacement == null) KotlinEdit(start, end, "") else formatted(replacement, indent))
             }
             val outputs = flow.outputs
             // Values that are all declarations of one kind: one destructuring declaration.
@@ -716,7 +714,7 @@ internal class KotlinExtractionText(
          * A lambda after a call's parentheses that the call takes the place of goes inside them
          * (`moveInsideParenthesesAndReplaceWith`), by its parameter's name where the arguments before it are named.
          */
-        private fun trailingLambda(replacement: String?): List<Edit>? {
+        private fun trailingLambda(replacement: String?): List<KotlinEdit>? {
             if (replacement == null) return null
             val lambda = elements.singleOrNull() as? KtLambdaExpression ?: return null
             val argument = lambda.parent as? KtLambdaArgument ?: return null
@@ -726,12 +724,12 @@ internal class KotlinExtractionText(
             val text = (if (named) extraction.parameterNameOf(argument)?.let { "$it = " } ?: "" else "") + replacement
             if (list == null) {
                 val callee = call.calleeExpression ?: return null
-                return listOf(Edit(callee.textRange.endOffset, argument.textRange.endOffset, "($text)"))
+                return listOf(KotlinEdit(callee.textRange.endOffset, argument.textRange.endOffset, "($text)"))
             }
             val close = list.rightParenthesis ?: return null
             return listOf(
-                Edit(close.textRange.startOffset, close.textRange.startOffset, (if (list.arguments.isNotEmpty()) ", " else "") + text),
-                Edit(list.textRange.endOffset, argument.textRange.endOffset, ""),
+                KotlinEdit(close.textRange.startOffset, close.textRange.startOffset, (if (list.arguments.isNotEmpty()) ", " else "") + text),
+                KotlinEdit(list.textRange.endOffset, argument.textRange.endOffset, ""),
             )
         }
 
@@ -740,12 +738,12 @@ internal class KotlinExtractionText(
          * starts at [indent], a single space between it and code before it on its line, no blanks after it on its line,
          * and the blank lines round it empty.
          */
-        private fun formatted(replacement: String, indent: String): Edit {
+        private fun formatted(replacement: String, indent: String): KotlinEdit {
             // In a string's entry, the call is all there is to lay out: a `$x` is made a `${...}` for it.
             (elements.singleOrNull()?.parent as? KtStringTemplateEntryWithExpression)?.let { entry ->
-                if (entry !is KtSimpleNameStringTemplateEntry) return Edit(start, end, replacement)
+                if (entry !is KtSimpleNameStringTemplateEntry) return KotlinEdit(start, end, replacement)
                 val dollar = entry.text.substring(0, start - entry.textRange.startOffset)
-                return Edit(entry.textRange.startOffset, entry.textRange.endOffset, "$dollar{$replacement}")
+                return KotlinEdit(entry.textRange.startOffset, entry.textRange.endOffset, "$dollar{$replacement}")
             }
             var from = start
             while (from > floor && text[from - 1].isWhitespace()) from--
@@ -766,7 +764,7 @@ internal class KotlinExtractionText(
                 else -> " "
             }
             val after = if ('\n' in right && to < text.length) "\n".repeat(right.count { it == '\n' }) + right.substringAfterLast('\n') else right
-            return Edit(from, to, before + replacement + after)
+            return KotlinEdit(from, to, before + replacement + after)
         }
 
         private fun statementStartOf(): Int = (elements.first().parentsWithSelfOrNull { it.parent is KtBlockExpression } ?: elements.first()).textRange.startOffset
@@ -812,7 +810,7 @@ internal class KotlinExtractionText(
     // --- Where the names end up ----------------------------------------------------------------------------------------
 
     /** Where [offset] of [edit]'s text is in the text the change makes. */
-    private fun located(change: Change, edit: Edit, offset: Int): Int {
+    private fun located(change: KotlinChange, edit: KotlinEdit, offset: Int): Int {
         var shift = 0
         for (e in change.edits) {
             if (e === edit) break
@@ -822,7 +820,7 @@ internal class KotlinExtractionText(
     }
 
     /** Where the function's name is called in the edits that put the call. */
-    private fun callNameOffsets(change: Change, edits: List<Edit>): List<Int> = edits.flatMap { e ->
+    private fun callNameOffsets(change: KotlinChange, edits: List<KotlinEdit>): List<Int> = edits.flatMap { e ->
         Regex("(?<![\\w`])" + Regex.escape(quotedName) + "(?=[(<])").findAll(e.text).map { located(change, e, it.range.first) }.toList()
     }
 

@@ -456,7 +456,7 @@ class CodeViewTest {
             repeat(30) { if (!editor.highlighter.caughtUp) scene.render() }
             val start = text.indexOf("val answer")
             val end = text.indexOf("\n", start)
-            editor.markOver(ditto.ide.code.kotlin.KotlinOccurrences.byLine(text, listOf(ditto.ide.code.kotlin.KotlinOccurrences.Occurrence(start, end, false))))
+            editor.markOver(ditto.ide.code.kotlin.KotlinOccurrenceMarks.byLine(text, listOf(ditto.ide.code.kotlin.KotlinOccurrence(start, end, false))))
             val image = scene.render()
             val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(image)
             val from = scene.layout.caretRect(Place(2, 0))

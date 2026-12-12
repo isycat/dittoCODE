@@ -228,13 +228,6 @@ object KotlinUsages {
     }
 
     /**
-     * A declaration whose uses IntelliJ's code vision counts above it: where it begins ([start], its annotations and
-     * modifiers, after its documentation), where its name does ([name]), and how many uses it has across the module
-     * ([count]), as Find Usages of it alone lists them.
-     */
-    class Counted(val start: Int, val name: Int, val count: Int)
-
-    /**
      * The declarations of [file] that IntelliJ shows its "N usages" above (classes and objects, functions and properties,
      * none local, no companion, enum entry or anonymous object's member), in order.
      */
@@ -275,7 +268,7 @@ object KotlinUsages {
      * Each of [counted]'s declarations in the module's file [file], with its uses across [module]: one walk over every
      * file [within] names, each name resolved once and counted for the declaration it refers to, however many there are.
      */
-    fun counts(module: List<KotlinAnalysis.Resolved>, file: Int, within: (Int) -> Boolean = { true }): List<Counted> {
+    fun counts(module: List<KotlinAnalysis.Resolved>, file: Int, within: (Int) -> Boolean = { true }): List<KotlinUsageCount> {
         val resolved = module[file]
         val declarations = counted(resolved.file)
         val slots = HashMap<FirBasedSymbol<*>, Int>()
@@ -295,7 +288,7 @@ object KotlinUsages {
             val start = generateSequence(declaration.firstChild) { it.nextSibling }
                 .firstOrNull { it !is org.jetbrains.kotlin.com.intellij.psi.PsiComment && it !is org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace }
                 ?.textRange?.startOffset ?: declaration.textRange.startOffset
-            Counted(start, declaration.nameIdentifier!!.textRange.startOffset, counts[index])
+            KotlinUsageCount(start, declaration.nameIdentifier!!.textRange.startOffset, counts[index])
         }
     }
 

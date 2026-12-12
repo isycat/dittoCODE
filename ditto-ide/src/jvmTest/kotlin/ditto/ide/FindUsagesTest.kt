@@ -34,7 +34,7 @@ class FindUsagesTest {
     }
 
     private fun usesOf(at: String): Usages = runBlocking {
-        assertNotNull(KotlinColouring.uses(sources.resolve("Use.kt"), use, use.indexOf(at), sources, emptyMap())).listed()
+        assertNotNull(ditto.ide.code.kotlin.JvmKotlinAnalyses().uses(sources.resolve("Use.kt").toString(), use, use.indexOf(at), sources.toString(), emptyList(), exact = false, conventions = false)).listed()
     }
 
     @Test
@@ -71,7 +71,7 @@ class FindUsagesTest {
     fun aNameWithOnlyItsDeclarationShowsNothing() {
         val lonely = "package game\n\nfun lonely(): Int = 1\n"
         sources.resolve("Lonely.kt").toFile().writeText(lonely)
-        val uses = runBlocking { assertNotNull(KotlinColouring.uses(sources.resolve("Lonely.kt"), lonely, lonely.indexOf("lonely"), sources, emptyMap())).listed() }
+        val uses = runBlocking { assertNotNull(ditto.ide.code.kotlin.JvmKotlinAnalyses().uses(sources.resolve("Lonely.kt").toString(), lonely, lonely.indexOf("lonely"), sources.toString(), emptyList(), exact = false, conventions = false)).listed() }
         val state = FindUsagesState({ sources.filePath }, { null })
         assertFalse(state.show(uses))
         assertFalse(state.visible)

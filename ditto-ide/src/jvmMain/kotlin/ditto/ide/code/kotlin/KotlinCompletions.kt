@@ -64,15 +64,6 @@ object KotlinCompletions {
     /** The name put at the caret before analysing, so the code reads as complete there. */
     const val PLACEHOLDER = "dittoCompletionPlaceholder"
 
-    /** What an offer is. */
-    enum class Kind { LOCAL, PARAMETER, PROPERTY, FUNCTION, CLASS, INTERFACE, OBJECT, ENUM, ENUM_ENTRY, TYPE_ALIAS, KEYWORD }
-
-    /**
-     * An offer: [text] put in place of the typed word ([insert] where it differs, the caret [caretAt] characters into
-     * it), its [kind], and a [detail] (a type, a signature or a package).
-     */
-    class Offer(val text: String, val kind: Kind, val detail: String, val insert: String = text, val caretAt: Int = insert.length)
-
     /** Kotlin's keywords offered where names are. */
     private val KEYWORDS = listOf(
         "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in", "interface", "is", "null", "object",
@@ -91,11 +82,11 @@ object KotlinCompletions {
     private const val MOST = 200
 
     /** The offers for the word typed before [offset], in [resolved], analysed with [PLACEHOLDER] at [offset]. */
-    fun at(resolved: KotlinAnalysis.Resolved, offset: Int, prefix: String): List<Offer> {
+    fun at(resolved: KotlinAnalysis.Resolved, offset: Int, prefix: String): List<KotlinOffer> {
         val leaf = resolved.file.findElementAt(offset) ?: return emptyList()
         val name = generateSequence<PsiElement>(leaf) { it.parent }.take(3).filterIsInstance<KtSimpleNameExpression>().firstOrNull() ?: return emptyList()
-        val found = LinkedHashMap<String, Pair<Int, Offer>>()
-        fun add(rank: Int, offer: Offer) {
+        val found = LinkedHashMap<String, Pair<Int, KotlinOffer>>()
+        fun add(rank: Int, offer: KotlinOffer) {
             if (offer.text == PLACEHOLDER || !matches(prefix, offer.text)) return
             val key = offer.text + "|" + offer.kind + "|" + offer.detail
             val kept = found[key]
@@ -113,7 +104,7 @@ object KotlinCompletions {
         }
         // Exact-case prefix first, then by nearness, then shorter and alphabetical.
         return found.values.sortedWith(
-            compareBy<Pair<Int, Offer>> { if (it.second.text.startsWith(prefix)) 0 else if (it.second.text.startsWith(prefix, ignoreCase = true)) 1 else 2 }
+            compareBy<Pair<Int, KotlinOffer>> { if (it.second.text.startsWith(prefix)) 0 else if (it.second.text.startsWith(prefix, ignoreCase = true)) 1 else 2 }
                 .thenBy { it.first }.thenBy { it.second.text.length }.thenBy { it.second.text },
         ).take(MOST).map { it.second }
     }
@@ -135,7 +126,7 @@ object KotlinCompletions {
      * After a dot: the receiver's members, or a class's nested classes, enum entries and companion's, or an object's
      * own; after `::` ([reference]), a class's own members as well.
      */
-    private fun members(resolved: KotlinAnalysis.Resolved, receiver: KtExpression, reference: Boolean, add: (Int, Offer) -> Unit) {
+    private fun members(resolved: KotlinAnalysis.Resolved, receiver: KtExpression, reference: Boolean, add: (Int, KotlinOffer) -> Unit) {
         val session = resolved.session
         // A class named before the dot: its companion's members, its nested classes, its enum entries.
         val classifier = resolved.references[receiver] ?: (receiver as? KtQualifiedExpression)?.selectorExpression?.let { resolved.references[it] }
@@ -147,7 +138,7 @@ object KotlinCompletions {
             }
             for (name in scope.getClassifierNames()) scope.processClassifiersByNameWithSubstitution(name) { symbol, _ -> offerClassifier(symbol, 0, add) }
             (classifier as? FirRegularClassSymbol)?.fir?.declarations?.forEach { declaration ->
-                if (declaration is org.jetbrains.kotlin.fir.declarations.FirEnumEntry) add(0, Offer(declaration.name.asString(), Kind.ENUM_ENTRY, classifier.classId.shortClassName.asString()))
+                if (declaration is org.jetbrains.kotlin.fir.declarations.FirEnumEntry) add(0, KotlinOffer(declaration.name.asString(), KotlinSymbolKind.ENUM_ENTRY, classifier.classId.shortClassName.asString()))
             }
             (classifier as? FirRegularClassSymbol)?.fir?.companionObjectSymbol?.let { companion ->
                 callables(resolved, companion.unsubstitutedScope(session, resolved.scopeSession, false, FirResolvePhase.STATUS), 1, null, add)
@@ -162,7 +153,7 @@ object KotlinCompletions {
     }
 
     /** The callables of [scope], public ones (and those of the classes around the caret), each once. */
-    private fun callables(resolved: KotlinAnalysis.Resolved, scope: FirContainingNamesAwareScope, rank: Int, inside: Set<ClassId>?, add: (Int, Offer) -> Unit) {
+    private fun callables(resolved: KotlinAnalysis.Resolved, scope: FirContainingNamesAwareScope, rank: Int, inside: Set<ClassId>?, add: (Int, KotlinOffer) -> Unit) {
         for (name in scope.getCallableNames()) {
             scope.processFunctionsByName(name) { if (visible(it, inside)) add(rank, offerOf(resolved, it)) }
             scope.processPropertiesByName(name) { if (visible(it, inside)) offerOfVariable(it)?.let { offer -> add(rank, offer) } }
@@ -179,7 +170,7 @@ object KotlinCompletions {
     }
 
     /** Top-level extensions visible in the file whose receiver [type] can be. */
-    private fun extensions(resolved: KotlinAnalysis.Resolved, type: ConeKotlinType, rank: Int, add: (Int, Offer) -> Unit) {
+    private fun extensions(resolved: KotlinAnalysis.Resolved, type: ConeKotlinType, rank: Int, add: (Int, KotlinOffer) -> Unit) {
         val session = resolved.session
         val supertypes = supertypeClasses(resolved, type)
         for (pkg in packagesInScope(resolved.file)) {
@@ -223,7 +214,7 @@ object KotlinCompletions {
             file.importDirectives.filter { !it.isAllUnder }.mapNotNull { it.importedFqName?.parent() }
 
     /** A plain name: what is in scope at it, nearest first. */
-    private fun names(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression, add: (Int, Offer) -> Unit) {
+    private fun names(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression, add: (Int, KotlinOffer) -> Unit) {
         val session = resolved.session
         val at = name.textRange.startOffset
         // Locals and parameters, the nearest first.
@@ -238,14 +229,14 @@ object KotlinCompletions {
                 is KtBlockExpression -> for (statement in parent.statements) {
                     if (statement.textRange.startOffset >= at) break
                     when (statement) {
-                        is KtProperty -> statement.name?.let { add(rank, Offer(it, Kind.LOCAL, typeText(resolved, statement))) }
-                        is KtDestructuringDeclaration -> statement.entries.forEach { e -> e.name?.let { add(rank, Offer(it, Kind.LOCAL, "")) } }
+                        is KtProperty -> statement.name?.let { add(rank, KotlinOffer(it, KotlinSymbolKind.LOCAL, typeText(resolved, statement))) }
+                        is KtDestructuringDeclaration -> statement.entries.forEach { e -> e.name?.let { add(rank, KotlinOffer(it, KotlinSymbolKind.LOCAL, "")) } }
                         is KtNamedFunction -> statement.name?.let { add(rank, functionOffer(it, statement)) }
                         else -> {}
                     }
                 }
                 is KtFunctionLiteral -> {
-                    if (parent.valueParameters.isEmpty() && !parent.hasParameterSpecification()) add(rank, Offer("it", Kind.PARAMETER, "the lambda's parameter"))
+                    if (parent.valueParameters.isEmpty() && !parent.hasParameterSpecification()) add(rank, KotlinOffer("it", KotlinSymbolKind.PARAMETER, "the lambda's parameter"))
                     // A lambda with a receiver (`apply { }`, a builder's block): the receiver's members are in scope
                     // without a name, unless a nearer receiver of the same DSL hides it, as the compiler has it.
                     receiverOf(resolved, parent)?.let { receiver ->
@@ -257,13 +248,13 @@ object KotlinCompletions {
                         dslsEntered += markers
                     }
                 }
-                is KtForExpression -> parent.loopParameter?.name?.let { add(rank, Offer(it, Kind.LOCAL, "")) }
-                is KtCatchClause -> parent.catchParameter?.name?.let { add(rank, Offer(it, Kind.LOCAL, parent.catchParameter?.typeReference?.text ?: "")) }
+                is KtForExpression -> parent.loopParameter?.name?.let { add(rank, KotlinOffer(it, KotlinSymbolKind.LOCAL, "")) }
+                is KtCatchClause -> parent.catchParameter?.name?.let { add(rank, KotlinOffer(it, KotlinSymbolKind.LOCAL, parent.catchParameter?.typeReference?.text ?: "")) }
                 is KtClassOrObject -> classesAround += parent
                 else -> {}
             }
-            if (parent is KtFunction) for (parameter in parent.valueParameters) parameter.name?.let { add(rank, Offer(it, Kind.PARAMETER, parameter.typeReference?.text ?: "")) }
-            if (parent is KtClassOrObject) parent.primaryConstructorParameters.forEach { p -> p.name?.let { add(rank + 1, Offer(it, if (p.hasValOrVar()) Kind.PROPERTY else Kind.PARAMETER, p.typeReference?.text ?: "")) } }
+            if (parent is KtFunction) for (parameter in parent.valueParameters) parameter.name?.let { add(rank, KotlinOffer(it, KotlinSymbolKind.PARAMETER, parameter.typeReference?.text ?: "")) }
+            if (parent is KtClassOrObject) parent.primaryConstructorParameters.forEach { p -> p.name?.let { add(rank + 1, KotlinOffer(it, if (p.hasValOrVar()) KotlinSymbolKind.PROPERTY else KotlinSymbolKind.PARAMETER, p.typeReference?.text ?: "")) } }
             element = parent
             rank++
         }
@@ -298,7 +289,7 @@ object KotlinCompletions {
         rank++
         for (default in DEFAULT_IMPORTS) offerPackage(resolved, default, rank, add)
         rank++
-        for (keyword in KEYWORDS) add(rank, Offer(keyword, Kind.KEYWORD, ""))
+        for (keyword in KEYWORDS) add(rank, KotlinOffer(keyword, KotlinSymbolKind.KEYWORD, ""))
     }
 
     /** The type the lambda [literal] has as its receiver (`T.() -> Unit` given a block), or null where it has none. */
@@ -332,7 +323,7 @@ object KotlinCompletions {
     private val DSL_MARKER = ClassId.topLevel(FqName("kotlin.DslMarker"))
 
     /** A package's top-level classes and callables that [file] can use (not extensions, which are offered after a dot). */
-    private fun offerPackage(resolved: KotlinAnalysis.Resolved, pkg: FqName, rank: Int, add: (Int, Offer) -> Unit) {
+    private fun offerPackage(resolved: KotlinAnalysis.Resolved, pkg: FqName, rank: Int, add: (Int, KotlinOffer) -> Unit) {
         val provider = resolved.session.symbolProvider
         val names = provider.symbolNamesProvider
         names.getTopLevelClassifierNamesInPackage(pkg)?.forEach { n ->
@@ -357,23 +348,23 @@ object KotlinCompletions {
         else -> false
     }
 
-    private fun offerDeclaration(resolved: KotlinAnalysis.Resolved, declaration: KtDeclaration, rank: Int, add: (Int, Offer) -> Unit) {
+    private fun offerDeclaration(resolved: KotlinAnalysis.Resolved, declaration: KtDeclaration, rank: Int, add: (Int, KotlinOffer) -> Unit) {
         val name = (declaration as? KtNamedDeclaration)?.name ?: return
         when (declaration) {
             is KtNamedFunction -> if (declaration.receiverTypeReference == null) add(rank, functionOffer(name, declaration))
-            is KtProperty -> if (declaration.receiverTypeReference == null) add(rank, Offer(name, Kind.PROPERTY, typeText(resolved, declaration)))
-            is KtClassOrObject -> add(rank, Offer(name, when {
-                declaration is org.jetbrains.kotlin.psi.KtObjectDeclaration -> Kind.OBJECT
-                (declaration as? org.jetbrains.kotlin.psi.KtClass)?.isInterface() == true -> Kind.INTERFACE
-                (declaration as? org.jetbrains.kotlin.psi.KtClass)?.isEnum() == true -> Kind.ENUM
-                else -> Kind.CLASS
+            is KtProperty -> if (declaration.receiverTypeReference == null) add(rank, KotlinOffer(name, KotlinSymbolKind.PROPERTY, typeText(resolved, declaration)))
+            is KtClassOrObject -> add(rank, KotlinOffer(name, when {
+                declaration is org.jetbrains.kotlin.psi.KtObjectDeclaration -> KotlinSymbolKind.OBJECT
+                (declaration as? org.jetbrains.kotlin.psi.KtClass)?.isInterface() == true -> KotlinSymbolKind.INTERFACE
+                (declaration as? org.jetbrains.kotlin.psi.KtClass)?.isEnum() == true -> KotlinSymbolKind.ENUM
+                else -> KotlinSymbolKind.CLASS
             }, resolved.file.packageFqName.asString()))
-            is KtTypeAlias -> add(rank, Offer(name, Kind.TYPE_ALIAS, resolved.file.packageFqName.asString()))
+            is KtTypeAlias -> add(rank, KotlinOffer(name, KotlinSymbolKind.TYPE_ALIAS, resolved.file.packageFqName.asString()))
             else -> {}
         }
     }
 
-    private fun offerCallable(resolved: KotlinAnalysis.Resolved, symbol: FirCallableSymbol<*>, rank: Int, add: (Int, Offer) -> Unit, shown: String? = null) {
+    private fun offerCallable(resolved: KotlinAnalysis.Resolved, symbol: FirCallableSymbol<*>, rank: Int, add: (Int, KotlinOffer) -> Unit, shown: String? = null) {
         when (symbol) {
             is FirNamedFunctionSymbol -> add(rank, offerOf(resolved, symbol, shown))
             is FirVariableSymbol<*> -> offerOfVariable(symbol, shown)?.let { add(rank, it) }
@@ -381,24 +372,24 @@ object KotlinCompletions {
         }
     }
 
-    private fun offerClassifier(symbol: org.jetbrains.kotlin.fir.symbols.impl.FirClassifierSymbol<*>, rank: Int, add: (Int, Offer) -> Unit, shown: String? = null) {
+    private fun offerClassifier(symbol: org.jetbrains.kotlin.fir.symbols.impl.FirClassifierSymbol<*>, rank: Int, add: (Int, KotlinOffer) -> Unit, shown: String? = null) {
         val classLike = symbol as? FirClassLikeSymbol<*> ?: return
         val name = shown ?: classLike.classId.shortClassName.asString()
         val kind = when (classLike) {
-            is FirTypeAliasSymbol -> Kind.TYPE_ALIAS
+            is FirTypeAliasSymbol -> KotlinSymbolKind.TYPE_ALIAS
             is FirRegularClassSymbol -> when (classLike.classKind) {
-                ClassKind.INTERFACE -> Kind.INTERFACE
-                ClassKind.OBJECT -> Kind.OBJECT
-                ClassKind.ENUM_CLASS -> Kind.ENUM
-                else -> Kind.CLASS
+                ClassKind.INTERFACE -> KotlinSymbolKind.INTERFACE
+                ClassKind.OBJECT -> KotlinSymbolKind.OBJECT
+                ClassKind.ENUM_CLASS -> KotlinSymbolKind.ENUM
+                else -> KotlinSymbolKind.CLASS
             }
-            else -> Kind.CLASS
+            else -> KotlinSymbolKind.CLASS
         }
-        add(rank, Offer(name, kind, classLike.classId.packageFqName.asString()))
+        add(rank, KotlinOffer(name, kind, classLike.classId.packageFqName.asString()))
     }
 
     /** A function's offer: its name and parameters, put in with its parentheses, or a trailing lambda's braces. */
-    private fun offerOf(resolved: KotlinAnalysis.Resolved, symbol: FirNamedFunctionSymbol, shown: String? = null): Offer {
+    private fun offerOf(resolved: KotlinAnalysis.Resolved, symbol: FirNamedFunctionSymbol, shown: String? = null): KotlinOffer {
         val name = shown ?: symbol.name.asString()
         val parameters = symbol.fir.valueParameters
         // A JDK method's names are its source's; another Java method's are its class file's (`p0`).
@@ -406,25 +397,25 @@ object KotlinCompletions {
         val signature = parameters.withIndex().joinToString(", ", "(", ")") { (i, p) -> "${names?.getOrNull(i) ?: p.name}: ${render(p.returnTypeRef)}" } + ": " + render(symbol.fir.returnTypeRef)
         val lambdaOnly = parameters.size == 1 && (parameters[0].returnTypeRef as? FirResolvedTypeRef)?.coneType?.let(::isFunctionType) == true
         return when {
-            lambdaOnly -> Offer(name, Kind.FUNCTION, signature, "$name {  }", name.length + 3)
-            parameters.isEmpty() -> Offer(name, Kind.FUNCTION, signature, "$name()")
-            else -> Offer(name, Kind.FUNCTION, signature, "$name()", name.length + 1)
+            lambdaOnly -> KotlinOffer(name, KotlinSymbolKind.FUNCTION, signature, "$name {  }", name.length + 3)
+            parameters.isEmpty() -> KotlinOffer(name, KotlinSymbolKind.FUNCTION, signature, "$name()")
+            else -> KotlinOffer(name, KotlinSymbolKind.FUNCTION, signature, "$name()", name.length + 1)
         }
     }
 
-    private fun functionOffer(name: String, function: KtNamedFunction): Offer {
+    private fun functionOffer(name: String, function: KtNamedFunction): KotlinOffer {
         val parameters = function.valueParameters
         val signature = parameters.joinToString(", ", "(", ")") { it.text } + (function.typeReference?.let { ": ${it.text}" } ?: "")
-        return if (parameters.isEmpty()) Offer(name, Kind.FUNCTION, signature, "$name()") else Offer(name, Kind.FUNCTION, signature, "$name()", name.length + 1)
+        return if (parameters.isEmpty()) KotlinOffer(name, KotlinSymbolKind.FUNCTION, signature, "$name()") else KotlinOffer(name, KotlinSymbolKind.FUNCTION, signature, "$name()", name.length + 1)
     }
 
-    private fun offerOfVariable(symbol: FirVariableSymbol<*>, shown: String? = null): Offer? {
+    private fun offerOfVariable(symbol: FirVariableSymbol<*>, shown: String? = null): KotlinOffer? {
         val kind = when (symbol) {
-            is FirEnumEntrySymbol -> Kind.ENUM_ENTRY
-            is FirPropertySymbol, is FirFieldSymbol -> Kind.PROPERTY
+            is FirEnumEntrySymbol -> KotlinSymbolKind.ENUM_ENTRY
+            is FirPropertySymbol, is FirFieldSymbol -> KotlinSymbolKind.PROPERTY
             else -> return null
         }
-        return Offer(shown ?: symbol.name.asString(), kind, render(symbol.fir.returnTypeRef))
+        return KotlinOffer(shown ?: symbol.name.asString(), kind, render(symbol.fir.returnTypeRef))
     }
 
     private fun isFunctionType(type: ConeKotlinType): Boolean =

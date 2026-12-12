@@ -104,9 +104,9 @@ object InterfaceExtract {
         val composable = FqName("androidx.compose.runtime.Composable")
         if (file.importDirectives.none { it.importedFqName == composable || it.isAllUnder && it.importedFqName == composable.parent() }) imports += composable
         val before = KotlinIntentions.importEdits(file, imports)
-        val edits = before + KotlinIntentions.Edit(from, to, replacement) + KotlinIntentions.Edit(top.textRange.endOffset, top.textRange.endOffset, function)
+        val edits = before + KotlinEdit(from, to, replacement) + KotlinEdit(top.textRange.endOffset, top.textRange.endOffset, function)
         val at = from + before.filter { it.end <= from }.sumOf { it.text.length - (it.end - it.start) }
-        return InterfaceEdits.Written(KotlinIntentions.Change(edits, at + replacement.length), at, replacement.length)
+        return InterfaceEdits.Written(KotlinChange(edits, at + replacement.length), at, replacement.length)
     }
 
     /** Whether [property] is one of an instance of a class, which only code of that class reads by its name alone. */

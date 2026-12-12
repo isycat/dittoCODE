@@ -1,6 +1,8 @@
 package ditto.ide.gradle
 
 import org.junit.jupiter.api.parallel.Execution
+import ditto.ide.code.kotlin.KotlinFollow
+import toolkit.files.filePath
 import org.junit.jupiter.api.parallel.ExecutionMode
 import org.junit.jupiter.api.parallel.ResourceLock
 import androidx.compose.runtime.snapshots.Snapshot
@@ -105,15 +107,16 @@ class GradleBuildsTest {
         // Going to a definition (Ctrl+click, Ctrl+Enter) from the import and from code reaches the other project's object.
         val text = code.toFile().readText()
         val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+        val document = KotlinFollow.newDocument()
         val rules = root.resolve("lib/src/acme/lib/Rules.kt")
         for (at in listOf(text.indexOf("Rules"), text.indexOf("Rules.NAME") + 1)) {
-            val found = KotlinColouring.definition(editor, app, text, at, null, emptyMap())
+            val found = KotlinColouring.definition(document, app, text, at, null, emptyMap())
             assertEquals(rules, found?.file, "the definition of Rules at $at")
             assertEquals(rules.toFile().readText().indexOf("Rules"), found?.offset, "at its name")
         }
         // And from the import and from code to the library's class, in the sources beside its jar.
         for (at in listOf(text.indexOf("BaseNpc"), text.indexOf(": BaseNpc") + 3)) {
-            val found = assertNotNull(KotlinColouring.definition(editor, app, text, at, null, emptyMap()), "the definition of BaseNpc at $at")
+            val found = assertNotNull(KotlinColouring.definition(document, app, text, at, null, emptyMap()), "the definition of BaseNpc at $at")
             assertEquals("BaseNpc.kt", found.file.fileName.toString())
             assertEquals(found.file.toFile().readText().indexOf("BaseNpc"), found.offset)
         }
@@ -230,6 +233,7 @@ class GradleBuildsTest {
         assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")
         assertEquals(emptyList(), errorsIn(script, scriptText))
         val editor = CodeEditor(scriptText, ditto.ide.code.languages.KotlinLanguage)
+        val document = KotlinFollow.newDocument()
         val toml = root.resolve(build.relativize(catalog))
         for ((at, entry) in listOf(
             scriptText.indexOf("core)") to "acme-core",
@@ -238,7 +242,7 @@ class GradleBuildsTest {
             scriptText.indexOf("acme.get") to "acme =",
             scriptText.indexOf("gen\n") to "acme-gen",
         )) {
-            val found = assertNotNull(KotlinColouring.definition(editor, script, scriptText, at, null, emptyMap()), "the entry of $entry, from $at")
+            val found = assertNotNull(KotlinColouring.definition(document, script, scriptText, at, null, emptyMap()), "the entry of $entry, from $at")
             assertEquals(toml, found.file)
             assertEquals(catalogText.indexOf(entry), found.offset, "at $entry's key")
         }
@@ -487,12 +491,13 @@ class GradleBuildsTest {
 
     /** The errors the IDE's analysis finds in [file] holding [text]. */
     private suspend fun errorsIn(file: Path, text: String, sourceDirectory: Path? = null): List<String> = kotlinx.coroutines.coroutineScope {
-        var problems: List<KotlinColouring.Problem>? = null
-        val analysed = KotlinColouring.analysed
+        var problems: List<ditto.ide.code.kotlin.KotlinProblem>? = null
+        val analysed = KotlinFollow.analysed
         val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
-        val following = launch { KotlinColouring.follow(editor, file, sourceDirectory, { emptyMap() }, failed = { throw it }, problems = { problems = it }) }
+        val document = KotlinFollow.newDocument()
+        val following = launch { KotlinFollow.follow(editor, document, file.filePath, sourceDirectory?.filePath, { emptyList() }, failed = { throw it }, problems = { problems = it }) }
         try {
-            awaitThat("the analysis of $file", step = { Snapshot.sendApplyNotifications() }) { KotlinColouring.analysed != analysed && problems != null }
+            awaitThat("the analysis of $file", step = { Snapshot.sendApplyNotifications() }) { KotlinFollow.analysed != analysed && problems != null }
             checkNotNull(problems).filter { it.error }.map { "${text.substring(it.start, it.end)}: ${it.message}" }
         } finally {
             following.cancel()

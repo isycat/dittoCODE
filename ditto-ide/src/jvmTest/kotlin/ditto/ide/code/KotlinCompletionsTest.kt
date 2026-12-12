@@ -1,5 +1,6 @@
 package ditto.ide.code
 
+import ditto.ide.code.kotlin.KotlinOffer
 import kotlinx.coroutines.runBlocking
 import ditto.ide.code.kotlin.KotlinColouring
 import ditto.ide.code.kotlin.KotlinCompletions
@@ -28,7 +29,7 @@ class KotlinCompletionsTest {
     """.trimIndent() + "\n"
 
     /** The offers at the end of [before], in a file of the module with [declared], completed as the editor asks. */
-    private fun offers(before: String, after: String = "\n}\n"): List<KotlinCompletions.Offer> = runBlocking {
+    private fun offers(before: String, after: String = "\n}\n"): List<KotlinOffer> = runBlocking {
         val sources = Files.createTempDirectory("ditto-completion")
         try {
             sources.resolve("Bag.kt").toFile().writeText(declared)
@@ -44,7 +45,7 @@ class KotlinCompletionsTest {
         }
     }
 
-    private fun List<KotlinCompletions.Offer>.texts() = map { it.text }
+    private fun List<KotlinOffer>.texts() = map { it.text }
 
     @Test
     fun inALambdaWithAReceiverItsMembersAreInScope() {

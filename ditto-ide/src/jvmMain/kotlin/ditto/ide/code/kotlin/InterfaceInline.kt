@@ -80,7 +80,7 @@ object InterfaceInline {
         declared.firstOrNull { it.name in given }?.let { return no("$name names something else ${it.name} inside") }
 
         // Each place the function reads a parameter, and what stands there instead.
-        val edits = ArrayList<KotlinIntentions.Edit>()
+        val edits = ArrayList<KotlinEdit>()
         val before = ArrayList<String>()
         val bodyText = function.containingFile.text
         // From where the first line of what it does begins, where it has a line of its own.
@@ -109,13 +109,13 @@ object InterfaceInline {
                         val first = held.first().textRange.startOffset
                         reindented(source.substring(first, held.last().textRange.endOffset), indentAt(source, first), indentAt(bodyText, at.textRange.startOffset))
                     }
-                    edits += if (replacement.isEmpty()) lineOf(bodyText, at) else KotlinIntentions.Edit(at.textRange.startOffset, at.textRange.endOffset, replacement)
+                    edits += if (replacement.isEmpty()) lineOf(bodyText, at) else KotlinEdit(at.textRange.startOffset, at.textRange.endOffset, replacement)
                 }
                 // Content given in braces and handed on whole stands where it is handed on.
                 lambda != null && uses.size == 1 && uses[0].parent is KtValueArgument -> {
                     val source = value.containingFile.text
                     val use = uses[0]
-                    edits += KotlinIntentions.Edit(
+                    edits += KotlinEdit(
                         use.textRange.startOffset, use.textRange.endOffset,
                         reindented(value.text, indentAt(source, value.textRange.startOffset), indentAt(bodyText, use.textRange.startOffset)),
                     )
@@ -124,8 +124,8 @@ object InterfaceInline {
                     val entry = use.parent as? KtSimpleNameStringTemplateEntry
                     edits += when {
                         // `$label` in a string: a string given reads on as text, a name as `$name`, anything else in `${}`.
-                        entry != null -> KotlinIntentions.Edit(entry.textRange.startOffset, entry.textRange.endOffset, plain(value) ?: if (value is KtNameReferenceExpression) "$" + value.text else "\${${value.text}}")
-                        else -> KotlinIntentions.Edit(use.textRange.startOffset, use.textRange.endOffset, if (simple(value) || whole(use)) value.text else "(${value.text})")
+                        entry != null -> KotlinEdit(entry.textRange.startOffset, entry.textRange.endOffset, plain(value) ?: if (value is KtNameReferenceExpression) "$" + value.text else "\${${value.text}}")
+                        else -> KotlinEdit(use.textRange.startOffset, use.textRange.endOffset, if (simple(value) || whole(use)) value.text else "(${value.text})")
                     }
                 }
                 else -> {
@@ -161,7 +161,7 @@ object InterfaceInline {
         }
         val importing = KotlinIntentions.importEdits(file, imports)
         val at = call.textRange.startOffset + importing.filter { it.end <= call.textRange.startOffset }.sumOf { it.text.length - (it.end - it.start) }
-        val change = KotlinIntentions.Change(importing + KotlinIntentions.Edit(call.textRange.startOffset, call.textRange.endOffset, written), at + written.length)
+        val change = KotlinChange(importing + KotlinEdit(call.textRange.startOffset, call.textRange.endOffset, written), at + written.length)
         return Inlined(InterfaceEdits.Written(change, at, written.length), null)
     }
 
@@ -190,11 +190,11 @@ object InterfaceInline {
     }
 
     /** The edit that takes the whole line [statement] stands alone on away. */
-    private fun lineOf(text: String, statement: PsiElement): KotlinIntentions.Edit {
+    private fun lineOf(text: String, statement: PsiElement): KotlinEdit {
         val start = text.lastIndexOf('\n', statement.textRange.startOffset - 1) + 1
         val end = text.indexOf('\n', statement.textRange.endOffset).let { if (it < 0) text.length else it + 1 }
         val alone = text.substring(start, statement.textRange.startOffset).isBlank() && text.substring(statement.textRange.endOffset, end).isBlank()
-        return if (alone) KotlinIntentions.Edit(start, end, "") else KotlinIntentions.Edit(statement.textRange.startOffset, statement.textRange.endOffset, "")
+        return if (alone) KotlinEdit(start, end, "") else KotlinEdit(statement.textRange.startOffset, statement.textRange.endOffset, "")
     }
 
     /** [lines], whose lines after the first are indented by [from], indented by [to] instead. */

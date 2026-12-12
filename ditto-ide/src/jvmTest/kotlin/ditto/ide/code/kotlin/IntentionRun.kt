@@ -39,7 +39,7 @@ internal object IntentionRun {
             val resolved = analysis.analyse(KotlinAnalysis.Source("Run.kt", text), emptyList()) ?: error("no tree")
             val listed = KotlinIntentions.at(resolved, caret)
             val taken = listed.firstOrNull { it.text == action } ?: error("'$action' is not offered; ${listed.map { it.text }}")
-            KotlinIntentions.apply(text, taken.change())
+            KotlinChanges.apply(text, taken.change())
         }
         assertEquals(emptyList(), errors(made), "the result has errors:\n$made")
         return made

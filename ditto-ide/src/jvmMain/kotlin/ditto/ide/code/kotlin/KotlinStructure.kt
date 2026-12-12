@@ -31,7 +31,7 @@ object KotlinStructure {
                 val line = starts.binarySearch(offset).let { if (it >= 0) it else -it - 2 }
                 return Place(line, offset - starts[line])
             }
-            fun node(declaration: KtNamedDeclaration, kind: KotlinCompletions.Kind, name: String, detail: String?, children: List<StructureNode> = emptyList()): StructureNode {
+            fun node(declaration: KtNamedDeclaration, kind: KotlinSymbolKind, name: String, detail: String?, children: List<StructureNode> = emptyList()): StructureNode {
                 val (mark, tint) = KotlinCompletion.mark(kind)
                 val range = declaration.textRange
                 return StructureNode(name, detail, mark, tint, place(declaration.nameIdentifier?.textOffset ?: declaration.textOffset), place(range.startOffset), place(range.endOffset), children)
@@ -39,31 +39,31 @@ object KotlinStructure {
             fun typeOf(declaration: KtCallableDeclaration): String? = declaration.typeReference?.text?.let { ": " + it.compact() }
             fun nodes(declarations: List<KtDeclaration>): List<StructureNode> = declarations.flatMap { declaration ->
                 when (declaration) {
-                    is KtEnumEntry -> listOfNotNull(declaration.name?.let { node(declaration, KotlinCompletions.Kind.ENUM_ENTRY, it, null, nodes(declaration.declarations)) })
+                    is KtEnumEntry -> listOfNotNull(declaration.name?.let { node(declaration, KotlinSymbolKind.ENUM_ENTRY, it, null, nodes(declaration.declarations)) })
                     is KtClassOrObject -> {
                         val kind = when {
-                            declaration is KtObjectDeclaration -> KotlinCompletions.Kind.OBJECT
-                            declaration is KtClass && declaration.isInterface() -> KotlinCompletions.Kind.INTERFACE
-                            declaration is KtClass && declaration.isEnum() -> KotlinCompletions.Kind.ENUM
-                            else -> KotlinCompletions.Kind.CLASS
+                            declaration is KtObjectDeclaration -> KotlinSymbolKind.OBJECT
+                            declaration is KtClass && declaration.isInterface() -> KotlinSymbolKind.INTERFACE
+                            declaration is KtClass && declaration.isEnum() -> KotlinSymbolKind.ENUM
+                            else -> KotlinSymbolKind.CLASS
                         }
                         val shown = declaration.name ?: if (declaration is KtObjectDeclaration && declaration.isCompanion()) "Companion" else return@flatMap emptyList()
                         val properties = declaration.primaryConstructorParameters.filter { it.hasValOrVar() }.mapNotNull { parameter ->
-                            parameter.name?.let { node(parameter, KotlinCompletions.Kind.PROPERTY, it, typeOf(parameter)) }
+                            parameter.name?.let { node(parameter, KotlinSymbolKind.PROPERTY, it, typeOf(parameter)) }
                         }
                         listOf(node(declaration, kind, shown, null, properties + nodes(declaration.declarations)))
                     }
                     is KtNamedFunction -> listOfNotNull(declaration.name?.let { named ->
                         val receiver = declaration.receiverTypeReference?.text?.let { it.compact() + "." }.orEmpty()
                         val parameters = declaration.valueParameters.joinToString(", ", "(", ")") { it.typeReference?.text?.compact() ?: it.name.orEmpty() }
-                        node(declaration, KotlinCompletions.Kind.FUNCTION, receiver + named, parameters + typeOf(declaration).orEmpty())
+                        node(declaration, KotlinSymbolKind.FUNCTION, receiver + named, parameters + typeOf(declaration).orEmpty())
                     })
-                    is KtSecondaryConstructor -> listOf(node(declaration, KotlinCompletions.Kind.FUNCTION, "constructor", declaration.valueParameters.joinToString(", ", "(", ")") { it.typeReference?.text?.compact().orEmpty() }))
+                    is KtSecondaryConstructor -> listOf(node(declaration, KotlinSymbolKind.FUNCTION, "constructor", declaration.valueParameters.joinToString(", ", "(", ")") { it.typeReference?.text?.compact().orEmpty() }))
                     is KtProperty -> listOfNotNull(declaration.name?.let { named ->
                         val receiver = declaration.receiverTypeReference?.text?.let { it.compact() + "." }.orEmpty()
-                        node(declaration, KotlinCompletions.Kind.PROPERTY, receiver + named, typeOf(declaration))
+                        node(declaration, KotlinSymbolKind.PROPERTY, receiver + named, typeOf(declaration))
                     })
-                    is KtTypeAlias -> listOfNotNull(declaration.name?.let { node(declaration, KotlinCompletions.Kind.TYPE_ALIAS, it, declaration.getTypeReference()?.text?.let { t -> " = " + t.compact() }) })
+                    is KtTypeAlias -> listOfNotNull(declaration.name?.let { node(declaration, KotlinSymbolKind.TYPE_ALIAS, it, declaration.getTypeReference()?.text?.let { t -> " = " + t.compact() }) })
                     is KtScript -> nodes(declaration.declarations)
                     else -> emptyList()
                 }

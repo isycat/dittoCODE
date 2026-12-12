@@ -1,7 +1,5 @@
 package ditto.ide.code.kotlin
 
-import ditto.ide.code.kotlin.KotlinIntentions.Change
-import ditto.ide.code.kotlin.KotlinIntentions.Edit
 import ditto.ide.code.kotlin.KotlinIntentions.importEdits
 import ditto.ide.code.kotlin.KotlinIntentions.indentOf
 import org.jetbrains.kotlin.KtPsiSourceElement
@@ -76,7 +74,7 @@ object KotlinExtractFunction {
      * sees before it is made.
      */
     class Extracted(
-        val change: Change, val declared: IntRange, val calls: List<IntRange>, val caret: Int, val name: String, val suggestions: List<String>,
+        val change: KotlinChange, val declared: IntRange, val calls: List<IntRange>, val caret: Int, val name: String, val suggestions: List<String>,
         val conflicts: List<String> = emptyList(),
     )
 
@@ -299,26 +297,26 @@ object KotlinExtractFunction {
         val result = KotlinExtraction(rewritten, inner, analyse, options).run()
         val made = result.extracted ?: return result
         // The edits back on the file's own text: those in an entry make the part's text; an entry no edit is in is the part again.
-        val edits = ArrayList<Edit>()
-        val inside = HashMap<Part, MutableList<Edit>>()
+        val edits = ArrayList<KotlinEdit>()
+        val inside = HashMap<Part, MutableList<KotlinEdit>>()
         for (e in made.change.edits) {
             val part = written.firstOrNull { e.start < it.at + it.entry.length && it.at < e.end || e.start == e.end && e.start > it.at && e.start < it.at + it.entry.length }
             if (part == null) {
-                edits += Edit(fromWritten(written, e.start), fromWritten(written, e.end), e.text)
+                edits += KotlinEdit(fromWritten(written, e.start), fromWritten(written, e.end), e.text)
             } else {
                 if (e.start < part.at || e.end > part.at + part.entry.length) return Result(null, listOf(NO_EXPRESSION))
-                inside.getOrPut(part) { ArrayList() } += Edit(e.start - part.at, e.end - part.at, e.text)
+                inside.getOrPut(part) { ArrayList() } += KotlinEdit(e.start - part.at, e.end - part.at, e.text)
             }
         }
-        for ((part, partEdits) in inside) edits += Edit(part.start, part.end, KotlinIntentions.apply(part.entry, Change(partEdits)))
+        for ((part, partEdits) in inside) edits += KotlinEdit(part.start, part.end, KotlinChanges.apply(part.entry, KotlinChange(partEdits)))
         edits.sortBy { it.start }
         // Where the text made by the rewritten one is in the text made, the parts kept as they were.
         val kept = written.filter { it !in inside }.map { p -> afterEdits(made.change.edits, p.at) to p.longer }
         fun back(o: Int) = o - kept.filter { it.first < o }.sumOf { it.second }
         fun back(r: IntRange) = back(r.first)..back(r.last)
-        val change = Change(edits, made.change.caret?.let(::back), made.change.anchor?.let { fromWritten(written, it) }, made.change.end?.let(::back))
+        val change = KotlinChange(edits, made.change.caret?.let(::back), made.change.anchor?.let { fromWritten(written, it) }, made.change.end?.let(::back))
         val extracted = Extracted(change, back(made.declared), made.calls.map(::back), back(made.caret), made.name, made.suggestions, made.conflicts)
-        val tree = if (kept.isEmpty()) result.made else analyse(KotlinIntentions.apply(text, change))
+        val tree = if (kept.isEmpty()) result.made else analyse(KotlinChanges.apply(text, change))
         return Result(extracted, result.why, tree)
     }
 
@@ -338,5 +336,5 @@ object KotlinExtractFunction {
     }
 
     /** Where [offset] of a text is after [edits] to it. */
-    private fun afterEdits(edits: List<Edit>, offset: Int): Int = offset + edits.filter { it.end <= offset }.sumOf { it.text.length - (it.end - it.start) }
+    private fun afterEdits(edits: List<KotlinEdit>, offset: Int): Int = offset + edits.filter { it.end <= offset }.sumOf { it.text.length - (it.end - it.start) }
 }

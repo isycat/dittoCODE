@@ -59,14 +59,14 @@ class StartInteractionBenchmark {
                     if (folds < 0 && editor.folds.all.isNotEmpty()) { folds = ms(); println("bench folds $folds ms, ${(System.nanoTime() - opened) / 1_000_000} ms after open") }
                 }
                 if (model < 0 && GradleBuilds.modelOf(file) != null) { model = ms(); println("bench model $model ms") }
-                if (analysed < 0 && KotlinColouring.analysed > 0) { analysed = ms(); println("bench first analysis given $analysed ms (${KotlinColouring.lastMillis} ms)") }
+                if (analysed < 0 && ditto.ide.code.kotlin.KotlinFollow.analysed > 0) { analysed = ms(); println("bench first analysis given $analysed ms (${KotlinColouring.lastMillis} ms)") }
                 if (asRead < 0 && model >= 0 && KotlinColouring.givenWithBuildAsRead(file)) { asRead = ms(); println("bench analysed with its model $asRead ms (${KotlinColouring.lastMillis} ms)") }
             }
             // Analyses after it, each after a key, as typing goes on: how much of the first was the JVM warming.
             repeat(System.getProperty("ditto.ide.bench.again")?.toInt() ?: 0) {
-                val before = KotlinColouring.analysed
+                val before = ditto.ide.code.kotlin.KotlinFollow.analysed
                 scene.type("y")
-                scene.renderUntil("the next analysis") { KotlinColouring.analysed > before }
+                scene.renderUntil("the next analysis") { ditto.ide.code.kotlin.KotlinFollow.analysed > before }
                 println("bench again ${it + 1}: ${KotlinColouring.lastMillis} ms")
             }
             System.getProperty("ditto.ide.bench.second")?.let { second ->

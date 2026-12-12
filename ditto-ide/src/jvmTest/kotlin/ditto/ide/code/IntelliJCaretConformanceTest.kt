@@ -1,5 +1,7 @@
 package ditto.ide.code
 
+import ditto.ide.code.kotlin.KotlinOccurrence
+import ditto.ide.code.kotlin.KotlinOccurrenceMarks
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import kotlinx.serialization.json.Json
@@ -86,7 +88,7 @@ class IntelliJCaretConformanceTest {
         val text = "fun f(): List<Int> {\n    return listOf(\n        1,\n    )\n}\n"
         val start = text.indexOf("return")
         val end = text.indexOf(")\n}") + 1
-        val marks = KotlinOccurrences.byLine(text, listOf(KotlinOccurrences.Occurrence(start, end, false)))
+        val marks = KotlinOccurrenceMarks.byLine(text, listOf(KotlinOccurrence(start, end, false)))
         assertEquals(listOf(1, 2, 3), marks.keys.sorted())
         assertEquals(4, marks.getValue(1)[0], "from `return` on its line")
         assertEquals(0, marks.getValue(2)[0], "from the start of a following line")

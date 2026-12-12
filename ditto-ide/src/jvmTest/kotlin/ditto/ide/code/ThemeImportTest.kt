@@ -185,7 +185,7 @@ class ThemeImportTest {
             repeat(60) { if (!editor.highlighter.caughtUp) image = scene.render() }
             scene.save(image, captures.resolve("theme-isycat-kotlin-analysed.png"))
             editor.selectOne(editor.buffer.placeOf(singleAt))
-            editor.markOver(ditto.ide.code.kotlin.KotlinOccurrences.byLine(text, under))
+            editor.markOver(ditto.ide.code.kotlin.KotlinOccurrenceMarks.byLine(text, under))
             image = scene.render()
             scene.save(image, captures.resolve("theme-isycat-kotlin-caret.png"))
         }
@@ -195,7 +195,7 @@ class ThemeImportTest {
             CodeView(bulbEditor, isycat, bulb = CodeBulb(callPlace.line, BulbKind.INTENTION), focusRequester = focus) { layout ->
                 val under = layout.caretRect(callPlace)
                 toolkit.ui.EditorPopup(offset = androidx.compose.ui.unit.IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-                    ditto.ide.IntentionList(actions, 0) {}
+                    ditto.ide.IntentionRows(actions.map { ditto.ide.IntentionRow(it.text, if (it.kind == ditto.ide.code.kotlin.KotlinActionKind.INTENTION) BulbKind.INTENTION else BulbKind.QUICK_FIX) }, 0) {}
                 }
             }
         }).use { scene ->
