@@ -185,7 +185,7 @@ class ThemeImportTest {
             repeat(60) { if (!editor.highlighter.caughtUp) image = scene.render() }
             scene.save(image, captures.resolve("theme-isycat-kotlin-analysed.png"))
             editor.selectOne(editor.buffer.placeOf(singleAt))
-            editor.markOver(ditto.ide.code.kotlin.KotlinOccurrences.byLine(text, under))
+            editor.markOver(ditto.ide.code.kotlin.KotlinOccurrenceMarks.byLine(text, under))
             image = scene.render()
             scene.save(image, captures.resolve("theme-isycat-kotlin-caret.png"))
         }

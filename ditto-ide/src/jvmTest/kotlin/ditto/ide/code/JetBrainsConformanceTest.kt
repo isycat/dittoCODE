@@ -1,5 +1,7 @@
 package ditto.ide.code
 
+import ditto.ide.code.kotlin.KotlinOccurrence
+import ditto.ide.code.kotlin.KotlinOccurrenceMarks
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import androidx.compose.ui.graphics.Color
@@ -93,7 +95,7 @@ class JetBrainsConformanceTest {
             val lexedLines = Array(buffer.lineCount) { editor.highlighter.tokens(it, Long.MAX_VALUE / 4) }
             if (path.name.endsWith(".kt")) analyse(path, text, caret)?.let { (lines, under) ->
                 editor.highlighter.mark(lines)
-                editor.highlighter.overlay(KotlinOccurrences.byLine(text, under))
+                editor.highlighter.overlay(KotlinOccurrenceMarks.byLine(text, under))
             }
             val defaultFg = (entry.jsonObject["default"]!!.jsonObject["fg"] as? kotlinx.serialization.json.JsonPrimitive)?.content
             // Ours, for each offset: the style its span gives, plain text taking the editor's own colour.
@@ -183,7 +185,7 @@ class JetBrainsConformanceTest {
      * beside the file as `<name>.context.zip`, which it was dumped among. Lambda braces are left out, as IntelliJ's test
      * framework leaves them out.
      */
-    private fun analyse(path: Path, text: String, caret: Int? = null): Pair<List<IntArray?>, List<KotlinOccurrences.Occurrence>>? {
+    private fun analyse(path: Path, text: String, caret: Int? = null): Pair<List<IntArray?>, List<KotlinOccurrence>>? {
         // Compose.kt was dumped with Compose's runtime beside the standard library, as IntelliJ's Compose plugin needs it.
         val libraries = listOf(Regex("""kotlin-stdlib-\d.*\.jar""")) + if (path.name == "Compose.kt") listOf(Regex("""runtime-desktop-.*\.jar""")) else emptyList()
         // A game's own classpath and sources, as its dump was made (ditto.ide.jetbrains.classpath and .context,

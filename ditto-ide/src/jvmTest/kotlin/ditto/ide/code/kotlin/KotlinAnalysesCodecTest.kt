@@ -42,6 +42,31 @@ class KotlinAnalysesCodecTest {
         override suspend fun forget(document: Long) { asked += "forget $document" }
 
         override suspend fun declarationExtensions() = listOf("kv")
+
+        override suspend fun definition(document: Long, file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            if (offset < 0) null else KotlinLocation("/p/B.kt", offset + document.toInt())
+
+        override suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int) = offset == 3
+
+        override suspend fun documentation(document: Long, text: String, offset: Int) = if (offset == 0) null else "<b>$text</b>"
+
+        override suspend fun occurrences(document: Long, text: String, offset: Int) =
+            if (offset < 0) null else listOf(KotlinOccurrence(1, 4, false), KotlinOccurrence(9, 12, true))
+
+        override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
+            if (file == "none.kt") null else listOf(KotlinUsageCount(0, 6, 3))
+
+        override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
+            if (!exact) null else KotlinUses("a", mapOf("/p/A.kt" to listOf(4..4, 9..10)), mapOf("/p/A.kt" to setOf(4)), mapOf("/p/A.kt" to "val a = a"))
+
+        override suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            KotlinUses("I", mapOf("/p/C.kt" to listOf(6..6)))
+
+        override suspend fun parameterInfo(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            ditto.ide.ParameterInfo(listOf(ditto.ide.ParameterInfo.Signature("a: Int, b: String = \"\"", listOf(0..5, 8..21), 1), ditto.ide.ParameterInfo.Signature("", emptyList(), -1)), chosen = 1)
+
+        override suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            listOf(KotlinOffer("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7), KotlinOffer("val", KotlinSymbolKind.KEYWORD, ""))
     }
 
     private val client = KotlinAnalysesCodec.client(ServiceCalls { method, request ->
@@ -68,5 +93,29 @@ class KotlinAnalysesCodecTest {
         client.forget(3)
         assertEquals(listOf("kv"), client.declarationExtensions())
         assertEquals(listOf("prepare /p/A.kt /p", "forget 3"), asked)
+    }
+
+    @Test
+    fun theQueriesCrossWhole() = runBlocking {
+        assertEquals("/p/B.kt" to 12, client.definition(2, "/p/A.kt", "", 10, null, emptyList())?.let { it.file to it.offset })
+        assertNull(client.definition(2, "/p/A.kt", "", -1, null, emptyList()))
+        assertEquals(listOf(true, false), listOf(client.hasDefinition(1, "/p/A.kt", "", 3), client.hasDefinition(1, "/p/A.kt", "", 4)))
+        assertEquals("<b>x</b>", client.documentation(1, "x", 1))
+        assertNull(client.documentation(1, "x", 0))
+        assertEquals(listOf(Triple(1, 4, false), Triple(9, 12, true)), client.occurrences(1, "", 0)?.map { Triple(it.start, it.end, it.write) })
+        assertNull(client.occurrences(1, "", -1))
+        assertEquals(listOf(Triple(0, 6, 3)), client.usageCounts("/p/A.kt", "", null, emptyList())?.map { Triple(it.start, it.name, it.count) })
+        assertNull(client.usageCounts("none.kt", "", null, emptyList()))
+        val uses = client.uses("/p/A.kt", "", 4, null, emptyList(), exact = true, conventions = false)!!
+        assertEquals(listOf("a", mapOf("/p/A.kt" to listOf(4..4, 9..10)), mapOf("/p/A.kt" to setOf(4)), mapOf("/p/A.kt" to "val a = a")), listOf(uses.name, uses.byFile, uses.declared, uses.texts))
+        assertNull(client.uses("/p/A.kt", "", 4, null, emptyList(), exact = false, conventions = false))
+        assertEquals(mapOf("/p/C.kt" to listOf(6..6)), client.implementations("/p/A.kt", "", 0, null, emptyList())?.byFile)
+        val info = client.parameterInfo("/p/A.kt", "", 0, null, emptyList())!!
+        assertEquals(1, info.chosen)
+        assertEquals(listOf(Triple("a: Int, b: String = \"\"", listOf(0..5, 8..21), 1), Triple("", emptyList<IntRange>(), -1)), info.signatures.map { Triple(it.text, it.parameters, it.active) })
+        assertEquals(
+            listOf(listOf<Any>("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7), listOf<Any>("val", KotlinSymbolKind.KEYWORD, "", "val", 3)),
+            client.complete("/p/A.kt", "", 0, 0, null, emptyList()).map { listOf(it.text, it.kind, it.detail, it.insert, it.caretAt) },
+        )
     }
 }

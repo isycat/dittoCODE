@@ -95,9 +95,8 @@ private class KotlinDocumentAnalysis(
     /** The document's id in its analysis, which keeps its last analysis under it. */
     private val analysed = KotlinFollow.newDocument()
     private val completion = KotlinCompletion(editor, document, documents, scope)
-    private val parameters = ParameterInfoState(editor, scope) { place ->
-        KotlinColouring.parameterInfo(document.file.path, editor.text, editor.buffer.offsetOf(place), documents.kotlinSources, documents.openKotlin())
-    }
+    private val queries = KotlinQueries(ditto.ide.code.kotlin.kotlinAnalyses!!, document, documents, scope, marks, analysed)
+    private val parameters = queries.parameters
     private val renaming = InPlaceRename(editor, document, documents, scope, KotlinRename(editor, document, documents, scope))
     private val introduce = KotlinIntroduceVariableUi(editor, document, documents, scope)
     private val extract = KotlinExtractFunctionUi(editor, document, documents, scope)
@@ -115,31 +114,7 @@ private class KotlinDocumentAnalysis(
     @Composable
     override fun Run() {
         KotlinColoursOf(document, documents, marks, analysed)
-        // The usages of the file's declarations across the module, counted once the text and its colours have settled
-        // ([KotlinColouring.usageCounts]), as IntelliJ's code vision counts them: off the interface's thread, giving way
-        // to colouring, the counts given last kept in place meanwhile.
-        if (!document.readOnly) LaunchedEffect(editor, document.file) {
-            snapshotFlow { editor.revision to KotlinFollow.analysed }.collectLatest { (revision, _) ->
-                delay(KotlinFollow.PAUSE_MILLIS)
-                val text = editor.text
-                val counted = try {
-                    KotlinColouring.usageCounts(document.file.path, text, documents.kotlinSources, documents.openKotlin())
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    documents.log.warning("Counting the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})")
-                    null
-                } ?: return@collectLatest
-                if (editor.revision != revision) return@collectLatest
-                val length = editor.buffer.offsetOf(editor.buffer.end)
-                marks.visions = ditto.ide.code.anchoredVisions(counted.map { declaration ->
-                    ditto.ide.code.CodeVision(
-                        editor.buffer.placeOf(declaration.start.coerceIn(0, length)), usagesText(declaration.count),
-                        editor.buffer.placeOf(declaration.name.coerceIn(0, length)),
-                    )
-                })
-            }
-        }
+        queries.Run(::listing)
         LaunchedEffect(completion) { completion.follow() }
         LaunchedEffect(introduce) { introduce.follow() }
         // The tab going ends it: the name kept as it stands, the carets no longer followed.
@@ -148,35 +123,8 @@ private class KotlinDocumentAnalysis(
         DisposableEffect(extract) { onDispose { extract.finish() } }
         LaunchedEffect(inlining) { inlining.follow() }
         DisposableEffect(inlining) { onDispose { inlining.finish() } }
-        // The uses of the name at the caret, read and written, from the last analysis of the text as it is, with a tick
-        // for each on the scrollbar.
-        LaunchedEffect(editor) {
-            snapshotFlow { Triple(editor.primary, editor.revision, KotlinFollow.analysed) to (CodeThemes.current to editor.colouredByKeys) to listing() }.collectLatest { (state, listing) ->
-                val (at, theme) = state
-                val (primary, revision, _) = at
-                // A list of what to introduce marks what its item stands for there meanwhile; its closing marks the uses again.
-                if (listing) return@collectLatest
-                if (!theme.second || !primary.empty) {
-                    editor.markOver(emptyMap())
-                    marks.stripes = emptyList()
-                    return@collectLatest
-                }
-                val text = editor.text
-                val found = try {
-                    KotlinColouring.occurrences(analysed, text, editor.buffer.offsetOf(primary.caret))
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    null
-                }.orEmpty()
-                if (editor.revision != revision || listing()) return@collectLatest
-                editor.markOver(ditto.ide.code.kotlin.KotlinOccurrences.byLine(found, editor.buffer::placeOf))
-                marks.stripes = found.map { use -> ditto.ide.code.CodeStripe(editor.buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrences.keyOf(use)) }
-            }
-        }
         LaunchedEffect(intentions) { intentions.follow() }
         LaunchedEffect(renaming) { renaming.follow() }
-        LaunchedEffect(parameters) { parameters.follow() }
     }
 
     // Whether a refactoring's list is open.
@@ -220,51 +168,10 @@ private class KotlinDocumentAnalysis(
         }
     }
 
-    /** Goes to where the Kotlin name at [place] was declared: here, or in the module's file that declares it. */
-    override val goToDefinition: (Place) -> Unit = { place ->
-        val from = documents.navigation.here()
-        val text = editor.text
-        val offset = editor.buffer.offsetOf(place)
-        val revision = editor.revision
-        scope.launch {
-            val found = runCatching { KotlinColouring.definition(analysed, document.file.path, text, offset, documents.kotlinSources, documents.openKotlin()) }.getOrNull() ?: return@launch
-            // Text typed meanwhile moved what was found: the place is no longer known.
-            if (editor.revision != revision) return@launch
-            val target = if (found.file == document.file.path) document else documents.openFile(found.file.filePath) ?: return@launch
-            val at = target.editor.buffer.placeOf(found.offset.coerceIn(0, target.editor.buffer.offsetOf(target.editor.buffer.end)))
-            target.editor.selectOne(at)
-            target.editor.reveal(centre = true)
-            documents.navigation.jumped(from)
-        }
-    }
+    override val goToDefinition: (Place) -> Unit = queries.goToDefinition
 
-    /**
-     * Lists the uses of the Kotlin name at a place across the module (Find Usages); a hint says where there are none.
-     * Exact: of the declaration alone, as its usages are counted, not with its overrides.
-     */
-    override val findUsages: (Place, Boolean) -> Unit = { place, exact ->
-        val text = editor.text
-        val offset = editor.buffer.offsetOf(place)
-        val revision = editor.revision
-        scope.launch {
-            val open = documents.openKotlin()
-            val uses = try {
-                KotlinColouring.uses(document.file.path, text, offset, documents.kotlinSources, open, exact, conventions = true)
-            } catch (failure: kotlinx.coroutines.CancellationException) {
-                throw failure
-            } catch (failure: Exception) {
-                documents.log.error("Finding the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
-                return@launch
-            }
-            // Text typed meanwhile moved what was found.
-            if (editor.revision != revision) return@launch
-            if (uses == null || !documents.usages.show(uses.listed())) {
-                editor.hint = if (uses == null) "Nothing here to find the usages of" else "No usages of ${uses.name} found in the project"
-            }
-        }
-    }
+    override val findUsages: (Place, Boolean) -> Unit = queries.findUsages
 
-    /** Lists the implementations of the Kotlin class, interface or member at a place across the module, or goes to the one there is. */
     override val parameterInfo: () -> Unit = { parameters.show() }
     override val parameterInfoShown: ParameterInfo? get() = parameters.shown?.info
 
@@ -273,27 +180,11 @@ private class KotlinDocumentAnalysis(
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ditto.ide.code.kotlin.KotlinStructure.of(document.file.name, text) }
     }
 
-    override val goToImplementation: (Place) -> Unit = { place ->
-        val text = editor.text
-        val offset = editor.buffer.offsetOf(place)
-        val revision = editor.revision
-        scope.launch {
-            val found = try {
-                KotlinColouring.implementations(document.file.path, text, offset, documents.kotlinSources, documents.openKotlin())
-            } catch (failure: kotlinx.coroutines.CancellationException) {
-                throw failure
-            } catch (failure: Exception) {
-                documents.log.error("Finding the implementations in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
-                return@launch
-            }
-            if (editor.revision != revision) return@launch
-            if (found == null || !documents.usages.showImplementations(found.listed())) editor.hint = "No implementations found"
-        }
-    }
+    override val goToImplementation: (Place) -> Unit = queries.goToImplementation
 
-    override val linkable: suspend (Place) -> Boolean = { place -> KotlinColouring.hasDefinition(analysed, document.file.path, editor.text, editor.buffer.offsetOf(place)) }
+    override val linkable: suspend (Place) -> Boolean = queries.linkable
 
-    override val documentation: suspend (Place) -> String? = { place -> KotlinColouring.documentation(analysed, editor.text, editor.buffer.offsetOf(place)) }
+    override val documentation: suspend (Place) -> String? = queries.documentation
 
     override val rename: () -> Unit = {
         introduce.finish()
@@ -377,16 +268,16 @@ private class RustDocumentAnalysis(
                 val found = server.uses(file, primary.caret).orEmpty()
                 if (editor.revision != revision) return@collectLatest
                 val buffer = editor.buffer
-                val uses = found.map { ditto.ide.code.kotlin.KotlinOccurrences.Occurrence(buffer.offsetOf(buffer.clamp(it.start)), buffer.offsetOf(buffer.clamp(it.end)), it.write) }.sortedBy { it.start }
+                val uses = found.map { ditto.ide.code.kotlin.KotlinOccurrence(buffer.offsetOf(buffer.clamp(it.start)), buffer.offsetOf(buffer.clamp(it.end)), it.write) }.sortedBy { it.start }
                 // Marked by a theme's keys where it colours by them; painted in its word highlight where a grammar colours the text.
                 if (theme.second) {
                     editor.uses = null
-                    editor.markOver(ditto.ide.code.kotlin.KotlinOccurrences.byLine(uses, buffer::placeOf))
+                    editor.markOver(ditto.ide.code.kotlin.KotlinOccurrenceMarks.byLine(uses, buffer::placeOf))
                 } else {
                     editor.markOver(emptyMap())
                     editor.uses = ditto.ide.code.FoundMatches(uses.map { it.start }.toIntArray(), uses.map { it.end }.toIntArray(), -1, revision)
                 }
-                marks.stripes = uses.map { use -> ditto.ide.code.CodeStripe(buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrences.keyOf(use)) }
+                marks.stripes = uses.map { use -> ditto.ide.code.CodeStripe(buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrenceMarks.keyOf(use)) }
             }
         }
         LaunchedEffect(editor, document.file) {
@@ -680,10 +571,6 @@ internal fun lineStarts(text: String): IntArray {
 // The offset of a place (its column in UTF-16 units, as a language server's) in a text.
 internal fun offsetIn(text: String, starts: IntArray, place: Place): Int =
     if (place.line >= starts.size) text.length else (starts[place.line] + place.column).coerceAtMost(text.length)
-
-/** The uses as Find Usages lists them. */
-internal fun KotlinColouring.Uses.listed(): Usages =
-    Usages(name, byFile.mapKeys { it.key.filePath }, declared.mapKeys { it.key.filePath }, texts.mapKeys { it.key.filePath })
 
 /**
  * Whether the binding ending at [column] of Rust [line] is given a literal there and nothing more: `= 5;`, `= 1u8;`,

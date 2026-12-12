@@ -383,7 +383,7 @@ object KotlinColouring {
      * The completion offers for the word typed before [offset] of [text] ([prefix], from [wordStart]): the text is
      * analysed with [KotlinCompletions.PLACEHOLDER] in the word's place, as IntelliJ completes.
      */
-    suspend fun complete(file: Path, text: String, wordStart: Int, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): List<KotlinCompletions.Offer> =
+    suspend fun complete(file: Path, text: String, wordStart: Int, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): List<KotlinOffer> =
         withContext(dispatcher) {
             val placed = text.substring(0, wordStart) + KotlinCompletions.PLACEHOLDER + text.substring(offset)
             val target = file.toAbsolutePath().normalize()
@@ -398,7 +398,7 @@ object KotlinColouring {
      * The uses in document [document]'s text, [text], of what the name at [offset] stands for, from the last analysis: null where
      * that analysis was not of this text, or the caret is on no such name.
      */
-    suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrences.Occurrence>? =
+    suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrence>? =
         withContext(dispatcher) { kept[document]?.takeIf { it.text == text }?.let { KotlinOccurrences.at(it.resolved, offset) } }
 
     /**
@@ -840,7 +840,7 @@ object KotlinColouring {
      * It gives way to colouring: null where a colouring came to wait for the analysis' thread, or it was cancelled,
      * before it was done.
      */
-    suspend fun usageCounts(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<KotlinUsages.Counted>? =
+    suspend fun usageCounts(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<KotlinUsageCount>? =
         withContext(dispatcher) {
             val job = coroutineContext[kotlinx.coroutines.Job]
             val target = file.toAbsolutePath().normalize()

@@ -30,7 +30,7 @@ class GoToImplementationTest {
     }
 
     private fun listed(at: String): List<String>? = runBlocking {
-        KotlinColouring.implementations(sources.resolve("Shape.kt"), shape, shape.indexOf(at), sources, emptyMap())?.listed()?.let { found ->
+        ditto.ide.code.kotlin.JvmKotlinAnalyses().implementations(sources.resolve("Shape.kt").toString(), shape, shape.indexOf(at), sources.toString(), emptyList())?.listed()?.let { found ->
             val state = FindUsagesState({ sources.filePath }, { null })
             assertTrue(state.showImplementations(found))
             assertTrue(state.implementations)
@@ -58,10 +58,10 @@ class GoToImplementationTest {
     fun oneImplementationOpensAtOnceAndNoneListsNothing() {
         val opened = ArrayList<String>()
         val state = FindUsagesState({ sources.filePath }, { opened += it.name; null })
-        val one = runBlocking { KotlinColouring.implementations(sources.resolve("Shapes.kt"), shapes, shapes.indexOf("Rounded()"), sources, emptyMap()) }
+        val one = runBlocking { ditto.ide.code.kotlin.JvmKotlinAnalyses().implementations(sources.resolve("Shapes.kt").toString(), shapes, shapes.indexOf("Rounded()"), sources.toString(), emptyList()) }
         assertTrue(state.showImplementations(one!!.listed()))
         assertFalse(state.visible, "one alone is opened, not listed")
         assertEquals(listOf("Shapes.kt"), opened)
-        assertNull(runBlocking { KotlinColouring.implementations(sources.resolve("Shapes.kt"), shapes, shapes.indexOf("Alone"), sources, emptyMap()) })
+        assertNull(runBlocking { ditto.ide.code.kotlin.JvmKotlinAnalyses().implementations(sources.resolve("Shapes.kt").toString(), shapes, shapes.indexOf("Alone"), sources.toString(), emptyList()) })
     }
 }

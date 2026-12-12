@@ -40,6 +40,36 @@ interface KotlinAnalyses {
      * Kotlin dialects here (KotlinDialect).
      */
     suspend fun declarationExtensions(): List<String>
+
+    /** Where the name at [offset] of document [document]'s last analysis was declared: there, or in another file of the module. */
+    suspend fun definition(document: Long, file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>): KotlinLocation?
+
+    /** Whether the name at [offset] of document [document]'s last analysis, if of [text], stands for a declaration to go to. */
+    suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int): Boolean
+
+    /** The documentation of what the name at [offset] stands for, as HTML, from document [document]'s last analysis of [text]. */
+    suspend fun documentation(document: Long, text: String, offset: Int): String?
+
+    /** The uses in document [document]'s last analysis of [text] of what the name at [offset] stands for, read and written. */
+    suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrence>?
+
+    /** The declarations of [file] as [text] whose uses across the module are counted above them, with their counts. */
+    suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>): List<KotlinUsageCount>?
+
+    /**
+     * The uses across the module of what the name at [offset] stands for; of the declaration alone where [exact], not of
+     * its overrides; with operators and other conventions where [conventions]. Null where it stands for nothing declared.
+     */
+    suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean): KotlinUses?
+
+    /** The implementations across the module of the class, interface or member at [offset]. */
+    suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>): KotlinUses?
+
+    /** What the call round [offset] can be given (Parameter Info). */
+    suspend fun parameterInfo(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>): ditto.ide.ParameterInfo?
+
+    /** The offers for the word typed from [wordStart] to [offset]. */
+    suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>): List<KotlinOffer>
 }
 
 /** A file open in an editor, with its text as it stands, unsaved edits included. */
@@ -63,7 +93,7 @@ class KotlinHint(val offset: Int, val text: String)
  */
 object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     override val id = "ditto.ide.code.kotlin.KotlinAnalyses"
-    override val version = 1
+    override val version = 2
 
     /** The JVM's implementation, with [classPath] (ditto-ide's jars and theirs). */
     const val IMPLEMENTATION = "ditto.ide.code.kotlin.JvmKotlinAnalyses"
@@ -75,6 +105,15 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     private const val BUILD_READ = 4
     private const val FORGET = 5
     private const val DECLARATION_EXTENSIONS = 6
+    private const val DEFINITION = 7
+    private const val HAS_DEFINITION = 8
+    private const val DOCUMENTATION = 9
+    private const val OCCURRENCES = 10
+    private const val USAGE_COUNTS = 11
+    private const val USES = 12
+    private const val IMPLEMENTATIONS = 13
+    private const val PARAMETER_INFO = 14
+    private const val COMPLETE = 15
 
     override fun client(calls: ServiceCalls): KotlinAnalyses = object : KotlinAnalyses {
         override suspend fun prepare(file: String, sourceDirectory: String?) =
@@ -93,6 +132,39 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         override suspend fun forget(document: Long) = calls.call(FORGET, { long(document) }) { }
 
         override suspend fun declarationExtensions() = calls.call(DECLARATION_EXTENSIONS, { }) { list { string() } }
+
+        override suspend fun definition(document: Long, file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(DEFINITION, { long(document); string(file); string(text); int(offset); optional(sourceDirectory); open(open) }) {
+                if (boolean()) KotlinLocation(string(), int()) else null
+            }
+
+        override suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int) =
+            calls.call(HAS_DEFINITION, { long(document); string(file); string(text); int(offset) }) { boolean() }
+
+        override suspend fun documentation(document: Long, text: String, offset: Int) =
+            calls.call(DOCUMENTATION, { long(document); string(text); int(offset) }) { optional() }
+
+        override suspend fun occurrences(document: Long, text: String, offset: Int) =
+            calls.call(OCCURRENCES, { long(document); string(text); int(offset) }) { if (boolean()) list { KotlinOccurrence(int(), int(), boolean()) } else null }
+
+        override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(USAGE_COUNTS, { string(file); string(text); optional(sourceDirectory); open(open) }) {
+                if (boolean()) list { KotlinUsageCount(int(), int(), int()) } else null
+            }
+
+        override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
+            calls.call(USES, { string(file); string(text); int(offset); optional(sourceDirectory); open(open); boolean(exact); boolean(conventions) }) { uses() }
+
+        override suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(IMPLEMENTATIONS, { string(file); string(text); int(offset); optional(sourceDirectory); open(open) }) { uses() }
+
+        override suspend fun parameterInfo(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(PARAMETER_INFO, { string(file); string(text); int(offset); optional(sourceDirectory); open(open) }) { parameterInfo() }
+
+        override suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(COMPLETE, { string(file); string(text); int(wordStart); int(offset); optional(sourceDirectory); open(open) }) {
+                list { KotlinOffer(string(), KotlinSymbolKind.entries[int()], string(), string(), int()) }
+            }
     }
 
     override suspend fun dispatch(service: KotlinAnalyses, method: Int, request: MessageReader, reply: MessageWriter) = when (method) {
@@ -113,6 +185,32 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         BUILD_READ -> reply.long(service.buildRead(request.long()))
         FORGET -> service.forget(request.long())
         DECLARATION_EXTENSIONS -> reply.list(service.declarationExtensions()) { string(it) }
+        DEFINITION -> {
+            val found = service.definition(request.long(), request.string(), request.string(), request.int(), request.optional(), request.open())
+            reply.boolean(found != null)
+            if (found != null) { reply.string(found.file); reply.int(found.offset) }
+            Unit
+        }
+        HAS_DEFINITION -> reply.boolean(service.hasDefinition(request.long(), request.string(), request.string(), request.int()))
+        DOCUMENTATION -> reply.optional(service.documentation(request.long(), request.string(), request.int()))
+        OCCURRENCES -> {
+            val found = service.occurrences(request.long(), request.string(), request.int())
+            reply.boolean(found != null)
+            if (found != null) reply.list(found) { int(it.start); int(it.end); boolean(it.write) }
+            Unit
+        }
+        USAGE_COUNTS -> {
+            val counted = service.usageCounts(request.string(), request.string(), request.optional(), request.open())
+            reply.boolean(counted != null)
+            if (counted != null) reply.list(counted) { int(it.start); int(it.name); int(it.count) }
+            Unit
+        }
+        USES -> reply.uses(service.uses(request.string(), request.string(), request.int(), request.optional(), request.open(), request.boolean(), request.boolean()))
+        IMPLEMENTATIONS -> reply.uses(service.implementations(request.string(), request.string(), request.int(), request.optional(), request.open()))
+        PARAMETER_INFO -> reply.parameterInfo(service.parameterInfo(request.string(), request.string(), request.int(), request.optional(), request.open()))
+        COMPLETE -> reply.list(service.complete(request.string(), request.string(), request.int(), request.int(), request.optional(), request.open())) { offer ->
+            string(offer.text); int(offer.kind.ordinal); string(offer.detail); string(offer.insert); int(offer.caretAt)
+        }
         else -> error("$id has no call $method")
     }
 
@@ -122,6 +220,42 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     }
 
     private fun MessageReader.optional(): String? = if (boolean()) string() else null
+
+    private fun MessageWriter.uses(uses: KotlinUses?) {
+        boolean(uses != null)
+        if (uses == null) return
+        string(uses.name)
+        list(uses.byFile.entries.toList()) { (file, ranges) -> string(file); list(ranges) { int(it.first); int(it.last) } }
+        list(uses.declared.entries.toList()) { (file, starts) -> string(file); list(starts.toList()) { int(it) } }
+        list(uses.texts.entries.toList()) { (file, text) -> string(file); string(text) }
+    }
+
+    private fun MessageReader.uses(): KotlinUses? {
+        if (!boolean()) return null
+        val name = string()
+        val byFile = list { string() to list { int()..int() } }.toMap()
+        val declared = list { string() to list { int() }.toSet() }.toMap()
+        val texts = list { string() to string() }.toMap()
+        return KotlinUses(name, byFile, declared, texts)
+    }
+
+    private fun MessageWriter.parameterInfo(info: ditto.ide.ParameterInfo?) {
+        boolean(info != null)
+        if (info == null) return
+        int(info.chosen)
+        list(info.signatures) { signature ->
+            string(signature.text)
+            list(signature.parameters) { int(it.first); int(it.last) }
+            int(signature.active)
+        }
+    }
+
+    private fun MessageReader.parameterInfo(): ditto.ide.ParameterInfo? {
+        if (!boolean()) return null
+        val chosen = int()
+        val signatures = list { ditto.ide.ParameterInfo.Signature(string(), list { int()..int() }, int()) }
+        return ditto.ide.ParameterInfo(signatures, chosen)
+    }
 
     private fun MessageWriter.open(open: List<OpenText>) = list(open) { string(it.file); string(it.text) }
 

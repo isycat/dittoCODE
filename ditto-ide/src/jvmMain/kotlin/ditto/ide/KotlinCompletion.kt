@@ -1,5 +1,7 @@
 package ditto.ide
 
+import ditto.ide.code.kotlin.KotlinOffer
+import ditto.ide.code.kotlin.KotlinSymbolKind
 import toolkit.files.path
 import toolkit.files.filePath
 import androidx.compose.runtime.Composable
@@ -39,7 +41,7 @@ import ditto.ide.code.kotlin.KotlinCompletions
  */
 class KotlinCompletion(private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope) {
     /** Completion open at the caret: its offers, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<KotlinCompletions.Offer>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    class Open(val offers: List<KotlinOffer>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -93,7 +95,7 @@ class KotlinCompletion(private val editor: CodeEditor, private val document: Cod
      * Puts [offer] in place of the typed part of the word, or of the whole word with [wholeWord] (Tab, as IntelliJ's
      * Tab replaces); a call's parentheses only where none follow, and not in an import or after `::`.
      */
-    fun accept(offer: KotlinCompletions.Offer, wholeWord: Boolean = false) {
+    fun accept(offer: KotlinOffer, wholeWord: Boolean = false) {
         val now = open ?: return
         val caret = editor.primary.caret
         val from = minOf(now.starts, caret)
@@ -179,18 +181,18 @@ class KotlinCompletion(private val editor: CodeEditor, private val document: Cod
 
     internal companion object {
         /** A kind's letter and colour, as the completion list and Go to Symbol mark them. */
-        fun mark(kind: KotlinCompletions.Kind): Pair<String, Color> = when (kind) {
-            KotlinCompletions.Kind.CLASS -> "C" to Color(0xFF6FD0C5)
-            KotlinCompletions.Kind.INTERFACE -> "I" to Color(0xFF6FD0C5)
-            KotlinCompletions.Kind.OBJECT -> "O" to Color(0xFF6FD0C5)
-            KotlinCompletions.Kind.ENUM -> "E" to Color(0xFF6FD0C5)
-            KotlinCompletions.Kind.TYPE_ALIAS -> "T" to Color(0xFF6FD0C5)
-            KotlinCompletions.Kind.FUNCTION -> "f" to Color(0xFFC59BFF)
-            KotlinCompletions.Kind.PROPERTY -> "p" to Color(0xFFE8C46A)
-            KotlinCompletions.Kind.ENUM_ENTRY -> "e" to Color(0xFFF2B07A)
-            KotlinCompletions.Kind.LOCAL -> "v" to Color(0xFF8AB4FF)
-            KotlinCompletions.Kind.PARAMETER -> "v" to Color(0xFF8AB4FF)
-            KotlinCompletions.Kind.KEYWORD -> "k" to Color(0xFFA3A7B3)
+        fun mark(kind: KotlinSymbolKind): Pair<String, Color> = when (kind) {
+            KotlinSymbolKind.CLASS -> "C" to Color(0xFF6FD0C5)
+            KotlinSymbolKind.INTERFACE -> "I" to Color(0xFF6FD0C5)
+            KotlinSymbolKind.OBJECT -> "O" to Color(0xFF6FD0C5)
+            KotlinSymbolKind.ENUM -> "E" to Color(0xFF6FD0C5)
+            KotlinSymbolKind.TYPE_ALIAS -> "T" to Color(0xFF6FD0C5)
+            KotlinSymbolKind.FUNCTION -> "f" to Color(0xFFC59BFF)
+            KotlinSymbolKind.PROPERTY -> "p" to Color(0xFFE8C46A)
+            KotlinSymbolKind.ENUM_ENTRY -> "e" to Color(0xFFF2B07A)
+            KotlinSymbolKind.LOCAL -> "v" to Color(0xFF8AB4FF)
+            KotlinSymbolKind.PARAMETER -> "v" to Color(0xFF8AB4FF)
+            KotlinSymbolKind.KEYWORD -> "k" to Color(0xFFA3A7B3)
         }
     }
 }

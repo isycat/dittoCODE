@@ -51,8 +51,8 @@ class KotlinUsageCountsTest {
      * another test's editor, colouring beside this one, stops a count as any editor's colouring does, and code vision
      * counts again once that colouring has run.
      */
-    private fun counted(file: Path, text: String, sources: Path): List<ditto.ide.code.kotlin.KotlinUsages.Counted> = runBlocking {
-        var counted: List<ditto.ide.code.kotlin.KotlinUsages.Counted>? = null
+    private fun counted(file: Path, text: String, sources: Path): List<ditto.ide.code.kotlin.KotlinUsageCount> = runBlocking {
+        var counted: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
         while (counted == null) counted = KotlinColouring.usageCounts(file, text, sources, emptyMap())
         counted
     }
