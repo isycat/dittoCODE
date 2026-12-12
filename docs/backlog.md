@@ -23,6 +23,17 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-132
+  title: Every process dittoCODE starts ends with it, however it ends
+  area: ide
+  status: in-progress
+  owner: 'native start thread (12-12)'
+  priority: P0
+  difficulty: 3
+  model: opus
+  spec: '"ensure we never ever leak processes" (Isabella 12-12). Measured 12-12: the JVM program killed left 3 Gradle daemons (and cmd, conhost); the native program left its Gradle daemon even after a normal quit. Host 0.17.2 (toolkit.shell.OwnProcesses, first in both mains): on Windows a job object the program puts itself in (kill on close), so the system ends everything it started, a crash or a kill included; what Outside opens for her (browser, file manager, her programs) breaks away and runs on. Linux and macOS stop their processes as the program ends; a killed program''s are not stopped there yet.'
+  accept: 'In her installed exes, both programs killed with Gradle daemons running leave no process of theirs; what she opened from them runs on. Linux and macOS: the same for a killed program, by test.'
+  progress: '12-12: host 0dda505 and 1f41593 (0.17.2; OwnProcessesTest kills a program that started a daemon the way Gradle does, and fails without it). Checked on builds of this commit: the JVM program killed ended its 2 Gradle daemons, cmd and conhost; the native program killed ended its daemon. Next: her installed exe; then Linux and macOS for a killed program.'
 - id: IDE-131
   title: Deep YAML nesting crashes the native program on Windows
   area: ide
