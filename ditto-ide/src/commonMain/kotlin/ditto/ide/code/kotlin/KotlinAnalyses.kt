@@ -70,6 +70,16 @@ interface KotlinAnalyses {
 
     /** The offers for the word typed from [wordStart] to [offset]. */
     suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>): List<KotlinOffer>
+
+    /**
+     * The actions (intentions and fixes) for the caret at [offset] of document [document]'s last analysis of [text], in
+     * the order IntelliJ lists them; with [file], the text analysed first where the last analysis is of another. Null where
+     * there is no analysis of the text. The actions of the document listed before are let go of.
+     */
+    suspend fun intentions(document: Long, text: String, offset: Int, file: String?, sourceDirectory: String?, open: List<OpenText>): List<KotlinAction>?
+
+    /** The edits of the action [action] names ([KotlinAction.id]); null where it is no longer offered. */
+    suspend fun change(action: Long): KotlinChange?
 }
 
 /** A file open in an editor, with its text as it stands, unsaved edits included. */
@@ -93,7 +103,7 @@ class KotlinHint(val offset: Int, val text: String)
  */
 object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     override val id = "ditto.ide.code.kotlin.KotlinAnalyses"
-    override val version = 2
+    override val version = 3
 
     /** The JVM's implementation, with [classPath] (ditto-ide's jars and theirs). */
     const val IMPLEMENTATION = "ditto.ide.code.kotlin.JvmKotlinAnalyses"
@@ -114,6 +124,8 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     private const val IMPLEMENTATIONS = 13
     private const val PARAMETER_INFO = 14
     private const val COMPLETE = 15
+    private const val INTENTIONS = 16
+    private const val CHANGE = 17
 
     override fun client(calls: ServiceCalls): KotlinAnalyses = object : KotlinAnalyses {
         override suspend fun prepare(file: String, sourceDirectory: String?) =
@@ -165,6 +177,13 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             calls.call(COMPLETE, { string(file); string(text); int(wordStart); int(offset); optional(sourceDirectory); open(open) }) {
                 list { KotlinOffer(string(), KotlinSymbolKind.entries[int()], string(), string(), int()) }
             }
+
+        override suspend fun intentions(document: Long, text: String, offset: Int, file: String?, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(INTENTIONS, { long(document); string(text); int(offset); optional(file); optional(sourceDirectory); open(open) }) {
+                if (boolean()) list { action() } else null
+            }
+
+        override suspend fun change(action: Long) = calls.call(CHANGE, { long(action) }) { if (boolean()) change() else null }
     }
 
     override suspend fun dispatch(service: KotlinAnalyses, method: Int, request: MessageReader, reply: MessageWriter) = when (method) {
@@ -211,6 +230,18 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         COMPLETE -> reply.list(service.complete(request.string(), request.string(), request.int(), request.int(), request.optional(), request.open())) { offer ->
             string(offer.text); int(offer.kind.ordinal); string(offer.detail); string(offer.insert); int(offer.caretAt)
         }
+        INTENTIONS -> {
+            val actions = service.intentions(request.long(), request.string(), request.int(), request.optional(), request.optional(), request.open())
+            reply.boolean(actions != null)
+            if (actions != null) reply.list(actions) { action(it) }
+            Unit
+        }
+        CHANGE -> {
+            val change = service.change(request.long())
+            reply.boolean(change != null)
+            if (change != null) reply.change(change)
+            Unit
+        }
         else -> error("$id has no call $method")
     }
 
@@ -255,6 +286,40 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         val chosen = int()
         val signatures = list { ditto.ide.ParameterInfo.Signature(string(), list { int()..int() }, int()) }
         return ditto.ide.ParameterInfo(signatures, chosen)
+    }
+
+    private fun MessageWriter.action(action: KotlinAction) {
+        long(action.id)
+        string(action.text)
+        int(action.kind.ordinal)
+        val choice = action.choice
+        boolean(choice != null)
+        if (choice != null) {
+            string(choice.title)
+            list(choice.actions) { action(it) }
+        }
+    }
+
+    private fun MessageReader.action(): KotlinAction {
+        val id = long()
+        val text = string()
+        val kind = KotlinActionKind.entries[int()]
+        val choice = if (boolean()) KotlinActionChoice(string(), list { action() }) else null
+        return KotlinAction(id, text, kind, choice)
+    }
+
+    private fun MessageWriter.change(change: KotlinChange) {
+        list(change.edits) { int(it.start); int(it.end); string(it.text) }
+        for (value in listOf(change.caret, change.anchor, change.end)) {
+            boolean(value != null)
+            if (value != null) int(value)
+        }
+    }
+
+    private fun MessageReader.change(): KotlinChange {
+        val edits = list { KotlinEdit(int(), int(), string()) }
+        val (caret, anchor, end) = List(3) { if (boolean()) int() else null }
+        return KotlinChange(edits, caret, anchor, end)
     }
 
     private fun MessageWriter.open(open: List<OpenText>) = list(open) { string(it.file); string(it.text) }

@@ -86,7 +86,7 @@ class InterfaceExtractTest {
             val before = analysis.analyse(KotlinAnalysis.Source("Hud.kt", hud)) ?: error("no tree")
             assertEquals(emptyList(), before.diagnostics.filter { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }.map { it.message }, "the code as it stands builds")
             val written = assertNotNull(InterfaceExtract.extract(before, hud.indexOf(at).also { check(it >= 0) }, at.length, name))
-            val text = KotlinIntentions.apply(hud, written.change)
+            val text = KotlinChanges.apply(hud, written.change)
             val broken = InterfaceExtract.broken(before, analysis.analyse(KotlinAnalysis.Source("Hud.kt", text)) ?: error("no tree"))
             if (broken != null) {
                 why(broken)

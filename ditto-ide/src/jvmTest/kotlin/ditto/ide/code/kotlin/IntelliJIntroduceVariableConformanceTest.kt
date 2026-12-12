@@ -92,10 +92,10 @@ class IntelliJIntroduceVariableConformanceTest {
             val scope = target.scopes.lastOrNull() ?: return "no scope"
             val options = KotlinIntroduceVariable.Options(all = "// REPLACE_SINGLE_OCCURRENCE" !in text, explicitType = "// SPECIFY_TYPE_EXPLICITLY" in text)
             val introduced = KotlinIntroduceVariable.introduce(before, target, scope, options) ?: return "nothing introduced"
-            val made = KotlinIntentions.apply(text, introduced.change)
+            val made = KotlinChanges.apply(text, introduced.change)
             val after = analysis.analyse(KotlinAnalysis.Source(fileName, made), others) ?: return "no tree after"
             val completed = KotlinIntroduceVariable.completed(before, target, introduced, after, options)
-            var result = KotlinIntentions.apply(text, completed.change)
+            var result = KotlinChanges.apply(text, completed.change)
             // The name typed in place, over the declaration's and each use's.
             val typed = Regex("""// INPLACE_VARIABLE_NAME: (.*)""").find(text)?.groupValues?.get(1)?.trim()
             if (typed != null) {

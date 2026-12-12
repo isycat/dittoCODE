@@ -94,14 +94,15 @@ private class KotlinDocumentAnalysis(
 
     /** The document's id in its analysis, which keeps its last analysis under it. */
     private val analysed = KotlinFollow.newDocument()
-    private val completion = KotlinCompletion(editor, document, documents, scope)
-    private val queries = KotlinQueries(ditto.ide.code.kotlin.kotlinAnalyses!!, document, documents, scope, marks, analysed)
+    private val analyses = ditto.ide.code.kotlin.kotlinAnalyses!!
+    private val completion = KotlinCompletion(analyses, editor, document, documents, scope)
+    private val queries = KotlinQueries(analyses, document, documents, scope, marks, analysed)
     private val parameters = queries.parameters
     private val renaming = InPlaceRename(editor, document, documents, scope, KotlinRename(editor, document, documents, scope))
     private val introduce = KotlinIntroduceVariableUi(editor, document, documents, scope)
     private val extract = KotlinExtractFunctionUi(editor, document, documents, scope)
     private val inlining = KotlinInlineUi(editor, document, documents, scope)
-    private val intentions = IntentionsUi(editor, document, documents, scope, KotlinIntentionSource(editor, document, documents, analysed)) {
+    private val intentions = IntentionsUi(editor, document, documents, scope, KotlinIntentionSource(analyses, editor, document, documents, analysed)) {
         completion.open != null || renaming.renaming != null || introduce.active || extract.active || inlining.active
     }
 

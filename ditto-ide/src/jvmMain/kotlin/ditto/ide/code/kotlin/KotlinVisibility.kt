@@ -6,11 +6,9 @@ package ditto.ide.code.kotlin
 
 import ditto.ide.code.kotlin.KotlinIntentions.Action
 import ditto.ide.code.kotlin.KotlinIntentions.Analysis
-import ditto.ide.code.kotlin.KotlinIntentions.Change
 import ditto.ide.code.kotlin.KotlinIntentions.Choice
-import ditto.ide.code.kotlin.KotlinIntentions.Edit
 import ditto.ide.code.kotlin.KotlinIntentions.Intention
-import ditto.ide.code.kotlin.KotlinIntentions.Kind
+import ditto.ide.code.kotlin.KotlinActionKind
 import org.jetbrains.kotlin.com.intellij.psi.PsiFile
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.descriptors.Visibilities
@@ -71,7 +69,7 @@ internal object KotlinVisibility {
     fun chooser(resolved: KotlinAnalysis.Resolved, file: PsiFile, offset: Int): Action? {
         val choices = CHOICES.mapNotNull { runCatching { it.find(resolved, file, offset) }.getOrNull()?.takeIf { action -> action !== KotlinIntentions.NONE } }
         if (choices.isEmpty()) return null
-        return Action("$FAMILY…", FAMILY, Kind.INTENTION, { error("choose one of its actions") }, choose = Choice("Change Visibility", choices))
+        return Action("$FAMILY…", FAMILY, KotlinActionKind.INTENTION, { error("choose one of its actions") }, choose = Choice("Change Visibility", choices))
     }
 
     private val CHOICES = listOf(
@@ -133,18 +131,18 @@ internal object KotlinVisibility {
                     if (compare == null || compare > 0) return null
                 }
             }
-            return action(modifier.value) { Change(setVisibility(analysis, element, modifier)) }
+            return action(modifier.value) { KotlinChange(setVisibility(analysis, element, modifier)) }
         }
     }
 
     /** `KtModifierListOwner.setVisibility`: [modifier] added, or, where it is the declaration's visibility without one, the one written dropped. */
-    private fun setVisibility(analysis: Analysis, declaration: KtDeclaration, modifier: KtModifierKeywordToken): List<Edit> {
+    private fun setVisibility(analysis: Analysis, declaration: KtDeclaration, modifier: KtModifierKeywordToken): List<KotlinEdit> {
         val edits = if (modifier == implicitVisibility(analysis, declaration)) {
             declaration.visibilityModifierType()?.let { removeModifier(declaration, it) } ?: emptyList()
         } else if (declaration is KtPrimaryConstructor && declaration.modifierList == null && declaration.getConstructorKeyword() == null) {
             // A primary constructor written without its keyword takes it with the modifier (`Foo private constructor(`).
             val at = declaration.textRange.startOffset
-            listOf(Edit(at, at, " ${modifier.value} constructor"))
+            listOf(KotlinEdit(at, at, " ${modifier.value} constructor"))
         } else {
             KotlinIntentions.addModifier(declaration, modifier)
         }
@@ -152,7 +150,7 @@ internal object KotlinVisibility {
         if (declaration is KtPropertyAccessor && edits.isNotEmpty()) {
             val list = declaration.modifierList
             val after = list?.nextSibling
-            if (list != null && after is PsiWhiteSpace && after.text != " " && modifier != implicitVisibility(analysis, declaration)) return edits + Edit(after.textRange.startOffset, after.textRange.endOffset, " ")
+            if (list != null && after is PsiWhiteSpace && after.text != " " && modifier != implicitVisibility(analysis, declaration)) return edits + KotlinEdit(after.textRange.startOffset, after.textRange.endOffset, " ")
         }
         return edits
     }
@@ -161,7 +159,7 @@ internal object KotlinVisibility {
      * `removeModifier` (the compiler's `AddRemoveModifier`): the modifier deleted, and the list with it where nothing is
      * left of it; the white space around them is the formatter's, which takes the space the list stood in.
      */
-    private fun removeModifier(owner: KtModifierListOwner, modifier: KtModifierKeywordToken): List<Edit> {
+    private fun removeModifier(owner: KtModifierListOwner, modifier: KtModifierKeywordToken): List<KotlinEdit> {
         val list = owner.modifierList ?: return emptyList()
         val token = list.getModifier(modifier) ?: return emptyList()
         val others = generateSequence(list.firstChild) { it.nextSibling }.filter { it !== token && it !is PsiWhiteSpace }.toList()
@@ -169,21 +167,21 @@ internal object KotlinVisibility {
             // A primary constructor left with nothing but its keyword loses that too, and the space before them
             // (`removeRedundantConstructorKeywordAndSpace`).
             val before = owner.prevSibling as? PsiWhiteSpace
-            return listOf(Edit(before?.textRange?.startOffset ?: owner.textRange.startOffset, owner.getConstructorKeyword()!!.textRange.endOffset, ""))
+            return listOf(KotlinEdit(before?.textRange?.startOffset ?: owner.textRange.startOffset, owner.getConstructorKeyword()!!.textRange.endOffset, ""))
         }
         if (others.isEmpty()) {
             // The list goes, and the space after it.
             val after = list.nextSibling as? PsiWhiteSpace
             val end = if (after != null && '\n' !in after.text) after.textRange.endOffset else list.textRange.endOffset
-            return listOf(Edit(list.textRange.startOffset, end, ""))
+            return listOf(KotlinEdit(list.textRange.startOffset, end, ""))
         }
         // The modifier goes, with the space after it, or the one before where it is last.
         val after = token.nextSibling as? PsiWhiteSpace
         val before = token.prevSibling as? PsiWhiteSpace
         return when {
-            after != null -> listOf(Edit(token.textRange.startOffset, after.textRange.endOffset, ""))
-            before != null -> listOf(Edit(before.textRange.startOffset, token.textRange.endOffset, ""))
-            else -> listOf(Edit(token.textRange.startOffset, token.textRange.endOffset, ""))
+            after != null -> listOf(KotlinEdit(token.textRange.startOffset, after.textRange.endOffset, ""))
+            before != null -> listOf(KotlinEdit(before.textRange.startOffset, token.textRange.endOffset, ""))
+            else -> listOf(KotlinEdit(token.textRange.startOffset, token.textRange.endOffset, ""))
         }
     }
 

@@ -2,8 +2,6 @@
 
 package ditto.ide.code.kotlin
 
-import ditto.ide.code.kotlin.KotlinIntentions.Change
-import ditto.ide.code.kotlin.KotlinIntentions.Edit
 import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
@@ -101,7 +99,7 @@ object KotlinInline {
     class Found(val target: Target?, val why: String?)
 
     /** What inlining made: each of the module's files' changes (null where it does not change), or [why] it cannot be made. */
-    class Result(val changes: List<Change?>?, val texts: List<String>?, val why: String?) {
+    class Result(val changes: List<KotlinChange?>?, val texts: List<String>?, val why: String?) {
         /** Where in each of [texts] the code inlining wrote is. */
         internal var written: List<List<IntRange>> = emptyList()
     }
@@ -289,7 +287,7 @@ object KotlinInline {
             val after = if (before == null) null else reanalyse(without)
             val same = after?.get(i)?.file?.findElementAt(start - 1)?.getStrictParentOfType<KtCallExpression>()?.let { typeArgumentsOf(after[i], it) }
             if (before == null || same != before) { kept += i to start; continue }
-            val change = Change(listOf(Edit(start, end, "")))
+            val change = KotlinChange(listOf(KotlinEdit(start, end, "")))
             written = written.indices.map { f -> if (f == i) written[f].map { moved(it, change) } else written[f] }
             val shifted = kept.map { (f, at) -> if (f == i && at > start) f to at - (end - start) else f to at }
             kept.clear()
@@ -300,24 +298,24 @@ object KotlinInline {
         while (true) {
             val again = reanalyse(texts) ?: break
             val (i, edit) = lambdaToMove(again, written) ?: break
-            val change = Change(listOf(edit))
-            texts = texts.toMutableList().also { it[i] = KotlinIntentions.apply(it[i], change) }
+            val change = KotlinChange(listOf(edit))
+            texts = texts.toMutableList().also { it[i] = KotlinChanges.apply(it[i], change) }
             written = written.indices.map { f -> if (f == i) written[f].map { moved(it, change) } else written[f] }
         }
         // Each `this@label.` the code was given that the call names the same without, left out.
         reanalyse(texts)?.let { again ->
             val candidates = labelledReceivers(again, written)
             if (candidates.all { it.isEmpty() }) return@let
-            val all = candidates.map { list -> if (list.isEmpty()) null else Change(list.map { it.edit }) }
-            val without = texts.mapIndexed { i, t -> all[i]?.let { KotlinIntentions.apply(t, it) } ?: t }
+            val all = candidates.map { list -> if (list.isEmpty()) null else KotlinChange(list.map { it.edit }) }
+            val without = texts.mapIndexed { i, t -> all[i]?.let { KotlinChanges.apply(t, it) } ?: t }
             val after = reanalyse(without) ?: return@let
-            val kept = keptOut(after, candidates, all).map { list -> if (list.isEmpty()) null else Change(list.map { it.edit }) }
-            texts = texts.mapIndexed { i, t -> kept[i]?.let { KotlinIntentions.apply(t, it) } ?: t }
+            val kept = keptOut(after, candidates, all).map { list -> if (list.isEmpty()) null else KotlinChange(list.map { it.edit }) }
+            texts = texts.mapIndexed { i, t -> kept[i]?.let { KotlinChanges.apply(t, it) } ?: t }
             written = written.indices.map { f -> written[f].map { moved(it, kept[f]) } }
         }
         reanalyse(texts)?.let { again ->
             val labels = redundantLabels(again, written)
-            texts = texts.mapIndexed { i, t -> labels[i]?.let { KotlinIntentions.apply(t, it) } ?: t }
+            texts = texts.mapIndexed { i, t -> labels[i]?.let { KotlinChanges.apply(t, it) } ?: t }
             written = written.indices.map { f -> written[f].map { moved(it, labels[f]) } }
         }
         if (converted == null && texts == first.texts) return first
@@ -328,7 +326,7 @@ object KotlinInline {
             if (old == new) return@map null
             val prefix = old.commonPrefixWith(new).length
             val suffix = minOf(old.length, new.length).let { n -> var k = 0; while (k < n - prefix && old[old.length - 1 - k] == new[new.length - 1 - k]) k++; k }
-            Change(listOf(Edit(prefix, old.length - suffix, new.substring(prefix, new.length - suffix))))
+            KotlinChange(listOf(KotlinEdit(prefix, old.length - suffix, new.substring(prefix, new.length - suffix))))
         }
         return Result(changes, texts, null)
     }
@@ -346,7 +344,7 @@ object KotlinInline {
         val home = module[target.file]
         val symbols = home.declarations[declaration].orEmpty().map(KotlinUsages::original).toSet()
         val symbol = symbols.firstNotNullOfOrNull { it as? org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol<*> } ?: return null
-        val edits = module.map { ArrayList<Edit>() }
+        val edits = module.map { ArrayList<KotlinEdit>() }
         for (usage in KotlinUsages.usages(module, symbols)) {
             if (options.only && target.reference != (usage.file to usage.start)) continue
             val resolved = module[usage.file]
@@ -354,7 +352,7 @@ object KotlinInline {
             val reference = name.parent as? KtCallableReferenceExpression ?: continue
             if (reference.callableReference !== name || expectsReflection(resolved, reference)) continue
             val text = lambdaFor(resolved, reference, declaration, symbol) ?: continue
-            edits[usage.file] += Edit(reference.textRange.startOffset, reference.textRange.endOffset, text)
+            edits[usage.file] += KotlinEdit(reference.textRange.startOffset, reference.textRange.endOffset, text)
         }
         // Its uses as `a[i]` and `a[i] = v` made calls by its name (`OperatorToFunctionConverter`), inlined as any.
         if (declaration is KtNamedFunction && declaration.name.let { it == "get" || it == "set" || it == "invoke" }) for ((i, resolved) in module.withIndex()) {
@@ -366,7 +364,7 @@ object KotlinInline {
                     val call = use as? KtCallExpression ?: use.parent as? KtCallExpression ?: use.parent?.parent as? KtCallExpression ?: continue
                     val callee = call.calleeExpression ?: continue
                     val at = callee.textRange.endOffset
-                    if (edits[i].none { it.start < at && at < it.end }) edits[i] += Edit(at, at, ".invoke")
+                    if (edits[i].none { it.start < at && at < it.end }) edits[i] += KotlinEdit(at, at, ".invoke")
                     continue
                 }
                 val assignment = (use.parent as? KtBinaryExpression)?.takeIf { it.operationToken == KtTokens.EQ && it.left is KtArrayAccessExpression }
@@ -378,16 +376,16 @@ object KotlinInline {
                     array is KtParenthesizedExpression || array is KtThisExpression || array is KtConstantExpression || array is KtStringTemplateExpression) array.text else "(${array.text})"
                 val whole: KtExpression = if (setter) access.parent as KtBinaryExpression else access
                 if (edits[i].any { it.start < whole.textRange.endOffset && whole.textRange.startOffset < it.end }) continue
-                edits[i] += Edit(whole.textRange.startOffset, whole.textRange.endOffset, "$receiver.${if (setter) "set" else "get"}(${arguments.joinToString(", ")})")
+                edits[i] += KotlinEdit(whole.textRange.startOffset, whole.textRange.endOffset, "$receiver.${if (setter) "set" else "get"}(${arguments.joinToString(", ")})")
             }
         }
         if (edits.all { it.isEmpty() }) return null
-        val texts = module.indices.map { i -> if (edits[i].isEmpty()) module[i].file.text else KotlinIntentions.apply(module[i].file.text, Change(edits[i].sortedBy(Edit::start))) }
+        val texts = module.indices.map { i -> if (edits[i].isEmpty()) module[i].file.text else KotlinChanges.apply(module[i].file.text, KotlinChange(edits[i].sortedBy(KotlinEdit::start))) }
         val ranges = edits.map { list ->
             var delta = 0
-            list.sortedBy(Edit::start).map { e -> ((e.start + delta) until (e.start + delta + e.text.length)).also { delta += e.text.length - (e.end - e.start) } }
+            list.sortedBy(KotlinEdit::start).map { e -> ((e.start + delta) until (e.start + delta + e.text.length)).also { delta += e.text.length - (e.end - e.start) } }
         }
-        val own = edits[target.file].sortedBy(Edit::start)
+        val own = edits[target.file].sortedBy(KotlinEdit::start)
         val moved = { at: Int ->
             if (own.any { at > it.start && at < it.end }) null
             else at + own.filter { it.end <= at }.sumOf { it.text.length - (it.end - it.start) }
@@ -454,11 +452,11 @@ object KotlinInline {
     }
 
     /** A lambda within [written] given as a call's last argument in its parentheses, and the edit that puts it after them. */
-    private fun lambdaToMove(module: List<KotlinAnalysis.Resolved>, written: List<List<IntRange>>): Pair<Int, Edit>? {
+    private fun lambdaToMove(module: List<KotlinAnalysis.Resolved>, written: List<List<IntRange>>): Pair<Int, KotlinEdit>? {
         for ((i, resolved) in module.withIndex()) {
             val ranges = written.getOrNull(i).orEmpty()
             if (ranges.isEmpty()) continue
-            var found: Edit? = null
+            var found: KotlinEdit? = null
             resolved.file.accept(object : KtTreeVisitorVoid() {
                 override fun visitCallExpression(call: KtCallExpression) {
                     if (found != null) return
@@ -470,8 +468,8 @@ object KotlinInline {
                         list.arguments.dropLast(1).none { it.getArgumentExpression() is KtLambdaExpression } && call.getStrictParentOfType<KtDelegatedSuperTypeEntry>() == null && functionExpected(resolved, call, lambda) &&
                         ranges.any { lambda.textRange.startOffset >= it.first && lambda.textRange.endOffset <= it.last + 1 }) {
                         val previous = list.arguments.getOrNull(list.arguments.size - 2)
-                        found = if (previous == null) Edit(list.textRange.startOffset, list.textRange.endOffset, " ${lambda.text}")
-                        else Edit(previous.textRange.endOffset, list.textRange.endOffset, ") ${lambda.text}")
+                        found = if (previous == null) KotlinEdit(list.textRange.startOffset, list.textRange.endOffset, " ${lambda.text}")
+                        else KotlinEdit(previous.textRange.endOffset, list.textRange.endOffset, ") ${lambda.text}")
                         return
                     }
                     super.visitCallExpression(call)
@@ -523,19 +521,19 @@ object KotlinInline {
     }
 
     /** The edits that leave out a `this` label within [written] that names the receiver nearest (`RemoveRedundantLabel`), by file. */
-    private fun redundantLabels(module: List<KotlinAnalysis.Resolved>, written: List<List<IntRange>>): List<Change?> = module.mapIndexed { i, resolved ->
+    private fun redundantLabels(module: List<KotlinAnalysis.Resolved>, written: List<List<IntRange>>): List<KotlinChange?> = module.mapIndexed { i, resolved ->
         val ranges = written.getOrNull(i).orEmpty()
-        val edits = ArrayList<Edit>()
+        val edits = ArrayList<KotlinEdit>()
         if (ranges.isNotEmpty()) resolved.file.accept(object : KtTreeVisitorVoid() {
             override fun visitThisExpression(expression: KtThisExpression) {
                 val label = expression.getTargetLabel()
                 val bound = resolved.thisBound[expression]
                 if (label != null && bound != null && ranges.any { expression.textRange.startOffset >= it.first && expression.textRange.endOffset <= it.last + 1 } &&
-                    thisText(resolved, expression, bound) == "this") edits += Edit(label.textRange.startOffset, label.textRange.endOffset, "")
+                    thisText(resolved, expression, bound) == "this") edits += KotlinEdit(label.textRange.startOffset, label.textRange.endOffset, "")
                 super.visitThisExpression(expression)
             }
         })
-        if (edits.isEmpty()) null else Change(edits.sortedBy(Edit::start))
+        if (edits.isEmpty()) null else KotlinChange(edits.sortedBy(KotlinEdit::start))
     }
 
     /**
@@ -543,7 +541,7 @@ object KotlinInline {
      * receiver (the reference shortener's `this@foo.baz()` to `baz()`): what to leave out, by file, and for each, where
      * the name is, what it names and where what the receiver is bound to is declared.
      */
-    private class LabelledReceiver(val edit: Edit, val name: Int, val names: String, val bound: Int)
+    private class LabelledReceiver(val edit: KotlinEdit, val name: Int, val names: String, val bound: Int)
 
     private fun labelledReceivers(module: List<KotlinAnalysis.Resolved>, written: List<List<IntRange>>): List<List<LabelledReceiver>> = module.mapIndexed { i, resolved ->
         val ranges = written.getOrNull(i).orEmpty()
@@ -558,7 +556,7 @@ object KotlinInline {
                 if (receiver != null && name != null && seen(resolved, name) && (receiver.getTargetLabel() == null || member(resolved, name)) && ranges.any { expression.textRange.startOffset >= it.first && expression.textRange.endOffset <= it.last + 1 }) {
                     val names = described(resolved, name)
                     val bound = resolved.thisBound[receiver]?.let(::declaredAt)
-                    if (names != null && bound != null) out += LabelledReceiver(Edit(receiver.textRange.startOffset, selector!!.textRange.startOffset, ""), selector.textRange.startOffset, names, bound)
+                    if (names != null && bound != null) out += LabelledReceiver(KotlinEdit(receiver.textRange.startOffset, selector!!.textRange.startOffset, ""), selector.textRange.startOffset, names, bound)
                 }
                 super.visitDotQualifiedExpression(expression)
             }
@@ -597,7 +595,7 @@ object KotlinInline {
     }
 
     /** Of [candidates] in the texts made, the ones that, left out in [again] (the texts with all of them left out), name the same on the same receiver. */
-    private fun keptOut(again: List<KotlinAnalysis.Resolved>, candidates: List<List<LabelledReceiver>>, changes: List<Change?>): List<List<LabelledReceiver>> = candidates.mapIndexed { i, list ->
+    private fun keptOut(again: List<KotlinAnalysis.Resolved>, candidates: List<List<LabelledReceiver>>, changes: List<KotlinChange?>): List<List<LabelledReceiver>> = candidates.mapIndexed { i, list ->
         list.filter { c ->
             val at = moved(c.name..c.name, changes[i]).first
             val leaf = again[i].file.findElementAt(at) ?: return@filter false
@@ -666,7 +664,7 @@ object KotlinInline {
     }
 
     /** Where [range] of a text is once [change] is made to it: what a change replaces part of it grows it to the change's text. */
-    private fun moved(range: IntRange, change: Change?): IntRange {
+    private fun moved(range: IntRange, change: KotlinChange?): IntRange {
         if (change == null) return range
         fun at(position: Int, end: Boolean): Int {
             var delta = 0
@@ -683,7 +681,7 @@ object KotlinInline {
         val declaration = target.declaration
         val home = module[target.file]
         val factory = KtPsiFactory(declaration.project, markGenerated = false)
-        val edits = module.map { ArrayList<Edit>() }
+        val edits = module.map { ArrayList<KotlinEdit>() }
         val imports = module.map { LinkedHashSet<org.jetbrains.kotlin.name.FqName>() }
         val aliasImports = module.map { LinkedHashSet<String>() }
         val deletedImports = module.map { ArrayList<KtImportDirective>() }
@@ -764,9 +762,9 @@ object KotlinInline {
                     // A function type where it is made nullable, or where it is a function type's receiver, in parentheses.
                     val holder = userType.parent
                     val wrapped = function && (holder is KtNullableType || holder is KtTypeReference && holder.parent is KtFunctionTypeReceiver)
-                    edits[index] += Edit(userType.textRange.startOffset, userType.textRange.endOffset, if (wrapped) "($text)" else text)
+                    edits[index] += KotlinEdit(userType.textRange.startOffset, userType.textRange.endOffset, if (wrapped) "($text)" else text)
                 } else {
-                    edits[index] += Edit(name.textRange.startOffset, name.textRange.endOffset, head ?: continue)
+                    edits[index] += KotlinEdit(name.textRange.startOffset, name.textRange.endOffset, head ?: continue)
                 }
                 // What the type names, imported where the file does not see it.
                 if (cone != null && module[index].file !== home.file) imports[index] += KotlinTypeText(module[index]).also { it.render(cone) }.imports
@@ -919,7 +917,7 @@ object KotlinInline {
                     val block = brace.parent as? KtBlockExpression ?: continue
                     if (block.rBrace !== brace || '\n' !in block.text || edit.start <= block.textRange.startOffset) continue
                     if (edits[i].any { it !== edit && it.start == edit.end }) continue
-                    edits[i] += Edit(edit.end, edit.end, "\n" + KotlinIntentions.indentOf(block.parent as? KtElement ?: block))
+                    edits[i] += KotlinEdit(edit.end, edit.end, "\n" + KotlinIntentions.indentOf(block.parent as? KtElement ?: block))
                 }
             }
             // An import each use of which the inlining replaced at the uses, and which the code put in does not read,
@@ -946,14 +944,14 @@ object KotlinInline {
                 if (list != null && deleted.isNotEmpty() && deleted.size == list.imports.size) {
                     // The list emptied: what it is to import in its place, or it deleted.
                     if (imports[i].isEmpty()) delete(i, list)
-                    else edits[i] += Edit(list.textRange.startOffset, list.textRange.endOffset, imports[i].map { it.asString() }.sorted().joinToString("\n") { "import $it" })
+                    else edits[i] += KotlinEdit(list.textRange.startOffset, list.textRange.endOffset, imports[i].map { it.asString() }.sorted().joinToString("\n") { "import $it" })
                     continue
                 }
                 for (import in deleted) delete(i, import)
                 if (imports[i].isNotEmpty() || aliasImports[i].isNotEmpty()) edits[i] += KotlinIntentions.importLineEdits(module[i].file, imports[i].map { it.asString() } + aliasImports[i])
             }
-            val changes = edits.map { if (it.isEmpty()) null else Change(it.sortedBy(Edit::start)) }
-            val texts = module.indices.map { i -> changes[i]?.let { KotlinIntentions.apply(module[i].file.text, it) } ?: module[i].file.text }
+            val changes = edits.map { if (it.isEmpty()) null else KotlinChange(it.sortedBy(KotlinEdit::start)) }
+            val texts = module.indices.map { i -> changes[i]?.let { KotlinChanges.apply(module[i].file.text, it) } ?: module[i].file.text }
             return Result(changes, texts, null).also { result ->
                 // Each edit's text, where it lands in the text made.
                 result.written = changes.map { change ->
@@ -1049,7 +1047,7 @@ object KotlinInline {
                 importsFor(index, code)
                 // One edit for the whole call, so the lambda's call is the code inlining wrote, and is inlined after.
                 val value = placed(name, reindent(main!!, code.indent, KotlinIntentions.indentOf(name))).single().text
-                edits[index] += Edit(calledOn.textRange.startOffset, calledOn.textRange.endOffset, value + call.text.substring(name.textRange.endOffset - call.textRange.startOffset))
+                edits[index] += KotlinEdit(calledOn.textRange.startOffset, calledOn.textRange.endOffset, value + call.text.substring(name.textRange.endOffset - call.textRange.startOffset))
                 return
             }
             val (ext, disp) = receiversAt(resolved, name)
@@ -1111,7 +1109,7 @@ object KotlinInline {
                     parameter.isVarArg -> varargOf(resolved, parameter, expressions)
                     expressions.isNotEmpty() -> Argument(labelJumps(index, element, expressions.first(), parameter, code).let { argumentText(expressions.first(), code) }, expressions.first(), named = (expressions.first().parent as? KtValueArgument)?.isNamed() == true)
                     // A default value reads the parameters before it, and the receivers, as the call gives them.
-                    else -> parameter.defaultValue?.let { Argument(Code(this, it, it).also { c -> if (c.parameterUses.isEmpty() && c.receiverUses.isEmpty()) typed(it, it.text).takeIf { t -> t != it.text }?.let { t -> c.extra += Edit(it.textRange.startOffset, it.textRange.endOffset, t) } }.texts(ext, disp, arguments.mapValues { a -> a.value.text }, safe = false).second!!, it, default = true) } ?: continue
+                    else -> parameter.defaultValue?.let { Argument(Code(this, it, it).also { c -> if (c.parameterUses.isEmpty() && c.receiverUses.isEmpty()) typed(it, it.text).takeIf { t -> t != it.text }?.let { t -> c.extra += KotlinEdit(it.textRange.startOffset, it.textRange.endOffset, t) } }.texts(ext, disp, arguments.mapValues { a -> a.value.text }, safe = false).second!!, it, default = true) } ?: continue
                 }
             }
             arguments += contextArguments(resolved, name)
@@ -1291,7 +1289,7 @@ object KotlinInline {
          * its parameters' (`{ it: Int -> it }`, `{ -> 1 }`), or with a receiver, it made an anonymous function
          * (`fun Chain.(): Chain { return this }`); null where a type is not known.
          */
-        fun explicitEdits(resolved: KotlinAnalysis.Resolved, lambda: KtLambdaExpression): List<Edit>? {
+        fun explicitEdits(resolved: KotlinAnalysis.Resolved, lambda: KtLambdaExpression): List<KotlinEdit>? {
             val literal = lambda.functionLiteral
             val function = resolved.declarations[literal].orEmpty().firstNotNullOfOrNull { it as? org.jetbrains.kotlin.fir.symbols.impl.FirAnonymousFunctionSymbol }?.fir ?: return null
             val types = KotlinTypeText(resolved)
@@ -1312,18 +1310,18 @@ object KotlinInline {
                     (if (i == statements.lastIndex && returns != "Unit") "return " else "") + reindent(current(statement), KotlinIntentions.indentOf(statement), step)
                 }
                 val type = if (returns == "Unit") "" else ": $returns"
-                return listOf(Edit(lambda.textRange.startOffset, lambda.textRange.endOffset, "fun $receiverType.(${parameters.joinToString(", ")})$type {\n$step${lines.joinToString("\n$step")}\n$base}"))
+                return listOf(KotlinEdit(lambda.textRange.startOffset, lambda.textRange.endOffset, "fun $receiverType.(${parameters.joinToString(", ")})$type {\n$step${lines.joinToString("\n$step")}\n$base}"))
             }
             val brace = literal.lBrace.textRange.endOffset
             if (!literal.hasParameterSpecification()) {
-                val parameter = function.valueParameters.singleOrNull() ?: return if (function.valueParameters.isEmpty()) listOf(Edit(brace, brace, " ->")) else null
-                return listOf(Edit(brace, brace, " it: ${text(parameter.returnTypeRef) ?: return null} ->"))
+                val parameter = function.valueParameters.singleOrNull() ?: return if (function.valueParameters.isEmpty()) listOf(KotlinEdit(brace, brace, " ->")) else null
+                return listOf(KotlinEdit(brace, brace, " it: ${text(parameter.returnTypeRef) ?: return null} ->"))
             }
-            val edits = ArrayList<Edit>()
+            val edits = ArrayList<KotlinEdit>()
             for ((i, parameter) in literal.valueParameters.withIndex()) {
                 if (parameter.typeReference != null || parameter.destructuringDeclaration != null) continue
                 val type = text(function.valueParameters.getOrNull(i)?.returnTypeRef ?: return null) ?: return null
-                edits += Edit(parameter.textRange.endOffset, parameter.textRange.endOffset, ": $type")
+                edits += KotlinEdit(parameter.textRange.endOffset, parameter.textRange.endOffset, ": $type")
             }
             return edits.ifEmpty { null }
         }
@@ -1380,23 +1378,23 @@ object KotlinInline {
                 })
                 loop.parents.forEach { (it as? KtLabeledExpression)?.getLabelName()?.let(taken::add) }
                 val name = unique("loop", taken)
-                edits[index] += Edit(loop.textRange.startOffset, loop.textRange.startOffset, "$name@ ")
+                edits[index] += KotlinEdit(loop.textRange.startOffset, loop.textRange.startOffset, "$name@ ")
                 name
             }
-            for (jump in jumps) edits[index] += Edit(jump.firstChild.textRange.endOffset, jump.firstChild.textRange.endOffset, "@$label")
+            for (jump in jumps) edits[index] += KotlinEdit(jump.firstChild.textRange.endOffset, jump.firstChild.textRange.endOffset, "@$label")
         }
 
         /** The loops [labelJumps] gave a label, and the label. */
         val loopLabels = HashMap<KtLoopExpression, String>()
 
         /** The edits uses inlined before made inside one inlined since, which its texts carry: left out of the change. */
-        val carried: MutableSet<Edit> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+        val carried: MutableSet<KotlinEdit> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
 
         /**
          * [element]'s text with what uses inlined before made in it (a use in a use's receiver or argument, inlined
          * first), as the use's code takes it.
          */
-        fun current(element: PsiElement, more: List<Edit> = emptyList()): String {
+        fun current(element: PsiElement, more: List<KotlinEdit> = emptyList()): String {
             val index = module.indexOfFirst { it.file === element.containingFile }
             if (index < 0) return element.text
             val start = element.textRange.startOffset
@@ -1550,7 +1548,7 @@ object KotlinInline {
                 return
             }
             if (main == null && element.parent is KtBlockExpression && (element.parent.parent !is KtFunctionLiteral || '\n' in element.parent.parent.text)) {
-                out += Edit(element.textRange.startOffset, element.textRange.endOffset, statements.joinToString("\n$here") { reindent(it, indent, here) })
+                out += KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, statements.joinToString("\n$here") { reindent(it, indent, here) })
                 return
             }
             // No value where one is used: Unit, where there is none, dropped. A value with comments before it, a variable's,
@@ -1558,11 +1556,11 @@ object KotlinInline {
             val equals = (element.parent as? KtProperty)?.takeIf { it.initializer === element }?.equalsToken
             val placedMain = when {
                 main != null && equals != null && (main.startsWith("//") || main.startsWith("/*")) ->
-                    listOf(Edit(equals.textRange.endOffset, element.textRange.endOffset, "\n$here    " + reindent(main, indent, "$here    ")))
+                    listOf(KotlinEdit(equals.textRange.endOffset, element.textRange.endOffset, "\n$here    " + reindent(main, indent, "$here    ")))
                 // A statement, which needs no parentheses (and may have comments, which are no expression).
-                main != null && element.parent is KtBlockExpression -> listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, reindent(main, indent, here)))
+                main != null && element.parent is KtBlockExpression -> listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, reindent(main, indent, here)))
                 main != null -> placed(element, reindent(main, indent, inCondition(element)?.let { "$here    " } ?: here))
-                else -> listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, ""))
+                else -> listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, ""))
             }
             if (statements.isEmpty()) {
                 out += placedMain
@@ -1589,7 +1587,7 @@ object KotlinInline {
                             if (s === host) statements.map { reindent(it, indent, lstep) } + listOfNotNull(inner.toString().takeIf { it.isNotBlank() }) else listOf(s.text)
                         }
                         val (from, to) = lambdaInside(literal)
-                        out += Edit(from, to, "\n$lstep" + all.joinToString("\n$lstep") + "\n$lbase")
+                        out += KotlinEdit(from, to, "\n$lstep" + all.joinToString("\n$lstep") + "\n$lbase")
                         return
                     }
                     // A class keeps a blank line before it, as the formatter puts one there.
@@ -1597,7 +1595,7 @@ object KotlinInline {
                     val before = statements.map { reindent(it, indent, base) }
                     val text = if (host is KtClassOrObject && before.isNotEmpty() && kept.isNotEmpty()) before.joinToString("\n$base") + "\n\n$base" + kept.single()
                         else (before + kept).joinToString("\n$base")
-                    out += Edit(start, host.textRange.endOffset, text)
+                    out += KotlinEdit(start, host.textRange.endOffset, text)
                 }
                 Host.RUN -> {
                     // The value the block ends on, with no parentheses its place outside the block would want (`run { …; 33 + 33 }`).
@@ -1609,7 +1607,7 @@ object KotlinInline {
                     val parameter = host.parent as? KtParameter
                     val list = parameter?.parent as? KtParameterList
                     val close = if (list != null && list.parameters.lastOrNull() === parameter && parameter.nextSibling === list.rightParenthesis) "\n${KotlinIntentions.indentOf(list)}" else ""
-                    out += Edit(start, host.textRange.endOffset, (if (delegated) "run({\n$step$body\n$base})" else "run {\n$step$body\n$base}") + close)
+                    out += KotlinEdit(start, host.textRange.endOffset, (if (delegated) "run({\n$step$body\n$base})" else "run {\n$step$body\n$base}") + close)
                 }
                 Host.BRANCH -> {
                     // A branch made a block, its brace on the line of what it belongs to.
@@ -1618,7 +1616,7 @@ object KotlinInline {
                     val ostep = "$obase    "
                     val body = (statements.map { reindent(it, indent, ostep) } + listOfNotNull(reindent(inner.toString(), base, ostep).takeIf { it.isNotBlank() })).joinToString("\n$ostep")
                     val blank = PsiTreeUtil.prevLeaf(host) as? PsiWhiteSpace
-                    out += Edit(blank?.textRange?.startOffset ?: start, host.textRange.endOffset, " {\n$ostep$body\n$obase}")
+                    out += KotlinEdit(blank?.textRange?.startOffset ?: start, host.textRange.endOffset, " {\n$ostep$body\n$obase}")
                 }
                 Host.BODY -> {
                     val function = host.parent as KtDeclarationWithBody
@@ -1631,7 +1629,7 @@ object KotlinInline {
                     val from = (function as? KtCallableDeclaration)?.typeReference ?: (function as? KtFunction)?.valueParameterList
                         ?: function.equalsToken?.let { PsiTreeUtil.prevLeaf(it)?.let { l -> if (l is PsiWhiteSpace) PsiTreeUtil.prevLeaf(l) else l } } ?: host
                     val type = if (!unit && function is KtNamedFunction && function.typeReference == null) returnTypeText(module[index], function)?.let { ": $it" } ?: "" else ""
-                    out += Edit(from.textRange.endOffset, host.textRange.endOffset, "$type {\n$fstep$body\n$fbase}")
+                    out += KotlinEdit(from.textRange.endOffset, host.textRange.endOffset, "$type {\n$fstep$body\n$fbase}")
                 }
             }
         }
@@ -1657,11 +1655,11 @@ object KotlinInline {
         fun nullTyped(code: Code, type: String?) {
             val main = code.main ?: return
             if (type == null || type == "Nothing?" || main.node.elementType != org.jetbrains.kotlin.KtNodeTypes.NULL) return
-            code.extra += Edit(main.textRange.startOffset, main.textRange.endOffset, "null as $type")
+            code.extra += KotlinEdit(main.textRange.startOffset, main.textRange.endOffset, "null as $type")
         }
 
         /** The edits that put [text] in place of [old]: parenthesised where what is around it needs, in a string as its entries or braced. */
-        fun placed(old: KtExpression, given: String): List<Edit> {
+        fun placed(old: KtExpression, given: String): List<KotlinEdit> {
             val parent = old.parent
             if (parent is KtStringTemplateEntryWithExpression) return intoTemplate(parent, given)
             val first = factory.createExpression(given)
@@ -1671,9 +1669,9 @@ object KotlinInline {
             // A sign after an operator written against it (`5-x` given `-y`): the operator spaced, as the formatter writes it (`5 - -y`).
             if (parent is KtBinaryExpression && parent.right === old && wrapped.firstOrNull().let { it == '-' || it == '+' } && parent.left != null &&
                 parent.operationReference.text.last() == wrapped.first() && old.prevSibling !is PsiWhiteSpace) {
-                return listOf(Edit(parent.left!!.textRange.endOffset, old.textRange.endOffset, " ${parent.operationReference.text} $wrapped"))
+                return listOf(KotlinEdit(parent.left!!.textRange.endOffset, old.textRange.endOffset, " ${parent.operationReference.text} $wrapped"))
             }
-            return listOf(Edit(old.textRange.startOffset, old.textRange.endOffset, wrapped))
+            return listOf(KotlinEdit(old.textRange.startOffset, old.textRange.endOffset, wrapped))
         }
 
         /**
@@ -1741,8 +1739,8 @@ object KotlinInline {
         }
 
         /** Puts [text] in place of the expression of a string's [entry] (`replacedWithStringTemplate`, and `${x}` made `$x`). */
-        fun intoTemplate(entry: KtStringTemplateEntryWithExpression, text: String): List<Edit> {
-            val out = ArrayList<Edit>()
+        fun intoTemplate(entry: KtStringTemplateEntryWithExpression, text: String): List<KotlinEdit> {
+            val out = ArrayList<KotlinEdit>()
             val parsed = factory.createExpression(text)
             val template = entry.parent as KtStringTemplateExpression
             if (parsed is KtStringTemplateExpression && template.firstChild.text == parsed.firstChild.text) {
@@ -1752,14 +1750,14 @@ object KotlinInline {
                 var written = inner
                 val prev = entry.prevSibling as? KtSimpleNameStringTemplateEntry
                 if (prev != null && inner.isNotEmpty() && Character.isJavaIdentifierPart(inner[0])) {
-                    out += Edit(prev.textRange.startOffset, prev.textRange.endOffset, "\${${prev.expression?.text}}")
+                    out += KotlinEdit(prev.textRange.startOffset, prev.textRange.endOffset, "\${${prev.expression?.text}}")
                 }
                 val last = entries.lastOrNull() as? KtSimpleNameStringTemplateEntry
                 val following = entry.nextSibling?.text?.firstOrNull()
                 if (last != null && following != null && Character.isJavaIdentifierPart(following)) {
                     written = inner.dropLast(last.textLength) + "\${${last.expression?.text}}"
                 }
-                out += Edit(entry.textRange.startOffset, entry.textRange.endOffset, written)
+                out += KotlinEdit(entry.textRange.startOffset, entry.textRange.endOffset, written)
                 return out
             }
             val following = entry.nextSibling?.text?.firstOrNull()
@@ -1768,7 +1766,7 @@ object KotlinInline {
             // One of more than one line on lines of its own between the braces, indented, as the formatter puts it.
             val here = KotlinIntentions.indentOf(entry.parent as KtElement)
             val braced = if ('\n' in text) "\${\n$here    ${text.replace("\n", "\n    ")}\n$here}" else "\${$text}"
-            out += Edit(entry.textRange.startOffset, entry.textRange.endOffset, if (bare) "$$text" else braced)
+            out += KotlinEdit(entry.textRange.startOffset, entry.textRange.endOffset, if (bare) "$$text" else braced)
             return out
         }
 
@@ -1821,7 +1819,7 @@ object KotlinInline {
             val right = subjectOf?.rightParenthesis
             if (subjectOf != null && left != null && right != null && subjectOf.subjectExpression?.let { KtPsiUtil.safeDeparenthesize(it) } === element) {
                 val from = (left.prevSibling as? PsiWhiteSpace)?.textRange?.startOffset ?: left.textRange.startOffset
-                edits[index] += Edit(from, right.textRange.endOffset, "")
+                edits[index] += KotlinEdit(from, right.textRange.endOffset, "")
                 return
             }
             // A lambda's one statement: the lambda left empty, `{ }`.
@@ -1829,7 +1827,7 @@ object KotlinInline {
             val literal = block?.parent as? KtFunctionLiteral
             if (literal != null && block.statements.singleOrNull() === element) {
                 val (from, to) = lambdaInside(literal)
-                edits[index] += Edit(from, to, if ('\n' in literal.text) "\n" + KotlinIntentions.indentOf(literal) else " ")
+                edits[index] += KotlinEdit(from, to, if ('\n' in literal.text) "\n" + KotlinIntentions.indentOf(literal) else " ")
                 return
             }
             delete(index, element)
@@ -1848,20 +1846,20 @@ object KotlinInline {
             else if ((declaration.parent as? KtWhenExpression)?.subjectVariable === declaration) {
                 // A `when`'s subject variable: its value the subject (`when (s.length)`).
                 val value = (declaration as KtProperty).initializer!!
-                edits[target.file] += Edit(declaration.textRange.startOffset, declaration.textRange.endOffset, current(value))
+                edits[target.file] += KotlinEdit(declaration.textRange.startOffset, declaration.textRange.endOffset, current(value))
             }
             else delete(target.file, declaration)
             // A member deleted reformats its class, which takes the blank lines that begin the file before it, as the formatter does.
             val top = declaration.parents.lastOrNull { it.parent is KtFile } as? KtClassOrObject
             val lead = top?.prevSibling as? PsiWhiteSpace
-            if (top != null && top !== declaration && lead != null && lead.textRange.startOffset == 0) edits[target.file] += Edit(0, lead.textRange.endOffset, "")
+            if (top != null && top !== declaration && lead != null && lead.textRange.startOffset == 0) edits[target.file] += KotlinEdit(0, lead.textRange.endOffset, "")
             for ((index, member) in overrides()) {
                 val modifiers = member.modifierList ?: continue
                 val overridden = overriddenInModule(member)
                 for (keyword in listOf(KtTokens.FINAL_KEYWORD, KtTokens.OVERRIDE_KEYWORD)) {
                     val token = modifiers.getModifier(keyword) ?: continue
                     val end = (PsiTreeUtil.nextLeaf(token) as? PsiWhiteSpace)?.textRange?.endOffset ?: token.textRange.endOffset
-                    edits[index] += Edit(token.textRange.startOffset, end, if (keyword == KtTokens.OVERRIDE_KEYWORD && overridden && !member.hasModifier(KtTokens.OPEN_KEYWORD)) "open " else "")
+                    edits[index] += KotlinEdit(token.textRange.startOffset, end, if (keyword == KtTokens.OVERRIDE_KEYWORD && overridden && !member.hasModifier(KtTokens.OPEN_KEYWORD)) "open " else "")
                 }
             }
         }
@@ -1926,21 +1924,21 @@ object KotlinInline {
             val end = last.textRange.endOffset
             when {
                 // At the file's start the blank before it stays as it is.
-                prev != null && next != null && prev.textRange.startOffset == 0 && prev.parent is KtFile -> out += Edit(element.textRange.startOffset, next.textRange.endOffset, "")
+                prev != null && next != null && prev.textRange.startOffset == 0 && prev.parent is KtFile -> out += KotlinEdit(element.textRange.startOffset, next.textRange.endOffset, "")
                 // The one member of a body on one line: `{}`.
                 prev != null && next != null && '\n' !in prev.text && '\n' !in next.text &&
                     prev.prevSibling?.node?.elementType == KtTokens.LBRACE && next.nextSibling?.node?.elementType == KtTokens.RBRACE ->
-                    out += Edit(prev.textRange.startOffset, next.textRange.endOffset, "")
+                    out += KotlinEdit(prev.textRange.startOffset, next.textRange.endOffset, "")
                 prev != null && next != null -> {
                     // The more blank lines of those around it, but before a closing brace or the end those before it.
                     val closing = next.nextSibling == null || next.nextSibling.node.elementType == KtTokens.RBRACE
                     val breaks = minOf(3, if (closing) prev.text.count { it == '\n' } else maxOf(prev.text.count { it == '\n' }, next.text.count { it == '\n' }))
                     val blank = if (breaks == 0) next.text else "\n".repeat(breaks) + next.text.substringAfterLast('\n')
-                    out += Edit(prev.textRange.startOffset, next.textRange.endOffset, blank)
+                    out += KotlinEdit(prev.textRange.startOffset, next.textRange.endOffset, blank)
                 }
-                prev != null -> out += Edit(prev.textRange.startOffset, end, "")
-                next != null -> out += Edit(element.textRange.startOffset, next.textRange.endOffset, "")
-                else -> out += Edit(element.textRange.startOffset, end, "")
+                prev != null -> out += KotlinEdit(prev.textRange.startOffset, end, "")
+                next != null -> out += KotlinEdit(element.textRange.startOffset, next.textRange.endOffset, "")
+                else -> out += KotlinEdit(element.textRange.startOffset, end, "")
             }
         }
 
@@ -2032,7 +2030,7 @@ object KotlinInline {
      */
     private class Code(val inliner: Inliner, val body: KtExpression?, val main: KtExpression?, val statements: List<KtExpression> = emptyList()) {
         /** Edits made to the code at every use, besides its receivers and parameters. */
-        val extra = ArrayList<Edit>()
+        val extra = ArrayList<KotlinEdit>()
 
         val indent = KotlinIntentions.indentOf(main ?: statements.firstOrNull() ?: (body as? KtBlockExpression)?.statements?.firstOrNull() ?: body!!)
         private val parts: List<KtExpression> = statements + listOfNotNull(main)
@@ -2233,15 +2231,15 @@ object KotlinInline {
          * The edit that puts the lambda [argument] in place of [name], the last argument of a call, after the call's
          * parentheses (`moveLambdaOutsideParentheses`, as `InlinePostProcessor` moves it), or null where it is not that.
          */
-        private fun trailingLambda(name: KtSimpleNameExpression, argument: String): Edit? {
+        private fun trailingLambda(name: KtSimpleNameExpression, argument: String): KotlinEdit? {
             val value = name.parent as? KtValueArgument ?: return null
             val list = value.parent as? KtValueArgumentList ?: return null
             val call = list.parent as? KtCallExpression ?: return null
             if (value.isNamed() || value.getSpreadElement() != null || list.arguments.lastOrNull() !== value || call.lambdaArguments.isNotEmpty()) return null
             if (inliner.factory.createExpression(argument) !is KtLambdaExpression || !functionExpected(inliner.home, call, name)) return null
             val previous = list.arguments.getOrNull(list.arguments.size - 2)
-            return if (previous == null) Edit(list.textRange.startOffset, list.textRange.endOffset, " $argument")
-            else Edit(previous.textRange.endOffset, list.textRange.endOffset, ") $argument")
+            return if (previous == null) KotlinEdit(list.textRange.startOffset, list.textRange.endOffset, " $argument")
+            else KotlinEdit(previous.textRange.endOffset, list.textRange.endOffset, ") $argument")
         }
 
         /** Whether the code is a call on the receiver, which a safe call makes safe (`r?.call()`) as it is. */
@@ -2271,7 +2269,7 @@ object KotlinInline {
          * The edits that write the types the code's calls infer (`insertExplicitTypeArguments`), and its types that name the
          * declaration's type parameters, with [types]' arguments for them; none where a type is not known there.
          */
-        private fun typeEdits(types: Types): List<Edit> {
+        private fun typeEdits(types: Types): List<KotlinEdit> {
             val resolved = inliner.home
             val substitutor = if (types.arguments.isEmpty()) null else org.jetbrains.kotlin.fir.resolve.substitution.substitutorByMap(types.arguments, resolved.session)
             fun known(t: org.jetbrains.kotlin.fir.types.ConeKotlinType): Boolean = when (t) {
@@ -2291,7 +2289,7 @@ object KotlinInline {
                 is org.jetbrains.kotlin.fir.types.ConeClassLikeType -> t.typeArguments.any { a -> ((a as? org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection)?.type ?: (a as? org.jetbrains.kotlin.fir.types.ConeKotlinType))?.let(::mentionsOwn) ?: false }
                 else -> false
             }
-            val out = ArrayList<Edit>()
+            val out = ArrayList<KotlinEdit>()
             for (part in parts) part.accept(object : KtTreeVisitorVoid() {
                 override fun visitCallExpression(call: KtCallExpression) {
                     super.visitCallExpression(call)
@@ -2302,13 +2300,13 @@ object KotlinInline {
                     val count = function.typeParameterSymbols.size
                     if (count == 0 || fir.typeArguments.size != count) return
                     val written = fir.typeArguments.map { a -> ((a as? org.jetbrains.kotlin.fir.types.FirTypeProjectionWithVariance)?.typeRef as? org.jetbrains.kotlin.fir.types.FirResolvedTypeRef)?.coneType?.let(::text) ?: return }
-                    out += Edit(callee.textRange.endOffset, callee.textRange.endOffset, written.joinToString(", ", "<", ">"))
+                    out += KotlinEdit(callee.textRange.endOffset, callee.textRange.endOffset, written.joinToString(", ", "<", ">"))
                 }
 
                 override fun visitTypeReference(reference: KtTypeReference) {
                     val type = resolved.types[reference]
                     if (substitutor != null && type != null && mentionsOwn(type)) {
-                        text(type)?.let { out += Edit(reference.textRange.startOffset, reference.textRange.endOffset, it) }
+                        text(type)?.let { out += KotlinEdit(reference.textRange.startOffset, reference.textRange.endOffset, it) }
                         return
                     }
                     super.visitTypeReference(reference)
@@ -2333,11 +2331,11 @@ object KotlinInline {
             defaults: Set<Any> = emptySet(), named: Set<Any> = emptySet(), elements: Map<Any, List<String>> = emptyMap(), thisKept: Set<KtExpression> = emptySet(),
             boundReferences: Map<Any, String> = emptyMap(), braced: Set<Any> = emptySet(), companions: Map<KtExpression, String> = emptyMap(),
         ): Pair<List<String>, String?> {
-            val edits = ArrayList<Edit>(extra)
-            for ((use, prefix) in companions) edits += Edit(use.textRange.startOffset, use.textRange.startOffset, prefix)
+            val edits = ArrayList<KotlinEdit>(extra)
+            for ((use, prefix) in companions) edits += KotlinEdit(use.textRange.startOffset, use.textRange.startOffset, prefix)
             if (types != null) edits += typeEdits(types)
-            for ((local, name) in renamed) local.nameIdentifier?.textRange?.let { edits += Edit(it.startOffset, it.endOffset, name) }
-            for ((use, local) in localUses) renamed[local]?.let { edits += Edit(use.textRange.startOffset, use.textRange.endOffset, it) }
+            for ((local, name) in renamed) local.nameIdentifier?.textRange?.let { edits += KotlinEdit(it.startOffset, it.endOffset, name) }
+            for ((use, local) in localUses) renamed[local]?.let { edits += KotlinEdit(use.textRange.startOffset, use.textRange.endOffset, it) }
             for (use in receiverUses) {
                 val given = (if (use.extension) extension else dispatch) ?: continue
                 // `this` where a receiver of the code's own is nearer: with its label.
@@ -2346,12 +2344,12 @@ object KotlinInline {
                     val qualified = use.at.parent as? KtDotQualifiedExpression
                     // `this.` before a member, the use's own `this` left out, as the reference shortener leaves it out.
                     if (receiver.text == "this" && qualified is KtDotQualifiedExpression && qualified.receiverExpression === use.at && !(safe && (qualified === main || use.at === (main as? KtQualifiedExpression)?.receiverExpression))) {
-                        edits += Edit(use.at.textRange.startOffset, qualified.selectorExpression?.textRange?.startOffset ?: use.at.textRange.endOffset, "")
+                        edits += KotlinEdit(use.at.textRange.startOffset, qualified.selectorExpression?.textRange?.startOffset ?: use.at.textRange.endOffset, "")
                     } else {
                         edits += inliner.placed(use.at, receiver.text)
                         // `this.call()` on a safe call's receiver: `r?.call()`.
                         val dot = (main as? KtDotQualifiedExpression)?.takeIf { safe && it.receiverExpression === use.at }?.operationTokenNode
-                        if (dot != null) edits += Edit(dot.startOffset, dot.startOffset + dot.textLength, "?.")
+                        if (dot != null) edits += KotlinEdit(dot.startOffset, dot.startOffset + dot.textLength, "?.")
                     }
                 } else if (receiver.text != "this" || use.at in thisKept || safe && main != null && (use.at === main || use.at === (main as? KtQualifiedExpression)?.receiverExpression)) {
                     // A `this` written at the use left out where the code leaves it out, as the reference shortener leaves it, but before a safe call.
@@ -2359,7 +2357,7 @@ object KotlinInline {
                     val written = receiver.written ?: inliner.factory.createExpression(receiver.text)
                     val r = if (KtPsiUtil.areParenthesesNecessary(written, probe.receiverExpression, probe)) "(${receiver.text})" else receiver.text
                     val dot = if (safe && main != null && (use.at === main || use.at === (main as? KtQualifiedExpression)?.receiverExpression)) "?." else "."
-                    edits += Edit(use.at.textRange.startOffset, use.at.textRange.startOffset, "$r$dot")
+                    edits += KotlinEdit(use.at.textRange.startOffset, use.at.textRange.startOffset, "$r$dot")
                 }
             }
             for ((name, parameter) in parameterUses) {
@@ -2371,25 +2369,25 @@ object KotlinInline {
                 val spread = (parent as? KtValueArgument)?.takeIf { it.getSpreadElement() != null }
                 val given = elements[parameter]
                 if (spread != null && given != null) {
-                    edits += Edit(spread.textRange.startOffset, spread.textRange.endOffset, given.joinToString(", "))
+                    edits += KotlinEdit(spread.textRange.startOffset, spread.textRange.endOffset, given.joinToString(", "))
                     continue
                 }
                 val argument = (if (called) explicit[parameter] else null) ?: arguments[parameter] ?: continue
                 // A reference given where the parameter is called: the function it names called (`action(42)` given `::println`: `println(42)`).
                 val reference = if (parent is KtCallExpression && parent.calleeExpression === name) runCatching { inliner.factory.createExpression(argument) }.getOrNull() as? KtCallableReferenceExpression else null
                 if (reference != null && reference.receiverExpression == null) {
-                    edits += Edit(name.textRange.startOffset, name.textRange.endOffset, reference.callableReference.text)
+                    edits += KotlinEdit(name.textRange.startOffset, name.textRange.endOffset, reference.callableReference.text)
                     continue
                 }
                 // One bound to what is before its `::` (`Foo::myToInt` of a companion): called on that (`Foo.myToInt("foo")`).
                 val bound = if (parent is KtCallExpression && parent.calleeExpression === name) boundReferences[parameter] else null
                 if (bound != null) {
-                    edits += Edit(name.textRange.startOffset, name.textRange.endOffset, bound)
+                    edits += KotlinEdit(name.textRange.startOffset, name.textRange.endOffset, bound)
                     continue
                 }
                 val entry = parent as? KtSimpleNameStringTemplateEntry
                 if (entry != null && parameter in braced) {
-                    edits += Edit(entry.textRange.startOffset, entry.textRange.endOffset, "\${$argument}")
+                    edits += KotlinEdit(entry.textRange.startOffset, entry.textRange.endOffset, "\${$argument}")
                     continue
                 }
                 val lambda = trailingLambda(name, argument)
@@ -2399,7 +2397,7 @@ object KotlinInline {
                 val start = part.textRange.startOffset
                 val out = StringBuilder(part.text)
                 // At one offset, what replaces text before what is put in front of it (`i.` before `block` made a lambda).
-                for (e in edits.filter { it.start >= start && it.end <= part.textRange.endOffset }.sortedWith(compareByDescending<Edit> { it.start }.thenByDescending { it.end })) out.replace(e.start - start, e.end - start, e.text)
+                for (e in edits.filter { it.start >= start && it.end <= part.textRange.endOffset }.sortedWith(compareByDescending<KotlinEdit> { it.start }.thenByDescending { it.end })) out.replace(e.start - start, e.end - start, e.text)
                 return out.toString()
             }
             // The arguments of the code's calls given a parameter the use names, and those after it, named
@@ -2460,7 +2458,7 @@ object KotlinInline {
                 val before = edits.filter { it.start == start && it.end == start }.joinToString("") { it.text }
                 edits.removeAll { it.start >= start && it.end <= list.textRange.endOffset }
                 val parentheses = if (inside.isEmpty() && lambdaAfter) "" else "($text)"
-                edits += Edit(start, end, before + parentheses + (if (trailing) " " + written(last!!) else if (inside.isEmpty() && lambdaAfter) " " else ""))
+                edits += KotlinEdit(start, end, before + parentheses + (if (trailing) " " + written(last!!) else if (inside.isEmpty() && lambdaAfter) " " else ""))
             }
             return statements.map { commented(it, textOf(it)) } to main?.let(::textOf)
         }

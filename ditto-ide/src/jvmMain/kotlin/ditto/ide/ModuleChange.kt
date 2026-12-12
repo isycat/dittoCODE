@@ -7,7 +7,7 @@ import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.EditKind
 import ditto.ide.code.Selection
-import ditto.ide.code.kotlin.KotlinIntentions
+import ditto.ide.code.kotlin.KotlinEdit
 import toolkit.ui.model.Edit
 import toolkit.ui.model.SharedStep
 import java.nio.file.Files
@@ -24,12 +24,12 @@ internal object ModuleChange {
      * text is no longer the one worked out on is left as it is, and named in what this gives.
      */
     suspend fun make(
-        documents: CodeDocuments, here: CodeDocument, title: String, files: Map<Path, Pair<String, List<KotlinIntentions.Edit>>>,
+        documents: CodeDocuments, here: CodeDocument, title: String, files: Map<Path, Pair<String, List<KotlinEdit>>>,
         selection: (CodeEditor) -> List<Selection>,
     ): List<String> {
         val skipped = ArrayList<String>()
         val histories = ArrayList<SharedStep.History>()
-        val onDisk = LinkedHashMap<Path, Pair<String, List<KotlinIntentions.Edit>>>()
+        val onDisk = LinkedHashMap<Path, Pair<String, List<KotlinEdit>>>()
         for ((path, change) in files) {
             val (text, edits) = change
             val open = documents.documents.firstOrNull { it.file.path == path }
@@ -57,7 +57,7 @@ internal object ModuleChange {
      * order mark), in its own encoding and line ends, where it still holds [text]; what was written, to undo with the
      * change.
      */
-    private fun write(documents: CodeDocuments, path: Path, text: String, edits: List<KotlinIntentions.Edit>, title: String, skipped: MutableList<String>): WrittenFile? {
+    private fun write(documents: CodeDocuments, path: Path, text: String, edits: List<KotlinEdit>, title: String, skipped: MutableList<String>): WrittenFile? {
         val bytes = runCatching { Files.readAllBytes(path) }.getOrNull() ?: return null
         val read = runCatching { CodeDocuments.decode(bytes) }.getOrNull() ?: return null
         val raw = read.text

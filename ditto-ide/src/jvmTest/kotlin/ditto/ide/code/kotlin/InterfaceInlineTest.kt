@@ -120,7 +120,7 @@ class InterfaceInlineTest {
                 why(assertNotNull(made.why))
                 null
             } else {
-                val text = KotlinIntentions.apply(hud, written.change)
+                val text = KotlinChanges.apply(hud, written.change)
                 assertNull(InterfaceExtract.broken(before, analysed(text)), text)
                 text
             }

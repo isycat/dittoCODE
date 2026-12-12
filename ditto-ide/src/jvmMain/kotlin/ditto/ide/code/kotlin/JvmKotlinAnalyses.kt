@@ -16,8 +16,6 @@ class JvmKotlinAnalyses : KotlinAnalyses {
 
     override suspend fun buildRead(revision: Long) = KotlinColouring.buildRead(revision)
 
-    override suspend fun forget(document: Long) = KotlinColouring.forget(document)
-
     override suspend fun declarationExtensions() = KotlinDialects.declarationExtensions.toList()
 
     override suspend fun definition(document: Long, file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
@@ -43,6 +41,29 @@ class JvmKotlinAnalyses : KotlinAnalyses {
 
     override suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
         KotlinColouring.complete(Path.of(file), text, wordStart, offset, sourceDirectory?.let(Path::of), open.paths())
+
+    override suspend fun intentions(document: Long, text: String, offset: Int, file: String?, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.intentions(document, text, offset, file?.let(Path::of), sourceDirectory?.let(Path::of), open.paths())?.let { found ->
+            val listed = java.util.concurrent.ConcurrentHashMap<Long, KotlinIntentions.Action>()
+            fun named(action: KotlinIntentions.Action): KotlinAction {
+                val id = nextAction.incrementAndGet()
+                listed[id] = action
+                return KotlinAction(id, action.text, action.kind, action.choose?.let { KotlinActionChoice(it.title, it.actions.map(::named)) })
+            }
+            found.map(::named).also { offered[document] = listed }
+        }
+
+    override suspend fun change(action: Long): KotlinChange? =
+        offered.values.firstNotNullOfOrNull { it[action] }?.let { KotlinColouring.change(it) }
+
+    override suspend fun forget(document: Long) {
+        offered.remove(document)
+        KotlinColouring.forget(document)
+    }
+
+    /** The actions each document was offered last, by their ids. */
+    private val offered = java.util.concurrent.ConcurrentHashMap<Long, Map<Long, KotlinIntentions.Action>>()
+    private val nextAction = java.util.concurrent.atomic.AtomicLong()
 
     private fun KotlinColouring.Uses.named() = KotlinUses(
         name, byFile.mapKeys { it.key.toString() }, declared.mapKeys { it.key.toString() }, texts.mapKeys { it.key.toString() },

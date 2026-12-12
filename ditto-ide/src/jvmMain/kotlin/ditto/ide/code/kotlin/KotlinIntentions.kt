@@ -49,18 +49,12 @@ import toolkit.text.loc
  * where the caret is within the action's ranges of that element and the analysis allows it, and applied as edits.
  */
 object KotlinIntentions {
-    /** Whether an action fixes an error, fixes what an inspection found, or is an intention. */
-    enum class Kind { ERROR_FIX, INSPECTION_FIX, INTENTION }
-
-    /** Text from [start] to just before [end] (of the analysed text) put as [text]. */
-    class Edit(val start: Int, val end: Int, val text: String)
-
     /**
      * An action offered: its [text] in the list, its [family], its [kind]; [change] works out its edits, and where the
-     * caret goes after them ([Change.caret], or null for the caret moved with the edits).
+     * caret goes after them ([KotlinChange.caret], or null for the caret moved with the edits).
      */
     class Action(
-        val text: String, val family: SourceText, val kind: Kind, val change: () -> Change, val priority: Priority = Priority.NORMAL,
+        val text: String, val family: SourceText, val kind: KotlinActionKind, val change: () -> KotlinChange, val priority: Priority = Priority.NORMAL,
         /** Where the action asks which of its own to take (`ModCommand.chooseAction`): the list's title and those actions. */
         val choose: Choice? = null,
     )
@@ -70,12 +64,6 @@ object KotlinIntentions {
 
     /** Where an action stands among its kind's (IntelliJ's `PriorityAction.Priority`). */
     enum class Priority { TOP, HIGH, NORMAL, LOW, BOTTOM }
-
-    class Change(
-        val edits: List<Edit>, val caret: Int? = null,
-        /** Where the action began, in the analysed text, and where the text it made ends, in the text made: a caret anywhere but at [anchor] goes to [end] (null: the caret moves with the edits). */
-        val anchor: Int? = null, val end: Int? = null,
-    )
 
     /** The actions for the caret at [offset] of [resolved]'s file, in the order IntelliJ lists them. */
     fun at(resolved: KotlinAnalysis.Resolved, offset: Int): List<Action> {
@@ -92,45 +80,10 @@ object KotlinIntentions {
         return out.sortedWith(compareBy<Action> { it.kind.ordinal }.thenBy { it.priority.ordinal }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.text })
     }
 
-    /** Applies [change] to [text]: the text it makes. */
-    fun apply(text: String, change: Change): String {
-        val out = StringBuilder(text)
-        for (edit in change.edits.sortedByDescending { it.start }) out.replace(edit.start, edit.end, edit.text)
-        return out.toString()
-    }
-
-    /**
-     * Where [caret] stands after [change], where the action does not put it: moved with the text, as a caret moves when
-     * IntelliJ applies the action's changes (before what is put where it stands; inside what changes, where it was, as
-     * far as the new text reaches).
-     */
-    fun caretAfter(text: String, change: Change, caret: Int): Int {
-        change.caret?.let { return it }
-        if (change.anchor != null && change.end != null) return if (caret == change.anchor) caret else change.end
-        var at = caret
-        for (edit in change.edits.sortedByDescending { it.start }) {
-            // Only what differs moves the caret: the edit less what it keeps at its ends.
-            val old = text.substring(edit.start, edit.end)
-            var prefix = 0
-            while (prefix < old.length && prefix < edit.text.length && old[prefix] == edit.text[prefix]) prefix++
-            var suffix = 0
-            while (suffix < old.length - prefix && suffix < edit.text.length - prefix && old[old.length - 1 - suffix] == edit.text[edit.text.length - 1 - suffix]) suffix++
-            val start = edit.start + prefix
-            val end = edit.end - suffix
-            val inserted = edit.text.length - prefix - suffix
-            at = when {
-                at <= start -> at
-                at >= end -> at + inserted - (end - start)
-                else -> minOf(at, start + inserted)
-            }
-        }
-        return at
-    }
-
     /** One action of IntelliJ's, on elements of [type]. */
     internal abstract class Intention<E : PsiElement>(private val type: Class<E>) {
         abstract val family: SourceText
-        open val kind: Kind = Kind.INTENTION
+        open val kind: KotlinActionKind = KotlinActionKind.INTENTION
 
         /** Where the search up from the caret stops (`stopSearchAt`): a block, unless the action says otherwise. */
         open fun stopAt(element: PsiElement): Boolean = element is KtBlockExpression
@@ -186,7 +139,7 @@ object KotlinIntentions {
             return null
         }
 
-        fun action(text: String, priority: Priority = Priority.NORMAL, change: () -> Change) = Action(text, family, kind, change, priority)
+        fun action(text: String, priority: Priority = Priority.NORMAL, change: () -> KotlinChange) = Action(text, family, kind, change, priority)
     }
 
     /** What the analysis says of calls, for the actions. */
@@ -345,17 +298,17 @@ object KotlinIntentions {
     }
 
     /** `NamedArgumentUtils.addArgumentName`: [argument] as `name = value`, a `/* name = */` comment before it dropped. */
-    internal fun namedArgument(argument: KtValueArgument, name: String): List<Edit> {
+    internal fun namedArgument(argument: KtValueArgument, name: String): List<KotlinEdit> {
         val expression = argument.getArgumentExpression() ?: return emptyList()
-        val edits = ArrayList<Edit>()
+        val edits = ArrayList<KotlinEdit>()
         var previous = argument.prevSibling
         while (previous is PsiWhiteSpace) previous = previous.prevSibling
         if (previous is PsiComment && Regex("""/\*\s*$name\s*=\s*\*/""").matches(previous.text)) {
             // The comment goes with the white space after it, as the PSI loses it.
-            edits += Edit(previous.textRange.startOffset, argument.textRange.startOffset, "")
+            edits += KotlinEdit(previous.textRange.startOffset, argument.textRange.startOffset, "")
         }
         val spread = if (argument.isSpread) "*" else ""
-        edits += Edit(argument.textRange.startOffset, argument.textRange.endOffset, "$name = $spread${expression.text}")
+        edits += KotlinEdit(argument.textRange.startOffset, argument.textRange.endOffset, "$name = $spread${expression.text}")
         return edits
     }
 
@@ -375,7 +328,7 @@ object KotlinIntentions {
 
         override fun offer(analysis: Analysis, element: KtValueArgument): Action? {
             val name = analysis.stableNameFor(element) ?: return null
-            return action("Add '{name} =' to argument".loc("name" to name), Priority.LOW) { Change(namedArgument(element, name)) }
+            return action("Add '{name} =' to argument".loc("name" to name), Priority.LOW) { KotlinChange(namedArgument(element, name)) }
         }
     }
 
@@ -399,7 +352,7 @@ object KotlinIntentions {
             if (!function.fir.hasStableParameterNames) return null
             val arguments = element.valueArgumentList?.arguments ?: return null
             val names = arguments.associateWith { analysis.nameForNameable(element, it, function) ?: return null }
-            return action(family.loc) { Change(names.filterKeys { !it.isNamed() }.flatMap { (argument, name) -> namedArgument(argument, name) }) }
+            return action(family.loc) { KotlinChange(names.filterKeys { !it.isNamed() }.flatMap { (argument, name) -> namedArgument(argument, name) }) }
         }
     }
 
@@ -422,7 +375,7 @@ object KotlinIntentions {
             if (!function.fir.hasStableParameterNames) return null
             val arguments = call.valueArgumentList?.arguments ?: return null
             val names = arguments.dropWhile { it !== element }.associateWith { analysis.nameForNameable(call, it, function) ?: return null }
-            return action(family.loc, Priority.LOW) { Change(names.filterKeys { !it.isNamed() }.flatMap { (argument, name) -> namedArgument(argument, name) }) }
+            return action(family.loc, Priority.LOW) { KotlinChange(names.filterKeys { !it.isNamed() }.flatMap { (argument, name) -> namedArgument(argument, name) }) }
         }
     }
 
@@ -444,7 +397,7 @@ object KotlinIntentions {
             // Found, but with no label to name it has no presentation.
             val label = labelOf(element)?.takeIf { it != "suspend" }?.quoteIfNeeded() ?: return NONE
             return action("Add 'return@{label}'".loc("label" to label), Priority.LOW) {
-                Change(listOf(Edit(last.textRange.startOffset, last.textRange.startOffset, "return@$label ")))
+                KotlinChange(listOf(KotlinEdit(last.textRange.startOffset, last.textRange.startOffset, "return@$label ")))
             }
         }
 
@@ -502,7 +455,7 @@ object KotlinIntentions {
                 }
                 val newLeft = swapped(element.left!!)
                 // The caret at the operator, where it stood.
-                Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, newLeft + " " + converted + " " + swapped(element.right!!))), element.textRange.startOffset + newLeft.length + 1)
+                KotlinChange(listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, newLeft + " " + converted + " " + swapped(element.right!!))), element.textRange.startOffset + newLeft.length + 1)
             }
         }
 
@@ -567,9 +520,9 @@ object KotlinIntentions {
                 val parens = chain.parent as? org.jetbrains.kotlin.psi.KtParenthesizedExpression
                 val negation = parens?.parent as? org.jetbrains.kotlin.psi.KtPrefixExpression
                 if (parens != null && parens.expression === chain && negation != null && negation.operationToken == KtTokens.EXCL) {
-                    Change(listOf(Edit(negation.textRange.startOffset, negation.textRange.endOffset, joined)))
+                    KotlinChange(listOf(KotlinEdit(negation.textRange.startOffset, negation.textRange.endOffset, joined)))
                 } else {
-                    Change(listOf(Edit(chain.textRange.startOffset, chain.textRange.endOffset, "!($joined)")))
+                    KotlinChange(listOf(KotlinEdit(chain.textRange.startOffset, chain.textRange.endOffset, "!($joined)")))
                 }
             }
         }
@@ -624,7 +577,7 @@ object KotlinIntentions {
             val whole = topmost(element)
             if (!isString(analysis, whole)) return null
             return action("Convert concatenation to template".loc) {
-                Change(listOf(Edit(whole.textRange.startOffset, whole.textRange.endOffset, template(whole))))
+                KotlinChange(listOf(KotlinEdit(whole.textRange.startOffset, whole.textRange.endOffset, template(whole))))
             }
         }
 
@@ -740,7 +693,7 @@ object KotlinIntentions {
                 (analysis.typeOf(e) as? org.jetbrains.kotlin.fir.types.ConeClassLikeType)?.lookupTag?.classId == org.jetbrains.kotlin.name.StandardClassIds.String
             } == true
             if (opensWithValue && !string || parts.size == 1 && opensWithValue) parts.add(0, "\"\"")
-            Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, parts.joinToString(" + "))))
+            KotlinChange(listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, parts.joinToString(" + "))))
         }
 
         /** Whether [e] must stand in parentheses as an operand of `+`: what binds looser than it does. */
@@ -786,7 +739,7 @@ object KotlinIntentions {
                     text.append(head).append(body)
                 }
                 // The caret moves with the text, where it was.
-                Change(placed.change(text.toString()).edits)
+                KotlinChange(placed.change(text.toString()).edits)
             }
         }
 
@@ -853,7 +806,7 @@ object KotlinIntentions {
             }
             rest?.let { entries += "else -> ${shifted(it, 4)}" }
             val text = "when {\n" + entries.joinToString("") { "$indent    $it\n" } + "$indent}"
-            Change(placed.change(text).edits)
+            KotlinChange(placed.change(text).edits)
         }
     }
 
@@ -888,7 +841,7 @@ object KotlinIntentions {
                 val indent = indentOf(element)
                 val text = if (local) "$head {\n$indent    $rest\n$indent}" else "$head { $rest }"
                 // The caret stays where the action began, or goes to the end of what it makes.
-                Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, text)), anchor = element.textRange.startOffset, end = element.textRange.startOffset + text.length)
+                KotlinChange(listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, text)), anchor = element.textRange.startOffset, end = element.textRange.startOffset + text.length)
             }
         }
     }
@@ -961,12 +914,12 @@ object KotlinIntentions {
                 val safe = initializer is org.jetbrains.kotlin.psi.KtCallExpression || initializer is org.jetbrains.kotlin.psi.KtNameReferenceExpression ||
                     initializer is org.jetbrains.kotlin.psi.KtQualifiedExpression || initializer is org.jetbrains.kotlin.psi.KtParenthesizedExpression ||
                     initializer is org.jetbrains.kotlin.psi.KtConstantExpression || initializer is org.jetbrains.kotlin.psi.KtStringTemplateExpression
-                val edits = ArrayList<Edit>()
+                val edits = ArrayList<KotlinEdit>()
                 val scope = (if (safe) "" else ")") + ".$function {\n$lines\n$indent}"
-                if (!safe) edits += Edit(initializer.textRange.startOffset, initializer.textRange.startOffset, "(")
-                edits += Edit(initializer.textRange.endOffset, end, scope)
+                if (!safe) edits += KotlinEdit(initializer.textRange.startOffset, initializer.textRange.startOffset, "(")
+                edits += KotlinEdit(initializer.textRange.endOffset, end, scope)
                 // Where the declaration began; the end of what the initializer is made.
-                Change(edits, anchor = declaration.textRange.startOffset, end = initializer.textRange.endOffset + (if (safe) 0 else 1) + scope.length)
+                KotlinChange(edits, anchor = declaration.textRange.startOffset, end = initializer.textRange.endOffset + (if (safe) 0 else 1) + scope.length)
             }
         }
     }
@@ -974,7 +927,7 @@ object KotlinIntentions {
     /** The inspection that flags a concatenation worth a template, and offers the same conversion as its fix. */
     internal object ConcatenationToTemplateFix : Intention<org.jetbrains.kotlin.psi.KtBinaryExpression>(org.jetbrains.kotlin.psi.KtBinaryExpression::class.java) {
         override val family: SourceText = "Convert concatenation to template"
-        override val kind = Kind.INSPECTION_FIX
+        override val kind = KotlinActionKind.INSPECTION_FIX
 
         override fun byPsi(element: org.jetbrains.kotlin.psi.KtBinaryExpression) =
             element.operationToken == KtTokens.PLUS && (element.parent as? org.jetbrains.kotlin.psi.KtBinaryExpression)?.operationToken != KtTokens.PLUS
@@ -982,7 +935,7 @@ object KotlinIntentions {
         override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtBinaryExpression): Action? {
             if (!ConcatenationToTemplate.isString(analysis, element) || !ConcatenationToTemplate.worthSuggesting(element)) return null
             return action("Convert concatenation to template".loc) {
-                Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, ConcatenationToTemplate.template(element))))
+                KotlinChange(listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, ConcatenationToTemplate.template(element))))
             }
         }
     }
@@ -1031,7 +984,7 @@ object KotlinIntentions {
             if (before.withIndex().any { (i, argument) -> i != arguments.indexOf(argument) }) return null
             if (element === vararg) return null
             val text = unnamed(element) ?: return null
-            return action(family.loc) { Change(listOf(Edit(element.textRange.startOffset, element.textRange.endOffset, text))) }
+            return action(family.loc) { KotlinChange(listOf(KotlinEdit(element.textRange.startOffset, element.textRange.endOffset, text))) }
         }
     }
 
@@ -1048,7 +1001,7 @@ object KotlinIntentions {
             val texts = sorted.map { unnamed(it) ?: return null } + rest.map { it.text }
             val open = list.leftParenthesis ?: return null
             val close = list.rightParenthesis ?: return null
-            return action(family.loc) { Change(listOf(Edit(open.textRange.endOffset, close.textRange.startOffset, texts.joinToString(", ")))) }
+            return action(family.loc) { KotlinChange(listOf(KotlinEdit(open.textRange.endOffset, close.textRange.startOffset, texts.joinToString(", ")))) }
         }
     }
 
@@ -1069,9 +1022,9 @@ object KotlinIntentions {
      * [change] with the line break Kotlin's formatter puts before a lambda's or a `when`'s `}` that an edit over several
      * lines leaves on its last line (`lineBreakIfLineBreakInParent`): the formatter takes in the space after what changed.
      */
-    private fun closingBraces(file: PsiFile, change: Change): Change {
+    private fun closingBraces(file: PsiFile, change: KotlinChange): KotlinChange {
         val text = file.text
-        val extra = ArrayList<Edit>()
+        val extra = ArrayList<KotlinEdit>()
         for (edit in change.edits) {
             val lastLine = edit.text.substringAfterLast('\n', "")
             if ('\n' !in edit.text || lastLine.isBlank()) continue
@@ -1083,9 +1036,9 @@ object KotlinIntentions {
                 is org.jetbrains.kotlin.psi.KtWhenExpression -> parent
                 else -> null
             } ?: continue
-            extra += Edit(edit.end, i, "\n" + indentOf(owner))
+            extra += KotlinEdit(edit.end, i, "\n" + indentOf(owner))
         }
-        return if (extra.isEmpty()) change else Change(change.edits + extra, change.caret)
+        return if (extra.isEmpty()) change else KotlinChange(change.edits + extra, change.caret)
     }
 
     /** [element]'s text with its further lines [by] columns further in (or out), as the formatter moves them; a string's lines stay. */
@@ -1141,7 +1094,7 @@ object KotlinIntentions {
      * statement one indent in from the line the construct starts on (as IntelliJ's formatter puts it), each further
      * line of it moved in as far.
      */
-    private fun braced(element: PsiElement, expression: org.jetbrains.kotlin.psi.KtExpression): Edit {
+    private fun braced(element: PsiElement, expression: org.jetbrains.kotlin.psi.KtExpression): KotlinEdit {
         val indent = indentOf(element)
         val inner = expression.text.replace("\n", "\n    ")
         // White space round the branch becomes the single space before the brace (and after it, before `else`).
@@ -1158,7 +1111,7 @@ object KotlinIntentions {
                 outer.nextSibling.takeIf { it is PsiWhiteSpace }?.let { to = it.textRange.endOffset; after = " " }
             }
         }
-        return Edit(from, to, "$before{\n$indent    $inner\n$indent}$after")
+        return KotlinEdit(from, to, "$before{\n$indent    $inner\n$indent}$after")
     }
 
     internal object AddBraces : Intention<KtElement>(KtElement::class.java) {
@@ -1194,7 +1147,7 @@ object KotlinIntentions {
             if (expression is KtBlockExpression) return NONE
             val parent = expression.parent
             val text = if (parent is KtContainerNode) "Add braces to '${describe(parent) ?: return NONE}' statement" else if (parent is org.jetbrains.kotlin.psi.KtWhenEntry) "Add braces to 'when' entry" else return NONE
-            return action(text) { Change(listOf(braced(element, expression))) }
+            return action(text) { KotlinChange(listOf(braced(element, expression))) }
         }
     }
 
@@ -1265,7 +1218,7 @@ object KotlinIntentions {
             val branches = targets(target)
             val text = if (target is org.jetbrains.kotlin.psi.KtIfExpression) "Add braces to all 'if' statements" else "Add braces to all 'when' entries"
             return action(text) {
-                Change(branches.map { branch -> braced(branch.parent as? org.jetbrains.kotlin.psi.KtWhenEntry ?: target, branch) })
+                KotlinChange(branches.map { branch -> braced(branch.parent as? org.jetbrains.kotlin.psi.KtWhenEntry ?: target, branch) })
             }
         }
     }
@@ -1316,7 +1269,7 @@ object KotlinIntentions {
             return action(text) {
                 // The statement in place of the block; the caret at its end where it stood after it, else at its start.
                 val start = block.textRange.startOffset
-                Change(listOf(Edit(start, block.textRange.endOffset, statement.text)), if (after) start + statement.textLength else start)
+                KotlinChange(listOf(KotlinEdit(start, block.textRange.endOffset, statement.text)), if (after) start + statement.textLength else start)
             }
         }
     }
@@ -1341,11 +1294,11 @@ object KotlinIntentions {
     }
 
     /** `import` lines for [imports], each where IntelliJ's import layout puts it among the file's (others, then java, javax, kotlin). */
-    fun importEdits(file: org.jetbrains.kotlin.psi.KtFile, imports: Collection<org.jetbrains.kotlin.name.FqName>): List<Edit> =
+    fun importEdits(file: org.jetbrains.kotlin.psi.KtFile, imports: Collection<org.jetbrains.kotlin.name.FqName>): List<KotlinEdit> =
         importLineEdits(file, imports.map { it.asString() })
 
     /** [importEdits] for what each import names, a name or one with its alias (`a.B as C`), placed in order by it. */
-    internal fun importLineEdits(file: org.jetbrains.kotlin.psi.KtFile, imports: Collection<String>): List<Edit> {
+    internal fun importLineEdits(file: org.jetbrains.kotlin.psi.KtFile, imports: Collection<String>): List<KotlinEdit> {
         if (imports.isEmpty()) return emptyList()
         fun group(fq: String) = when {
             fq.startsWith("java.") -> 1
@@ -1364,11 +1317,11 @@ object KotlinIntentions {
         return placed.map { (after, names) ->
             val lines = names.joinToString("\n") { "import $it" }
             when {
-                after != null -> Edit(after.textRange.endOffset, after.textRange.endOffset, "\n$lines")
-                existing.isNotEmpty() -> Edit(existing.first().textRange.startOffset, existing.first().textRange.startOffset, "$lines\n")
+                after != null -> KotlinEdit(after.textRange.endOffset, after.textRange.endOffset, "\n$lines")
+                existing.isNotEmpty() -> KotlinEdit(existing.first().textRange.startOffset, existing.first().textRange.startOffset, "$lines\n")
                 else -> {
                     val anchor = file.packageDirective?.takeIf { it.textLength > 0 }
-                    if (anchor != null) Edit(anchor.textRange.endOffset, anchor.textRange.endOffset, "\n\n$lines") else Edit(0, 0, "$lines\n\n")
+                    if (anchor != null) KotlinEdit(anchor.textRange.endOffset, anchor.textRange.endOffset, "\n\n$lines") else KotlinEdit(0, 0, "$lines\n\n")
                 }
             }
         }.sortedBy { it.start }
@@ -1406,7 +1359,7 @@ object KotlinIntentions {
                 val imports = if (lambda) emptyList() else importEdits(element.containingKtFile, text.imports)
                 // The caret after the type, in the text as the imports above it move it.
                 val shift = imports.filter { it.start <= at }.sumOf { it.text.length - (it.end - it.start) }
-                Change(imports + Edit(at, at, inserted), at + inserted.length + shift)
+                KotlinChange(imports + KotlinEdit(at, at, inserted), at + inserted.length + shift)
             }
         }
 
@@ -1434,7 +1387,7 @@ object KotlinIntentions {
             val bodyUnit = bodyType.isUnitType()
             val bodyNothing = bodyType.isNothingType() && !bodyType.isMarkedNullable
             return action(family.loc) {
-                val edits = ArrayList<Edit>()
+                val edits = ArrayList<KotlinEdit>()
                 // A return type where none is written (not Unit).
                 var typeText: String? = null
                 if (function != null && !function.hasDeclaredReturnType() && !unit) typeText = text.render(returnType)
@@ -1442,7 +1395,7 @@ object KotlinIntentions {
                 val property = accessor?.parent as? org.jetbrains.kotlin.psi.KtProperty
                 if (property != null && property.typeReference == null) {
                     val anchor = property.nameIdentifier!!.textRange.endOffset
-                    edits += Edit(anchor, anchor, ": " + text.render(returnType))
+                    edits += KotlinEdit(anchor, anchor, ": " + text.render(returnType))
                 }
                 val returns = if (function != null) !unit && !nothing else accessor!!.isGetter
                 val indent = indentOf(element)
@@ -1451,12 +1404,12 @@ object KotlinIntentions {
                     else body.text.replace("\n", "\n    ")
                 val block = if (statement == null) "{\n$indent}" else "{\n$indent    $statement\n$indent}"
                 // From the end of what precedes `=` (the parameters, or the type written) to the body's end.
-                val equals = element.equalsToken ?: return@action Change(emptyList())
+                val equals = element.equalsToken ?: return@action KotlinChange(emptyList())
                 val start = equals.prevSibling?.let { if (it is PsiWhiteSpace) it.textRange.startOffset else equals.textRange.startOffset } ?: equals.textRange.startOffset
                 // The type and the body change apart, as IntelliJ's two changes to the tree do.
-                if (typeText != null) edits += Edit(start, start, ": $typeText")
-                edits += Edit(equals.textRange.startOffset, body.textRange.endOffset, block)
-                Change(importEdits(element.containingKtFile, text.imports) + edits)
+                if (typeText != null) edits += KotlinEdit(start, start, ": $typeText")
+                edits += KotlinEdit(equals.textRange.startOffset, body.textRange.endOffset, block)
+                KotlinChange(importEdits(element.containingKtFile, text.imports) + edits)
             }
         }
     }
@@ -1539,7 +1492,7 @@ object KotlinIntentions {
                     start = e.textRange.startOffset
                     e = e.prevSibling
                 }
-                Change(listOf(Edit(start, typeReference.textRange.endOffset, "")))
+                KotlinChange(listOf(KotlinEdit(start, typeReference.textRange.endOffset, "")))
             }
         }
 
@@ -1720,7 +1673,7 @@ object KotlinIntentions {
             val requireType = value?.let { analysis.resolved.expressionTypes[it] }?.isNothingType() == true
             // A one-line return's fix is the inspection's warning's; the rest are shown as information, an intention at the caret.
             val warning = value is org.jetbrains.kotlin.psi.KtReturnExpression && value.returnedExpression !is org.jetbrains.kotlin.psi.KtWhenExpression && '\n' !in value.text
-            val kind = if (warning) Kind.INSPECTION_FIX else Kind.INTENTION
+            val kind = if (warning) KotlinActionKind.INSPECTION_FIX else KotlinActionKind.INTENTION
             return Action(family, family, kind, {
                 val declared = indentOf(element)
                 val body = returned ?: value
@@ -1750,12 +1703,12 @@ object KotlinIntentions {
                 val text = head + moved + trailing.joinToString("") { " " + it.text }
                 // Without a type, the caret goes to the body, or after comments on lines of their own.
                 val bodyAt = if (ownLines) head.length - inner.length - 1 else head.length
-                val edits = ArrayList<Edit>()
+                val edits = ArrayList<KotlinEdit>()
                 val function = element as? org.jetbrains.kotlin.psi.KtNamedFunction
                 var typeEnd = function?.typeReference?.textRange?.endOffset
                 if (requireType && function != null && !function.hasDeclaredReturnType() && statements.isNotEmpty()) {
                     val at = function.valueParameterList?.textRange?.endOffset ?: block.textRange.startOffset
-                    edits += Edit(at, at, ": Unit")
+                    edits += KotlinEdit(at, at, ": Unit")
                     typeEnd = at + ": Unit".length
                 }
                 // A block on a line of its own (after a comment) leaves `=` there, a continuation indent in.
@@ -1763,15 +1716,15 @@ object KotlinIntentions {
                 val start = block.textRange.startOffset
                 if (before != null && '\n' in before.text) {
                     val lineStart = before.textRange.startOffset + before.text.lastIndexOf('\n') + 1
-                    edits += Edit(lineStart, block.textRange.endOffset, "$declared        $text")
+                    edits += KotlinEdit(lineStart, block.textRange.endOffset, "$declared        $text")
                 } else {
                     // The formatter's space between the parameters and `=`.
-                    edits += Edit(start, block.textRange.endOffset, if (before == null) " $text" else text)
+                    edits += KotlinEdit(start, block.textRange.endOffset, if (before == null) " $text" else text)
                 }
                 // The caret after the type where the function has one, else at the new body.
                 val last = edits.last()
                 val bodyStart = last.start + edits.dropLast(1).sumOf { it.text.length - (it.end - it.start) } + last.text.length - text.length + bodyAt
-                Change(edits, typeEnd ?: bodyStart)
+                KotlinChange(edits, typeEnd ?: bodyStart)
             })
         }
 
@@ -1817,16 +1770,16 @@ object KotlinIntentions {
      * word (after its comments); otherwise it goes after the last annotation, comment or modifier that comes before it in
      * Kotlin's order, the one it takes the place of dropped, and the modifiers are then spaced as the formatter spaces them.
      */
-    internal fun addModifier(owner: org.jetbrains.kotlin.psi.KtModifierListOwner, modifier: org.jetbrains.kotlin.lexer.KtModifierKeywordToken): List<Edit> {
+    internal fun addModifier(owner: org.jetbrains.kotlin.psi.KtModifierListOwner, modifier: org.jetbrains.kotlin.lexer.KtModifierKeywordToken): List<KotlinEdit> {
         val list = owner.modifierList
         if (list == null) {
             val anchor = generateSequence(owner.firstChild) { it.nextSibling }
                 .first { it !is PsiComment && it !is PsiWhiteSpace && it !is org.jetbrains.kotlin.psi.KtContextReceiverList }
-            return listOf(Edit(anchor.textRange.startOffset, anchor.textRange.startOffset, modifier.value + " "))
+            return listOf(KotlinEdit(anchor.textRange.startOffset, anchor.textRange.startOffset, modifier.value + " "))
         }
         if (list.hasModifier(modifier)) return emptyList()
         val replaced = MODIFIERS_TO_REPLACE[modifier]?.firstNotNullOfOrNull { list.getModifier(it) }
-        if (replaced != null && list.firstChild === list.lastChild) return listOf(Edit(replaced.textRange.startOffset, replaced.textRange.endOffset, modifier.value))
+        if (replaced != null && list.firstChild === list.lastChild) return listOf(KotlinEdit(replaced.textRange.startOffset, replaced.textRange.endOffset, modifier.value))
         // The list's words and the space after each, the one replaced gone (keeping a line break that went with it).
         val order = org.jetbrains.kotlin.lexer.KtTokens.MODIFIER_KEYWORDS_ARRAY.indexOf(modifier)
         class Word(val element: PsiElement?, val text: String, var after: String)
@@ -1876,8 +1829,8 @@ object KotlinIntentions {
         }
         val text = words.mapIndexed { i, w -> w.text + if (i < words.lastIndex) w.after.ifEmpty { " " } else "" }.joinToString("")
         // One edit, so the caret before the declaration stays before what is put there.
-        if (outsideText != null && outside != null) return listOf(Edit(list.textRange.startOffset, outside.textRange.endOffset, text + outsideText))
-        return listOf(Edit(list.textRange.startOffset, list.textRange.endOffset, text))
+        if (outsideText != null && outside != null) return listOf(KotlinEdit(list.textRange.startOffset, outside.textRange.endOffset, text + outsideText))
+        return listOf(KotlinEdit(list.textRange.startOffset, list.textRange.endOffset, text))
     }
 
     /** Whether the formatter puts [owner]'s annotations on lines of their own: a class's, a function's or a member property's (not a local's or a parameter's). */
@@ -1902,7 +1855,7 @@ object KotlinIntentions {
             val applicable = owner.hasModifier(org.jetbrains.kotlin.lexer.KtTokens.ENUM_KEYWORD) || ownerModality == org.jetbrains.kotlin.descriptors.Modality.OPEN ||
                 ownerModality == org.jetbrains.kotlin.descriptors.Modality.ABSTRACT || ownerModality == org.jetbrains.kotlin.descriptors.Modality.SEALED
             if (!applicable) return null
-            return action(family.loc, Priority.LOW) { Change(addModifier(element, org.jetbrains.kotlin.lexer.KtTokens.OPEN_KEYWORD)) }
+            return action(family.loc, Priority.LOW) { KotlinChange(addModifier(element, org.jetbrains.kotlin.lexer.KtTokens.OPEN_KEYWORD)) }
         }
     }
 
@@ -1981,18 +1934,18 @@ object KotlinIntentions {
         }
 
         /** The replacement's edits, the caret at its start. */
-        fun change(text: String): Change {
+        fun change(text: String): KotlinChange {
             val start = element.textRange.startOffset
             val end = element.textRange.endOffset
-            val edits = ArrayList<Edit>()
-            if (before != null) edits += Edit(before.first, before.last + 1, "\n$indent")
-            edits += Edit(start, end, text)
-            if (after != null) edits += Edit(after.first, after.last + 1, "\n" + indentOf(lambda!!))
+            val edits = ArrayList<KotlinEdit>()
+            if (before != null) edits += KotlinEdit(before.first, before.last + 1, "\n$indent")
+            edits += KotlinEdit(start, end, text)
+            if (after != null) edits += KotlinEdit(after.first, after.last + 1, "\n" + indentOf(lambda!!))
             rparen?.let { r ->
                 val from = (r.prevSibling as? PsiWhiteSpace)?.textRange?.startOffset ?: r.textRange.startOffset
-                if (from >= end) edits += Edit(from, r.textRange.startOffset, "\n" + indentOf(r.parent))
+                if (from >= end) edits += KotlinEdit(from, r.textRange.startOffset, "\n" + indentOf(r.parent))
             }
-            return Change(edits, if (before != null) before.first + 1 + indent.length else start)
+            return KotlinChange(edits, if (before != null) before.first + 1 + indent.length else start)
         }
     }
 
@@ -2021,10 +1974,10 @@ object KotlinIntentions {
                 // (an elvis that jumps: `x = (y ?: return)`); there it is written anew.
                 val assignment = org.jetbrains.kotlin.psi.KtPsiFactory(element.project, markGenerated = false).createExpression("$written = 0") as org.jetbrains.kotlin.psi.KtBinaryExpression
                 if (org.jetbrains.kotlin.psi.KtPsiUtil.areParenthesesNecessary(initializer, assignment.right!!, assignment)) {
-                    return@action Change(importEdits(element.containingKtFile, text.imports) +
-                        Edit(anchor, initializer.textRange.endOffset, typeText + "\n" + indentOf(element) + written + " = (" + initializer.text + ")"))
+                    return@action KotlinChange(importEdits(element.containingKtFile, text.imports) +
+                        KotlinEdit(anchor, initializer.textRange.endOffset, typeText + "\n" + indentOf(element) + written + " = (" + initializer.text + ")"))
                 }
-                Change(importEdits(element.containingKtFile, text.imports) + Edit(anchor, anchor, typeText + "\n" + indentOf(element) + written))
+                KotlinChange(importEdits(element.containingKtFile, text.imports) + KotlinEdit(anchor, anchor, typeText + "\n" + indentOf(element) + written))
             }
         }
     }
@@ -2040,7 +1993,7 @@ object KotlinIntentions {
         (this as? org.jetbrains.kotlin.fir.types.ConeClassLikeType)?.lookupTag?.classId == org.jetbrains.kotlin.name.StandardClassIds.Nothing
 
     /** An element found but offering nothing: the search stops there, as IntelliJ's does where it has no presentation. */
-    internal val NONE = Action("", "", Kind.INTENTION, { Change(emptyList()) })
+    internal val NONE = Action("", "", KotlinActionKind.INTENTION, { KotlinChange(emptyList()) })
 
     private val INTENTIONS: List<Intention<*>> = listOf(
         AddNameToArgument, AddNamesToCallArguments, AddNamesToFollowingArguments, RemoveArgumentName, RemoveAllArgumentNames,

@@ -1,7 +1,5 @@
 package ditto.ide
 
-import toolkit.files.path
-import toolkit.files.filePath
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,7 +36,6 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.loadSvgPainter
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -58,9 +55,11 @@ import ditto.ide.code.CodeThemes
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
-import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.kotlin.KotlinAction
+import ditto.ide.code.kotlin.KotlinAnalyses
 import ditto.ide.code.kotlin.KotlinFollow
-import ditto.ide.code.kotlin.KotlinIntentions
+import ditto.ide.code.kotlin.KotlinActionKind
+import ditto.ide.code.kotlin.KotlinChanges
 
 /**
  * What an [IntentionsUi] takes of a language: the actions at the caret and the edits each makes. Kotlin's are the Kotlin
@@ -260,37 +259,38 @@ class IntentionsUi<A : Any>(
     }
 }
 
-/** Kotlin's actions: the Kotlin compiler's intentions and fixes for the caret, from its last analysis ([KotlinColouring]). */
+/** Kotlin's actions: the Kotlin compiler's intentions and fixes for the caret, from its last analysis ([KotlinAnalyses]). */
 class KotlinIntentionSource(
+    private val analyses: KotlinAnalyses,
     private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments,
     /** The document's id in its analysis ([KotlinFollow.newDocument]). */
     private val analysed: Long,
-) : IntentionSource<KotlinIntentions.Action> {
+) : IntentionSource<KotlinAction> {
     override fun trigger(): Any? = KotlinFollow.analysed
 
-    override fun text(action: KotlinIntentions.Action) = action.text
+    override fun text(action: KotlinAction) = action.text
 
-    override fun kind(action: KotlinIntentions.Action) = if (action.kind == KotlinIntentions.Kind.INTENTION) BulbKind.INTENTION else BulbKind.QUICK_FIX
+    override fun kind(action: KotlinAction) = if (action.kind == KotlinActionKind.INTENTION) BulbKind.INTENTION else BulbKind.QUICK_FIX
 
-    override fun fixesError(action: KotlinIntentions.Action) = action.kind == KotlinIntentions.Kind.ERROR_FIX
+    override fun fixesError(action: KotlinAction) = action.kind == KotlinActionKind.ERROR_FIX
 
-    override fun choice(action: KotlinIntentions.Action) = action.choose?.let { it.title to it.actions }
+    override fun choice(action: KotlinAction) = action.choice?.let { it.title to it.actions }
 
-    override suspend fun at(caret: Place, analyse: Boolean): List<KotlinIntentions.Action>? {
+    override suspend fun at(caret: Place, analyse: Boolean): List<KotlinAction>? {
         val text = editor.text
         val offset = editor.buffer.offsetOf(caret)
-        return if (analyse) KotlinColouring.intentions(analysed, text, offset, document.file.path, documents.kotlinSources, documents.openKotlin())
-        else KotlinColouring.intentions(analysed, text, offset)
+        return if (analyse) analyses.intentions(analysed, text, offset, document.file.text, documents.sourceDirectory?.text, documents.openKotlinTexts())
+        else analyses.intentions(analysed, text, offset, null, null, emptyList())
     }
 
-    override suspend fun change(action: KotlinIntentions.Action, text: String, caret: Place): IntentionChange {
-        val change = KotlinColouring.change(action)
+    override suspend fun change(action: KotlinAction, text: String, caret: Place): IntentionChange? {
+        val change = analyses.change(action.id) ?: return null
         val buffer = editor.buffer
-        val after = KotlinIntentions.caretAfter(text, change, buffer.offsetOf(caret))
+        val after = KotlinChanges.caretAfter(text, change, buffer.offsetOf(caret))
         return IntentionChange(
             change.edits.map { CodeEditor.Replacement(buffer.placeOf(it.start), buffer.placeOf(it.end), it.text) },
             // Where the caret goes, in the text as it is after the edits.
-            placeIn(KotlinIntentions.apply(text, change), after),
+            placeIn(KotlinChanges.apply(text, change), after),
         )
     }
 
@@ -304,11 +304,6 @@ class KotlinIntentionSource(
 /** One line of the actions' list: its [text] and its kind's bulb. */
 class IntentionRow(val text: String, val kind: BulbKind)
 
-/** Kotlin's [actions] listed as [IntentionRows] lists them. */
-@Composable
-internal fun IntentionList(actions: List<KotlinIntentions.Action>, chosen: Int, title: String? = null, onApply: (Int) -> Unit) =
-    IntentionRows(actions.map { IntentionRow(it.text, if (it.kind == KotlinIntentions.Kind.INTENTION) BulbKind.INTENTION else BulbKind.QUICK_FIX) }, chosen, title, onApply)
-
 /**
  * The actions, [chosen] marked, each with its kind's bulb; a click applies one. Under a [title], the choices one action
  * asks for, as IntelliJ lists them: the title above, the choices without bulbs.
@@ -321,7 +316,7 @@ internal fun IntentionRows(actions: List<IntentionRow>, chosen: Int, title: Stri
     val icons = remember(dark, density) {
         BulbKind.entries.associateWith { kind ->
             val name = (if (kind == BulbKind.QUICK_FIX) "quickfixBulb" else "intentionBulb") + if (dark) "_dark" else ""
-            IntentionRow::class.java.getResourceAsStream("/ditto/ide/icons/$name.svg")!!.use { loadSvgPainter(it, density) }
+            svgPainter(Bundled.bytes("icons/$name.svg")!!, density)
         }
     }
     Column(

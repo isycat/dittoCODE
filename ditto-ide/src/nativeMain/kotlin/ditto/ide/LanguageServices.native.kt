@@ -1,6 +1,7 @@
 package ditto.ide
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.key.KeyEvent
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.Place
@@ -50,21 +51,35 @@ private class KotlinColoursAnalysis(
 ) : DocumentAnalysis {
     private val analysed = KotlinFollow.newDocument()
     private val queries = KotlinQueries(analyses, document, documents, scope, marks, analysed)
+    private val completion = KotlinCompletion(analyses, document.editor, document, documents, scope)
+    private val intentions = IntentionsUi(document.editor, document, documents, scope, KotlinIntentionSource(analyses, document.editor, document, documents, analysed)) {
+        completion.open != null
+    }
 
     @Composable
     override fun Run() {
         KotlinColoursOf(document, documents, marks, analysed)
         queries.Run { false }
+        LaunchedEffect(completion) { completion.follow() }
+        LaunchedEffect(intentions) { intentions.follow() }
     }
 
-    override fun key(event: KeyEvent) = queries.parameters.key(event)
+    override fun key(event: KeyEvent) = intentions.key(event) || completion.key(event) || queries.parameters.key(event)
 
-    override fun typed(text: String) = queries.parameters.typed(text)
+    override fun typed(text: String) {
+        intentions.close()
+        completion.typed(text)
+        queries.parameters.typed(text)
+    }
 
-    override fun closeCompletion() = Unit
+    override fun closeCompletion() = completion.close()
 
     @Composable
-    override fun Popups(layout: CodeLayoutInfo) = queries.parameters.Popup(layout)
+    override fun Popups(layout: CodeLayoutInfo) {
+        completion.Popup(layout)
+        queries.parameters.Popup(layout)
+        intentions.Popup(layout)
+    }
 
     @Composable
     override fun Status() = Unit
@@ -76,4 +91,16 @@ private class KotlinColoursAnalysis(
     override val documentation: suspend (Place) -> String? = queries.documentation
     override val parameterInfo: () -> Unit = { queries.parameters.show() }
     override val parameterInfoShown: ParameterInfo? get() = queries.parameters.shown?.info
+    override val complete: () -> Unit = { completion.offer(asked = true) }
+    override val offered: List<String>? get() = completion.open?.offers?.map { it.text }
+    override val showIntentions: () -> Unit = { intentions.show() }
+    override val intentionsUsable: Boolean get() = intentions.usable
+    override val intentionsOffered: List<String>? get() = intentions.open?.actions?.map { it.text }
+    override val bulb get() = intentions.bulb
+
+    override fun onBulb() {
+        intentions.show()
+    }
+
+    override fun onBlur() = intentions.close()
 }

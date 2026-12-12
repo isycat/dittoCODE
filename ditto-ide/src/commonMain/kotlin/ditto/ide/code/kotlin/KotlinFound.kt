@@ -77,3 +77,67 @@ class KotlinUses(
     val declared: Map<String, Set<Int>> = emptyMap(),
     val texts: Map<String, String> = emptyMap(),
 )
+
+/** Whether an action fixes an error, fixes what an inspection found, or is an intention. */
+enum class KotlinActionKind { ERROR_FIX, INSPECTION_FIX, INTENTION }
+
+/** Text from [start] to just before [end] (of the analysed text) put as [text]. */
+class KotlinEdit(val start: Int, val end: Int, val text: String)
+
+/**
+ * What an action does: its [edits], and where the caret goes after them ([caret], or null for the caret moved with the
+ * edits).
+ */
+class KotlinChange(
+    val edits: List<KotlinEdit>, val caret: Int? = null,
+    /** Where the action began, in the analysed text, and where the text it made ends, in the text made: a caret anywhere but at [anchor] goes to [end] (null: the caret moves with the edits). */
+    val anchor: Int? = null, val end: Int? = null,
+)
+
+/** What a [KotlinChange] makes of a text. */
+object KotlinChanges {
+    /** Applies [change] to [text]: the text it makes. */
+    fun apply(text: String, change: KotlinChange): String {
+        val out = StringBuilder(text)
+        for (edit in change.edits.sortedByDescending { it.start }) out.setRange(edit.start, edit.end, edit.text)
+        return out.toString()
+    }
+
+    /**
+     * Where [caret] stands after [change], where the action does not put it: moved with the text, as a caret moves when
+     * IntelliJ applies the action's changes (before what is put where it stands; inside what changes, where it was, as
+     * far as the new text reaches).
+     */
+    fun caretAfter(text: String, change: KotlinChange, caret: Int): Int {
+        change.caret?.let { return it }
+        if (change.anchor != null && change.end != null) return if (caret == change.anchor) caret else change.end
+        var at = caret
+        for (edit in change.edits.sortedByDescending { it.start }) {
+            // Only what differs moves the caret: the edit less what it keeps at its ends.
+            val old = text.substring(edit.start, edit.end)
+            var prefix = 0
+            while (prefix < old.length && prefix < edit.text.length && old[prefix] == edit.text[prefix]) prefix++
+            var suffix = 0
+            while (suffix < old.length - prefix && suffix < edit.text.length - prefix && old[old.length - 1 - suffix] == edit.text[edit.text.length - 1 - suffix]) suffix++
+            val start = edit.start + prefix
+            val end = edit.end - suffix
+            val inserted = edit.text.length - prefix - suffix
+            at = when {
+                at <= start -> at
+                at >= end -> at + inserted - (end - start)
+                else -> minOf(at, start + inserted)
+            }
+        }
+        return at
+    }
+}
+
+/**
+ * An action offered at the caret: its [text] in the list and its [kind]; [id] names it to [KotlinAnalyses.change] until
+ * the actions of its document are asked for again or the document is forgotten. Where it asks which of its own to take,
+ * [choice] lists them.
+ */
+class KotlinAction(val id: Long, val text: String, val kind: KotlinActionKind, val choice: KotlinActionChoice? = null)
+
+/** A list of actions to choose from, under [title], as IntelliJ's `chooseAction` lists them. */
+class KotlinActionChoice(val title: String, val actions: List<KotlinAction>)

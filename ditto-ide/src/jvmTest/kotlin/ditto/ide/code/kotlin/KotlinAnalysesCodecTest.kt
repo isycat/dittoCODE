@@ -67,6 +67,15 @@ class KotlinAnalysesCodecTest {
 
         override suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
             listOf(KotlinOffer("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7), KotlinOffer("val", KotlinSymbolKind.KEYWORD, ""))
+
+        override suspend fun intentions(document: Long, text: String, offset: Int, file: String?, sourceDirectory: String?, open: List<OpenText>) =
+            if (file == null) null else listOf(
+                KotlinAction(1, "Add braces", KotlinActionKind.INTENTION),
+                KotlinAction(2, "Change visibility…", KotlinActionKind.INTENTION, KotlinActionChoice("Change visibility", listOf(KotlinAction(3, "private", KotlinActionKind.ERROR_FIX)))),
+            )
+
+        override suspend fun change(action: Long) =
+            if (action == 0L) null else KotlinChange(listOf(KotlinEdit(1, 2, "{ x }"), KotlinEdit(5, 5, "")), caret = null, anchor = 4, end = 9)
     }
 
     private val client = KotlinAnalysesCodec.client(ServiceCalls { method, request ->
@@ -117,5 +126,15 @@ class KotlinAnalysesCodecTest {
             listOf(listOf<Any>("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7), listOf<Any>("val", KotlinSymbolKind.KEYWORD, "", "val", 3)),
             client.complete("/p/A.kt", "", 0, 0, null, emptyList()).map { listOf(it.text, it.kind, it.detail, it.insert, it.caretAt) },
         )
+        assertNull(client.intentions(1, "", 0, null, null, emptyList()))
+        fun KotlinAction.shown(): List<Any?> = listOf(id, text, kind, choice?.title, choice?.actions?.map { it.shown() })
+        assertEquals(
+            listOf(listOf(1L, "Add braces", KotlinActionKind.INTENTION, null, null), listOf(2L, "Change visibility…", KotlinActionKind.INTENTION, "Change visibility", listOf(listOf(3L, "private", KotlinActionKind.ERROR_FIX, null, null)))),
+            client.intentions(1, "", 0, "/p/A.kt", null, emptyList())?.map { it.shown() },
+        )
+        val change = client.change(2)!!
+        assertEquals(listOf(Triple(1, 2, "{ x }"), Triple(5, 5, "")), change.edits.map { Triple(it.start, it.end, it.text) })
+        assertEquals(listOf(null, 4, 9), listOf(change.caret, change.anchor, change.end))
+        assertNull(client.change(0))
     }
 }

@@ -39,7 +39,7 @@ class InterfaceEditsTest {
     private fun inserted(at: String?, call: String, vararg imports: String, source: String = hud): String? {
         val start = if (at == null) -1 else source.indexOf(at).also { check(it >= 0) { at } }
         val written = InterfaceEdits.insert("Hud.kt", source, start, at?.length ?: 0, call, imports.toList()) ?: return null
-        val text = KotlinIntentions.apply(source, written.change)
+        val text = KotlinChanges.apply(source, written.change)
         assertEquals(call.lines().map { it.trim() }, text.substring(written.at, written.at + written.length).lines().map { it.trim() }, "the call is where it says it is")
         return text
     }
@@ -70,7 +70,7 @@ class InterfaceEditsTest {
         val slider = "var value by remember { mutableFloatStateOf(0.5f) }\nSlider(value, { value = it })"
         val once = hud.replace("Text(\"Goals\") // the first line", "val value = 3\n            Text(\"Goals\") // the first line")
         val twice = assertNotNull(InterfaceEdits.insert("Hud.kt", once, once.indexOf("Row {}"), "Row {}".length, slider, listOf("androidx.compose.material3.Slider")))
-        val made = KotlinIntentions.apply(once, twice.change)
+        val made = KotlinChanges.apply(once, twice.change)
         assertEquals("Slider(value2, { value2 = it })", made.substring(twice.at, twice.at + twice.length))
         assert("            Row {\n                var value2 by remember { mutableFloatStateOf(0.5f) }\n                Slider(value2, { value2 = it })\n            }\n" in made) { made }
     }
@@ -83,7 +83,7 @@ class InterfaceEditsTest {
 
         /** The text [written] makes of [source], and the call it says it left there. */
         fun made(source: String, written: InterfaceEdits.Written?): Pair<String, String> {
-            val text = KotlinIntentions.apply(source, assertNotNull(written).change)
+            val text = KotlinChanges.apply(source, assertNotNull(written).change)
             return text to text.substring(written.at, written.at + written.length)
         }
         // Beside a call: the declaration on the line before it at its indent, and the call itself the one left chosen.
@@ -148,7 +148,7 @@ class InterfaceEditsTest {
         // Moved into the list, from one of its items or from outside it, it is an item too.
         val start = list.indexOf("Text(name)")
         val moved = assertNotNull(InterfaceEdits.move("Hud.kt", list, start, "Text(name)".length, list.indexOf("LazyColumn("), "LazyColumn(Modifier.fillMaxSize()) {".length, InterfaceEdits.Place.INSIDE))
-        val after = KotlinIntentions.apply(list, moved.change)
+        val after = KotlinChanges.apply(list, moved.change)
         assert("        items(names) { name ->\n        }\n        item {\n            Text(name)\n        }\n    }\n}" in after) { after }
         assertEquals("Text(name)", after.substring(moved.at, moved.at + moved.length), "the call moved is the one left chosen")
         // Beside what an item holds: in that item's content, as beside anything.
@@ -197,7 +197,7 @@ class InterfaceEditsTest {
     /** The [calls] after [edit] on the call written as [at], and that the call is still where it says. */
     private fun edited(at: String, edit: (start: Int, length: Int) -> InterfaceEdits.Written?): String? {
         val written = edit(calls.indexOf(at).also { check(it >= 0) }, at.length) ?: return null
-        val text = KotlinIntentions.apply(calls, written.change)
+        val text = KotlinChanges.apply(calls, written.change)
         assertEquals(calls.indexOf(at), written.at)
         assert(text.substring(written.at, written.at + written.length).let { it.startsWith(at.substringBefore('(').substringBefore(' ')) && (it.endsWith(")") || it.endsWith("}")) }) { text.substring(written.at, written.at + written.length) }
         return text
@@ -220,7 +220,7 @@ class InterfaceEditsTest {
         val at = file.indexOf(kicks)
         val colour = "androidx.compose.ui.graphics.Color"
         val added = assertNotNull(InterfaceEdits.addArgument("Panel.kt", file, at, kicks.length, "tint", "Color(0xFF336699)", listOf(colour, "androidx.compose.ui.unit.dp")))
-        val text = KotlinIntentions.apply(file, added.change)
+        val text = KotlinChanges.apply(file, added.change)
         assertEquals(
             file.replace("import androidx.compose.runtime.Composable\n", "import androidx.compose.runtime.Composable\nimport $colour\n").replace("count = kicks)", "count = kicks, tint = Color(0xFF336699))"),
             text,
@@ -228,7 +228,7 @@ class InterfaceEditsTest {
         )
         assertEquals("Counter(label = \"Kicks\", count = kicks, tint = Color(0xFF336699))", text.substring(added.at, added.at + added.length))
         val set = assertNotNull(InterfaceEdits.setArgument("Panel.kt", file, at, kicks.length, 1, "Tone.Loud.ordinal", listOf("game.Tone", "sounds.Tone")))
-        val written = KotlinIntentions.apply(file, set.change)
+        val written = KotlinChanges.apply(file, set.change)
         assert("import sounds.Tone\n" in written && "import game.Tone" !in written) { "its own package's needs no import:\n$written" }
         assertEquals("Counter(label = \"Kicks\", count = Tone.Loud.ordinal)", written.substring(set.at, set.at + set.length))
     }
@@ -292,7 +292,7 @@ class InterfaceEditsTest {
     /** [call] put into the content the call written as [at] gives its parameter [slot]. */
     private fun slotted(at: String, slot: String, last: Boolean, call: String): String? {
         val written = InterfaceEdits.insertInto("Screen.kt", cards, cards.indexOf(at).also { check(it >= 0) }, at.length, InterfaceEdits.Slot(slot, last), call, emptyList()) ?: return null
-        val text = KotlinIntentions.apply(cards, written.change)
+        val text = KotlinChanges.apply(cards, written.change)
         assertEquals(call, text.substring(written.at, written.at + written.length), "the call is where it says it is")
         return text
     }
@@ -348,7 +348,7 @@ class InterfaceEditsTest {
     private fun shopAfter(at: String, call: String? = at, edit: (start: Int, length: Int) -> InterfaceEdits.Written?): String? {
         val start = shop.indexOf(at).also { check(it >= 0) { at } }
         val written = edit(start, at.length) ?: return null
-        val text = KotlinIntentions.apply(shop, written.change)
+        val text = KotlinChanges.apply(shop, written.change)
         if (call != null) assertEquals(call, text.substring(written.at, written.at + written.length).lines().first(), "what it wrote is where it says")
         return text
     }
@@ -366,7 +366,7 @@ class InterfaceEditsTest {
         assertEquals(shop.replace("        Footer()\n", ""), footer, "nothing else moved")
         // Among others on a line, with what parted it from the next; the last of them, from the one before.
         fun line(what: String) = shopAfter(what, null) { start, length -> InterfaceEdits.remove("Shop.kt", shop, start, length) }
-        assert("        Row { Price(1); Text(\"each\") }\n" in assertNotNull(InterfaceEdits.remove("Shop.kt", shop, at("Icon(); Price(1)"), 6)?.let { KotlinIntentions.apply(shop, it.change) })) { "the first" }
+        assert("        Row { Price(1); Text(\"each\") }\n" in assertNotNull(InterfaceEdits.remove("Shop.kt", shop, at("Icon(); Price(1)"), 6)?.let { KotlinChanges.apply(shop, it.change) })) { "the first" }
         assert("        Row { Icon(); Text(\"each\") }\n" in assertNotNull(line("Price(1)"))) { "the middle" }
         assert("        Row { Icon(); Price(1) }\n" in assertNotNull(line("Text(\"each\")"))) { "the last" }
         // The one thing a branch does is not taken from it.
@@ -381,7 +381,7 @@ class InterfaceEditsTest {
 
     @Test
     fun severalWrittenOneAfterAnotherAreTakenTogetherAsOneIs() {
-        fun after(run: Pair<Int, Int>, edit: (Int, Int) -> InterfaceEdits.Written?) = edit(run.first, run.second)?.let { KotlinIntentions.apply(shop, it.change) }
+        fun after(run: Pair<Int, Int>, edit: (Int, Int) -> InterfaceEdits.Written?) = edit(run.first, run.second)?.let { KotlinChanges.apply(shop, it.change) }
         // The title and the row under it, with the title's comments and the empty lines the two leave.
         val top = through("Title(\"Shop\")", "trimIndent(),\n            )\n        }")
         assertEquals(2, InterfaceEdits.statements("Shop.kt", shop, top.first, top.second))
@@ -431,7 +431,7 @@ class InterfaceEditsTest {
     @Test
     fun theOnlyThingBetweenBracesLeavesThemEmpty() {
         val one = "@Composable\nfun A() {\n    Row { Text(\"a\") }\n    Row { it -> Text(\"b\") }\n    Box {\n        Text(\"c\")\n    }\n}\n"
-        fun without(what: String) = InterfaceEdits.remove("A.kt", one, one.indexOf(what), what.length)?.let { KotlinIntentions.apply(one, it.change) }
+        fun without(what: String) = InterfaceEdits.remove("A.kt", one, one.indexOf(what), what.length)?.let { KotlinChanges.apply(one, it.change) }
         assert("    Row {}\n" in assertNotNull(without("Text(\"a\")")))
         assert("    Row { it -> }\n" in assertNotNull(without("Text(\"b\")")))
         assert("    Box {\n    }\n" in assertNotNull(without("Text(\"c\")")))

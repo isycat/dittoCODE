@@ -417,7 +417,7 @@ object KotlinColouring {
     }
 
     /** [action]'s edits, worked out on the analysis' thread, as its tree is read there. */
-    suspend fun change(action: KotlinIntentions.Action): KotlinIntentions.Change = withContext(dispatcher) { action.change() }
+    suspend fun change(action: KotlinIntentions.Action): KotlinChange = withContext(dispatcher) { action.change() }
 
     /** What making a component came to: the [written] edits to make, or [why] it cannot be made of that. */
     class Extracted(val written: InterfaceEdits.Written?, val why: String?)
@@ -436,7 +436,7 @@ object KotlinColouring {
             val source = target.fileName.toString()
             val before = analysis.analyse(KotlinAnalysis.Source(source, text), others, checkDialects = false) ?: return@withContext Extracted(null, "the code could not be read")
             val written = InterfaceExtract.extract(before, start, length, name) ?: return@withContext Extracted(null, "no call is written there")
-            val after = analysis.analyse(KotlinAnalysis.Source(source, KotlinIntentions.apply(text, written.change)), others, checkDialects = false)
+            val after = analysis.analyse(KotlinAnalysis.Source(source, KotlinChanges.apply(text, written.change)), others, checkDialects = false)
                 ?: return@withContext Extracted(null, "the code it makes could not be read")
             InterfaceExtract.broken(before, after)?.let { Extracted(null, it) } ?: Extracted(written, null)
         }
@@ -513,7 +513,7 @@ object KotlinColouring {
     ): TypeWriting? = withContext(dispatcher) {
         if (introduced.names.size != 1 || introduced.declared.isEmpty()) return@withContext null
         val name = introduced.names.single()
-        val madeText = KotlinIntentions.apply(text, introduced.change)
+        val madeText = KotlinChanges.apply(text, introduced.change)
         val flipped = KotlinIntroduceVariable.Options(options.all, options.isVar, !options.explicitType, options.destructure)
         val other = made(file, text, range, scope, flipped, name, sourceDirectory, open, check = false) as? Made.Done ?: return@withContext null
         val without = if (options.explicitType) other else Made.Done(introduced, madeText)
@@ -566,12 +566,12 @@ object KotlinColouring {
         val chosen = found.target ?: return Made.Not(found.why)
         val place = chosen.scopes.getOrNull(scope) ?: return Made.Not(KotlinIntroduceVariable.NO_CONTAINER)
         val made = KotlinIntroduceVariable.introduce(before, chosen, place, options, name) ?: return Made.Not(KotlinIntroduceVariable.NO_CONTAINER)
-        val madeText = KotlinIntentions.apply(text, made.change)
+        val madeText = KotlinChanges.apply(text, made.change)
         // Written out, the type needs nothing completed.
         if (options.explicitType && !check) return Made.Done(made, madeText)
         val after = analysis.analyse(KotlinAnalysis.Source(source, madeText), others, checkDialects = false) ?: return Made.Not("the code it makes could not be read")
         val completed = KotlinIntroduceVariable.completed(before, chosen, made, after, options)
-        val completedText = if (completed === made) madeText else KotlinIntentions.apply(text, completed.change)
+        val completedText = if (completed === made) madeText else KotlinChanges.apply(text, completed.change)
         if (!check) return Made.Done(completed, completedText)
         // The types completing it adds are checked as they stand.
         val checked = if (completed === made) after else analysis.analyse(KotlinAnalysis.Source(source, completedText), others, checkDialects = false)
@@ -659,7 +659,7 @@ object KotlinColouring {
      * none): each file it changes, with the text it was worked out on and the edits to it; or [why] it cannot. Where
      * the text it makes has an error the text had not, that is a [conflict] the person sees before it is made.
      */
-    class Inlined(val title: String, val files: Map<Path, Pair<String, List<KotlinIntentions.Edit>>>, val why: String?, val conflict: String? = null)
+    class Inlined(val title: String, val files: Map<Path, Pair<String, List<KotlinEdit>>>, val why: String?, val conflict: String? = null)
 
     suspend fun inline(file: Path, text: String, offset: Int, choice: Int, sourceDirectory: Path?, open: Map<Path, String>): Inlined =
         withContext(dispatcher) {
@@ -670,7 +670,7 @@ object KotlinColouring {
             val options = KotlinInline.offer(module, target).choices.getOrNull(choice)?.second ?: KotlinInline.Options()
             val result = KotlinInline.inline(module, target, options, sources::analyse)
             val changes = result.changes ?: return@withContext Inlined(target.title, emptyMap(), result.why ?: "it could not be worked out".loc)
-            val files = LinkedHashMap<Path, Pair<String, List<KotlinIntentions.Edit>>>()
+            val files = LinkedHashMap<Path, Pair<String, List<KotlinEdit>>>()
             for ((i, change) in changes.withIndex()) if (change != null) files[sources.paths[i]] = sources.texts[i] to change.edits
             // Each file changed checked, before and after, as it is checked open.
             val made = result.texts ?: sources.texts
@@ -739,7 +739,7 @@ object KotlinColouring {
             val before = analysis.analyse(KotlinAnalysis.Source(source, text), others, checkDialects = false) ?: return@withContext Extracted(null, "the code could not be read")
             val inlined = InterfaceInline.inline(before, start, length)
             val written = inlined.written ?: return@withContext Extracted(null, inlined.why)
-            val after = analysis.analyse(KotlinAnalysis.Source(source, KotlinIntentions.apply(text, written.change)), others, checkDialects = false)
+            val after = analysis.analyse(KotlinAnalysis.Source(source, KotlinChanges.apply(text, written.change)), others, checkDialects = false)
                 ?: return@withContext Extracted(null, "the code it makes could not be read")
             InterfaceExtract.broken(before, after)?.let { Extracted(null, it) } ?: Extracted(written, null)
         }
