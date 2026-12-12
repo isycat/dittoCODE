@@ -359,8 +359,14 @@ val nativeSymbolsFont: Configuration by configurations.creating {
 interface NativeArchives {
     @get:javax.inject.Inject val archives: ArchiveOperations
 }
+/** The host's toolkit-keeper, which ends the native program's processes once it has ended (toolkit.shell.OwnProcesses). */
+val nativeKeeper: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
 dependencies {
     nativeSymbolsFont("com.isycat:toolkit-widgets-jvm:${libs.versions.editor.module.host.get()}")
+    nativeKeeper("com.isycat:toolkit-single-native:${libs.versions.editor.module.host.get()}")
 }
 
 val nativeImage by tasks.registering(Sync::class) {
@@ -399,6 +405,15 @@ val nativeImage by tasks.registering(Sync::class) {
             rename("ditto-ide\\.kexe", "ditto-ide-native")
         }
         from(dittoCodeIcons) { include("dittocode.png") }
+        // toolkit-keeper beside the program: what it starts ends once it has ended, however it ended.
+        val archives = objects.newInstance<NativeArchives>().archives
+        val keeper = "toolkit/single/native/linux-x86_64/toolkit-keeper"
+        from(nativeKeeper.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
+            include(keeper)
+            eachFile { path = "toolkit-keeper" }
+            includeEmptyDirs = false
+            filePermissions { unix("rwxr-xr-x") }
+        }
     }
     into(layout.buildDirectory.dir("native-image"))
 }
