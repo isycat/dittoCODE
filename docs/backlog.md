@@ -86,14 +86,15 @@ blocks, lands and is built.
 - id: IDE-129
   title: dittoCODE's own colours over the host's theme base, on every surface
   area: ide
-  status: in-progress
+  status: pushed (7956af1)
   priority: P1
   difficulty: 2
   model: opus
-  deps: host 80a5830 (theme keeps the colours provided around it), 6435b40 (EditorProgram.colors), f9206ef (native bar icon); published host version
+  deps: host 0.17.0 (156a729: theme base 80a5830, EditorProgram.colors, native bar icon)
   spec: 'ella 12-11: the host repainted its blue over every window, menu, popup and dialog; it is fixed on host dev (the theme is a base that keeps a program''s colours). Move dittoCODE onto the newest published host, put its own theme, colours and icon on the base, check every surface (title bar, menus, popups, dialogs, settings) for host blue or moonshine colours, and add a test that fails where a host default colour shows where dittoCODE sets its own. dittoCODE''s own colours: its logo purple (#9085E9) for the accent family, the base''s greys kept (decision card 12-11, recommended option).'
   accept: 'IdeColoursTest: the start page, the window with code, its menu, quick search, Find in Files, the save prompt and every Preferences page show none of the base''s accent, strong accent, selection or focus colours, and the same surfaces in the base do; native bar shows the dittoCODE mark; checked in her installed exe.'
-  progress: '12-11: dittoCODE side ready against host dev (DittoCodeBrand.colors, ideProgram, ditto Dark caret/selection/brackets, IdeColoursTest passing); host commits 6435b40 and f9206ef on host branch claude/project-thread-613itd, waiting to land on host dev and be published.'
+  progress: '12-12: host commits landed on host dev and host 0.17.0 published from 156a729 (all 107 artifacts checked on repo.isycat.com); dittoCODE raised to it (a65f517) and IDE-129 pushed (7956af1). IdeColoursTest passes. Next: CI, then her installed exe checked.'
+  landed: 7956af1
 - id: IDE-113
   title: A Kotlin script of a definition on its project's classpath (.dota.xml.kts) resolves
   area: ide
