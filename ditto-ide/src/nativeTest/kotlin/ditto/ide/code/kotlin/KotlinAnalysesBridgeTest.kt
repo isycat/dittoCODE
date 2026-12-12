@@ -31,6 +31,7 @@ class KotlinAnalysesBridgeTest {
     )
     private val analyses = bridge.service(KotlinAnalysesCodec, ServicePart.Jvm(classPath, KotlinAnalysesCodec.IMPLEMENTATION))
     private val folding = bridge.service(ditto.ide.code.LanguageFoldingCodec, ServicePart.Jvm(classPath, ditto.ide.code.LanguageFoldingCodec.IMPLEMENTATION))
+    private val symbols = bridge.service(KotlinSymbolsCodec, ServicePart.Jvm(classPath, KotlinSymbolsCodec.IMPLEMENTATION))
     private val formats = bridge.service(ditto.ide.code.LanguageFormatsCodec, ServicePart.Jvm(classPath, ditto.ide.code.LanguageFormatsCodec.IMPLEMENTATION))
 
     private val dir: FilePath = runBlocking { systemFiles.temporaryDirectory("kotlin-bridge") }
@@ -76,5 +77,24 @@ class KotlinAnalysesBridgeTest {
         val rust = "fn f() {\n    g();\n}\n"
         assertEquals(1, folding.regions("rust", rust).size)
         assertEquals(emptyList(), folding.regions("plaintext", "a\nb"))
+    }
+
+    @Test
+    fun goToSymbolFindsTheProjectsKotlinDeclarationsInTheJvm() = runBlocking {
+        val dir = systemFiles.temporaryDirectory("symbols")
+        val file = dir.resolve("A.kt")
+        try {
+            systemFiles.write(file, "package a\n\nclass Alpha {\n    fun beta() = 1\n}\n".encodeToByteArray())
+            symbols.read(dir.text)
+            symbols.next(dir.text, 0)
+            val found = symbols.find(dir.text, "beta")
+            assertEquals(listOf("beta"), found.map { it.name })
+            assertEquals(KotlinSymbolKind.FUNCTION, found.single().kind)
+            assertEquals("Alpha", found.single().container)
+            assertEquals(3, found.single().line)
+        } finally {
+            systemFiles.delete(file)
+            systemFiles.delete(dir)
+        }
     }
 }
