@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Kotlin's analysis and the JVM's formatters as the native program has them: from the Kotlin compiler in a JVM the test starts inside itself through
+ * Kotlin's analysis, the JVM's formatters and its parsers' folding as the native program has them: from the Kotlin compiler in a JVM the test starts inside itself through
  * the module bridge, its calls and answers crossing as messages (IDE-NATIVE-START-d).
  */
 @OptIn(ExperimentalForeignApi::class)
@@ -30,6 +30,7 @@ class KotlinAnalysesBridgeTest {
         ),
     )
     private val analyses = bridge.service(KotlinAnalysesCodec, ServicePart.Jvm(classPath, KotlinAnalysesCodec.IMPLEMENTATION))
+    private val folding = bridge.service(ditto.ide.code.LanguageFoldingCodec, ServicePart.Jvm(classPath, ditto.ide.code.LanguageFoldingCodec.IMPLEMENTATION))
     private val formats = bridge.service(ditto.ide.code.LanguageFormatsCodec, ServicePart.Jvm(classPath, ditto.ide.code.LanguageFormatsCodec.IMPLEMENTATION))
 
     private val dir: FilePath = runBlocking { systemFiles.temporaryDirectory("kotlin-bridge") }
@@ -66,5 +67,14 @@ class KotlinAnalysesBridgeTest {
         val broken = formats.format("kotlin", "fun f( = \n", null, "    ")
         assertEquals(null, broken.text)
         assertTrue(broken.reason.orEmpty().isNotEmpty(), "why it is left as it was")
+    }
+
+    @Test
+    fun kotlinAndRustFoldAsTheJvmFindsThem() = runBlocking {
+        val kotlin = "import a.B\nimport a.C\n\nfun f() {\n    g()\n}\n"
+        assertTrue(folding.regions("kotlin", kotlin).any { kotlin.substring(it.start, it.end).startsWith("{") }, "the body folds")
+        val rust = "fn f() {\n    g();\n}\n"
+        assertEquals(1, folding.regions("rust", rust).size)
+        assertEquals(emptyList(), folding.regions("plaintext", "a\nb"))
     }
 }
