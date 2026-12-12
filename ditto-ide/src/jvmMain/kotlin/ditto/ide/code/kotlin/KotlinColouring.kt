@@ -441,40 +441,28 @@ object KotlinColouring {
             InterfaceExtract.broken(before, after)?.let { Extracted(null, it) } ?: Extracted(written, null)
         }
 
-    /** A place a variable can be declared in: the code it [ranges] over, named by its first line ([label]), the [occurrences] there, and the names a destructuring declaration would take, where one can. */
-    class IntroduceScope(val ranges: IntRange, val label: String, val occurrences: List<IntRange>, val destructuring: List<String>?)
-
-    /** An expression that can be introduced as a variable: its [range], its text shortened to one line ([label]), where it can be declared, innermost first. */
-    class IntroduceCandidate(val range: IntRange, val label: String, val scopes: List<IntroduceScope>)
-
-    /** What can be introduced at a selection: the expressions, innermost first (one where something was selected), or [why] nothing can. */
-    class IntroduceCandidates(val candidates: List<IntroduceCandidate>, val why: String?)
-
     /**
      * What can be introduced as a variable from [start] to [end] of [file] holding [text] ([KotlinIntroduceVariable]),
      * or, where they are one, each expression round the caret there, innermost first; analysed with the module's
      * sources as [extractComponent] is. Only ranges and text come back: the analysis stays on its thread.
      */
-    suspend fun introduceCandidates(file: Path, text: String, start: Int, end: Int, sourceDirectory: Path?, open: Map<Path, String>): IntroduceCandidates =
+    suspend fun introduceCandidates(file: Path, text: String, start: Int, end: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinIntroduceCandidates =
         withContext(dispatcher) {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
             val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false)
-                ?: return@withContext IntroduceCandidates(emptyList(), "the code could not be read")
+                ?: return@withContext KotlinIntroduceCandidates(emptyList(), "the code could not be read")
             val ranges = if (start == end) KotlinExtractFunction.atCaret(resolved, start) else listOf(start until end)
             var why: String? = if (ranges.isEmpty()) KotlinIntroduceVariable.NO_EXPRESSION else null
             val candidates = ranges.mapNotNull { range ->
                 val found = KotlinIntroduceVariable.find(resolved, range.first, range.last + 1)
                 val chosen = found.target ?: run { why = why ?: found.why; return@mapNotNull null }
-                IntroduceCandidate(chosen.range, shortText(text, chosen.range), chosen.scopes.map { scope ->
-                    IntroduceScope(scope.container, scopeLabel(text, scope.container, target), scope.occurrences, scope.destructuring)
+                KotlinIntroduceCandidate(chosen.range, shortText(text, chosen.range), chosen.scopes.map { scope ->
+                    KotlinIntroduceScope(scope.container, scopeLabel(text, scope.container, target), scope.occurrences, scope.destructuring)
                 })
             }
-            IntroduceCandidates(candidates, if (candidates.isEmpty()) why ?: KotlinIntroduceVariable.NO_EXPRESSION else null)
+            KotlinIntroduceCandidates(candidates, if (candidates.isEmpty()) why ?: KotlinIntroduceVariable.NO_EXPRESSION else null)
         }
-
-    /** The variable [introduced], or [why] it could not be; [caret] is where the change leaves the caret, as line and column of the text it makes. */
-    class IntroducedVariable(val introduced: KotlinIntroduceVariable.Introduced?, val why: String?, val caret: ditto.ide.code.Place? = null)
 
     /**
      * Introduces the expression at [range] of [file] holding [text] as a variable declared in its [scope]th place
@@ -483,24 +471,13 @@ object KotlinColouring {
      * and the error says why.
      */
     suspend fun introduceVariable(
-        file: Path, text: String, range: IntRange, scope: Int, options: KotlinIntroduceVariable.Options, sourceDirectory: Path?, open: Map<Path, String>,
-    ): IntroducedVariable = withContext(dispatcher) {
+        file: Path, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, sourceDirectory: Path?, open: Map<Path, String>,
+    ): KotlinIntroducedVariable = withContext(dispatcher) {
         when (val made = made(file, text, range, scope, options, null, sourceDirectory, open, check = true)) {
-            is Made.Not -> IntroducedVariable(null, made.why)
-            is Made.Done -> IntroducedVariable(made.introduced, null, placeIn(made.text, made.introduced.caret))
+            is Made.Not -> KotlinIntroducedVariable(null, made.why)
+            is Made.Done -> KotlinIntroducedVariable(made.introduced, null, placeIn(made.text, made.introduced.caret))
         }
     }
-
-    /**
-     * The declaration's type written out, or taken away (IntelliJ's "Specify type explicitly" while the name is typed):
-     * the edit [before] the declared name (the imports the type needs) and the one [after] it (`: Type`, and the type
-     * arguments a call no longer needs or needs again), each as it changes the text as it now is, the [after] one at
-     * offsets from the name's end; [back] undoes it. [written] says whether the text as it now is has the type.
-     */
-    class TypeWriting(val written: Boolean, val before: Shift?, val after: Shift?, val back: TypeWriting?)
-
-    /** Text from [start] to [end] that reads [old], put as [text]. */
-    class Shift(val start: Int, val end: Int, val old: String, val text: String)
 
     /**
      * How the variable [introduced] (by [introduceVariable], making [made]) is written with its type the other way
@@ -508,19 +485,19 @@ object KotlinColouring {
      * be inferred alone). Worked out off the interface's thread.
      */
     suspend fun introducedTypeWriting(
-        file: Path, text: String, range: IntRange, scope: Int, options: KotlinIntroduceVariable.Options, introduced: KotlinIntroduceVariable.Introduced,
+        file: Path, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, introduced: KotlinIntroduced,
         sourceDirectory: Path?, open: Map<Path, String>,
-    ): TypeWriting? = withContext(dispatcher) {
+    ): KotlinTypeWriting? = withContext(dispatcher) {
         if (introduced.names.size != 1 || introduced.declared.isEmpty()) return@withContext null
         val name = introduced.names.single()
         val madeText = KotlinChanges.apply(text, introduced.change)
-        val flipped = KotlinIntroduceVariable.Options(options.all, options.isVar, !options.explicitType, options.destructure)
+        val flipped = KotlinIntroduceOptions(options.all, options.isVar, !options.explicitType, options.destructure)
         val other = made(file, text, range, scope, flipped, name, sourceDirectory, open, check = false) as? Made.Done ?: return@withContext null
         val without = if (options.explicitType) other else Made.Done(introduced, madeText)
         // Where the type must be written, it is in both.
         if (without.text.startsWith(":", without.introduced.declared.last + 1)) return@withContext null
-        fun firstUse(made: KotlinIntroduceVariable.Introduced) = made.uses.minOfOrNull { it.first } ?: Int.MAX_VALUE
-        fun shifts(from: String, fromMade: KotlinIntroduceVariable.Introduced, to: String, toMade: KotlinIntroduceVariable.Introduced): Pair<Shift?, Shift?>? {
+        fun firstUse(made: KotlinIntroduced) = made.uses.minOfOrNull { it.first } ?: Int.MAX_VALUE
+        fun shifts(from: String, fromMade: KotlinIntroduced, to: String, toMade: KotlinIntroduced): Pair<KotlinShift?, KotlinShift?>? {
             val before = difference(from, 0, fromMade.declared.first, to, 0, toMade.declared.first, 0)
             val nameEnd = fromMade.declared.last + 1
             val after = difference(from, nameEnd, from.length, to, toMade.declared.last + 1, to.length, nameEnd)
@@ -531,11 +508,11 @@ object KotlinColouring {
         val there = shifts(madeText, introduced, other.text, other.introduced) ?: return@withContext null
         val back = shifts(other.text, other.introduced, madeText, introduced) ?: return@withContext null
         if (there.first == null && there.second == null) return@withContext null
-        TypeWriting(options.explicitType, there.first, there.second, TypeWriting(!options.explicitType, back.first, back.second, null))
+        KotlinTypeWriting(options.explicitType, there.first, there.second, KotlinTypeWriting(!options.explicitType, back.first, back.second, null))
     }
 
     /** The one edit that makes [from]'s [fromStart] to [fromEnd] read as [to]'s [toStart] to [toEnd], at offsets less [base]; null where they read alike. */
-    private fun difference(from: String, fromStart: Int, fromEnd: Int, to: String, toStart: Int, toEnd: Int, base: Int): Shift? {
+    private fun difference(from: String, fromStart: Int, fromEnd: Int, to: String, toStart: Int, toEnd: Int, base: Int): KotlinShift? {
         var head = 0
         val most = minOf(fromEnd - fromStart, toEnd - toStart)
         while (head < most && from[fromStart + head] == to[toStart + head]) head++
@@ -544,17 +521,17 @@ object KotlinColouring {
         if (head == fromEnd - fromStart && head == toEnd - toStart) return null
         val start = fromStart + head
         val end = fromEnd - tail
-        return Shift(start - base, end - base, from.substring(start, end), to.substring(toStart + head, toEnd - tail))
+        return KotlinShift(start - base, end - base, from.substring(start, end), to.substring(toStart + head, toEnd - tail))
     }
 
     private sealed interface Made {
-        class Done(val introduced: KotlinIntroduceVariable.Introduced, val text: String) : Made
+        class Done(val introduced: KotlinIntroduced, val text: String) : Made
         class Not(val why: String?) : Made
     }
 
     /** The variable introduced and the text it makes, its types completed; [check]ed for errors the text had not. */
     private fun made(
-        file: Path, text: String, range: IntRange, scope: Int, options: KotlinIntroduceVariable.Options, name: String?, sourceDirectory: Path?, open: Map<Path, String>,
+        file: Path, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, name: String?, sourceDirectory: Path?, open: Map<Path, String>,
         check: Boolean,
     ): Made {
         val target = file.toAbsolutePath().normalize()
@@ -579,99 +556,73 @@ object KotlinColouring {
         return InterfaceExtract.broken(before, checked)?.let { Made.Not(it) } ?: Made.Done(completed, completedText)
     }
 
-    /** Code that can be extracted as a function: its [range], its text on one line ([label]), and where the function can go ([targets]), innermost first. */
-    class ExtractCandidate(val range: IntRange, val label: String, val targets: List<String>)
-
-    /** What can be extracted at a selection: the code, innermost first (one where something was selected), or [why] nothing can. */
-    class ExtractCandidates(val candidates: List<ExtractCandidate>, val why: String?)
-
     /**
      * What can be extracted as a function from [start] to [end] of [file] holding [text] ([KotlinExtractFunction]),
      * or, where they are one, what the caret there offers ([KotlinExtractFunction.atCaret]); analysed as [introduceCandidates] is.
      */
-    suspend fun extractCandidates(file: Path, text: String, start: Int, end: Int, sourceDirectory: Path?, open: Map<Path, String>): ExtractCandidates =
+    suspend fun extractCandidates(file: Path, text: String, start: Int, end: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinExtractCandidates =
         withContext(dispatcher) {
             val target = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(target, sourceDirectory, open)
             val resolved = analysisFor(target, others).analyse(KotlinAnalysis.Source(target.fileName.toString(), text), others, checkDialects = false)
-                ?: return@withContext ExtractCandidates(emptyList(), "the code could not be read")
+                ?: return@withContext KotlinExtractCandidates(emptyList(), "the code could not be read")
             val ranges = if (start == end) KotlinExtractFunction.atCaret(resolved, start) else listOf(start until end)
             var why: String? = if (ranges.isEmpty()) KotlinExtractFunction.NO_EXPRESSION else null
             val candidates = ranges.mapNotNull { range ->
                 val found = KotlinExtractFunction.find(resolved, range.first, range.last + 1)
                 val selection = found.selection ?: run { why = why ?: found.why; return@mapNotNull null }
-                ExtractCandidate(selection.range, shortText(text, selection.range), found.targets)
+                KotlinExtractCandidate(selection.range, shortText(text, selection.range), found.targets)
             }.distinctBy { it.range }
-            ExtractCandidates(candidates, if (candidates.isEmpty()) why ?: KotlinExtractFunction.NO_EXPRESSION else null)
+            KotlinExtractCandidates(candidates, if (candidates.isEmpty()) why ?: KotlinExtractFunction.NO_EXPRESSION else null)
         }
-
-    /**
-     * The function [extracted], or [why] it could not be; [caret] is where the change leaves the caret, as line and
-     * column of the text it makes; [conflicts] what it breaks, which the person sees before it is made.
-     */
-    class ExtractedFunction(val extracted: KotlinExtractFunction.Extracted?, val why: String?, val conflicts: List<String> = emptyList())
 
     /**
      * Extracts the code at [range] of [file] holding [text] as a function put in its [target]th place
      * ([extractCandidates]); the text it makes is analysed too: an error it has that the text had not is one of the
      * conflicts, as IntelliJ's are, which the person may extract anyway.
      */
-    suspend fun extractFunction(file: Path, text: String, range: IntRange, target: Int, sourceDirectory: Path?, open: Map<Path, String>): ExtractedFunction =
+    suspend fun extractFunction(file: Path, text: String, range: IntRange, target: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinExtractedFunction =
         withContext(dispatcher) {
             val path = file.toAbsolutePath().normalize()
             val (others, _) = moduleSources(path, sourceDirectory, open)
             val analysis = analysisFor(path, others)
             val source = path.fileName.toString()
             fun analyse(t: String) = analysis.analyse(KotlinAnalysis.Source(source, t), others, checkDialects = false)
-            val before = analyse(text) ?: return@withContext ExtractedFunction(null, "the code could not be read")
+            val before = analyse(text) ?: return@withContext KotlinExtractedFunction(null, "the code could not be read")
             val found = KotlinExtractFunction.find(before, range.first, range.last + 1, target = target)
-            val selection = found.selection ?: return@withContext ExtractedFunction(null, found.why)
+            val selection = found.selection ?: return@withContext KotlinExtractedFunction(null, found.why)
             val result = KotlinExtractFunction.extract(before, selection, ::analyse)
-            val extracted = result.extracted ?: return@withContext ExtractedFunction(null, result.why.joinToString("; ").ifEmpty { "it could not be worked out".loc })
-            val after = result.made ?: return@withContext ExtractedFunction(null, "the code it makes could not be read")
-            ExtractedFunction(extracted, null, extracted.conflicts + listOfNotNull(InterfaceExtract.broken(before, after)?.takeIf { extracted.conflicts.isEmpty() }?.let { "The code made has an error: $it" }))
+            val extracted = result.extracted ?: return@withContext KotlinExtractedFunction(null, result.why.joinToString("; ").ifEmpty { "it could not be worked out".loc })
+            val after = result.made ?: return@withContext KotlinExtractedFunction(null, "the code it makes could not be read")
+            KotlinExtractedFunction(extracted, null, extracted.conflicts + listOfNotNull(InterfaceExtract.broken(before, after)?.takeIf { extracted.conflicts.isEmpty() }?.let { "The code made has an error: $it" }))
         }
 
-    /**
-     * What inlining at [offset] of [file] holding [text] would inline ([KotlinInline]): [title] ("Inline Function"),
-     * the [choices] IntelliJ's dialog offers (none where it inlines at once), and for each, the ranges of this text it
-     * changes; or [why] it cannot. Null where there is nothing there to inline.
-     */
-    class InlineOffer(val title: String, val choices: List<String>, val marks: List<List<IntRange>>, val why: String?)
-
-    suspend fun inlineOffer(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): InlineOffer? =
+    suspend fun inlineOffer(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinInlineOffer? =
         withContext(dispatcher) {
             val sources = InlineModule(file, text, sourceDirectory, open)
             val module = sources.analysed
             val found = KotlinInline.find(module, 0, offset, sources.analysis::librarySource)
-            val target = found.target ?: return@withContext found.why?.let { InlineOffer("Inline".loc, emptyList(), emptyList(), it) }
+            val target = found.target ?: return@withContext found.why?.let { KotlinInlineOffer("Inline".loc, emptyList(), emptyList(), it) }
             val offer = KotlinInline.offer(module, target)
             val here = offer.uses.filter { it.first == 0 }.map { it.second }
             val declared = offer.declared?.takeIf { it.first == 0 }?.second
             val asked = here.filter { use -> offset in use.first..use.last + 1 }.ifEmpty { here.take(1) }
             val marks = if (offer.choices.isEmpty()) listOf(here + listOfNotNull(declared))
             else offer.choices.map { (_, options) -> if (options.only) asked else here + listOfNotNull(declared.takeIf { !options.keep }) }
-            InlineOffer(target.title, offer.choices.map { it.first }, marks, null)
+            KotlinInlineOffer(target.title, offer.choices.map { it.first }, marks, null)
         }
 
-    /**
-     * What inlining at [offset] of [file] holding [text] as its offer's [choice] makes (the only way where it offers
-     * none): each file it changes, with the text it was worked out on and the edits to it; or [why] it cannot. Where
-     * the text it makes has an error the text had not, that is a [conflict] the person sees before it is made.
-     */
-    class Inlined(val title: String, val files: Map<Path, Pair<String, List<KotlinEdit>>>, val why: String?, val conflict: String? = null)
-
-    suspend fun inline(file: Path, text: String, offset: Int, choice: Int, sourceDirectory: Path?, open: Map<Path, String>): Inlined =
+    suspend fun inline(file: Path, text: String, offset: Int, choice: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinInlined =
         withContext(dispatcher) {
             val sources = InlineModule(file, text, sourceDirectory, open)
             val module = sources.analysed
             val found = KotlinInline.find(module, 0, offset, sources.analysis::librarySource)
-            val target = found.target ?: return@withContext Inlined("Inline".loc, emptyMap(), found.why ?: "nothing here can be inlined".loc)
+            val target = found.target ?: return@withContext KotlinInlined("Inline".loc, emptyMap(), found.why ?: "nothing here can be inlined".loc)
             val options = KotlinInline.offer(module, target).choices.getOrNull(choice)?.second ?: KotlinInline.Options()
             val result = KotlinInline.inline(module, target, options, sources::analyse)
-            val changes = result.changes ?: return@withContext Inlined(target.title, emptyMap(), result.why ?: "it could not be worked out".loc)
-            val files = LinkedHashMap<Path, Pair<String, List<KotlinEdit>>>()
-            for ((i, change) in changes.withIndex()) if (change != null) files[sources.paths[i]] = sources.texts[i] to change.edits
+            val changes = result.changes ?: return@withContext KotlinInlined(target.title, emptyMap(), result.why ?: "it could not be worked out".loc)
+            val files = LinkedHashMap<String, Pair<String, List<KotlinEdit>>>()
+            for ((i, change) in changes.withIndex()) if (change != null) files[sources.paths[i].toString()] = sources.texts[i] to change.edits
             // Each file changed checked, before and after, as it is checked open.
             val made = result.texts ?: sources.texts
             val conflict = changes.indices.firstNotNullOfOrNull { i ->
@@ -680,7 +631,7 @@ object KotlinColouring {
                 val after = sources.checked(i, made) ?: return@firstNotNullOfOrNull "the code made could not be read"
                 InterfaceExtract.broken(before, after)
             }
-            Inlined(target.title, files, null, conflict?.let { "The code made has an error: $it" })
+            KotlinInlined(target.title, files, null, conflict?.let { "The code made has an error: $it" })
         }
 
     /** The module [file] is in, [file] holding [text] first: its files' [paths] and [texts], [analysed] together. */

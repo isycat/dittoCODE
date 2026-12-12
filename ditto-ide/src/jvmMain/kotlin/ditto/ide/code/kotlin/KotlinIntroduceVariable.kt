@@ -164,17 +164,6 @@ object KotlinIntroduceVariable {
     /** What [Target] or [around] found, or [why] there is nothing to introduce. */
     class Found(val target: Target?, val why: String?)
 
-    /**
-     * The variable introduced: the [change] that makes it, the range of its name in the declaration ([declared], in
-     * the text made, the first name of a destructuring declaration's) and of each use of that name the change wrote
-     * ([uses]), for its name to be edited in place, where the caret goes, and the names suggested for it, best first
-     * ([suggestions], the first the one written).
-     */
-    class Introduced(val change: KotlinChange, val declared: IntRange, val uses: List<IntRange>, val caret: Int, val names: List<String>, val suggestions: List<String> = names)
-
-    /** How the variable is written: `var` rather than `val`, its type written out, and taken apart ([destructure]). */
-    class Options(val all: Boolean = true, val isVar: Boolean = false, val explicitType: Boolean = false, val destructure: Boolean = true)
-
     const val NO_EXPRESSION = "Cannot perform refactoring without an expression"
     const val NO_CONTAINER = "Cannot refactor in this place"
     const val UNIT = "Cannot introduce expression of unit type"
@@ -1236,10 +1225,10 @@ object KotlinIntroduceVariable {
 
     /**
      * Introduces [target] as a variable in [scope] (one of its scopes), named [name] (or the first name suggested),
-     * replacing every occurrence there or, without [Options.all], the selected one alone; null where it cannot.
+     * replacing every occurrence there or, without [KotlinIntroduceOptions.all], the selected one alone; null where it cannot.
      * Types and type arguments the analysis of the text made shows it needs are added by [completed].
      */
-    fun introduce(resolved: KotlinAnalysis.Resolved, target: Target, scope: Scope, options: Options = Options(), name: String? = null): Introduced? {
+    fun introduce(resolved: KotlinAnalysis.Resolved, target: Target, scope: Scope, options: KotlinIntroduceOptions = KotlinIntroduceOptions(), name: String? = null): KotlinIntroduced? {
         val analysis = Analysis(resolved)
         val selected = target.selected
         val all = if (options.all) scope.found else listOf(scope.found.firstOrNull { it.range == selected.range } ?: selected)
@@ -1251,7 +1240,7 @@ object KotlinIntroduceVariable {
         val names = destructuring ?: listOf(name ?: suggestions.first())
         val writer = Writer(resolved, analysis, selected, names, options.isVar, options.explicitType && destructuring == null, destructuring != null)
         val made = writer.write(commonContainer, commonParent, anchor, all, replaceFirst) ?: return null
-        return Introduced(made.change, made.declared, made.uses, made.caret, made.names, suggestions)
+        return KotlinIntroduced(made.change, made.declared, made.uses, made.caret, made.names, suggestions)
     }
 
     /** `shouldReplaceOccurrence`: an occurrence that is a statement of the block itself, its value unused, is taken into the declaration. */
@@ -1275,7 +1264,7 @@ object KotlinIntroduceVariable {
         private val nameMarks = ArrayList<Pair<KotlinEdit, IntRange>>()
         private var declarationMark: Pair<KotlinEdit, IntRange>? = null
 
-        fun write(container: KtElement, commonParent: PsiElement, anchorIn: KtElement, all: List<Occurrence>, replaceFirst: Boolean): Introduced? {
+        fun write(container: KtElement, commonParent: PsiElement, anchorIn: KtElement, all: List<Occurrence>, replaceFirst: Boolean): KotlinIntroduced? {
             if (container is KtDeclarationWithBody) return blockBody(container, all, replaceFirst)
             val needBraces = container !is KtBlockExpression && container !is KtClassBody && container !is KtFile
             val edits = ArrayList<KotlinEdit>()
@@ -1522,7 +1511,7 @@ object KotlinIntroduceVariable {
         }
 
         /** `convertToBlockBodyAndSpecifyReturnTypeByAnalyze`, then the declaration in the block it makes. */
-        private fun blockBody(declaration: KtDeclarationWithBody, all: List<Occurrence>, replaceFirst: Boolean): Introduced? {
+        private fun blockBody(declaration: KtDeclarationWithBody, all: List<Occurrence>, replaceFirst: Boolean): KotlinIntroduced? {
             val body = declaration.bodyExpression ?: return null
             val equals = declaration.equalsToken ?: return null
             val function = declaration as? KtNamedFunction ?: (declaration as? KtFunction)
@@ -1580,7 +1569,7 @@ object KotlinIntroduceVariable {
         }
 
         /** The edits, sorted, with where the names they wrote end up in the text made. */
-        private fun finish(raw: List<KotlinEdit>): Introduced {
+        private fun finish(raw: List<KotlinEdit>): KotlinIntroduced {
             val edits = (raw + importEdits(resolved.file, typeText.imports)).sortedBy { it.start }
             val placed = HashMap<KotlinEdit, Int>()
             var shift = 0
@@ -1594,7 +1583,7 @@ object KotlinIntroduceVariable {
             }
             val declared = declarationMark?.let(::where) ?: (0 until 0)
             val uses = nameMarks.map(::where).sortedBy { it.first }
-            return Introduced(KotlinChange(edits), declared, uses, declared.first, names)
+            return KotlinIntroduced(KotlinChange(edits), declared, uses, declared.first, names)
         }
     }
 
@@ -1605,7 +1594,7 @@ object KotlinIntroduceVariable {
      * writes the type where the value's would not be inferred alone (a lambda, an object of two supertypes), and the
      * type arguments of a call whose would not (`listOf<Int>()`); the same where nothing is needed.
      */
-    fun completed(before: KotlinAnalysis.Resolved, target: Target, introduced: Introduced, after: KotlinAnalysis.Resolved, options: Options = Options()): Introduced {
+    fun completed(before: KotlinAnalysis.Resolved, target: Target, introduced: KotlinIntroduced, after: KotlinAnalysis.Resolved, options: KotlinIntroduceOptions = KotlinIntroduceOptions()): KotlinIntroduced {
         if (introduced.declared.isEmpty() || options.explicitType) return introduced
         val selected = target.selected
         val analysis = Analysis(before)
@@ -1652,7 +1641,7 @@ object KotlinIntroduceVariable {
     }
 
     /** [introduced] with [extra] edits of the text it made folded in: one change of the original text still. */
-    private fun reapplied(made: String, introduced: Introduced, extra: List<KotlinEdit>): Introduced {
+    private fun reapplied(made: String, introduced: KotlinIntroduced, extra: List<KotlinEdit>): KotlinIntroduced {
         // The original's edits stay; the extra ones, of the made text, map back where they fall in an edit's text or between edits.
         val edits = introduced.change.edits.sortedBy { it.start }.map { KotlinEdit(it.start, it.end, it.text) }.toMutableList()
         fun shiftOf(offset: Int) = extra.filter { it.start < offset || it.start == offset && it.end > it.start }.sumOf { it.text.length - (it.end - it.start) }
@@ -1681,6 +1670,6 @@ object KotlinIntroduceVariable {
             val s = shiftOf(r.first)
             return r.first + s..r.last + s
         }
-        return Introduced(KotlinChange(edits.sortedBy { it.start }), moved(introduced.declared), introduced.uses.map(::moved), moved(introduced.declared).first, introduced.names, introduced.suggestions)
+        return KotlinIntroduced(KotlinChange(edits.sortedBy { it.start }), moved(introduced.declared), introduced.uses.map(::moved), moved(introduced.declared).first, introduced.names, introduced.suggestions)
     }
 }

@@ -1106,7 +1106,7 @@ internal class KotlinExtraction(
         val duplicates: List<Duplicate>,
     )
 
-    private fun generate(g: Generated, name: String): Pair<KotlinExtractFunction.Extracted, KotlinAnalysis.Resolved?> =
+    private fun generate(g: Generated, name: String): Pair<KotlinExtracted, KotlinAnalysis.Resolved?> =
         KotlinExtractionText(this, resolved, selection, typeText, g, name, options).write()
 
     // Accessors for the text writer.

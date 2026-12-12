@@ -1,7 +1,11 @@
 package ditto.ide
 
-import toolkit.files.path
-import toolkit.files.filePath
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import ditto.ide.code.kotlin.KotlinIntroduced
+import ditto.ide.code.kotlin.KotlinIntroduceOptions
+import ditto.ide.code.kotlin.KotlinIntroduceCandidate
+import ditto.ide.code.kotlin.KotlinTypeWriting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,9 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,8 +45,7 @@ import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
-import ditto.ide.code.kotlin.KotlinColouring
-import ditto.ide.code.kotlin.KotlinIntroduceVariable
+import ditto.ide.code.kotlin.KotlinAnalyses
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
 import toolkit.ui.Label
@@ -64,7 +65,7 @@ import toolkit.ui.rememberHover
  * destructuring declaration's names are typed one after another (Tab and Shift+Tab move between them).
  */
 class KotlinIntroduceVariableUi(
-    private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope,
+    private val analyses: KotlinAnalyses, private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope,
 ) {
     /** Whether another of the editor's lists or modes holds the keys (completion or the intentions open, a rename under way). */
     var busy: () -> Boolean = { false }
@@ -109,7 +110,7 @@ class KotlinIntroduceVariableUi(
     private var starts: List<Place> = emptyList()
     private var listening: AutoCloseable? = null
     // The type written the other way round, and back, worked out once the name is being typed.
-    private var typeWays: Pair<KotlinColouring.TypeWriting, KotlinColouring.TypeWriting>? = null
+    private var typeWays: Pair<KotlinTypeWriting, KotlinTypeWriting>? = null
     private var typing: Job? = null
 
     /**
@@ -126,7 +127,7 @@ class KotlinIntroduceVariableUi(
         val revision = editor.revision
         return scope.launch {
             val found = try {
-                KotlinColouring.introduceCandidates(document.file.path, text, from, to, documents.kotlinSources, documents.openKotlin())
+                analyses.introduceCandidates(document.file.text, text, from, to, documents.sourceDirectory?.text, documents.openKotlinTexts())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -145,13 +146,13 @@ class KotlinIntroduceVariableUi(
         }.also { work = it }
     }
 
-    private fun chooseScope(candidate: KotlinColouring.IntroduceCandidate, text: String, revision: Long, at: Place) {
+    private fun chooseScope(candidate: KotlinIntroduceCandidate, text: String, revision: Long, at: Place) {
         val scopes = candidate.scopes
         if (scopes.size == 1) return chooseOccurrences(candidate, 0, text, revision, at)
         offer("Declare it in".loc, scopes.map { it.label }, scopes.map { listOf(it.ranges) }, at, revision) { chooseOccurrences(candidate, it, text, revision, at) }
     }
 
-    private fun chooseOccurrences(candidate: KotlinColouring.IntroduceCandidate, scopeIndex: Int, text: String, revision: Long, at: Place) {
+    private fun chooseOccurrences(candidate: KotlinIntroduceCandidate, scopeIndex: Int, text: String, revision: Long, at: Place) {
         val occurrences = candidate.scopes[scopeIndex].occurrences
         if (occurrences.size <= 1) return chooseDestructuring(candidate, scopeIndex, true, text, revision, at)
         offer(
@@ -160,7 +161,7 @@ class KotlinIntroduceVariableUi(
         ) { chooseDestructuring(candidate, scopeIndex, it == 1, text, revision, at) }
     }
 
-    private fun chooseDestructuring(candidate: KotlinColouring.IntroduceCandidate, scopeIndex: Int, all: Boolean, text: String, revision: Long, at: Place) {
+    private fun chooseDestructuring(candidate: KotlinIntroduceCandidate, scopeIndex: Int, all: Boolean, text: String, revision: Long, at: Place) {
         val scope = candidate.scopes[scopeIndex]
         val names = scope.destructuring?.takeIf { !all || scope.occurrences.size <= 1 }
             ?: return introduce(candidate, scopeIndex, options(all, destructure = false), text, revision)
@@ -170,7 +171,7 @@ class KotlinIntroduceVariableUi(
         ) { introduce(candidate, scopeIndex, options(all, destructure = it == 1), text, revision) }
     }
 
-    private fun options(all: Boolean, destructure: Boolean) = KotlinIntroduceVariable.Options(
+    private fun options(all: Boolean, destructure: Boolean) = KotlinIntroduceOptions(
         all = all, isVar = IntroduceVariableChoices.declareWithVar, explicitType = IntroduceVariableChoices.specifyType, destructure = destructure,
     )
 
@@ -210,10 +211,10 @@ class KotlinIntroduceVariableUi(
         foundBefore = null
     }
 
-    private fun introduce(candidate: KotlinColouring.IntroduceCandidate, scopeIndex: Int, options: KotlinIntroduceVariable.Options, text: String, revision: Long) {
+    private fun introduce(candidate: KotlinIntroduceCandidate, scopeIndex: Int, options: KotlinIntroduceOptions, text: String, revision: Long) {
         work = scope.launch {
             val made = try {
-                KotlinColouring.introduceVariable(document.file.path, text, candidate.range, scopeIndex, options, documents.kotlinSources, documents.openKotlin())
+                analyses.introduceVariable(document.file.text, text, candidate.range, scopeIndex, options, documents.sourceDirectory?.text, documents.openKotlinTexts())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -237,7 +238,7 @@ class KotlinIntroduceVariableUi(
                 name(introduced, options)
                 typing = scope.launch {
                     val there = try {
-                        KotlinColouring.introducedTypeWriting(document.file.path, text, candidate.range, scopeIndex, options, introduced, documents.kotlinSources, documents.openKotlin())
+                        analyses.introducedTypeWriting(document.file.text, text, candidate.range, scopeIndex, options, introduced, documents.sourceDirectory?.text, documents.openKotlinTexts())
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
@@ -253,7 +254,7 @@ class KotlinIntroduceVariableUi(
     }
 
     /** Puts a caret on the declared name and on each use the change wrote, the whole name selected at each, and lists the names suggested. */
-    private fun name(introduced: KotlinIntroduceVariable.Introduced, options: KotlinIntroduceVariable.Options) {
+    private fun name(introduced: KotlinIntroduced, options: KotlinIntroduceOptions) {
         val buffer = editor.buffer
         val ranges = listOf(introduced.declared) + introduced.uses
         starts = ranges.map { buffer.placeOf(it.first) }
@@ -265,7 +266,7 @@ class KotlinIntroduceVariableUi(
     }
 
     /** Selects a destructuring declaration's first name, to be typed in place, then each of the others in turn. */
-    private fun nameParts(introduced: KotlinIntroduceVariable.Introduced) {
+    private fun nameParts(introduced: KotlinIntroduced) {
         val buffer = editor.buffer
         // `val (a, b, c)`: each name after the one before it and ", ".
         var at = introduced.declared.first

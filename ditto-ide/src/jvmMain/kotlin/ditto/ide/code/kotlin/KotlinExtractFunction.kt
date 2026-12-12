@@ -68,21 +68,10 @@ object KotlinExtractFunction {
     class Found(val selection: Selection?, val why: String?, val targets: List<String> = emptyList())
 
     /**
-     * The function extracted: the [change] that makes it, where its name is in the declaration ([declared], in the text
-     * made) and in each call ([calls]), where the caret goes, the names suggested for it, the first the one written, and
-     * what it breaks ([conflicts], IntelliJ's messages: what the code reads that the function cannot), which the person
-     * sees before it is made.
-     */
-    class Extracted(
-        val change: KotlinChange, val declared: IntRange, val calls: List<IntRange>, val caret: Int, val name: String, val suggestions: List<String>,
-        val conflicts: List<String> = emptyList(),
-    )
-
-    /**
      * What [extract] came to: the function [extracted], or why it cannot be ([why], IntelliJ's messages, each a line), and
      * the text the function makes as the analysis read it ([made]), for whoever checks it, so it is not read twice.
      */
-    class Result(val extracted: Extracted?, val why: List<String>, val made: KotlinAnalysis.Resolved? = null)
+    class Result(val extracted: KotlinExtracted?, val why: List<String>, val made: KotlinAnalysis.Resolved? = null)
 
     const val NO_EXPRESSION = "Cannot perform refactoring without an expression"
     const val NO_CONTAINER = "Cannot refactor in this place"
@@ -315,7 +304,7 @@ object KotlinExtractFunction {
         fun back(o: Int) = o - kept.filter { it.first < o }.sumOf { it.second }
         fun back(r: IntRange) = back(r.first)..back(r.last)
         val change = KotlinChange(edits, made.change.caret?.let(::back), made.change.anchor?.let { fromWritten(written, it) }, made.change.end?.let(::back))
-        val extracted = Extracted(change, back(made.declared), made.calls.map(::back), back(made.caret), made.name, made.suggestions, made.conflicts)
+        val extracted = KotlinExtracted(change, back(made.declared), made.calls.map(::back), back(made.caret), made.name, made.suggestions, made.conflicts)
         val tree = if (kept.isEmpty()) result.made else analyse(KotlinChanges.apply(text, change))
         return Result(extracted, result.why, tree)
     }

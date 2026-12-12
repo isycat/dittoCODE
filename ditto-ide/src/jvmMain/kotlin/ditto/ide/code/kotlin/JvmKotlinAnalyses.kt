@@ -1,5 +1,7 @@
 package ditto.ide.code.kotlin
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.nio.file.Path
 
 /** Kotlin's analysis in the JVM ([KotlinAnalyses]): [KotlinColouring], called directly or through the module bridge. */
@@ -55,6 +57,32 @@ class JvmKotlinAnalyses : KotlinAnalyses {
 
     override suspend fun change(action: Long): KotlinChange? =
         offered.values.firstNotNullOfOrNull { it[action] }?.let { KotlinColouring.change(it) }
+
+    override suspend fun introduceCandidates(file: String, text: String, start: Int, end: Int, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.introduceCandidates(Path.of(file), text, start, end, sourceDirectory?.let(Path::of), open.paths())
+
+    override suspend fun introduceVariable(
+        file: String, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, sourceDirectory: String?, open: List<OpenText>,
+    ) = KotlinColouring.introduceVariable(Path.of(file), text, range, scope, options, sourceDirectory?.let(Path::of), open.paths())
+
+    override suspend fun introducedTypeWriting(
+        file: String, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, introduced: KotlinIntroduced,
+        sourceDirectory: String?, open: List<OpenText>,
+    ) = KotlinColouring.introducedTypeWriting(Path.of(file), text, range, scope, options, introduced, sourceDirectory?.let(Path::of), open.paths())
+
+    override suspend fun extractCandidates(file: String, text: String, start: Int, end: Int, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.extractCandidates(Path.of(file), text, start, end, sourceDirectory?.let(Path::of), open.paths())
+
+    override suspend fun extractFunction(file: String, text: String, range: IntRange, target: Int, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.extractFunction(Path.of(file), text, range, target, sourceDirectory?.let(Path::of), open.paths())
+
+    override suspend fun inlineOffer(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.inlineOffer(Path.of(file), text, offset, sourceDirectory?.let(Path::of), open.paths())
+
+    override suspend fun inline(file: String, text: String, offset: Int, choice: Int, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.inline(Path.of(file), text, offset, choice, sourceDirectory?.let(Path::of), open.paths())
+
+    override suspend fun structure(name: String, text: String) = withContext(Dispatchers.IO) { KotlinStructure.of(name, text) }
 
     override suspend fun forget(document: Long) {
         offered.remove(document)

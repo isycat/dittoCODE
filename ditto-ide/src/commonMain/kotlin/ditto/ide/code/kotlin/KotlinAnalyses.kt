@@ -1,5 +1,7 @@
 package ditto.ide.code.kotlin
 
+import androidx.compose.ui.graphics.Color
+import ditto.ide.code.Place
 import com.isycat.editormodule.services.MessageReader
 import com.isycat.editormodule.services.MessageWriter
 import com.isycat.editormodule.services.ServiceCalls
@@ -80,6 +82,35 @@ interface KotlinAnalyses {
 
     /** The edits of the action [action] names ([KotlinAction.id]); null where it is no longer offered. */
     suspend fun change(action: Long): KotlinChange?
+
+    /** What can be introduced as a variable from [start] to [end] of [file] holding [text] (IntelliJ's Ctrl+Alt+V). */
+    suspend fun introduceCandidates(file: String, text: String, start: Int, end: Int, sourceDirectory: String?, open: List<OpenText>): KotlinIntroduceCandidates
+
+    /** The expression at [range] introduced as a variable declared in its [scope]th place, as [options] say. */
+    suspend fun introduceVariable(
+        file: String, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, sourceDirectory: String?, open: List<OpenText>,
+    ): KotlinIntroducedVariable
+
+    /** How the variable [introduced] is written with its type the other way round from [options]'; null where that changes nothing. */
+    suspend fun introducedTypeWriting(
+        file: String, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, introduced: KotlinIntroduced,
+        sourceDirectory: String?, open: List<OpenText>,
+    ): KotlinTypeWriting?
+
+    /** What can be extracted as a function from [start] to [end] of [file] holding [text] (IntelliJ's Ctrl+Alt+M). */
+    suspend fun extractCandidates(file: String, text: String, start: Int, end: Int, sourceDirectory: String?, open: List<OpenText>): KotlinExtractCandidates
+
+    /** The code at [range] extracted as a function put in its [target]th place. */
+    suspend fun extractFunction(file: String, text: String, range: IntRange, target: Int, sourceDirectory: String?, open: List<OpenText>): KotlinExtractedFunction
+
+    /** What inlining at [offset] would inline (IntelliJ's Ctrl+Alt+N); null where there is nothing there to inline. */
+    suspend fun inlineOffer(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>): KotlinInlineOffer?
+
+    /** What inlining at [offset] as its offer's [choice] makes. */
+    suspend fun inline(file: String, text: String, offset: Int, choice: Int, sourceDirectory: String?, open: List<OpenText>): KotlinInlined
+
+    /** The declarations of the file named [name] holding [text], as File Structure shows them. */
+    suspend fun structure(name: String, text: String): List<ditto.ide.StructureNode>
 }
 
 /** A file open in an editor, with its text as it stands, unsaved edits included. */
@@ -103,7 +134,7 @@ class KotlinHint(val offset: Int, val text: String)
  */
 object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     override val id = "ditto.ide.code.kotlin.KotlinAnalyses"
-    override val version = 3
+    override val version = 5
 
     /** The JVM's implementation, with [classPath] (ditto-ide's jars and theirs). */
     const val IMPLEMENTATION = "ditto.ide.code.kotlin.JvmKotlinAnalyses"
@@ -126,6 +157,14 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     private const val COMPLETE = 15
     private const val INTENTIONS = 16
     private const val CHANGE = 17
+    private const val INTRODUCE_CANDIDATES = 18
+    private const val INTRODUCE_VARIABLE = 19
+    private const val INTRODUCED_TYPE_WRITING = 20
+    private const val EXTRACT_CANDIDATES = 21
+    private const val EXTRACT_FUNCTION = 22
+    private const val INLINE_OFFER = 23
+    private const val INLINE = 24
+    private const val STRUCTURE = 25
 
     override fun client(calls: ServiceCalls): KotlinAnalyses = object : KotlinAnalyses {
         override suspend fun prepare(file: String, sourceDirectory: String?) =
@@ -184,6 +223,52 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             }
 
         override suspend fun change(action: Long) = calls.call(CHANGE, { long(action) }) { if (boolean()) change() else null }
+
+        override suspend fun introduceCandidates(file: String, text: String, start: Int, end: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(INTRODUCE_CANDIDATES, { string(file); string(text); int(start); int(end); optional(sourceDirectory); open(open) }) {
+                KotlinIntroduceCandidates(
+                    list {
+                        KotlinIntroduceCandidate(range(), string(), list { KotlinIntroduceScope(range(), string(), ranges(), if (boolean()) list { string() } else null) })
+                    },
+                    optional(),
+                )
+            }
+
+        override suspend fun introduceVariable(
+            file: String, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, sourceDirectory: String?, open: List<OpenText>,
+        ) = calls.call(INTRODUCE_VARIABLE, { string(file); string(text); range(range); int(scope); options(options); optional(sourceDirectory); open(open) }) {
+            KotlinIntroducedVariable(if (boolean()) introduced() else null, optional(), if (boolean()) Place(int(), int()) else null)
+        }
+
+        override suspend fun introducedTypeWriting(
+            file: String, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, introduced: KotlinIntroduced,
+            sourceDirectory: String?, open: List<OpenText>,
+        ) = calls.call(INTRODUCED_TYPE_WRITING, {
+            string(file); string(text); range(range); int(scope); options(options); introduced(introduced); optional(sourceDirectory); open(open)
+        }) { typeWriting() }
+
+        override suspend fun extractCandidates(file: String, text: String, start: Int, end: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(EXTRACT_CANDIDATES, { string(file); string(text); int(start); int(end); optional(sourceDirectory); open(open) }) {
+                KotlinExtractCandidates(list { KotlinExtractCandidate(range(), string(), list { string() }) }, optional())
+            }
+
+        override suspend fun extractFunction(file: String, text: String, range: IntRange, target: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(EXTRACT_FUNCTION, { string(file); string(text); range(range); int(target); optional(sourceDirectory); open(open) }) {
+                val extracted = if (boolean()) KotlinExtracted(change(), range(), ranges(), int(), string(), list { string() }, list { string() }) else null
+                KotlinExtractedFunction(extracted, optional(), list { string() })
+            }
+
+        override suspend fun inlineOffer(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(INLINE_OFFER, { string(file); string(text); int(offset); optional(sourceDirectory); open(open) }) {
+                if (boolean()) KotlinInlineOffer(string(), list { string() }, list { ranges() }, optional()) else null
+            }
+
+        override suspend fun inline(file: String, text: String, offset: Int, choice: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(INLINE, { string(file); string(text); int(offset); int(choice); optional(sourceDirectory); open(open) }) {
+                KotlinInlined(string(), list { string() to (string() to list { KotlinEdit(int(), int(), string()) }) }.toMap(), optional(), optional())
+            }
+
+        override suspend fun structure(name: String, text: String) = calls.call(STRUCTURE, { string(name); string(text) }) { list { node() } }
     }
 
     override suspend fun dispatch(service: KotlinAnalyses, method: Int, request: MessageReader, reply: MessageWriter) = when (method) {
@@ -242,6 +327,82 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             if (change != null) reply.change(change)
             Unit
         }
+        INTRODUCE_CANDIDATES -> {
+            val found = service.introduceCandidates(request.string(), request.string(), request.int(), request.int(), request.optional(), request.open())
+            reply.list(found.candidates) { candidate ->
+                range(candidate.range)
+                string(candidate.label)
+                list(candidate.scopes) { scope ->
+                    range(scope.ranges)
+                    string(scope.label)
+                    ranges(scope.occurrences)
+                    val destructuring = scope.destructuring
+                    boolean(destructuring != null)
+                    if (destructuring != null) list(destructuring) { string(it) }
+                }
+            }
+            reply.optional(found.why)
+        }
+        INTRODUCE_VARIABLE -> {
+            val made = service.introduceVariable(request.string(), request.string(), request.range(), request.int(), request.options(), request.optional(), request.open())
+            val introduced = made.introduced
+            reply.boolean(introduced != null)
+            if (introduced != null) reply.introduced(introduced)
+            reply.optional(made.why)
+            val caret = made.caret
+            reply.boolean(caret != null)
+            if (caret != null) { reply.int(caret.line); reply.int(caret.column) }
+            Unit
+        }
+        INTRODUCED_TYPE_WRITING -> reply.typeWriting(
+            service.introducedTypeWriting(
+                request.string(), request.string(), request.range(), request.int(), request.options(), request.introduced(), request.optional(), request.open(),
+            ),
+        )
+        EXTRACT_CANDIDATES -> {
+            val found = service.extractCandidates(request.string(), request.string(), request.int(), request.int(), request.optional(), request.open())
+            reply.list(found.candidates) { candidate -> range(candidate.range); string(candidate.label); list(candidate.targets) { string(it) } }
+            reply.optional(found.why)
+        }
+        EXTRACT_FUNCTION -> {
+            val made = service.extractFunction(request.string(), request.string(), request.range(), request.int(), request.optional(), request.open())
+            val extracted = made.extracted
+            reply.boolean(extracted != null)
+            if (extracted != null) {
+                reply.change(extracted.change)
+                reply.range(extracted.declared)
+                reply.ranges(extracted.calls)
+                reply.int(extracted.caret)
+                reply.string(extracted.name)
+                reply.list(extracted.suggestions) { string(it) }
+                reply.list(extracted.conflicts) { string(it) }
+            }
+            reply.optional(made.why)
+            reply.list(made.conflicts) { string(it) }
+        }
+        INLINE_OFFER -> {
+            val offer = service.inlineOffer(request.string(), request.string(), request.int(), request.optional(), request.open())
+            reply.boolean(offer != null)
+            if (offer != null) {
+                reply.string(offer.title)
+                reply.list(offer.choices) { string(it) }
+                reply.list(offer.marks) { ranges(it) }
+                reply.optional(offer.why)
+            }
+            Unit
+        }
+        INLINE -> {
+            val made = service.inline(request.string(), request.string(), request.int(), request.int(), request.optional(), request.open())
+            reply.string(made.title)
+            reply.list(made.files.entries.toList()) { (file, change) ->
+                string(file)
+                string(change.first)
+                list(change.second) { int(it.start); int(it.end); string(it.text) }
+            }
+            reply.optional(made.why)
+            reply.optional(made.conflict)
+        }
+        STRUCTURE -> reply.list(service.structure(request.string(), request.string())) { node(it) }
         else -> error("$id has no call $method")
     }
 
@@ -321,6 +482,67 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         val (caret, anchor, end) = List(3) { if (boolean()) int() else null }
         return KotlinChange(edits, caret, anchor, end)
     }
+
+    private fun MessageWriter.range(range: IntRange) { int(range.first); int(range.last) }
+
+    private fun MessageReader.range(): IntRange = int()..int()
+
+    private fun MessageWriter.ranges(ranges: List<IntRange>) = list(ranges) { range(it) }
+
+    private fun MessageReader.ranges(): List<IntRange> = list { range() }
+
+    private fun MessageWriter.options(options: KotlinIntroduceOptions) {
+        boolean(options.all); boolean(options.isVar); boolean(options.explicitType); boolean(options.destructure)
+    }
+
+    private fun MessageReader.options() = KotlinIntroduceOptions(boolean(), boolean(), boolean(), boolean())
+
+    private fun MessageWriter.introduced(introduced: KotlinIntroduced) {
+        change(introduced.change)
+        range(introduced.declared)
+        ranges(introduced.uses)
+        int(introduced.caret)
+        list(introduced.names) { string(it) }
+        list(introduced.suggestions) { string(it) }
+    }
+
+    private fun MessageReader.introduced() = KotlinIntroduced(change(), range(), ranges(), int(), list { string() }, list { string() })
+
+    private fun MessageWriter.typeWriting(writing: KotlinTypeWriting?) {
+        boolean(writing != null)
+        if (writing == null) return
+        boolean(writing.written)
+        for (shift in listOf(writing.before, writing.after)) {
+            boolean(shift != null)
+            if (shift != null) { int(shift.start); int(shift.end); string(shift.old); string(shift.text) }
+        }
+        typeWriting(writing.back)
+    }
+
+    private fun MessageReader.typeWriting(): KotlinTypeWriting? {
+        if (!boolean()) return null
+        val written = boolean()
+        val (before, after) = List(2) { if (boolean()) KotlinShift(int(), int(), string(), string()) else null }
+        return KotlinTypeWriting(written, before, after, typeWriting())
+    }
+
+    private fun MessageWriter.place(place: Place) { int(place.line); int(place.column) }
+
+    private fun MessageReader.place() = Place(int(), int())
+
+    private fun MessageWriter.node(node: ditto.ide.StructureNode) {
+        string(node.name)
+        optional(node.detail)
+        string(node.mark)
+        long(node.tint.value.toLong())
+        place(node.at)
+        place(node.start)
+        place(node.end)
+        list(node.children) { node(it) }
+    }
+
+    private fun MessageReader.node(): ditto.ide.StructureNode =
+        ditto.ide.StructureNode(string(), optional(), string(), Color(long().toULong()), place(), place(), place(), list { node() })
 
     private fun MessageWriter.open(open: List<OpenText>) = list(open) { string(it.file); string(it.text) }
 
