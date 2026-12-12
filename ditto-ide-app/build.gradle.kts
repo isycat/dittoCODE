@@ -363,46 +363,17 @@ dependencies {
     nativeSymbolsFont("com.isycat:toolkit-widgets-jvm:${libs.versions.editor.module.host.get()}")
 }
 
-/**
- * The jars the native program's JVM runs (the JVM program's, the bridge's end among them), named one a line as
- * jvm/classpath beside the native program, where ditto.ide.code.kotlin.KotlinAnalyses reads them: in the JVM program's
- * order, so classes resolve as there. With them jvm/options, the Java options it starts with, one a line ([ideJavaOptions]).
- */
-val nativeJvmClassPath by tasks.registering {
-    description = "Names the jars the native dittoCODE's JVM part runs."
-    val jars = tasks.named<Sync>("packageJars").map { sync -> sync.destinationDir }
-    val runtime = sourceSets.main.get().runtimeClasspath
-    val mainJar = tasks.named<Jar>("jar").flatMap { it.archiveFileName }
-    val out = layout.buildDirectory.file("native-jvm/classpath")
-    val optionsOut = layout.buildDirectory.file("native-jvm/options")
-    val options = ideJavaOptions
-    dependsOn("packageJars")
-    inputs.files(runtime).withPropertyName("runtime")
-    inputs.property("main", mainJar)
-    inputs.property("options", options)
-    outputs.file(out)
-    outputs.file(optionsOut)
-    doLast {
-        optionsOut.get().asFile.apply { parentFile.mkdirs() }.writeText(options.joinToString("") { "$it\n" })
-        val packed = jars.get().listFiles().orEmpty().filter { it.name.endsWith(".jar") }.map { it.name }.toSet()
-        // The program's own jar first, then its libraries as Gradle orders them; a jar packaging renamed is still listed.
-        val ordered = (listOf(mainJar.get()) + runtime.files.map { it.name }).filter { it in packed }.distinct()
-        val rest = packed.filter { it !in ordered }.sorted()
-        out.get().asFile.apply { parentFile.mkdirs() }.writeText((ordered + rest).joinToString("") { "app/$it\n" })
-    }
-}
-
 val nativeImage by tasks.registering(Sync::class) {
     description = "Gathers the native dittoCODE's app directory."
     group = "distribution"
-    // Kotlin's analysis and the Gradle model run in a JVM the program starts inside itself (the module bridge): the JVM
-    // program's jars and Java runtime under jvm, as jpackage laid them out, and the jars' names in jvm/classpath.
+    // Kotlin's analysis, the Gradle model and the tools on the JVM run in a JVM the program starts inside itself (the
+    // module bridge): the JVM program's app directory and Java runtime as jpackage laid them out, whose launcher's .cfg
+    // names the jars and the Java options (ditto.ide.JvmPart); the single-file packaging adds the app's own options there.
     val image = packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() }
     val appDirectory = ditto.gradle.Packaging.APP_DIRECTORY
     val runtimeDirectory = if (System.getProperty("os.name").startsWith("Windows")) "runtime" else "lib/runtime"
-    from(image.map { it.dir(appDirectory) }) { include("*.jar"); into("jvm/app") }
-    from(image.map { it.dir(runtimeDirectory) }) { into("jvm/runtime") }
-    from(nativeJvmClassPath) { into("jvm") }
+    from(image.map { it.dir(appDirectory) }) { into(appDirectory) }
+    from(image.map { it.dir(runtimeDirectory) }) { into(runtimeDirectory) }
     if (System.getProperty("os.name").startsWith("Windows")) {
         // The program as a library (ditto-ide-native.dll), which the launcher runs in its own process, with the files
         // it reads from beside itself: the IDE's own (ditto/ide) and Toolkit Symbols.
