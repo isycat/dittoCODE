@@ -3,6 +3,7 @@
 // (Apache License 2.0 WITH LLVM-exception, by the Slang authors). Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide.code.languages
 
+import ditto.ide.code.FormatterNames
 import toolkit.files.path
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -22,7 +23,7 @@ import java.util.concurrent.TimeUnit
  * `;` after a `}` on a line of its own. clang-format is found as slangd finds it ([tool]).
  */
 object SlangFormat : CodeFormat.Formatter {
-    override val name = "clang-format"
+    override val name = FormatterNames.CLANG_FORMAT
 
     /** The Slang extension's `slang.format.clangFormatFallbackStyle`, by default. */
     const val FALLBACK_STYLE = "{BasedOnStyle: Microsoft, BreakBeforeBraces: Allman, ColumnLimit: 0}"

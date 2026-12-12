@@ -9,5 +9,5 @@ internal actual object LanguageParsers {
 
     actual val rustFolding: FoldingProvider? get() = null
 
-    actual val yamlFolding: FoldingProvider? get() = null
+    actual val yamlFolding: FoldingProvider? get() = ditto.ide.yaml.YamlFolding
 }

@@ -1,5 +1,6 @@
 package ditto.ide.code.rust
 
+import ditto.ide.code.FormatterNames
 import toolkit.files.path
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -24,7 +25,7 @@ import java.util.concurrent.TimeUnit
  * text does not parse, rustfmt leaves it as it is.
  */
 object RustFormat : CodeFormat.Formatter {
-    override val name = "rustfmt"
+    override val name = FormatterNames.RUSTFMT
 
     private val thread = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto-ide-rustfmt").apply { isDaemon = true } }
     private val dispatcher = thread.asCoroutineDispatcher()

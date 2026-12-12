@@ -1,5 +1,6 @@
 package ditto.ide.code.kotlin
 
+import ditto.ide.code.FormatterNames
 import toolkit.files.path
 import com.pinterest.ktlint.rule.engine.api.Code
 import com.pinterest.ktlint.rule.engine.api.KtLintParseException
@@ -18,7 +19,7 @@ import java.util.concurrent.Executors
  * which takes a second or two, so [warm] starts that early.
  */
 object KotlinFormat : CodeFormat.Formatter {
-    override val name = "ktlint"
+    override val name = FormatterNames.KTLINT
 
     // ktlint's rules recurse over the tree, so its thread has room for deep code.
     private val thread = Executors.newSingleThreadExecutor { task -> Thread(null, task, "ditto-ide-ktlint", 64L shl 20).apply { isDaemon = true } }

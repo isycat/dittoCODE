@@ -4,13 +4,14 @@
 // Copyright Eemeli Aro). Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide.yaml.format
 
-import toolkit.files.path
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeActions
 import ditto.ide.code.CodeFormat
-import java.nio.file.Path
-import java.util.concurrent.Executors
 
 /**
  * YAML's formatter, as Red Hat's YAML extension formats YAML for VS Code's Format Document with its default settings:
@@ -22,8 +23,10 @@ import java.util.concurrent.Executors
 object YamlFormat : CodeFormat.Formatter {
     override val name = "Red Hat's YAML formatter (Prettier)"
 
-    private val thread = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto-ide-yaml-format").apply { isDaemon = true } }
-    private val dispatcher = thread.asCoroutineDispatcher()
+    // One format at a time, off the interface's thread.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val dispatcher = Dispatchers.Default.limitedParallelism(1)
+    private val warming = CoroutineScope(SupervisorJob() + dispatcher)
 
     override fun format(text: String, file: toolkit.files.FilePath?, indent: String): Result<String> = runCatching {
         formatYaml(text, if (indent == "\t") CodeActions.TAB_SIZE else indent.length.coerceAtLeast(1))
@@ -36,6 +39,6 @@ object YamlFormat : CodeFormat.Formatter {
     override fun reason(failure: Throwable): String = "the YAML formatter failed (${failure.message ?: failure::class.simpleName})"
 
     override fun warm() {
-        thread.execute { format("a: [b, c]\n", null, "  ") }
+        warming.launch { format("a: [b, c]\n", null, "  ") }
     }
 }

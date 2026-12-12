@@ -33,7 +33,7 @@ internal actual object LanguageServices {
 
     actual fun symbolsOf(root: FilePath): SymbolSource? = null
 
-    actual fun settingsReloaded() = Unit
+    actual fun settingsReloaded() = IntroduceVariableChoices.reload()
 }
 
 // The person's browser, through the host's Outside, which a test never reaches.

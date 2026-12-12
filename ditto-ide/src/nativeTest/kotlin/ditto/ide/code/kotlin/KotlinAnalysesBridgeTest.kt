@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Kotlin's analysis as the native program has it: from the Kotlin compiler in a JVM the test starts inside itself through
+ * Kotlin's analysis and the JVM's formatters as the native program has them: from the Kotlin compiler in a JVM the test starts inside itself through
  * the module bridge, its calls and answers crossing as messages (IDE-NATIVE-START-d).
  */
 @OptIn(ExperimentalForeignApi::class)
@@ -23,12 +23,14 @@ class KotlinAnalysesBridgeTest {
     private val preferences = checkNotNull(getenv("DITTO_IDE_TEST_PREFERENCES")?.toKString()) { "the build gives the tests' preferences" }
 
     // The process's one JVM starts with the options of the first bridge that needs it: the same in every test.
-    private val analyses = ModuleBridge(
+    private val bridge = ModuleBridge(
         options = listOf(
             "-Dtoolkit.product=dittocode", "-Dtoolkit.company=isycat", "-Ddittocode.preferences.home=$preferences",
             "-Dditto.ide.gradle.read=false", "-Djava.awt.headless=true",
         ),
-    ).service(KotlinAnalysesCodec, ServicePart.Jvm(classPath, KotlinAnalysesCodec.IMPLEMENTATION))
+    )
+    private val analyses = bridge.service(KotlinAnalysesCodec, ServicePart.Jvm(classPath, KotlinAnalysesCodec.IMPLEMENTATION))
+    private val formats = bridge.service(ditto.ide.code.LanguageFormatsCodec, ServicePart.Jvm(classPath, ditto.ide.code.LanguageFormatsCodec.IMPLEMENTATION))
 
     private val dir: FilePath = runBlocking { systemFiles.temporaryDirectory("kotlin-bridge") }
 
@@ -55,5 +57,14 @@ class KotlinAnalysesBridgeTest {
         val at = typed.indexOf("box.si") + "box.si".length
         assertTrue("size" in analyses.complete(file.text, typed, at - 2, at, dir.text, emptyList()).map { it.text }, "size is offered")
         analyses.forget(1)
+    }
+
+    @Test
+    fun kotlinIsFormattedByKtlintInTheJvm() = runBlocking {
+        val formatted = formats.format("kotlin", "fun  f( ) = 1\n", null, "    ")
+        assertEquals("fun f() = 1\n" to null, formatted.text to formatted.reason)
+        val broken = formats.format("kotlin", "fun f( = \n", null, "    ")
+        assertEquals(null, broken.text)
+        assertTrue(broken.reason.orEmpty().isNotEmpty(), "why it is left as it was")
     }
 }
