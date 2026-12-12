@@ -24,7 +24,7 @@ import ditto.ide.module.IdeTab
 import java.nio.file.Path
 
 /**
- * The standalone IDE's window as [runIde] makes it, drawn by a test ([Content]): its documents, keys and interface
+ * The standalone IDE's window as [runIde] makes it, drawn by a test ([Content]) in the program's own colours: its documents, keys and interface
  * settings kept in memory alone, its files opened at once and no dialog asked; working in [directory] where one is given.
  */
 internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_DIALOGS, firstStart: Boolean = false) : AutoCloseable {
@@ -61,13 +61,16 @@ internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_
     /** Whether quick search is open, as Alt+Space opens it. */
     var searching by mutableStateOf(false)
 
+    /** The colours the window draws in: the program's own over the host's base, as its frame provides them around it. */
+    var colors: toolkit.ui.EditorColors = checkNotNull(program.colors)
+
     /** The window's content with its key hook, as its window has them. */
     @Composable
     fun Content() {
         val search = { searching = true }
         // The window's keys, routed with its own text fields' ([com.isycat.editormodule.host.InputRouter]).
         val keys = androidx.compose.runtime.remember { com.isycat.editormodule.host.InputRouter(documents, toolkit.ui.TextFocus(), search) }
-        CompositionLocalProvider(LocalIdeProduct provides TestIde, toolkit.ui.LocalCommandFailures provides documents.log.failures, toolkit.ui.LocalTextFocus provides keys.text) {
+        CompositionLocalProvider(LocalIdeProduct provides TestIde, toolkit.ui.LocalColors provides colors, toolkit.ui.LocalCommandFailures provides documents.log.failures, toolkit.ui.LocalTextFocus provides keys.text) {
             Box(Modifier.onKeyEvent(hostKeys(keys))) {
                 HostScreen(documents, program, null, WindowState(), search, searching)
                 if (searching) toolkit.ui.QuickSearchLayer({ hostSearchables(documents, program, search) }, documents.log.failures) { searching = false }

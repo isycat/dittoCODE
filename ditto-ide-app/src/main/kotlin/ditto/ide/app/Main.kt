@@ -275,7 +275,8 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         var scene: androidx.compose.ui.ImageComposeScene? = null
         javax.swing.SwingUtilities.invokeAndWait {
             scene = androidx.compose.ui.ImageComposeScene(1400, 900, androidx.compose.ui.unit.Density(1f), kotlinx.coroutines.Dispatchers.Swing) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides product) {
+                // The program's own colours over the host's base, as its frame provides them around its windows.
+                androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides product, toolkit.ui.LocalColors provides checkNotNull(program.colors)) {
                     EditorTheme { HostScreen(documents, program, null, androidx.compose.ui.window.WindowState(), onSearch = {}) }
                 }
             }

@@ -6,8 +6,9 @@ import ditto.ide.code.languages.SlangLanguage
 /** The themes the IDE brings itself. */
 object Themes {
     /**
-     * The IDE's own dark theme: the editor's panels and accent around code coloured as the shader editor first
-     * coloured Slang, keywords lilac, types teal, numbers apricot, strings green, comments grey and slanted.
+     * The IDE's own dark theme: the editor's panels around code, its caret, selection and brackets in dittoCODE's purple
+     * (its interface's accent), the code coloured as the shader editor first coloured Slang, keywords lilac, types teal,
+     * numbers apricot, strings green, comments grey and slanted.
      */
     val DITTO_DARK: CodeTheme = run {
         val keyword = TokenStyle(Color(0xFFC59BFF))
@@ -19,18 +20,18 @@ object Themes {
             palette = EditorPalette(
                 background = Color(0xFF121317),
                 foreground = Color(0xFFE4E6EC),
-                caret = Color(0xFF8AB4FF),
+                caret = Color(0xFF9085E9),
                 caretRow = Color(0x732A2C35),
-                selection = Color(0xFF2B3B5E),
+                selection = Color(0xFF312B5E),
                 lineNumber = Color(0xFF5A5E6A),
                 lineNumberCaret = Color(0xFFA3A7B3),
                 indentGuide = Color(0xFF22242B),
                 indentGuideActive = Color(0xFF3A3D48),
-                matchedBracket = Color(0xFF2E3A52),
-                matchedBracketBorder = Color(0xFF5B8DEF),
+                matchedBracket = Color(0xFF322E52),
+                matchedBracketBorder = Color(0xFF7C6FE2),
                 searchMatch = Color(0x664F6B2E),
                 searchMatchCurrent = Color(0xAA6B8E3A),
-                wordHighlight = Color(0xFF23283A),
+                wordHighlight = Color(0xFF26233A),
                 error = Color(0xFFEF5B5B),
                 warning = Color(0xFFF2B53D),
             ),
