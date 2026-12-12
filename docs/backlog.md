@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-130 on 12-11), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-131 on 12-12), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,15 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-131
+  title: Deep YAML nesting crashes the native program on Windows
+  area: ide
+  status: open
+  priority: P1
+  difficulty: 2
+  model: opus
+  spec: 'YamlNativeTest.nestingDeeperThanTheStackHoldsIsAProblemNotACrash ends the mingwX64 test process (found 12-12 at 89337da; CI runs the native tests on Linux only, where it passes). Natively on Windows a stack overflow is not caught as on Linux: the YAML checks and formatter must not recurse past the stack there.'
+  accept: ':ditto-ide:mingwX64Test passes; a 100 000-deep YAML file opened in the native program shows the problem, no crash.'
 - id: IDE-130
   title: A fresh build of the installable exes is fast
   area: packaging
@@ -385,14 +394,15 @@ blocks, lands and is built.
 - id: IDE-NATIVE-START-d
   title: Kotlin analysis and the Gradle model served to native dittoCODE from the JVM worker
   area: ide
-  status: open
-  owner: 'JwGJ (dittoCODE side); worker process bridge IDE-74: Jfx2'
+  status: in-progress
+  owner: 'native start thread (12-11)'
   priority: P0
   difficulty: 4
   model: opus
   deps: IDE-74 (host worker process and service protocol), IDE-NATIVE-START-c
   spec: 'Step (4) of IDE-NATIVE-START: ditto/ide/code/kotlin and ditto/ide/gradle run in the worker process the program starts beside its first frame; their results (colours, problems, completions, the Gradle model) cross as data.'
   accept: 'In her installed native ditto-ide.exe, Kotlin colours and problems and the Gradle model arrive from the worker, the same as the JVM build shows them; the first frame does not wait for the worker.'
+  progress: '12-12: the worker is a JVM the native program starts inside itself on the first call (host module bridge, 0.17.1: concurrent, cancellable calls; the program''s JVM options). Kotlin''s whole editor is one common class (KotlinDocumentAnalysis) over KotlinAnalyses, a service: colours, problems, hints, queries, completion, actions, rename, introduce variable, extract function, inline, File Structure (3466dfd, 60019fa, d9c3790, 5e43840, 89337da). The native single-file program carries the JVM program''s jars and Java (jvm/); first frame 346 ms on a private desktop. KotlinAnalysesBridgeTest (native) checks the compiler''s problems, colours, uses and completion through the bridge. Left: Rust and Slang natively, the Gradle model, dialect names, library sources, spell words, Go to Symbol; then her icon on the native program.'
 - id: IDE-100
   title: The resolution check counts Rust's errors too, beside the compiler's
   area: ide
