@@ -59,6 +59,7 @@ import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.kotlin.KotlinFollow
 import ditto.ide.code.kotlin.KotlinIntentions
 
 /**
@@ -262,8 +263,10 @@ class IntentionsUi<A : Any>(
 /** Kotlin's actions: the Kotlin compiler's intentions and fixes for the caret, from its last analysis ([KotlinColouring]). */
 class KotlinIntentionSource(
     private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments,
+    /** The document's id in its analysis ([KotlinFollow.newDocument]). */
+    private val analysed: Long,
 ) : IntentionSource<KotlinIntentions.Action> {
-    override fun trigger(): Any? = KotlinColouring.analysed
+    override fun trigger(): Any? = KotlinFollow.analysed
 
     override fun text(action: KotlinIntentions.Action) = action.text
 
@@ -276,8 +279,8 @@ class KotlinIntentionSource(
     override suspend fun at(caret: Place, analyse: Boolean): List<KotlinIntentions.Action>? {
         val text = editor.text
         val offset = editor.buffer.offsetOf(caret)
-        return if (analyse) KotlinColouring.intentions(editor, text, offset, document.file.path, documents.kotlinSources, documents.openKotlin())
-        else KotlinColouring.intentions(editor, text, offset)
+        return if (analyse) KotlinColouring.intentions(analysed, text, offset, document.file.path, documents.kotlinSources, documents.openKotlin())
+        else KotlinColouring.intentions(analysed, text, offset)
     }
 
     override suspend fun change(action: KotlinIntentions.Action, text: String, caret: Place): IntentionChange {

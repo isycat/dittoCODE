@@ -17,6 +17,7 @@ import ditto.ide.code.CodeMark
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
 import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.kotlin.KotlinFollow
 import ditto.ide.code.languages.KotlinLanguage
 import ditto.ide.code.languages.RustLanguage
 import ditto.ide.code.languages.SlangLanguage
@@ -90,6 +91,9 @@ private class KotlinDocumentAnalysis(
     private val marks: DocumentMarks,
 ) : DocumentAnalysis {
     private val editor: CodeEditor = document.editor
+
+    /** The document's id in its analysis, which keeps its last analysis under it. */
+    private val analysed = KotlinFollow.newDocument()
     private val completion = KotlinCompletion(editor, document, documents, scope)
     private val parameters = ParameterInfoState(editor, scope) { place ->
         KotlinColouring.parameterInfo(document.file.path, editor.text, editor.buffer.offsetOf(place), documents.kotlinSources, documents.openKotlin())
@@ -98,7 +102,7 @@ private class KotlinDocumentAnalysis(
     private val introduce = KotlinIntroduceVariableUi(editor, document, documents, scope)
     private val extract = KotlinExtractFunctionUi(editor, document, documents, scope)
     private val inlining = KotlinInlineUi(editor, document, documents, scope)
-    private val intentions = IntentionsUi(editor, document, documents, scope, KotlinIntentionSource(editor, document, documents)) {
+    private val intentions = IntentionsUi(editor, document, documents, scope, KotlinIntentionSource(editor, document, documents, analysed)) {
         completion.open != null || renaming.renaming != null || introduce.active || extract.active || inlining.active
     }
 
@@ -110,33 +114,13 @@ private class KotlinDocumentAnalysis(
 
     @Composable
     override fun Run() {
-        // Keyed on the file as well, so a file moved while open is analysed under its new path.
-        LaunchedEffect(editor, document.file) {
-            var reported: String? = null
-            KotlinColouring.follow(editor, document.file.path, documents.kotlinSources, open = documents::openKotlin, problems = { found ->
-                // A library's source is read against the library itself, whose own declarations it then repeats: what
-                // the compiler says of it there is not about the library.
-                if (document.readOnly) return@follow
-                val length = editor.buffer.offsetOf(editor.buffer.end)
-                marks.problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(editor.buffer.placeOf(it.start.coerceIn(0, length)), editor.buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message, key = it.key) })
-                document.hasErrors = found.any { it.error }
-            }, hints = { found ->
-                if (document.readOnly) return@follow
-                val length = editor.buffer.offsetOf(editor.buffer.end)
-                marks.hints = ditto.ide.code.anchoredHints(found.map { ditto.ide.code.CodeHint(editor.buffer.placeOf(it.offset.coerceIn(0, length)), it.text) })
-            }, failed = { failure ->
-                // Logged once per distinct failure message, not at each pause in typing.
-                val said = "${failure::class.simpleName}: ${failure.message}"
-                if (said != reported) documents.log.warning("Kotlin colouring of ${document.name} failed ($said); its colours stay as they were")
-                reported = said
-            })
-        }
+        KotlinColoursOf(document, documents, marks, analysed)
         // The usages of the file's declarations across the module, counted once the text and its colours have settled
         // ([KotlinColouring.usageCounts]), as IntelliJ's code vision counts them: off the interface's thread, giving way
         // to colouring, the counts given last kept in place meanwhile.
         if (!document.readOnly) LaunchedEffect(editor, document.file) {
-            snapshotFlow { editor.revision to KotlinColouring.analysed }.collectLatest { (revision, _) ->
-                delay(KotlinColouring.PAUSE_MILLIS)
+            snapshotFlow { editor.revision to KotlinFollow.analysed }.collectLatest { (revision, _) ->
+                delay(KotlinFollow.PAUSE_MILLIS)
                 val text = editor.text
                 val counted = try {
                     KotlinColouring.usageCounts(document.file.path, text, documents.kotlinSources, documents.openKotlin())
@@ -167,7 +151,7 @@ private class KotlinDocumentAnalysis(
         // The uses of the name at the caret, read and written, from the last analysis of the text as it is, with a tick
         // for each on the scrollbar.
         LaunchedEffect(editor) {
-            snapshotFlow { Triple(editor.primary, editor.revision, KotlinColouring.analysed) to (CodeThemes.current to editor.colouredByKeys) to listing() }.collectLatest { (state, listing) ->
+            snapshotFlow { Triple(editor.primary, editor.revision, KotlinFollow.analysed) to (CodeThemes.current to editor.colouredByKeys) to listing() }.collectLatest { (state, listing) ->
                 val (at, theme) = state
                 val (primary, revision, _) = at
                 // A list of what to introduce marks what its item stands for there meanwhile; its closing marks the uses again.
@@ -179,7 +163,7 @@ private class KotlinDocumentAnalysis(
                 }
                 val text = editor.text
                 val found = try {
-                    KotlinColouring.occurrences(editor, text, editor.buffer.offsetOf(primary.caret))
+                    KotlinColouring.occurrences(analysed, text, editor.buffer.offsetOf(primary.caret))
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -243,7 +227,7 @@ private class KotlinDocumentAnalysis(
         val offset = editor.buffer.offsetOf(place)
         val revision = editor.revision
         scope.launch {
-            val found = runCatching { KotlinColouring.definition(editor, document.file.path, text, offset, documents.kotlinSources, documents.openKotlin()) }.getOrNull() ?: return@launch
+            val found = runCatching { KotlinColouring.definition(analysed, document.file.path, text, offset, documents.kotlinSources, documents.openKotlin()) }.getOrNull() ?: return@launch
             // Text typed meanwhile moved what was found: the place is no longer known.
             if (editor.revision != revision) return@launch
             val target = if (found.file == document.file.path) document else documents.openFile(found.file.filePath) ?: return@launch
@@ -307,9 +291,9 @@ private class KotlinDocumentAnalysis(
         }
     }
 
-    override val linkable: suspend (Place) -> Boolean = { place -> KotlinColouring.hasDefinition(editor, document.file.path, editor.text, editor.buffer.offsetOf(place)) }
+    override val linkable: suspend (Place) -> Boolean = { place -> KotlinColouring.hasDefinition(analysed, document.file.path, editor.text, editor.buffer.offsetOf(place)) }
 
-    override val documentation: suspend (Place) -> String? = { place -> KotlinColouring.documentation(editor, editor.text, editor.buffer.offsetOf(place)) }
+    override val documentation: suspend (Place) -> String? = { place -> KotlinColouring.documentation(analysed, editor.text, editor.buffer.offsetOf(place)) }
 
     override val rename: () -> Unit = {
         introduce.finish()

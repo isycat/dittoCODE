@@ -1,20 +1,12 @@
 package ditto.ide.code.kotlin
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ditto.ide.code.CodeEditor
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -38,7 +30,7 @@ internal val analysisThreads = java.util.concurrent.ThreadFactory { task ->
 }
 
 /**
- * IntelliJ's Kotlin colours for open files, worked out off the interface's thread: after typing pauses for [PAUSE_MILLIS]
+ * IntelliJ's Kotlin colours for open files ([KotlinFollow]), worked out off the interface's thread: after typing pauses for [KotlinFollow.PAUSE_MILLIS]
  * (IntelliJ's daemon's default delay), the file's text is analysed with its module's other sources on one
  * thread, and the marks go over the text only if it has not changed since; until then the marks given last stay in
  * place, moved with the edits. An edit in one open file analyses the others again, as their references may have
@@ -121,12 +113,12 @@ object KotlinColouring {
     /**
      * Makes ready, on the analysis' thread, what [file] is analysed with: the compiler's environment and its libraries'
      * sessions, which take two seconds of a cold start (docs/ide-performance.md), made as the window opens rather than
-     * after it has drawn the file. Where no editor comes to follow a file, released as [follow] releases what it used:
-     * a follow starting after it cancels that, as its first task on the analysis' thread comes after this one's. On the
-     * interface's thread, as [follow] counts what it follows there.
+     * after it has drawn the file. Where no editor comes to follow a file, released as [forget] releases what it used:
+     * a follow starting after it cancels that, as its first task on the analysis' thread comes after this one's. On any
+     * thread.
      */
     fun prepare(file: Path, sourceDirectory: Path?) {
-        val alone = following == 0
+        val alone = documents.isEmpty()
         // Its kept marks, looked up beside the compiler's making, so its editor has them for its first frame.
         val prepared = file.toAbsolutePath().normalize()
         early = prepared to java.util.concurrent.CompletableFuture.supplyAsync({
@@ -170,9 +162,6 @@ object KotlinColouring {
         }
     }
 
-    /** How long typing pauses before an analysis, in milliseconds (IntelliJ's `AUTOREPARSE_DELAY`). */
-    const val PAUSE_MILLIS = 300L
-
     /** How long the environment is kept once no Kotlin file is open, in seconds. */
     const val RELEASE_SECONDS = 60L
 
@@ -205,9 +194,6 @@ object KotlinColouring {
         current.analysis.librarySources.declaration(symbol, fetch)
     private var release: ScheduledFuture<*>? = null
 
-    // How many open editors are coloured (touched on the interface's thread only).
-    private var following = 0
-
     // The module's files read from disk, by path, with when they were read, so unchanged files are not read again.
     // Read off the analysis thread too, by the stored marks' look-up ([storedMarks]).
     private val read = java.util.concurrent.ConcurrentHashMap<Path, Pair<Long, String>>()
@@ -227,14 +213,11 @@ object KotlinColouring {
     // On the analysis thread.
     private val keptKeys = HashMap<Path, ByteArray>()
 
-    /** Counts edits to any open Kotlin file, so every open one is analysed again after an edit to one. */
-    private var edits by mutableLongStateOf(0)
-
-    /** Each followed editor's last analysis: the text it read, the analysis, and the path of each other source's tree. */
+    /** Each followed document's last analysis: the text it read, the analysis, and the path of each other source's tree. */
     private class Kept(val text: String, val resolved: KotlinAnalysis.Resolved, val paths: Map<org.jetbrains.kotlin.psi.KtFile, Path>, val analysis: KotlinAnalysis)
 
     // Touched on the analysis thread only.
-    private val kept = java.util.WeakHashMap<CodeEditor, Kept>()
+    private val kept = HashMap<Long, Kept>()
 
     /** A compiler's error or warning: from [start] to [end] of the text analysed, painted with [key] where coloured by keys. */
     class Problem(val start: Int, val end: Int, val error: Boolean, val message: String, val key: ditto.ide.code.HighlightKey? = null, val name: String = "")
@@ -249,16 +232,14 @@ object KotlinColouring {
         val read: Pair<ditto.ide.gradle.GradleModel?, String?>? = null,
     )
 
-    /** For each file an editor follows, what was read of its build as its last given analysis was made. */
-    private val givenReads = java.util.concurrent.ConcurrentHashMap<Path, java.util.Optional<Pair<ditto.ide.gradle.GradleModel?, String?>>>()
-
     /**
-     * Whether the analysis last given to [file]'s editor was made with what is read of its build now: its model, or its
-     * failure. False before any is given. For checks that look at a file once its build is read, as the smoke test does.
+     * Whether document [document]'s last analysis of [file] was made with what is read of its build now: its model, or
+     * its failure. False before any is made. For checks that look at a file once its build is read, as the smoke test does.
      */
     fun givenWithBuildAsRead(file: Path): Boolean {
         val target = file.toAbsolutePath().normalize()
-        return givenReads[target] == java.util.Optional.ofNullable(ditto.ide.gradle.GradleBuilds.readOf(target))
+        val now = ditto.ide.gradle.GradleBuilds.readOf(target)
+        return documents.values.any { it.file == target && it.read == java.util.Optional.ofNullable(now) }
     }
 
     /** Where a declaration is: its file and its offset there. */
@@ -267,147 +248,104 @@ object KotlinColouring {
     /** How many colourings wait for the analysis' thread: usages being counted stop for them. */
     private val colouringWaits = java.util.concurrent.atomic.AtomicInteger()
 
-    /** Counts the analyses whose marks were given, so what reads the last analysis knows to look again. */
-    var analysed by mutableLongStateOf(0)
-        private set
-
-    /** Counts the analyses that ended, whether their marks were given or they threw. */
-    var ended by mutableLongStateOf(0)
-        private set
-
-    /** Counts the stored marks given ([StoredMarks]) ahead of an analysis, for measures. */
-    var storedGiven by mutableLongStateOf(0)
-        private set
-
     /** How long the last analysis took, in milliseconds, for measures. */
     @Volatile
     var lastMillis = 0L
         private set
 
+    /** Each document followed ([KotlinAnalyses]): its file, and what was read of its build as its last analysis was made. */
+    private class Followed(val file: Path, @Volatile var read: java.util.Optional<Pair<ditto.ide.gradle.GradleModel?, String?>>? = null)
+
+    // The documents followed, by their id; the environments are freed [RELEASE_SECONDS] after the last is forgotten.
+    private val documents = java.util.concurrent.ConcurrentHashMap<Long, Followed>()
+
     /**
-     * Colours [editor]'s text, the file [file] among the Kotlin sources under [sourceDirectory], until cancelled.
-     * [open] gives the texts of the module's files open in editors, which stand for what their files hold. [failed] is
-     * told, on the caller's thread, of an analysis that threw, which leaves the colours as they were.
+     * Document [document], the file [file] as [text], analysed among the Kotlin sources under [sourceDirectory] ([open]
+     * standing for what the module's open files hold) on the analysis' thread: its colours, problems and hints, and kept
+     * as its last analysis. Cancelled, it stops where the analysis next looks.
      */
-    suspend fun follow(
-        editor: CodeEditor, file: Path, sourceDirectory: Path?, open: () -> Map<Path, String>, failed: (Throwable) -> Unit,
-        problems: (List<Problem>) -> Unit = {},
-        /** Told of the parameter-name hints, as offsets of the text analysed, with each analysis. */
-        hints: (List<ParameterHint>) -> Unit = {},
-    ) {
-        following++
-        executor.execute { release?.cancel(false) }
-        var seenRevision = editor.revision
-        val openedEdits = edits
-        // The last analysis' marks given, and the text's revision they are of.
-        var givenLines: List<IntArray?>? = null
-        var givenRevision = -1L
-        try { kotlinx.coroutines.coroutineScope {
-            // The marks kept of this text with these inputs ([StoredMarks]), shown until the analysis below gives its own:
-            // read off the analysis thread, which a start spends seconds on that analysis. Looked up already where the
-            // file was made ready with nothing else open, they are given before this returns, for the view's first frame.
-            launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                val revision = editor.revision
-                val text = editor.text
-                val opened = open()
-                val target = file.toAbsolutePath().normalize()
-                val prepared = early?.takeIf { (path, _) -> path == target && opened.keys.all { it.toAbsolutePath().normalize() == target } }?.second
-                if (prepared != null) early = null
-                val looked = prepared?.await()?.takeIf { it.text == text && it.sourceDirectory == sourceDirectory }
-                val stored = if (looked != null) looked.lines
-                else withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { storedMarks(file, text, sourceDirectory, opened) }.getOrNull() }
-                if (stored != null && givenLines == null && editor.revision == revision) {
-                    givenLines = stored
-                    givenRevision = revision
-                    editor.mark(stored)
-                    storedGiven++
-                }
+    suspend fun colour(document: Long, file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): KotlinAnalysed {
+        val target = file.toAbsolutePath().normalize()
+        if (documents.putIfAbsent(document, Followed(target)) == null) executor.execute { release?.cancel(false) }
+        // Usages being counted give way to it ([usageCounts]).
+        colouringWaits.incrementAndGet()
+        var started = false
+        val colouring = try {
+            withContext(dispatcher) {
+                started = true
+                colouringWaits.decrementAndGet()
+                colour(document, file, text, sourceDirectory, open, stop = { !isActive })
             }
-            // A change of theme alone analyses nothing: where the text is now coloured by keys, the last analysis' marks
-            // are given again (an analysis is the same under every theme; only its marks show or not).
-            launch {
-                snapshotFlow {
-                    // Read for colouredByKeys, which is not state itself: it changes only with the style.
-                    editor.styleRevision
-                    editor.colouredByKeys
-                }.collect { byKeys ->
-                    val lines = givenLines
-                    if (byKeys && lines != null && givenRevision == editor.revision) editor.mark(lines)
-                }
-            }
-            // GradleBuilds made, with its state, before the flow takes its first snapshot: made first by the analysis
-            // thread after that snapshot was taken, its state was newer than the snapshot, which then failed to read it
-            // (TEST-27).
-            val gradle = ditto.ide.gradle.GradleBuilds
-            snapshotFlow { editor.revision to gradle.revision }
-                // Its own build's model read anew, or its read failing, may change what the file is analysed with;
-                // another build's does not. Found off the interface's thread, as finding a build's root reads directories.
-                .map { (revision, _) -> revision to withContext(kotlinx.coroutines.Dispatchers.IO) { gradle.readOf(file) } }
-                .distinctUntilChanged()
-                .collectLatest { (revision, _) ->
-                    if (revision != seenRevision) {
-                        seenRevision = revision
-                        edits++
-                    }
-                    // Analysed under every theme, for its problems; the marks show only where the text is coloured by keys.
-                    // After an edit, once typing pauses; a file just opened, at once, as IntelliJ's daemon starts on it.
-                    if (edits != openedEdits) delay(PAUSE_MILLIS)
-                    val text = editor.text
-                    val opened = open()
-                    // Usages being counted give way to it ([usageCounts]).
-                    colouringWaits.incrementAndGet()
-                    var started = false
-                    val result = try {
-                        withContext(dispatcher) {
-                            started = true
-                            colouringWaits.decrementAndGet()
-                            // Stopped where its text or build changed meanwhile: the next analysis waits for none.
-                            runCatching { colour(editor, file, text, sourceDirectory, opened, stop = { !isActive }) }
-                        }
-                    } finally {
-                        // Cancelled before it ran, it waits no longer.
-                        if (!started) colouringWaits.decrementAndGet()
-                    }
-                    ended++
-                    result.onFailure(failed)
-                    val colouring = result.getOrNull() ?: return@collectLatest
-                    if (editor.revision == revision) {
-                        givenLines = colouring.lines
-                        givenRevision = revision
-                        editor.mark(colouring.lines)
-                        problems(colouring.problems)
-                        hints(colouring.hints.map { ParameterHint(it.offset, it.text) })
-                        givenReads[file.toAbsolutePath().normalize()] = java.util.Optional.ofNullable(colouring.read)
-                        analysed++
-                    }
-                }
-        } } finally {
-            if (--following == 0) executor.execute {
+        } finally {
+            // Cancelled before it ran, it waits no longer.
+            if (!started) colouringWaits.decrementAndGet()
+        }
+        documents[document]?.read = java.util.Optional.ofNullable(colouring.read)
+        return KotlinAnalysed(
+            KotlinLines(colouring.lines),
+            colouring.problems.map { KotlinProblem(it.start, it.end, it.error, it.message, it.key) },
+            colouring.hints.map { KotlinHint(it.offset, it.text) },
+        )
+    }
+
+    /**
+     * The marks kept ([StoredMarks]) of [file] as [text], with these inputs, where they are: those [prepare] looked up
+     * as the program opened with the file, else read now, off the analysis' thread.
+     */
+    suspend fun storedLines(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<IntArray?>? {
+        val target = file.toAbsolutePath().normalize()
+        val prepared = early?.takeIf { (path, _) -> path == target && open.keys.all { it.toAbsolutePath().normalize() == target } }?.second
+        if (prepared != null) early = null
+        val looked = prepared?.await()?.takeIf { it.text == text && it.sourceDirectory == sourceDirectory }
+        return looked?.lines ?: withContext(kotlinx.coroutines.Dispatchers.IO) { storedMarks(file, text, sourceDirectory, open) }
+    }
+
+    /** Whether what is read of document [document]'s build now differs from what its last analysis was made with. */
+    suspend fun buildChanged(document: Long): Boolean {
+        val followed = documents[document] ?: return true
+        val read = withContext(kotlinx.coroutines.Dispatchers.IO) { ditto.ide.gradle.GradleBuilds.readOf(followed.file) }
+        return followed.read != java.util.Optional.ofNullable(read)
+    }
+
+    /** Returns once any build was read anew after [revision]: the revision read then. */
+    suspend fun buildRead(revision: Long): Long {
+        // GradleBuilds made, with its state, before the flow takes its first snapshot (TEST-27).
+        val gradle = ditto.ide.gradle.GradleBuilds
+        return snapshotFlow { gradle.revision }.first { it > revision }
+    }
+
+    /** Document [document] is no longer followed: its last analysis is freed, and the environments once none is. */
+    fun forget(document: Long) {
+        documents.remove(document)
+        executor.execute {
+            kept.remove(document)
+            if (documents.isEmpty()) {
+                release?.cancel(false)
                 release = executor.schedule(::releaseAll, RELEASE_SECONDS, TimeUnit.SECONDS)
             }
         }
     }
 
     /**
-     * Where the name at [offset] of [editor]'s text, [text], was declared, analysing the text again where it changed
+     * Where the name at [offset] of document [document]'s text, [text], was declared, analysing the text again where it changed
      * since: in the module's sources, or a carried library's ([LibrarySources]); where a [KotlinDialect] says the name
      * goes beyond Kotlin (a binding to code in another language), where it says. Null where it refers to nothing found.
      */
-    suspend fun definition(editor: CodeEditor, file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): Location? =
+    suspend fun definition(document: Long, file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): Location? =
         withContext(dispatcher) {
-            val current = kept[editor]?.takeIf { it.text == text } ?: run {
-                colour(editor, file, text, sourceDirectory, open)
-                kept[editor]
+            val current = kept[document]?.takeIf { it.text == text } ?: run {
+                colour(document, file, text, sourceDirectory, open)
+                kept[document]
             } ?: return@withContext null
             definitionIn(current, file, offset, fetch = true)
         }
 
     /**
-     * Whether the name at [offset] of [editor]'s text, [text], has a definition to go to, from the last analysis of that
+     * Whether the name at [offset] of document [document]'s text, [text], has a definition to go to, from the last analysis of that
      * text alone (none is made for it): false where that analysis was of other text. For the link Ctrl shows.
      */
-    suspend fun hasDefinition(editor: CodeEditor, file: Path, text: String, offset: Int): Boolean = withContext(dispatcher) {
-        val current = kept[editor]?.takeIf { it.text == text } ?: return@withContext false
+    suspend fun hasDefinition(document: Long, file: Path, text: String, offset: Int): Boolean = withContext(dispatcher) {
+        val current = kept[document]?.takeIf { it.text == text } ?: return@withContext false
         runCatching { definitionIn(current, file, offset, fetch = false) }.getOrNull() != null
     }
 
@@ -430,12 +368,12 @@ object KotlinColouring {
     }
 
     /**
-     * The documentation of what the name at [offset] of [editor]'s text, [text], stands for, from the last analysis of
+     * The documentation of what the name at [offset] of document [document]'s text, [text], stands for, from the last analysis of
      * that text ([KotlinDocumentation]); null where that analysis was of other text, or the name has no declaration
      * in the module's sources or a carried library's.
      */
-    suspend fun documentation(editor: CodeEditor, text: String, offset: Int): String? = withContext(dispatcher) {
-        val current = kept[editor]?.takeIf { it.text == text } ?: return@withContext null
+    suspend fun documentation(document: Long, text: String, offset: Int): String? = withContext(dispatcher) {
+        val current = kept[document]?.takeIf { it.text == text } ?: return@withContext null
         val symbol = KotlinColours.symbolAt(current.resolved, offset) ?: return@withContext null
         val own = (symbol.source as? org.jetbrains.kotlin.KtPsiSourceElement)?.psi as? org.jetbrains.kotlin.psi.KtDeclaration
         // A module source's tree is named as its file is.
@@ -462,23 +400,23 @@ object KotlinColouring {
         }
 
     /**
-     * The uses in [editor]'s text, [text], of what the name at [offset] stands for, from the last analysis: null where
+     * The uses in document [document]'s text, [text], of what the name at [offset] stands for, from the last analysis: null where
      * that analysis was not of this text, or the caret is on no such name.
      */
-    suspend fun occurrences(editor: CodeEditor, text: String, offset: Int): List<KotlinOccurrences.Occurrence>? =
-        withContext(dispatcher) { kept[editor]?.takeIf { it.text == text }?.let { KotlinOccurrences.at(it.resolved, offset) } }
+    suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrences.Occurrence>? =
+        withContext(dispatcher) { kept[document]?.takeIf { it.text == text }?.let { KotlinOccurrences.at(it.resolved, offset) } }
 
     /**
-     * The Alt+Enter actions for the caret at [offset] of [editor]'s text, [text], from the last analysis; where that was
+     * The Alt+Enter actions for the caret at [offset] of document [document]'s text, [text], from the last analysis; where that was
      * of other text and [file] is given, the text is analysed first (with the module's sources under [sourceDirectory],
      * [open] standing for the files open in editors). Null where there is no analysis of the text.
      */
     suspend fun intentions(
-        editor: CodeEditor, text: String, offset: Int, file: Path? = null, sourceDirectory: Path? = null, open: Map<Path, String> = emptyMap(),
+        document: Long, text: String, offset: Int, file: Path? = null, sourceDirectory: Path? = null, open: Map<Path, String> = emptyMap(),
     ): List<KotlinIntentions.Action>? = withContext(dispatcher) {
-        val current = kept[editor]?.takeIf { it.text == text } ?: if (file != null) {
-            colour(editor, file, text, sourceDirectory, open)
-            kept[editor]
+        val current = kept[document]?.takeIf { it.text == text } ?: if (file != null) {
+            colour(document, file, text, sourceDirectory, open)
+            kept[document]
         } else null
         current?.let { KotlinIntentions.at(it.resolved, offset) }
     }
@@ -1197,7 +1135,7 @@ object KotlinColouring {
     }
 
     /** The marks and problems for [file] holding [text]. Runs on the analysis thread. */
-    private fun colour(editor: CodeEditor, file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, stop: () -> Boolean = { false }): Colouring {
+    private fun colour(document: Long, file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, stop: () -> Boolean = { false }): Colouring {
         val started = System.nanoTime()
         release?.cancel(false)
         val target = file.toAbsolutePath().normalize()
@@ -1216,7 +1154,7 @@ object KotlinColouring {
         val problems = if (waits) emptyList() else resolved.diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
             diagnostic.ranges.map { Problem(it.startOffset, it.endOffset, diagnostic.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR, diagnostic.message, KotlinColours.diagnosticKey(diagnostic)) }
         }
-        kept[editor] = Kept(text, resolved, resolved.others.zip(sourcePaths).toMap(), analysis)
+        kept[document] = Kept(text, resolved, resolved.others.zip(sourcePaths).toMap(), analysis)
         lastMillis = (System.nanoTime() - started) / 1_000_000
         // Read here, off the interface's thread, with the rest of the analysis, so drawing only draws.
         val hints = (runCatching { KotlinParameterHints.of(resolved) }.getOrDefault(emptyList()) + runCatching { KotlinParameterHints.types(resolved) }.getOrDefault(emptyList())).sortedBy { it.offset }
