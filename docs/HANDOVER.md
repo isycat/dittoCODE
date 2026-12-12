@@ -169,7 +169,8 @@ to run everything but the upload.
 - The watcher is `scripts/install-watcher.ps1` (job object: `scripts/install-watcher.cs`), dittoCODE's own: a
   background command of the session that runs dittoCODE's installs, in its own kill-on-close job, so no other
   program's installs stopping ends it. It builds in its own clone `D:\w\dittoCODE-watch` (a head another builder works
-  on in `D:\w\dittoCODE-package` is left to it), installs to `D:\w\dittoCODE-install`,
+  on in `D:\w\dittoCODE-package` is left to it), installs to `D:\w\dittoCODE-install`, where her taskbar shortcut
+  points (her install of record is wherever her shortcut points; never moonshine's `build\package`, 12-12),
   records the installed commit in `D:\w\zz-scratch\installs\ditto-installed.txt`, its state every 10 s in
   `ditto-watch.txt` and its log in `ditto-watch.log` there. `install-watcher.ps1 -Check` prints whether the installed
   commit is dev's head and exits 1 when it is behind: no watcher running (state older than 2 min), or dev's head not
