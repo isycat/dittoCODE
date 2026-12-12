@@ -1,6 +1,5 @@
 package ditto.ide.code.kotlin
 
-import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.future.await
@@ -308,11 +307,7 @@ object KotlinColouring {
     }
 
     /** Returns once any build was read anew after [revision]: the revision read then. */
-    suspend fun buildRead(revision: Long): Long {
-        // GradleBuilds made, with its state, before the flow takes its first snapshot (TEST-27).
-        val gradle = ditto.ide.gradle.GradleBuilds
-        return snapshotFlow { gradle.revision }.first { it > revision }
-    }
+    suspend fun buildRead(revision: Long): Long = ditto.ide.gradle.GradleBuilds.revisions.first { it > revision }
 
     /** Document [document] is no longer followed: its last analysis is freed, and the environments once none is. */
     fun forget(document: Long) {
