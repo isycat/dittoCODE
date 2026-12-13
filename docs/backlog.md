@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-131 on 12-12), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-133 on 12-13), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,17 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-133
+  title: The splash and the window come sooner, cold starts above all
+  area: ide
+  status: in-progress
+  owner: 'splash thread (12-13)'
+  priority: P0
+  difficulty: 4
+  model: opus
+  spec: '"we still need to improve splash screen time further" (Isabella 12-13). dittoCODE is to be fast enough to replace Notepad for .txt and to open .md files: timed as opening a .txt or .md, cold (after a reboot, or after a game pushed it out of memory) above all. Measured without admin on her PC: a file''s cached pages and image go when it is opened uncached (random page reads 1 µs before, 97 µs after); starts on a private desktop, timed from just before CreateProcess by the windows'' shows; a sampling profiler (stack samples of the program''s threads, its DLL''s own symbols) where ETW needs admin. e927ac1, .md, warm: splash 17-40 ms, window 220-320 ms, first frame ~370 ms; cold: splash 21-240 ms, first frame 600-1000 ms. Profile: OpenGL''s start (ChoosePixelFormat loading and checking NVIDIA''s driver, the first wglMakeCurrent) is 45-50% of the time before the first frame, cold and warm, and waits on nothing of the program''s.'
+  accept: 'Her installed exe opening a .md and a .txt from Explorer: first frame sooner warm and cold than the numbers above, each step measured before and after on her PC.'
+  progress: '12-13: measuring and profiling tools in place (scratch, not committed yet). Step 1: the system''s graphics start on a thread of their own as the program starts (compose-native), the window waiting for them only where it needs them.'
 - id: IDE-132
   title: Every process dittoCODE starts ends with it, however it ends
   area: ide
