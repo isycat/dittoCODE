@@ -100,7 +100,7 @@ internal class KotlinExtractionText(
     private var suspend = false
 
     /** The function made, and its text as the analysis read it. */
-    fun write(): Pair<KotlinExtractFunction.Extracted, KotlinAnalysis.Resolved?> {
+    fun write(): Pair<KotlinExtracted, KotlinAnalysis.Resolved?> {
         var made = made()
         var after = analyse(made)
         // The function as it is made, read where it is put: a call that suspends makes it suspend.
@@ -113,11 +113,11 @@ internal class KotlinExtractionText(
         if (g.typeParameters.isNotEmpty()) {
             // The call without its type arguments, where it is read as it is with them (`areTypeArgumentsRedundant`):
             // with no more inference errors or mismatches at the calls than with them.
-            fun atCalls(m: KotlinExtractFunction.Extracted, a: KotlinAnalysis.Resolved?) = a?.diagnostics?.count { d ->
+            fun atCalls(m: KotlinExtracted, a: KotlinAnalysis.Resolved?) = a?.diagnostics?.count { d ->
                 ("INFER" in d.name || "TYPE_MISMATCH" in d.name) && d.ranges.any { r -> m.calls.any { c -> r.startOffset <= c.last + 1 && r.endOffset >= c.first } }
             }
             // Or where a call infers for a type parameter another type than the one it would be given (`T & Any` for `T`).
-            fun inferredOtherwise(m: KotlinExtractFunction.Extracted, a: KotlinAnalysis.Resolved): Boolean {
+            fun inferredOtherwise(m: KotlinExtracted, a: KotlinAnalysis.Resolved): Boolean {
                 val index = KotlinExtraction.Index(a)
                 return m.calls.any { c ->
                     val call = a.file.findElementAt(c.first)?.parentsWithSelf?.firstOrNull { it is KtCallExpression } as? KtCallExpression
@@ -146,19 +146,19 @@ internal class KotlinExtractionText(
             }
         }
         val conflicts = after?.let { conflicts(it, made) }.orEmpty()
-        return (if (conflicts.isEmpty()) made else KotlinExtractFunction.Extracted(made.change, made.declared, made.calls, made.caret, made.name, made.suggestions, conflicts)) to after
+        return (if (conflicts.isEmpty()) made else KotlinExtracted(made.change, made.declared, made.calls, made.caret, made.name, made.suggestions, conflicts)) to after
     }
 
-    private fun analyse(made: KotlinExtractFunction.Extracted) = extraction.analyseText(KotlinChanges.apply(this.text, made.change))
+    private fun analyse(made: KotlinExtracted) = extraction.analyseText(KotlinChanges.apply(this.text, made.change))
 
-    private fun declarationIn(after: KotlinAnalysis.Resolved, made: KotlinExtractFunction.Extracted): KtNamedFunction? =
+    private fun declarationIn(after: KotlinAnalysis.Resolved, made: KotlinExtracted): KtNamedFunction? =
         after.file.findElementAt(made.declared.first)?.getParentOfType<KtNamedFunction>(false)
 
     /**
      * `validateTempResult`: what the code reads that the function made cannot, each said once: a name it no longer
      * finds or finds another thing by, a declaration it may not see, or a setter it may not call.
      */
-    private fun conflicts(after: KotlinAnalysis.Resolved, made: KotlinExtractFunction.Extracted): List<String> {
+    private fun conflicts(after: KotlinAnalysis.Resolved, made: KotlinExtracted): List<String> {
         val function = declarationIn(after, made) ?: return emptyList()
         val index = KotlinExtraction.Index(after)
         val out = LinkedHashSet<String>()
@@ -268,7 +268,7 @@ internal class KotlinExtractionText(
         }
     }
 
-    private fun made(): KotlinExtractFunction.Extracted {
+    private fun made(): KotlinExtracted {
         val body = Body(text)
         parenthesized = false
         val receiver = g.receiver
@@ -434,7 +434,7 @@ internal class KotlinExtractionText(
                 super.visitSimpleNameExpression(expression)
             }
         })
-        return KotlinExtractFunction.Extracted(
+        return KotlinExtracted(
             change, declaredAt until declaredAt + quotedName.length, callsAt.map { it until it + quotedName.length },
             callsAt.firstOrNull() ?: declaredAt, name, g.names,
         )

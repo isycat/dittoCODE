@@ -1,11 +1,11 @@
 package ditto.ide
 
-import toolkit.files.path
-import toolkit.files.filePath
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import ditto.ide.code.kotlin.KotlinExtractCandidate
+import ditto.ide.code.kotlin.KotlinExtracted
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -26,8 +26,7 @@ import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
-import ditto.ide.code.kotlin.KotlinColouring
-import ditto.ide.code.kotlin.KotlinExtractFunction
+import ditto.ide.code.kotlin.KotlinAnalyses
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
 
@@ -41,7 +40,7 @@ import toolkit.ui.EditorPopup
  * names suggested listed under it (↑↓ then Enter take one), and Enter or Esc otherwise keeps the name as it stands.
  */
 class KotlinExtractFunctionUi(
-    private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope,
+    private val analyses: KotlinAnalyses, private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope,
 ) {
     /** Whether another of the editor's lists or modes holds the keys (completion or the intentions open, a rename or an introduction under way). */
     var busy: () -> Boolean = { false }
@@ -82,7 +81,7 @@ class KotlinExtractFunctionUi(
         val revision = editor.revision
         return scope.launch {
             val found = try {
-                KotlinColouring.extractCandidates(document.file.path, text, from, to, documents.kotlinSources, documents.openKotlin())
+                analyses.extractCandidates(document.file.text, text, from, to, documents.sourceDirectory?.text, documents.openKotlinTexts())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -101,7 +100,7 @@ class KotlinExtractFunctionUi(
         }.also { work = it }
     }
 
-    private fun chooseTarget(candidate: KotlinColouring.ExtractCandidate, text: String, revision: Long, at: Place) {
+    private fun chooseTarget(candidate: KotlinExtractCandidate, text: String, revision: Long, at: Place) {
         if (candidate.targets.size <= 1) return extract(candidate, 0, text, revision, at)
         offer("Extract into".loc, candidate.targets, candidate.targets.map { listOf(candidate.range) }, at, revision) { extract(candidate, it, text, revision, at) }
     }
@@ -117,10 +116,10 @@ class KotlinExtractFunctionUi(
     /** Closes the list open, its marks with it. */
     fun close() = list.close()
 
-    private fun extract(candidate: KotlinColouring.ExtractCandidate, target: Int, text: String, revision: Long, at: Place) {
+    private fun extract(candidate: KotlinExtractCandidate, target: Int, text: String, revision: Long, at: Place) {
         work = scope.launch {
             val made = try {
-                KotlinColouring.extractFunction(document.file.path, text, candidate.range, target, documents.kotlinSources, documents.openKotlin())
+                analyses.extractFunction(document.file.text, text, candidate.range, target, documents.sourceDirectory?.text, documents.openKotlinTexts())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -141,7 +140,7 @@ class KotlinExtractFunctionUi(
     }
 
     /** Makes the function [extracted] from [text] as one undo step, then has its name typed in place. */
-    private fun apply(extracted: KotlinExtractFunction.Extracted, text: String) {
+    private fun apply(extracted: KotlinExtracted, text: String) {
         if (editor.text != text) return
         val buffer = editor.buffer
         val applied = editor.change(

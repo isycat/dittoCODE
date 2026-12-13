@@ -94,6 +94,8 @@ kotlin {
         jvmTest.dependencies {
             // The off-screen scene code views are tested in, which the IDE module and the program test with too.
             implementation(project(":ditto-ide-testing"))
+            // The bridge's JVM end, which the native tests' JVM runs Kotlin's analysis behind.
+            implementation(libs.editor.module.bridge)
             implementation(kotlin("test"))
             implementation(libs.compose.ui.test)
             runtimeOnly("org.junit.platform:junit-platform-launcher")
@@ -352,6 +354,24 @@ tasks.withType<Test>().configureEach {
     providers.gradleProperty("ditto.ide.jfr").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }
     // The editing measures, run when asked (-Pditto.ide.bench=true), with the editor as it was (bench.old) and where to write them.
     for (name in listOf("ditto.ide.bench", "ditto.ide.bench.old", "ditto.ide.bench.out", "ditto.ide.vscode", "ditto.ide.jetbrains", "ditto.ide.jetbrains.report", "ditto.ide.jetbrains.all", "ditto.ide.jetbrains.islands", "ditto.ide.jetbrains.classpath", "ditto.ide.jetbrains.context", "ditto.ide.jetbrains.carets", "ditto.ide.jetbrains.intentions", "ditto.ide.jetbrains.folding", "ditto.ide.vscode.folding", "ditto.ide.slang.format", "ditto.ide.markdown.format", "ditto.ide.bench.histogram", "ditto.ide.bench.corpus", "ditto.ide.bench.giant", "ditto.ide.bench.only", "ditto.ide.bench.parts", "ditto.ide.record", "ditto.ide.conformance.only", "ditto.ide.unicode.write")) providers.gradleProperty(name).orNull?.let { systemProperty(name, it) }
+}
+
+// The native tests start a JVM inside themselves, as the native program does, with the JVM program's classes and the
+// bridge's JVM end on its class path (KotlinAnalysesBridgeTest), and preferences of their own, as the JVM tests have.
+val nativeTestJvm = kotlin.jvm().compilations.getByName("test").runtimeDependencyFiles!! +
+    files(kotlin.jvm().compilations.getByName("main").output.allOutputs)
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+    dependsOn("jvmMainClasses")
+    val part: FileCollection = nativeTestJvm
+    inputs.files(part).withPropertyName("nativeTestJvm").withNormalizer(ClasspathNormalizer::class.java)
+    val preferences = temporaryDir.resolve("preferences")
+    // One entry a line: a Windows path has a colon of its own.
+    doFirst {
+        preferences.deleteRecursively()
+        environment("DITTO_IDE_TEST_JVM_CLASS_PATH", part.files.joinToString("\n"))
+    }
+    environment("DITTO_IDE_TEST_PREFERENCES", preferences.absolutePath)
+    environment("JAVA_HOME", project.extensions.getByType<JavaToolchainService>().launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }.get().metadata.installationPath.asFile.path)
 }
 
 // On the JUnit Platform, whose Jupiter engine runs a class marked to run concurrently on threads of its own beside the

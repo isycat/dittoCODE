@@ -90,7 +90,7 @@ class IntelliJIntroduceVariableConformanceTest {
             }
             val target = found.target ?: return "refused: ${found.why}"
             val scope = target.scopes.lastOrNull() ?: return "no scope"
-            val options = KotlinIntroduceVariable.Options(all = "// REPLACE_SINGLE_OCCURRENCE" !in text, explicitType = "// SPECIFY_TYPE_EXPLICITLY" in text)
+            val options = KotlinIntroduceOptions(all = "// REPLACE_SINGLE_OCCURRENCE" !in text, explicitType = "// SPECIFY_TYPE_EXPLICITLY" in text)
             val introduced = KotlinIntroduceVariable.introduce(before, target, scope, options) ?: return "nothing introduced"
             val made = KotlinChanges.apply(text, introduced.change)
             val after = analysis.analyse(KotlinAnalysis.Source(fileName, made), others) ?: return "no tree after"

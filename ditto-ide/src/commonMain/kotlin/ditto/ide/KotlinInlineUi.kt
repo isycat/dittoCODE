@@ -1,11 +1,9 @@
 package ditto.ide
 
-import toolkit.files.path
-import toolkit.files.filePath
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -24,7 +22,9 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
-import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.kotlin.KotlinAnalyses
+import ditto.ide.code.kotlin.KotlinInlined
+import toolkit.files.FilePath
 import toolkit.text.loc
 
 /**
@@ -35,7 +35,7 @@ import toolkit.text.loc
  * code made would break is listed before anything changes, to inline anyway or not. It is made, across every file of
  * the module it changes, as one undo step, worked out off the interface's thread.
  */
-class KotlinInlineUi(private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope) {
+class KotlinInlineUi(private val analyses: KotlinAnalyses, private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope) {
     /** Whether another of the editor's lists or modes holds the keys (completion or the intentions open, a rename or a refactoring under way). */
     var busy: () -> Boolean = { false }
 
@@ -57,7 +57,7 @@ class KotlinInlineUi(private val editor: CodeEditor, private val document: CodeD
         val text = editor.text
         val revision = editor.revision
         return scope.launch {
-            val offer = attempt("Working out what to inline") { KotlinColouring.inlineOffer(document.file.path, text, offset, documents.kotlinSources, documents.openKotlin()) } ?: run {
+            val offer = attempt("Working out what to inline") { analyses.inlineOffer(document.file.text, text, offset, documents.sourceDirectory?.text, documents.openKotlinTexts()) } ?: run {
                 editor.hint = "Cannot inline: the caret is not on a name of something that can be inlined"
                 return@launch
             }
@@ -74,7 +74,7 @@ class KotlinInlineUi(private val editor: CodeEditor, private val document: CodeD
     /** Inlines as the offer's [choice], asking first where the code made would have an error. */
     private fun inline(offset: Int, choice: Int, text: String, revision: Long, at: Place, marks: List<IntRange>) {
         work = scope.launch {
-            val made = attempt("Inlining") { KotlinColouring.inline(document.file.path, text, offset, choice, documents.kotlinSources, documents.openKotlin()) } ?: return@launch
+            val made = attempt("Inlining") { analyses.inline(document.file.text, text, offset, choice, documents.sourceDirectory?.text, documents.openKotlinTexts()) } ?: return@launch
             if (editor.revision != revision) return@launch
             made.why?.let { why ->
                 editor.hint = "Cannot inline: ${why.removePrefix(CANNOT).replace('\n', ' ').replaceFirstChar { it.lowercase() }}"
@@ -89,11 +89,11 @@ class KotlinInlineUi(private val editor: CodeEditor, private val document: CodeD
     }
 
     /** Makes [made] as one step across the files it changes, the caret where the first change here begins. */
-    private suspend fun apply(made: KotlinColouring.Inlined, text: String) {
+    private suspend fun apply(made: KotlinInlined, text: String) {
         if (editor.text != text) return
-        val here = document.file.path
-        val first = made.files[here]?.second?.minOfOrNull { it.start }
-        val skipped = ModuleChange.make(documents, document, made.title, made.files) { e ->
+        val files = made.files.mapKeys { FilePath.of(it.key) }
+        val first = files[document.file]?.second?.minOfOrNull { it.start }
+        val skipped = ModuleChange.make(documents, document, made.title, files) { e ->
             listOf(Selection(if (first != null) e.buffer.placeOf(first) else e.primary.caret))
         }
         if (skipped.isNotEmpty()) documents.log.warning("${made.title} left ${skipped.distinct().joinToString()} as they were, as they changed meanwhile")

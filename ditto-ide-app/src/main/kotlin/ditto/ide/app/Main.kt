@@ -58,6 +58,8 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // The toolkit's own steps (the first window's surface and first frame) printed with the IDE's.
     if (timed) toolkit.ui.StartSteps.program = product.program
     if (timed) startStep("main started")
+    // Every process it starts (Gradle's daemons, rust-analyzer, slangd, cargo) ends with it, however it ends.
+    toolkit.shell.OwnProcesses.contain()
     if (args.firstOrNull() == "--check-resolution" || args.firstOrNull() == "--check-resolution-rust") {
         val rustOnly = args.first() == "--check-resolution-rust"
         require(args.size in 2..3) { "--check-resolution needs the directory to check, and may name the file to write to" }

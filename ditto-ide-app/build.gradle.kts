@@ -37,6 +37,9 @@ dependencies {
     implementation(libs.toolkit.app.shell)
     implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.swing)
+    // The bridge's JVM end, which the native program's JVM takes its calls through (nativeImage puts this program's jars
+    // there): Kotlin's analysis (ditto.ide.code.kotlin.KotlinAnalyses).
+    runtimeOnly(libs.editor.module.bridge)
     testImplementation(kotlin("test"))
     testImplementation(project(":ditto-ide-testing"))
     runtimeOnly(libs.skiko.windows)
@@ -68,6 +71,17 @@ tasks.named<Test>("integrationTest") {
 // Packaging dittoCODE as it ships: with its own Java runtime (jpackage, on the pinned Java 25), its class cache made by a
 // first start, and on Windows and Linux as the single program build/package/ditto-ide(.exe), which unpacks itself once
 // into apps beside itself; on macOS as the bundle ditto-ide.app, which shows its card as it starts.
+
+/**
+ * The Java options dittoCODE's JVM runs with, the JVM program's and the one the native program starts for its analysis
+ * alike: native access for its libraries; a heap of at most 2 GB, given back to the system once idle (G1's periodic
+ * collection, JEP 346), not kept at its high mark: a 100 MB file's editor holds about 1 GB after a key, as VS Code does,
+ * not 1.7.
+ */
+val ideJavaOptions = listOf(
+    "--enable-native-access=ALL-UNNAMED", "-Xmx2g",
+    "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
+)
 
 /** The modules of Java dittoCODE runs on: the desktop, and what the Kotlin compiler it analyses with reaches into. */
 val javaModules = listOf("java.se", "jdk.unsupported", "jdk.accessibility", "jdk.zipfs", "jdk.management", "jdk.crypto.ec")
@@ -221,6 +235,7 @@ val packageIde by tasks.registering(Exec::class) {
     val files = fileServices
     val mainJar = "ditto-ide-app-${project.version}.jar"
     val modules = javaModules
+    val javaOptions = ideJavaOptions
     val analyzer = rustAnalyzerProgram
     val shippedSlangd = slangdProgram
     doFirst {
@@ -236,16 +251,9 @@ val packageIde by tasks.registering(Exec::class) {
             "--input", lib.get().asFile.absolutePath,
             "--main-jar", mainJar,
             "--main-class", "ditto.ide.app.DittoCodeKt",
-            "--java-options", "--enable-native-access=ALL-UNNAMED",
+            *javaOptions.flatMap { listOf("--java-options", it) }.toTypedArray(),
             "--java-options", "-Dsun.awt.noerasebackground=true",
             "--java-options", "-Dsun.java2d.d3d=false",
-            "--java-options", "-Xmx2g",
-            // The heap given back to the system once idle (G1's periodic collection, JEP 346), not kept at its
-            // high mark: a 100 MB file's editor holds about 1 GB after a key, as VS Code does, not 1.7.
-            "--java-options", "-XX:+UseG1GC",
-            "--java-options", "-XX:G1PeriodicGCInterval=5000",
-            "--java-options", "-XX:MinHeapFreeRatio=10",
-            "--java-options", "-XX:MaxHeapFreeRatio=30",
             // The rust-analyzer it ships, for a toolchain without one (ditto.ide.code.rust.RustAnalyzer).
             "--java-options", "-Dditto.ide.rustAnalyzer=\$APPDIR/$analyzer",
             // The slangd it ships, for Slang's problems (ditto.ide.code.slang.Slangd).
@@ -351,15 +359,29 @@ val nativeSymbolsFont: Configuration by configurations.creating {
 interface NativeArchives {
     @get:javax.inject.Inject val archives: ArchiveOperations
 }
+/** The host's toolkit-keeper, which ends the native program's processes once it has ended (toolkit.shell.OwnProcesses). */
+val nativeKeeper: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
 dependencies {
     nativeSymbolsFont("com.isycat:toolkit-widgets-jvm:${libs.versions.editor.module.host.get()}")
+    nativeKeeper("com.isycat:toolkit-single-native:${libs.versions.editor.module.host.get()}")
 }
 
 val nativeImage by tasks.registering(Sync::class) {
     description = "Gathers the native dittoCODE's app directory."
     group = "distribution"
+    // Kotlin's analysis, the Gradle model and the tools on the JVM run in a JVM the program starts inside itself (the
+    // module bridge): the JVM program's app directory and Java runtime as jpackage laid them out, whose launcher's .cfg
+    // names the jars and the Java options (ditto.ide.JvmPart); the single-file packaging adds the app's own options there.
+    val image = packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() }
+    val appDirectory = ditto.gradle.Packaging.APP_DIRECTORY
+    val runtimeDirectory = if (System.getProperty("os.name").startsWith("Windows")) "runtime" else "lib/runtime"
+    from(image.map { it.dir(appDirectory) }) { into(appDirectory) }
+    from(image.map { it.dir(runtimeDirectory) }) { into(runtimeDirectory) }
     if (System.getProperty("os.name").startsWith("Windows")) {
-        // The program as a library (ditto-ide-native.dll), which the launcher runs in its own process, with the files
+        // The program as a library (ditto-ide.dll), which the launcher runs in its own process, with the files
         // it reads from beside itself: the IDE's own (ditto/ide) and Toolkit Symbols.
         val library = project(":ditto-ide-program-library")
         dependsOn(":ditto-ide-program-library:linkReleaseSharedMingwX64")
@@ -367,8 +389,8 @@ val nativeImage by tasks.registering(Sync::class) {
             // The library's C header and import files are for programs that link it, not for the app.
             exclude("*.h", "*.def", "*.a", "*.lib")
             // Kotlin/Native writes a library's hyphens as underscores (ditto_ide_native.dll); the launcher's name is
-            // its app's name, which stays the program's own.
-            rename("ditto_ide_native\\.dll", "ditto-ide-native.dll")
+            // its app's name, the program's own.
+            rename("ditto_ide_native\\.dll", "ditto-ide.dll")
         }
         from(rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")) { into("ditto/ide") }
         // Its mark, which the window wears (ditto.ide.app.WindowIcon): the launcher's own icon's picture.
@@ -376,26 +398,36 @@ val nativeImage by tasks.registering(Sync::class) {
         val archives = objects.newInstance<NativeArchives>().archives
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }
     } else {
-        // The executable, with its files beside it (ditto-ide-program's link), named apart from the JVM program's
-        // launcher: the launcher's name is its app's name, which keys the directory it unpacks into.
+        // The executable, with its files beside it (ditto-ide-program's link): the launcher's name is its app's
+        // name, the program's own.
         dependsOn(":ditto-ide-program:linkReleaseExecutableLinuxX64")
         from(project(":ditto-ide-program").layout.buildDirectory.dir("bin/linuxX64/releaseExecutable")) {
-            rename("ditto-ide\\.kexe", "ditto-ide-native")
+            rename("ditto-ide\\.kexe", "ditto-ide")
         }
         from(dittoCodeIcons) { include("dittocode.png") }
+        // toolkit-keeper beside the program: what it starts ends once it has ended, however it ended.
+        val archives = objects.newInstance<NativeArchives>().archives
+        val keeper = "toolkit/single/native/linux-x86_64/toolkit-keeper"
+        from(nativeKeeper.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
+            include(keeper)
+            eachFile { path = "toolkit-keeper" }
+            includeEmptyDirs = false
+            filePermissions { unix("rwxr-xr-x") }
+        }
     }
     into(layout.buildDirectory.dir("native-image"))
 }
 
 /**
- * The native dittoCODE as one program, build/package-native/ditto-ide-native(.exe), with the JVM program's opening card and,
+ * dittoCODE, the native program, as one program, build/package-native/ditto-ide(.exe): what is installed and what
+ * the person starts. With the JVM program's opening card and,
  * on Windows, its icon. Windows and Linux; macOS packages a bundle, which the native program does not have yet.
  */
 val singleIdeNative = singleFileTask(
     "singleIdeNative",
     nativeImage.map { layout.buildDirectory.dir("native-image").get() },
-    if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide-native.dll" else "ditto-ide-native",
-    layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide-native")) },
+    if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
+    layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide")) },
     "dittocode",
     ideSplash.map { layout.buildDirectory.dir("splash").get() },
     icon = dittoCodeIcons.map { layout.buildDirectory.file("icons/dittocode.ico").get() },

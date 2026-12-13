@@ -4,6 +4,7 @@ import com.isycat.editormodule.services.MessageReader
 import com.isycat.editormodule.services.MessageWriter
 import com.isycat.editormodule.services.ServiceCalls
 import ditto.ide.code.HighlightKey
+import ditto.ide.code.Place
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,7 +77,47 @@ class KotlinAnalysesCodecTest {
 
         override suspend fun change(action: Long) =
             if (action == 0L) null else KotlinChange(listOf(KotlinEdit(1, 2, "{ x }"), KotlinEdit(5, 5, "")), caret = null, anchor = 4, end = 9)
+
+        override suspend fun introduceCandidates(file: String, text: String, start: Int, end: Int, sourceDirectory: String?, open: List<OpenText>) =
+            if (start == end) KotlinIntroduceCandidates(emptyList(), "Cannot perform refactoring without an expression")
+            else KotlinIntroduceCandidates(
+                listOf(KotlinIntroduceCandidate(start..end, "a + b", listOf(KotlinIntroduceScope(0..20, "fun f()", listOf(3..7, 10..14), listOf("x", "y")), KotlinIntroduceScope(0..30, "class C", emptyList(), null)))),
+                null,
+            )
+
+        override suspend fun introduceVariable(
+            file: String, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, sourceDirectory: String?, open: List<OpenText>,
+        ) = if (!options.isVar) KotlinIntroducedVariable(null, "no var")
+        else KotlinIntroducedVariable(introduced, null, Place(2, scope))
+
+        override suspend fun introducedTypeWriting(
+            file: String, text: String, range: IntRange, scope: Int, options: KotlinIntroduceOptions, introduced: KotlinIntroduced,
+            sourceDirectory: String?, open: List<OpenText>,
+        ) = if (introduced.names != listOf("sum")) null
+        else KotlinTypeWriting(true, KotlinShift(0, 0, "", "import a.B\n"), KotlinShift(3, 3, "", ": Int"), KotlinTypeWriting(false, null, KotlinShift(3, 8, ": Int", ""), null))
+
+        override suspend fun extractCandidates(file: String, text: String, start: Int, end: Int, sourceDirectory: String?, open: List<OpenText>) =
+            KotlinExtractCandidates(listOf(KotlinExtractCandidate(start..end, "f(x)", listOf("fun g()", "class C"))), null)
+
+        override suspend fun extractFunction(file: String, text: String, range: IntRange, target: Int, sourceDirectory: String?, open: List<OpenText>) =
+            if (target < 0) KotlinExtractedFunction(null, "nowhere", listOf("reads x"))
+            else KotlinExtractedFunction(KotlinExtracted(KotlinChange(listOf(KotlinEdit(0, 4, "g()"))), 9..9, listOf(0..0), 9, "g", listOf("g", "h"), listOf("c")), null)
+
+        override suspend fun inlineOffer(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
+            if (offset < 0) null else KotlinInlineOffer("Inline Function", listOf("All", "This"), listOf(listOf(1..2), emptyList()), null)
+
+        override suspend fun inline(file: String, text: String, offset: Int, choice: Int, sourceDirectory: String?, open: List<OpenText>) =
+            KotlinInlined("Inline Function", mapOf("/p/A.kt" to ("f()" to listOf(KotlinEdit(0, 3, "1")))), null, "The code made has an error")
+
+        override suspend fun structure(name: String, text: String) = listOf(
+            ditto.ide.StructureNode(
+                "C", null, "c", androidx.compose.ui.graphics.Color(0xFF3592C4), Place(0, 6), Place(0, 0), Place(2, 1),
+                listOf(ditto.ide.StructureNode("f", "(): Int", "f", androidx.compose.ui.graphics.Color(0x80FF0000.toInt()), Place(1, 8), Place(1, 4), Place(1, 16))),
+            ),
+        )
     }
+
+    private val introduced = KotlinIntroduced(KotlinChange(listOf(KotlinEdit(0, 0, "val sum = a + b\n"))), 4..6, listOf(20..22), 4, listOf("sum"), listOf("sum", "plus"))
 
     private val client = KotlinAnalysesCodec.client(ServiceCalls { method, request ->
         MessageWriter().also { KotlinAnalysesCodec.dispatch(service, method, MessageReader(request), it) }.toBytes()
@@ -136,5 +177,52 @@ class KotlinAnalysesCodecTest {
         assertEquals(listOf(Triple(1, 2, "{ x }"), Triple(5, 5, "")), change.edits.map { Triple(it.start, it.end, it.text) })
         assertEquals(listOf(null, 4, 9), listOf(change.caret, change.anchor, change.end))
         assertNull(client.change(0))
+    }
+
+    @Test
+    fun theRefactoringsCrossWhole() = runBlocking {
+        val candidates = client.introduceCandidates("/p/A.kt", "", 3, 7, null, emptyList())
+        assertNull(candidates.why)
+        val candidate = candidates.candidates.single()
+        assertEquals(listOf(3..7, "a + b"), listOf(candidate.range, candidate.label))
+        assertEquals(
+            listOf(listOf(0..20, "fun f()", listOf(3..7, 10..14), listOf("x", "y")), listOf(0..30, "class C", emptyList<IntRange>(), null)),
+            candidate.scopes.map { listOf(it.ranges, it.label, it.occurrences, it.destructuring) },
+        )
+        assertEquals("Cannot perform refactoring without an expression", client.introduceCandidates("/p/A.kt", "", 3, 3, null, emptyList()).why)
+        val options = KotlinIntroduceOptions(all = false, isVar = true, explicitType = true, destructure = false)
+        val made = client.introduceVariable("/p/A.kt", "", 3..7, 1, options, null, emptyList())
+        fun KotlinIntroduced.shown() = listOf(change.edits.map { Triple(it.start, it.end, it.text) }, declared, uses, caret, names, suggestions)
+        assertEquals(introduced.shown(), made.introduced?.shown())
+        assertEquals(Place(2, 1), made.caret)
+        assertEquals("no var", client.introduceVariable("/p/A.kt", "", 3..7, 1, KotlinIntroduceOptions(), null, emptyList()).why)
+        val writing = client.introducedTypeWriting("/p/A.kt", "", 3..7, 1, options, introduced, null, emptyList())!!
+        fun KotlinShift?.shown() = this?.let { listOf(it.start, it.end, it.old, it.text) }
+        assertEquals(listOf(true, listOf(0, 0, "", "import a.B\n"), listOf(3, 3, "", ": Int")), listOf(writing.written, writing.before.shown(), writing.after.shown()))
+        assertEquals(listOf(false, null, listOf(3, 8, ": Int", ""), null), writing.back!!.let { listOf(it.written, it.before.shown(), it.after.shown(), it.back) })
+        assertNull(client.introducedTypeWriting("/p/A.kt", "", 3..7, 1, options, KotlinIntroduced(KotlinChange(emptyList()), 0..0, emptyList(), 0, listOf("a", "b")), null, emptyList()))
+        val extract = client.extractCandidates("/p/A.kt", "", 2, 5, null, emptyList()).candidates.single()
+        assertEquals(listOf(2..5, "f(x)", listOf("fun g()", "class C")), listOf(extract.range, extract.label, extract.targets))
+        val extracted = client.extractFunction("/p/A.kt", "", 2..5, 0, null, emptyList()).extracted!!
+        assertEquals(
+            listOf(listOf(Triple(0, 4, "g()")), 9..9, listOf(0..0), 9, "g", listOf("g", "h"), listOf("c")),
+            listOf(extracted.change.edits.map { Triple(it.start, it.end, it.text) }, extracted.declared, extracted.calls, extracted.caret, extracted.name, extracted.suggestions, extracted.conflicts),
+        )
+        val notExtracted = client.extractFunction("/p/A.kt", "", 2..5, -1, null, emptyList())
+        assertEquals(listOf(null, "nowhere", listOf("reads x")), listOf(notExtracted.extracted, notExtracted.why, notExtracted.conflicts))
+        val offer = client.inlineOffer("/p/A.kt", "", 0, null, emptyList())!!
+        assertEquals(listOf("Inline Function", listOf("All", "This"), listOf(listOf(1..2), emptyList()), null), listOf(offer.title, offer.choices, offer.marks, offer.why))
+        assertNull(client.inlineOffer("/p/A.kt", "", -1, null, emptyList()))
+        val inlined = client.inline("/p/A.kt", "", 0, 1, null, emptyList())
+        assertEquals(
+            listOf("Inline Function", mapOf("/p/A.kt" to ("f()" to listOf(Triple(0, 3, "1")))), null, "The code made has an error"),
+            listOf(inlined.title, inlined.files.mapValues { (_, v) -> v.first to v.second.map { Triple(it.start, it.end, it.text) } }, inlined.why, inlined.conflict),
+        )
+    }
+
+    @Test
+    fun theStructureCrossesWhole() = runBlocking {
+        fun ditto.ide.StructureNode.shown(): List<Any?> = listOf(name, detail, mark, tint, at, start, end, children.map { it.shown() })
+        assertEquals(service.structure("A.kt", "").map { it.shown() }, client.structure("A.kt", "").map { it.shown() })
     }
 }

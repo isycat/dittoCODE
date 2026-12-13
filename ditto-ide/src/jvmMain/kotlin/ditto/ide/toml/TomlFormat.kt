@@ -1,5 +1,6 @@
 package ditto.ide.toml
 
+import ditto.ide.code.FormatterNames
 import toolkit.files.filePath
 import toolkit.files.path
 import ditto.ide.code.CodeFormat
@@ -23,7 +24,7 @@ import java.nio.file.Path
  * default: one final line break, unless the configuration says `trailing_newline = false`.
  */
 object TomlFormat : CodeFormat.Formatter {
-    override val name = "Taplo"
+    override val name = FormatterNames.TAPLO
 
     init {
         val library = NativeLibraries.file(TomlFormat::class.java, "ditto/ide/native", "ditto-ide")
