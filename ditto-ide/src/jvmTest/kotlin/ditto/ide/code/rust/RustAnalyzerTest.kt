@@ -1,5 +1,7 @@
 package ditto.ide.code.rust
 
+import toolkit.files.filePath
+import toolkit.files.path
 import ditto.ide.code.Place
 import ditto.ide.code.TextChange
 import kotlinx.coroutines.flow.first
@@ -41,15 +43,15 @@ class RustAnalyzerTest {
 
     @BeforeAll
     fun start() {
-        Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".")) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
+        Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
         dir = Files.createTempDirectory("rust-fixture")
         Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n")
         Files.createDirectories(dir.resolve("src"))
         main = dir.resolve("src/main.rs")
         Files.writeString(main, source)
-        server = runBlocking { RustAnalyzer.start(main)!! }
-        assertTrue(runBlocking { server.started() }, RustAnalyzer.failure(main) ?: "started")
-        server.opened(main, source)
+        server = runBlocking { RustAnalyzer.start(main.filePath)!! }
+        assertTrue(runBlocking { server.started() }, RustAnalyzer.failure(main.filePath) ?: "started")
+        server.opened(main.filePath, source)
     }
 
     @AfterAll
@@ -60,29 +62,29 @@ class RustAnalyzerTest {
 
     @Test
     fun theWorkspaceIsTheCargoPackage() {
-        assertEquals(dir.toRealPath(), RustAnalyzer.workspaceOf(main)!!.toRealPath())
+        assertEquals(dir.toRealPath(), RustAnalyzer.workspaceOf(main.filePath)!!.path.toRealPath())
     }
 
     @Test
     fun problemsHoverDefinitionAndCompletion() = runBlocking {
         // rust-analyzer reads the workspace (Cargo's metadata, the standard library) before it answers: waited on, not slept.
-        val problems = withTimeout(120_000) { server.problems(main).first { found -> found.any { it.error } } }
+        val problems = withTimeout(120_000) { server.problems(main.filePath).first { found -> found.any { it.error } } }
         val mismatch = problems.first { it.error }
         assertEquals(8, mismatch.start.line, problems.joinToString { "${it.start}: ${it.message}" })
         assertTrue("mismatched types" in mismatch.message || "expected i32" in mismatch.message, mismatch.message)
 
         withTimeout(120_000) { server.loaded.first { it } }
-        val hover = assertNotNull(server.hover(main, Place(6, 18)))
+        val hover = assertNotNull(server.hover(main.filePath, Place(6, 18)))
         assertTrue("fn add_one(x: i32) -> i32" in hover, hover)
         assertTrue("Adds one" in hover, hover)
 
-        val definition = assertNotNull(server.definition(main, Place(6, 18)))
-        assertEquals(main.toRealPath(), definition.file.toRealPath())
+        val definition = assertNotNull(server.definition(main.filePath, Place(6, 18)))
+        assertEquals(main.toRealPath(), definition.file.path.toRealPath())
         assertEquals(Place(1, 7), definition.place)
 
         // An edit, then completion where it was typed.
-        server.changed(main, TextChange(Place(7, 0), "", "    add_\n"))
-        val offers = server.completion(main, Place(7, 8))
+        server.changed(main.filePath, TextChange(Place(7, 0), "", "    add_\n"))
+        val offers = server.completion(main.filePath, Place(7, 8))
         assertTrue(offers.any { it.label.startsWith("add_one") }, offers.take(10).joinToString { it.label })
     }
 }

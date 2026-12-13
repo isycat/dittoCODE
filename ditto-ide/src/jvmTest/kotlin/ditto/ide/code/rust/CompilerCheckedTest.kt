@@ -1,5 +1,6 @@
 package ditto.ide.code.rust
 
+import toolkit.files.filePath
 import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
@@ -31,27 +32,27 @@ class CompilerCheckedTest {
                 assertTrue(process.waitFor(120, TimeUnit.SECONDS))
                 return process.exitValue()
             }
-            val compiled = CompilerChecked(dir)
+            val compiled = CompilerChecked(dir.filePath)
 
             assertEquals(0, check())
             compiled.read()
-            assertTrue(compiled.clean(lib), "lib.rs compiled clean")
-            assertTrue(compiled.clean(other), "other.rs compiled clean")
+            assertTrue(compiled.clean(lib.filePath), "lib.rs compiled clean")
+            assertTrue(compiled.clean(other.filePath), "other.rs compiled clean")
 
             // An error in one file: the crate does not compile, so neither file is clean, the one without the error too.
             Files.writeString(other, "pub fn two() -> u32 { \"two\" }\n")
             assertEquals(101, check())
             compiled.read()
-            assertFalse(compiled.clean(other), "other.rs has an error")
-            assertFalse(compiled.clean(lib), "lib.rs is in a crate that does not compile")
-            assertTrue(compiled.reached(other), "the compiler read other.rs: its errors are its own")
+            assertFalse(compiled.clean(other.filePath), "other.rs has an error")
+            assertFalse(compiled.clean(lib.filePath), "lib.rs is in a crate that does not compile")
+            assertTrue(compiled.reached(other.filePath), "the compiler read other.rs: its errors are its own")
 
             // Fixed: clean again.
             Files.writeString(other, "pub fn two() -> u32 { 2 }\n")
             assertEquals(0, check())
             compiled.read()
-            assertTrue(compiled.clean(lib))
-            assertTrue(compiled.clean(other))
+            assertTrue(compiled.clean(lib.filePath))
+            assertTrue(compiled.clean(other.filePath))
         } finally {
             dir.toFile().deleteRecursively()
         }
@@ -77,10 +78,10 @@ class CompilerCheckedTest {
             process.inputStream.readAllBytes()
             assertTrue(process.waitFor(120, TimeUnit.SECONDS))
             assertEquals(101, process.exitValue())
-            val compiled = CompilerChecked(dir)
+            val compiled = CompilerChecked(dir.filePath)
             compiled.read()
-            assertFalse(compiled.reached(app), "app was never compiled")
-            assertFalse(compiled.clean(app))
+            assertFalse(compiled.reached(app.filePath), "app was never compiled")
+            assertFalse(compiled.clean(app.filePath))
         } finally {
             dir.toFile().deleteRecursively()
         }

@@ -35,7 +35,7 @@ class RustColoursTest {
 
     @BeforeEach
     fun fixture() {
-        Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".")) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
+        Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
         dir = Files.createTempDirectory("rust-colours")
         Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
         Files.createDirectories(dir.resolve("src"))
@@ -67,11 +67,11 @@ class RustColoursTest {
         val file = document.file.path
         val editor = document.editor
         val tokens = runBlocking {
-            val server = assertNotNull(RustAnalyzer.start(file))
+            val server = assertNotNull(RustAnalyzer.start(file.filePath))
             assertTrue(server.started())
-            server.opened(file, editor.text)
+            server.opened(file.filePath, editor.text)
             kotlinx.coroutines.withTimeout(120_000) { server.loaded.first { it } }
-            assertNotNull(server.semanticTokens(file), "rust-analyzer's semantic tokens")
+            assertNotNull(server.semanticTokens(file.filePath), "rust-analyzer's semantic tokens")
         }
         fun classAt(line: Int, column: Int) = tokens.getOrNull(line)?.let { marks ->
             (marks.indices step 3).firstOrNull { marks[it] <= column && column < marks[it + 1] }?.let { SemanticTokenClasses.byId(marks[it + 2]) }
@@ -166,7 +166,7 @@ class RustColoursTest {
                 return theme.style(code)
             }
             CodeScene(editor, theme, width = 520, height = 140) { CodeDocumentPanel(documents, document) }.use { scene ->
-                runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+                runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file.filePath)).loaded.first { it } } }
                 val keyword = styleAt(1, 4)
                 scene.renderUntil("the mutable binding underlined") { editor.colouredByKeys && styleAt(1, 12).effect == TextEffect.UNDERLINE }
                 scene.save(scene.render(), Path.of("build/rust-colours/Islands-Dark.png"))
@@ -202,7 +202,7 @@ class RustColoursTest {
                 return lexer.style(code).effect == TextEffect.UNDERLINE
             }
             CodeScene(editor, width = 520, height = 140) { CodeDocumentPanel(documents, document) }.use { scene ->
-                runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+                runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file.filePath)).loaded.first { it } } }
                 // Asked after a pause, which passes as frames are drawn.
                 scene.renderUntil("the mutable binding underlined") { underlined(1, 12) }
                 assertTrue(!underlined(3, 8), "total is not mutable")

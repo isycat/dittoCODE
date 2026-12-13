@@ -454,18 +454,21 @@ blocks, lands and is built.
 - id: HOST-CHILD-PROCESS
   title: A program starts another and talks to it through its input and output, on every system natively
   area: host
-  status: open
+  status: in-progress
+  owner: thread "Make dittoCODE launch instantly" (12-13)
   priority: P1
   difficulty: 3
   model: opus
   deps: none
   files: 'isycat/ditto-editor-module-host: toolkit-shell'
+  progress: '12-13 pushed host aada515 (toolkit-shell ChildProcess: posix_spawn with pipes on Linux, NSTask on macOS, CreateProcessW with pipes and a handle list on Windows, in the program''s job; the JVM''s Process; ChildProcessTest native and JVM). mingwX64 and JVM tests pass on her PC; Linux and macOS on CI. 17a373b fixes the macOS test da98af2 broke (quick search is Cmd+K there). Next: CI green, publish, dittoCODE takes it (IDE-103).'
   spec: 'For Rust (and slangd) in the native dittoCODE: a common ChildProcess in toolkit-shell: start(command, dir, environment), write to its input, read its output and errors as bytes, its exit, end it. JVM on ProcessBuilder; Linux and macOS posix_spawn with pipes; Windows CreateProcessW with pipes, in a job object so every child ends with the program (no leftovers on her PC). One interface, one implementation per system.'
   accept: 'linuxX64, mingwX64, macosArm64 and JVM tests on CI: a child echoes what it is sent, its exit code is read, ending it ends it, a child left running ends with the program.'
 - id: IDE-103
   title: Rust analysis in the native dittoCODE
   area: ide
-  status: open
+  status: in-progress
+  owner: thread "Make dittoCODE launch instantly" (12-13)
   priority: P1
   difficulty: 4
   model: opus
@@ -473,6 +476,7 @@ blocks, lands and is built.
   files: ditto-ide code/LanguageServer.kt, code/rust/RustAnalyzer.kt, RustCompletion.kt (jvmMain to commonMain), LanguageServices.native.kt
   spec: 'The language server client and the Rust analysis move to common code (kotlinx.serialization JSON already; java.nio paths to FilePath, threads to coroutines) on HOST-CHILD-PROCESS. The native program starts rust-analyzer itself: no JVM worker for Rust.'
   accept: 'Her installed native ditto-ide.exe on compost: problems, hover, definition and completion as the JVM build gives them; RustAnalyzerTest and RustDocumentTest run on linuxX64 too.'
+  progress: '12-13: the language server client (LanguageServer on ChildProcess), RustAnalyzer, CompilerChecked, BuildCause, Slangd, the Rust editor (RustDocumentAnalysis, RustCompletion, RustRename, RustIntentions) and Slang''s problems in common code; the native program starts rust-analyzer and slangd itself, found where the JVM program finds them (the launcher''s ditto.ide.rustAnalyzer and ditto.ide.slangd, read natively from the .cfg it carries). JVM Rust and Slang tests pass on her PC (RustDocumentTest 21, RustAnalyzerTest, RustColoursTest, CompilerTruthTest, ErrorsAsYouTypeTest, ShippedSlangdTest, LanguageServicesTest). Built here as the native single file and run on a private desktop: a Cargo package''s main.rs shows rust-analyzer''s type error, parameter hints and usages; a .slang file shows slangd''s unknown name; no rust-analyzer or slangd left after the program ends. Waits on the host publish (HOST-CHILD-PROCESS). rustfmt and clang-format still through the JVM part.'
 - id: IDE-104
   title: Find Usages in Rust
   area: ide

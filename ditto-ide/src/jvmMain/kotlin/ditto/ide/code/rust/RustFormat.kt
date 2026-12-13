@@ -79,24 +79,8 @@ object RustFormat : CodeFormat.Formatter {
     private fun start(command: List<String>, dir: File): Process =
         ProcessBuilder(command).directory(dir).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
 
-    /**
-     * Where the toolchain's [name] is, found as rust-analyzer's `toolchain::Tool::path` finds it: the variable named as
-     * it is in capitals, then each directory on `PATH`, then Cargo's own `bin` (`CARGO_HOME`, or `.cargo` in the home
-     * directory); its bare name where none has it.
-     */
-    fun tool(name: String): String {
-        System.getenv(name.uppercase())?.let { return it }
-        val path = System.getenv("PATH").orEmpty().split(File.pathSeparatorChar).filter { it.isNotEmpty() }
-        path.firstNotNullOfOrNull { probe(File(it, name)) }?.let { return it }
-        val cargoHome = System.getenv("CARGO_HOME")?.let(::File) ?: File(System.getProperty("user.home"), ".cargo")
-        return probe(File(File(cargoHome, "bin"), name)) ?: name
-    }
-
-    /** [file], or it with the system's executable extension, where either is a file. */
-    private fun probe(file: File): String? {
-        val windows = System.getProperty("os.name").startsWith("Windows")
-        return sequenceOf(file).plus(if (windows) sequenceOf(File(file.path + ".exe")) else emptySequence()).firstOrNull { it.isFile }?.path
-    }
+    /** Where the toolchain's [name] is, as rust-analyzer finds it ([ditto.ide.code.Programs.tool]). */
+    fun tool(name: String): String = ditto.ide.code.Programs.tool(name)
 
     /** What Cargo's metadata says of one manifest's workspace, kept while its manifests are unchanged. */
     private class Crates(val stamps: Map<Path, Long>, val targets: List<Pair<Path, String>>, val packages: List<Pair<Path, String>>)

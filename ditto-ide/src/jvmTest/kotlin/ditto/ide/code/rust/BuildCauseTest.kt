@@ -1,5 +1,6 @@
 package ditto.ide.code.rust
 
+import toolkit.files.filePath
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -17,7 +18,7 @@ import kotlin.test.assertTrue
 class BuildCauseTest {
     @Test
     fun aBuildScriptThatFailsIsTheOneCauseAndNoErrorFollows(): Unit = runBlocking {
-        Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".")) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
+        Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
         val dir = Files.createTempDirectory("rust-cause")
         try {
             Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"cause\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
@@ -27,13 +28,13 @@ class BuildCauseTest {
             // An error that cannot be confirmed: the compiler never reaches the crate.
             val source = "pub fn one() -> u32 { \"one\" }\n"
             Files.writeString(lib, source)
-            RustAnalyzer.start(lib)!!.use { server ->
-                assertTrue(server.started(), RustAnalyzer.failure(lib) ?: "started")
-                server.opened(lib, source)
+            RustAnalyzer.start(lib.filePath)!!.use { server ->
+                assertTrue(server.started(), RustAnalyzer.failure(lib.filePath) ?: "started")
+                server.opened(lib.filePath, source)
                 val cause = withTimeout(120_000) { server.cause.first { it != null } }!!
                 assertEquals("failed to run custom build command for `cause v0.1.0 (${dir.toRealPath()})`: this crate builds only for Android", cause, server.notes())
                 withTimeout(60_000) { while ("asked lib.rs v1" !in server.notes()) kotlinx.coroutines.delay(20) }
-                assertEquals(emptyList(), server.problems(lib).value.filter { it.error }, server.notes())
+                assertEquals(emptyList(), server.problems(lib.filePath).value.filter { it.error }, server.notes())
                 assertTrue(server.tell(cause))
                 assertTrue(!server.tell(cause), "a cause is told once")
             }
