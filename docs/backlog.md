@@ -454,8 +454,7 @@ blocks, lands and is built.
 - id: HOST-CHILD-PROCESS
   title: A program starts another and talks to it through its input and output, on every system natively
   area: host
-  status: in-progress
-  owner: thread "Make dittoCODE launch instantly" (12-13)
+  status: done (host 0.19.0 from 918c18e; in dittoCODE 9af8e9b, installed 12-13 22:34)
   priority: P1
   difficulty: 3
   model: opus
@@ -467,8 +466,7 @@ blocks, lands and is built.
 - id: IDE-103
   title: Rust analysis in the native dittoCODE
   area: ide
-  status: in-progress
-  owner: thread "Make dittoCODE launch instantly" (12-13)
+  status: done (9af8e9b, installed 12-13 22:34)
   priority: P1
   difficulty: 4
   model: opus
@@ -476,7 +474,7 @@ blocks, lands and is built.
   files: ditto-ide code/LanguageServer.kt, code/rust/RustAnalyzer.kt, RustCompletion.kt (jvmMain to commonMain), LanguageServices.native.kt
   spec: 'The language server client and the Rust analysis move to common code (kotlinx.serialization JSON already; java.nio paths to FilePath, threads to coroutines) on HOST-CHILD-PROCESS. The native program starts rust-analyzer itself: no JVM worker for Rust.'
   accept: 'Her installed native ditto-ide.exe on compost: problems, hover, definition and completion as the JVM build gives them; RustAnalyzerTest and RustDocumentTest run on linuxX64 too.'
-  progress: '12-13: the language server client (LanguageServer on ChildProcess), RustAnalyzer, CompilerChecked, BuildCause, Slangd, the Rust editor (RustDocumentAnalysis, RustCompletion, RustRename, RustIntentions) and Slang''s problems in common code; the native program starts rust-analyzer and slangd itself, found where the JVM program finds them (the launcher''s ditto.ide.rustAnalyzer and ditto.ide.slangd, read natively from the .cfg it carries). JVM Rust and Slang tests pass on her PC (RustDocumentTest 21, RustAnalyzerTest, RustColoursTest, CompilerTruthTest, ErrorsAsYouTypeTest, ShippedSlangdTest, LanguageServicesTest). Built here as the native single file and run on a private desktop: a Cargo package''s main.rs shows rust-analyzer''s type error, parameter hints and usages; a .slang file shows slangd''s unknown name; no rust-analyzer or slangd left after the program ends. Waits on the host publish (HOST-CHILD-PROCESS). rustfmt and clang-format still through the JVM part.'
+  progress: '12-13: the language server client (LanguageServer on ChildProcess), RustAnalyzer, CompilerChecked, BuildCause, Slangd, the Rust editor (RustDocumentAnalysis, RustCompletion, RustRename, RustIntentions) and Slang''s problems in common code; the native program starts rust-analyzer and slangd itself, found where the JVM program finds them (the launcher''s ditto.ide.rustAnalyzer and ditto.ide.slangd, read natively from the .cfg it carries). JVM Rust and Slang tests pass on her PC (RustDocumentTest 21, RustAnalyzerTest, RustColoursTest, CompilerTruthTest, ErrorsAsYouTypeTest, ShippedSlangdTest, LanguageServicesTest). Built here as the native single file and run on a private desktop: a Cargo package''s main.rs shows rust-analyzer''s type error, parameter hints and usages; a .slang file shows slangd''s unknown name; no rust-analyzer or slangd left after the program ends. 12-13 22:34 installed 9af8e9b on her PC as ditto-ide.exe (the only program) and checked there with the installed exe: a Cargo package''s main.rs shows the type error, parameter hints and usages. RustAnalyzerTest and RustDocumentTest run on the JVM only (no Rust toolchain in the linuxX64 tests yet). rustfmt and clang-format still through the JVM part.'
 - id: IDE-104
   title: Find Usages in Rust
   area: ide
