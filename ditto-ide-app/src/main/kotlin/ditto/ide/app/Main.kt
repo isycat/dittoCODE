@@ -229,7 +229,7 @@ internal fun startCrashReports(args: Array<String>) {
 internal class IdeParts(val settings: HostSettings<Command>, val extensions: HostExtensions) {
     companion object {
         fun of(program: EditorProgram, shared: Preferences? = if (OffScreen.running) null else Preferences.shared()) = IdeParts(
-            HostSettings(shared, Command.STANDARD + Command.LEFT_PANELS, program.keyScopes, program.mainView, program.keyPresets),
+            ideSettings(program, shared),
             HostExtensions.of(java.util.ServiceLoader.load(EditorExtension::class.java).toList()),
         )
     }
@@ -245,7 +245,7 @@ internal fun ideDocuments(
     platform: com.isycat.editormodule.host.HostPlatform = com.isycat.editormodule.host.systemHost,
     onQuit: () -> Unit = {},
 ): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, platform = platform, newMakesDocument = true, worksWhereOpened = true,
-    directoryOf = { file -> ditto.ide.module.ProjectRoot.of(file) ?: file.parent })
+    directoryOf = ::ideDirectoryOf)
 
 
 /**
