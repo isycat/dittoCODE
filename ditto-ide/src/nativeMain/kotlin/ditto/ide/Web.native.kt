@@ -5,11 +5,6 @@ package ditto.ide
 import kotlin.native.identityHashCode
 import kotlin.native.ref.WeakReference
 
-internal actual object WebFetch {
-    // The host has no HTTP client natively yet (IDE-NATIVE-START-d serves what the JVM reaches): a web image is not read.
-    actual fun bytes(url: String): ByteArray? = null
-}
-
 internal actual class WeakKeyMap<K : Any, V : Any> actual constructor() {
     private class Entry<K : Any, V : Any>(key: K, var value: V) {
         val key = WeakReference(key)

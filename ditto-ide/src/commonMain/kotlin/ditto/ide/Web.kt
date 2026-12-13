@@ -1,9 +1,9 @@
 package ditto.ide
 
-/** The web, as far as the IDE reaches it: the images of a Markdown document. Read off the interface's thread. */
-internal expect object WebFetch {
+/** The web, as far as the IDE reaches it: the images of a Markdown document, through the host's [toolkit.shell.Web]. Read off the interface's thread. */
+internal object WebFetch {
     /** What [url] (http or https) answers with, redirects followed; null where it does not answer 200 or cannot be reached. */
-    fun bytes(url: String): ByteArray?
+    fun bytes(url: String): ByteArray? = toolkit.shell.Web.get(url, timeoutMillis = 20_000)
 }
 
 /**
