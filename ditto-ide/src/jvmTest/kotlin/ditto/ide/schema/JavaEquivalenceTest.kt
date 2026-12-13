@@ -159,7 +159,11 @@ class JavaEquivalenceTest {
             val own = runCatching { globRegex(glob) }.getOrNull()
             if (java == null) continue
             assertNotNull(own, glob)
-            for (path in paths) assertEquals(java.matches(Path.of(path)), own.matches(path), "$glob on $path")
+            // A path the system cannot name (Windows: '*') has no Java answer to compare with.
+            for (path in paths) {
+                val named = runCatching { Path.of(path) }.getOrNull() ?: continue
+                assertEquals(java.matches(named), own.matches(path), "$glob on $path")
+            }
         }
         assertTrue(runCatching { globRegex("[a") }.isFailure)
     }
