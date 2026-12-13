@@ -2387,4 +2387,18 @@ blocks, lands and is built.
   spec: 'Isabella 12-13: "we are flashing white at the start of the big window"; "We should avoid showing blank, but if we ever have to it needs to match system dark/light mode".'
   progress: '12-13 cause (captured on a private desktop, installed e927ac11 native): the window is shown before anything is drawn on it, solid #FFFFFF for about 250 ms. Host e909dd7 (compose-native 1.12.2-5): cloaked until its first frame; the host''s sample program''s first visible picture is the whole interface. Next: publish, raise the host here, check the installed exe.'
   accept: 'Frame captures of her installed ditto-ide.exe from a private desktop: the first visible picture is the interface, no white picture.'
+
+- id: UNDO-HISTORY-ARROWS
+  title: 'Undo and redo list their steps, in every host program'
+  area: ux
+  status: in-progress (owner: undo arrows thread 12-13)
+  priority: P1
+  difficulty: 1
+  model: sonnet
+  risk: none known; the arrows were dittoCAD's (undoSteps, off by default), dittoCODE never turned them on.
+  deps: none
+  files: 'isycat/ditto-editor-module-host: editor-module-frame HostParts.kt (UndoButtons), EditorProgram.undoSteps removed'
+  spec: 'Isabella 12-13: "the undo/redo buttons don''t have the nice dropdown menu and dropdown indicator ... they need it. seems solveable at host level".'
+  progress: '12-13 host d0b07cf: the arrow beside undo and redo is always drawn for every host program (opt-in removed). Next: publish host, raise it here, check the installed exe.'
+  accept: 'Her installed ditto-ide.exe, captured on a private desktop with a scratch home: an arrow beside undo and redo; with edits made it lists the steps, choosing one takes that many.'
 ```
