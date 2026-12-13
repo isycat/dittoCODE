@@ -1,4 +1,5 @@
 import ditto.gradle.fileServices
+import java.nio.file.Files
 import java.net.URI
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
@@ -416,6 +417,17 @@ val nativeImage by tasks.registering(Sync::class) {
         }
     }
     into(layout.buildDirectory.dir("native-image"))
+    // The JVM's class cache (ditto-ide.aot, ClassArchive) is refused where a jar's modified time differs from the one it
+    // was made with, and a copy is written with the time it was copied at: the image's times are kept, to the nanosecond.
+    doLast {
+        val from = image.get().asFile
+        for (directory in listOf(appDirectory, runtimeDirectory)) {
+            from.resolve(directory).walkTopDown().filter { it.isFile }.forEach { source ->
+                val copy = destinationDir.resolve(source.relativeTo(from).path).toPath()
+                Files.setLastModifiedTime(copy, Files.getLastModifiedTime(source.toPath()))
+            }
+        }
+    }
 }
 
 /**
