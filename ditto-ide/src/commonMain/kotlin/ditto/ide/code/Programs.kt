@@ -97,16 +97,18 @@ internal object Programs {
 }
 
 /**
- * [file] as a `file:` URI, as Java writes one (`file:///D:/a%20b/ünï.rs`): ASCII outside a path's own characters escaped,
- * the rest as it is. What a language server is told.
+ * [file] as a `file:` URI in ASCII, as Java's URI.toASCIIString writes it (`file:///D:/a%20b/%C3%BCn.rs`): every byte of
+ * its UTF-8 outside a path's own characters escaped, on every system. What a language server is told.
  */
 internal fun fileUri(file: FilePath): String = buildString {
     append("file://")
     if (!file.text.startsWith("/")) append('/')
-    for (c in file.text) {
+    for (byte in file.text.encodeToByteArray()) {
+        val b = byte.toInt() and 0xFF
+        val c = b.toChar()
         when {
-            c.code >= 0x80 || c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "/-._~:!$&'()*+,;=@" -> append(c)
-            else -> append('%').append(HEX[c.code shr 4]).append(HEX[c.code and 15])
+            b < 0x80 && (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "/-._~:!$&'()*+,;=@") -> append(c)
+            else -> append('%').append(HEX[b shr 4]).append(HEX[b and 15])
         }
     }
 }

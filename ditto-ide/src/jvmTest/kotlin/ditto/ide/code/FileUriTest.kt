@@ -7,7 +7,7 @@ import toolkit.files.FilePath
 import toolkit.files.filePath
 
 /**
- * A file's `file:` URI is written as Java writes it ([Path.toUri]), which the JVM program told language servers, and read
+ * A file's `file:` URI is written in ASCII as Java writes it ([Path.toUri], `toASCIIString`) on every system, and read
  * back as Java reads it ([Path.of]), escapes and a server's lower-case, escaped drive (`file:///d%3A/...`) included.
  */
 class FileUriTest {
@@ -19,7 +19,7 @@ class FileUriTest {
     @Test
     fun aFileIsWrittenAsJavaWritesIt() {
         for (path in paths) {
-            val java = Path.of(path).toUri().toString().let { if (Path.of(path).toFile().isDirectory) it.removeSuffix("/") else it }
+            val java = Path.of(path).toUri().toASCIIString()
             assertEquals(java.removeSuffix("/").ifEmpty { java }, fileUri(Path.of(path).filePath).removeSuffix("/").ifEmpty { "file:///" }, path)
         }
     }
