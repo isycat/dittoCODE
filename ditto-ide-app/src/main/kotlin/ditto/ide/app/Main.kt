@@ -134,7 +134,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     javax.swing.SwingUtilities.invokeAndWait(SwingPainting::tiled)
     // What the first picture does not need waits until the window has drawn (toolkit.ui.FirstPicture).
     toolkit.ui.FirstPicture.hold()
-    val preferences = if (OffScreen.running) null else Preferences(toolkit.files.Product.home().resolve(program.id))
+    val preferences = if (OffScreen.running) null else idePreferences(program)
     // The keys and modules made before the first composition starts: Compose state made on another thread while that
     // composition's snapshot is open cannot be read in it ("created after the snapshot was taken"), as on a busy machine.
     val made = parts.join()

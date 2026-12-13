@@ -15,6 +15,12 @@ import toolkit.files.Preferences
 fun ideSettings(program: EditorProgram, shared: Preferences?): HostSettings<Command> =
     HostSettings(shared, Command.STANDARD + Command.LEFT_PANELS, program.keyScopes, program.mainView, program.keyPresets)
 
+/**
+ * What the IDE keeps of its own (the directories and files opened lately, its window, its docks): `ide` in the product's
+ * directory, on the JVM and natively alike.
+ */
+fun idePreferences(program: EditorProgram): Preferences = Preferences.ofProgram(program.id)
+
 /** The directory a file opened on its own is worked in: its project's root, else its own directory. */
 fun ideDirectoryOf(file: FilePath): FilePath? = ditto.ide.module.ProjectRoot.of(file) ?: file.parent
 
@@ -24,7 +30,7 @@ fun ideDirectoryOf(file: FilePath): FilePath? = ditto.ide.module.ProjectRoot.of(
  */
 fun ideDocuments(session: EditorSession): HostDocuments = with(session) {
     HostDocuments(
-        program.name, extensions, log, dialogs, scope, home.preferences, settings, onQuit, platform, home.recovery,
+        program.name, extensions, log, dialogs, scope, idePreferences(program), settings, onQuit, platform, home.recovery,
         newMakesDocument = true, worksWhereOpened = true, directoryOf = ::ideDirectoryOf,
     )
 }
