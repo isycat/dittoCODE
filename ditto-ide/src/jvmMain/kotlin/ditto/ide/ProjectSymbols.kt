@@ -38,13 +38,7 @@ internal class ProjectSymbols(private val root: Path) : SymbolSource {
         if (reading?.isActive == true) return
         reading = scope.launch {
             launch { runInterruptible { KotlinSymbols.read(root) { counted.value++ } } }
-            if (Files.isRegularFile(root.resolve("Cargo.toml"))) {
-                val server = RustAnalyzer.start(root.resolve("Cargo.toml").filePath) ?: return@launch
-                if (!server.loaded.value) {
-                    server.loaded.first { it }
-                    counted.value++
-                }
-            }
+            RustSymbols.start(root.filePath) { counted.value++ }
         }
     }
 
@@ -54,23 +48,11 @@ internal class ProjectSymbols(private val root: Path) : SymbolSource {
             CodeSymbol(declared.name, mark, tint, declared.container, file.filePath, ditto.ide.code.Place(declared.line, declared.column))
         }
         emit(kotlin)
-        val servers = RustAnalyzer.runningIn(root.filePath)
-        if (servers.isEmpty()) return@flow
-        val rust = ArrayList<CodeSymbol>()
-        for (server in servers) {
-            val found = withTimeoutOrNull(RUST_MILLIS) { server.symbols(pattern.filter { it != ' ' && it != '*' }) }.orEmpty()
-            for (symbol in found) {
-                val (mark, tint) = rustMark(symbol.kind)
-                rust += CodeSymbol(symbol.name, mark, tint, symbol.container, symbol.file, symbol.place)
-            }
-        }
-        emit(kotlin + rust.distinctBy { Triple(it.file, it.place, it.name) })
+        val rust = RustSymbols.find(root.filePath, pattern)
+        if (rust.isNotEmpty()) emit(kotlin + rust)
     }.flowOn(Dispatchers.IO)
 
     companion object {
-        /** How long a rust-analyzer's answer is waited for. */
-        private const val RUST_MILLIS = 5_000L
-
         /** A protocol SymbolKind's letter and colour, as Rust's completion list marks its kinds. */
         fun rustMark(kind: Int): Pair<String, Color> = ditto.ide.rustMark(kind)
 

@@ -18,7 +18,8 @@ import toolkit.files.FilePath
 
 /**
  * The declarations of the project in [root] for Go to Symbol, natively: its Kotlin as the JVM the program starts inside
- * itself reads it ([KotlinSymbolsService]), as the JVM program's ProjectSymbols reads it there.
+ * itself reads it ([KotlinSymbolsService]), as the JVM program's ProjectSymbols reads it there; its Rust as
+ * rust-analyzer finds it ([RustSymbols]).
  */
 internal class ProjectSymbols private constructor(private val root: FilePath, private val kotlin: KotlinSymbolsService) : SymbolSource {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -28,6 +29,7 @@ internal class ProjectSymbols private constructor(private val root: FilePath, pr
 
     override fun refresh() {
         scope.launch { kotlin.read(root.text) }
+        scope.launch { RustSymbols.start(root) { counted.value++ } }
         if (following?.isActive == true) return
         following = scope.launch {
             var seen = 0L
@@ -39,10 +41,13 @@ internal class ProjectSymbols private constructor(private val root: FilePath, pr
     }
 
     override fun find(pattern: String): Flow<List<CodeSymbol>> = flow {
-        emit(kotlin.find(root.text, pattern).map { declared ->
+        val kotlin = kotlin.find(root.text, pattern).map { declared ->
             val (mark, tint) = KotlinCompletion.mark(declared.kind)
             CodeSymbol(declared.name, mark, tint, declared.container, FilePath.of(declared.file), Place(declared.line, declared.column))
-        })
+        }
+        emit(kotlin)
+        val rust = RustSymbols.find(root, pattern)
+        if (rust.isNotEmpty()) emit(kotlin + rust)
     }
 
     companion object {
