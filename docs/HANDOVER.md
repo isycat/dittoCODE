@@ -162,8 +162,9 @@ to run everything but the upload.
 ## 6. Her exe: build, install, measure
 
 - Her PC builds and installs the exe itself; nothing is built in the cloud for her. An installs agent on her PC (a
-  Remote Control session) builds `:ditto-ide-app:singleIde` from every new `dittoCODE` dev head at once, installs it,
-  starts it once hidden (so the antivirus scan and the one-time unpack happen before her click), then smoke-tests it
+  Remote Control session) builds `:ditto-ide-app:singleIde` and `:singleIdeNative` from every new `dittoCODE` dev head
+  at once, installs the native program (`build/package-native/ditto-ide.exe`) as `ditto-ide.exe` (since 12-13; the JVM
+  program, `build/package/ditto-ide.exe`, is built for its smoke and not installed), starts it once hidden (so the antivirus scan and the one-time unpack happen before her click), then smoke-tests it
   (`ditto-ide --smoke --off-screen <dir>`: opens a project, analyses and draws a Kotlin file, exits 0). It records each
   install's commit and time; ask for that record to know which commit she has.
 - The watcher is `scripts/install-watcher.ps1` (job object: `scripts/install-watcher.cs`), dittoCODE's own: a

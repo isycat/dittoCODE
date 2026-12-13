@@ -1,4 +1,4 @@
-// dittoCODE's native program as a library, ditto-ide-native.dll, which Windows' single-file launcher runs in its own
+// dittoCODE's native program as a library, ditto-ide.dll, which Windows' single-file launcher runs in its own
 // process (toolkit_program_main, toolkit-single-native's program.h). A module of its own because a library exports
 // its module's whole public API, and the C export fails on ditto-ide-program's Compose functions ("No file for
 // ditto.ide.app/ideProgram"). Linux's launcher starts the executable itself. Never published.
