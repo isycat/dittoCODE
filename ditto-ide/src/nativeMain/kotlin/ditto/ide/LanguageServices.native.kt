@@ -27,7 +27,7 @@ internal actual object LanguageServices {
             else -> null
         }
 
-    actual fun isLibrarySource(file: FilePath): Boolean = false
+    actual fun isLibrarySource(file: FilePath): Boolean = LibrarySourcesPlace.holds(file)
 
     actual fun editorConfigSaved(file: FilePath) = Unit
 

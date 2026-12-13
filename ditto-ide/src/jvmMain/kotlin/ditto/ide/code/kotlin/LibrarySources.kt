@@ -213,7 +213,7 @@ class LibrarySources(
         }
 
         /** `library-sources` in the IDE's cache, with the install ([toolkit.files.Install.cache]). */
-        private fun cache(): Path = toolkit.files.Install.cache("library-sources")
+        private fun cache(): Path = toolkit.files.Install.cache(ditto.ide.LibrarySourcesPlace.NAME)
 
         /** The ways a declaration may write [type]: as it is, and by the alias it was written as (`Float3`). */
         private fun forms(type: ConeKotlinType): Set<String> = setOfNotNull(shown(type), type.abbreviatedType?.let(::shown))
