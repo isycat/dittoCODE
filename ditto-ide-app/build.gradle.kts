@@ -381,7 +381,7 @@ val nativeImage by tasks.registering(Sync::class) {
     from(image.map { it.dir(appDirectory) }) { into(appDirectory) }
     from(image.map { it.dir(runtimeDirectory) }) { into(runtimeDirectory) }
     if (System.getProperty("os.name").startsWith("Windows")) {
-        // The program as a library (ditto-ide-native.dll), which the launcher runs in its own process, with the files
+        // The program as a library (ditto-ide.dll), which the launcher runs in its own process, with the files
         // it reads from beside itself: the IDE's own (ditto/ide) and Toolkit Symbols.
         val library = project(":ditto-ide-program-library")
         dependsOn(":ditto-ide-program-library:linkReleaseSharedMingwX64")
@@ -389,8 +389,8 @@ val nativeImage by tasks.registering(Sync::class) {
             // The library's C header and import files are for programs that link it, not for the app.
             exclude("*.h", "*.def", "*.a", "*.lib")
             // Kotlin/Native writes a library's hyphens as underscores (ditto_ide_native.dll); the launcher's name is
-            // its app's name, which stays the program's own.
-            rename("ditto_ide_native\\.dll", "ditto-ide-native.dll")
+            // its app's name, the program's own.
+            rename("ditto_ide_native\\.dll", "ditto-ide.dll")
         }
         from(rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")) { into("ditto/ide") }
         // Its mark, which the window wears (ditto.ide.app.WindowIcon): the launcher's own icon's picture.
@@ -398,11 +398,11 @@ val nativeImage by tasks.registering(Sync::class) {
         val archives = objects.newInstance<NativeArchives>().archives
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }
     } else {
-        // The executable, with its files beside it (ditto-ide-program's link), named apart from the JVM program's
-        // launcher: the launcher's name is its app's name, which keys the directory it unpacks into.
+        // The executable, with its files beside it (ditto-ide-program's link): the launcher's name is its app's
+        // name, the program's own.
         dependsOn(":ditto-ide-program:linkReleaseExecutableLinuxX64")
         from(project(":ditto-ide-program").layout.buildDirectory.dir("bin/linuxX64/releaseExecutable")) {
-            rename("ditto-ide\\.kexe", "ditto-ide-native")
+            rename("ditto-ide\\.kexe", "ditto-ide")
         }
         from(dittoCodeIcons) { include("dittocode.png") }
         // toolkit-keeper beside the program: what it starts ends once it has ended, however it ended.
@@ -419,14 +419,15 @@ val nativeImage by tasks.registering(Sync::class) {
 }
 
 /**
- * The native dittoCODE as one program, build/package-native/ditto-ide-native(.exe), with the JVM program's opening card and,
+ * dittoCODE, the native program, as one program, build/package-native/ditto-ide(.exe): what is installed and what
+ * the person starts. With the JVM program's opening card and,
  * on Windows, its icon. Windows and Linux; macOS packages a bundle, which the native program does not have yet.
  */
 val singleIdeNative = singleFileTask(
     "singleIdeNative",
     nativeImage.map { layout.buildDirectory.dir("native-image").get() },
-    if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide-native.dll" else "ditto-ide-native",
-    layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide-native")) },
+    if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
+    layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide")) },
     "dittocode",
     ideSplash.map { layout.buildDirectory.dir("splash").get() },
     icon = dittoCodeIcons.map { layout.buildDirectory.file("icons/dittocode.ico").get() },

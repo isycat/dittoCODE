@@ -1,5 +1,6 @@
 package ditto.ide
 
+import kotlinx.coroutines.IO
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
@@ -10,14 +11,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import toolkit.files.filePath
-import toolkit.files.path
 import toolkit.text.loc
 import toolkit.ui.model.Edit
 import toolkit.ui.model.SharedStep
 import toolkit.ui.model.UndoStack
-import java.nio.file.Files
-import java.nio.file.Path
+import toolkit.files.FilePath
 
 /**
  * Rust's part in the in-place rename ([InPlaceRename]), as rust-analyzer renames: it says whether the name at the caret
@@ -30,7 +28,7 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
     override val name: String get() = "Rust"
 
     override suspend fun find(text: String, offset: Int): InPlaceRename.Found? {
-        val file = document.file.path
+        val file = document.file
         val server = RustAnalyzer.running(file)
         if (server == null) {
             documents.log.info("Nothing to rename at the caret: Rust analysis of ${document.name} is not running")
@@ -51,7 +49,7 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
     }
 
     override fun apply(rename: InPlaceRename.Applying<InPlaceRename.Found>): Job? {
-        val file = document.file.path
+        val file = document.file
         val server = RustAnalyzer.running(file)
         // rust-analyzer's edits are of the code as it was: the old name back here first, told to it before it is asked.
         rename.putBack()
@@ -77,19 +75,19 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
             val failed = ArrayList<String>()
             for (part in changes.parts) when (part) {
                 is RustAnalyzer.Change.Text -> {
-                    val open = documents.documents.firstOrNull { it.file.path == part.file }
+                    val open = documents.documents.firstOrNull { it.file == part.file }
                     if (open != null) {
                         depths.getOrPut(open) { open.editor.undo.history.size }
                         if (!edit(open.editor, part.edits)) failed += open.name
                     } else {
                         val written = withContext(Dispatchers.IO) { editOnDisk(part.file, part.edits, rename) }
-                        if (written != null) loose += written.file.name to written else failed += part.file.fileName.toString()
+                        if (written != null) loose += written.file.name to written else failed += part.file.name.toString()
                     }
                 }
                 is RustAnalyzer.Change.Moved -> {
-                    val moved = MovedFile(documents, part.from.filePath, part.to.filePath, rename.step)
+                    val moved = MovedFile(documents, part.from, part.to, rename.step)
                     val done = withContext(Dispatchers.IO) { runCatching { moved.apply() } }
-                    if (done.isSuccess) loose += part.to.fileName.toString() to moved else failed += "${part.from.fileName} (${done.exceptionOrNull()?.message})"
+                    if (done.isSuccess) loose += part.to.name.toString() to moved else failed += "${part.from.name} (${done.exceptionOrNull()?.message})"
                 }
             }
             val histories = depths.mapNotNull { (open, depth) ->
@@ -123,7 +121,7 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
             val text = editor.text
             val ranges = edits.map { Triple(buffer.offsetOf(buffer.clamp(it.from)), buffer.offsetOf(buffer.clamp(it.to)), it.text) }.sortedBy { it.first }
             val after = StringBuilder(text)
-            for ((from, to, put) in ranges.asReversed()) after.replace(from, to, put)
+            for ((from, to, put) in ranges.asReversed()) after.setRange(from, to, put)
             val starts = lineStarts(after.toString())
             // A caret where it was in the text around the edits; one inside an edit, at its end.
             fun moved(place: Place): Place {
@@ -150,8 +148,8 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
          * Makes [edits] (in lines and UTF-16 columns of the file's text, any line ends) to [path], a file not open, in its
          * own encoding and line ends; what was written, to undo with the rename, where it was.
          */
-        private fun CodeDocuments.editOnDiskOf(path: Path, edits: List<RustAnalyzer.Edit>, title: String): WrittenFile? {
-            val bytes = runCatching { Files.readAllBytes(path) }.getOrNull() ?: return null
+        private fun CodeDocuments.editOnDiskOf(path: FilePath, edits: List<RustAnalyzer.Edit>, title: String): WrittenFile? {
+            val bytes = Disk.bytes(path) ?: return null
             val read = runCatching { CodeDocuments.decode(bytes) }.getOrNull() ?: return null
             val raw = read.text
             // Where each line starts, a line ending at `\r\n`, `\r` or `\n`, as the protocol counts lines.
@@ -169,11 +167,11 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
                 return (starts[place.line] + place.column).coerceAtMost(lineEnd)
             }
             val renamed = StringBuilder(raw)
-            for (edit in edits.sortedByDescending { offset(it.from) }) renamed.replace(offset(edit.from), offset(edit.to), edit.text)
-            return WrittenFile.write(this, path.filePath, bytes, read.encoding, renamed.toString(), title)
+            for (edit in edits.sortedByDescending { offset(it.from) }) renamed.setRange(offset(edit.from), offset(edit.to), edit.text)
+            return WrittenFile.write(this, path, bytes, read.encoding, renamed.toString(), title)
         }
     }
 
-    private fun editOnDisk(path: Path, edits: List<RustAnalyzer.Edit>, rename: InPlaceRename.Applying<*>): WrittenFile? =
+    private fun editOnDisk(path: FilePath, edits: List<RustAnalyzer.Edit>, rename: InPlaceRename.Applying<*>): WrittenFile? =
         documents.editOnDiskOf(path, edits, "Rename {old} to {new}".loc("old" to rename.oldName, "new" to rename.newName))
 }

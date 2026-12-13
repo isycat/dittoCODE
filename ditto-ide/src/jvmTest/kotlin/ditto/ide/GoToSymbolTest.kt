@@ -106,4 +106,27 @@ class GoToSymbolTest {
             assertSame(opened, documents.documents.single { it.file.name == "Shapes.kt" })
         }
     }
+
+    @Test
+    fun aCargoPackagesFunctionsAreListedAsRustAnalyzerFindsThem() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(ditto.ide.code.rust.RustAnalyzer.command(directory.filePath) != null, "a rust-analyzer")
+        Files.createDirectories(directory.resolve("src"))
+        Files.writeString(directory.resolve("Cargo.toml"), "[package]\nname = \"shapes\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+        Files.writeString(directory.resolve("src/main.rs"), "fn square_area(side: f64) -> f64 {\n    side * side\n}\n\nfn main() {\n    println!(\"{}\", square_area(2.0));\n}\n")
+        val symbols = ProjectSymbols.of(directory.filePath)
+        try {
+            symbols.refresh()
+            val found = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(120_000) {
+                    while (ditto.ide.code.rust.RustAnalyzer.running(directory.resolve("Cargo.toml").filePath)?.loaded?.value != true) kotlinx.coroutines.delay(50)
+                    symbols.find("squarea").let { flow -> var last = emptyList<CodeSymbol>(); flow.collect { last = it }; last }
+                }
+            }
+            val area = assertNotNull(found.singleOrNull { it.name == "square_area" }, "found: ${found.map { it.name }}")
+            assertEquals(directory.resolve("src/main.rs").filePath, area.file)
+            assertEquals(Place(0, 3), area.place)
+        } finally {
+            ditto.ide.code.rust.RustAnalyzer.closeAll()
+        }
+    }
 }

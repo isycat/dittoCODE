@@ -60,10 +60,11 @@ kotlin {
             implementation(libs.atomicfu)
             // The services whose part runs in another runtime (KotlinAnalyses): their calls as messages.
             implementation(libs.editor.module.api)
+            // The language servers and tools it starts and talks to (ChildProcess); what a native program opens for the
+            // person outside itself (a document's links).
+            implementation(libs.toolkit.shell)
         }
         nativeMain.dependencies {
-            // What a native program opens for the person outside itself (a document's links).
-            implementation(libs.toolkit.shell)
             // Kotlin's analysis in the JVM the program starts inside itself (KotlinAnalyses).
             implementation(libs.editor.module.bridge)
         }

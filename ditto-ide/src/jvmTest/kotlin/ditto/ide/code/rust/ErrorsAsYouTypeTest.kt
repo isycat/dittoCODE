@@ -1,5 +1,6 @@
 package ditto.ide.code.rust
 
+import toolkit.files.filePath
 import ditto.ide.code.Place
 import ditto.ide.code.TextChange
 import kotlinx.coroutines.flow.first
@@ -32,15 +33,15 @@ class ErrorsAsYouTypeTest {
 
     @BeforeAll
     fun start() {
-        Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".")) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
+        Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
         dir = Files.createTempDirectory("rust-typed")
         Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"typed\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n")
         Files.createDirectories(dir.resolve("src"))
         lib = dir.resolve("src/lib.rs")
         Files.writeString(lib, source)
-        server = runBlocking { RustAnalyzer.start(lib)!! }
-        kotlin.test.assertTrue(runBlocking { server.started() }, RustAnalyzer.failure(lib) ?: "started")
-        server.opened(lib, source)
+        server = runBlocking { RustAnalyzer.start(lib.filePath)!! }
+        kotlin.test.assertTrue(runBlocking { server.started() }, RustAnalyzer.failure(lib.filePath) ?: "started")
+        server.opened(lib.filePath, source)
     }
 
     @AfterAll
@@ -55,8 +56,8 @@ class ErrorsAsYouTypeTest {
         // Opened before the workspace loaded: its own reading arrives as the workspace has loaded, with no edit.
         val opened = withTimeoutOrNull(60_000) { while ("asked lib.rs v1: 1 errors" !in server.notes()) kotlinx.coroutines.delay(20); true }
         assertNotNull(opened, "rust-analyzer's reading of the file as opened never arrived\n${server.notes()}")
-        server.changed(lib, TextChange(Place(3, 0), "", "\npub fn two() -> u32 {\n    \"two\"\n}\n"))
-        val found = withTimeoutOrNull(60_000) { server.problems(lib).first { problems -> problems.any { it.error && it.start.line == 5 } } }
-        assertNotNull(found, "no error as typed: ${server.problems(lib).value.joinToString { "${it.start}: ${it.message}" }}\n${server.notes()}")
+        server.changed(lib.filePath, TextChange(Place(3, 0), "", "\npub fn two() -> u32 {\n    \"two\"\n}\n"))
+        val found = withTimeoutOrNull(60_000) { server.problems(lib.filePath).first { problems -> problems.any { it.error && it.start.line == 5 } } }
+        assertNotNull(found, "no error as typed: ${server.problems(lib.filePath).value.joinToString { "${it.start}: ${it.message}" }}\n${server.notes()}")
     }
 }

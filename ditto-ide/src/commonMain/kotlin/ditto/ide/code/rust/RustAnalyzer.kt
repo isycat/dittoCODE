@@ -34,15 +34,26 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import java.net.URI
-import java.nio.file.Files
-import java.nio.file.Path
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
+import ditto.ide.Disk
+import ditto.ide.code.LockedMap
+import ditto.ide.code.Programs
+import ditto.ide.code.fileOfUri
+import ditto.ide.code.fileUri
+import ditto.ide.code.onProgramEnd
+import ditto.ide.code.ownProcessId
+import ditto.ide.interruptible
+import ditto.ide.schema.wallClockMillis
+import kotlin.concurrent.Volatile
+import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.IO
+import toolkit.files.FilePath
+import toolkit.shell.ChildProcess
 
 /**
  * Rust analysed as VS Code and RustRover analyse it: by rust-analyzer, the toolchain's own (found as rustfmt is,
- * [RustFormat.tool]), one server for each Cargo workspace, started in the workspace's directory as a terminal there
+ * [Programs.tool]), one server for each Cargo workspace, started in the workspace's directory as a terminal there
  * would start it, nothing configured. Its problems come as it publishes them (and from `cargo check` as a file is
  * saved, as VS Code's do); hover, go to definition and completion are asked of it as they are wanted.
  */
@@ -51,18 +62,18 @@ object RustAnalyzer {
     class Problem(val start: Place, val end: Place, val error: Boolean, val message: String, val source: String = "")
 
     /** A place in a file. */
-    class Location(val file: Path, val place: Place)
+    class Location(val file: FilePath, val place: Place)
 
     /** A stretch of a file's text, from [start] to [end]. */
-    class Span(val file: Path, val start: Place, val end: Place)
+    class Span(val file: FilePath, val start: Place, val end: Place)
 
     /** One part of a change rust-analyzer gives across the workspace (a rename's), done in its order. */
     sealed interface Change {
         /** [edits] to [file]'s text as it stands at this part, none overlapping, each in the text before any of them. */
-        class Text(val file: Path, val edits: List<Edit>) : Change
+        class Text(val file: FilePath, val edits: List<Edit>) : Change
 
         /** The file [from] renamed [to] (a module renamed with its file). */
-        class Moved(val from: Path, val to: Path) : Change
+        class Moved(val from: FilePath, val to: FilePath) : Change
     }
 
     /** What rust-analyzer gave for a change: its parts, or [why] it gave none. */
@@ -109,7 +120,7 @@ object RustAnalyzer {
     fun snippet(text: String): Triple<String, Int, Int> {
         val out = StringBuilder()
         val stops = HashMap<Int, IntRange>()
-        fun stop(n: Int, from: Int) { stops.putIfAbsent(n, from until out.length) }
+        fun stop(n: Int, from: Int) { if (n !in stops) stops[n] = from until out.length }
         var i = 0
         fun read(endsAt: Char?) {
             while (i < text.length) {
@@ -190,36 +201,37 @@ object RustAnalyzer {
     /** The kinds of code action the editor takes, as the protocol names them. */
     private val CODE_ACTION_KINDS = listOf("", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports")
 
-    private val servers = ConcurrentHashMap<Path, Server>()
+    private val servers = LockedMap<FilePath, Server>()
+    private val starting = SynchronizedObject()
 
     init {
         // Each server is asked to exit with the IDE; one that does not ends as its input closes with the IDE's process.
-        Runtime.getRuntime().addShutdownHook(Thread({ closeAll() }, "ditto-ide-rust-analyzer-exit"))
+        onProgramEnd { closeAll() }
     }
 
     /** Why the server for [file]'s workspace could not run, where it could not; null while it runs or before it starts. */
-    fun failure(file: Path): String? = workspaceOf(file)?.let { servers[it]?.failure }
+    fun failure(file: FilePath): String? = workspaceOf(file)?.let { servers[it]?.failure }
 
     // Library sources (a crate's from Cargo's registry, the standard library's) opened from a server's answers, and that server.
-    private val lent = ConcurrentHashMap<Path, Server>()
+    private val lent = LockedMap<FilePath, Server>()
 
     /** The running server that analyses [file], started by [start]; null where none runs. */
-    fun running(file: Path): Server? {
-        val at = file.toAbsolutePath().normalize()
+    fun running(file: FilePath): Server? {
+        val at = file
         lent[at]?.takeIf { it.alive }?.let { return it }
         if (isLibrary(at)) return null
         return workspaceOf(at)?.let { servers[it] }?.takeIf { it.alive }
     }
 
     /** The servers running for workspaces in [directory], or holding it. */
-    fun runningIn(directory: Path): List<Server> {
-        val at = directory.toAbsolutePath().normalize()
-        return servers.entries.filter { (root, server) -> server.alive && (root.startsWith(at) || at.startsWith(root)) }.map { it.value }
+    fun runningIn(directory: FilePath): List<Server> {
+        val at = directory
+        return servers.entries.filter { (root, server) -> server.alive && (root.startsWith(at) || at.startsWith(root)) }.map { it.second }
     }
 
     /** Has [server] answer for [file], a library source it led to, as VS Code's rust-analyzer does: no server of its own. */
-    fun lend(file: Path, server: Server) {
-        val at = file.toAbsolutePath().normalize()
+    fun lend(file: FilePath, server: Server) {
+        val at = file
         if (isLibrary(at) || workspaceOf(at) == null) lent[at] = server
     }
 
@@ -228,14 +240,14 @@ object RustAnalyzer {
      * Cargo package (rust-analyzer then reads the file alone, as VS Code's "detached file") and for a library source
      * no server led to. One that failed is started again only [RETRY_MILLIS] after it was started.
      */
-    suspend fun start(file: Path): Server? = withContext(Dispatchers.IO) {
-        val at = file.toAbsolutePath().normalize()
+    suspend fun start(file: FilePath): Server? = withContext(Dispatchers.IO) {
+        val at = file
         lent[at]?.let { return@withContext it.takeIf { it.alive } }
         if (isLibrary(at)) return@withContext null
         val root = workspaceOf(at) ?: return@withContext null
-        synchronized(servers) {
+        synchronized(starting) {
             val old = servers[root]
-            if (old != null && (old.alive || System.currentTimeMillis() - old.startedAt < RETRY_MILLIS)) return@withContext old
+            if (old != null && (old.alive || wallClockMillis() - old.startedAt < RETRY_MILLIS)) return@withContext old
             old?.close()
             Server(root).also { servers[root] = it }
         }
@@ -245,7 +257,7 @@ object RustAnalyzer {
 
     /** Variables the servers of a workspace root (and the Cargo runs they start) are given beside the IDE's own: none in the editor. */
     @Volatile
-    var cargoEnvironment: (Path) -> Map<String, String> = { emptyMap() }
+    var cargoEnvironment: (FilePath) -> Map<String, String> = { emptyMap() }
 
     /** How long after an edit its file's problems are asked for, so a burst of typing asks once. */
     const val ASK_PAUSE_MILLIS = 50L
@@ -259,70 +271,68 @@ object RustAnalyzer {
      * so errors would come only from `cargo check` on save. Macros are expanded by the toolchain's own proc-macro server
      * either way, which rust-analyzer finds in the toolchain, so they match its compiler.
      */
-    fun command(root: Path): String? {
-        System.getProperty("ditto.ide.rustAnalyzer")?.takeIf { Files.isRegularFile(Path.of(it)) }?.let { return it }
-        val toolchain = RustFormat.tool("rust-analyzer")
-        val runs = runCatching {
-            val process = ProcessBuilder(toolchain, "--version").directory(root.toFile()).redirectErrorStream(true)
-                .apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
-            process.inputStream.readAllBytes()
-            process.waitFor(20, TimeUnit.SECONDS) && process.exitValue() == 0
-        }.getOrDefault(false)
+    fun command(root: FilePath): String? {
+        Disk.property("ditto.ide.rustAnalyzer")?.takeIf { Disk.isFile(FilePath.of(it)) }?.let { return it }
+        val toolchain = Programs.tool("rust-analyzer")
+        val runs = Programs.run(listOf(toolchain, "--version"), root, NO_INSTALL, timeoutMillis = 20_000)?.exit == 0
         return toolchain.takeIf { runs }
     }
 
+    /** What the toolchain's tools are started with, as rust-analyzer starts them: rustup never asked to install one. */
+    internal val NO_INSTALL = mapOf("RUSTUP_AUTO_INSTALL" to "0")
+
     // Where Cargo keeps the crates it fetched and where rustup keeps the toolchains, with the standard library's sources.
-    private val libraryRoots: List<Path> by lazy {
-        val home = Path.of(System.getProperty("user.home"))
-        val cargo = System.getenv("CARGO_HOME")?.let(Path::of) ?: home.resolve(".cargo")
-        val rustup = System.getenv("RUSTUP_HOME")?.let(Path::of) ?: home.resolve(".rustup")
-        listOf(cargo.resolve("registry"), cargo.resolve("git"), rustup.resolve("toolchains")).map { it.toAbsolutePath().normalize() }
+    private val libraryRoots: List<FilePath> by lazy {
+        val home = Disk.home
+        val cargo = Disk.environment("CARGO_HOME")?.let(FilePath::of) ?: home.resolve(".cargo")
+        val rustup = Disk.environment("RUSTUP_HOME")?.let(FilePath::of) ?: home.resolve(".rustup")
+        listOf(cargo.resolve("registry"), cargo.resolve("git"), rustup.resolve("toolchains"))
     }
 
-    private fun isLibrary(file: Path) = libraryRoots.any { file.startsWith(it) }
+    private fun isLibrary(file: FilePath) = libraryRoots.any { file.startsWith(it) }
 
-    private val workspaces = ConcurrentHashMap<Path, Path>()
+    private val workspaces = LockedMap<FilePath, FilePath>()
 
     /**
      * The directory of the workspace [file]'s package belongs to: as `cargo locate-project --workspace` finds it from
      * the file's directory, cached for each package's manifest.
      */
-    fun workspaceOf(file: Path): Path? {
-        val manifest = generateSequence(file.toAbsolutePath().parent) { it.parent }.map { it.resolve("Cargo.toml") }.firstOrNull { Files.isRegularFile(it) } ?: return null
-        return workspaces[manifest] ?: runCatching {
-            val process = ProcessBuilder(RustFormat.tool("cargo"), "locate-project", "--workspace", "--message-format", "plain")
-                .directory(manifest.parent.toFile()).redirectErrorStream(false).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.start()
-            val out = process.inputStream.readAllBytes().decodeToString().trim()
-            process.errorStream.readAllBytes()
-            if (!process.waitFor(20, TimeUnit.SECONDS) || process.exitValue() != 0 || out.isEmpty()) manifest.parent else Path.of(out).parent
-        }.getOrDefault(manifest.parent).toAbsolutePath().normalize().also { workspaces[manifest] = it }
+    fun workspaceOf(file: FilePath): FilePath? {
+        val manifest = generateSequence(file.parent) { it.parent }.map { it.resolve("Cargo.toml") }.firstOrNull { Disk.isFile(it) } ?: return null
+        val directory = manifest.parent!!
+        return workspaces[manifest] ?: run {
+            val ran = Programs.run(listOf(Programs.tool("cargo"), "locate-project", "--workspace", "--message-format", "plain"), directory, NO_INSTALL, timeoutMillis = 20_000)
+            val out = ran?.out?.trim().orEmpty()
+            if (ran == null || ran.exit != 0 || out.isEmpty()) directory else FilePath.of(out).parent ?: directory
+        }.also { workspaces[manifest] = it }
     }
 
-    fun uriOf(file: Path): String = file.toAbsolutePath().normalize().toUri().toString()
+    fun uriOf(file: FilePath): String = fileUri(file)
 
-    fun fileOf(uri: String): Path? = runCatching { Path.of(URI(uri)).toAbsolutePath().normalize() }.getOrNull()
+    fun fileOf(uri: String): FilePath? = fileOfUri(uri)
 
     /** One rust-analyzer, for the workspace at [root]. */
-    class Server internal constructor(val root: Path) : AutoCloseable {
-        private val diagnostics = ConcurrentHashMap<Path, MutableStateFlow<List<Problem>>>()
-        private val versions = ConcurrentHashMap<Path, Int>()
-        private val savedLoading: MutableSet<Path> = ConcurrentHashMap.newKeySet()
+    class Server internal constructor(val root: FilePath) : AutoCloseable {
+        private val diagnostics = LockedMap<FilePath, MutableStateFlow<List<Problem>>>()
+        private val versions = LockedMap<FilePath, Int>()
+        private val savedLoading = LockedMap<FilePath, Unit>()
 
         // Its own problems (its reading of the text), asked of it for each open file (LSP 3.17's textDocument/diagnostic,
         // as VS Code's client asks), and those it publishes, which are `cargo check`'s: a file shows both.
-        private val own = ConcurrentHashMap<Path, List<Problem>>()
-        private val checked = ConcurrentHashMap<Path, List<Problem>>()
+        private val own = LockedMap<FilePath, List<Problem>>()
+        private val checked = LockedMap<FilePath, List<Problem>>()
 
         // The ask under way for each file, replaced by the next as the text changes.
-        private val asking = ConcurrentHashMap<Path, Job>()
+        private val asking = LockedMap<FilePath, Job>()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         // The version of each open file whose text is what is on disk: as opened, and as last saved.
-        private val diskVersions = ConcurrentHashMap<Path, Int>()
+        private val diskVersions = LockedMap<FilePath, Int>()
 
         // Its own errors the compiler refuted (it compiled their code clean as it is), moved with each edit; one whose code
-        // is edited is taken away, and shows again as it is read anew. Each file's list is guarded by itself.
-        private val refuted = ConcurrentHashMap<Path, MutableList<Problem>>()
+        // is edited is taken away, and shows again as it is read anew. The lists are guarded by [refutedLock].
+        private val refuted = LockedMap<FilePath, MutableList<Problem>>()
+        private val refutedLock = SynchronizedObject()
 
         // Which files the compiler compiled clean, read as the first problems come and after each check.
         private val compiled = CompilerChecked(root)
@@ -331,36 +341,37 @@ object RustAnalyzer {
         private var compiledRead = false
 
         // What passed between it and the editor lately, each with its time from the start: said where a test of it fails.
-        private val notes = java.util.ArrayDeque<String>()
+        private val notes = ArrayDeque<String>()
+        private val notesLock = SynchronizedObject()
 
-        private fun note(what: String) = synchronized(notes) {
-            notes.addLast("${System.currentTimeMillis() - startedAt} ms $what")
+        private fun note(what: String) = synchronized(notesLock) {
+            notes.addLast("${wallClockMillis() - startedAt} ms $what")
             if (notes.size > 64) notes.removeFirst()
         }
 
         /** The last of what passed between it and the editor (starts, statuses, problems, saves), oldest first. */
-        fun notes(): String = synchronized(notes) { notes.joinToString("\n") }
+        fun notes(): String = synchronized(notesLock) { notes.joinToString("\n") }
 
         /** When it was started, in milliseconds since the epoch. */
-        val startedAt = System.currentTimeMillis()
+        val startedAt = wallClockMillis()
 
         /** Why it could not start or stopped, where it did. */
         @Volatile
         var failure: String? = null
             private set
 
-        private val server: LanguageServer? = try {
+        private val server: LanguageServer? = run {
             val command = command(root)
             if (command == null) {
                 failure = "rust-analyzer is not installed: the project's toolchain has none (rustup component add rust-analyzer) and this dittoCODE ships none"
                 null
             } else {
-                val process = ProcessBuilder(command).directory(root.toFile()).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0"; environment() += cargoEnvironment(root) }.start()
-                LanguageServer(process, "rust-analyzer", ::notified, ::asked)
+                val process = ChildProcess.start(listOf(command), root, NO_INSTALL + cargoEnvironment(root))
+                if (process == null) {
+                    failure = "rust-analyzer could not be started ($command)"
+                    null
+                } else LanguageServer(process, "rust-analyzer", ::notified, ::asked)
             }
-        } catch (failure: java.io.IOException) {
-            this.failure = "rust-analyzer could not be started (${failure.message})"
-            null
         }
 
         private val ready = kotlinx.coroutines.CompletableDeferred<Boolean>()
@@ -380,7 +391,8 @@ object RustAnalyzer {
         // The health it last reported once loaded, the asking of Cargo for the cause it reports, and the cause last told.
         private var health: String? = null
         private var causing: Job? = null
-        private val told = java.util.concurrent.atomic.AtomicReference<String?>()
+        private val healthLock = SynchronizedObject()
+        private val told = atomic<String?>(null)
 
         /** Whether [found] is a cause not yet told, for the one telling it: each new cause is told once, however many files show it. */
         fun tell(found: String): Boolean = told.getAndSet(found) != found
@@ -399,16 +411,16 @@ object RustAnalyzer {
         suspend fun ended(): String = server?.ended?.await()?.let { why -> failure ?: "rust-analyzer stopped: $why".also { failure = it } } ?: failure ?: "rust-analyzer did not start"
 
         init {
-            if (server != null) Thread({ initialize(server) }, "ditto-ide-rust-analyzer-start").apply { isDaemon = true; start() }
+            if (server != null) scope.launch { initialize(server) }
             else ready.complete(false)
         }
 
-        private fun initialize(server: LanguageServer) {
-            val answer = kotlinx.coroutines.runBlocking {
+        private suspend fun initialize(server: LanguageServer) {
+            val answer = run {
                 server.request("initialize", buildJsonObject {
-                    put("processId", ProcessHandle.current().pid())
+                    put("processId", ownProcessId())
                     put("rootUri", uriOf(root))
-                    putJsonArray("workspaceFolders") { addJsonObject { put("uri", uriOf(root)); put("name", root.fileName?.toString() ?: "workspace") } }
+                    putJsonArray("workspaceFolders") { addJsonObject { put("uri", uriOf(root)); put("name", root.name.ifEmpty { "workspace" }) } }
                     putJsonObject("clientInfo") { put("name", "dittoCODE") }
                     put("initializationOptions", CLIENT_SETTINGS)
                     putJsonObject("capabilities") {
@@ -511,7 +523,7 @@ object RustAnalyzer {
                 note("status ${(params as? JsonObject)?.get("quiescent")}")
                 if (quiescent) reported((params as JsonObject)["health"]?.jsonPrimitive?.content ?: "ok", params["message"]?.jsonPrimitive?.contentOrNull)
                 // A save while it loads runs no `cargo check`: the load starts its checks afresh. Saved again once loaded.
-                if (quiescent) for (file in savedLoading.toList()) { savedLoading.remove(file); saved(file) }
+                if (quiescent) for (file in savedLoading.keys) { savedLoading.remove(file); saved(file) }
                 return
             }
             // A check (`cargo check`, rust-analyzer's "flycheck") ended: what the compiler compiled clean is read again,
@@ -533,17 +545,17 @@ object RustAnalyzer {
             val file = fileOf(o["uri"]!!.jsonPrimitive.content) ?: return
             // Published for text since changed: its places are of the old text, and newer ones follow.
             val version = (o["version"] as? JsonPrimitive)?.intOrNull
-            if (version != null && version < (versions[file] ?: version)) { note("problems ${file.fileName} v$version dropped: text is v${versions[file]}"); return }
+            if (version != null && version < (versions[file] ?: version)) { note("problems ${file.name} v$version dropped: text is v${versions[file]}"); return }
             val sources = o["diagnostics"]!!.jsonArray.mapNotNull { (it.jsonObject["source"] as? JsonPrimitive)?.content }.distinct()
             val found = problemsOf(o["diagnostics"]!!.jsonArray)
-            note("problems ${file.fileName} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others${if (sources.isEmpty()) "" else " from " + sources.joinToString()}")
+            note("problems ${file.name} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others${if (sources.isEmpty()) "" else " from " + sources.joinToString()}")
             checked[file] = found
             show(file)
         }
 
         // Its health once loaded: other than ok, Cargo is asked why the build cannot run (rust-analyzer's message does not say).
-        @Synchronized
         private fun reported(health: String, message: String?) {
+          synchronized(healthLock) {
             val now = "$health $message"
             if (now == this.health) return
             this.health = now
@@ -551,15 +563,16 @@ object RustAnalyzer {
             if (health == "ok") {
                 causing = null
                 cause.value = null
-                told.set(null)
+                told.value = null
                 return
             }
             causing = scope.launch {
-                val found = kotlinx.coroutines.runInterruptible { BuildCause.of(root) }
+                val found = interruptible { BuildCause.of(root) }
                 note("cause: $found")
                 cause.value = found
-                if (found == null) told.set(null)
+                if (found == null) told.value = null
             }
+          }
         }
 
         private fun problemsOf(items: JsonArray): List<Problem> = items.map { d ->
@@ -580,22 +593,22 @@ object RustAnalyzer {
          *   system whose crate cannot be built here, a check stopped at a build script before it), which nothing here
          *   can confirm.
          */
-        private fun show(file: Path) {
+        private fun show(file: FilePath) {
             val compiler = checked[file].orEmpty()
             val reading = own[file].orEmpty().filter { mine -> !mine.error || compiler.none { it.error && it.start <= mine.end && mine.start <= it.end } }
             val errors = reading.filter { it.error }
             if (errors.isNotEmpty() && !compiledRead) { compiled.read(); compiledRead = true }
             if (errors.isNotEmpty() && versions[file]?.let { it == diskVersions[file] } == true && compiled.clean(file)) {
                 val list = refuted.getOrPut(file) { ArrayList() }
-                synchronized(list) { for (e in errors) if (list.none { it.same(e) }) list += e }
+                synchronized(refutedLock) { for (e in errors) if (list.none { it.same(e) }) list += e }
             }
-            val gone = refuted[file]?.let { list -> synchronized(list) { list.toList() } }.orEmpty()
+            val gone = refuted[file]?.let { list -> synchronized(refutedLock) { list.toList() } }.orEmpty()
             // A file the compiler never read for this machine's target (code for another system whose crate cannot be
             // built here, a check stopped at a build script before it): its reading can be neither confirmed nor refuted.
             val unconfirmable = errors.isNotEmpty() && !compiled.reached(file)
             val shown = reading.filter { mine -> !mine.error || (!unconfirmable && gone.none { it.same(mine) }) }
-            if (shown.size != reading.size) note("problems ${file.fileName}: ${reading.size - shown.size} of rust-analyzer's errors ${if (unconfirmable) "unconfirmable: the compiler never read it" else "refuted by the compiler"}")
-            lastPublished = System.currentTimeMillis()
+            if (shown.size != reading.size) note("problems ${file.name}: ${reading.size - shown.size} of rust-analyzer's errors ${if (unconfirmable) "unconfirmable: the compiler never read it" else "refuted by the compiler"}")
+            lastPublished = wallClockMillis()
             flowOf(file).value = shown + compiler
         }
 
@@ -605,7 +618,7 @@ object RustAnalyzer {
          * Asks for open [file]'s own problems, for its text as it is now, [after] a pause in which a further edit asks again
          * instead. An answer for a text since changed is dropped: the ask the change made answers for the new text.
          */
-        private fun ask(file: Path, after: Long = 0) {
+        private fun ask(file: FilePath, after: Long = 0) {
             val server = server ?: return
             asking.put(file, scope.launch {
                 if (after > 0) delay(after)
@@ -615,7 +628,7 @@ object RustAnalyzer {
                 if (versions[file] != version) return@launch
                 val items = (answer["items"] as? JsonArray) ?: return@launch
                 val found = problemsOf(items)
-                note("asked ${file.fileName} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others")
+                note("asked ${file.name} v$version: ${found.count { it.error }} errors, ${found.size - found.count { it.error }} others")
                 own[file] = found
                 show(file)
             })?.cancel()
@@ -643,19 +656,19 @@ object RustAnalyzer {
             else -> null
         }
 
-        private fun flowOf(file: Path) = diagnostics.getOrPut(file.toAbsolutePath().normalize()) { MutableStateFlow(emptyList()) }
+        private fun flowOf(file: FilePath) = diagnostics.getOrPut(file) { MutableStateFlow(emptyList()) }
 
         /** The problems last published for [file]. */
-        fun problems(file: Path): StateFlow<List<Problem>> = flowOf(file)
+        fun problems(file: FilePath): StateFlow<List<Problem>> = flowOf(file)
 
-        private fun document(file: Path) = buildJsonObject { put("uri", uriOf(file)) }
+        private fun document(file: FilePath) = buildJsonObject { put("uri", uriOf(file)) }
 
         /** Tells it [file] is open with [text]; once [started], before any of its changes. */
-        fun opened(file: Path, text: String) {
+        fun opened(file: FilePath, text: String) {
             if (!alive) return
             versions[file] = 1
             diskVersions[file] = 1
-            note("opened ${file.fileName}")
+            note("opened ${file.name}")
             server!!.notify("textDocument/didOpen", buildJsonObject {
                 putJsonObject("textDocument") { put("uri", uriOf(file)); put("languageId", "rust"); put("version", 1); put("text", text) }
             })
@@ -663,15 +676,15 @@ object RustAnalyzer {
         }
 
         /** Tells it of [change] to open [file], in the text's lines and columns before it, as an incremental change. */
-        fun changed(file: Path, change: TextChange) {
+        fun changed(file: FilePath, change: TextChange) {
             val server = server ?: return
-            val version = versions.computeIfPresent(file) { _, v -> v + 1 } ?: return
-            note("changed ${file.fileName} v$version")
+            val version = versions.computeIfPresent(file) { v -> v + 1 } ?: return
+            note("changed ${file.name} v$version")
             // Refuted errors move with the edit; one whose code it touched goes, and shows again as rust-analyzer reads it anew.
             refuted[file]?.let { list ->
-                synchronized(list) {
+                synchronized(refutedLock) {
                     list.removeAll { it.end >= change.start && it.start <= change.oldEnd }
-                    list.replaceAll { Problem(change.map(it.start), change.map(it.end), it.error, it.message) }
+                    for (i in list.indices) list[i].let { list[i] = Problem(change.map(it.start), change.map(it.end), it.error, it.message) }
                 }
             }
             server.notify("textDocument/didChange", buildJsonObject {
@@ -687,31 +700,31 @@ object RustAnalyzer {
         }
 
         /** Tells it [file] was saved, which runs `cargo check` over the workspace, as VS Code's rust-analyzer does. */
-        fun saved(file: Path) {
+        fun saved(file: FilePath) {
             if (!versions.containsKey(file)) return
             versions[file]?.let { diskVersions[file] = it }
-            if (!loaded.value) savedLoading.add(file)
-            note("saved ${file.fileName}${if (loaded.value) "" else " while it loads"}")
+            if (!loaded.value) savedLoading[file] = Unit
+            note("saved ${file.name}${if (loaded.value) "" else " while it loads"}")
             server?.notify("textDocument/didSave", buildJsonObject { put("textDocument", document(file)) })
         }
 
-        fun closed(file: Path) {
+        fun closed(file: FilePath) {
             if (versions.remove(file) == null) return
             asking.remove(file)?.cancel()
             own.remove(file)
             diskVersions.remove(file)
             refuted.remove(file)
-            note("closed ${file.fileName}")
+            note("closed ${file.name}")
             server?.notify("textDocument/didClose", buildJsonObject { put("textDocument", document(file)) })
         }
 
-        private fun at(file: Path, place: Place) = buildJsonObject {
+        private fun at(file: FilePath, place: Place) = buildJsonObject {
             put("textDocument", document(file))
             put("position", LanguageServer.position(place))
         }
 
         /** What it says of the name at [place]: its signature and documentation, as plain text; null where it says nothing. */
-        suspend fun hover(file: Path, place: Place): String? {
+        suspend fun hover(file: FilePath, place: Place): String? {
             if (!started()) return null
             val answer = server!!.request("textDocument/hover", at(file, place)) as? JsonObject ?: return null
             val contents = answer["contents"] ?: return null
@@ -724,7 +737,7 @@ object RustAnalyzer {
         }
 
         /** Where the name at [place] is declared; null where it knows of no declaration. */
-        suspend fun definition(file: Path, place: Place): Location? {
+        suspend fun definition(file: FilePath, place: Place): Location? {
             if (!started()) return null
             val answer = server!!.request("textDocument/definition", at(file, place)) ?: return null
             val first = when (answer) {
@@ -738,7 +751,7 @@ object RustAnalyzer {
         }
 
         /** Where the name at [place] is used across the workspace, with its declaration where [declaration]; empty where it finds none. */
-        suspend fun references(file: Path, place: Place, declaration: Boolean = false): List<Span> {
+        suspend fun references(file: FilePath, place: Place, declaration: Boolean = false): List<Span> {
             if (!started()) return emptyList()
             val asked = buildJsonObject {
                 put("textDocument", document(file))
@@ -758,7 +771,7 @@ object RustAnalyzer {
          * signature's parameters alone (`x: i32, y: i32`), as IntelliJ shows a call's, the one at the caret marked; null
          * where the place is in no call.
          */
-        suspend fun parameterInfo(file: Path, place: Place): ditto.ide.ParameterInfo? {
+        suspend fun parameterInfo(file: FilePath, place: Place): ditto.ide.ParameterInfo? {
             if (!started()) return null
             val answer = server!!.request("textDocument/signatureHelp", at(file, place)) as? JsonObject ?: return null
             val signatures = (answer["signatures"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -788,7 +801,7 @@ object RustAnalyzer {
          * The implementations of what the name at [place] stands for (`textDocument/implementation`), as VS Code's Go to
          * Implementations lists them: a trait's impls, a trait method's implementations, a type's impls; each by its name.
          */
-        suspend fun implementations(file: Path, place: Place): List<Span> {
+        suspend fun implementations(file: FilePath, place: Place): List<Span> {
             if (!started()) return emptyList()
             val answer = server!!.request("textDocument/implementation", at(file, place))
             val items = when (answer) {
@@ -804,7 +817,7 @@ object RustAnalyzer {
         }
 
         /** The recursive expansion of the macro call round [place] (`rust-analyzer/expandMacro`): its name and code; null where it is in none. */
-        suspend fun expandMacro(file: Path, place: Place): Pair<String, String>? {
+        suspend fun expandMacro(file: FilePath, place: Place): Pair<String, String>? {
             if (!started()) return null
             val answer = server!!.request("rust-analyzer/expandMacro", at(file, place)) as? JsonObject ?: return null
             // Its name as rust-analyzer gives it, `square!`, without the `!`.
@@ -816,7 +829,7 @@ object RustAnalyzer {
         class Outline(val name: String, val detail: String?, val kind: Int, val at: Place, val start: Place, val end: Place, val children: List<Outline>)
 
         /** [file]'s declarations as a tree (`textDocument/documentSymbol`), as VS Code's outline shows them. */
-        suspend fun outline(file: Path): List<Outline> {
+        suspend fun outline(file: FilePath): List<Outline> {
             if (!started()) return emptyList()
             val answer = server!!.request("textDocument/documentSymbol", buildJsonObject { putJsonObject("textDocument") { put("uri", uriOf(file)) } }) as? JsonArray ?: return emptyList()
             fun of(item: JsonElement): Outline? {
@@ -833,7 +846,7 @@ object RustAnalyzer {
         }
 
         /** A declaration `workspace/symbol` found: its name, its kind (the protocol's SymbolKind), what holds it and where its name is. */
-        class Symbol(val name: String, val kind: Int, val container: String?, val file: Path, val place: Place)
+        class Symbol(val name: String, val kind: Int, val container: String?, val file: FilePath, val place: Place)
 
         /** The workspace's declarations whose names match [query], as rust-analyzer's fuzzy search finds them (`workspace/symbol`). */
         suspend fun symbols(query: String): List<Symbol> {
@@ -852,14 +865,14 @@ object RustAnalyzer {
         }
 
         /** Why the name at [place] cannot be renamed, as rust-analyzer says it (`textDocument/prepareRename`); null where it can. */
-        suspend fun cannotRename(file: Path, place: Place): String? {
+        suspend fun cannotRename(file: FilePath, place: Place): String? {
             if (!started()) return failure ?: "rust-analyzer is not running"
             val answer = server!!.ask("textDocument/prepareRename", at(file, place)) ?: return "rust-analyzer gave no answer"
             return answer.error ?: if (answer.result == null || answer.result is JsonNull) "it names nothing rust-analyzer can rename" else null
         }
 
         /** The edits renaming what the name at [place] stands for to [newName] across the workspace, its files renamed with it (`textDocument/rename`). */
-        suspend fun rename(file: Path, place: Place, newName: String): Changes {
+        suspend fun rename(file: FilePath, place: Place, newName: String): Changes {
             if (!started()) return Changes(emptyList(), failure ?: "rust-analyzer is not running")
             val asked = buildJsonObject {
                 put("textDocument", document(file))
@@ -910,10 +923,10 @@ object RustAnalyzer {
          * The uses in [file] of what the name at [place] stands for, the declaration among them (`textDocument/documentHighlight`);
          * null where it gave no answer or the caret is on no name.
          */
-        suspend fun uses(file: Path, place: Place): List<Use>? {
+        suspend fun uses(file: FilePath, place: Place): List<Use>? {
             if (!started()) return null
             val answer = server!!.request("textDocument/documentHighlight", at(file, place)) as? JsonArray
-            note("uses ${file.fileName} $place: ${answer?.size ?: "none"}")
+            note("uses ${file.name} $place: ${answer?.size ?: "none"}")
             if (answer == null) return null
             return answer.mapNotNull { item ->
                 val o = item as? JsonObject ?: return@mapNotNull null
@@ -926,7 +939,7 @@ object RustAnalyzer {
          * How many times each declaration in [file] is used, as its reference lenses count them (`textDocument/codeLens`, each
          * resolved by `codeLens/resolve`): one for each declaration it counts, in order; null where it gave no answer.
          */
-        suspend fun lenses(file: Path): List<Lens>? {
+        suspend fun lenses(file: FilePath): List<Lens>? {
             if (!started()) return null
             val server = server!!
             val answer = server.request("textDocument/codeLens", buildJsonObject { put("textDocument", document(file)) }) as? JsonArray ?: return null
@@ -952,7 +965,7 @@ object RustAnalyzer {
          * (`textDocument/inlayHint`, those of the parameter and type kinds), in order; null where it gave no answer. The
          * label is as it draws it: a name ended by a colon (`width:`), a type begun by one (`: u32`).
          */
-        suspend fun hints(file: Path, from: Place, to: Place): List<Hint>? {
+        suspend fun hints(file: FilePath, from: Place, to: Place): List<Hint>? {
             if (!started()) return null
             val asked = buildJsonObject {
                 put("textDocument", document(file))
@@ -977,7 +990,7 @@ object RustAnalyzer {
          * The actions it offers for the text from [from] to [to] of [file] (the caret where they are equal), in its own order:
          * assists, and quick fixes for the problems it reads there. Only those of the [only] kinds (and their sub-kinds), where given.
          */
-        suspend fun codeActions(file: Path, from: Place, to: Place = from, only: List<String>? = null): List<CodeAction> {
+        suspend fun codeActions(file: FilePath, from: Place, to: Place = from, only: List<String>? = null): List<CodeAction> {
             if (!started()) return emptyList()
             val asked = buildJsonObject {
                 put("textDocument", document(file))
@@ -988,7 +1001,7 @@ object RustAnalyzer {
                 }
             }
             val answer = server!!.request("textDocument/codeAction", asked) as? JsonArray
-            note("code actions ${file.fileName} $from: ${answer?.size ?: "none"}")
+            note("code actions ${file.name} $from: ${answer?.size ?: "none"}")
             if (answer == null) return emptyList()
             return answer.mapNotNull { item ->
                 val o = item as? JsonObject ?: return@mapNotNull null
@@ -1003,7 +1016,7 @@ object RustAnalyzer {
          * What [action] changes, by file: its edits in each file's text as it is now, worked out as it is chosen
          * (`codeAction/resolve`); null where it cannot be made (an action that renames or moves files, or only runs a command).
          */
-        suspend fun edits(action: CodeAction): Map<Path, List<Edit>>? {
+        suspend fun edits(action: CodeAction): Map<FilePath, List<Edit>>? {
             if (!started()) return null
             val item = if (action.item["edit"] is JsonObject) action.item
             else server!!.request("codeAction/resolve", action.item, timeoutMillis = 10_000) as? JsonObject ?: return null
@@ -1024,11 +1037,11 @@ object RustAnalyzer {
          * as `[start, end, class id]` triples of columns ([ditto.ide.code.SemanticTokenClasses], language `rust`); null
          * where it gave none.
          */
-        suspend fun semanticTokens(file: Path): List<IntArray?>? {
+        suspend fun semanticTokens(file: FilePath): List<IntArray?>? {
             if (!started() || semanticTypes.isEmpty()) return null
             val answer = server!!.request("textDocument/semanticTokens/full", buildJsonObject { put("textDocument", document(file)) }) as? JsonObject
             val data = (answer?.get("data") as? JsonArray)?.map { (it as JsonPrimitive).int }
-            note("semantic tokens ${file.fileName} v${versions[file]}: ${data?.let { it.size / 5 } ?: "none"}")
+            note("semantic tokens ${file.name} v${versions[file]}: ${data?.let { it.size / 5 } ?: "none"}")
             if (data == null) return null
             val lines = ArrayList<ArrayList<Int>?>()
             var line = 0
@@ -1054,7 +1067,7 @@ object RustAnalyzer {
         }
 
         /** What it offers to complete at [place], in its own order. */
-        suspend fun completion(file: Path, place: Place): List<Completion> {
+        suspend fun completion(file: FilePath, place: Place): List<Completion> {
             if (!started()) return emptyList()
             val answer = server!!.request("textDocument/completion", at(file, place)) ?: return emptyList()
             val items = when (answer) {

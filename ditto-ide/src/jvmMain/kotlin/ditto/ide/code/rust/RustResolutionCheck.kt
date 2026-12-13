@@ -12,6 +12,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.PrintStream
+import toolkit.files.filePath
+import toolkit.files.path
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
@@ -64,7 +66,7 @@ object RustResolutionCheck {
      * Cargo.lock (`CARGO_RESOLVER_LOCKFILE_PATH`, toolchains from 1.97), for its own `cargo check` and rust-analyzer's.
      */
     fun check(root: Path, out: PrintStream, minutes: Long = 10): Result {
-        val byWorkspace = rustFiles(root.toAbsolutePath().normalize()).groupBy(RustAnalyzer::workspaceOf)
+        val byWorkspace = rustFiles(root.toAbsolutePath().normalize()).groupBy { RustAnalyzer.workspaceOf(it.filePath)?.path }
         val counted = ArrayList<Counted>()
         val failures = LinkedHashMap<Path, String>()
         val elsewhere = ArrayList<CompilerError>()
@@ -78,29 +80,29 @@ object RustResolutionCheck {
             try {
                 val variables = mapOf(LOCKFILE_VARIABLE to lock.resolve("Cargo.lock").toString())
                 workspace.resolve("Cargo.lock").takeIf(Files::isRegularFile)?.let { Files.copy(it, lock.resolve("Cargo.lock")) }
-                RustAnalyzer.cargoEnvironment = { if (it == workspace) variables else emptyMap() }
+                RustAnalyzer.cargoEnvironment = { if (it == workspace.filePath) variables else emptyMap() }
                 val compiler = compilerErrors(workspace, variables, minutes, out)
                 out.println("cargo check: ${compiler.errors.size + compiler.unplaced} errors, ${since()}")
                 compiler.failure?.let { failures[workspace] = it }
                 unplaced += compiler.unplaced
                 val inFiles = files.toSet()
                 elsewhere += compiler.errors.filter { it.file !in inFiles }
-                val server = runBlocking { RustAnalyzer.start(files.first()) }
+                val server = runBlocking { RustAnalyzer.start(files.first().filePath) }
                 if (server == null || !runBlocking { server.started() }) {
-                    failures[workspace] = RustAnalyzer.failure(files.first()) ?: "rust-analyzer did not start"
+                    failures[workspace] = RustAnalyzer.failure(files.first().filePath) ?: "rust-analyzer did not start"
                     elsewhere += compiler.errors.filter { it.file in inFiles }
                     server?.close()
                     continue
                 }
                 try {
-                    for (file in files) server.opened(file, Files.readString(file))
+                    for (file in files) server.opened(file.filePath, Files.readString(file))
                     val loaded = runBlocking { withTimeoutOrNull(minutes * 60_000) { server.loaded.first { it } } }
                     if (loaded == null) failures[workspace] = "rust-analyzer had not loaded the workspace in $minutes minutes"
                     runBlocking { quiet(server) }
-                    out.println("as typed: ${files.sumOf { server.problems(it).value.count(RustAnalyzer.Problem::error) }} errors, ${since()}")
-                    val typing = files.associateWith { server.problems(it).value }
+                    out.println("as typed: ${files.sumOf { server.problems(it.filePath).value.count(RustAnalyzer.Problem::error) }} errors, ${since()}")
+                    val typing = files.associateWith { server.problems(it.filePath).value }
                     val checks = server.checks.value
-                    server.saved(files.first())
+                    server.saved(files.first().filePath)
                     // Where the workspace has nothing for `cargo check` to build, none runs: said, not failed.
                     // Nor where `cargo check` itself cannot run there: no check of rust-analyzer's ends either.
                     if (compiler.failure == null) {
@@ -108,9 +110,9 @@ object RustResolutionCheck {
                         if (checked == null) out.println("no check of rust-analyzer's ended in ${CHECK_MILLIS / 1000} s after the save")
                     }
                     runBlocking { quiet(server) }
-                    out.println("after save: ${files.sumOf { server.problems(it).value.count(RustAnalyzer.Problem::error) }} errors, ${since()}")
+                    out.println("after save: ${files.sumOf { server.problems(it.filePath).value.count(RustAnalyzer.Problem::error) }} errors, ${since()}")
                     server.cause.value?.let { out.println("the build cannot run: $it") }
-                    for (file in files) counted += Counted(file, typing.getValue(file).filter { it.error }, server.problems(file).value.filter { it.error }, compiler.errors.filter { it.file == file })
+                    for (file in files) counted += Counted(file, typing.getValue(file).filter { it.error }, server.problems(file.filePath).value.filter { it.error }, compiler.errors.filter { it.file == file })
                 } finally {
                     server.close()
                 }

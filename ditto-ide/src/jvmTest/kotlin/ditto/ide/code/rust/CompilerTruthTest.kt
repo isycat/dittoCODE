@@ -1,5 +1,6 @@
 package ditto.ide.code.rust
 
+import toolkit.files.filePath
 import ditto.ide.code.Place
 import ditto.ide.code.TextChange
 import kotlinx.coroutines.flow.first
@@ -49,15 +50,15 @@ class CompilerTruthTest {
 
     @BeforeAll
     fun start() {
-        Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".")) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
+        Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
         dir = Files.createTempDirectory("rust-truth")
         Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"truth\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n")
         Files.createDirectories(dir.resolve("src"))
         lib = dir.resolve("src/lib.rs")
         Files.writeString(lib, source)
-        server = runBlocking { RustAnalyzer.start(lib)!! }
-        assertTrue(runBlocking { server.started() }, RustAnalyzer.failure(lib) ?: "started")
-        server.opened(lib, source)
+        server = runBlocking { RustAnalyzer.start(lib.filePath)!! }
+        assertTrue(runBlocking { server.started() }, RustAnalyzer.failure(lib.filePath) ?: "started")
+        server.opened(lib.filePath, source)
     }
 
     @AfterAll
@@ -80,22 +81,22 @@ class CompilerTruthTest {
     fun anErrorTheCompilerRefutesGoesOnceCheckedAndStaysGoneAfterAnEditElsewhere(): Unit = runBlocking {
         // Saved, `cargo check` runs and compiles it clean: rust-analyzer's error there was false.
         withTimeout(120_000) { server.loaded.first { it } }
-        server.saved(lib)
+        server.saved(lib.filePath)
         noted("check ended")
         assertTrue(erred(1), "rust-analyzer no longer misreads the fixture: find another it misreads\n${server.notes()}")
-        val checked = server.problems(lib).value
+        val checked = server.problems(lib.filePath).value
         assertTrue(!checked.errorOn(14), "refuted error shown: ${checked.joinToString { "${it.start}: ${it.message}" }}\n${server.notes()}")
 
         // An edit on another line: rust-analyzer reads it again and errs again, on line 15 now; still refuted.
-        server.changed(lib, TextChange(Place(0, 0), "", "// Names.\n"))
+        server.changed(lib.filePath, TextChange(Place(0, 0), "", "// Names.\n"))
         assertTrue(erred(2), server.notes())
-        val edited = server.problems(lib).value
+        val edited = server.problems(lib.filePath).value
         assertTrue(!edited.errorOn(15), "refuted error shown after an edit elsewhere: ${edited.joinToString { "${it.start}: ${it.message}" }}\n${server.notes()}")
 
         // Its own code edited (`None` typed again): the compiler has not read that, rust-analyzer's reading shows.
-        server.changed(lib, TextChange(Place(15, 4), "None", "None"))
+        server.changed(lib.filePath, TextChange(Place(15, 4), "None", "None"))
         assertTrue(erred(3), server.notes())
-        val retyped = server.problems(lib).value
+        val retyped = server.problems(lib.filePath).value
         assertTrue(retyped.errorOn(15), "rust-analyzer's reading of edited code not shown\n${server.notes()}")
         assertEquals(1, retyped.count { it.error }, retyped.joinToString { "${it.start}: ${it.message}" })
     }

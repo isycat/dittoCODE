@@ -3,9 +3,8 @@ package ditto.ide.code.rust
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.nio.file.Files
-import java.nio.file.Path
-import java.util.concurrent.TimeUnit
+import ditto.ide.code.Programs
+import toolkit.files.FilePath
 
 /**
  * Why a Cargo workspace's build cannot run, in a line, as a terminal in it says it: its manifest that Cargo cannot read, a
@@ -17,7 +16,7 @@ internal object BuildCause {
     private const val MINUTES = 10L
 
     /** The cause in [workspace], or null where its build runs (or fails only on errors in its code). Blocks for the run. */
-    fun of(workspace: Path): String? {
+    fun of(workspace: FilePath): String? {
         val metadata = run(workspace, "metadata", "--format-version", "1", "--no-deps") ?: return null
         if (metadata.exit != 0) return cause(metadata.err)
         val check = run(workspace, "check", "--workspace", "--all-targets", "--message-format", "json") ?: return null
@@ -27,31 +26,9 @@ internal object BuildCause {
 
     private class Ran(val exit: Int, val out: String, val err: String)
 
-    private fun run(workspace: Path, vararg args: String): Ran? {
-        val out = Files.createTempFile("cargo", ".out")
-        val err = Files.createTempFile("cargo", ".err")
-        try {
-            val process = ProcessBuilder(RustFormat.tool("cargo"), *args).directory(workspace.toFile())
-                .redirectOutput(out.toFile()).redirectError(err.toFile())
-                .apply { environment()["RUSTUP_AUTO_INSTALL"] = "0"; environment() += RustAnalyzer.cargoEnvironment(workspace) }.start()
-            val ended = try {
-                process.waitFor(MINUTES, TimeUnit.MINUTES)
-            } catch (stopped: InterruptedException) {
-                process.destroyForcibly()
-                throw stopped
-            }
-            if (!ended) {
-                process.destroyForcibly()
-                return null
-            }
-            return Ran(process.exitValue(), Files.readString(out), Files.readString(err))
-        } catch (_: java.io.IOException) {
-            return null
-        } finally {
-            Files.deleteIfExists(out)
-            Files.deleteIfExists(err)
-        }
-    }
+    private fun run(workspace: FilePath, vararg args: String): Ran? =
+        Programs.run(listOf(Programs.tool("cargo")) + args, workspace, RustAnalyzer.NO_INSTALL + RustAnalyzer.cargoEnvironment(workspace), timeoutMillis = MINUTES * 60_000)
+            ?.let { Ran(it.exit, it.out, it.err) }
 
     // Whether the compiler reported an error in the code: then the build ran, and its errors show in their files.
     private fun codeErrors(out: String): Boolean = out.lineSequence().any { line ->

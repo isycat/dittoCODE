@@ -42,7 +42,10 @@ actual object Disk {
 
     actual val pathSeparator: Char = if (Platform.osFamily == OsFamily.WINDOWS) ';' else ':'
 
-    actual fun property(name: String): String? = null
+    // The program's own settings are the Java options of the JVM program's launcher it carries ([JvmPart.options]):
+    // where the tools it ships are (`ditto.ide.rustAnalyzer`, `ditto.ide.slangd`), as the JVM program is told them.
+    actual fun property(name: String): String? =
+        JvmPart.options.lastOrNull { it.startsWith("-D$name=") }?.substringAfter('=')
 
     actual val mac: Boolean = Platform.osFamily == OsFamily.MACOSX
     actual val windows: Boolean = Platform.osFamily == OsFamily.WINDOWS

@@ -3,10 +3,10 @@ package ditto.ide.code.rust
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.attribute.FileTime
-import java.util.concurrent.TimeUnit
+import ditto.ide.Disk
+import ditto.ide.code.Programs
+import kotlin.concurrent.Volatile
+import toolkit.files.FilePath
 
 /**
  * Which of a Cargo workspace's files the compiler compiled clean as they are on disk now, by Cargo's own rule for a crate
@@ -16,24 +16,22 @@ import java.util.concurrent.TimeUnit
  * every file it read compiled clean with those files as they are; one whose check failed keeps an older `.rmeta`, or none.
  * Read again with [read] after each check.
  */
-internal class CompilerChecked(private val root: Path) {
+internal class CompilerChecked(private val root: FilePath) {
     // Each file the compiler compiled clean, and when the newest metadata of a crate that read it and compiled clean was written.
     @Volatile
-    private var clean: Map<Path, FileTime> = emptyMap()
+    private var clean: Map<FilePath, Long> = emptyMap()
 
     // Each file the compiler has read for this machine's target, in a check that compiled its crate or failed in it.
     @Volatile
-    private var reached: Set<Path> = emptySet()
+    private var reached: Set<FilePath> = emptySet()
 
     // Where Cargo builds the workspace: `cargo metadata`'s build directory (its target directory before Cargo had one), as a
     // terminal's Cargo has it (CARGO_TARGET_DIR, CARGO_BUILD_BUILD_DIR, .cargo/config).
-    private val target: Path? by lazy {
+    private val target: FilePath? by lazy {
         runCatching {
-            val process = ProcessBuilder(RustFormat.tool("cargo"), "metadata", "--format-version", "1", "--no-deps", "--offline")
-                .directory(root.toFile()).apply { environment()["RUSTUP_AUTO_INSTALL"] = "0" }.redirectError(ProcessBuilder.Redirect.DISCARD).start()
-            val out = process.inputStream.readAllBytes().decodeToString()
-            if (!process.waitFor(30, TimeUnit.SECONDS) || process.exitValue() != 0) null
-            else Json.parseToJsonElement(out).jsonObject.let { (it["build_directory"] ?: it["target_directory"])!!.jsonPrimitive.content }.let(Path::of)
+            val ran = Programs.run(listOf(Programs.tool("cargo"), "metadata", "--format-version", "1", "--no-deps", "--offline"), root, RustAnalyzer.NO_INSTALL)
+            if (ran == null || ran.exit != 0) null
+            else Json.parseToJsonElement(ran.out).jsonObject.let { (it["build_directory"] ?: it["target_directory"])!!.jsonPrimitive.content }.let(FilePath::of)
         }.getOrNull()
     }
 
@@ -41,26 +39,26 @@ internal class CompilerChecked(private val root: Path) {
     fun read() {
         val target = target ?: return
         // The dev profile's, as `cargo check` builds it: the host's and each target triple's, in either layout.
-        fun children(dir: Path): List<Path> = runCatching { Files.newDirectoryStream(dir).use { it.filter(Files::isDirectory) } }.getOrDefault(emptyList())
-        val profiles = (listOf(target) + children(target)).map { it.resolve("debug") }.filter { Files.isDirectory(it) }
+        fun children(dir: FilePath): List<FilePath> = Disk.list(dir).filter { Disk.isDirectory(it) }
+        val profiles = (listOf(target) + children(target)).map { it.resolve("debug") }.filter { Disk.isDirectory(it) }
         val deps = profiles.flatMap { profile ->
             listOf(profile.resolve("deps")) + children(profile.resolve("build")).flatMap { crate -> children(crate).map { it.resolve("out") } }
-        }.filter { Files.isDirectory(it) }
-        val found = HashMap<Path, FileTime>()
-        val read = HashSet<Path>()
+        }.filter { Disk.isDirectory(it) }
+        val found = HashMap<FilePath, Long>()
+        val read = HashSet<FilePath>()
         for (dir in deps) {
-            val infos = runCatching { Files.newDirectoryStream(dir, "*.d").use { it.toList() } }.getOrDefault(emptyList())
+            val infos = Disk.list(dir).filter { it.name.endsWith(".d") && Disk.isFile(it) }
             for (info in infos) {
-                val text = runCatching { Files.readString(info) }.getOrNull() ?: continue
+                val text = Disk.text(info) ?: continue
                 for ((output, inputs) in rules(text)) {
                     if (!output.endsWith(".rmeta")) continue
-                    inputs.mapTo(read) { root.resolve(it).toAbsolutePath().normalize() }
-                    val metadata = root.resolve(output).normalize()
+                    inputs.mapTo(read) { root.resolve(it) }
+                    val metadata = root.resolve(output)
                     val written = modified(metadata) ?: continue
-                    val files = inputs.map { root.resolve(it).toAbsolutePath().normalize() }
+                    val files = inputs.map { root.resolve(it) }
                     // Written in the same tick as a file it read is not after it: on a file system with coarse times, never called clean.
                     if (files.any { file -> modified(file)?.let { it >= written } == true }) continue
-                    for (file in files) found.merge(file, written) { a, b -> maxOf(a, b) }
+                    for (file in files) found[file] = maxOf(found[file] ?: written, written)
                 }
             }
         }
@@ -73,16 +71,17 @@ internal class CompilerChecked(private val root: Path) {
      * in its own code. A file it never read (a crate for another system whose dependencies refuse this one, a check
      * that stopped at a build script before it) it can neither confirm nor refute.
      */
-    fun reached(file: Path): Boolean = file.toAbsolutePath().normalize() in reached
+    fun reached(file: FilePath): Boolean = file in reached
 
     /** Whether the compiler compiled [file] clean as it is on disk now, by the last [read]. */
-    fun clean(file: Path): Boolean {
-        val written = clean[file.toAbsolutePath().normalize()] ?: return false
+    fun clean(file: FilePath): Boolean {
+        val written = clean[file] ?: return false
         val changed = modified(file) ?: return false
         return changed < written
     }
 
-    private fun modified(file: Path): FileTime? = runCatching { Files.getLastModifiedTime(file) }.getOrNull()
+    // When [file] last changed, in milliseconds; null where there is none.
+    private fun modified(file: FilePath): Long? = Disk.modified(file).takeIf { it > 0L }
 
     companion object {
         /**

@@ -1,5 +1,6 @@
 package ditto.ide.code.rust
 
+import toolkit.files.filePath
 import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
@@ -12,7 +13,7 @@ import kotlin.test.assertTrue
 /** The Rust resolution check on Cargo packages made for the test. Left out where there is no rust-analyzer to run. */
 class RustResolutionCheckTest {
     // The rust-analyzer the build ships (the test task names it), else the toolchain's.
-    private fun assumeRustAnalyzer() = Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".")) != null, "a rust-analyzer to run")
+    private fun assumeRustAnalyzer() = Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".").filePath) != null, "a rust-analyzer to run")
 
     /** One clean file, one with a type error; the check writes no Cargo.lock into the package. */
     @Test

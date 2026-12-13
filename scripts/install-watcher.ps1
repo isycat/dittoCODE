@@ -1,5 +1,5 @@
-# dittoCODE's install watcher (Windows): builds every new dev head in its own checkout, smoke-tests it, installs both
-# programs (ditto-ide.exe, ditto-ide-native.exe) and records which commit is installed. docs/HANDOVER.md, section 6.
+# dittoCODE's install watcher (Windows): builds every new dev head in its own checkout, smoke-tests it, installs the
+# program (ditto-ide.exe, the native dittoCODE) and records which commit is installed. docs/HANDOVER.md, section 6.
 #
 # Started as a background command of the Claude Code session that runs dittoCODE's installs, never detached: it enters
 # a kill-on-close job (normal priority, 16 GB, 50% of the processor; Below Normal and 20% while a game runs) before it
@@ -189,7 +189,8 @@ function Warm($desktop) {
     $exe = "$Install\ditto-ide.exe"
     if ((Game) -or (Get-CimInstance Win32_Process -Filter "Name='ditto-ide.exe'" | Where-Object { $_.ExecutablePath -eq $exe })) { Say 'warm start skipped: a game runs or the exe is open'; return }
     $t = Get-Date
-    $p = Start-Process -FilePath $desktop.FullName -ArgumentList "`"$exe`" --off-screen `"$Checkout\ditto-ide-app\src\main\kotlin\ditto\ide\app\Main.kt`"" -PassThru -WindowStyle Hidden
+    # The desktop program runs it off the screen, on a private desktop.
+    $p = Start-Process -FilePath $desktop.FullName -ArgumentList "`"$exe`" `"$Checkout\ditto-ide-app\src\main\kotlin\ditto\ide\app\Main.kt`"" -PassThru -WindowStyle Hidden
     $ready = $false
     while (((Get-Date) - $t).TotalSeconds -lt 60 -and -not $p.HasExited) {
         $unpacked = Get-ChildItem "$Install\apps" -Directory -Filter 'ditto-ide-*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.partial' }
@@ -221,8 +222,7 @@ function Install-Head([string]$head) {
     }
     if ($r -eq 'ok') {
         $step = 'install'
-        $r = Place-One "$Checkout\ditto-ide-app\build\package\ditto-ide.exe" 'ditto-ide.exe'
-        if ($r -notlike 'failed*') { $r = Place-One "$Checkout\ditto-ide-app\build\package-native\ditto-ide-native.exe" 'ditto-ide-native.exe' }
+        $r = Place-One "$Checkout\ditto-ide-app\build\package-native\ditto-ide.exe" 'ditto-ide.exe'
         if ($r -notlike 'failed*') { Set-Content $record "$head installed $(Get-Date -Format s) from $Checkout"; $r = 'ok' }
     }
     $seconds = [int]((Get-Date) - $t0).TotalSeconds

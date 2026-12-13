@@ -5,6 +5,7 @@ import com.isycat.editormodule.services.ServiceCodec
 import com.isycat.editormodule.services.ServicePart
 import kotlinx.coroutines.runBlocking
 import toolkit.files.FileKind
+import toolkit.files.FilePath
 import toolkit.files.Product
 import toolkit.files.programDirectory
 import toolkit.files.systemFiles
@@ -19,11 +20,21 @@ import toolkit.files.systemFiles
 internal object JvmPart {
     private class Carried(val bridge: ModuleBridge, val classPath: List<String>)
 
-    private val carried: Carried? by lazy {
+    // The JVM program's launcher's .cfg, with the directory the program is in; null where the program carries none.
+    private val launch: Pair<FilePath, Launch>? by lazy {
         runBlocking {
             val root = programDirectory() ?: return@runBlocking null
             val app = APP_DIRECTORIES.map(root::resolve).firstOrNull { systemFiles.kind(it.resolve(LAUNCH)) == FileKind.FILE } ?: return@runBlocking null
-            val launch = Launch.read(systemFiles.read(app.resolve(LAUNCH)).decodeToString(), app = app.text, root = root.text)
+            root to Launch.read(systemFiles.read(app.resolve(LAUNCH)).decodeToString(), app = app.text, root = root.text)
+        }
+    }
+
+    /** The Java options of the JVM program's launcher, as its .cfg names them; none where the program carries none. */
+    val options: List<String> get() = launch?.second?.options.orEmpty()
+
+    private val carried: Carried? by lazy {
+        runBlocking {
+            val (root, launch) = launch ?: return@runBlocking null
             val runtime = RUNTIME_DIRECTORIES.map(root::resolve).firstOrNull { systemFiles.kind(it) == FileKind.DIRECTORY }?.text
             val options = launch.options + listOf(
                 "-Dtoolkit.product=${Product.id}", "-Dtoolkit.company=${Product.company}",

@@ -5,9 +5,7 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.Place
 import ditto.ide.code.TextChange
 import ditto.ide.code.rust.RustAnalyzer
-import toolkit.files.filePath
 import kotlinx.coroutines.launch
-import toolkit.files.path
 
 /**
  * Rust's actions at the caret (Alt+Enter and the bulb): rust-analyzer's code actions, its assists and the quick fixes of the
@@ -30,11 +28,11 @@ class RustIntentionSource(
     override fun kind(action: RustAnalyzer.CodeAction) = if (action.fix) BulbKind.QUICK_FIX else BulbKind.INTENTION
 
     override suspend fun at(caret: Place, analyse: Boolean): List<RustAnalyzer.CodeAction>? {
-        val server = RustAnalyzer.running(document.file.path) ?: return null
+        val server = RustAnalyzer.running(document.file) ?: return null
         // Fixes of problems come first, as IntelliJ lists them; each kind in rust-analyzer's own order; on a macro call,
         // showing its expansion last, as RustRover lists it.
-        val actions = server.codeActions(document.file.path, caret).sortedBy { !it.fix }
-        val macro = server.expandMacro(document.file.path, caret) ?: return actions
+        val actions = server.codeActions(document.file, caret).sortedBy { !it.fix }
+        val macro = server.expandMacro(document.file, caret) ?: return actions
         return actions + RustAnalyzer.CodeAction("Show recursive expansion of ${macro.first}!", EXPAND, false, kotlinx.serialization.json.JsonObject(emptyMap()))
     }
 
@@ -56,17 +54,17 @@ class RustIntentionSource(
      * moves with the edits. Edits in other files are made in their documents, each its own undo step there.
      */
     suspend fun made(action: RustAnalyzer.CodeAction, text: String, caret: Place): Made? {
-        val server = RustAnalyzer.running(document.file.path) ?: return null
+        val server = RustAnalyzer.running(document.file) ?: return null
         val made = server.edits(action) ?: run {
             documents.log.warning("${action.title}: rust-analyzer gives no edits for it")
             return null
         }
         for ((file, edits) in made) {
-            if (file == document.file.path) continue
-            val other = documents.openFile(file.filePath) ?: continue
+            if (file == document.file) continue
+            val other = documents.openFile(file) ?: continue
             other.editor.change(ditto.ide.code.EditKind.INTENTION, edits.map { CodeEditor.Replacement(it.from, it.to, it.text) }, listOf(ditto.ide.code.Selection(other.editor.primary.caret)), title = action.title)
         }
-        val here = made[document.file.path].orEmpty().sortedBy { it.from }
+        val here = made[document.file].orEmpty().sortedBy { it.from }
         if (here.isEmpty()) return null
         val buffer = editor.buffer
         // The text after the edits, as offsets: where each edit's tab stop lands in it.
@@ -119,8 +117,8 @@ class RustRefactoring(
         val revision = editor.revision
         val text = editor.text
         return scope.launch {
-            val server = RustAnalyzer.running(document.file.path) ?: return@launch
-            val offered = server.codeActions(document.file.path, selection.start, selection.end, only = listOf("refactor"))
+            val server = RustAnalyzer.running(document.file) ?: return@launch
+            val offered = server.codeActions(document.file, selection.start, selection.end, only = listOf("refactor"))
             val action = titles.firstNotNullOfOrNull { title -> offered.firstOrNull { it.title.startsWith(title) } }
             if (editor.revision != revision) return@launch
             if (action == null) {

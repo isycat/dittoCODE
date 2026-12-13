@@ -25,7 +25,7 @@ class RustDocumentTest {
 
     @BeforeEach
     fun fixture() {
-        Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".")) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
+        Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
         dir = Files.createTempDirectory("rust-document")
         Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
         Files.createDirectories(dir.resolve("src"))
@@ -56,7 +56,7 @@ class RustDocumentTest {
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
         // What passed between rust-analyzer and the editor, said where a wait fails.
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
             // Frames drawn only as answers come from rust-analyzer: nothing is looked at again and again.
             scene.renderAsWorkComes("rust-analyzer's problems", said = notes) { document.hasErrors }
@@ -76,32 +76,32 @@ class RustDocumentTest {
     fun completionPutsTheCallInWithItsParentheses() = runBlocking {
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val server = assertNotNull(RustAnalyzer.start(file))
+        val server = assertNotNull(RustAnalyzer.start(file.filePath))
         assertTrue(server.started())
         val editor = document.editor
         editor.buffer.replace(Place(5, 0), Place(5, 0), "    add_o\n")
-        server.opened(file, editor.text)
+        server.opened(file.filePath, editor.text)
         editor.selectOne(Place(5, 9))
         // Answers come once it has read the workspace, which its first problems say.
-        kotlinx.coroutines.withTimeout(120_000) { server.problems(file).first { it.isNotEmpty() } }
+        kotlinx.coroutines.withTimeout(120_000) { server.problems(file.filePath).first { it.isNotEmpty() } }
         val completion = RustCompletion(editor, document, this)
         completion.offer(asked = true)!!.join()
         val open = assertNotNull(completion.open, "offers for add_o")
         completion.accept(open.offers.first { it.label.startsWith("add_one") })
         assertEquals("    add_one()", editor.buffer.line(5))
         assertEquals(Place(5, 12), editor.primary.caret, "between the parentheses: it takes an argument")
-        server.closed(file)
+        server.closed(file.filePath)
     }
 
     @Test
     fun completionOfAnItemNotImportedAddsItsUseLine() = runBlocking {
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val server = assertNotNull(RustAnalyzer.start(file))
+        val server = assertNotNull(RustAnalyzer.start(file.filePath))
         assertTrue(server.started())
         val editor = document.editor
         editor.buffer.replace(Place(5, 0), Place(5, 0), "    let m: HashMa\n")
-        server.opened(file, editor.text)
+        server.opened(file.filePath, editor.text)
         editor.selectOne(Place(5, 17))
         kotlinx.coroutines.withTimeout(120_000) { server.loaded.first { it } }
         val completion = RustCompletion(editor, document, this)
@@ -112,7 +112,7 @@ class RustDocumentTest {
         // rust-analyzer puts a generic type in with its brackets, the caret between them.
         val line = editor.text.lines().indexOf("    let m: HashMap<>")
         assertEquals(Place(line, "    let m: HashMap<".length), editor.primary.caret, "between its brackets, on its line as moved by the use line\n${editor.text}")
-        server.closed(file)
+        server.closed(file.filePath)
     }
 
     @Test
@@ -121,9 +121,9 @@ class RustDocumentTest {
         Files.writeString(dir.resolve("src/other.rs"), "pub fn three() -> i32 {\n    crate::add_one(2)\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
-            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file)?.loaded?.value == true }
+            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file.filePath)?.loaded?.value == true }
             // Alt+F7 on the declaration's name.
             ditto.ide.code.onUi { assertNotNull(document.commands.findUsages)(Place(2, 4)) }
             scene.renderAsWorkComes("the usages listed", said = notes) { documents.usages.visible }
@@ -141,10 +141,10 @@ class RustDocumentTest {
     // Shift+F6 at [at] in [document], [newName] typed over the name at every use here, then Enter; done once [done].
     private fun renameInPlace(document: CodeDocument, at: Place, newName: String, done: () -> Boolean) {
         val file = document.file.path
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
             // Loading gives the scene no work of its own to wake it: waited for as it comes.
-            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file.filePath)).loaded.first { it } } }
             ditto.ide.code.onUi { document.editor.selectOne(at) }
             scene.key(java.awt.event.KeyEvent.VK_F6, java.awt.event.InputEvent.SHIFT_DOWN_MASK)
             scene.renderAsWorkComes("the uses here selected", said = notes) { document.editor.selections.size > 1 || document.editor.selections.any { !it.empty } }
@@ -205,7 +205,7 @@ class RustDocumentTest {
         Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let m: HashMap<i32, i32> = HashMap::new();\n    drop(m);\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
             ditto.ide.code.onUi { document.editor.selectOne(Place(1, 12)) }
             // Its own problems say the name is unresolved; the bulb, red, comes on that line with its fix.
@@ -236,9 +236,9 @@ class RustDocumentTest {
         Files.writeString(dir.resolve("src/main.rs"), source)
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
-            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file)?.loaded?.value == true }
+            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file.filePath)?.loaded?.value == true }
             ditto.ide.code.onUi { document.editor.select(listOf(ditto.ide.code.Selection(from, to)), 0) }
             ditto.ide.code.onUi { assertNotNull(command(document.commands))() }
             scene.renderAsWorkComes("the refactoring made", said = notes) { done(document) }
@@ -281,7 +281,7 @@ class RustDocumentTest {
         Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let v = vec![1u8];\n    let s = String::new();\n    let n = 5;\n    let total = v.len();\n    let add = |x| x + 1u8;\n    drop((s, n, total, add(2)));\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
             scene.renderAsWorkComes("the types after the bindings", said = notes) { document.commands.marks.hints.toList().size >= 3 }
             val hints = document.commands.marks.hints.toList().map { it.place to it.text }
@@ -298,7 +298,7 @@ class RustDocumentTest {
         Files.writeString(dir.resolve("src/main.rs"), "fn f(width: u32, height: u32) -> u32 {\n    width * height\n}\n\nfn main() {\n    let width = 3;\n    drop(f(width, 4));\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
             scene.renderAsWorkComes("a name before the argument 4", said = notes) { document.commands.marks.hints.toList().isNotEmpty() }
             // `width:` is not shown before `width`, which is named as its parameter; `height:` before 4 is, as Kotlin's `name:`.
@@ -314,9 +314,9 @@ class RustDocumentTest {
         Files.writeString(dir.resolve("src/main.rs"), "fn main() {\n    let n = 1;\n    drop(n + n);\n    drop(n);\n\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
-            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file)?.loaded?.value == true }
+            scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file.filePath)?.loaded?.value == true }
             // The caret on the first use: the declaration and the three uses are marked, a tick for each .
             ditto.ide.code.onUi { document.editor.selectOne(Place(2, 9)) }
             scene.renderAsWorkComes("the uses of n marked", said = notes) { document.commands.marks.stripes.size == 4 }
@@ -336,9 +336,9 @@ class RustDocumentTest {
             "impl Shape for Square {\n    fn area(&self) -> f64 { self.0 * self.0 }\n}\n\nimpl Shape for Circle {\n    fn area(&self) -> f64 { 3.14 * self.0 * self.0 }\n}\n\nfn main() {}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
-            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file.filePath)).loaded.first { it } } }
             ditto.ide.code.onUi { assertNotNull(document.commands.goToImplementation)(Place(0, 7)) }
             scene.renderUntil("the impls listed") { documents.usages.visible }
             assertTrue(documents.usages.implementations)
@@ -359,7 +359,7 @@ class RustDocumentTest {
         val file = document.file.path
         val editor = document.editor
         CodeScene(editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
-            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file)).loaded.first { it } } }
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file.filePath)).loaded.first { it } } }
             // After the first comma: the second parameter.
             ditto.ide.code.onUi { editor.selectOne(Place(5, 20)); assertNotNull(document.commands.parameterInfo)() }
             fun shown() = document.commands.parameterInfoShown()?.let { it.signatures[it.chosen] }
@@ -387,7 +387,7 @@ class RustDocumentTest {
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val symbols = assertNotNull(documents.symbols)
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
-            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file.path)).loaded.first { it } } }
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file)).loaded.first { it } } }
             ditto.ide.code.onUi { assertNotNull(document.commands.goToSymbol)() }
             scene.renderUntil("opened") { symbols.visible }
             repeat(3) { scene.render().close() }
@@ -406,7 +406,7 @@ class RustDocumentTest {
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val structure = documents.structure
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
-            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file.path)).loaded.first { it } } }
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file)).loaded.first { it } } }
             ditto.ide.code.onUi {
                 document.editor.selectOne(Place(6, 12))
                 assertNotNull(document.commands.fileStructure)()
@@ -428,7 +428,7 @@ class RustDocumentTest {
         Files.writeString(dir.resolve("src/main.rs"), "macro_rules! square {\n    (\$x:expr) => {\n        \$x * \$x\n    };\n}\n\nfn main() {\n    let _ = square!(3);\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
-            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file.path)).loaded.first { it } } }
+            runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file)).loaded.first { it } } }
             ditto.ide.code.onUi {
                 document.editor.selectOne(Place(7, 12))
                 assertNotNull(document.commands.expandMacro)(Place(7, 12))
@@ -451,7 +451,7 @@ class RustDocumentTest {
         Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn unused() {}\n\nfn main() {\n    let a = add_one(1);\n    let b = add_one(a);\n    drop(b);\n}\n")
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
         val file = document.file.path
-        val notes = { RustAnalyzer.running(file)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
+        val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
         CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
             scene.renderAsWorkComes("the counts above the declarations", said = notes) { document.commands.marks.visions.toList().size >= 2 }
             val counts = document.commands.marks.visions.toList().associate { it.place.line to it.text }
@@ -468,10 +468,10 @@ class RustDocumentTest {
 
     @Test
     fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
-        val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs")))
+        val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs").filePath))
         first.close()
         // Stopped, it is still the one asked for within the retry time, and nothing runs for hover or completion.
-        assertTrue(RustAnalyzer.start(dir.resolve("src/main.rs")) === first)
-        assertEquals(null, RustAnalyzer.running(dir.resolve("src/main.rs")))
+        assertTrue(RustAnalyzer.start(dir.resolve("src/main.rs").filePath) === first)
+        assertEquals(null, RustAnalyzer.running(dir.resolve("src/main.rs").filePath))
     }
 }

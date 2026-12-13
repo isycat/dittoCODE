@@ -79,3 +79,7 @@ internal actual fun <T> parallelMap(count: Int, make: (Int) -> T): List<T> = whe
     1 -> listOf(make(0))
     else -> runBlocking { List(count) { i -> async(Dispatchers.Default) { make(i) } }.awaitAll() }
 }
+
+internal actual fun ownProcessId(): Long = toolkit.shell.Processes.own
+
+internal actual fun onProgramEnd(action: () -> Unit) {}
