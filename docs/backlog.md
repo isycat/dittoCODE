@@ -2365,4 +2365,17 @@ blocks, lands and is built.
   spec: 'Coordinator 12-10: find the cause of the flake and fix it with no retries or sleeps. Seen once, in the Linux job of 662cb04 (toolkit-ui:integrationTest): "the capture is the surface whole expected:<(639, 479)> but was:<(320, 240)>"; the rerun of the job and the run of 82dabeb passed.'
   progress: '12-10 not reproduced. Host 5376901 and 0f7994e: the failure message now lists the window, canvas, surface and laid-out sizes and the picture''s, and a dispatch of build.yml with inputs[repeat]=<module>:<task>:<class>:<count> runs one test over and over, with every core busy beside it. 40 runs unloaded: 0 failures; 120 runs with every core busy (run 48668358525): 0 failures. Hypothesis, untested: Egl.Window.deviceSize caches the X server''s geometry (XGetGeometry) in known and drops it only on AWT''s componentResized, which Java posts when it sets the bounds, before the server has applied them, so a read right then keeps the old size; the picture (320x240, read after fit) and the later laid-out size (639x479) then differ. The next failure carries the sizes that confirm or refute it. A test that forces the ordering was considered and not written: the order in question is between AWT''s request, buffered on AWT''s own connection (XConfigureWindow, flushed when AWT next syncs), and a read on the toolkit''s connection, and nothing in a test controls either (XGrabServer from a third connection holds the read itself back, so the stale read cannot be seen). Reading the size from AWT''s own bounds, or invalidating on the server''s ConfigureNotify, would remove the dependence on the order, but is not made until a failing run''s sizes show this is the cause.'
   accept: 'The cause named from a failing run''s sizes, fixed without retries or sleeps, and 120 runs under load with 0 failures.'
+- id: NATIVE-WHITE-START
+  title: 'No white window as dittoCODE opens'
+  area: looks
+  status: in-progress (owner: white flash thread 12-13)
+  priority: P0
+  difficulty: 2
+  model: opus
+  risk: The window is held off the screen until its first frame; one that never draws it must still show.
+  deps: none
+  files: 'isycat/ditto-editor-module-host: compose-native ui (ComposeWindow.desktopNative/mingw/linux)'
+  spec: 'Isabella 12-13: "we are flashing white at the start of the big window"; "We should avoid showing blank, but if we ever have to it needs to match system dark/light mode".'
+  progress: '12-13 cause (captured on a private desktop, installed e927ac11 native): the window is shown before anything is drawn on it, solid #FFFFFF for about 250 ms. Host e909dd7 (compose-native 1.12.2-5): cloaked until its first frame; the host''s sample program''s first visible picture is the whole interface. Next: publish, raise the host here, check the installed exe.'
+  accept: 'Frame captures of her installed ditto-ide.exe from a private desktop: the first visible picture is the interface, no white picture.'
 ```
