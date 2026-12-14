@@ -23,7 +23,7 @@ change. Typing is in a comment line, so no editor offers completion as the key i
 
 The machine is the 4-core cloud container, with no graphics card: every editor draws through software (dittoCODE
 through Mesa's llvmpipe, VS Code through Chromium's own). The absolute times are slower than on a desktop with a
-graphics card, and the order between editors is what this table is for. Times on Isabella's PC are measured
+graphics card, and the order between editors is what this table is for. Times on the owner's PC are measured
 headless only, never in a window.
 
 Editors: dittoCODE at dev (12-02), VS Code 1.148.0 (no Kotlin extension: plain text, the editor core alone),
@@ -50,13 +50,13 @@ not.
 A tenth of a second is the target for each Kotlin action: what a person reads as at once. `IdeBudgetTest` prints each
 time beside its target and fails past a ceiling of the time measured on 12-02 with half again, so what has been
 reached holds and the gap stays in sight. IntelliJ's column waits on accepting the JetBrains User Agreement for its
-copy in the cloud, which is Isabella's decision. A published reference: Pavel Fatin's Typometer measurements (2015,
+copy in the cloud, which is the owner's decision. A published reference: Pavel Fatin's Typometer measurements (2015,
 "Typing with pleasure") give IntelliJ IDEA's zero-latency typing 1.7 ms average on Linux on a laptop with a graphics
 card, and its default mode 69 ms; the same method run here will give today's numbers.
 
 ## Giant data files (IDE-40)
 
-Isabella, 12-06: "confirm support and good performance for giant yaml/json/toml/md". Measured on the 4-core cloud
+12-06: "confirm support and good performance for giant yaml/json/toml/md". Measured on the 4-core cloud
 machine, on four generated files of 100 MB each (`/mnt/project-files/ide/ide-40/gen.py`, seeded, so every run reads the
 same bytes): JSON (4.0 million lines), YAML (4.9 million), TOML (6.9 million) and Markdown (3.3 million). dittoCODE runs
 as it ships, with a 2 GB heap; keys go in through XTEST and are timed from the key to the first changed pixels of the
@@ -129,7 +129,7 @@ character; a check that streams would take them to every size); Markdown Live vi
 Page Down (46 ms on a small file too); sizes past 100 MB.
 
 
-## Start on Isabella's PC
+## Start on the owner's PC
 
 Her PC is what the start is judged on (IDE-23, IDE-20), measured headless by `/mnt/project-files/ide-start/measure.ps1`:
 the installed single program copied to a scratch directory, so its first start unpacks beside it as after an install,

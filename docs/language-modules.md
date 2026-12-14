@@ -1,6 +1,6 @@
 # Language modules (IDE-137)
 
-Isabella, 12-14: one module per file type, loadable like plugins by third parties; a language module is an editor
+12-14: one module per file type, loadable like plugins by third parties; a language module is an editor
 module (the host's API) with dittoCODE's code extension on top, so it works in every program on the host and full
 editor modules (plant, dittoCAD) plug into dittoCODE the same way, only ever as plugins. The code extension "must have
 all the interfaces we need to support allll the codey things". Rows: IDE-137, HOST-DOCUMENT-VIEWS, HOST-WEBVIEW,
@@ -9,7 +9,7 @@ HOST-PLUGINS, IDE-138 to IDE-146.
 ## Plugins provide, they are not modules
 
 "A plugin can provide an editor module, it is not an editor module itself. That way we can provide all kinds of
-functionality from a plugin" (Isabella 12-14). A plugin (host, HOST-PLUGINS) is a package: a manifest, its files, and
+functionality from a plugin" (12-14). A plugin (host, HOST-PLUGINS) is a package: a manifest, its files, and
 what it provides, each of a kind the host knows: editor modules, language modules (an editor module with the code
 extension), and in time themes, key maps, commands, panels, tools. Its code is a Kotlin jar run in the JVM part
 through the module bridge, or programs it names (language servers, formatters, view processes), or none (a grammar, a

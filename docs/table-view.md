@@ -1,6 +1,6 @@
 # CSV and TSV as tables (IDE-36)
 
-Isabella 12-06: "Support csv/tsv with a proper table view (togglable to edit source view) with search tools etc. a la
+12-06: "Support csv/tsv with a proper table view (togglable to edit source view) with search tools etc. a la
 dataspell". The bar is the best of IntelliJ/DataSpell's table editor, VS Code's Data Wrangler and Rainbow CSV, and
 Excel's grid, in looks, speed and UX.
 

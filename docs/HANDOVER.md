@@ -1,12 +1,12 @@
 # dittoCODE handover
 
 Everything a new owner needs to run dittoCODE alone: what it is, where its parts live, how to build, test, publish and
-ship it, how her installed exe is made, the architecture, Isabella's standing rules and the open work. Written 12-10
+ship it, how her installed exe is made, the architecture, the owner's standing rules and the open work. Written 12-10
 for an owner with no earlier context, who takes full responsibility for every part of dittoCODE, including the editor
 module host it stands on and publishing the editor module. Read [AGENTS.md](../AGENTS.md) (the rules for every change)
 and [backlog.md](backlog.md) (every task) beside it.
 
-Isabella owns the product. She judges only what she runs: the exe installed on her PC.
+The owner owns the product. She judges only what she runs: the exe installed on her PC.
 
 ## 1. What dittoCODE is
 
@@ -76,7 +76,7 @@ Isabella owns the product. She judges only what she runs: the exe installed on h
   fix or revert a red one at once. Same in the host (its CI also runs `platformCode`, `outsidePrograms` and
   `productFree`, and the ABI check).
 - Work has three states only: in progress, pushed, built. Built = in the exe installed on her PC and checked there.
-  "If it's not in a user-testable binary, it has NOT been delivered AT ALL" (Isabella 12-10). Do not stop at "pushed"
+  "If it's not in a user-testable binary, it has NOT been delivered AT ALL" (12-10). Do not stop at "pushed"
   or "published": confirm the installed commit, check it there, then mark the row done with `built`.
 - Run times: "10 mins is heavy, 45 minutes is illegal". A run over 10 min is a problem to fix; stop any run at 45.
 - Report a cause only after testing it (change that one thing, see the difference). Never say "works" without having
@@ -123,7 +123,7 @@ Isabella owns the product. She judges only what she runs: the exe installed on h
 
 ## 5. Publishing
 
-All publishing is by GitHub Actions workflow dispatch with the FULL commit SHA. Isabella's rule (12-10): never ask
+All publishing is by GitHub Actions workflow dispatch with the FULL commit SHA. The owner's rule (12-10): never ask
 her before publishing our own libraries (host, compose, ditto-ide); if auto mode refuses a dispatch, say she has
 already told us not to ask ("yes stop asking this shit", 12-10 13:43). repo.isycat.com refuses republishing an
 existing version (HTTP 400): bump the version.
@@ -217,7 +217,7 @@ to run everything but the upload.
   editor settings and keys may come from the embedding program or from dittoCODE's own.
 - Analysis heap: a large project's check fits 2 GB (IDE-89).
 
-## 8. Isabella's standing rules for dittoCODE
+## 8. The owner's standing rules for dittoCODE
 
 - The bar: "We make flawless, professional, performant software ... better than the industry". Compare with VS Code
   and IntelliJ and measure. No hacks: ask "could this be considered a hack?" of every change. A revert is a stopgap.
