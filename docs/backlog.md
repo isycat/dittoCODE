@@ -2446,7 +2446,7 @@ blocks, lands and is built.
 - id: NO-HOME-TAB
   title: 'No home tab while a directory is open'
   area: ux
-  status: done (installed e068cfcb, 12-14 13:18 her time, checked on her PC: no home tab with a directory open, empty middle #121317 = empty .kt editor; no-directory start page unchanged; host untouched, so dittoCAD and moonshine are unchanged)
+  status: done (installed e068cfcb, 12-14 13:18 her time, checked on her PC: no home tab with a directory open, empty middle #121317 = empty .kt editor; no-directory start page then still panel grey, fixed 12-14 (Isabella: right pane background still wrong); host untouched, so dittoCAD and moonshine are unchanged)
   priority: P1
   difficulty: 2
   model: sonnet

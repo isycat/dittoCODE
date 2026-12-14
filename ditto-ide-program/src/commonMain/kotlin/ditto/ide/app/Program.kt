@@ -69,7 +69,7 @@ private fun Empty() {
 @Composable
 private fun StartPage(state: HostDocuments, name: String, tagline: () -> String, logo: @Composable (Dp) -> Unit) {
     val recent = state.recentDirectories
-    Box(Modifier.fillMaxSize().background(Theme.colors.panel), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(CodeThemes.current.palette.background), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 520.dp).padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 logo(40.dp)
