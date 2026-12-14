@@ -205,14 +205,14 @@ blocks, lands and is built.
 - id: IDE-135
   title: Dragging or hovering a pane splitter shows the pointer finger, not the resize arrows
   area: host
-  status: todo
-  owner: 'unassigned; start after 13:00 her time 12-14 (12:00 UTC)'
+  status: in-progress
+  owner: 'resize cursor thread (12-14)'
   priority: P1
   difficulty: 2
   model: sonnet
   spec: '"resizing panes gives a pointer finger cursor" (12-14); "Fix it after 1pm". Installed native ditto-ide.exe: a splitter shows the hand cursor instead of the horizontal or vertical double arrow. Likely the native frame''s cursor mapping or the splitter widget in the host (toolkit-ui host/PointerShapes.kt, toolkit-widgets); fix in the host so every program gets it, unless the cause is in dittoCODE. Test the cause before reporting it.'
   accept: 'Her installed exe: hovering and dragging a splitter shows the resize arrows (left-right on a vertical splitter, up-down on a horizontal one), checked on a private desktop with a scratch home.'
-  progress: '12-14: row added; work waits until 13:00 her time.'
+  progress: '12-14: cause found: the native widgets used the hand (InWindow), and the Windows and Linux windows mapped no size cursors. Host 53859e3 (widgets) and compose-native revision 9 (6db8814, window; revision 8 lacked the mapping, which made the first check on her PC fail: arrow, not arrows), published in host 0.22.1. dittoCODE catalog bump to 0.22.1 not pushed yet: she is playing CS2, a push builds on her PC. Then: install, read the cursor over the file tree splitter on a private desktop. Not tested yet.'
 - id: IDE-134
   title: The line marking the tab in front lies on its left edge, and the home tab is narrower
   area: host
