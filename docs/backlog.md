@@ -23,6 +23,17 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-134
+  title: The line marking the tab in front lies on its left edge, and the home tab is narrower
+  area: host
+  status: in-progress
+  owner: 'tab edge thread (12-14)'
+  priority: P1
+  difficulty: 1
+  model: opus
+  spec: '"Our host selected tab highlight must be changed like this, with the colored line against the left edge, so as to not waste space. This also allows us to narrow the home icon, also in host code" (Isabella 12-14, with dittoCAD mock-ups). In the host''s shared tab bar (toolkit-widgets TabBar), so every program on the host takes it.'
+  accept: 'Her installed exe: the accent line runs up the left edge of the tab in front and round its top corner; the home tab is its icon with even space either side; nothing else in the window changes.'
+  progress: '12-14: host 2f44cd5 (home tab 56 to 38 dp, document icon 12 dp from the edge, was 21; host picture test differs only in the tab row). Next: host 0.19.4, raise the catalog here, check in her exe.'
 - id: IDE-133
   title: The splash and the window come sooner, cold starts above all
   area: ide
