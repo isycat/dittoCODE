@@ -178,11 +178,14 @@ to run everything but the upload.
   `ditto-watch.txt` and its log in `ditto-watch.log` there. `install-watcher.ps1 -Check` prints whether the installed
   commit is dev's head and exits 1 when it is behind: no watcher running (state older than 2 min), or dev's head not
   installed 20 min after the watcher saw it. A request to spare her PC never stops the watcher: it already drops to
-  Below Normal and 20% while a game runs and holds a start then.
+  Below Normal and 20% while a game runs and holds a start then, and to Below Normal and 25% while she has used the PC
+  in the last 10 minutes; the packaging (its class cache start, `--off-screen --timed`), the smoke and the warm start
+  wait until she has been away 10 minutes with no game, while the build itself starts at once (12-14, after her PC froze).
 - Her rules for her PC: never open windows on her desktop, no focus stealing, no real OS input, every process we
   start dies with Claude (the session, or for the install watcher the Claude app; nothing scheduled, nothing outside
-  Claude), capped at 50% CPU and 16 GB; while a game runs,
-  Below Normal and 20% CPU, no GPU work, install when the game closes. Freshness: a new dev head is built at once
+  Claude), capped at 50% CPU and 16 GB while she is away; Below Normal and 25% CPU, no off-screen starts or timed runs,
+  while she has used the PC in the last 10 minutes; while a game runs, Below Normal and 20% CPU, no GPU work, install
+  when the game closes. Freshness: a new dev head is built at once
   ("2 hours is CRAZY stale"); builds never queue behind another product's.
 - Start timings are written by the program to `~/.dittocode/editor/ide-opening-times.txt` (lines "Starting", "Opening"
   in ms). Stall reports (frames stopped over 2 s, `FrameWatch`) and crash reports go to `~/.dittocode/crashes`.

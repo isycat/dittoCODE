@@ -2,9 +2,11 @@
 # program (ditto-ide.exe, the native dittoCODE) and records which commit is installed. docs/HANDOVER.md, section 6.
 #
 # Started from any Claude Code session with -Start, it runs outside that session's process tree and lives as long as
-# the Claude app it was started under: it enters a kill-on-close job (normal priority, 16 GB, 50% of the processor;
-# Below Normal and 20% while a game runs) before it starts anything, and when the app's process ends it exits and
-# Windows ends everything in the job. No session's end, and nothing another program's installs stop or start, ends it.
+# the Claude app it was started under: it enters a kill-on-close job (16 GB; normal priority and 50% of the processor
+# while she is away, Below Normal and 25% while she has used the PC in the last 10 minutes, Below Normal and 20% while
+# a game runs) before it starts anything, and when the app's process ends it exits and Windows ends everything in the job.
+# A build starts at once whatever she does; what starts dittoCODE off the screen (the packaging's class cache start,
+# ditto-ide --off-screen --timed, the smoke and the warm start) waits until she has been away 10 minutes and no game runs. No session's end, and nothing another program's installs stop or start, ends it.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-watcher.ps1 -Start
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-watcher.ps1 -Check
@@ -82,16 +84,24 @@ function Game {
     ''
 }
 
-# Below Normal and 20% of the processor while a game runs, or after 30 s of another full-screen application; otherwise
-# normal priority and 50%.
+# She is at the PC: a key or the mouse in the last 10 minutes. Empty when she is away, else when she last was.
+$awaySeconds = 600
+function AtPc { $idle = [JobHost]::IdleSeconds(); if ($idle -lt $awaySeconds) { "she used the PC $([int]$idle) s ago" } else { '' } }
+
+# Below Normal and 20% of the processor while a game runs, or after 30 s of another full-screen application; Below
+# Normal and 25% while she uses the PC; otherwise (she has been away 10 minutes) normal priority and 50%.
 $script:full = 0; $script:applied = ''
 function Share {
     $game = Game
     if ([JobHost]::FullScreen()) { $script:full++ } else { $script:full = 0 }
     $why = if ($game) { $game } elseif ($script:full -ge 6) { "full screen ($([JobHost]::Foreground()))" } else { '' }
-    $mode = if ($why) { 'game' } else { 'normal' }
+    $mode = if ($why) { 'game' } elseif (AtPc) { 'using' } else { 'away' }
     if ($mode -ne $script:applied) {
-        if ($why) { [JobHost]::SetShare($true, 20); Say "$why runs: Below Normal, processor cap 20%" } else { [JobHost]::SetShare($false, 50); Say 'normal priority, processor cap 50%' }
+        switch ($mode) {
+            'game' { [JobHost]::SetShare($true, 20); Say "$why runs: Below Normal, processor cap 20%" }
+            'using' { [JobHost]::SetShare($true, 25); Say 'she uses the PC: Below Normal, processor cap 25%' }
+            default { [JobHost]::SetShare($false, 50); Say 'she is away: normal priority, processor cap 50%' }
+        }
     }
     $script:applied = $mode
 }
@@ -112,8 +122,10 @@ function Held([bool]$starting) {
     if ($script:low -ge 3) { return "$([math]::Round($free, 1)) GB of memory free" }
     ''
 }
-# The smoke draws: a game that starts during it ends it, and it runs again after the game.
-function SmokeHeld([bool]$starting) { $game = Game; if ($game) { return "$game runs" }; Held $starting }
+# What starts dittoCODE off the screen (the packaging's class cache start, the smoke) draws and times: a game or her
+# use of the PC holds it and ends it, and it runs again once she has been away 10 minutes with no game.
+function Starts { $game = Game; if ($game) { return "$game runs" }; if ([JobHost]::FullScreen()) { return 'a full-screen application runs' }; AtPc }
+function StartHeld([bool]$starting) { $why = Starts; if ($why) { return $why }; Held $starting }
 
 # Another builder working on [dev]: a Gradle build running in one of $Others, or that checkout at [dev] with a build
 # there in the last 3 minutes (between its build and its smoke). The head is then left to it; if it installs the head,
@@ -193,10 +205,14 @@ function Place-One([string]$srcPath, [string]$name) {
 }
 
 # Right after an install the exe is started once, off screen and hidden, so its antivirus scan and its unpack happen
-# now and not at her click. Skipped while she has it open or a game runs.
+# now and not at her click. Waits while she uses the PC or a game runs (the loop below starts it once she is away);
+# skipped while she has it open.
+$script:warm = $null
 function Warm($desktop) {
     $exe = "$Install\ditto-ide.exe"
-    if ((Game) -or (Get-CimInstance Win32_Process -Filter "Name='ditto-ide.exe'" | Where-Object { $_.ExecutablePath -eq $exe })) { Say 'warm start skipped: a game runs or the exe is open'; return }
+    if (Starts) { $script:warm = $desktop; return }
+    $script:warm = $null
+    if (Get-CimInstance Win32_Process -Filter "Name='ditto-ide.exe'" | Where-Object { $_.ExecutablePath -eq $exe }) { Say 'warm start skipped: the exe is open'; return }
     $t = Get-Date
     # The desktop program runs it off the screen, on a private desktop.
     $p = Start-Process -FilePath $desktop.FullName -ArgumentList "`"$exe`" `"$Checkout\ditto-ide-app\src\main\kotlin\ditto\ide\app\Main.kt`"" -PassThru -WindowStyle Hidden
@@ -220,14 +236,19 @@ function Install-Head([string]$head) {
     Get-ChildItem $logs -Directory | Sort-Object LastWriteTime -Descending | Select-Object -Skip 10 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     $desktop = Desktop
     if (-not $desktop) { Say "${head}: no toolkit-desktop.exe; packageIde has not run in $Checkout"; return 'failed' }
+    # The build at once: everything but the packaging, whose class cache comes from a start of dittoCODE off the screen.
     $step = 'build'
-    $r = Step "$head build" "$($desktop.FullName) $gradle :ditto-ide-app:singleIde :ditto-ide-app:singleIdeNative --build-cache --no-configuration-cache" "$dir\build.log" 'Held' $head
-    if ($r -eq 'ok') {
-        $step = 'smoke'
+    $r = Step "$head build" "$($desktop.FullName) $gradle :ditto-ide-app:packageJars :ditto-ide-app:dittoCodeIcons :ditto-ide-app:ideSplash :ditto-ide-program-library:linkReleaseSharedMingwX64 --build-cache --no-configuration-cache" "$dir\build.log" 'Held' $head
+    # Then the packaging and the smoke, each once she is away and no game runs; one her return or a game ends runs again.
+    foreach ($s in @(
+            @{ Name = 'package'; Tasks = ':ditto-ide-app:singleIde :ditto-ide-app:singleIdeNative --build-cache'; Log = 'package.log' },
+            @{ Name = 'smoke'; Tasks = ':ditto-ide-app:smokeIde'; Log = 'smoke.log' })) {
+        if ($r -ne 'ok') { break }
+        $step = $s.Name
         do {
-            while (((Game) -or [JobHost]::FullScreen()) -and -not $session.HasExited) { Share; $script:doing = "smoke of $head waits: $(if (Game) { Game } else { 'a full-screen application' })"; Status $head; Start-Sleep 10 }
-            $r = Step "$head smoke" "$($desktop.FullName) $gradle :ditto-ide-app:smokeIde --no-configuration-cache" "$dir\smoke.log" 'SmokeHeld' $head
-        } while ($r -like 'stopped*runs' -and -not $session.HasExited)
+            while (($why = Starts) -and -not $session.HasExited) { Share; $script:doing = "$($s.Name) of $head waits: $why"; Status $head; Start-Sleep 10 }
+            $r = Step "$head $($s.Name)" "$($desktop.FullName) $gradle $($s.Tasks) --no-configuration-cache" "$dir\$($s.Log)" 'StartHeld' $head
+        } while ($r -match '^stopped .*(runs|used the PC)' -and -not $session.HasExited)
     }
     if ($r -eq 'ok') {
         $step = 'install'
@@ -247,6 +268,8 @@ $retry = @{ Head = ''; Count = 0; At = [datetime]::MinValue }
 $waiting = ''
 $alerted = ''
 while (-not $session.HasExited) {
+    Share
+    if ($script:warm -and -not (Starts)) { Warm $script:warm }
     try { git -C $Checkout fetch -q origin dev 2>$null } catch { Say "fetch failed, trying again: $($_.Exception.Message)" }
     $dev = Short "$(git -C $Checkout rev-parse origin/dev)".Trim()
     $have = Installed

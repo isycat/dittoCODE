@@ -2317,6 +2317,15 @@ blocks, lands and is built.
   model: opus
   spec: 'Cause tested 12-10: the window manager answer to the first move arrived after the second and put the window back. Fix: wait for componentMoved before the next move.'
   done: 'host d1dfd2e; 100/100 under load; Build run 48533468972 green (12-10)'
+- id: WATCHER-AT-PC
+  title: 'Install watcher gives way while she uses the PC'
+  area: build
+  status: pushed
+  owner: 'cheap tasks thread (B1mq)'
+  priority: P0
+  model: opus
+  spec: 'Coordinator 12-14 16:46 (her PC froze): install-watcher.ps1 ran its job at normal priority and 50% CPU whatever she did. Same rule as moonshine''s holder: input in the last 10 min = Below Normal, 25%, no off-screen ditto-ide --timed or start checks; away = current caps (normal, 50%); a game = Below Normal, 20%, no GPU, smoke or timing. Builds still start at once.'
+  progress: '12-14: Share has three modes (game 20%, at the PC 25% Below Normal, away 50% normal) from GetLastInputInfo; the build is split: compiling (packageJars, icons, splash, the native library) starts at once; the packaging (singleIde/singleIdeNative, whose packageIde trains the class cache with ditto-ide --off-screen --timed), the smoke and the warm start wait until she has been away 10 min with no game, and her return or a game ends them to run again. Mode logic tested in pwsh 7.4 with a stub JobHost. Needs the watcher restarted on her PC (installs thread) to take effect.'
 - id: HOST-CI-APPWINDOWS-NOWM
   title: 'Host Linux CI: AppWindowsTest drag step failed again (no window manager)'
   area: build
