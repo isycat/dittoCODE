@@ -23,6 +23,17 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-135
+  title: Dragging or hovering a pane splitter shows the pointer finger, not the resize arrows
+  area: host
+  status: todo
+  owner: 'unassigned; start after 13:00 her time 12-14 (12:00 UTC)'
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  spec: '"resizing panes gives a pointer finger cursor" (Isabella 12-14); "Fix it after 1pm". Installed native ditto-ide.exe: a splitter shows the hand cursor instead of the horizontal or vertical double arrow. Likely the native frame''s cursor mapping or the splitter widget in the host (toolkit-ui host/PointerShapes.kt, toolkit-widgets); fix in the host so every program gets it, unless the cause is in dittoCODE. Test the cause before reporting it.'
+  accept: 'Her installed exe: hovering and dragging a splitter shows the resize arrows (left-right on a vertical splitter, up-down on a horizontal one), checked on a private desktop with a scratch home.'
+  progress: '12-14: row added; work waits until 13:00 her time.'
 - id: IDE-134
   title: The line marking the tab in front lies on its left edge, and the home tab is narrower
   area: host
