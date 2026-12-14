@@ -153,6 +153,16 @@ public static class JobHost {
     }
 
     // Starts [commandLine] with no window, held until it is in a job of its own nested in the root job.
+    // Starts [commandLine] with no window outside the job of the process that starts it (a Claude Code session's), so
+    // that session's end does not end it; it ties itself to what it should end with. The process id, or a failure.
+    public static int StartAway(string commandLine, string workingDirectory) {
+        var si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+        PROCINFO pi;
+        if (!CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false, 0x01000000 | 0x08000000, IntPtr.Zero, workingDirectory, ref si, out pi)) throw Fail("CreateProcess " + commandLine);
+        CloseHandle(pi.Thread); CloseHandle(pi.Process);
+        return pi.Pid;
+    }
+
     public static Step Start(string commandLine, string workingDirectory) {
         var job = CreateJobObjectW(IntPtr.Zero, null);
         if (job == IntPtr.Zero) throw Fail("CreateJobObject");

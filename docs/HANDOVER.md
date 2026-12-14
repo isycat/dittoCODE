@@ -167,9 +167,11 @@ to run everything but the upload.
   program, `build/package/ditto-ide.exe`, is built for its smoke and not installed), starts it once hidden (so the antivirus scan and the one-time unpack happen before her click), then smoke-tests it
   (`ditto-ide --smoke --off-screen <dir>`: opens a project, analyses and draws a Kotlin file, exits 0). It records each
   install's commit and time; ask for that record to know which commit she has.
-- The watcher is `scripts/install-watcher.ps1` (job object: `scripts/install-watcher.cs`), dittoCODE's own: a
-  background command of the session that runs dittoCODE's installs, in its own kill-on-close job, so no other
-  program's installs stopping ends it. It builds in its own clone `D:\w\dittoCODE-watch` (a head another builder works
+- The watcher is `scripts/install-watcher.ps1` (job object: `scripts/install-watcher.cs`), dittoCODE's own:
+  `install-watcher.ps1 -Start`, from any Claude Code session, starts it outside that session's process tree, tied to
+  the Claude app's process in its own kill-on-close job: it lives while the Claude app is open, whatever session ends,
+  and dies with everything it started when she quits Claude (her 12-14 answer: "it's not supposed to fucking run
+  outside of claude anyway"). No other program's installs stopping ends it. It builds in its own clone `D:\w\dittoCODE-watch` (a head another builder works
   on in `D:\w\dittoCODE-package` is left to it), installs to `D:\w\dittoCODE-install`, where her taskbar shortcut
   points (her install of record is wherever her shortcut points; never another program's `build\package`, 12-12),
   records the installed commit in `D:\w\zz-scratch\installs\ditto-installed.txt`, its state every 10 s in
@@ -178,7 +180,8 @@ to run everything but the upload.
   installed 20 min after the watcher saw it. A request to spare her PC never stops the watcher: it already drops to
   Below Normal and 20% while a game runs and holds a start then.
 - Her rules for her PC: never open windows on her desktop, no focus stealing, no real OS input, every process we
-  start dies with the session (no detached or scheduled processes), capped at 50% CPU and 16 GB; while a game runs,
+  start dies with Claude (the session, or for the install watcher the Claude app; nothing scheduled, nothing outside
+  Claude), capped at 50% CPU and 16 GB; while a game runs,
   Below Normal and 20% CPU, no GPU work, install when the game closes. Freshness: a new dev head is built at once
   ("2 hours is CRAZY stale"); builds never queue behind another product's.
 - Start timings are written by the program to `~/.dittocode/editor/ide-opening-times.txt` (lines "Starting", "Opening"

@@ -1,12 +1,12 @@
 # dittoCODE's install watcher (Windows): builds every new dev head in its own checkout, smoke-tests it, installs the
 # program (ditto-ide.exe, the native dittoCODE) and records which commit is installed. docs/HANDOVER.md, section 6.
 #
-# Started as a background command of the Claude Code session that runs dittoCODE's installs, never detached: it enters
-# a kill-on-close job (normal priority, 16 GB, 50% of the processor; Below Normal and 20% while a game runs) before it
-# starts anything, and ends when that session's claude.exe ends. It is dittoCODE's alone: nothing another program's
-# installs stop or start ends it.
+# Started from any Claude Code session with -Start, it runs outside that session's process tree and lives as long as
+# the Claude app it was started under: it enters a kill-on-close job (normal priority, 16 GB, 50% of the processor;
+# Below Normal and 20% while a game runs) before it starts anything, and when the app's process ends it exits and
+# Windows ends everything in the job. No session's end, and nothing another program's installs stop or start, ends it.
 #
-#   powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts\install-watcher.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-watcher.ps1 -Start
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-watcher.ps1 -Check
 #
 # -Check prints one line, whether the installed commit is dev's head and, where not, why, and exits 1 when the install
@@ -14,6 +14,7 @@
 param(
     [int]$SessionPid = 0,
     [switch]$Check,
+    [switch]$Start,
     [string]$Checkout = 'D:\w\dittoCODE-watch',
     # Checkouts another builder of dittoCODE builds and installs from: a head one of them works on is not built here too.
     [string[]]$Others = @('D:\w\dittoCODE-package'),
@@ -47,20 +48,28 @@ if ($Check) {
     "building: dev $dev for $minutes min, installed $have; $line"; exit 0
 }
 
+# The Claude app this runs under: the outermost claude.exe above this process (a session's own claude.exe is below it).
 if (-not $SessionPid) {
     $all = Get-CimInstance Win32_Process; $at = $all | Where-Object ProcessId -eq $PID
-    while ($at -and $at.Name -ne 'claude.exe') { $up = $all | Where-Object ProcessId -eq $at.ParentProcessId; if ($up -and $up.CreationDate -gt $at.CreationDate) { $up = $null }; $at = $up }
-    if (-not $at) { throw 'no claude.exe above this process: the watcher runs only inside a Claude Code session' }
-    $SessionPid = $at.ProcessId
+    while ($at) {
+        if ($at.Name -eq 'claude.exe') { $SessionPid = $at.ProcessId }
+        $up = $all | Where-Object ProcessId -eq $at.ParentProcessId; if ($up -and $up.CreationDate -gt $at.CreationDate) { $up = $null }; $at = $up
+    }
+    if (-not $SessionPid) { throw 'no claude.exe above this process: the watcher runs only under the Claude app' }
 }
 $session = Get-Process -Id $SessionPid; $null = $session.Handle
 $mutex = New-Object Threading.Mutex($false, 'Local\ditto-install-watcher')
-if (-not $mutex.WaitOne(0)) { throw 'a watcher already runs' }
-New-Item -ItemType Directory -Force $State, $logs, $Install | Out-Null
+if (-not $mutex.WaitOne(0)) { if ($Start) { 'a watcher already runs'; exit 0 }; throw 'a watcher already runs' }
 Add-Type -Path "$PSScriptRoot\install-watcher.cs"
+if ($Start) {
+    $mutex.ReleaseMutex(); $mutex.Close()
+    $w = [JobHost]::StartAway("powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PSCommandPath`" -SessionPid $SessionPid", $State)
+    "started watcher $w, tied to the Claude app's process $SessionPid"; exit 0
+}
+New-Item -ItemType Directory -Force $State, $logs, $Install | Out-Null
 [JobHost]::Enter(16GB, 50, $log)
 function Say([string]$t) { [JobHost]::Log($t) }
-Say "watcher $PID in its job, tied to session process $SessionPid"
+Say "watcher $PID in its job, tied to the Claude app's process $SessionPid"
 [JobHost]::OutsideCpu() | Out-Null
 
 # The game running now, empty when none: Steam's running app, a program from a game library, or exclusive full screen.
@@ -279,4 +288,4 @@ while (-not $session.HasExited) {
     Status $dev
     Start-Sleep 10
 }
-Say 'watcher exits: its session ended'
+Say 'watcher exits: the Claude app ended'
