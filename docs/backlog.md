@@ -2434,6 +2434,6 @@ blocks, lands and is built.
   deps: none
   files: 'isycat/ditto-editor-module-host: editor-module-frame; dittoCODE native program'
   spec: 'Isabella 12-14: "what is this home tab?"; "should it even be there while we have a dir open? no". An empty house-icon tab shows before the file tabs in the installed ditto-ide.exe, with an empty editor area when selected.'
-  progress: '12-14 not started; waits for 1 pm her time.'
-  accept: 'Her installed ditto-ide.exe, captured on a private desktop: no home tab with a directory open; the no-directory case matches what the old program showed; dittoCAD and moonshine unchanged.'
+  progress: '12-14 not started; waits for 1 pm her time. Also in scope (Isabella 12-14): the empty editor panel''s background colour is wrong; it must match an empty code editor.'
+  accept: 'Her installed ditto-ide.exe, captured on a private desktop: no home tab with a directory open; the empty panel is the colour of an empty code editor; the no-directory case matches what the old program showed; dittoCAD and moonshine unchanged.'
 ```
