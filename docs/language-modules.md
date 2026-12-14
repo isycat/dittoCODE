@@ -14,7 +14,7 @@ what it provides, each of a kind the host knows: editor modules, language module
 extension), and in time themes, key maps, commands, panels, tools. Its code is a Kotlin jar run in the JVM part
 through the module bridge, or programs it names (language servers, formatters, view processes), or none (a grammar, a
 theme). Plugins load from the program's install (shipped by default) and from its home (`~/.dittocode/plugins`); a
-bundle is several plugins installed together (moonshine's editor in dittoCODE). Another program's editor reaches
+bundle is several plugins installed together (another program's editor in dittoCODE). Another program's editor reaches
 dittoCODE only as a plugin, never as a build dependency.
 
 ## Layers

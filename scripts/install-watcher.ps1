@@ -5,8 +5,8 @@
 # the Claude app it was started under: it enters a kill-on-close job (16 GB; normal priority and 50% of the processor
 # while she is away, Below Normal and 25% while she has used the PC in the last 10 minutes, Below Normal and 20% while
 # a game runs) before it starts anything, and when the app's process ends it exits and Windows ends everything in the job.
-# A build starts at once whatever she does; what starts dittoCODE off the screen (the packaging's class cache start,
-# ditto-ide --off-screen --timed, the smoke and the warm start) waits until she has been away 10 minutes and no game runs. No session's end, and nothing another program's installs stop or start, ends it.
+# A build starts at once whatever she does, its packaging's class cache start (ditto-ide --off-screen --timed) with it;
+# the smoke and the warm start wait until she has been away 10 minutes and no game runs. No session's end, and nothing another program's installs stop or start, ends it.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-watcher.ps1 -Start
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-watcher.ps1 -Check
@@ -122,8 +122,7 @@ function Held([bool]$starting) {
     if ($script:low -ge 3) { return "$([math]::Round($free, 1)) GB of memory free" }
     ''
 }
-# What starts dittoCODE off the screen (the packaging's class cache start, the smoke) draws and times: a game or her
-# use of the PC holds it and ends it, and it runs again once she has been away 10 minutes with no game.
+# The smoke and the warm start draw dittoCODE off the screen: a game or her use of the PC holds them and ends them, and it runs again once she has been away 10 minutes with no game.
 function Starts { $game = Game; if ($game) { return "$game runs" }; if ([JobHost]::FullScreen()) { return 'a full-screen application runs' }; AtPc }
 function StartHeld([bool]$starting) { $why = Starts; if ($why) { return $why }; Held $starting }
 
@@ -236,18 +235,14 @@ function Install-Head([string]$head) {
     Get-ChildItem $logs -Directory | Sort-Object LastWriteTime -Descending | Select-Object -Skip 10 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     $desktop = Desktop
     if (-not $desktop) { Say "${head}: no toolkit-desktop.exe; packageIde has not run in $Checkout"; return 'failed' }
-    # The build at once: everything but the packaging, whose class cache comes from a start of dittoCODE off the screen.
     $step = 'build'
-    $r = Step "$head build" "$($desktop.FullName) $gradle :ditto-ide-app:packageJars :ditto-ide-app:dittoCodeIcons :ditto-ide-app:ideSplash :ditto-ide-program-library:linkReleaseSharedMingwX64 --build-cache --no-configuration-cache" "$dir\build.log" 'Held' $head
-    # Then the packaging and the smoke, each once she is away and no game runs; one her return or a game ends runs again.
-    foreach ($s in @(
-            @{ Name = 'package'; Tasks = ':ditto-ide-app:singleIde :ditto-ide-app:singleIdeNative --build-cache'; Log = 'package.log' },
-            @{ Name = 'smoke'; Tasks = ':ditto-ide-app:smokeIde'; Log = 'smoke.log' })) {
-        if ($r -ne 'ok') { break }
-        $step = $s.Name
+    $r = Step "$head build" "$($desktop.FullName) $gradle :ditto-ide-app:singleIde :ditto-ide-app:singleIdeNative --build-cache --no-configuration-cache" "$dir\build.log" 'Held' $head
+    # Then the smoke, once she is away and no game runs; one her return or a game ends runs again.
+    if ($r -eq 'ok') {
+        $step = 'smoke'
         do {
-            while (($why = Starts) -and -not $session.HasExited) { Share; $script:doing = "$($s.Name) of $head waits: $why"; Status $head; Start-Sleep 10 }
-            $r = Step "$head $($s.Name)" "$($desktop.FullName) $gradle $($s.Tasks) --no-configuration-cache" "$dir\$($s.Log)" 'StartHeld' $head
+            while (($why = Starts) -and -not $session.HasExited) { Share; $script:doing = "smoke of $head waits: $why"; Status $head; Start-Sleep 10 }
+            $r = Step "$head smoke" "$($desktop.FullName) $gradle :ditto-ide-app:smokeIde --no-configuration-cache" "$dir\smoke.log" 'StartHeld' $head
         } while ($r -match '^stopped .*(runs|used the PC)' -and -not $session.HasExited)
     }
     if ($r -eq 'ok') {
