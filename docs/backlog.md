@@ -180,7 +180,7 @@ blocks, lands and is built.
   spec: 'The project goal names Java; today a .java file opens as plain text. A language module on IDE-137''s API: .java; colours, problems and usages from the Kotlin analysis'' Java side (it reads Java already), a formatter. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a Java file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
   progress: '12-14: row added; starts once IDE-137''s design is agreed.'
-- id: IDE-137
+- id: IDE-147
   title: Double-click time comes from the system, in every window of the host
   area: host
   status: todo
