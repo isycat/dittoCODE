@@ -1,5 +1,7 @@
 package ditto.ide.markdown
 
+import ditto.ide.code.CodeColours
+
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -707,7 +709,7 @@ private fun languageOf(info: String): Language? {
 /** A code block's coloured text and, in the live view, its source map. With [fences], the fence lines are included. */
 private fun codeText(node: Node, literal: String, language: Language?, context: RenderContext, fences: Boolean): Pair<AnnotatedString, SourceMap> {
     val code = literal.removeSuffix("\n")
-    val coloured = colour(code, language, context.theme)
+    val coloured = CodeColours.of(code, language, context.theme)
     val map = SourceMap()
     val live = context.live ?: return coloured to map
     val source = live.source
@@ -750,43 +752,6 @@ private fun codeText(node: Node, literal: String, language: Language?, context: 
     }
     return text to map
 }
-
-/** [code] coloured line by line by [language]'s lexer in [theme], or plain where none is known or ready. */
-internal fun colour(code: String, language: Language?, theme: CodeTheme): AnnotatedString {
-    if (language == null) return AnnotatedString(code)
-    val textMate = theme.textMate
-    val lexer = (if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.readyLexer()) ?: return AnnotatedString(code)
-    val styled = lexer as? StyledLexer
-    return buildAnnotatedString {
-        var state = lexer.start
-        val tokens = LineTokens()
-        for ((index, line) in code.split('\n').withIndex()) {
-            if (index > 0) append('\n')
-            tokens.clear()
-            state = runCatching { lexer.line(line, state, tokens) }.getOrDefault(state)
-            val spans = tokens.toArray()
-            var at = 0
-            var i = 0
-            while (i < spans.size) {
-                val start = spans[i].coerceIn(at, line.length)
-                val end = spans[i + 1].coerceIn(start, line.length)
-                if (start > at) append(line, at, start)
-                val tokenStyle = styled?.style(spans[i + 2]) ?: theme.style(spans[i + 2])
-                withStyle(spanOf(tokenStyle)) { append(line, start, end) }
-                at = end
-                i += 3
-            }
-            if (at < line.length) append(line, at, line.length)
-        }
-    }
-}
-
-private fun spanOf(style: TokenStyle) = SpanStyle(
-    color = style.foreground ?: Color.Unspecified,
-    background = style.background ?: Color.Unspecified,
-    fontWeight = if (style.bold) FontWeight.Bold else null,
-    fontStyle = if (style.italic) FontStyle.Italic else null,
-)
 
 /** Where a table's lines stand, as it was last laid out: between its rows and between its columns. */
 private class TableLines {

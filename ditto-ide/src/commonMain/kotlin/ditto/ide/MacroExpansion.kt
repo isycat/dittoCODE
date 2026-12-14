@@ -114,7 +114,7 @@ class MacroExpansionState(
 fun MacroExpansionContent(expansion: MacroExpansion) {
     val colors = Theme.colors
     val theme = CodeThemes.current
-    val code = remember(expansion, theme) { ditto.ide.markdown.colour(expansion.code, expansion.language, theme) }
+    val code = remember(expansion, theme) { ditto.ide.code.CodeColours.of(expansion.code, expansion.language, theme) }
     Column(
         // On the code's own background, as its colours are made for it.
         Modifier.popupShadow(6.dp).background(theme.palette.background, toolkit.ui.Shape).border(1.dp, colors.borderStrong, toolkit.ui.Shape)
