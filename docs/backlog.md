@@ -2141,11 +2141,12 @@ blocks, lands and is built.
 - id: HOST-CI-APPWINDOWS-NOWM
   title: 'Host Linux CI: AppWindowsTest drag step failed again (no window manager)'
   area: build
-  status: in-progress
+  status: done
   owner: 'cheap tasks thread (B1mq)'
   priority: P1
   model: opus
   spec: 'Failed 12-14 on host dev 95c1915, run 49258976837: expected 20 but was 0. CI''s display has no window manager; d1dfd2e was proven with Openbox. Cause tested 12-14: with no window manager AWT reports a resize or move at once (XDecoratedPeer.reshape) and takes each X server answer''s place as the window''s (handleConfigureNotifyEvent, getNewLocation NO_WM); the answer to the resize, handled after the second move, put the window back at x 0. Reproduced exactly by holding the answers back until the second move. Fix: the test waits with Robot.waitForIdle until the X server has answered and AWT handled it, after the resize and after the first move.'
+  done: 'host ed390f6; 20/20 with no window manager under load, 10/10 with Openbox; Build run 49272856321 green on 3 OSes, Linux AppWindowsTest tests=1 skipped=0 (12-14)'
 - id: HOST-STALL-1210
   title: 'dittoCODE stall reports on her PC 12-10 (16 at start)'
   area: ide
