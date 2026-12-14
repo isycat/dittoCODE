@@ -18,6 +18,7 @@ import ditto.ide.code.Language
 import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.markdown.MarkdownFormat
 import ditto.ide.markdown.MarkdownOutline
+import toolkit.text.loc
 import kotlinx.coroutines.CoroutineScope
 
 /** Markdown: edited live or as written, with its preview; its links followed, formatted as Markdown All in One formats it, outlined by its headings. */
@@ -32,7 +33,7 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
     // Live by default, its source and its preview beside it a click away.
     override fun modes(document: CodeDocument): DocumentModes {
         val live = MarkdownLiveView(document)
-        return DocumentModes(listOf(live, MarkdownPreviewView(document)), DocumentMode.View(live))
+        return DocumentModes(listOf(live, MarkdownPreviewView(document)), DocumentMode.View(live), sourceTip = "Edit the Markdown as it is written".loc)
     }
 
     override fun keyActions(document: CodeDocument): List<toolkit.appshell.keys.KeyAction> = ditto.ide.IdeKeys.markdownActions(document)

@@ -74,7 +74,7 @@ object DelimitedModule : LanguageModule(DelimitedLanguage.CSV, DelimitedLanguage
 
     override fun modes(document: CodeDocument): DocumentModes? = table(document)?.let { table ->
         val view = TableDocumentView(document, table)
-        DocumentModes(listOf(view), DocumentMode.View(view))
+        DocumentModes(listOf(view), DocumentMode.View(view), order = listOf(DocumentMode.View(view), DocumentMode.Source))
     }
 
     @Composable
