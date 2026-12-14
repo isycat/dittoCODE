@@ -44,7 +44,7 @@ blocks, lands and is built.
   difficulty: 4
   model: opus
   deps: IDE-137
-  spec: '"an html viewer should be able to do a source/split/preview editor etc." and "talking of which we need that html viewer" (Isabella 12-14). .html, .htm: colours, folding, problems (vscode-html-language-server), a formatter, and a preview drawn by a web engine in its own process into the view (IDE-137 point 2), so it proves the plugin way of drawing a view. Preview follows the source as it is typed; links open as the Markdown preview''s do.'
+  spec: '"an html viewer should be able to do a source/split/preview editor etc." and "talking of which we need that html viewer" (Isabella 12-14). .html, .htm: colours, folding, problems (vscode-html-language-server), a formatter, and a preview drawn by the system''s own web engine (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux) in its own process into the view (IDE-137 point 2), so it proves the plugin way of drawing a view. Never a browser of our own: "we don''t ship a browser, that much is for sure" (Isabella 12-14, choosing the system''s engine). Compose has no web view of its own; the libraries that add one on the desktop (compose-webview-multiplatform, which dota-halp uses) bring Chromium through KCEF and run on the JVM only, so neither fits. Preview follows the source as it is typed; links open as the Markdown preview''s do.'
   accept: 'Her installed exe: an .html file opens with Source / Split / Preview; Preview shows the page as her browser does (CSS, images, scripts), Split scrolls with the source; killing the preview process leaves the editor running.'
   progress: '12-14: row added.'
 - id: IDE-137
