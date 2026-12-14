@@ -74,6 +74,12 @@ interface DocumentAnalysis {
     /** Whether the name at a place has a declaration to go to, as Ctrl underlines it. */
     val linkable: (suspend (Place) -> Boolean)? get() = null
 
+    /** The range of the link or reference at a place, underlined whole under Ctrl; null where the language underlines by words. */
+    val linkAt: ((Place) -> Pair<Place, Place>?)? get() = null
+
+    /** Follows the link at a place (Ctrl+click), where the language's links are not declarations to go to. */
+    val followLink: ((Place) -> Unit)? get() = null
+
     /** The documentation of what is at a place, as hover shows it. */
     val documentation: (suspend (Place) -> String?)? get() = null
 
