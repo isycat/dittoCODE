@@ -1,5 +1,11 @@
-package ditto.ide.code
+package ditto.ide.markdown
 
+import ditto.ide.code.CodeActions
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.EditKind
+import ditto.ide.code.LanguageEditing
+import ditto.ide.code.ProseRegions
+import ditto.ide.code.SpellRegions
 import ditto.ide.code.CodeEditor.Replacement
 import toolkit.text.loc
 

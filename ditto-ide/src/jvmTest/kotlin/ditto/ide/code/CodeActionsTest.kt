@@ -221,7 +221,7 @@ class CodeActionsTest {
 
     @Test
     fun enterAfterAnOpeningCodeFenceAddsTheClosingFence() {
-        val md = ditto.ide.code.languages.MarkdownLanguage
+        val md = ditto.ide.markdown.MarkdownLanguage
         check("text\n```kotlin|", "text\n```kotlin\n|\n```", md) { CodeActions.newLine(it) }
         check("~~~|", "~~~\n|\n~~~", md) { CodeActions.newLine(it) }
         check("  ```|", "  ```\n  |\n  ```", md) { CodeActions.newLine(it) }
@@ -233,7 +233,7 @@ class CodeActionsTest {
 
     @Test
     fun tabIndentsAListItemWithItsChildrenAndShiftTabBringsItBack() {
-        val md = ditto.ide.code.languages.MarkdownLanguage
+        val md = ditto.ide.markdown.MarkdownLanguage
         // Bullet, with a child that goes along.
         check("- a\n- b|\n  - c", "- a\n  - b|\n    - c", md) { CodeActions.indent(it) }
         check("- a\n  - b|\n    - c", "- a\n- b|\n  - c", md) { CodeActions.outdent(it) }
@@ -260,7 +260,7 @@ class CodeActionsTest {
 
     @Test
     fun aUrlPastedOverSelectedTextMakesALinkAndAnImageAddressMakesAnImage() {
-        val md = ditto.ide.code.languages.MarkdownLanguage
+        val md = ditto.ide.markdown.MarkdownLanguage
         // [from, to) of `text` selected; the text after the paste.
         fun paste(text: String, from: Int, to: Int, clip: String, language: Language = md): String {
             val editor = CodeEditor(text, language)
@@ -283,7 +283,7 @@ class CodeActionsTest {
 
     @Test
     fun tabMovesBetweenTableCellsAndEnterGoesDown() {
-        val md = ditto.ide.code.languages.MarkdownLanguage
+        val md = ditto.ide.markdown.MarkdownLanguage
         val table = "| a | b |\n| - | - |\n| 1 | 2 |"
         fun at(line: Int, column: Int) = CodeEditor(table, md).also { it.clipboard = TestClipboard(); it.select(listOf(Selection(Place(line, column)))) }
         // Tab: the next cell, its text selected; past the header it skips the delimiter row.
@@ -320,7 +320,7 @@ class CodeActionsTest {
 
     @Test
     fun enterInSourceContinuesListsAndQuotesAsLiveDoes() {
-        val md = ditto.ide.code.languages.MarkdownLanguage
+        val md = ditto.ide.markdown.MarkdownLanguage
         fun enter(text: String, line: Int, column: Int): CodeEditor {
             val editor = CodeEditor(text, md)
             editor.select(listOf(Selection(Place(line, column))))

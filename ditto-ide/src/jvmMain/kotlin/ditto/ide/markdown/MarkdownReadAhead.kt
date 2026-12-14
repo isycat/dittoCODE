@@ -2,7 +2,6 @@ package ditto.ide.markdown
 
 import ditto.ide.CodeDocuments
 import ditto.ide.code.Language
-import ditto.ide.code.languages.MarkdownLanguage
 import toolkit.files.filePath
 import java.nio.file.Files
 import java.nio.file.Path

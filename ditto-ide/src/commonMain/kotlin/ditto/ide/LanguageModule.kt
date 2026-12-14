@@ -25,7 +25,10 @@ abstract class LanguageModule(vararg languages: Language) {
     /** How [document] can show besides its source, and what it shows first; null where it shows only its source. */
     internal open fun modes(document: CodeDocument): com.isycat.editormodule.ui.DocumentModes? = null
 
-    /** [document]'s own keys, heard before the code editor's (Markdown's formatting keys). */
+    /** Its languages' own keys, for the keys page: declared there before any of its documents opens. */
+    open val keys: List<toolkit.appshell.keys.KeyDeclaration> get() = emptyList()
+
+    /** [document]'s own keys, heard before the code editor's (Markdown's formatting keys), of those it declares in [keys]. */
     internal open fun keyActions(document: CodeDocument): List<toolkit.appshell.keys.KeyAction> = emptyList()
 
     /** Reads ahead what [document] shows first, as it opens off the UI thread (a table's records); [document]'s file is one of its languages'. */

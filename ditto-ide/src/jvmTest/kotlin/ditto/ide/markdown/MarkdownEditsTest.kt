@@ -4,7 +4,6 @@ import ditto.ide.code.CodeActions
 import ditto.ide.code.CodeClipboard
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Place
-import ditto.ide.code.languages.MarkdownLanguage
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

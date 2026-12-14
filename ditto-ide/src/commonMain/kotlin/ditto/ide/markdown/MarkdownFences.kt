@@ -1,4 +1,7 @@
-package ditto.ide.code
+package ditto.ide.markdown
+
+import ditto.ide.code.Place
+import ditto.ide.code.TextBuffer
 
 /**
  * Enter at the end of a line that opens a code fence (three or more backticks or tildes, then an info string) with no

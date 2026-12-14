@@ -11,7 +11,6 @@ import ditto.ide.code.CodeScene
 import ditto.ide.code.CodeTheme
 import ditto.ide.code.Place
 import ditto.ide.code.VsCodeThemes
-import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.textmate.TextMateWarmup
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image

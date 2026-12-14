@@ -102,7 +102,7 @@ class LiveReadingTest {
         for (name in listOf("markdown/sample.md", "conformance/editor.md", "defined")) {
             val choices = if (name == "defined") pieces + listOf("[a]", "]:", ":") else pieces
             val start = if (name == "defined") defined else resources.resolve(name).readText().replace("\r\n", "\n").let { if (name.contains("sample")) it.substringBefore("Text with a footnote") else it }
-            val editor = ditto.ide.code.CodeEditor(start, ditto.ide.code.languages.MarkdownLanguage)
+            val editor = ditto.ide.code.CodeEditor(start, ditto.ide.markdown.MarkdownLanguage)
             val state = LiveState(editor)
             state.open()
             state.reparse()
@@ -145,7 +145,7 @@ class LiveReadingTest {
         val sample = resources.resolve("markdown/sample.md").readText().replace("\r\n", "\n").substringBefore("Text with a footnote")
         val tricky = "```\ncode\n\nNot a heading\n```\n\n- one\n\n- two\n\nAfter\n\n<!--\n\nhidden\n-->\n\n<pre>\n\nx\n</pre>\n\n1. first\n\n2. second\n\n    indented\n\n[a]: http://x\n\nSee [a].\n\n<div>\n```\n</div>\n\nAfter the div\n\n- item\n\n  ```\n  in the item\n\n# Heading ends the item\n\nText\n\n```\nreal fence\n\n# not a heading\n```\n\n```\n[f]: /fenced\n```\n[b]: http://b\n\n# H\n[c]: http://c\n\n> [d]: http://d\n\nSee [b], [c], [d], [f].\n\n<span>\n\n#tag\n[e]: /e\n\n"
         val start = (sample + "\n\n" + tricky).repeat(12)
-        val editor = ditto.ide.code.CodeEditor(start, ditto.ide.code.languages.MarkdownLanguage)
+        val editor = ditto.ide.code.CodeEditor(start, ditto.ide.markdown.MarkdownLanguage)
         val state = LiveState(editor, partsPast = 0, partLines = 20, keep = 40)
         state.open()
         val parts = state.reparse().size
@@ -169,7 +169,7 @@ class LiveReadingTest {
     @Test
     fun partsFarFromTheViewAreLetGoOf() {
         val text = (0 until 6_000).joinToString("\n\n") { "Paragraph $it with *some* text." }
-        val editor = ditto.ide.code.CodeEditor(text, ditto.ide.code.languages.MarkdownLanguage)
+        val editor = ditto.ide.code.CodeEditor(text, ditto.ide.markdown.MarkdownLanguage)
         val state = LiveState(editor, partsPast = 0, partLines = 20)
         state.open()
         val parts = state.reparse().size

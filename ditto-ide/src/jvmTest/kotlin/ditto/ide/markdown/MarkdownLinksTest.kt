@@ -1,4 +1,5 @@
-package ditto.ide.code
+package ditto.ide.markdown
+
 
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals

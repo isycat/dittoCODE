@@ -1,4 +1,4 @@
-package ditto.ide.code
+package ditto.ide.markdown
 
 /** The link or image address under a column of a line of Markdown, for Ctrl+click in the source view. */
 object MarkdownLinks {

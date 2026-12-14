@@ -1,4 +1,4 @@
-package ditto.ide.code
+package ditto.ide.markdown
 
 /** What pasting a link or an image's address does in a Markdown editor, as VS Code, Typora and Obsidian do. */
 object MarkdownPaste {

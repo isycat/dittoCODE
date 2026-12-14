@@ -9,7 +9,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import toolkit.ui.EditorTheme
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Themes
-import ditto.ide.code.languages.MarkdownLanguage
 import org.junit.jupiter.api.Assumptions
 import java.nio.file.Path
 import kotlin.io.path.readText

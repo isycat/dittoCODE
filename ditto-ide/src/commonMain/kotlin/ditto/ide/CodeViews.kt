@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,8 +25,6 @@ import com.isycat.editormodule.ui.DocumentView
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
 import ditto.ide.code.SpellMarks
-import ditto.ide.markdown.MarkdownLive
-import ditto.ide.markdown.MarkdownView
 import ditto.ide.table.DelimitedFormat
 import ditto.ide.table.TableState
 import kotlinx.coroutines.launch
@@ -62,49 +59,6 @@ internal interface CodeDocumentView : DocumentView {
     /** The start of the status row while it shows, in place of the caret's line and column; false where it says nothing. */
     @Composable
     fun Status(): Boolean = false
-}
-
-/** Markdown edited as it reads: rendered, its markup showing only where the caret is. */
-internal class MarkdownLiveView(private val document: CodeDocument) : CodeDocumentView {
-    override val name: String get() = "Live".loc
-    override val icon get() = Icons.Font
-    override val tip: String get() = "Edit it as it reads: rendered, its markup showing only where the caret is".loc
-    override val edits: Boolean get() = true
-
-    @Composable
-    override fun Content(modifier: Modifier) {
-        val panel = LocalCodePanel.current
-        val editor = document.editor
-        MarkdownLive(
-            editor, CodeThemes.current, modifier, base = document.file.parent, onLink = { link -> panel.documents.follow(document, link) },
-            focusRequester = panel.focus, takeKeys = panel.takeKeys, onKey = panel.onKey, spelling = panel.spelling, onContextMenu = panel.contextMenu,
-            overlay = { layout -> MarkdownBar(panel, layout) },
-        )
-    }
-}
-
-/** Markdown rendered, as VS Code's preview renders it. */
-internal class MarkdownPreviewView(private val document: CodeDocument) : CodeDocumentView {
-    override val name: String get() = "Preview".loc
-    override val icon get() = Icons.Eye
-    override val tip: String get() = "See it rendered, as VS Code's preview renders it".loc
-
-    @Composable
-    override fun Content(modifier: Modifier) {
-        val panel = LocalCodePanel.current
-        val editor = document.editor
-        // Read the revision so external changes re-render.
-        editor.revision
-        MarkdownView(editor.text, CodeThemes.current, modifier, base = document.file.parent) { link -> panel.documents.follow(document, link) }
-    }
-}
-
-/** The bar over a Markdown selection, its keys the keys page's. */
-@Composable
-internal fun MarkdownBar(panel: CodePanel, layout: ditto.ide.code.CodeLayoutInfo) {
-    val document = panel.document
-    val keys = panel.documents.host.keys
-    ditto.ide.markdown.MarkdownSelectionBar(document.editor, layout, panel.focus, ditto.ide.modules.MarkdownModule.bar(document), { keys?.ofBar(document, it) }) { keys?.of(document, it) }
 }
 
 /** A file of delimiter-separated values as a table of cells, seen and edited as one. */

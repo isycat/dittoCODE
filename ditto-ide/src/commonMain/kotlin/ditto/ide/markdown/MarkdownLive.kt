@@ -1392,7 +1392,7 @@ internal object LiveKeys {
         // Between blocks: start a paragraph.
         val (block, blockShift) = state.blockAt(offset) ?: return insert(editor, "\n\n")
         if (block is FencedCodeBlock && editor.primary.empty) {
-            ditto.ide.code.MarkdownFences.closing(buffer, selection.start)?.let { (text, at) ->
+            ditto.ide.markdown.MarkdownFences.closing(buffer, selection.start)?.let { (text, at) ->
                 return editor.replaceEach(EditKind.NEW_LINE) { CodeEditor.Replacement(it.start, it.end, text, caretAt = at) }
             }
         }
@@ -1430,7 +1430,7 @@ internal object LiveKeys {
             val next = if (number == null) marker else marker.substring(0, number.range.first) + (number.groupValues[1].toLong() + 1) + number.groupValues[2] + marker.substring(number.range.last + 1)
             return editor.grouped(EditKind.NEW_LINE.title.loc) {
                 val made = insert(editor, "\n" + next + if (task != null) "[ ] " else "")
-                if (made) ditto.ide.code.MarkdownLists.renumber(editor, editor.primary.caret.line)
+                if (made) ditto.ide.markdown.MarkdownLists.renumber(editor, editor.primary.caret.line)
                 made
             }
         }
@@ -1484,7 +1484,7 @@ internal object LiveKeys {
             val from = buffer.placeOf((startOf(parent) ?: return false) + shift)
             return editor.grouped(EditKind.DELETE.title.loc) {
                 val made = editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(from, caret, "")), listOf(Selection(from)))
-                if (made) ditto.ide.code.MarkdownLists.renumber(editor, from.line)
+                if (made) ditto.ide.markdown.MarkdownLists.renumber(editor, from.line)
                 made
             }
         }

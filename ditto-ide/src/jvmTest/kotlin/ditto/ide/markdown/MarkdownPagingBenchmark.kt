@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.PlatformPrefetchScheduler
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.OffScreenScene
 import ditto.ide.code.Themes
-import ditto.ide.code.languages.MarkdownLanguage
 import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Test
 import toolkit.ui.EditorTheme

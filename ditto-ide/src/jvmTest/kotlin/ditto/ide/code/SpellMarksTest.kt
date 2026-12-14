@@ -1,7 +1,7 @@
 package ditto.ide.code
 
 import kotlinx.coroutines.runBlocking
-import ditto.ide.code.languages.MarkdownLanguage
+import ditto.ide.markdown.MarkdownLanguage
 import org.junit.jupiter.api.Test
 import toolkit.ui.spell.SpellChecker
 import toolkit.ui.spell.SpellSession

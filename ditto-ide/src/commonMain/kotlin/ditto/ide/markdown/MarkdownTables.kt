@@ -1,4 +1,10 @@
-package ditto.ide.code
+package ditto.ide.markdown
+
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.EditKind
+import ditto.ide.code.Place
+import ditto.ide.code.Selection
+import ditto.ide.code.TextBuffer
 
 import ditto.ide.markdown.MarkdownTableFormat
 import toolkit.text.loc

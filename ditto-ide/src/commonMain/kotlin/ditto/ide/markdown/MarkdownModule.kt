@@ -1,23 +1,16 @@
-package ditto.ide.modules
+package ditto.ide.markdown
 
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
 import ditto.ide.DocumentAnalysis
 import ditto.ide.DocumentData
-import ditto.ide.markdown.MarkdownBarState
 import ditto.ide.DocumentMarks
 import ditto.ide.LanguageModule
-import ditto.ide.MarkdownLiveView
-import ditto.ide.MarkdownPreviewView
 import com.isycat.editormodule.ui.DocumentMode
 import com.isycat.editormodule.ui.DocumentModes
-import ditto.ide.MarkdownAnalysis
 import ditto.ide.StructureNode
 import ditto.ide.code.CodeFormat
 import ditto.ide.code.Language
-import ditto.ide.code.languages.MarkdownLanguage
-import ditto.ide.markdown.MarkdownFormat
-import ditto.ide.markdown.MarkdownOutline
 import toolkit.text.loc
 import kotlinx.coroutines.CoroutineScope
 
@@ -36,7 +29,8 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
         return DocumentModes(listOf(live, MarkdownPreviewView(document)), DocumentMode.View(live), sourceTip = "Edit the Markdown as it is written".loc)
     }
 
-    override fun keyActions(document: CodeDocument): List<toolkit.appshell.keys.KeyAction> = ditto.ide.IdeKeys.markdownActions(document)
+    override val keys: List<toolkit.appshell.keys.KeyDeclaration> get() = ditto.ide.markdown.MarkdownKeys.declarations
+    override fun keyActions(document: CodeDocument): List<toolkit.appshell.keys.KeyAction> = ditto.ide.markdown.MarkdownKeys.actions(document)
 
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis = MarkdownAnalysis(document, documents)
     override val outline: (String) -> List<StructureNode> get() = MarkdownOutline::of
