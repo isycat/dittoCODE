@@ -1,7 +1,6 @@
 package ditto.ide.code
 
 import androidx.compose.ui.graphics.Color
-import ditto.ide.code.languages.SlangLanguage
 
 /** The themes the IDE brings itself. */
 object Themes {
@@ -61,8 +60,9 @@ object Themes {
                 // What a Ctrl+click goes from, while Ctrl is held over it: in the accent's blue, underlined, as JetBrains shows it.
                 ditto.ide.code.languages.Links.CTRL_CLICKABLE.name to TokenStyle(Color(0xFF8AB4FF), effect = TextEffect.UNDERLINE, effectColor = Color(0xFF8AB4FF)),
                 DefaultKeys.BAD_CHARACTER.name to TokenStyle(effect = TextEffect.WAVE, effectColor = Color(0xFFEF5B5B)),
-                SlangLanguage.TYPE.name to type,
-                SlangLanguage.PREPROCESSOR.name to TokenStyle(Color(0xFFE88AC0)),
+                // Slang's own kinds, by name, as a theme names any language's.
+                "SLANG_BUILTIN_TYPE" to type,
+                "SLANG_PREPROCESSOR" to TokenStyle(Color(0xFFE88AC0)),
             ),
         )
     }

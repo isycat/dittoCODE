@@ -67,11 +67,11 @@ class SpellMarks(private val editor: CodeEditor) {
         val to = (sight.last + AROUND).coerceIn(from, buffer.lineCount - 1)
         val base = buffer.offsetOf(Place(from, 0))
         val text = buffer.text(Place(from, 0), Place(to, buffer.lineLength(to)))
-        val markdown = editor.language === ditto.ide.code.languages.MarkdownLanguage
-        val regions = if (markdown) null else SpellRegions.commentsAndStrings(editor, from, to, text)
-        val lines = if (markdown && from > 0) buffer.snapshot() else null
+        val prose = editor.language.prose
+        val regions = if (prose != null) null else SpellRegions.commentsAndStrings(editor, from, to, text)
+        val lines = if (prose != null && from > 0) buffer.snapshot() else null
         val found = withContext(Dispatchers.Default) {
-            val read = regions ?: SpellRegions.markdown(text, lines?.let { SpellRegions.fenceAt(it, from) })
+            val read = prose?.let { p -> p.of(text, lines?.let { p.stateAt(it, from) }) } ?: regions.orEmpty()
             session.check(text, read).map { if (base == 0) it else SpellWord(it.text, (it.range.first + base)..(it.range.last + base)) }
         }
         if (editor.revision != revision) return

@@ -40,8 +40,8 @@ import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
 
-/** A macro call's expansion: the macro's [name] and the code it expands to, as its language's tools give it. */
-class MacroExpansion(val name: String, val code: String)
+/** A macro call's expansion: the macro's [name] and the code it expands to, in [language], as that language's tools give it. */
+class MacroExpansion(val name: String, val code: String, val language: ditto.ide.code.Language)
 
 /**
  * A macro call's recursive expansion, as RustRover's and VS Code's rust-analyzer show it: asked for the call round the
@@ -111,10 +111,10 @@ class MacroExpansionState(
 
 /** The expansion's heading and its code, coloured as the editor's language. */
 @Composable
-fun MacroExpansionContent(expansion: MacroExpansion, language: ditto.ide.code.Language = ditto.ide.code.languages.RustLanguage) {
+fun MacroExpansionContent(expansion: MacroExpansion) {
     val colors = Theme.colors
     val theme = CodeThemes.current
-    val code = remember(expansion, theme) { ditto.ide.markdown.colour(expansion.code, language, theme) }
+    val code = remember(expansion, theme) { ditto.ide.markdown.colour(expansion.code, expansion.language, theme) }
     Column(
         // On the code's own background, as its colours are made for it.
         Modifier.popupShadow(6.dp).background(theme.palette.background, toolkit.ui.Shape).border(1.dp, colors.borderStrong, toolkit.ui.Shape)

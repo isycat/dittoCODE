@@ -12,9 +12,6 @@ import ditto.ide.code.CodeMark
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
 import ditto.ide.code.kotlin.KotlinColouring
-import ditto.ide.code.languages.KotlinLanguage
-import ditto.ide.code.languages.RustLanguage
-import ditto.ide.code.languages.SlangLanguage
 import ditto.ide.code.rust.RustAnalyzer
 import ditto.ide.code.slang.Slangd
 import kotlinx.coroutines.CoroutineScope
@@ -30,18 +27,6 @@ import toolkit.files.filePath
 import toolkit.files.path
 
 internal actual object LanguageServices {
-    /**
-     * Kotlin's analysis by the Kotlin compiler, Rust's by rust-analyzer, Slang's problems by slangd, each running beside
-     * the program.
-     */
-    actual fun analysisOf(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
-        when (document.editor.language) {
-            KotlinLanguage -> KotlinDocumentAnalysis(ditto.ide.code.kotlin.kotlinAnalyses!!, document, documents, scope, marks)
-            RustLanguage -> RustDocumentAnalysis(document, documents, scope, marks)
-            SlangLanguage -> SlangDocumentAnalysis(document, documents, marks)
-            else -> null
-        }
-
     actual fun isLibrarySource(file: FilePath): Boolean = ditto.ide.code.kotlin.LibrarySources.isLibrarySource(file.path)
 
     actual fun editorConfigSaved(file: FilePath) {

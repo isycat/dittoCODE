@@ -53,7 +53,7 @@ object MarkdownTables {
     }
 
     fun key(editor: CodeEditor, key: Key): Boolean {
-        if (editor.language !== ditto.ide.code.languages.MarkdownLanguage || editor.selections.size != 1) return false
+        if (editor.selections.size != 1) return false
         val buffer = editor.buffer
         val caret = editor.primary.caret
         val table = tableAround(buffer, caret.line) ?: return false

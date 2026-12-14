@@ -47,7 +47,7 @@ internal class RustDocumentAnalysis(
     // Counts the times rust-analyzer's reading of the file changed (its problems came): what the actions and the uses at the caret follow.
     private var readings by androidx.compose.runtime.mutableIntStateOf(0)
     private val expansion = MacroExpansionState(editor, scope) { place ->
-        RustAnalyzer.running(document.file)?.expandMacro(document.file, place)?.let { (name, code) -> MacroExpansion(name, code) }
+        RustAnalyzer.running(document.file)?.expandMacro(document.file, place)?.let { (name, code) -> MacroExpansion(name, code, editor.language) }
     }
     private val intentionSource = RustIntentionSource(editor, document, documents, expand = { expansion.show(it) }) { readings }
     private val intentions = IntentionsUi(editor, document, documents, scope, intentionSource) { completion.open != null || renaming.renaming != null }
@@ -328,16 +328,38 @@ internal fun rustMark(kind: Int): Pair<String, androidx.compose.ui.graphics.Colo
     else -> "·" to androidx.compose.ui.graphics.Color(0xFFA3A7B3)
 }
 
-/** Slang's problems, as slangd (shipped with dittoCODE) publishes them for the project, as VS Code's Slang extension shows them. */
+/**
+ * Slang's problems, as slangd (shipped with dittoCODE) publishes them for the project, as VS Code's Slang extension
+ * shows them; and its names and its imported modules', completed and gone to as the shader's own index reads them.
+ */
 internal class SlangDocumentAnalysis(
     private val document: CodeDocument,
     private val documents: CodeDocuments,
     private val marks: DocumentMarks,
-) : DocumentAnalysis {
+) : WordsAnalysis(WordCompletion.slang(document.editor, documents.slang::inCommentOrString) { documents.slang.visible(document.file, document.editor.text) }) {
     private val editor: CodeEditor = document.editor
+
+    /** The declaration of the Slang name at [place]: in the shader, or in a module it imports. */
+    private fun definition(place: Place): SlangSymbol? {
+        val text = editor.text
+        return SlangCompletions.definition(text, editor.buffer.offsetOf(place), documents.slang.visible(document.file, text))
+    }
+
+    /** Goes to where the Slang name at a place is declared: here, or in the module that declares it. */
+    override val goToDefinition: (Place) -> Unit get() = goTo@{ place ->
+        val found = definition(place) ?: return@goTo
+        val from = documents.navigation.here()
+        val target = found.file?.let { if (it == document.file) document else documents.openFile(it) ?: return@goTo } ?: document
+        target.editor.selectOne(target.editor.buffer.placeOf(found.at.coerceIn(0, target.editor.buffer.length)))
+        target.editor.reveal(centre = true)
+        documents.navigation.jumped(from)
+    }
+
+    override val linkable: suspend (Place) -> Boolean get() = { place -> definition(place) != null }
 
     @Composable
     override fun Run() {
+        RunCompletion()
         LaunchedEffect(editor, document.file) {
             val file = document.file
             var said: String? = null
@@ -373,18 +395,6 @@ internal class SlangDocumentAnalysis(
             }
         }
     }
-
-    override fun key(event: KeyEvent): Boolean = false
-
-    override fun typed(text: String) {}
-
-    override fun closeCompletion() {}
-
-    @Composable
-    override fun Popups(layout: CodeLayoutInfo) {}
-
-    @Composable
-    override fun Status() {}
 }
 
 // Where each line of a text starts.

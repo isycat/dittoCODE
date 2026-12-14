@@ -54,4 +54,6 @@ object MarkdownLanguage : Language("markdown", "Markdown", "md", "markdown") {
     override val surrounds: String = "*_~`\"'"
     override fun indentsAfter(before: String): Boolean = false
     override val wraps: Boolean = true
+    override val editing: ditto.ide.code.LanguageEditing get() = ditto.ide.code.MarkdownEditing
+    override val prose: ditto.ide.code.ProseRegions get() = ditto.ide.code.MarkdownProse
 }

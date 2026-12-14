@@ -49,14 +49,7 @@ object CodeActions {
     fun newLine(editor: CodeEditor): Boolean {
         val buffer = editor.buffer
         val language = editor.language
-        if (editor.primary.empty && MarkdownTables.key(editor, MarkdownTables.Key.DOWN)) return true
-        if (language === ditto.ide.code.languages.MarkdownLanguage && editor.selections.size == 1 && editor.primary.empty) {
-            if (MarkdownLists.enter(editor)) return true
-            val caret = editor.primary.caret
-            MarkdownFences.closing(buffer, caret)?.let { (text, at) ->
-                return editor.replaceEach(EditKind.NEW_LINE) { Replacement(it.start, it.end, text, caretAt = at) }
-            }
-        }
+        if (editor.selections.size == 1 && editor.primary.empty && language.editing?.newLine(editor) == true) return true
         return editor.replaceEach(EditKind.NEW_LINE) { selection ->
             val start = selection.start
             val line = buffer.line(start.line)
@@ -130,8 +123,7 @@ object CodeActions {
      * selection over lines indents each line it touches.
      */
     fun indent(editor: CodeEditor): Boolean {
-        if (MarkdownTables.key(editor, MarkdownTables.Key.NEXT)) return true
-        if (markdownLists(editor, outdent = false)) return true
+        if (editor.language.editing?.indent(editor) == true) return true
         val selections = editor.selections
         if (selections.all { it.start.line == it.end.line }) {
             return editor.replaceEach(EditKind.TYPING) { selection ->
@@ -145,23 +137,10 @@ object CodeActions {
     }
 
     /** Shift+Tab: each line a selection touches, or a caret's, steps back one indent where it has one. */
-    fun outdent(editor: CodeEditor): Boolean = MarkdownTables.key(editor, MarkdownTables.Key.PREVIOUS) || markdownLists(editor, outdent = true) || eachLine(editor, EditKind.OUTDENT) { _, line ->
+    fun outdent(editor: CodeEditor): Boolean = editor.language.editing?.outdent(editor) == true || eachLine(editor, EditKind.OUTDENT) { _, line ->
         when {
             line.startsWith('\t') -> line.substring(1)
             else -> line.substring(minOf(line.takeWhile { it == ' ' }.length, editor.indentSize))
-        }
-    }
-
-    /** Tab or Shift+Tab on list items in Markdown moves them a list level; false where nothing there is one. */
-    private fun markdownLists(editor: CodeEditor, outdent: Boolean): Boolean {
-        if (editor.language !== ditto.ide.code.languages.MarkdownLanguage) return false
-        val lines = touchedLines(editor).sorted()
-        val edits = MarkdownLists.shift(editor.buffer, lines.first()..lines.last(), outdent) ?: return false
-        return editor.grouped(if (outdent) EditKind.OUTDENT.title.loc else EditKind.INDENT.title.loc) {
-            val changed = eachLine(editor, if (outdent) EditKind.OUTDENT else EditKind.INDENT, only = edits.keys) { line, _ -> edits.getValue(line) }
-            // The list the items left, and the one they joined, are numbered right again.
-            if (changed) for (line in edits.keys.sorted().let { listOf(it.first() - 1, it.first(), it.last() + 1) }) MarkdownLists.renumber(editor, line)
-            changed
         }
     }
 
@@ -366,13 +345,13 @@ object CodeActions {
         val parts = text.removeSuffix("\n").split('\n')
         val spread = selections.size > 1 && parts.size == selections.size
         val wholeLine = text.endsWith('\n') && lastCopyWasLines && text == lastCopied
-        val markdown = editor.language === ditto.ide.code.languages.MarkdownLanguage
+        val editing = editor.language.editing
         return editor.replaceEach(EditKind.PASTE) { selection ->
             val index = selections.indexOf(selection)
             val piece = if (spread) parts[index] else text
-            if (markdown && !spread && selections.size == 1) {
+            if (editing != null && !spread && selections.size == 1) {
                 val selected = editor.buffer.text(selection.start, selection.end)
-                MarkdownPaste.link(selected, text)?.let { return@replaceEach Replacement(selection.start, selection.end, it) }
+                editing.pasted(selected, text)?.let { return@replaceEach Replacement(selection.start, selection.end, it) }
             }
             if (wholeLine && selection.empty && !spread) {
                 // The line's text up to the caret is taken and put back after what goes in, so the caret stays on it.
@@ -653,7 +632,7 @@ object CodeActions {
         return first to last
     }
 
-    private fun touchedLines(editor: CodeEditor): List<Int> = editor.selections.flatMap { val (a, b) = lines(it); (a..b).toList() }.distinct()
+    internal fun touchedLines(editor: CodeEditor): List<Int> = editor.selections.flatMap { val (a, b) = lines(it); (a..b).toList() }.distinct()
 
     private fun offsetIn(buffer: TextBuffer, from: Place, to: Place): Int = buffer.offsetOf(to) - buffer.offsetOf(from)
 
@@ -661,7 +640,7 @@ object CodeActions {
      * Each line the selections touch, changed by [change], as one step. Each selection keeps to its text: its ends move
      * with what was put in or taken out before them on their lines.
      */
-    private fun eachLine(editor: CodeEditor, kind: EditKind, only: Set<Int>? = null, change: (Int, String) -> String): Boolean {
+    internal fun eachLine(editor: CodeEditor, kind: EditKind, only: Set<Int>? = null, change: (Int, String) -> String): Boolean {
         val buffer = editor.buffer
         // Where each changed line first differs, and how much longer it grew.
         val shifts = HashMap<Int, Pair<Int, Int>>()

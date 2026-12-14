@@ -6,7 +6,7 @@ the file's directory, the build is the project's own Cargo.
 
 ## The bar
 
-"Full" Rust support ("we need full rust support") is everything dittoCODE gives Kotlin, for Rust, with
+"Full" Rust support (12-11: "we need full rust support") is everything dittoCODE gives Kotlin, for Rust, with
 the errors the compiler would give and no others. Measured against VS Code with rust-analyzer and RustRover, on
 compost (isycat/compost, 1,054 Rust files, 486K lines, a proc-macro crate, `cargo check` clean) as the acceptance
 project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS in [backlog.md](backlog.md).

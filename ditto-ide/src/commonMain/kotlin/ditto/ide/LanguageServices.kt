@@ -4,14 +4,10 @@ import kotlinx.coroutines.CoroutineScope
 import toolkit.files.FilePath
 
 /**
- * What the language tools beside the program give the documents: on the JVM Kotlin's compiler, its formatter and the
- * libraries' sources, rust-analyzer and slangd; natively none yet, until they are served from the worker
- * (IDE-NATIVE-START-d).
+ * What the tools beside the program give the documents: library sources, `.editorconfig`, Kotlin's dialects, project words
+ * and symbols. A document's analysis and formatter are its language's ([LanguageModule]).
  */
 internal expect object LanguageServices {
-    /** [document]'s analysis, by its language; null for a language with none here. Its problems and hints go to [marks]. */
-    fun analysisOf(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis?
-
     /** Whether [file] is a library's source, unpacked to be read: never edited. */
     fun isLibrarySource(file: FilePath): Boolean
 
