@@ -56,7 +56,7 @@ blocks, lands and is built.
   difficulty: 4
   model: opus
   deps: HOST-DOCUMENT-VIEWS
-  spec: 'IDE-137 point (3): a folder per module under the program''s home (~/.dittocode/modules for dittoCODE): a manifest, and either no code in the program (grammar, editing rules, programs to run: language server, formatter, view process) or a Kotlin jar run in the JVM part through the module bridge. Loaded at start, without a rebuild.'
+  spec: 'IDE-137 point (3): a folder per module under the program''s home (~/.dittocode/modules for dittoCODE): a manifest, and either no code in the program (grammar, editing rules, programs to run: language server, formatter, view process) or a Kotlin jar run in the JVM part through the module bridge. Loaded at start, without a rebuild. Plugins come from the program''s own install as well as the home, so a program can ship some by default, and a bundle is several plugins installed together ("this would be a separate plugin module, that we maybe ship by default or part of a moonshine bundle", Isabella 12-14, of moonshine''s editor in dittoCODE).'
   accept: 'A Go module folder (grammar + gopls + gofmt) dropped in ~/.dittocode/modules colours, checks and formats .go files in her installed exe.'
   progress: '12-14: row added.'
 - id: IDE-146

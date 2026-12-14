@@ -3,7 +3,6 @@ package ditto.ide.code
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import ditto.ide.code.languages.KotlinLanguage
 import toolkit.files.FilePath
 import toolkit.files.Preferences
 
@@ -36,7 +35,7 @@ object CodeFormat {
     }
 
     /** [language]'s formatter; null where it has none. */
-    fun formatterFor(language: Language): Formatter? = formatterOf(language)
+    fun formatterFor(language: Language): Formatter? = ditto.ide.LanguageModule.of(language)?.formatter(language)
 
     /** Where the choice is kept: the program's preferences or dittoCODE's ([ditto.ide.EditorSettings]). */
     private val preferences: Preferences? get() = ditto.ide.EditorSettings.store
@@ -58,7 +57,6 @@ object CodeFormat {
     fun chooseOnSave(value: Boolean) {
         onSave = value
         preferences?.write(ON_SAVE_KEY, value.toString())
-        if (value) formatterFor(KotlinLanguage)?.warm()
     }
 
     /** A part of the text, from [start] to just before [end], put as [text]. */
@@ -199,7 +197,7 @@ object CodeFormat {
 }
 
 /**
- * [language]'s formatter where it runs here; null where it has none. On the JVM every language's (ktlint, rustfmt and
- * clang-format among them); natively those that are common code, until the worker formats the rest (IDE-NATIVE-START-d).
+ * The formatter named [name] ([FormatterNames]) for [language], which runs on the JVM (ktlint, rustfmt, clang-format,
+ * Taplo): called directly in the JVM program, through the JVM part in the native one; null where it cannot run here.
  */
-internal expect fun formatterOf(language: Language): CodeFormat.Formatter?
+internal expect fun jvmFormatter(language: Language, name: String): CodeFormat.Formatter?

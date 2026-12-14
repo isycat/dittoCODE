@@ -1251,7 +1251,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val shown = remember(problems, misspelled) { if (misspelled.isEmpty()) problems else ditto.ide.code.anchoredMarks(problems.toList() + misspelled) }
         val scope = rememberCoroutineScope()
         // Its language's analysis, where it has one here: Kotlin's, Rust's, Slang's.
-        val analysis = remember(document, editor.language) { LanguageServices.analysisOf(document, documents, scope, marks) }
+        val analysis = remember(document, editor.language) { LanguageModule.of(editor.language)?.analysis(document, documents, scope, marks) }
         analysis?.Run()
         // TOML: a version catalog's names, or the keys and values of the file's JSON Schema, from schemas read already.
         val tomlCompletion = if (toml) remember(document) {
@@ -1453,13 +1453,8 @@ internal fun usagesText(count: Int): String = when (count) {
 
 
 /** The declarations of [editor]'s text as its language's own outline reads them, for File Structure; null for none. */
-internal fun outline(editor: CodeEditor): (suspend () -> List<StructureNode>)? = when (editor.language) {
-    MarkdownLanguage -> outlined(editor) { ditto.ide.markdown.MarkdownOutline.of(it) }
-    ditto.ide.code.languages.JsonLanguage -> outlined(editor) { ditto.ide.code.languages.DataOutlines.json(it) }
-    ditto.ide.code.languages.YamlLanguage -> outlined(editor) { ditto.ide.code.languages.DataOutlines.yaml(it) }
-    ditto.ide.code.languages.TomlLanguage -> outlined(editor) { ditto.ide.code.languages.DataOutlines.toml(it) }
-    else -> null
-}
+internal fun outline(editor: CodeEditor): (suspend () -> List<StructureNode>)? =
+    LanguageModule.of(editor.language)?.outline?.let { read -> outlined(editor, read) }
 
 /** [read] of [editor]'s text as it stands when asked, off the interface's thread. */
 private fun outlined(editor: CodeEditor, read: (String) -> List<StructureNode>): suspend () -> List<StructureNode> = {

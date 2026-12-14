@@ -1,13 +1,5 @@
 package ditto.ide.code
 
-import ditto.ide.code.languages.DelimitedLanguage
-import ditto.ide.code.languages.JsonLanguage
-import ditto.ide.code.languages.KotlinLanguage
-import ditto.ide.code.languages.MarkdownLanguage
-import ditto.ide.code.languages.RustLanguage
-import ditto.ide.code.languages.SlangLanguage
-import ditto.ide.code.languages.TomlLanguage
-import ditto.ide.code.languages.YamlLanguage
 
 /**
  * A language the code editor knows: how it reads and colours it ([lexer]), how a line comments out, which brackets pair
@@ -72,8 +64,8 @@ abstract class Language(
             override val quotes: String = ""
         }
 
-        /** Every language the code editor knows, plain text last. */
-        val all: List<Language> by lazy { listOf(SlangLanguage, KotlinLanguage, RustLanguage, JsonLanguage, YamlLanguage, TomlLanguage, MarkdownLanguage, DelimitedLanguage.CSV, DelimitedLanguage.TSV, PLAIN) }
+        /** Every language the code editor knows, its modules' ([ditto.ide.LanguageModule]), plain text last. */
+        val all: List<Language> by lazy { ditto.ide.LanguageModule.all.flatMap { it.languages } + PLAIN }
 
         /** The language a file named [name] is written in, by its extension; plain text for one none knows. */
         fun forFile(name: String): Language {
