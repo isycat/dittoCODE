@@ -33,7 +33,7 @@ blocks, lands and is built.
   model: opus
   spec: '"you need to fix the fact that double clicking the title bar now does nothing: idk if its a host failure or dittocode but it needs fixing and that behavior should come from host" (Isabella 12-14). Installed native ditto-ide.exe: a double-click on the tab bar''s empty part does nothing. The gesture is host code (toolkit-widgets WindowTabBar windowMoves, Win32TitleBar.toggleMaximised), shared by every program; the fix goes there. Test the cause before reporting it.'
   accept: 'Her installed exe, checked on a private desktop with a scratch home: a double-click on the empty tab bar maximises the window, a second puts it back; the maximise button and dragging the bar still work.'
-  progress: '12-14 13:00: cause being found on her PC (the maximise button and the gesture''s events tested in the native frame).'
+  progress: '12-14: cause tested: Windows ignores the posted SC_MAXIMIZE while the second press still holds the mouse capture (the button posts it after release, so it works). Host e703fe5 waits for WM_CAPTURECHANGED, then maximises or restores; checked on a private desktop in the host notes program. Host 0.20.2 published (909f01e); dittoCODE catalog raised. Not yet built: waits for the installed exe and a check there.'
 - id: IDE-135
   title: Dragging or hovering a pane splitter shows the pointer finger, not the resize arrows
   area: host
