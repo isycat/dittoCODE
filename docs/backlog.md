@@ -23,6 +23,17 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-136
+  title: Double-clicking the title bar maximises or restores the window, in the native exe
+  area: host
+  status: in progress
+  owner: 'title bar double-click thread (12-14)'
+  priority: P1
+  difficulty: 2
+  model: opus
+  spec: '"you need to fix the fact that double clicking the title bar now does nothing: idk if its a host failure or dittocode but it needs fixing and that behavior should come from host" (Isabella 12-14). Installed native ditto-ide.exe: a double-click on the tab bar''s empty part does nothing. The gesture is host code (toolkit-widgets WindowTabBar windowMoves, Win32TitleBar.toggleMaximised), shared by every program; the fix goes there. Test the cause before reporting it.'
+  accept: 'Her installed exe, checked on a private desktop with a scratch home: a double-click on the empty tab bar maximises the window, a second puts it back; the maximise button and dragging the bar still work.'
+  progress: '12-14 13:00: cause being found on her PC (the maximise button and the gesture''s events tested in the native frame).'
 - id: IDE-135
   title: Dragging or hovering a pane splitter shows the pointer finger, not the resize arrows
   area: host
