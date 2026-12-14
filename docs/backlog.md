@@ -26,7 +26,7 @@ blocks, lands and is built.
 - id: HOST-DOCUMENT-VIEWS
   title: Host - views of a document with Source / Split / Preview, drawn in the window or by a module's own process
   area: host
-  status: open
+  status: in-progress
   owner: 'language modules thread (12-14)'
   priority: P1
   difficulty: 5
@@ -34,7 +34,7 @@ blocks, lands and is built.
   deps: none
   spec: 'IDE-137 point (2), for every program and module on the host: a module offers views of a document; the host gives one Source / Split / Preview choice (Live where a view edits), and views-only documents (an image). A view is the module''s Compose code, or its own process drawing into a shared GPU picture with full-rate frames and raw input (the Doom bar in IDE-137).'
   accept: 'In the host''s notes program and in dittoCODE: a test module''s view in Source / Split / Preview; a test view process animating at the display rate keeps pace (frame times measured) and echoes held keys and raw mouse; killing it leaves the program running. Linux, Windows and macOS.'
-  progress: '12-14: row added.'
+  progress: '12-14: row added. In-window views and Source / Split / Preview in host df9a1e7 (0.23.1); dittoCODE''s Markdown and CSV on them (4a8fb3a). Left: views-only documents and process views.'
 - id: HOST-WEBVIEW
   title: Host - the system's web view (WebView2, WKWebView, WebKitGTK) as a view
   area: host
