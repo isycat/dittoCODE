@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-144 on 12-14), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-145 on 12-14), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,19 +23,31 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-145
+  title: HTML language module with Source, Split and Preview
+  area: ide
+  status: open
+  owner: 'language modules thread (12-14)'
+  priority: P1
+  difficulty: 4
+  model: opus
+  deps: IDE-137
+  spec: '"an html viewer should be able to do a source/split/preview editor etc." and "talking of which we need that html viewer" (Isabella 12-14). .html, .htm: colours, folding, problems (vscode-html-language-server), a formatter, and a preview drawn by a web engine in its own process into the view (IDE-137 point 2), so it proves the plugin way of drawing a view. Preview follows the source as it is typed; links open as the Markdown preview''s do.'
+  accept: 'Her installed exe: an .html file opens with Source / Split / Preview; Preview shows the page as her browser does (CSS, images, scripts), Split scrolls with the source; killing the preview process leaves the editor running.'
+  progress: '12-14: row added.'
 - id: IDE-137
   title: Each file type is one language module, and others can be added like plugins
   area: ide
-  status: open
+  status: in-progress
   owner: 'language modules thread (12-14)'
   priority: P1
   difficulty: 5
   model: opus
   deps: none
   files: 'ditto-ide/src/commonMain/kotlin/ditto/ide/code/Language.kt, code/languages/*, LanguageServices.kt, jvmMain DocumentAnalyses.kt, CodeFormat.{jvm,native}.kt, CodeDocuments.kt (Markdown and table views), a new language API module'
-  spec: '"do we have modular filetype support? like we need a single module that provides syntax highlighting logic (not colors, we have themes), advanced code resolution features, an optional default code formatter, and additional IDE support, e.g. render view for slang type stuff?" and "we''d like people to be able to load those like plugins, so we can support 3rd party development for languages" (Isabella 12-14). State 12-14 (d0d07e3): partly. Language.kt is one class per language for colouring (kinds of text, themes colour them), comments, brackets, indent and folding, but all in ditto-ide and listed by hand in Language.all; analysis is chosen by a `when` over Kotlin, Rust and Slang (DocumentAnalyses.kt), formatters by another `when` (CodeFormat.jvm.kt and .native.kt), and the Markdown preview and the CSV table view by `=== MarkdownLanguage` checks in CodeDocuments.kt; about 13 files outside the languages name a language. Java has no language at all (plain text). Nothing is loadable: the native exe links its modules at build time (host runEditor(modules)), the JVM finds EditorExtensions on its class path only. Design (proposed, waits for her OK before the refactor): (1) one LanguageModule API, published to repo.isycat.com, that gives a language''s files, editing rules, a lexer giving kinds of text (never colours), folding, and optionally its analysis (problems, colours, completion, usages, rename, refactorings), its default formatter, and views of a document (Markdown preview, CSV table, Slang render); (2) every language here becomes its own Gradle module on it, and the editor names no language (a check fails on one that does, as productFree); (3) plugins live in ~/.dittocode/languages/<name>/ and load at start in the native exe, in two kinds: a described language (TextMate grammar, editing rules, a language server and formatter to run as programs: VS Code''s model, any language, their crash never takes the editor down), and a Kotlin language module (a jar run in the JVM part through the module bridge, for analysis and formatting written in Kotlin). Views from third parties need code drawn in the window, which the native exe cannot load from a plugin: first-party views only until a later design.'
+  spec: '"do we have modular filetype support? like we need a single module that provides syntax highlighting logic (not colors, we have themes), advanced code resolution features, an optional default code formatter, and additional IDE support, e.g. render view for slang type stuff?" and "we''d like people to be able to load those like plugins, so we can support 3rd party development for languages" (Isabella 12-14). State 12-14 (d0d07e3): partly. Language.kt is one class per language for colouring (kinds of text, themes colour them), comments, brackets, indent and folding, but all in ditto-ide and listed by hand in Language.all; analysis is chosen by a `when` over Kotlin, Rust and Slang (DocumentAnalyses.kt), formatters by another `when` (CodeFormat.jvm.kt and .native.kt), and the Markdown preview and the CSV table view by `=== MarkdownLanguage` checks in CodeDocuments.kt; about 13 files outside the languages name a language. Java has no language at all (plain text). Nothing is loadable: the native exe links its modules at build time (host runEditor(modules)), the JVM finds EditorExtensions on its class path only. Design (12-14, revised after "uh no, not later, we need MD and slang to both be moved to this format. It needs to be part of the design" and "an html viewer should be able to do a source/split/preview editor etc."): (1) one LanguageModule API, published to repo.isycat.com: a language''s files, editing rules, a lexer giving kinds of text (never colours), folding, and optionally its analysis (problems, colours, completion, usages, rename, refactorings), its default formatter and its views. (2) Views: a module offers views of a document (a preview, a render); the editor gives every language with one the same Source / Split / Preview choice (Markdown''s bar today), and Live where the view edits. A view comes in one of two ways: drawn in the window by the module''s own Compose code (modules built into the exe: Markdown''s preview and live view, the CSV table), or drawn by the module''s own process into a shared GPU picture the editor shows, with pointer, keys and text input passed to it (any plugin, in any language: Slang''s render, an HTML preview through a web engine). The second keeps a plugin''s crash or GPU hang out of the editor (IDE-83''s rule). (3) Every language here becomes its own Gradle module on the API, Markdown and Slang first with their views; the editor names no language (a check fails on one that does, as productFree). (4) Plugins live in ~/.dittocode/languages/<name>/ and load at start in the native exe: a grammar, editing rules, and programs to run (language server, formatter, view process); or a Kotlin jar run in the JVM part through the module bridge for analysis written in Kotlin.'
   accept: 'The editor core names no language (check in everyBuildTests). Each of Kotlin, Java, Rust, Slang, JSON, YAML, TOML, CSV/TSV and Markdown is its own module and looks and behaves pixel-identical to before. A language folder dropped in ~/.dittocode/languages (grammar + server command, e.g. Go with gopls) colours, shows problems and formats in her installed native exe with no rebuild.'
-  progress: '12-14: row added; current state measured from the code (above); design sent to her for OK.'
+  progress: '12-14: row added; current state measured from the code (above). Design revised with views (her 16:13 replies), refactor started.'
 - id: IDE-138
   title: Makefiles language module
   area: ide
