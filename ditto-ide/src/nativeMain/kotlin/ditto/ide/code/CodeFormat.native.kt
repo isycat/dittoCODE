@@ -8,6 +8,7 @@ import ditto.ide.code.languages.RustLanguage
 import ditto.ide.code.languages.SlangLanguage
 import ditto.ide.code.languages.TomlLanguage
 import ditto.ide.code.languages.YamlLanguage
+import toolkit.files.FilePath
 
 // The formatters in common code run here; ktlint, rustfmt, clang-format and Taplo in the JVM the program starts inside
 // itself, as the JVM program runs them.
@@ -28,3 +29,12 @@ private val formatters = SharedMap<Language, JvmFormatter>()
 
 private fun jvmFormatter(language: Language, name: String): CodeFormat.Formatter? =
     formats?.let { service -> formatters.getOrPut(language) { JvmFormatter(it, name, service) } }
+
+/**
+ * The `.editorconfig` at [file] was saved: ktlint, in the JVM, reads it again where it has formatted, as the JVM program's
+ * does. A JVM not started has read none, so it is not started for this.
+ */
+internal fun editorConfigSaved(file: FilePath) {
+    val service = formats.takeIf { formatters[KotlinLanguage] != null } ?: return
+    kotlinx.coroutines.runBlocking { runCatching { service.editorConfigSaved(file.text) } }
+}

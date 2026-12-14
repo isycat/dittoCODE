@@ -8,6 +8,7 @@ import toolkit.ui.spell.SpellSession
 import toolkit.ui.spell.SpellWords
 import org.junit.jupiter.api.Assumptions
 import java.io.File
+import toolkit.files.filePath
 import org.junit.jupiter.api.Test
 import kotlin.test.assertTrue
 import toolkit.ui.spell.systemChecker
@@ -37,7 +38,7 @@ class DocsSpellingTest {
         Assumptions.assumeTrue(docs.isNotEmpty(), "the repository's docs")
 
         val started = System.nanoTime()
-        val project = ProjectWords.of(root.toPath())
+        val project = kotlinx.coroutines.runBlocking { ProjectWords.of(root.toPath().filePath) }
         val readMillis = (System.nanoTime() - started) / 1_000_000
         val session = SpellSession(checker).apply { addProjectWords(project) }
         val asked = HashMap<String, Boolean>()

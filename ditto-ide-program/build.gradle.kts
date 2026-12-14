@@ -44,6 +44,7 @@ kotlin {
 }
 
 // What the native program reads from beside itself: Toolkit Symbols (fonts/toolkit-symbols.ttf, from the host's widgets),
+// the spell checking's word lists (toolkit/ui/spell, from the same jar),
 // and the IDE's own files (ditto/ide: grammars, themes, icons, fonts, keys), which the JVM program reads from its jars.
 val symbolsFont: Configuration by configurations.creating {
     isCanBeConsumed = false
@@ -74,7 +75,7 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
                     into(directory.resolve("ditto/ide"))
                 }
                 operations.files.copy {
-                    font.get().forEach { from(operations.archives.zipTree(it)) { include("fonts/toolkit-symbols.ttf") } }
+                    font.get().forEach { from(operations.archives.zipTree(it)) { include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**") } }
                     into(directory)
                 }
             }

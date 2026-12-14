@@ -32,6 +32,9 @@ internal object JvmPart {
     /** The Java options of the JVM program's launcher, as its .cfg names them; none where the program carries none. */
     val options: List<String> get() = launch?.second?.options.orEmpty()
 
+    /** The JVM program's jars, as its .cfg names them, read without starting the JVM; none where the program carries none. */
+    val classPath: List<String> get() = launch?.second?.classPath.orEmpty()
+
     private val carried: Carried? by lazy {
         runBlocking {
             val (root, launch) = launch ?: return@runBlocking null

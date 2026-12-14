@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.isycat.editormodule.host.EditorProgram
 import com.isycat.editormodule.host.HostDocuments
+import ditto.ide.code.CodeThemes
 import ditto.ide.module.IdeCode
 import toolkit.appshell.PreferencesPage
 import toolkit.text.loc
@@ -50,23 +51,25 @@ fun ideProgram(
     colors = colors,
     directories = true,
     showsWarnings = true,
+    // No tab for the start: with a directory open the middle is bare, and with none open the start page is the window.
+    startTab = false,
     // Its first start asks which keys the person wants: dittoCODE's, or IntelliJ IDEA's or VS Code's as they ship.
     keyPresets = ditto.ide.keys.KeyPresets.forThisSystem,
     menu = { state -> listOf(MenuItem("Find in files…".loc, state.settings.keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, ditto.ide.code.CodeEditor.FIND_IN_FILES)), Icons.Search, enabled = state.workspace != null) { IdeCode.of(state.documentContext).projectFind.open(null) }) },
     pages = pages,
 ) { state -> if (state.workspace == null) StartPage(state, name, tagline, logo) else Empty() }
 
-/** A directory open with no file in front: the middle stays bare, with no line saying how to open a file (F12); the files are at its left. */
+/** A directory open with no file in front: the middle stays bare, in an empty code editor's colour, with no line saying how to open a file (F12); the files are at its left. */
 @Composable
 private fun Empty() {
-    Box(Modifier.fillMaxSize().background(Theme.colors.panel))
+    Box(Modifier.fillMaxSize().background(CodeThemes.current.palette.background))
 }
 
 /** With no directory open: open one, or one opened lately. */
 @Composable
 private fun StartPage(state: HostDocuments, name: String, tagline: () -> String, logo: @Composable (Dp) -> Unit) {
     val recent = state.recentDirectories
-    Box(Modifier.fillMaxSize().background(Theme.colors.panel), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(CodeThemes.current.palette.background), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 520.dp).padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 logo(40.dp)
