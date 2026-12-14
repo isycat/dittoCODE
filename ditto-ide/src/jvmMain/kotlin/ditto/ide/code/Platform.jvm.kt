@@ -32,4 +32,4 @@ internal actual fun warn(message: String) {
 internal actual fun installSystemSpelling() {
     toolkit.ui.spell.SpellChecking.installSystem()
 }
-internal actual val MatchGroup.span: IntRange get() = range
+actual val MatchGroup.span: IntRange get() = range

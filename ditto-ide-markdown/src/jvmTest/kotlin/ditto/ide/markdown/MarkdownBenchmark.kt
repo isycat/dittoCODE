@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test
  * down until the frame showing it is drawn, and Page Down and Up from the top. Runs only when asked: `-Pditto.ide.bench=true`.
  */
 class MarkdownBenchmark {
-    private val document = Path.of(System.getProperty("user.dir")).resolve("src/jvmTest/resources/conformance/editor.md").readText()
+    private val document = Fixtures.editor.resolve("conformance/editor.md").readText()
 
     private fun timesOf(samples: List<Long>): String {
         val sorted = samples.sorted()

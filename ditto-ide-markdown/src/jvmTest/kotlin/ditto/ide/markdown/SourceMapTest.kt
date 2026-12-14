@@ -101,7 +101,7 @@ class LiveReadingTest {
         val defined = "[a]: http://x\n\n\"Quote\"\n\nSee [a] and [b].\n\n> [b]: http://y\n\nhello\n"
         for (name in listOf("markdown/sample.md", "conformance/editor.md", "defined")) {
             val choices = if (name == "defined") pieces + listOf("[a]", "]:", ":") else pieces
-            val start = if (name == "defined") defined else resources.resolve(name).readText().replace("\r\n", "\n").let { if (name.contains("sample")) it.substringBefore("Text with a footnote") else it }
+            val start = if (name == "defined") defined else Fixtures.of(resources, name).readText().replace("\r\n", "\n").let { if (name.contains("sample")) it.substringBefore("Text with a footnote") else it }
             val editor = ditto.ide.code.CodeEditor(start, ditto.ide.markdown.MarkdownLanguage)
             val state = LiveState(editor)
             state.open()

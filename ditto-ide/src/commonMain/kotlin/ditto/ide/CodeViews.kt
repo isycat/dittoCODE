@@ -38,7 +38,7 @@ import toolkit.ui.Theme
  * What the code document's panel gives the views of its document (IDE-137): its keyboard focus, when to take the keys,
  * the keys the document hears first, its spelling and its context menu.
  */
-internal class CodePanel(
+class CodePanel(
     val documents: CodeDocuments,
     val document: CodeDocument,
     val focus: FocusRequester,
@@ -49,10 +49,10 @@ internal class CodePanel(
 )
 
 /** The panel a view of a code document is drawn in. */
-internal val LocalCodePanel = staticCompositionLocalOf<CodePanel> { error("a code document's view is drawn in its panel") }
+val LocalCodePanel = staticCompositionLocalOf<CodePanel> { error("a code document's view is drawn in its panel") }
 
 /** A view of a code document, with what dittoCODE's panel asks of it beyond the host's [DocumentView]. */
-internal interface CodeDocumentView : DocumentView {
+interface CodeDocumentView : DocumentView {
     /** Whether text is found in it with the source's Find (Ctrl+F); a view with a find of its own draws it itself. */
     val findsInSource: Boolean get() = false
 

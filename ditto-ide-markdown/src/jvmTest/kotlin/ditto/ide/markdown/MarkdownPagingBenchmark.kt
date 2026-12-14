@@ -29,7 +29,7 @@ import kotlin.io.path.readText
  */
 @OptIn(InternalComposeUiApi::class)
 class MarkdownPagingBenchmark {
-    private val document = Path.of(System.getProperty("user.dir")).resolve("src/jvmTest/resources/conformance/editor.md").readText()
+    private val document = Fixtures.editor.resolve("conformance/editor.md").readText()
 
     /** Prefetch requests, run after a frame until [deadline]. */
     private class BetweenFrames : PlatformPrefetchScheduler, PlatformPrefetchRequestScope {

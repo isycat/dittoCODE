@@ -40,7 +40,7 @@ internal fun IntArray.search(key: Int): Int {
 }
 
 /** The code point at [index] of [text]: a surrogate pair's whole, else the character (Java's String.codePointAt). */
-internal fun codePointAt(text: CharSequence, index: Int): Int {
+fun codePointAt(text: CharSequence, index: Int): Int {
     val high = text[index]
     if (high.isHighSurrogate() && index + 1 < text.length) {
         val low = text[index + 1]
@@ -50,7 +50,7 @@ internal fun codePointAt(text: CharSequence, index: Int): Int {
 }
 
 /** Appends code point [cp]: a surrogate pair past U+FFFF (Java's StringBuilder.appendCodePoint). */
-internal fun StringBuilder.appendCodePointOf(cp: Int): StringBuilder {
+fun StringBuilder.appendCodePointOf(cp: Int): StringBuilder {
     if (cp < 0x10000) return append(cp.toChar())
     val offset = cp - 0x10000
     return append((0xD800 + (offset shr 10)).toChar()).append((0xDC00 + (offset and 0x3FF)).toChar())
@@ -72,4 +72,4 @@ internal expect fun warn(message: String)
 internal expect fun installSystemSpelling()
 
 /** Where this group of a match lies in the text searched (`MatchGroup.range`, which every target here has but common code). */
-internal expect val MatchGroup.span: IntRange
+expect val MatchGroup.span: IntRange

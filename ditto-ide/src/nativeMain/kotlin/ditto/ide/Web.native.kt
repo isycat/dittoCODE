@@ -5,7 +5,7 @@ package ditto.ide
 import kotlin.native.identityHashCode
 import kotlin.native.ref.WeakReference
 
-internal actual class WeakKeyMap<K : Any, V : Any> actual constructor() {
+actual class WeakKeyMap<K : Any, V : Any> actual constructor() {
     private class Entry<K : Any, V : Any>(key: K, var value: V) {
         val key = WeakReference(key)
     }

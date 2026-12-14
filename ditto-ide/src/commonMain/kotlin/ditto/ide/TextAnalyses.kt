@@ -59,7 +59,7 @@ internal fun RunChecks(document: CodeDocument, marks: DocumentMarks, memory: Int
 }
 
 /** An analysis with nothing of its own beyond what it says: no keys, popups or status. */
-internal abstract class PlainAnalysis : DocumentAnalysis {
+abstract class PlainAnalysis : DocumentAnalysis {
     override fun key(event: KeyEvent): Boolean = false
     override fun typed(text: String) {}
     override fun closeCompletion() {}
@@ -72,7 +72,7 @@ internal abstract class PlainAnalysis : DocumentAnalysis {
 }
 
 /** An analysis whose completion is [completion]: a list of words, opened as one is typed or with Ctrl+Space. */
-internal abstract class WordsAnalysis(private val completion: WordCompletion) : PlainAnalysis() {
+abstract class WordsAnalysis(private val completion: WordCompletion) : PlainAnalysis() {
     @Composable
     protected fun RunCompletion() {
         LaunchedEffect(completion) { completion.follow() }

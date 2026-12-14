@@ -1,6 +1,6 @@
 package ditto.ide.code
 
-internal actual object Unicode {
+actual object Unicode {
     actual fun isMark(cp: Int): Boolean {
         val type = Character.getType(cp)
         return type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt() || type == Character.COMBINING_SPACING_MARK.toInt()

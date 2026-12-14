@@ -38,7 +38,7 @@ interface KeyView {
     fun command(editor: CodeEditor, id: String): Boolean = false
 }
 
-internal object CodeKeys {
+object CodeKeys {
     private val DOUBLE_CTRL = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd)
 
     /**

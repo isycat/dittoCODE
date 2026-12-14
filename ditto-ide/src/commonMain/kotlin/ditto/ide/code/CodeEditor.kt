@@ -407,7 +407,6 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
 
     /** The view of the editor that had the keyboard last, which commands run from a keymap scroll and page; null where none shows it. */
     var keyboardIn: KeyView? = null
-        internal set
 
     /** A short note shown under the primary caret, as IntelliJ's editor hints show, until the next key, click or change. */
     var hint: String? by mutableStateOf(null)

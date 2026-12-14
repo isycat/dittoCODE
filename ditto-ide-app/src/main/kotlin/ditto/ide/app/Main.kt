@@ -52,6 +52,7 @@ private const val OPENING_TIMINGS = "ide-opening-times.txt"
  */
 fun runIde(args: Array<String>, product: IdeProduct) {
     toolkit.files.Product.start(product.id, product.company)
+    ditto.ide.module.DittoLanguages.install()
     /** Prints, for `--timed`, how long after the process started a step of the start ended. */
     fun startStep(step: String) = println("${product.program} step $step: ${sinceStart()} ms")
     val timed = "--timed" in args

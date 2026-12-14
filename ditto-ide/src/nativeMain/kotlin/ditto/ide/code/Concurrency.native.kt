@@ -35,7 +35,7 @@ internal actual class Work(private val job: Deferred<Unit>) {
     actual fun await() = runBlocking { job.await() }
 }
 
-internal actual class SharedMap<K : Any, V : Any> actual constructor() : SynchronizedObject() {
+actual class SharedMap<K : Any, V : Any> actual constructor() : SynchronizedObject() {
     private val map = HashMap<K, V>()
 
     actual operator fun get(key: K): V? = synchronized(this) { map[key] }
@@ -74,7 +74,7 @@ internal actual fun restNanos(nanos: Long) {
     usleep((nanos / 1000).coerceIn(1, UInt.MAX_VALUE.toLong()).toUInt())
 }
 
-internal actual fun <T> parallelMap(count: Int, make: (Int) -> T): List<T> = when (count) {
+actual fun <T> parallelMap(count: Int, make: (Int) -> T): List<T> = when (count) {
     0 -> emptyList()
     1 -> listOf(make(0))
     else -> runBlocking { List(count) { i -> async(Dispatchers.Default) { make(i) } }.awaitAll() }

@@ -1,7 +1,7 @@
 package ditto.ide.code
 
 /** What the code view's shaping reads of Unicode: Java's Character and Bidi on the JVM, the same answers natively ([UnicodeTables]). */
-internal expect object Unicode {
+expect object Unicode {
     /** Whether [cp] is a mark: non-spacing, enclosing or spacing combining (Mn, Me, Mc). */
     fun isMark(cp: Int): Boolean
 

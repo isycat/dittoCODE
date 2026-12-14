@@ -1,5 +1,7 @@
 package ditto.ide.markdown.intellij
 
+import ditto.ide.markdown.Fixtures
+
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import ditto.ide.code.TextBuffer
@@ -22,7 +24,7 @@ class IntelliJMarkdownTest {
         val random = kotlin.random.Random(5)
         val pieces = listOf("a", " ", "\n", "\n\n", "```", "~~~", "- ", "1. ", "# ", "> ", "|", "===", "---", "    ", "*", "**", "`", "[x]", "<div>", "[a]: x", "\n---\n", "[link](x)", ": ")
         for (name in listOf("markdown/sample.md", "conformance/editor.md")) {
-            val buffer = TextBuffer(resources.resolve(name).readText().replace("\r\n", "\n"))
+            val buffer = TextBuffer(Fixtures.of(resources, name).readText().replace("\r\n", "\n"))
             val lexer = IntelliJMarkdownLexer(buffer)
             lexer.start
             repeat(300) { step ->
@@ -52,7 +54,7 @@ class IntelliJMarkdownTest {
     fun foldingInPartsFindsTheRegionsOfTheWhole() {
         val sample = resources.resolve("markdown/sample.md").readText().replace("\r\n", "\n")
         val folding = listOf("FoldingEdges.md", "FoldingEnd-fence.md", "FoldingEnd-list.md", "FoldingEnd-one.md", "FoldingEnd-two.md", "FoldingFront.md")
-            .map { resources.resolve("conformance/$it").readText().replace("\r\n", "\n") }
+            .map { Fixtures.editor.resolve("conformance/$it").readText().replace("\r\n", "\n") }
         val tricky = "```\ncode\n\n# Not a heading\n```\n\n- one\n\n  # in an item\n\n- two\n\nAfter\n\n<!-- TOC -->\n\n- [a](#a)\n\n<!-- TOC -->\n\n<pre>\n\nx\n</pre>\n\n[a]: http://x/a/long/address\n\nSee [a] and [b](http://long/address/here).\n\n> # quoted\n>\n> text\n\n## Two\n\nText\n\n### Three\n\nSetext\n===\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n"
         fun dump(regions: List<ditto.ide.code.FoldRegion>) = regions.sortedWith(compareBy({ it.start }, { it.end })).joinToString("\n")
         // Where a reading in parts could go another way than the whole: lines of spaces, front matter with blank lines,

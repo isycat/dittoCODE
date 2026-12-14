@@ -12,7 +12,7 @@ import ditto.ide.textmate.TextMateTheme
 import ditto.ide.textmate.ReadyGrammars
 
 /** The grammars languages without a lexer of their own read through, under a theme of kinds of text. */
-internal object KeyGrammars {
+object KeyGrammars {
     private val lock = SynchronizedObject()
 
     val registry by lazy { Grammars.installed.registry(TextMateTheme.create(emptyList())) }
