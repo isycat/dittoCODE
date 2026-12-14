@@ -3,7 +3,6 @@ package ditto.ide
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeKeyCommands
 import ditto.ide.code.StringManipulation
-import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.markdown.BarMenu
 import ditto.ide.markdown.MarkdownAction
 import ditto.ide.markdown.MarkdownEdits
@@ -49,15 +48,14 @@ object IdeKeys {
      * selection bar's and formatting keys (bold, italic, a link, headings and a task box, on the selection or the word at
      * the caret), then every code document's commands.
      */
-    fun actionsOf(document: CodeDocument): List<KeyAction> = markdownActions(document) + codeActions(document)
+    fun actionsOf(document: CodeDocument): List<KeyAction> = LanguageModule.of(document.editor.language)?.keyActions(document).orEmpty() + codeActions(document)
 
     /** A Markdown document's own keys, which come before the code editor's they may share (Ctrl+Shift+K is a link there). */
-    private fun markdownActions(document: CodeDocument): List<KeyAction> {
-        if (document.editor.language !== MarkdownLanguage) return emptyList()
-        val bar = document.bar
+    internal fun markdownActions(document: CodeDocument): List<KeyAction> {
+        val bar = ditto.ide.modules.MarkdownModule.bar(document)
         val editor = document.editor
         // While the bar is up (a selection in Live or Source), Alt and a letter press its buttons, before the keys of the text.
-        val up = { document.markdownMode != MarkdownMode.PREVIEW && bar.shows(editor) }
+        val up = { document.modes.let { it == null || it.sourceShown || it.shownView?.edits == true } && bar.shows(editor) }
         val barActions = MarkdownAction.entries.filter { it in BAR_FORMATS }.map { action ->
             KeyAction(of(MARKDOWN_BAR_KEYS, action.id), enabled = up) { MarkdownEdits.perform(editor, action) }
         } + BAR_MENUS.map { (id, menu) ->

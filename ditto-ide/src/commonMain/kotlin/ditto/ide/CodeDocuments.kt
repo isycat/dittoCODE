@@ -5,8 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.clickable
-import ditto.ide.table.DelimitedFormat
-import ditto.ide.table.TableState
+import com.isycat.editormodule.ui.DocumentModeBar
+import com.isycat.editormodule.ui.DocumentModeContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,9 +66,6 @@ import ditto.ide.code.altGraph
 import ditto.ide.code.FileLanguages
 import ditto.ide.code.Language
 import ditto.ide.code.CodeFormat
-import ditto.ide.code.languages.MarkdownLanguage
-import ditto.ide.markdown.MarkdownLive
-import ditto.ide.markdown.MarkdownView
 import toolkit.files.FilePath
 import toolkit.files.shown
 import kotlinx.coroutines.IO
@@ -96,8 +94,8 @@ class CodeDocument internal constructor(
     var hasErrors by mutableStateOf(false)
         internal set
 
-    /** What the Markdown selection bar over its text shows of the keyboard, and the menu it has open. */
-    val bar = ditto.ide.markdown.MarkdownBarState()
+    /** Whether Alt is held over its text, read from the keys that reach it: a selection bar then shows its buttons' keys. */
+    var altHeld by mutableStateOf(false)
 
     /** Its keys, as every host runs and lists them ([IdeKeys.actionsOf]), made once its language is known. */
     val keyActions: List<toolkit.appshell.keys.KeyAction> by lazy { IdeKeys.actionsOf(this) }
@@ -205,27 +203,33 @@ class CodeDocument internal constructor(
         editor.language = FileLanguages.shared.languageOf(file)
     }
 
-    /** How a Markdown file shows: Live (WYSIWYG) by default, or its source, or rendered. */
-    var markdownMode by mutableStateOf(MarkdownMode.LIVE)
-
-    /** A file of delimiter-separated values (CSV, TSV) as a table, made as it opens ([prepareTable]) or first shows; null for any other file. */
-    val table: TableState?
+    /**
+     * How it can show besides its source, as its language's module has it (Markdown live or rendered, a CSV file as a
+     * table), and what shows now; null where it shows only its source. Made again as its language changes.
+     */
+    val modes: com.isycat.editormodule.ui.DocumentModes?
         get() {
-            prepareTable()
-            return madeTable
+            val language = editor.language
+            if (language !== modesLanguage) {
+                modesLanguage = language
+                madeModes = LanguageModule.of(language)?.modes(this)
+            }
+            return madeModes
         }
+    private var modesLanguage: Language? = null
+    private var madeModes: com.isycat.editormodule.ui.DocumentModes? = null
 
-    /** Finds a table's records, where it is one: as the file opens, on the thread the host opens files on, so its first frame need not. */
-    fun prepareTable() {
-        if (tableMade || !DelimitedFormat.isTable(file.name)) return
-        tableMade = true
-        madeTable = TableState(editor, file.name)
+    /** What [key]'s module keeps for it, made the first time it is asked for; closed with it where it is [AutoCloseable]. */
+    fun <T> data(key: DocumentData<T>): T {
+        if (key in kept) @Suppress("UNCHECKED_CAST") return kept[key] as T
+        return key.make(this).also { kept[key] = it }
     }
-    private var madeTable: TableState? = null
-    private var tableMade = false
+    private val kept = HashMap<DocumentData<*>, Any?>()
 
-    /** Whether a table's file shows as its table (by default) or its text. */
-    var tableShown by mutableStateOf(true)
+    /** Lets the module of its file's own language read it ahead, as it opens on the thread the host opens files on, so its first frame need not. */
+    fun prepare() {
+        LanguageModule.of(Language.forFile(file.name))?.prepare(this)
+    }
 
     /** What its file holds, as lines: those of its text as it was read or written, shared with its text where they are still the same. */
     internal var savedText: SavedText by mutableStateOf(if (text === saved) SavedText(editor.buffer.snapshot(), editor.buffer.length) else SavedText.of(saved))
@@ -314,7 +318,7 @@ class CodeDocument internal constructor(
     /** Lets go of it, dropping any text it has unsaved, as its tab closes. */
     fun close() {
         documents.close(this)
-        madeTable?.close()
+        kept.values.forEach { (it as? AutoCloseable)?.close() }
         editor.close()
     }
 }
@@ -587,7 +591,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             val path = if (wanted.startsWith(root)) wanted.relativeTo(root) else wanted.shown
             // Its text as read is what is saved: the lines of one are those of the other, `\r\n` or not.
             CodeDocument(this, path, read.text, read.text, wanted, read.encoding, readOnly = readOnly).also {
-                it.prepareTable()
+                it.prepare()
                 documents += it
                 watched[it] = stamp
             }
@@ -955,12 +959,6 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
          */
         const val MAX_BYTES = 100L shl 20
 
-        /**
-         * The largest table (CSV, TSV) it opens: a table is read in place, its records found by line, at about four
-         * times its size in memory (100 MB measured at 407 MB).
-         */
-        const val MAX_TABLE_BYTES = 256L shl 20
-
         /** How often files open that are no assets are looked at for a change on disk. */
         const val POLL_MILLIS = 1000L
 
@@ -970,7 +968,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         /** Why [file] is too large to open (as "120 MB"), or null where it is not. */
         fun tooLarge(file: FilePath): String? {
             val size = Disk.size(file)
-            val most = if (ditto.ide.table.DelimitedFormat.isTable(file.name)) MAX_TABLE_BYTES else MAX_BYTES
+            val most = LanguageModule.all.firstNotNullOfOrNull { it.largestFile(file.name) } ?: MAX_BYTES
             return if (size > most) "${size shr 20} MB, larger than the ${most shr 20} MB the code editor opens" else null
         }
 
@@ -1046,13 +1044,14 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
 /**
  * A text file open: its code, and where the caret is. Its tab names it and marks it unsaved, and Ctrl+S saves it, so
- * no bar above it says so again; Markdown alone has one, for how it shows: as written, live or rendered.
+ * no bar above it says so again; a document whose language shows it other ways too (Markdown live or rendered, a
+ * table) has one, the host's, for which shows.
  */
 @Composable
 fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier: Modifier = Modifier) {
     val editor = document.editor
     val focus = remember(document) { FocusRequester() }
-    LaunchedEffect(document) { OpenTrail.step("panel shown as ${document.markdownMode.name.lowercase()}", document.file.name) }
+    LaunchedEffect(document) { OpenTrail.step("panel shown as ${document.modes?.shownView?.name?.lowercase() ?: "source"}", document.file.name) }
     // Brought forward to take the keys, its view takes them, once its focus node is made (CodeView, MarkdownLive).
     // Its count read whether it takes them or not, so a later call to take them ([CodeDocument.takeKeyboard]) is seen.
     val reveals = document.reveals
@@ -1063,72 +1062,19 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
     DisposableEffect(document) { onDispose { documents.autoSave(document, inBackground = true) } }
     Column(modifier.background(Theme.colors.panel).onFocusChanged {
         if (it.hasFocus) documents.focused(document) else {
-            document.bar.altHeld = false
+            document.altHeld = false
             documents.autoSave(document, inBackground = true)
         }
     }) {
-        if (editor.language === MarkdownLanguage) Row(
-            Modifier.fillMaxWidth().height(DOCUMENT_TOOLBAR_HEIGHT).background(Theme.colors.window).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LabelledIconButton(Icons.Code, "Source".loc, "Edit the Markdown as it is written".loc, selected = document.markdownMode == MarkdownMode.SOURCE) { document.markdownMode = MarkdownMode.SOURCE }
-            LabelledIconButton(Icons.Font, "Live".loc, "Edit it as it reads: rendered, its markup showing only where the caret is".loc, selected = document.markdownMode == MarkdownMode.LIVE) { document.markdownMode = MarkdownMode.LIVE }
-            LabelledIconButton(Icons.Eye, "Preview".loc, "See it rendered, as VS Code's preview renders it".loc, selected = document.markdownMode == MarkdownMode.PREVIEW) { document.markdownMode = MarkdownMode.PREVIEW }
-        }
-        val table = document.table
-        val tableWork = rememberCoroutineScope()
-        if (table != null) Row(
-            Modifier.fillMaxWidth().height(DOCUMENT_TOOLBAR_HEIGHT).background(Theme.colors.window).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LabelledIconButton(Icons.Grid, "Table".loc, "See and edit it as a table of cells".loc, selected = document.tableShown) {
-                if (!document.tableShown) {
-                    table.followCaret()
-                    document.tableShown = true
-                    document.takeKeyboard()
-                }
-            }
-            LabelledIconButton(Icons.Code, "Source".loc, "Edit it as it is written".loc, selected = !document.tableShown) {
-                if (document.tableShown) {
-                    table.stopEditing(commit = true)
-                    table.placeCaret()
-                    document.tableShown = false
-                    document.takeKeyboard()
-                }
-            }
-            if (document.tableShown) {
-                Spacer(Modifier.width(12.dp))
-                IconButton(Icons.Search, "Find and replace in the cells (Ctrl+F, Ctrl+R)".loc, selected = table.findShown) { table.showFind(!table.findShown) }
-                IconButton(Icons.Filter, "Filter the rows by their columns' values".loc, selected = table.filtering) {
-                    table.filtering = !table.filtering
-                    if (!table.filtering) table.filters.clear()
-                }
-                Spacer(Modifier.width(8.dp))
-                toolkit.ui.Checkbox(table.header, { table.header = it })
-                Spacer(Modifier.width(6.dp))
-                Label("First row names the columns".loc, Modifier.clickable { table.header = !table.header }, style = Theme.type.small, color = Theme.colors.textSecondary)
-                Spacer(Modifier.width(12.dp))
-                IconButton(Icons.Plus, "Add a row below (Alt+Insert)".loc, enabled = !editor.readOnly) { table.addRow(); focus.requestFocus() }
-                IconButton(Icons.Trash, "Delete the selected rows (Ctrl+Delete)".loc, enabled = !editor.readOnly) { table.deleteRows(); focus.requestFocus() }
-                toolkit.ui.MenuButton(Icons.Grid, "Columns".loc, "Add or delete columns".loc) {
-                    listOf(
-                        toolkit.ui.MenuItem("Add a column to the right".loc, shortcut = "Alt+Shift+Insert", enabled = !editor.readOnly) { tableWork.launch { table.addColumn() }; focus.requestFocus() },
-                        toolkit.ui.MenuItem("Delete the selected columns".loc, shortcut = "Ctrl+Shift+Delete", enabled = !editor.readOnly) { tableWork.launch { table.deleteColumns() }; focus.requestFocus() },
-                    )
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            toolkit.ui.MenuButton(Icons.Settings, table.format.name, "How the values are separated".loc) {
-                DelimitedFormat.CHOICES.map { (format, name) -> toolkit.ui.MenuItem(name, checked = table.format == format) { table.chooseFormat(format) } }
-            }
-        }
+        val modes = document.modes
+        val module = LanguageModule.of(document.editor.language)
         CodeThemes.ensureLoaded()
         // The formatter made ready while the file is read, where saving formats it.
         if (CodeFormat.onSave) CodeFormat.formatterFor(editor.language)?.let { LaunchedEffect(Unit) { it.warm() } }
         // Alt held shows the selection bar's keys on its buttons; read from the keys that reach the text, and let go of with the keyboard.
-        if (editor.language === MarkdownLanguage) DisposableEffect(document) { onDispose { document.bar.altHeld = false } }
+        DisposableEffect(document) { onDispose { document.altHeld = false } }
         val onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
-            if (editor.language === MarkdownLanguage) document.bar.altHeld = event.isAltPressed
+            document.altHeld = event.isAltPressed
             val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
             val chord = chordOf(event)
             // Reformat Code as IntelliJ binds it: Ctrl+Alt+L, Cmd+Option+L; not AltGr+L, which types on some keyboards.
@@ -1190,9 +1136,10 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val problems = marks.problems
         val shown = remember(problems, misspelled) { if (misspelled.isEmpty()) problems else ditto.ide.code.anchoredMarks(problems.toList() + misspelled) }
         analysis?.Run()
-        val markdown = if (editor.language === MarkdownLanguage) document.markdownMode else MarkdownMode.SOURCE
+        val shownView = modes?.shownView as? CodeDocumentView
         val find = remember(document) { FindState(editor) }
-        val searchable = markdown == MarkdownMode.SOURCE && !(table != null && document.tableShown)
+        // Find reads the source: where the source or a view that finds in it shows.
+        val searchable = modes == null || modes.sourceShown || shownView?.findsInSource == true
         androidx.compose.runtime.SideEffect {
             editor.keymapCommands = documents.host.keys?.keymapCommands.orEmpty()
             find.keys = documents.host.keys?.let { keys -> { id, event -> chordOf(event)?.let { keys.runsCode(id, it) } == true } }
@@ -1216,54 +1163,32 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 offered = { analysis?.offered },
             )
         }
-        val tableShown = table != null && document.tableShown
-        if (markdown == MarkdownMode.SOURCE && !tableShown) FindBar(find, editor) { focus.requestFocus() }
-        if (tableShown) ditto.ide.table.TableFindBar(table!!) { focus.requestFocus() }
-        ProjectFindPopup(documents.projectFind)
-        FindUsagesPopup(documents.usages)
-        documents.symbols?.let { GoToSymbolPopup(it) }
-        FileStructurePopup(documents.structure)
-        if (tableShown) ditto.ide.table.TableView(table!!, CodeThemes.current, Modifier.weight(1f), focusRequester = focus, takeKeys = takeKeys) { event ->
-            // Saving is the document's; every other key is the table's, the text's own keys being for its source.
-            val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
-            if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S && !document.untitled) {
-                documents.saveSoon(document)
-                true
-            } else {
-                false
+        val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request)
+        CompositionLocalProvider(LocalCodePanel provides panel) {
+            if (modes != null) DocumentModeBar(modes) { module?.run { BarEnd(document) } }
+            if (searchable && (modes == null || modes.sourceShown)) FindBar(find, editor) { focus.requestFocus() }
+            ProjectFindPopup(documents.projectFind)
+            FindUsagesPopup(documents.usages)
+            documents.symbols?.let { GoToSymbolPopup(it) }
+            FileStructurePopup(documents.structure)
+            val source: @Composable (Modifier) -> Unit = { sourceModifier ->
+                CodeView(
+                    editor, CodeThemes.current, sourceModifier, marks = shown, hints = marks.hints, stripes = marks.stripes,
+                    visions = marks.visions, onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
+                    bulb = analysis?.bulb, onBulb = { analysis?.onBulb() }, onBlur = { analysis?.onBlur() }, focusRequester = focus, takeKeys = takeKeys,
+                    onKey = { event -> analysis?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
+                    onTyped = { typed -> analysis?.typed(typed) },
+                    onGoTo = analysis?.let { a -> (a.goToDefinition ?: a.followLink)?.let { go -> { place -> a.closeCompletion(); go(place) } } },
+                    documentation = analysis?.documentation,
+                    linkable = analysis?.linkable,
+                    linkAt = analysis?.linkAt,
+                    onContextMenu = spellMenu::request,
+                ) { layout -> analysis?.Popups(layout) }
             }
-        }
-        else when (markdown) {
-            MarkdownMode.PREVIEW -> {
-                // Read the revision so external changes re-render.
-                editor.revision
-                MarkdownView(editor.text, CodeThemes.current, Modifier.weight(1f), base = document.file.parent) { link -> documents.follow(document, link) }
-            }
-            MarkdownMode.LIVE -> MarkdownLive(
-                editor, CodeThemes.current, Modifier.weight(1f), base = document.file.parent, onLink = { link -> documents.follow(document, link) },
-                focusRequester = focus, takeKeys = takeKeys, onKey = onKey, spelling = spelling, onContextMenu = spellMenu::request,
-                overlay = { layout -> ditto.ide.markdown.MarkdownSelectionBar(editor, layout, focus, document.bar, { documents.host.keys?.ofBar(document, it) }) { documents.host.keys?.of(document, it) } },
-            )
-            MarkdownMode.SOURCE -> CodeView(
-                editor, CodeThemes.current, Modifier.weight(1f), marks = shown, hints = marks.hints, stripes = marks.stripes,
-                visions = marks.visions, onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
-                bulb = analysis?.bulb, onBulb = { analysis?.onBulb() }, onBlur = { analysis?.onBlur() }, focusRequester = focus, takeKeys = takeKeys,
-                onKey = { event -> analysis?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
-                onTyped = { typed -> analysis?.typed(typed) },
-                onGoTo = analysis?.let { a -> (a.goToDefinition ?: a.followLink)?.let { go -> { place -> a.closeCompletion(); go(place) } } },
-                documentation = analysis?.documentation,
-                linkable = analysis?.linkable,
-                linkAt = analysis?.linkAt,
-                onContextMenu = spellMenu::request,
-            ) { layout ->
-                analysis?.Popups(layout)
-                if (markdown == MarkdownMode.SOURCE && editor.language === MarkdownLanguage) ditto.ide.markdown.MarkdownSelectionBar(editor, layout, focus, document.bar, { documents.host.keys?.ofBar(document, it) }) { documents.host.keys?.of(document, it) }
-            }
-        }
+            if (modes != null) DocumentModeContent(modes, Modifier.weight(1f), source) else source(Modifier.weight(1f))
         val caret = editor.primary.caret
         Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (tableShown) ditto.ide.table.TableStatus(table!!)
-            else Label("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
+            if (shownView?.Status() != true) Label("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
             analysis?.Status()
             if (editor.selections.size > 1) {
                 Spacer(Modifier.width(10.dp))
@@ -1277,12 +1202,10 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             Spacer(Modifier.width(9.dp))
             val language = editor.language
             LanguageStatus(LanguageModule.of(language)?.nameIn(language, document.file.name) ?: language.displayName, language, document.languageChosen, document.file, document::chooseLanguage)
+            }
         }
     }
 }
-
-/** Markdown document mode: source, live (WYSIWYG) or preview. */
-enum class MarkdownMode { SOURCE, LIVE, PREVIEW }
 
 
 /** What IntelliJ's code vision says of [count] usages: "no usages", "1 usage", "4 usages". */

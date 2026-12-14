@@ -85,8 +85,8 @@ enum class BarMenu { EMOJI, SIZE, LIST }
  * What the bar of a document shows beyond its text: whether Alt is held, which makes each button show its key, and
  * which menu is open, which keys open as well as clicks. Kept with the document, since the keys come from outside the bar.
  */
-class MarkdownBarState {
-    var altHeld by mutableStateOf(false)
+class MarkdownBarState(private val alt: () -> Boolean) {
+    val altHeld: Boolean get() = alt()
     var menu by mutableStateOf<BarMenu?>(null)
 
     /** Whether the bar is up for [editor]: one selection, with text in it, in a text that can be edited. */

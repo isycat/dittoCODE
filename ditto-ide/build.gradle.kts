@@ -60,6 +60,8 @@ kotlin {
             implementation(libs.atomicfu)
             // The services whose part runs in another runtime (KotlinAnalyses): their calls as messages.
             implementation(libs.editor.module.api)
+            // Views of a document and their Source / Split / Preview choice, the host's for every program (IDE-137).
+            api(libs.editor.module.api.ui)
             // The language servers and tools it starts and talks to (ChildProcess); what a native program opens for the
             // person outside itself (a document's links).
             implementation(libs.toolkit.shell)
