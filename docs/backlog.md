@@ -48,14 +48,14 @@ blocks, lands and is built.
 - id: IDE-134
   title: The line marking the tab in front lies on its left edge, and the home tab is narrower
   area: host
-  status: pushed
+  status: done
   owner: 'tab edge thread (12-14)'
   priority: P1
   difficulty: 1
   model: opus
   spec: '"Our host selected tab highlight must be changed like this, with the colored line against the left edge, so as to not waste space. This also allows us to narrow the home icon, also in host code" (Isabella 12-14, with dittoCAD mock-ups). In the host''s shared tab bar (toolkit-widgets TabBar), so every program on the host takes it.'
   accept: 'Her installed exe: the accent line runs up the left edge of the tab in front and round its top corner; the home tab is its icon with even space either side; nothing else in the window changes.'
-  progress: '12-14: host 2f44cd5 (home tab 56 to 38 dp, document icon 12 dp from the edge, was 21; host picture test differs only in the tab row). Host 0.19.4, dittoCODE db517a6. Built: installed on her PC 12-14 02:31 (exe db517a60), checked on a private desktop with a scratch home: line on the left edge round the corner, home tab 58 px at 150% (38.7 dp), icon centred. 12-14 01:50Z she rejected the line bending round the corner ("a fat candy cane"): a straight line cut off by the corner instead, host b59e4da, published 0.20.1, raised here.'
+  progress: '12-14: host 2f44cd5 (home tab 56 to 38 dp, document icon 12 dp from the edge, was 21; host picture test differs only in the tab row). Host 0.19.4, dittoCODE db517a6. Built: installed on her PC 12-14 02:31 (exe db517a60), checked on a private desktop with a scratch home: line on the left edge round the corner, home tab 58 px at 150% (38.7 dp), icon centred. 12-14 01:50Z she rejected the line bending round the corner ("a fat candy cane"): a straight line cut off by the corner instead, host b59e4da, published 0.20.1, raised here. Built: installed on her PC 12-14 13:54 her time (exe 9a72b5ab), checked zoomed in on a private desktop: a straight 3 px bar (150%), top cut at a slant by the corner, no accent along the top.'
 - id: IDE-133
   title: The splash and the window come sooner, cold starts above all
   area: ide
