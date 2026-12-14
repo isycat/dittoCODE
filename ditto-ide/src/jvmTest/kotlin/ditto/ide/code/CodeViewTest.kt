@@ -1,5 +1,7 @@
 package ditto.ide.code
 
+import ditto.ide.markdown.MarkdownLinks
+
 import ditto.ide.code.languages.SlangLanguage
 import java.awt.event.KeyEvent.CTRL_DOWN_MASK
 import java.awt.event.KeyEvent.SHIFT_DOWN_MASK
@@ -194,7 +196,7 @@ class CodeViewTest {
     @Test
     fun markdownWrapsAtTheViewsWidthAndCaretsAndClicksAgree() {
         val paragraph = (1..40).joinToString(" ") { "word$it" }
-        val editor = CodeEditor("# Notes\n\n$paragraph\n\nend\n", ditto.ide.code.languages.MarkdownLanguage)
+        val editor = CodeEditor("# Notes\n\n$paragraph\n\nend\n", ditto.ide.markdown.MarkdownLanguage)
         CodeScene(editor, width = 700, height = 400).use { scene ->
             val image = scene.render()
             CodeScene.captures?.let { scene.save(image, it.resolve("code-view-markdown-wrapped.png")) }
@@ -219,7 +221,7 @@ class CodeViewTest {
     @Test
     fun aFoldedLineWrapsAsTheLinesRoundItAndCaretsAndClicksAgreeOnIt() {
         val paragraph = "Read the [guide](https://example.com/a/rather/long/address/to/fold/away) first, then " + (1..40).joinToString(" ") { "word$it" }
-        val editor = CodeEditor("# Notes\n\n$paragraph\n\nend\n", ditto.ide.code.languages.MarkdownLanguage)
+        val editor = CodeEditor("# Notes\n\n$paragraph\n\nend\n", ditto.ide.markdown.MarkdownLanguage)
         CodeScene(editor, width = 520, height = 400).use { scene ->
             // The link's address folds as the folds are found, as IntelliJ folds it at first.
             scene.renderUntil("the link's address folded") { editor.folds.all.any { it.collapsed } }
@@ -288,7 +290,7 @@ class CodeViewTest {
     @Test
     fun ctrlHeldOverAMarkdownLinkShowsItWholeAsALinkWithTheHand() {
         val text = "Read [the docs](https://example.com) now.\n"
-        val editor = CodeEditor(text, ditto.ide.code.languages.MarkdownLanguage)
+        val editor = CodeEditor(text, ditto.ide.markdown.MarkdownLanguage)
         val goneTo = ArrayList<Place>()
         lateinit var layout: CodeLayoutInfo
         CodeScene(editor, width = 700, height = 200, content = { focus ->

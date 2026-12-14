@@ -1,5 +1,7 @@
 package ditto.ide
 
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.runtime.Composable
 import ditto.ide.code.CodeFormat
 import ditto.ide.code.Language
 import ditto.ide.modules.builtInModules
@@ -18,7 +20,26 @@ abstract class LanguageModule(vararg languages: Language) {
     open fun formatter(language: Language): CodeFormat.Formatter? = null
 
     /** [document]'s analysis; null where the language has none here. Its problems and hints go to [marks]. */
-    internal open fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? = null
+    open fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? = null
+
+    /** How [document] can show besides its source, and what it shows first; null where it shows only its source. */
+    open fun modes(document: CodeDocument): com.isycat.editormodule.ui.DocumentModes? = null
+
+    /** Its languages' own keys, for the keys page: declared there before any of its documents opens. */
+    open val keys: List<toolkit.appshell.keys.KeyDeclaration> get() = emptyList()
+
+    /** [document]'s own keys, heard before the code editor's (Markdown's formatting keys), of those it declares in [keys]. */
+    open fun keyActions(document: CodeDocument): List<toolkit.appshell.keys.KeyAction> = emptyList()
+
+    /** Reads ahead what [document] shows first, as it opens off the UI thread (a table's records); [document]'s file is one of its languages'. */
+    open fun prepare(document: CodeDocument) {}
+
+    /** The largest file named [fileName] it opens, where that is not the editor's own ([CodeDocuments.MAX_BYTES]); null where it is. */
+    open fun largestFile(fileName: String): Long? = null
+
+    /** What the bar over [document] shows at its right end, after its views' tools (a table's separator). */
+    @Composable
+    open fun RowScope.BarEnd(document: CodeDocument) {}
 
     /** What the status bar calls [language] in a file named [fileName]: a dialect's own name where the file is one. */
     open fun nameIn(language: Language, fileName: String): String = language.displayName
@@ -27,10 +48,29 @@ abstract class LanguageModule(vararg languages: Language) {
     open val outline: ((String) -> List<StructureNode>)? get() = null
 
     companion object {
-        /** Every module the editor has, in the order the language picker lists their languages. */
-        val all: List<LanguageModule> by lazy { builtInModules() }
+        private var given: List<LanguageModule>? = null
+        private var read = false
+
+        /**
+         * Gives the editor [modules] besides its own, as the program is built with them (Markdown, in its own build
+         * module): before any language is read, as the program starts. Given again, the same modules change nothing.
+         */
+        fun install(modules: List<LanguageModule>) {
+            if (given == modules) return
+            check(!read) { "language modules are installed before any language is read" }
+            given = modules
+        }
+
+        /** Every module the editor has, in the order the language picker lists their languages: its own, then those [install]ed. */
+        val all: List<LanguageModule> by lazy {
+            read = true
+            builtInModules() + given.orEmpty()
+        }
 
         /** The module that brings [language]; null for plain text. */
         fun of(language: Language): LanguageModule? = all.firstOrNull { language in it.languages }
     }
 }
+
+/** What a module keeps for each document, made by [make] the first time the document is asked for it ([CodeDocument.data]). */
+class DocumentData<T>(val make: (CodeDocument) -> T)

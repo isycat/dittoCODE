@@ -3,7 +3,7 @@ package ditto.ide.code
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
-import ditto.ide.code.languages.MarkdownLanguage
+import ditto.ide.markdown.MarkdownLanguage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import toolkit.ui.spell.SpellChecker

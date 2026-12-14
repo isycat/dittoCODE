@@ -24,7 +24,7 @@ internal expect class Work {
 }
 
 /** A map many threads read and fill, each key's value made once ([getOrPut]). */
-internal expect class SharedMap<K : Any, V : Any>() {
+expect class SharedMap<K : Any, V : Any>() {
     operator fun get(key: K): V?
 
     operator fun set(key: K, value: V)
@@ -62,7 +62,7 @@ internal expect fun fairLock(): ReentrantLock
 internal expect fun restNanos(nanos: Long)
 
 /** [make] of 0 until [count], made on as many of the machine's cores as it has, in order. */
-internal expect fun <T> parallelMap(count: Int, make: (Int) -> T): List<T>
+expect fun <T> parallelMap(count: Int, make: (Int) -> T): List<T>
 
 /** This program's process id, as a language server is told it (it ends once this process has). */
 internal expect fun ownProcessId(): Long

@@ -3,7 +3,7 @@ package ditto.ide.code
 import org.jetbrains.skia.shaper.IcuBidiRunIterator
 
 // Java's answers from UnicodeTables; the embedding levels by ICU's bidi algorithm (Skia's), which Java's Bidi follows too.
-internal actual object Unicode {
+actual object Unicode {
     actual fun isMark(cp: Int): Boolean = inRanges(UnicodeTables.MARKS, cp)
 
     // Java's isWhitespace: a space, line or paragraph separator other than the no-break ones, or a tab, line feed, vertical

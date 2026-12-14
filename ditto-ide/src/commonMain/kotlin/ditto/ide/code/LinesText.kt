@@ -8,7 +8,7 @@ import kotlinx.coroutines.ensureActive
  * line by search. Not for more than one thread at a time. Where [job] is given, a read made once it is cancelled throws
  * [kotlinx.coroutines.CancellationException], so a pass over a text that has changed since stops where it is.
  */
-class LinesText private constructor(internal val lines: List<String>, override val length: Int, private val job: kotlinx.coroutines.Job?, given: IntArray?) : CharSequence {
+class LinesText private constructor(val lines: List<String>, override val length: Int, private val job: kotlinx.coroutines.Job?, given: IntArray?) : CharSequence {
     constructor(lines: List<String>, length: Int, job: kotlinx.coroutines.Job? = null) : this(lines, length, job, null)
 
     // A text buffer's snapshot: read a packed block at a time, its lines' lengths read without a string made for each.
@@ -78,13 +78,13 @@ class LinesText private constructor(internal val lines: List<String>, override v
     override fun toString(): String = joined(lines, length)
 
     /** Throws [kotlinx.coroutines.CancellationException] once [job] is cancelled: for readers of [lines] on other threads. */
-    internal fun ensureActive() {
+    fun ensureActive() {
         job?.ensureActive()
     }
 }
 
 /** Where each line of [text] starts: a [LinesText]'s own, else counted. */
-internal fun lineStarts(text: CharSequence): IntArray {
+fun lineStarts(text: CharSequence): IntArray {
     if (text is LinesText) return text.starts
     var count = 1
     for (i in 0 until text.length) if (text[i] == '\n') count++

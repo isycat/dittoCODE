@@ -239,9 +239,11 @@ class IdeWindowTest {
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             workspace.open(tenets)
             val document = assertNotNull(workspace.front)
-            for (mode in ditto.ide.MarkdownMode.entries) {
+            val modes = assertNotNull(document.modes)
+            val each = listOf(com.isycat.editormodule.ui.DocumentMode.Source, com.isycat.editormodule.ui.DocumentMode.Split) + modes.views.map { com.isycat.editormodule.ui.DocumentMode.View(it) }
+            for (mode in each) {
                 val started = System.nanoTime()
-                document.markdownMode = mode
+                modes.choose(mode)
                 scene.frames(5)
                 for (at in listOf(0, text.indexOf("Offshape"), text.indexOf("![lazy"), text.length)) {
                     document.editor.selectOne(document.editor.buffer.placeOf(at))

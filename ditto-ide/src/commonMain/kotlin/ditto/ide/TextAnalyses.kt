@@ -1,5 +1,6 @@
 package ditto.ide
 
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -58,7 +59,7 @@ internal fun RunChecks(document: CodeDocument, marks: DocumentMarks, memory: Int
 }
 
 /** An analysis with nothing of its own beyond what it says: no keys, popups or status. */
-internal abstract class PlainAnalysis : DocumentAnalysis {
+abstract class PlainAnalysis : DocumentAnalysis {
     override fun key(event: KeyEvent): Boolean = false
     override fun typed(text: String) {}
     override fun closeCompletion() {}
@@ -71,7 +72,7 @@ internal abstract class PlainAnalysis : DocumentAnalysis {
 }
 
 /** An analysis whose completion is [completion]: a list of words, opened as one is typed or with Ctrl+Space. */
-internal abstract class WordsAnalysis(private val completion: WordCompletion) : PlainAnalysis() {
+abstract class WordsAnalysis(private val completion: WordCompletion) : PlainAnalysis() {
     @Composable
     protected fun RunCompletion() {
         LaunchedEffect(completion) { completion.follow() }
@@ -214,21 +215,5 @@ internal class TomlAnalysis(
         withContext(Dispatchers.Default) {
             schemas.hover(LinesText(lines, length, coroutineContext[Job]), offset, document.file)
         }
-    }
-}
-
-/** Markdown: its links followed with Ctrl+click and underlined whole under Ctrl. */
-internal class MarkdownAnalysis(private val document: CodeDocument, private val documents: CodeDocuments) : PlainAnalysis() {
-    private val editor = document.editor
-
-    @Composable
-    override fun Run() {}
-
-    override val followLink: (Place) -> Unit get() = { place ->
-        ditto.ide.code.MarkdownLinks.destinationAt(editor.buffer.line(place.line), place.column)?.let { documents.follow(document, it) }
-    }
-
-    override val linkAt: (Place) -> Pair<Place, Place>? get() = { place ->
-        ditto.ide.code.MarkdownLinks.rangeAt(editor.buffer.line(place.line), place.column)?.let { Place(place.line, it.first) to Place(place.line, it.last + 1) }
     }
 }

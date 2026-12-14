@@ -54,12 +54,12 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             // Markdown parsed as commonmark-java parses it, ported to common Kotlin (ditto-commonmark).
             implementation(project(":ditto-commonmark"))
-            // Markdown parsed as IntelliJ IDEA parses it (intellij-markdown, Apache 2.0), for its colours under JetBrains schemes.
-            implementation(libs.intellij.markdown)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.atomicfu)
             // The services whose part runs in another runtime (KotlinAnalyses): their calls as messages.
             implementation(libs.editor.module.api)
+            // Views of a document and their Source / Split / Preview choice, the host's for every program (IDE-137).
+            api(libs.editor.module.api.ui)
             // The language servers and tools it starts and talks to (ChildProcess); what a native program opens for the
             // person outside itself (a document's links).
             implementation(libs.toolkit.shell)
@@ -95,11 +95,14 @@ kotlin {
         jvmTest.dependencies {
             // The off-screen scene code views are tested in, which the IDE module and the program test with too.
             implementation(project(":ditto-ide-testing"))
+            // Markdown's module, for the editor's tests of what every language gets (spelling, typing, colours).
+            implementation(project(":ditto-ide-markdown"))
             // The bridge's JVM end, which the native tests' JVM runs Kotlin's analysis behind.
             implementation(libs.editor.module.bridge)
             implementation(kotlin("test"))
             implementation(libs.compose.ui.test)
-            runtimeOnly("org.junit.platform:junit-platform-launcher")
+            // The test session hook that gives the editor its languages (LanguagesForTests).
+            implementation("org.junit.platform:junit-platform-launcher")
             runtimeOnly(libs.skiko.windows)
             runtimeOnly(libs.skiko.linux)
         }

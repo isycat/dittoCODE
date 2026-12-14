@@ -18,6 +18,11 @@ import toolkit.ui.Icons
  * page of the host's Preferences. Found by the host as it starts (`META-INF/services/com.isycat.editormodule.extension.EditorExtension`).
  */
 class IdeModule : EditorExtension {
+    // dittoCODE's languages given to the editor as the host makes its modules, before any reads a language.
+    init {
+        DittoLanguages.install()
+    }
+
     override val id: String = "ditto.ide"
 
     override val name: SourceText = "Code"

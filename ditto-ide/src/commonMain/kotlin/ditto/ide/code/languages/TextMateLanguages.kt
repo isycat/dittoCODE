@@ -1,5 +1,6 @@
 package ditto.ide.code.languages
 
+
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import ditto.ide.code.Language
@@ -11,7 +12,7 @@ import ditto.ide.textmate.TextMateTheme
 import ditto.ide.textmate.ReadyGrammars
 
 /** The grammars languages without a lexer of their own read through, under a theme of kinds of text. */
-internal object KeyGrammars {
+object KeyGrammars {
     private val lock = SynchronizedObject()
 
     val registry by lazy { Grammars.installed.registry(TextMateTheme.create(emptyList())) }
@@ -37,23 +38,3 @@ object RustLanguage : Language("rust", "Rust", "rs") {
     override fun readyLexer(): Lexer? = KeyGrammars.readyLexer(this)
 }
 
-/**
- * Markdown, as documentation and notes are written: under a VS Code theme coloured through its TextMate grammar, as VS
- * Code colours it; otherwise as IntelliJ IDEA's Markdown plugin colours it (IntelliJMarkdownLexer).
- */
-object MarkdownLanguage : Language("markdown", "Markdown", "md", "markdown") {
-    /** As IntelliJ IDEA's Markdown plugin folds it. */
-    override val folding: ditto.ide.code.FoldingProvider = ditto.ide.markdown.intellij.IntelliJMarkdownFolding
-    override fun documentLexer(buffer: ditto.ide.code.TextBuffer): Lexer = ditto.ide.markdown.intellij.IntelliJMarkdownLexer(buffer)
-    override fun lexer(): Lexer = KeyGrammars.lexer(this)
-    override fun readyLexer(): Lexer? = KeyGrammars.readyLexer(this)
-    override val lineComment: String? = null
-    override val blockComment: Pair<String, String> = "<!--" to "-->"
-    override val brackets: String = "()[]{}"
-    override val quotes: String = "`"
-    override val surrounds: String = "*_~`\"'"
-    override fun indentsAfter(before: String): Boolean = false
-    override val wraps: Boolean = true
-    override val editing: ditto.ide.code.LanguageEditing get() = ditto.ide.code.MarkdownEditing
-    override val prose: ditto.ide.code.ProseRegions get() = ditto.ide.code.MarkdownProse
-}

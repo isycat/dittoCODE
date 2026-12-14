@@ -78,8 +78,10 @@ language module reads it through the extension.
 2. The interfaces above in their own Gradle module (`ditto-ide-language-api`), every special case in the editor
    (`=== MarkdownLanguage`, YAML anchors, TOML catalog, Slang index, word completion) moved behind them, and the
    check that the editor names no language.
-3. Host: views and Source / Split / Preview (HOST-DOCUMENT-VIEWS); Markdown and CSV views move onto it, Split added.
-4. Each language its own Gradle module, an editor module with the code extension; Markdown and Slang first.
+3. Done (host df9a1e7, 0.23.1; 4a8fb3a): views and Source / Split / Preview (HOST-DOCUMENT-VIEWS); Markdown and CSV
+   views on it, Split added; a module keeps its own data per document (`DocumentData`).
+4. Each language its own Gradle module, an editor module with the code extension; Markdown and Slang first. Markdown
+   done: `ditto-ide-markdown`; a program gives the editor its modules as it starts (`DittoLanguages`, `LanguageModule.install`).
 5. Host: process views and the Doom bar test; the system's web view (HOST-WEBVIEW); Slang's render (IDE-83), HTML
    (IDE-145), images (IDE-146).
 6. Host: plugins (HOST-PLUGINS); the LSP-backed plugin kind; Makefile, shell, TS/JS, C, C++, Go, Java.

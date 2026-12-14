@@ -33,7 +33,7 @@ internal actual class Work(private val future: Future<*>) {
     }
 }
 
-internal actual class SharedMap<K : Any, V : Any> actual constructor() {
+actual class SharedMap<K : Any, V : Any> actual constructor() {
     private val map = ConcurrentHashMap<K, V>()
 
     actual operator fun get(key: K): V? = map[key]
@@ -73,7 +73,7 @@ internal actual fun fairLock(): ReentrantLock = ReentrantLock(true)
 
 internal actual fun restNanos(nanos: Long) = LockSupport.parkNanos(nanos)
 
-internal actual fun <T> parallelMap(count: Int, make: (Int) -> T): List<T> =
+actual fun <T> parallelMap(count: Int, make: (Int) -> T): List<T> =
     java.util.stream.IntStream.range(0, count).parallel().mapToObj { make(it) }.toList()
 
 internal actual fun ownProcessId(): Long = ProcessHandle.current().pid()

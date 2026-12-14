@@ -632,7 +632,7 @@ object CodeActions {
         return first to last
     }
 
-    internal fun touchedLines(editor: CodeEditor): List<Int> = editor.selections.flatMap { val (a, b) = lines(it); (a..b).toList() }.distinct()
+    fun touchedLines(editor: CodeEditor): List<Int> = editor.selections.flatMap { val (a, b) = lines(it); (a..b).toList() }.distinct()
 
     private fun offsetIn(buffer: TextBuffer, from: Place, to: Place): Int = buffer.offsetOf(to) - buffer.offsetOf(from)
 
@@ -640,7 +640,7 @@ object CodeActions {
      * Each line the selections touch, changed by [change], as one step. Each selection keeps to its text: its ends move
      * with what was put in or taken out before them on their lines.
      */
-    internal fun eachLine(editor: CodeEditor, kind: EditKind, only: Set<Int>? = null, change: (Int, String) -> String): Boolean {
+    fun eachLine(editor: CodeEditor, kind: EditKind, only: Set<Int>? = null, change: (Int, String) -> String): Boolean {
         val buffer = editor.buffer
         // Where each changed line first differs, and how much longer it grew.
         val shifts = HashMap<Int, Pair<Int, Int>>()

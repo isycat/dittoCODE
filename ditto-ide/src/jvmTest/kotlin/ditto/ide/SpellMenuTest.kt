@@ -5,7 +5,7 @@ import kotlinx.coroutines.runBlocking
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Place
 import ditto.ide.code.SpellMarks
-import ditto.ide.code.languages.MarkdownLanguage
+import ditto.ide.markdown.MarkdownLanguage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import toolkit.ui.spell.SpellChecker

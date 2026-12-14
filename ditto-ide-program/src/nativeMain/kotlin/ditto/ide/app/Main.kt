@@ -19,6 +19,7 @@ import toolkit.files.Product
 /** dittoCODE as a native program on the host's frame ([runEditor]): `ditto-ide [--timed] [--quit-after <seconds>] [file ...]`. */
 fun main(args: Array<String>) {
     Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
+    ditto.ide.module.DittoLanguages.install()
     // A person started this: what it opens for them outside itself, their browser for a link, it may; a test never does.
     toolkit.shell.Outside.forPerson = true
     val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it) }, pages = generalPages(offer = null))
