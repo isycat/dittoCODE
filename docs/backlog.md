@@ -2423,4 +2423,17 @@ blocks, lands and is built.
   spec: 'Isabella 12-13: "the undo/redo buttons don''t have the nice dropdown menu and dropdown indicator ... they need it. seems solveable at host level".'
   progress: '12-14 host 0.19.3+ (6629f06): the arrow beside undo and redo is always drawn for every host program (opt-in removed). Checked in her installed exe db517a60 on a private desktop with a scratch home: both arrows greyed with no edits; after 3 edits the undo arrow lists the steps newest first, choosing the second undoes two, redo lists them back.'
   accept: 'Her installed ditto-ide.exe, captured on a private desktop with a scratch home: an arrow beside undo and redo; with edits made it lists the steps, choosing one takes that many.'
+- id: NO-HOME-TAB
+  title: 'No home tab while a directory is open'
+  area: ux
+  status: planned (Isabella 12-14: start only after 1 pm her time, 12:00 UTC)
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  risk: The home tab is the host's (dittoCAD and moonshine use it); dittoCODE must drop it without changing them. What the old JVM dittoCODE showed with no directory open is checked before deciding that case.
+  deps: none
+  files: 'isycat/ditto-editor-module-host: editor-module-frame; dittoCODE native program'
+  spec: 'Isabella 12-14: "what is this home tab?"; "should it even be there while we have a dir open? no". An empty house-icon tab shows before the file tabs in the installed ditto-ide.exe, with an empty editor area when selected.'
+  progress: '12-14 not started; waits for 1 pm her time.'
+  accept: 'Her installed ditto-ide.exe, captured on a private desktop: no home tab with a directory open; the no-directory case matches what the old program showed; dittoCAD and moonshine unchanged.'
 ```
