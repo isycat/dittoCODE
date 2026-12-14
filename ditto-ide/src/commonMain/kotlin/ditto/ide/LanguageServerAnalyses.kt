@@ -47,7 +47,7 @@ internal class RustDocumentAnalysis(
     // Counts the times rust-analyzer's reading of the file changed (its problems came): what the actions and the uses at the caret follow.
     private var readings by androidx.compose.runtime.mutableIntStateOf(0)
     private val expansion = MacroExpansionState(editor, scope) { place ->
-        RustAnalyzer.running(document.file)?.expandMacro(document.file, place)?.let { (name, code) -> MacroExpansion(name, code) }
+        RustAnalyzer.running(document.file)?.expandMacro(document.file, place)?.let { (name, code) -> MacroExpansion(name, code, editor.language) }
     }
     private val intentionSource = RustIntentionSource(editor, document, documents, expand = { expansion.show(it) }) { readings }
     private val intentions = IntentionsUi(editor, document, documents, scope, intentionSource) { completion.open != null || renaming.renaming != null }

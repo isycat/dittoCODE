@@ -20,6 +20,9 @@ abstract class LanguageModule(vararg languages: Language) {
     /** [document]'s analysis; null where the language has none here. Its problems and hints go to [marks]. */
     internal open fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? = null
 
+    /** What the status bar calls [language] in a file named [fileName]: a dialect's own name where the file is one. */
+    open fun nameIn(language: Language, fileName: String): String = language.displayName
+
     /** The declarations of a text, for File Structure where its analysis gives none; null where the language cannot say. */
     open val outline: ((String) -> List<StructureNode>)? get() = null
 

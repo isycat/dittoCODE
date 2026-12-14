@@ -65,7 +65,6 @@ import ditto.ide.code.altGraph
 import ditto.ide.code.FileLanguages
 import ditto.ide.code.Language
 import ditto.ide.code.CodeFormat
-import ditto.ide.code.languages.KotlinLanguage
 import ditto.ide.code.languages.MarkdownLanguage
 import ditto.ide.markdown.MarkdownLive
 import ditto.ide.markdown.MarkdownView
@@ -1276,9 +1275,8 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             Spacer(Modifier.width(12.dp))
             Label(if (editor.buffer.lineSeparator == "\r\n") "CRLF" else "LF", style = Theme.type.small, color = Theme.colors.textMuted)
             Spacer(Modifier.width(9.dp))
-            // A dialect's file is named by its own language, which is read as Kotlin.
-            val dialect = LanguageServices.dialectName(document.file.name).takeIf { editor.language === KotlinLanguage }
-            LanguageStatus(dialect ?: editor.language.displayName, editor.language, document.languageChosen, document.file, document::chooseLanguage)
+            val language = editor.language
+            LanguageStatus(LanguageModule.of(language)?.nameIn(language, document.file.name) ?: language.displayName, language, document.languageChosen, document.file, document::chooseLanguage)
         }
     }
 }
