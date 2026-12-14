@@ -1,15 +1,14 @@
 package ditto.ide.code
 
-import ditto.ide.code.languages.MarkdownLanguage
-
 /**
- * Where a text is read for spelling: in Markdown its prose (not fenced code, code spans, link addresses, HTML tags or
- * autolinks), in other languages the comments and strings the highlighter has read (code itself is not prose).
+ * Where a text is read for spelling: its language's prose where it says ([Language.prose]: Markdown's, not fenced code,
+ * code spans, link addresses, HTML tags or autolinks), otherwise the comments and strings the highlighter has read
+ * (code itself is not prose).
  */
 object SpellRegions {
     /** The ranges of [editor]'s text to check, as offsets of it, in order. */
     fun of(editor: CodeEditor): List<IntRange> =
-        if (editor.language === MarkdownLanguage) markdown(editor.text) else commentsAndStrings(editor, 0, editor.buffer.lineCount - 1, editor.text)
+        editor.language.prose?.of(editor.text, null) ?: commentsAndStrings(editor, 0, editor.buffer.lineCount - 1, editor.text)
 
     /**
      * The prose of Markdown [text]: it all, but what is not for reading. [inFence] is the fence open where [text] starts,

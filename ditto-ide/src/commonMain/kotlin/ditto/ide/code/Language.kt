@@ -50,6 +50,12 @@ abstract class Language(
     /** How its fold regions are found; null where it has none. */
     open val folding: FoldingProvider? = null
 
+    /** What it does itself with Enter, Tab and Shift+Tab, and with pasted text, before the editor's own; null for nothing. */
+    open val editing: LanguageEditing? = null
+
+    /** Where its text is prose to check for spelling, where that is not its comments and strings; null for those. */
+    open val prose: ProseRegions? = null
+
     /** A lexer that reads the whole of [buffer] at once, where the language colours that way outside VS Code themes; null for a line lexer. */
     open fun documentLexer(buffer: TextBuffer): Lexer? = null
 
@@ -73,6 +79,30 @@ abstract class Language(
             return all.firstOrNull { extension in it.extensions } ?: PLAIN
         }
     }
+}
+
+/** What a language does itself as text is typed or pasted ([Language.editing]): each whether it took the key. */
+interface LanguageEditing {
+    /** Enter, with one caret and nothing selected. */
+    fun newLine(editor: CodeEditor): Boolean = false
+
+    /** Tab. */
+    fun indent(editor: CodeEditor): Boolean = false
+
+    /** Shift+Tab. */
+    fun outdent(editor: CodeEditor): Boolean = false
+
+    /** What goes in for [text] pasted over [selected] with one caret; null for [text] itself. */
+    fun pasted(selected: String, text: String): String? = null
+}
+
+/** Where a language's text is prose ([Language.prose]). */
+interface ProseRegions {
+    /** The prose of [text], as offsets of it, in order; [state] is what [stateAt] says holds where [text] starts, null at a text's start. */
+    fun of(text: String, state: String?): List<IntRange>
+
+    /** What holds at the start of [line] of [lines] (an open code fence), for [of] on a piece of a text from there. */
+    fun stateAt(lines: List<String>, line: Int): String?
 }
 
 /** Reads text as nothing but text. */
