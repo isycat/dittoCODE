@@ -2402,7 +2402,7 @@ blocks, lands and is built.
 - id: UNDO-HISTORY-ARROWS
   title: 'Undo and redo list their steps, in every host program'
   area: ux
-  status: in-progress (owner: undo arrows thread 12-13)
+  status: done (installed db517a60, 12-14 02:31 her time, checked on her PC)
   priority: P1
   difficulty: 1
   model: sonnet
@@ -2410,6 +2410,6 @@ blocks, lands and is built.
   deps: none
   files: 'isycat/ditto-editor-module-host: editor-module-frame HostParts.kt (UndoButtons), EditorProgram.undoSteps removed'
   spec: 'Isabella 12-13: "the undo/redo buttons don''t have the nice dropdown menu and dropdown indicator ... they need it. seems solveable at host level".'
-  progress: '12-13 host d0b07cf: the arrow beside undo and redo is always drawn for every host program (opt-in removed). Next: publish host, raise it here, check the installed exe.'
+  progress: '12-14 host 0.19.3+ (6629f06): the arrow beside undo and redo is always drawn for every host program (opt-in removed). Checked in her installed exe db517a60 on a private desktop with a scratch home: both arrows greyed with no edits; after 3 edits the undo arrow lists the steps newest first, choosing the second undoes two, redo lists them back.'
   accept: 'Her installed ditto-ide.exe, captured on a private desktop with a scratch home: an arrow beside undo and redo; with edits made it lists the steps, choosing one takes that many.'
 ```
