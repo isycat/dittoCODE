@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what Isabella's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-133 on 12-13), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-144 on 12-14), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,103 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-137
+  title: Each file type is one language module, and others can be added like plugins
+  area: ide
+  status: open
+  owner: 'language modules thread (12-14)'
+  priority: P1
+  difficulty: 5
+  model: opus
+  deps: none
+  files: 'ditto-ide/src/commonMain/kotlin/ditto/ide/code/Language.kt, code/languages/*, LanguageServices.kt, jvmMain DocumentAnalyses.kt, CodeFormat.{jvm,native}.kt, CodeDocuments.kt (Markdown and table views), a new language API module'
+  spec: '"do we have modular filetype support? like we need a single module that provides syntax highlighting logic (not colors, we have themes), advanced code resolution features, an optional default code formatter, and additional IDE support, e.g. render view for slang type stuff?" and "we''d like people to be able to load those like plugins, so we can support 3rd party development for languages" (Isabella 12-14). State 12-14 (d0d07e3): partly. Language.kt is one class per language for colouring (kinds of text, themes colour them), comments, brackets, indent and folding, but all in ditto-ide and listed by hand in Language.all; analysis is chosen by a `when` over Kotlin, Rust and Slang (DocumentAnalyses.kt), formatters by another `when` (CodeFormat.jvm.kt and .native.kt), and the Markdown preview and the CSV table view by `=== MarkdownLanguage` checks in CodeDocuments.kt; about 13 files outside the languages name a language. Java has no language at all (plain text). Nothing is loadable: the native exe links its modules at build time (host runEditor(modules)), the JVM finds EditorExtensions on its class path only. Design (proposed, waits for her OK before the refactor): (1) one LanguageModule API, published to repo.isycat.com, that gives a language''s files, editing rules, a lexer giving kinds of text (never colours), folding, and optionally its analysis (problems, colours, completion, usages, rename, refactorings), its default formatter, and views of a document (Markdown preview, CSV table, Slang render); (2) every language here becomes its own Gradle module on it, and the editor names no language (a check fails on one that does, as productFree); (3) plugins live in ~/.dittocode/languages/<name>/ and load at start in the native exe, in two kinds: a described language (TextMate grammar, editing rules, a language server and formatter to run as programs: VS Code''s model, any language, their crash never takes the editor down), and a Kotlin language module (a jar run in the JVM part through the module bridge, for analysis and formatting written in Kotlin). Views from third parties need code drawn in the window, which the native exe cannot load from a plugin: first-party views only until a later design.'
+  accept: 'The editor core names no language (check in everyBuildTests). Each of Kotlin, Java, Rust, Slang, JSON, YAML, TOML, CSV/TSV and Markdown is its own module and looks and behaves pixel-identical to before. A language folder dropped in ~/.dittocode/languages (grammar + server command, e.g. Go with gopls) colours, shows problems and formats in her installed native exe with no rebuild.'
+  progress: '12-14: row added; current state measured from the code (above); design sent to her for OK.'
+- id: IDE-138
+  title: Makefiles language module
+  area: ide
+  status: open
+  owner: unassigned
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: IDE-137
+  spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (Isabella 12-14). A language module on IDE-137''s API: Makefile, GNUmakefile, *.mk; tabs kept; make''s own targets in Go to Symbol. Zero false errors on her projects, as every language here.'
+  accept: 'Her installed exe: a Makefiles file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
+  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+- id: IDE-139
+  title: Shell scripts language module
+  area: ide
+  status: open
+  owner: unassigned
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: IDE-137
+  spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (Isabella 12-14). A language module on IDE-137''s API: .sh, .bash, .zsh; bash-language-server and shellcheck problems, shfmt formatter. Zero false errors on her projects, as every language here.'
+  accept: 'Her installed exe: a Shell scripts file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
+  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+- id: IDE-140
+  title: TypeScript and JavaScript language module
+  area: ide
+  status: open
+  owner: unassigned
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: IDE-137
+  spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (Isabella 12-14). A language module on IDE-137''s API: .ts, .tsx, .js, .jsx, .mjs, .cjs; typescript-language-server, the project''s prettier where it has one. Zero false errors on her projects, as every language here.'
+  accept: 'Her installed exe: a TypeScript and JavaScript file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
+  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+- id: IDE-141
+  title: C language module
+  area: ide
+  status: open
+  owner: unassigned
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: IDE-137
+  spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (Isabella 12-14). A language module on IDE-137''s API: .c, .h; clangd with compile_commands.json found as a terminal would, clang-format. Zero false errors on her projects, as every language here.'
+  accept: 'Her installed exe: a C file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
+  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+- id: IDE-142
+  title: C++ language module
+  area: ide
+  status: open
+  owner: unassigned
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: IDE-137
+  spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (Isabella 12-14). A language module on IDE-137''s API: .cpp, .cc, .cxx, .hpp, .hh, .hxx; clangd, clang-format. Zero false errors on her projects, as every language here.'
+  accept: 'Her installed exe: a C++ file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
+  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+- id: IDE-143
+  title: Go language module
+  area: ide
+  status: open
+  owner: unassigned
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: IDE-137
+  spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (Isabella 12-14). A language module on IDE-137''s API: .go, go.mod; gopls, gofmt. Zero false errors on her projects, as every language here.'
+  accept: 'Her installed exe: a Go file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
+  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+- id: IDE-144
+  title: Java language module
+  area: ide
+  status: open
+  owner: unassigned
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: IDE-137
+  spec: 'The project goal names Java; today a .java file opens as plain text. A language module on IDE-137''s API: .java; colours, problems and usages from the Kotlin analysis'' Java side (it reads Java already), a formatter. Zero false errors on her projects, as every language here.'
+  accept: 'Her installed exe: a Java file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
+  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
 - id: IDE-136
   title: Double-clicking the title bar maximises or restores the window, in the native exe
   area: host
