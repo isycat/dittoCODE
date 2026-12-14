@@ -1,0 +1,85 @@
+# Language modules (IDE-137)
+
+Isabella, 12-14: one module per file type, loadable like plugins by third parties; a language module is an editor
+module (the host's API) with dittoCODE's code extension on top, so it works in every program on the host and full
+editor modules (plant, dittoCAD) plug into dittoCODE the same way, only ever as plugins. The code extension "must have
+all the interfaces we need to support allll the codey things". Rows: IDE-137, HOST-DOCUMENT-VIEWS, HOST-WEBVIEW,
+HOST-PLUGINS, IDE-138 to IDE-146.
+
+## Plugins provide, they are not modules
+
+"A plugin can provide an editor module, it is not an editor module itself. That way we can provide all kinds of
+functionality from a plugin" (Isabella 12-14). A plugin (host, HOST-PLUGINS) is a package: a manifest, its files, and
+what it provides, each of a kind the host knows: editor modules, language modules (an editor module with the code
+extension), and in time themes, key maps, commands, panels, tools. Its code is a Kotlin jar run in the JVM part
+through the module bridge, or programs it names (language servers, formatters, view processes), or none (a grammar, a
+theme). Plugins load from the program's install (shipped by default) and from its home (`~/.dittocode/plugins`); a
+bundle is several plugins installed together (moonshine's editor in dittoCODE). Another program's editor reaches
+dittoCODE only as a plugin, never as a build dependency.
+
+## Layers
+
+| Layer | Where | Gives |
+|---|---|---|
+| Editor module API | host (`editor-module-api`) | a module claims kinds of file (`FileDocumentType`), panels, preferences, keys; views of a document with Source / Split / Preview / Live, views-only documents; views drawn by the module's Compose code or by its own process (shared GPU picture, raw input, full frame rate); the system's web view; plugins, which provide modules and more |
+| Code extension | dittoCODE, published as its own artifact | everything in the table below; a module that implements it gets dittoCODE's code editor round its files wherever dittoCODE's editor module runs |
+| Language modules | one per language, here or anyone's plugin | Kotlin, Java, Rust, Slang, JSON, YAML, TOML, CSV/TSV, Markdown, HTML, images, Makefile, shell, TS/JS, C, C++, Go |
+
+Nothing is special-cased: Kotlin and Rust use only the interfaces below, and dittoCODE's editor names no language
+(checked in the build). A plugin implements them in Kotlin (in the JVM part, through the module bridge) or by a
+program it names: a language server (LSP), a formatter, a view process.
+
+## The code extension: every feature dittoCODE has today, and its interface
+
+Each is optional but the language's identity. "Today" is who implements it on dev (7b77e65); "LSP" means a plugin gets
+it from a language server with no Kotlin.
+
+| Feature | Interface | Today | LSP |
+|---|---|---|---|
+| Identity: id, name, file names and extensions | `Language` | all | manifest |
+| Editing rules: line/block comments, brackets, quotes, surrounds, indent, indent after, wrap by default | `Language` | all | manifest (VS Code's language configuration) |
+| Highlighting by kinds of text (never colours: themes colour kinds) | `Lexer` (line), document lexer | all; Kotlin, Slang, JSON, YAML, TOML, Markdown own; Rust, Markdown TextMate | TextMate grammar |
+| Kinds a language adds to themes (Slang's type, preprocessor) | `HighlightKey`s the module declares | Slang | semantic token legend |
+| Colours from analysis (semantic) | analysis colours | Kotlin (compiler), Rust (semantic tokens) | `semanticTokens` |
+| Folding | `FoldingProvider` | all with structure | `foldingRange` |
+| Problems, as you type and on save | marks: problems | Kotlin, Rust (+ compiler-confirmed), Slang, JSON, YAML, TOML checks | diagnostics |
+| Inlay hints (parameter names, types) | marks: hints | Kotlin, Rust | `inlayHint` |
+| Code vision (usage counts) | marks: visions | Kotlin, Rust | `codeLens` |
+| Scrollbar stripes (uses of the name at the caret) | marks: stripes | Kotlin, Rust | `documentHighlight` |
+| Completion, as typed and on Ctrl+Space | completion | Kotlin, Rust, TOML (catalog, schema), words (Slang, YAML, others) | `completion` |
+| Go to definition, Ctrl underline | navigation: definition, linkable | Kotlin, Rust, Slang (index), YAML anchors, TOML catalog aliases | `definition` |
+| Links in the text (followed with Ctrl) | navigation: links | Markdown | `documentLink` |
+| Go to implementation | navigation | Kotlin, Rust | `implementation` |
+| Find Usages | navigation | Kotlin, Rust, TOML catalog | `references` |
+| Go to Symbol (project) | `SymbolSource` | Kotlin, Rust, Slang | `workspace/symbol` |
+| File Structure (outline) | outline | Kotlin, Rust, JSON, YAML, TOML, Markdown | `documentSymbol` |
+| Hover documentation | documentation | Kotlin, Rust, TOML (schema) | `hover` |
+| Parameter Info | parameter info | Kotlin, Rust | `signatureHelp` |
+| Intentions and quick fixes (Alt+Enter, bulb) | actions | Kotlin, Rust | `codeAction` |
+| Rename | refactoring: rename | Kotlin, Rust | `rename` |
+| Introduce variable, extract function, inline | refactorings | Kotlin | `codeAction` (refactor kinds) |
+| Macro expansion | macro expansion | Rust | server command |
+| Default formatter, on save, `.editorconfig` | `CodeFormat.Formatter` | Kotlin (ktlint), Rust (rustfmt), Slang (clang-format), JSON, YAML, TOML (Taplo), Markdown | `formatting` or a formatter program |
+| Spelling: which parts of the text are prose | spell regions | Markdown (prose), others (comments, strings) | grammar scopes |
+| Project words for spelling | project words | Kotlin | none |
+| Smart typing and paste (lists, tables, pasted links) | editing actions, keys | Markdown | none |
+| A bar over the selection, the document's toolbar | document toolbar | Markdown, CSV | none |
+| Views: preview, live, table, render | host views | Markdown, CSV; Slang render, HTML, images to come | view process |
+| Library sources opened read-only | library sources | Kotlin | none |
+| Dialects (an embedding program's Kotlin) | `KotlinDialect` (module API) | Kotlin | none |
+| Refactoring status in the status row | status | Kotlin | none |
+
+The project's build model (Gradle, Cargo read as a terminal would) is not a language's: it stays the editor's, and a
+language module reads it through the extension.
+
+## Steps
+
+1. Done (7b77e65): formatter, analysis and outline come from a `LanguageModule` per language.
+2. The interfaces above in their own Gradle module (`ditto-ide-language-api`), every special case in the editor
+   (`=== MarkdownLanguage`, YAML anchors, TOML catalog, Slang index, word completion) moved behind them, and the
+   check that the editor names no language.
+3. Host: views and Source / Split / Preview (HOST-DOCUMENT-VIEWS); Markdown and CSV views move onto it, Split added.
+4. Each language its own Gradle module, an editor module with the code extension; Markdown and Slang first.
+5. Host: process views and the Doom bar test; the system's web view (HOST-WEBVIEW); Slang's render (IDE-83), HTML
+   (IDE-145), images (IDE-146).
+6. Host: plugins (HOST-PLUGINS); the LSP-backed plugin kind; Makefile, shell, TS/JS, C, C++, Go, Java.
