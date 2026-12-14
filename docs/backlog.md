@@ -183,14 +183,14 @@ blocks, lands and is built.
 - id: IDE-147
   title: Double-click time comes from the system, in every window of the host
   area: host
-  status: todo
-  owner: 'unassigned; needs her PC for the Windows check, so after CS2 (12-14)'
+  status: in progress
+  owner: 'title bar double-click thread (12-14)'
   priority: P1
   difficulty: 3
   model: opus
   spec: 'Her Windows double-click time is 550 ms; the host uses Compose''s fixed 300 ms (ViewConfiguration.doubleTapTimeoutMillis), so her real double clicks between 300 and 550 ms are lost on the title bar and everywhere a double click is read (FilePicker, tabs). Read the time from each system (Windows GetDoubleClickTime, macOS NSEvent.doubleClickInterval, Linux the desktop setting, the JVM awt.multiClickInterval) behind one seam per system, and give it to every window through its ViewConfiguration. Platform seam listed in platform-code.txt.'
   accept: 'Her installed exe: a double click 400-500 ms apart maximises the window; changing the Windows double-click time changes it at once; Linux and macOS halves compiled in CI.'
-  progress: '12-14: row added from the IDE-136 follow-up; not started.'
+  progress: '12-14: pushed: host a2fdfea (Windows GetDoubleClickTime, macOS NSEvent.doubleClickInterval, JVM awt.multiClickInterval; Linux native 400 ms default, browser 500; every window reads it through its ViewConfiguration; host CI green on Windows, Linux, macOS). Host 0.23.1 in the dittoCODE catalog. Not yet built: the Windows check on her PC waits for her to finish CS2. Linux native does not read the desktop setting yet.'
 - id: IDE-136
   title: Double-clicking the title bar maximises or restores the window, in the native exe
   area: host
@@ -201,7 +201,7 @@ blocks, lands and is built.
   model: opus
   spec: '"you need to fix the fact that double clicking the title bar now does nothing: idk if its a host failure or dittocode but it needs fixing and that behavior should come from host" (12-14). Installed native ditto-ide.exe: a double-click on the tab bar''s empty part does nothing. The gesture is host code (toolkit-widgets WindowTabBar windowMoves, Win32TitleBar.toggleMaximised), shared by every program; the fix goes there. Test the cause before reporting it.'
   accept: 'Her installed exe, checked on a private desktop with a scratch home: a double-click on the empty tab bar maximises the window, a second puts it back; the maximise button and dragging the bar still work.'
-  progress: '12-14: cause tested: Windows ignores the posted SC_MAXIMIZE while the second press still holds the mouse capture. Host e703fe5 waits for WM_CAPTURECHANGED, then maximises or restores; host 0.20.2. Built: installed 17:03 her time (dittoCODE 3ff84a68, exe of d0d07e35 with 7aca726); on a private desktop with a scratch home, posted clicks: double click maximises and restores in 5 of 6 starts, the maximise button 4 of 4. The one failing start (first, 120 ms gap) is unexplained and did not repeat in 5 more runs. Dragging the bar is unchanged and not checked (needs real mouse input). 12-14 follow-up, cause of the failed start tested from her PC logs: the test''s two clicks were 375 ms apart and Compose''s fixed 300 ms double-tap limit rejected them; 80 double clicks at 150-179 ms all passed. Also found by reading and tested with a failing-first unit test: the bar''s last-click sentinel was 0, a real time on a native window''s clock (host e480ede). Not yet built.'
+  progress: '12-14: cause tested: Windows ignores the posted SC_MAXIMIZE while the second press still holds the mouse capture. Host e703fe5 waits for WM_CAPTURECHANGED, then maximises or restores; host 0.20.2. Built: installed 17:03 her time (dittoCODE 3ff84a68, exe of d0d07e35 with 7aca726); on a private desktop with a scratch home, posted clicks: double click maximises and restores in 5 of 6 starts, the maximise button 4 of 4. The one failing start (first, 120 ms gap) is unexplained and did not repeat in 5 more runs. Dragging the bar is unchanged and not checked (needs real mouse input). 12-14 follow-up, cause of the failed start tested from her PC logs: the test''s two clicks were 375 ms apart and Compose''s fixed 300 ms double-tap limit rejected them; 80 double clicks at 150-179 ms all passed. Also found by reading and tested with a failing-first unit test: the bar''s last-click sentinel was 0, a real time on a native window''s clock (host e480ede). Host 0.23.1 (published, includes e480ede) is in the catalog (12-14 18:05 UTC); not yet built: install and check on her PC wait for her to finish CS2.'
 - id: IDE-135
   title: Dragging or hovering a pane splitter shows the pointer finger, not the resize arrows
   area: host
