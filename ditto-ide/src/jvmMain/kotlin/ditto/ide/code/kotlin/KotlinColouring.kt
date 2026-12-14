@@ -44,8 +44,7 @@ object KotlinColouring {
      */
     @Volatile
     var classpath: () -> List<Path> = {
-        System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(Path::of)
-            .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib(-jdk\d+)?-\d.*\.jar""")) }
+        KotlinStandardLibrary.of(System.getProperty("java.class.path").split(java.io.File.pathSeparator)).map(Path::of)
     }
 
     /**

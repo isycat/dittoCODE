@@ -3,6 +3,7 @@ package ditto.ide.code
 import androidx.compose.ui.input.key.KeyEvent
 import toolkit.ui.isAltGraph
 import kotlin.time.TimeSource
+import toolkit.ui.spell.installSystem
 
 private val started = TimeSource.Monotonic.markNow()
 
@@ -32,5 +33,5 @@ internal actual fun warn(message: String) {
     platform.posix.fflush(platform.posix.stderr)
 }
 
-internal actual fun installSystemSpelling() {}
+internal actual fun installSystemSpelling() = toolkit.ui.spell.SpellChecking.installSystem()
 internal actual val MatchGroup.span: IntRange get() = range

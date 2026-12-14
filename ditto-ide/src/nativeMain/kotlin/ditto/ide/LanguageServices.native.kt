@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import toolkit.files.FilePath
+import toolkit.ui.spell.learnProject
 
 // Kotlin's analysis comes from the JVM the program starts inside itself (the module bridge, IDE-NATIVE-START-d); Rust's
 // and Slang's from rust-analyzer and slangd, which the program starts itself, as the JVM program does.
@@ -29,11 +30,17 @@ internal actual object LanguageServices {
 
     actual fun isLibrarySource(file: FilePath): Boolean = LibrarySourcesPlace.holds(file)
 
-    actual fun editorConfigSaved(file: FilePath) = Unit
+    actual fun editorConfigSaved(file: FilePath) = ditto.ide.code.editorConfigSaved(file)
 
     actual fun dialectName(fileName: String): String? = null
 
-    actual fun learnProjectWords(root: FilePath) = Unit
+    // The project's words, and the standard library's the JVM part carries (its default classpath), as the JVM program's.
+    actual fun learnProjectWords(root: FilePath) {
+        awaitFirstPicture()
+        kotlinx.coroutines.runBlocking {
+            toolkit.ui.spell.SpellChecking.learnProject(root, ditto.ide.code.kotlin.KotlinStandardLibrary.of(JvmPart.classPath).map(FilePath::of))
+        }
+    }
 
     actual fun symbolsOf(root: FilePath): SymbolSource? = ProjectSymbols.of(root)
 

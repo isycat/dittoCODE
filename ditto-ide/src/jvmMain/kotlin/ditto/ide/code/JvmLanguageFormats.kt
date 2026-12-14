@@ -12,4 +12,6 @@ class JvmLanguageFormats : LanguageFormats {
     override suspend fun warm(language: String) {
         Language.all.firstOrNull { it.id == language }?.let(::formatterOf)?.warm()
     }
+
+    override suspend fun editorConfigSaved(file: String) = ditto.ide.code.kotlin.KotlinFormat.reloadEditorConfig(java.nio.file.Path.of(file))
 }

@@ -16,6 +16,9 @@ interface LanguageFormats {
 
     /** Gets [language]'s formatter ready, so its first format does not wait. */
     suspend fun warm(language: String)
+
+    /** The `.editorconfig` at [file] was saved: formats read it again (ktlint keeps what it read). */
+    suspend fun editorConfigSaved(file: String)
 }
 
 /** A format's [text], or why it left the text as it was ([reason], as the formatter says it). */
@@ -32,19 +35,22 @@ object FormatterNames {
 /** [LanguageFormats]' calls as messages. */
 object LanguageFormatsCodec : ServiceCodec<LanguageFormats> {
     override val id = "ditto.ide.code.LanguageFormats"
-    override val version = 1
+    override val version = 2
 
     /** The JVM's implementation. */
     const val IMPLEMENTATION = "ditto.ide.code.JvmLanguageFormats"
 
     private const val FORMAT = 0
     private const val WARM = 1
+    private const val EDITOR_CONFIG_SAVED = 2
 
     override fun client(calls: ServiceCalls): LanguageFormats = object : LanguageFormats {
         override suspend fun format(language: String, text: String, file: String?, indent: String) =
             calls.call(FORMAT, { string(language); string(text); optional(file); string(indent) }) { Formatted(optional(), optional()) }
 
         override suspend fun warm(language: String) = calls.call(WARM, { string(language) }) { }
+
+        override suspend fun editorConfigSaved(file: String) = calls.call(EDITOR_CONFIG_SAVED, { string(file) }) { }
     }
 
     override suspend fun dispatch(service: LanguageFormats, method: Int, request: MessageReader, reply: MessageWriter) = when (method) {
@@ -54,6 +60,7 @@ object LanguageFormatsCodec : ServiceCodec<LanguageFormats> {
             reply.optional(formatted.reason)
         }
         WARM -> service.warm(request.string())
+        EDITOR_CONFIG_SAVED -> service.editorConfigSaved(request.string())
         else -> error("$id has no call $method")
     }
 
