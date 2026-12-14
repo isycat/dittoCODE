@@ -2446,7 +2446,7 @@ blocks, lands and is built.
 - id: NO-HOME-TAB
   title: 'No home tab while a directory is open'
   area: ux
-  status: planned (Isabella 12-14: start only after 1 pm her time, 12:00 UTC)
+  status: in-progress (pushed, not yet installed)
   priority: P1
   difficulty: 2
   model: sonnet
@@ -2454,6 +2454,6 @@ blocks, lands and is built.
   deps: none
   files: 'isycat/ditto-editor-module-host: editor-module-frame; dittoCODE native program'
   spec: 'Isabella 12-14: "what is this home tab?"; "should it even be there while we have a dir open? no". An empty house-icon tab shows before the file tabs in the installed ditto-ide.exe, with an empty editor area when selected.'
-  progress: '12-14 not started; waits for 1 pm her time. Also in scope (Isabella 12-14): the empty editor panel''s background colour is wrong; it must match an empty code editor.'
+  progress: '12-14 cause: the host's start tab (EditorProgram.startTab, default true), which the program's own start page and its empty middle sat behind, on the JVM program too. ideProgram now sets startTab = false (host 0.20.0) and its empty middle takes the code theme's background. Also in scope (Isabella 12-14): the empty editor panel''s background colour is wrong; it must match an empty code editor.'
   accept: 'Her installed ditto-ide.exe, captured on a private desktop: no home tab with a directory open; the empty panel is the colour of an empty code editor; the no-directory case matches what the old program showed; dittoCAD and moonshine unchanged.'
 ```
