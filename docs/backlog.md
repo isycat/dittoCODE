@@ -2377,7 +2377,7 @@ blocks, lands and is built.
 - id: NATIVE-WHITE-START
   title: 'No white window as dittoCODE opens'
   area: looks
-  status: in-progress (owner: white flash thread 12-13)
+  status: built
   priority: P0
   difficulty: 2
   model: opus
@@ -2385,7 +2385,7 @@ blocks, lands and is built.
   deps: none
   files: 'isycat/ditto-editor-module-host: compose-native ui (ComposeWindow.desktopNative/mingw/linux)'
   spec: 'Isabella 12-13: "we are flashing white at the start of the big window"; "We should avoid showing blank, but if we ever have to it needs to match system dark/light mode".'
-  progress: '12-13 cause (captured on a private desktop, installed e927ac11 native): the window is shown before anything is drawn on it, solid #FFFFFF for about 250 ms. Host e909dd7 (compose-native 1.12.2-5): cloaked until its first frame; the host''s sample program''s first visible picture is the whole interface. Next: publish, raise the host here, check the installed exe.'
+  progress: '12-14 installed 8ca199dc (host 0.19.3, compose-native 1.12.2-8): the first frame is painted on the window with GDI before it is shown (host 54be855). Before: white, then on her desktop the grey fill at every start (the card''s swap of a cloaked window does not reach it; glFinish was not enough). Hidden desktop, 6 starts: the first picture seen is the interface. A hidden desktop is not composited, so only her own look shows what her screen shows.'
   accept: 'Frame captures of her installed ditto-ide.exe from a private desktop: the first visible picture is the interface, no white picture.'
 
 - id: UNDO-HISTORY-ARROWS
