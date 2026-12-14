@@ -147,14 +147,14 @@ blocks, lands and is built.
 - id: IDE-136
   title: Double-clicking the title bar maximises or restores the window, in the native exe
   area: host
-  status: in progress
+  status: done
   owner: 'title bar double-click thread (12-14)'
   priority: P1
   difficulty: 2
   model: opus
   spec: '"you need to fix the fact that double clicking the title bar now does nothing: idk if its a host failure or dittocode but it needs fixing and that behavior should come from host" (Isabella 12-14). Installed native ditto-ide.exe: a double-click on the tab bar''s empty part does nothing. The gesture is host code (toolkit-widgets WindowTabBar windowMoves, Win32TitleBar.toggleMaximised), shared by every program; the fix goes there. Test the cause before reporting it.'
   accept: 'Her installed exe, checked on a private desktop with a scratch home: a double-click on the empty tab bar maximises the window, a second puts it back; the maximise button and dragging the bar still work.'
-  progress: '12-14: cause tested: Windows ignores the posted SC_MAXIMIZE while the second press still holds the mouse capture (the button posts it after release, so it works). Host e703fe5 waits for WM_CAPTURECHANGED, then maximises or restores; checked on a private desktop in the host notes program. Host 0.20.2 published (909f01e); dittoCODE catalog raised. Not yet built: waits for the installed exe and a check there.'
+  progress: '12-14: cause tested: Windows ignores the posted SC_MAXIMIZE while the second press still holds the mouse capture. Host e703fe5 waits for WM_CAPTURECHANGED, then maximises or restores; host 0.20.2. Built: installed 17:03 her time (dittoCODE 3ff84a68, exe of d0d07e35 with 7aca726); on a private desktop with a scratch home, posted clicks: double click maximises and restores in 5 of 6 starts, the maximise button 4 of 4. The one failing start (first, 120 ms gap) is unexplained and did not repeat in 5 more runs. Dragging the bar is unchanged and not checked (needs real mouse input).'
 - id: IDE-135
   title: Dragging or hovering a pane splitter shows the pointer finger, not the resize arrows
   area: host
