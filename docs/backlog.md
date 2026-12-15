@@ -76,6 +76,18 @@ blocks, lands and is built.
   spec: 'Found by CI''s first Windows JVM run (IDE-148, run 49498098787 at c65843f): IdeOpeningTest.aRecentDirectoryWithPicturesInItsReadmeOpensWithoutHoldingTheInterface, slowest frame 1122 ms (bound 1000), on the Windows runner; it passes on Linux. Cause not yet tested: the runner''s speed or Windows'' own path (picture decoding, file reads) on the interface thread.'
   accept: 'The test passes on the Windows runner in three runs in a row, with the cause found and written here.'
   progress: '12-15: row added.'
+- id: IDE-169
+  title: Make the ditto-ide exe much smaller (231 MB on Windows)
+  area: install
+  status: todo
+  owner: unassigned
+  priority: P2
+  difficulty: 3
+  model: sonnet
+  deps: none
+  spec: 'Her 12-15: "a whole 231MB". Measured on the Linux build (242 MB): the exe carries the native program plus a JVM app; the single file zstd-compresses each file but carries jars as they are, since a deflated jar gains nothing. Parts (raw / zstd-ish xz1): AOT class cache 143 / 28 MB, kotlin-compiler-embeddable jar 56 / 51 MB, JDK modules image 27 / 26 MB, rust-analyzer 42 / 12 MB, slang compiler library 32 / 11 MB, all other jars 60 / 60 MB. Done and measured 12-15 (not committed; patch /mnt/project-files/dittocode/patches/store-jars-exe-cut.patch, a storeJar step in ditto-ide-app/build.gradle.kts before the class cache is trained): every jar rewritten stored, so zstd shrinks them: Linux exe 253 MB -> 205 MB (-48 MB), class cache still valid (trained after the rewrite). Costs about 180 MB more on disk once unpacked. Other options: first-use downloads of rust-analyzer and slang (-23 MB, needs a rule for ~/.dittocode), stripping the Kotlin compiler jar (risk to the analysis).'
+  accept: 'The Windows exe is under 150 MB with the class cache valid, cold start unchanged, measured in her installed exe.'
+  progress: '12-15: row added; first cut measured, not landed (the coordinator put it behind the build memory and cloud-build work).'
 - id: IDE-164
   title: Type hints and usage counts of a Kotlin file take 8 to 20 s in the native exe
   area: kotlin
