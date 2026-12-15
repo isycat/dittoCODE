@@ -83,8 +83,7 @@ object JsonFolding : FoldingProvider {
             if (at >= text.length) return false
             val start = at
             when (text[at]) {
-                '{' -> obj(start)
-                '[' -> array(start)
+                '{', '[' -> collections()
                 '"', '\'' -> string()
                 else -> {
                     while (at < text.length) {
@@ -112,44 +111,85 @@ object JsonFolding : FoldingProvider {
             if (at < text.length && text[at] == quote) at++
         }
 
-        fun obj(start: Int) {
-            at++
-            var properties = 0
-            space()
-            while (at < text.length && text[at] != '}') {
-                val nameStart = at
-                if (text[at] == '"' || text[at] == '\'') string() else while (at < text.length && text[at].let { !space(it) && it != ':' && it != ',' && it != '}' }) at++
-                space()
-                if (at < text.length && text[at] == ':') {
-                    at++
-                    space()
-                    value()
-                }
-                properties++
-                space()
-                if (at < text.length && text[at] == ',') at++ else if (at < text.length && text[at] != '}') {
-                    if (nameStart == at) at++
-                }
-                space()
+        // The objects and arrays open around [at], innermost last: where each opened, whether it is an object, what it
+        // holds so far (keys or elements), and where its current member or element started. A stack of their own, not
+        // the thread's: a file nested deeper than a thread's stack holds folds as any other (IDE-131).
+        private var open = 0
+        private var opened = IntArray(16)
+        private var isObject = BooleanArray(16)
+        private var counts = IntArray(16)
+        private var marks = IntArray(16)
+
+        /** Whether an object or array opened at [at]. */
+        private fun opens(): Boolean = at < text.length && text[at].let { it == '{' || it == '[' }
+
+        private fun push() {
+            if (open == opened.size) {
+                opened = opened.copyOf(open * 2)
+                isObject = isObject.copyOf(open * 2)
+                counts = counts.copyOf(open * 2)
+                marks = marks.copyOf(open * 2)
             }
-            if (at < text.length) at++
-            if (spansLines(start, at)) out += FoldRegion(start, at, placeholder(properties))
+            opened[open] = at
+            isObject[open] = text[at] == '{'
+            counts[open] = 0
+            open++
+            at++
         }
 
-        fun array(start: Int) {
-            at++
-            var count = 0
-            space()
-            while (at < text.length && text[at] != ']') {
-                val before = at
-                if (value()) count++
+        /** The object or array at [at] and those inside it, read to its end. */
+        fun collections() {
+            val base = open
+            push()
+            while (open > base) {
+                val top = open - 1
                 space()
-                if (at < text.length && text[at] == ',') at++
-                if (at == before) at++
-                space()
+                if (at >= text.length || text[at] == (if (isObject[top]) '}' else ']')) {
+                    if (at < text.length) at++
+                    val start = opened[top]
+                    if (spansLines(start, at)) out += FoldRegion(start, at, if (isObject[top]) placeholder(counts[top]) else elements(counts[top]))
+                    open--
+                    // The one it closes was its parent's value.
+                    if (open > base) member(open - 1, counted = true)
+                    continue
+                }
+                marks[top] = at
+                if (isObject[top]) {
+                    if (text[at] == '"' || text[at] == '\'') string() else while (at < text.length && text[at].let { !space(it) && it != ':' && it != ',' && it != '}' }) at++
+                    space()
+                    if (at < text.length && text[at] == ':') {
+                        at++
+                        space()
+                        if (opens()) {
+                            push()
+                            continue
+                        }
+                        value()
+                    }
+                    member(top, counted = true)
+                } else {
+                    if (opens()) {
+                        push()
+                        continue
+                    }
+                    member(top, counted = value())
+                }
             }
-            if (at < text.length) at++
-            if (spansLines(start, at)) out += FoldRegion(start, at, elements(count))
+        }
+
+        /** After a member of the object (or an element of the array) [index], past what follows it to the next. */
+        private fun member(index: Int, counted: Boolean) {
+            if (counted) counts[index]++
+            space()
+            if (isObject[index]) {
+                if (at < text.length && text[at] == ',') at++ else if (at < text.length && text[at] != '}') {
+                    if (marks[index] == at) at++
+                }
+            } else {
+                if (at < text.length && text[at] == ',') at++
+                if (at == marks[index]) at++
+            }
+            space()
         }
 
         // The placeholders of the counts most regions have, made once a reading: a huge file's regions share them.

@@ -48,8 +48,7 @@ object DataOutlines {
             space()
             if (at >= text.length) return VALUE to emptyList()
             return when (text[at]) {
-                '{' -> OBJECT to members()
-                '[' -> ARRAY to elements()
+                '{', '[' -> collections()
                 '"' -> { string(); VALUE to emptyList() }
                 else -> {
                     while (at < text.length && text[at] !in ",}]\n" ) at++
@@ -58,41 +57,85 @@ object DataOutlines {
             }
         }
 
-        fun members(): List<StructureNode> {
-            val out = ArrayList<StructureNode>()
-            at++
+        /** An object or array open around [at]: its nodes so far, and the key (or index) and start of the one being read. */
+        private inner class Open(val kind: Pair<String, Color>) {
+            val nodes = ArrayList<StructureNode>()
+            var key = ""
+            var keyStart = 0
+            var index = 0
+        }
+
+        private fun open(): Open = Open(if (text[at] == '{') OBJECT else ARRAY).also { at++ }
+
+        private fun opens(): Boolean = at < text.length && text[at].let { it == '{' || it == '[' }
+
+        /**
+         * The object or array at [at] and those inside it, read with a stack of their own, not the thread's: a file
+         * nested deeper than a thread's stack holds reads as any other (IDE-131).
+         */
+        private fun collections(): Pair<Pair<String, Color>, List<StructureNode>> {
+            val stack = ArrayList<Open>()
+            stack += open()
+            while (true) {
+                val top = stack[stack.lastIndex]
+                if (if (top.kind === OBJECT) members(top) else elements(top)) {
+                    stack += open()
+                    continue
+                }
+                stack.removeAt(stack.lastIndex)
+                if (stack.isEmpty()) return top.kind to top.nodes
+                val parent = stack[stack.lastIndex]
+                parent.nodes += if (parent.kind === OBJECT) {
+                    val keyStart = parent.keyStart
+                    node(parent.key, top.kind, places.of(keyStart + if (text[keyStart] == '"') 1 else 0), places.of(keyStart), places.of(at), top.nodes)
+                } else {
+                    node(parent.index.toString(), top.kind, places.of(parent.keyStart), places.of(parent.keyStart), places.of(at), top.nodes)
+                }
+            }
+        }
+
+        /** Reads [holder]'s members up to one whose value is an object or array (true, at it) or to its end (false). */
+        private fun members(holder: Open): Boolean {
             while (true) {
                 space()
-                if (at >= text.length) return out
+                if (at >= text.length) return false
                 when (text[at]) {
-                    '}' -> { at++; return out }
+                    '}' -> { at++; return false }
                     ',' -> { at++; continue }
-                    ']' -> return out
+                    ']' -> return false
                 }
                 val keyStart = at
                 val key = if (text[at] == '"') string() else { while (at < text.length && text[at] !in ":,}\n") at++; text.substring(keyStart, at).trim() }
                 space()
                 if (at < text.length && text[at] == ':') at++ else continue
+                space()
+                if (opens()) {
+                    holder.key = key
+                    holder.keyStart = keyStart
+                    return true
+                }
                 val (kind, inner) = value()
-                out += node(key, kind, places.of(keyStart + if (text[keyStart] == '"') 1 else 0), places.of(keyStart), places.of(at), inner)
+                holder.nodes += node(key, kind, places.of(keyStart + if (text[keyStart] == '"') 1 else 0), places.of(keyStart), places.of(at), inner)
             }
         }
 
-        fun elements(): List<StructureNode> {
-            val out = ArrayList<StructureNode>()
-            at++
-            var index = 0
+        /** Reads [array]'s elements up to one that is an object or array (true, at it) or to its end (false). */
+        private fun elements(array: Open): Boolean {
             while (true) {
                 space()
-                if (at >= text.length) return out
+                if (at >= text.length) return false
                 when (text[at]) {
-                    ']' -> { at++; return out }
-                    ',' -> { at++; index++; continue }
-                    '}' -> return out
+                    ']' -> { at++; return false }
+                    ',' -> { at++; array.index++; continue }
+                    '}' -> return false
                 }
+                if (opens()) {
+                    array.keyStart = at
+                    return true
+                }
+                // Only objects and arrays are shown of an array.
                 val start = at
-                val (kind, inner) = value()
-                if (kind !== VALUE) out += node(index.toString(), kind, places.of(start), places.of(start), places.of(at), inner)
+                value()
                 if (at == start) at++
             }
         }
