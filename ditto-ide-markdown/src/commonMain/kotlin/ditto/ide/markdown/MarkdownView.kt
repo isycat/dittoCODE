@@ -923,7 +923,11 @@ private fun pictureWidths(builts: List<BuiltInline>): List<IntArray> = builts.ma
  */
 private fun inlineWidths(built: BuiltInline, style: TextStyle, measurer: androidx.compose.ui.text.TextMeasurer, density: Density, pictures: IntArray = IntArray(0)): Pair<Int, Int> {
     val text = built.text
-    val layout = measurer.measure(text, style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), softWrap = false, density = density)
+    // The padding round inline code and keys takes its own room, not a space's, as it is drawn.
+    val paddings = text.getStringAnnotations(INLINE_CONTENT_TAG, 0, text.length).mapNotNull { range ->
+        paddingPlaceholder(range.item, density)?.let { AnnotatedString.Range(it, range.start, range.end) }
+    }
+    val layout = measurer.measure(text, style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), placeholders = paddings, softWrap = false, density = density)
     val width = layout.size.width + with(density) { pictures.sum().dp.roundToPx() }
     val padding = built.boxes.flatMapTo(HashSet()) { (from, to) -> listOf(from, to - 1) }
     var word = 0
@@ -1178,21 +1182,27 @@ private fun SourceBlock(node: Node, context: RenderContext, exact: Exact, code: 
     TextLines(text, style, lineHeight, baseline, look.families, place = exact, report = exact, modifier = Modifier.fillMaxWidth(), softWrap = !code, leaf = leaf)
 }
 
-/** The placeholders a block's text holds: the padding of code and keys, and its images. */
 /** The inline objects that are only room, drawing nothing: inline code's and keys' padding. */
 private val BLANK_INLINE = setOf(PAD, HEADING_PAD, KEY_PAD)
 
+/**
+ * The room the padding round inline code, a heading's inline code or a key takes ([item] its inline content's name), or
+ * null for any other content. Code is padded either side by its share of its em, in the text's ems as the text's size
+ * sets it; a key by [KEY_PADDING].
+ */
+private fun paddingPlaceholder(item: String, density: Density): Placeholder? = when (item) {
+    PAD -> Placeholder((CodeSet.TEXT.side * CodeSet.TEXT.scale).em, 1.sp, PlaceholderVerticalAlign.TextCenter)
+    HEADING_PAD -> Placeholder((CodeSet.HEADING.side * CodeSet.HEADING.scale).em, 1.sp, PlaceholderVerticalAlign.TextCenter)
+    KEY_PAD -> Placeholder(with(density) { KEY_PADDING.dp.toSp() }, 1.sp, PlaceholderVerticalAlign.TextCenter)
+    else -> null
+}
+
+/** The placeholders a block's text holds: the padding of code and keys, and its images. */
 @Composable
 private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, InlineTextContent> {
     val density = LocalDensity.current
-    val keyPad = with(density) { KEY_PADDING.dp.toSp() }
-    val padding = remember(keyPad) {
-        mapOf(
-            // Code is padded either side by its share of its em, in the text's ems as the text's size sets it.
-            PAD to InlineTextContent(Placeholder((CodeSet.TEXT.side * CodeSet.TEXT.scale).em, 1.sp, PlaceholderVerticalAlign.TextCenter)) {},
-            HEADING_PAD to InlineTextContent(Placeholder((CodeSet.HEADING.side * CodeSet.HEADING.scale).em, 1.sp, PlaceholderVerticalAlign.TextCenter)) {},
-            KEY_PAD to InlineTextContent(Placeholder(keyPad, 1.sp, PlaceholderVerticalAlign.TextCenter)) {},
-        )
+    val padding = remember(density) {
+        BLANK_INLINE.associateWith { InlineTextContent(paddingPlaceholder(it, density)!!) {} }
     }
     val pictures = built.images.mapValues { (id, image) ->
         // Each picture takes the room of its own size once it is read, a 1 sp mark until then; one read before takes

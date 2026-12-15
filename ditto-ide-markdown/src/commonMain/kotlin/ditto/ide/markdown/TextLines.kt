@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
 
 /** The tag Compose marks inline content with in an annotated string, by which its placeholders are found. */
-private const val INLINE_CONTENT_TAG = "androidx.compose.foundation.text.inlineContent"
+internal const val INLINE_CONTENT_TAG = "androidx.compose.foundation.text.inlineContent"
 
 /**
  * Text set line under line as a browser sets it: broken into lines at [maxWidth] as Compose breaks it, then each line
