@@ -218,7 +218,8 @@ blocks, lands and is built.
 - id: IDE-146
   title: Image viewer module that renders the image
   area: ide
-  status: open
+  status: in-progress
+  owner: 'language modules thread (12-14)'
   owner: 'language modules thread (12-14)'
   priority: P1
   difficulty: 3
@@ -226,7 +227,7 @@ blocks, lands and is built.
   deps: IDE-137
   spec: '"an image viewer should be able to just render an image" and "we need that too" (12-14). A views-only module on IDE-137''s API: PNG, JPEG, GIF, WebP, BMP and ICO open straight in a view that renders the image (actual size, scaled down to fit where larger), no text editor. SVG is text: Source / Split / Preview. Nothing more without her asking.'
   accept: 'Her installed exe: each of those files opened from the file tree shows the image, sharp at 100% and 150% scale; an SVG offers Source / Split / Preview.'
-  progress: '12-14: row added.'
+  progress: '12-14: row added. 12-15: ditto-ide-images, an editor module of dittoCODE''s program alone (ImagesModule, ImageDocument): PNG, JPEG, GIF, WebP, BMP, ICO open in a view of their own at their size, scaled down to fit, animated ones playing; the picture code Markdown had moved to ditto-ide (ditto.ide.pictures.Picture). Tests: ImageViewTest, IdeOpeningTest. SVG (Source / Split / Preview) left.'
 - id: IDE-145
   title: HTML language module with Source, Split and Preview
   area: ide

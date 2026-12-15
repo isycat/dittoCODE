@@ -86,6 +86,7 @@ language module reads it through the extension.
    given no modules (the native program's JVM part, which formats Slang; a test) finds them on its class path
    (`LanguageModules` in `META-INF/services`). Their TextMate grammars still sit with the editor's (`ditto/ide/grammars`):
    they move into their modules with the plugin layer (step 6), which gives a module's grammars to the registry.
-5. Host: process views and the Doom bar test; the system's web view (HOST-WEBVIEW); Slang's render (IDE-83), HTML
+5. Images (IDE-146): `ditto-ide-images`, an editor module dittoCODE's program lists (a host embedding the code
+   editors keeps its own way with pictures), on the picture code Markdown shares (`ditto.ide.pictures`). Host: process views and the Doom bar test; the system's web view (HOST-WEBVIEW); Slang's render (IDE-83), HTML
    (IDE-145), images (IDE-146).
 6. Host: plugins (HOST-PLUGINS); the LSP-backed plugin kind; Makefile, shell, TS/JS, C, C++, Go, Java.

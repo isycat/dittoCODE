@@ -1,4 +1,4 @@
-package ditto.ide.markdown
+package ditto.ide.pictures
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 
 /** An animated gif or webp in a markdown file has its frames, each its time, and each frame its own picture (IDE-12). */
 class AnimatedPictureTest {
-    private fun bytes(name: String) = checkNotNull(javaClass.getResourceAsStream("/markdown/animated/$name")).readBytes()
+    private fun bytes(name: String) = checkNotNull(javaClass.getResourceAsStream("/pictures/animated/$name")).readBytes()
 
     /** The colour at the middle of [frame]: red, green or blue wins. */
     private fun dominant(frame: ImageBitmap): String {
@@ -22,7 +22,7 @@ class AnimatedPictureTest {
     }
 
     private fun checkAnimated(name: String) {
-        val picture = Pictures.decode(bytes(name))
+        val picture = Picture.decode(bytes(name))
         assertEquals(3, picture.frames, "$name frames")
         assertEquals(listOf(100, 100, 100), picture.durations.toList(), "$name durations")
         assertEquals(listOf("red", "blue", "green"), (0 until 3).map { dominant(picture.frame(it)) }, name)
@@ -40,7 +40,7 @@ class AnimatedPictureTest {
     @Test
     fun aStillPictureIsOneFrame() {
         val png = javax.imageio.ImageIO.write(java.awt.image.BufferedImage(4, 4, java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", java.io.ByteArrayOutputStream().also { out = it }).let { out.toByteArray() }
-        val picture = Pictures.decode(png)
+        val picture = Picture.decode(png)
         assertEquals(1, picture.frames)
         assertEquals(picture.first, picture.frame(0))
     }

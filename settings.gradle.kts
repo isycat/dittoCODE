@@ -58,6 +58,8 @@ include(":ditto-ide")
 // Markdown's and Slang's language modules, on the code editors (IDE-137).
 include(":ditto-ide-markdown")
 include(":ditto-ide-slang")
+// dittoCODE's image viewer, an editor module of the standalone dittoCODE alone (IDE-146).
+include(":ditto-ide-images")
 // What the code editors' tests share (the off-screen scene a code view is tested in).
 include(":ditto-ide-testing")
 include(":ditto-ide-native")

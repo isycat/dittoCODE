@@ -96,4 +96,20 @@ class IdeOpeningTest {
         }
         window.close()
     }
+
+    @Test
+    fun aPictureOpensInTheImageViewerNotAsText() {
+        picture("photo.png", 320, 200)
+        val file = directory.resolve("photo.png")
+        val window = IdeTestWindow(directory)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
+            scene.frames(5)
+            ditto.ide.code.onUi { window.open(file) }
+            scene.renderUntil("the picture in front") { window.documents.front?.file == file.filePath }
+            assertTrue(window.documents.front is ditto.ide.images.ImageDocument, "shown as a picture: ${window.documents.front}")
+            scene.frames(3)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("image-viewer.png")) }
+        }
+        window.close()
+    }
 }

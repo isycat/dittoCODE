@@ -1,4 +1,4 @@
-package ditto.ide.markdown
+package ditto.ide.pictures
 
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
@@ -71,7 +71,7 @@ class PictureTest {
     fun eachFrameIsTheFrameDecodedAloneAndCostsOneFrame() {
         // Larger than the kept frames' budget, so no frame is kept: each is decoded as it is shown.
         val bytes = gif(150, 1000, 600)
-        val playing = Pictures.decode(bytes)
+        val playing = Picture.decode(bytes)
         assertEquals(150, playing.frames)
         // Every frame after the first is drawn over the one before it, so decoded alone each costs its whole chain.
         val required = org.jetbrains.skia.Codec.makeFromData(org.jetbrains.skia.Data.makeFromBytes(bytes)).framesInfo
@@ -87,7 +87,7 @@ class PictureTest {
             }
         }
         // Asked for alone, frame 149 decodes the whole chain once.
-        val alone = Pictures.decode(bytes)
+        val alone = Picture.decode(bytes)
         alone.frame(149)
         assertEquals(150, alone.decoded, "frames decoded for frame 149 alone")
         alone.release()

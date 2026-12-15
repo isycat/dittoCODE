@@ -30,6 +30,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":ditto-ide-module"))
+            // Its image viewer, which a host embedding the code editors does not get.
+            api(project(":ditto-ide-images"))
             api(libs.editor.module.host)
             api(libs.toolkit.app.shell)
         }

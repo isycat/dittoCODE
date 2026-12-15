@@ -104,6 +104,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ditto.ide.pictures.Picture
+import ditto.ide.pictures.playing
 import ditto.commonmark.ext.footnotes.FootnoteDefinition
 import ditto.commonmark.ext.footnotes.FootnoteReference
 import ditto.commonmark.ext.gfm.strikethrough.Strikethrough
@@ -1216,18 +1218,7 @@ private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, I
         // An animated one shows each frame its time, round and round, for as long as it is on the screen. Only the
         // drawing reads the frame: a new frame is drawn again, the text is not composed or laid out again.
         val shown = picture?.first
-        val frame = key(id, picture) {
-            produceState<ImageBitmap?>(shown, picture) {
-                val read = picture ?: return@produceState
-                if (read.frames < 2) return@produceState
-                var at = 0
-                while (true) {
-                    delay(read.durations[at].toLong())
-                    at = (at + 1) % read.frames
-                    value = withContext(Dispatchers.Default) { read.frame(at) }
-                }
-            }
-        }
+        val frame = key(id, picture) { playing(picture) }
         // A picture is as many CSS pixels as it has pixels, at every scale, standing on the line's baseline, as a
         // browser's img is.
         val size = if (shown == null) Placeholder(1.sp, 1.sp, PlaceholderVerticalAlign.AboveBaseline)
@@ -1430,94 +1421,6 @@ private class BuiltInline(
 /** An image in the text: a file beside the document, or a web address, with its alternative text. */
 internal class ImageRef(val path: FilePath?, val url: String?, val alt: String)
 
-/** Reads the images of Markdown, files and web addresses, keeping the latest ones so a redraw does not read them again. */
-/**
- * A picture read: its first frame, and, for a gif or an animated webp, how long each of its frames shows ([durations],
- * milliseconds, as a browser times them) and the frames themselves, decoded as they are wanted ([frame]). Each frame is
- * decoded over the one before it, as the format draws it, so frame n costs one frame's work, not n. Every frame is kept
- * where all of them fit the frames' shared budget ([KEPT_BYTES] among all pictures read); else only the last frame a
- * later one is drawn over, so a picture of any length holds two frames at most.
- */
-internal class Picture(val first: ImageBitmap, private val codec: Codec?) {
-    /** How many frames: 1 for a still picture. */
-    val frames: Int = codec?.frameCount ?: 1
-
-    private val infos = codec?.framesInfo
-
-    /** The milliseconds each frame shows; a frame given none (0 or a hundredth) shows as long as a browser shows it, 100. */
-    val durations: IntArray = IntArray(frames) { i -> infos?.get(i)?.duration?.takeIf { it > 10 } ?: 100 }
-
-    private val frameBytes = first.width.toLong() * first.height * 4
-    private val kept: Array<ImageBitmap?>? = if (codec != null && frames > 1 && Budget.take(frameBytes * frames)) arrayOfNulls(frames) else null
-
-    /** The pixels of the last frame decoded that a later frame may be drawn over, and which frame that is; none yet. */
-    private val lock = SynchronizedObject()
-    private var base: ByteArray? = null
-    private var baseIndex = -1
-
-    /** How many frames this picture has decoded so far: the work [frame] did, counted rather than timed. */
-    var decoded = 0
-        private set
-
-    /** Frame [index] (from 0), decoded off the interface's thread. */
-    fun frame(index: Int): ImageBitmap {
-        if (codec == null || frames == 1 || index == 0) return first
-        synchronized(lock) {
-            kept?.get(index)?.let { return it }
-            // The frame it is drawn over: the one held where it may be, else the chain decoded again from the frame
-            // that needs none (only after a jump, as the loop's start; playing on, the held one is the one before).
-            val required = infos!![index].requiredFrame
-            if (required >= 0 && !(baseIndex in required until index)) {
-                var start = required
-                while (infos[start].requiredFrame >= 0) start = infos[start].requiredFrame
-                for (at in start until index) decode(at)
-            }
-            return decode(index)
-        }
-    }
-
-    /** Decodes [index] over the held frame where it needs one, holding it in turn where a later frame may be drawn over it. */
-    private fun decode(index: Int): ImageBitmap {
-        val info = codec!!.imageInfo
-        val rowBytes = info.minRowBytes
-        val bitmap = Bitmap()
-        val prior = if (infos!![index].requiredFrame >= 0) baseIndex else -1
-        val held = base
-        if (prior >= 0 && held != null) bitmap.installPixels(info, held.copyOf(), rowBytes) else bitmap.allocPixels(info)
-        if (prior >= 0) codec.readPixels(bitmap, index, prior) else codec.readPixels(bitmap, index)
-        decoded++
-        if (infos[index].disposalMethod != AnimationDisposalMode.RESTORE_PREVIOUS) {
-            base = bitmap.readPixels(info, rowBytes, 0, 0)
-            baseIndex = index
-        }
-        bitmap.setImmutable()
-        val frame = SkiaImage.makeFromBitmap(bitmap).toComposeImageBitmap()
-        kept?.set(index, frame)
-        return frame
-    }
-
-    /** Lets its kept frames go, giving their room back to the budget. */
-    fun release() {
-        if (kept != null) Budget.give(frameBytes * frames)
-    }
-
-    /** The bytes all pictures' kept frames may take together. */
-    private object Budget {
-        private val lock = SynchronizedObject()
-        private var left = KEPT_BYTES
-
-        fun take(bytes: Long): Boolean = synchronized(lock) { (bytes <= left).also { if (it) left -= bytes } }
-
-        fun give(bytes: Long) {
-            synchronized(lock) { left += bytes }
-        }
-    }
-
-    private companion object {
-        const val KEPT_BYTES = 128L shl 20
-    }
-}
-
 /** The pictures read so far, by where they came from, the last 64 kept. */
 internal object Pictures {
     private val lock = SynchronizedObject()
@@ -1546,22 +1449,11 @@ internal object Pictures {
         val picture = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = (if (ref.path != null) Disk.bytes(ref.path) else WebFetch.bytes(ref.url!!)) ?: return@runCatching null
-                decode(bytes)
+                Picture.decode(bytes)
             }.getOrNull()
         }
         if (picture != null) keep(key, picture)
         return picture
-    }
-
-    /** The picture [bytes] encode: a gif or webp of several frames animated, any other as it is. */
-    fun decode(bytes: ByteArray): Picture {
-        val codec = runCatching { Codec.makeFromData(Data.makeFromBytes(bytes)) }.getOrNull()
-        if (codec != null && codec.frameCount > 1) {
-            val first = Bitmap().apply { allocPixels(codec.imageInfo) }.also { codec.readPixels(it, 0) }
-            return Picture(SkiaImage.makeFromBitmap(first).toComposeImageBitmap(), codec)
-        }
-        codec?.close()
-        return Picture(SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap(), null)
     }
 }
 
