@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-151 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-152 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,19 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-152
+  title: The resize pointer over splitters on macOS and Linux, as on Windows
+  area: host
+  status: in-progress
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 4
+  model: opus
+  deps: IDE-135
+  files: 'isycat/ditto-editor-module-host: compose-native (macOS ui), toolkit-widgets ResizePointers.*'
+  spec: 'IDE-135 gave the native window the system''s size pointers over splitters on Windows (checked on her PC) and Linux (compose-native maps ew-resize and ns-resize to X11''s double arrows; never seen on a desktop). On macOS the native window is Compose''s own (1.12.2, macosMain): its window sets only MacosCursor, an internal class holding arrow, crosshair, I-beam or hand, and any other PointerIcon falls back to the arrow (ComposeWindow.macos.kt setPointerIcon); upstream''s jb-main is the same. So toolkit-widgets'' macOS half asks for the hand. Fix: the host''s compose-native carries macOS''s window too, from the same upstream source, so SystemPointerIcon("ew-resize") and ("ns-resize") map to NSCursor.resizeLeftRightCursor and resizeUpDownCursor there, as on Linux and Windows; the macOS half of ResizePointers goes.'
+  accept: 'On the macOS and Linux CI runners, a test hovers a splitter in the native window and reads the system''s current cursor (NSCursor.currentSystemCursor, XFixesGetCursorImage): the left-right resize cursor. platform-code.txt has no untested resize-pointers line.'
+  progress: '12-15: row added; cause read in Compose 1.12.2''s macOS source.'
 - id: IDE-148
   title: CI builds and tests all of dittoCODE on Windows, Linux and macOS
   area: ci
