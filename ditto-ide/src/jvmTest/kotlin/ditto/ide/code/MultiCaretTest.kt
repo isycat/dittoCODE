@@ -195,6 +195,23 @@ class MultiCaretTest {
         }
     }
 
+    @Test
+    fun aLanguageModuleMayChooseTheMiddleButtonForItsOwnEditors() {
+        fun module(choice: Boolean?) = object : ditto.ide.LanguageModule(SlangLanguage) {
+            override val middleButtonAutoscroll: Boolean? get() = choice
+        }
+        try {
+            assertEquals(false, MiddleButton.autoscrollFor(module(null)))
+            assertEquals(true, MiddleButton.autoscrollFor(module(true)))
+            MiddleButton.autoscroll = true
+            assertEquals(true, MiddleButton.autoscrollFor(module(null)))
+            assertEquals(false, MiddleButton.autoscrollFor(module(false)))
+            assertEquals(true, MiddleButton.autoscrollFor(null))
+        } finally {
+            MiddleButton.autoscroll = false
+        }
+    }
+
     /**
      * The guide's picture of a rectangle of columns typed into: written to `ditto.ide.docShots` where that is given,
      * else to the build's own directory.

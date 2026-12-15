@@ -282,8 +282,8 @@ fun CodeView(
                 .onKeyEvent { event -> state.ctrlKey(event); CodeKeys.handle(editor, event, state, onTyped, onGoTo, host = onKey) }
                 .pointerHoverIcon(state.pointerIcon)
                 .windowPlace(state.windowPlace)
-                // The middle button set to autoscroll (Preferences ▸ Code): the press the view leaves scrolls it both ways.
-                .then(if (MiddleButton.autoscroll) Modifier.middleButtonAutoScroll(editor, state::scrolls, vertical = true, horizontal = true) { state.scrollBy(it.x, it.y) } else Modifier)
+                // The middle button set to autoscroll (Preferences ▸ Code, or the language's module): the press the view leaves scrolls it both ways.
+                .then(if (MiddleButton.autoscrollIn(editor.language)) Modifier.middleButtonAutoScroll(editor, state::scrolls, vertical = true, horizontal = true) { state.scrollBy(it.x, it.y) } else Modifier)
                 .pointerInput(editor) { state.pointer(this, focusRequester, onGoTo) }
                 .drawBehind {
                     // What is drawn reads the editor's state, so a change redraws without composing anew.
@@ -1067,7 +1067,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         if (point.x < gutterWidth || onScrollbar) continue
                         val m = event.keyboardModifiers
                         // Chosen in Preferences, a plain press is left to the view's autoscroll (middleButtonAutoScroll).
-                        if (MiddleButton.autoscroll && !m.pointerCtrl && !m.pointerAlt && !m.pointerShift) continue
+                        if (MiddleButton.autoscrollIn(editor.language) && !m.pointerCtrl && !m.pointerAlt && !m.pointerShift) continue
                         val (_, x) = cellAt(point)
                         when {
                             m.pointerCtrl -> continue
