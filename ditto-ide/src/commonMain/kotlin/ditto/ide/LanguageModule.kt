@@ -16,6 +16,9 @@ abstract class LanguageModule(vararg languages: Language) {
     /** The languages it brings, as the language picker lists them. */
     val languages: List<Language> = languages.toList()
 
+    /** Whether it serves [language]: one of its own, or one of another module's it adds to (a plugin's server for it). */
+    open fun serves(language: Language): Boolean = language in languages
+
     /** [language]'s default formatter, for Reformat Code and formatting on save; null where it has none. */
     open fun formatter(language: Language): CodeFormat.Formatter? = null
 
@@ -74,15 +77,29 @@ abstract class LanguageModule(vararg languages: Language) {
 
         /**
          * Every module the editor has: its own, then those [install]ed, or where none were, those this process finds of
-         * itself ([foundModules]).
+         * itself ([foundModules]), then those its plugins bring ([ditto.ide.plugins.Plugins]).
          */
         val all: List<LanguageModule> by lazy {
             read = true
-            builtInModules() + (given ?: foundModules())
+            val modules = builtInModules() + (given ?: foundModules())
+            modules + ditto.ide.plugins.Plugins.modules(ditto.ide.plugins.Plugins.all, modules.flatMap { it.languages })
         }
 
         /** The module that brings [language]; null for plain text. */
         fun of(language: Language): LanguageModule? = all.firstOrNull { language in it.languages }
+
+        /** The modules that serve [language]: the one that brings it, then those that add to it ([serves]). */
+        fun serving(language: Language): List<LanguageModule> {
+            val own = of(language)
+            return listOfNotNull(own) + all.filter { it !== own && it.serves(language) }
+        }
+
+        /** [language]'s formatter: its own module's, else the first another module adds; null where none has one. */
+        fun formatterFor(language: Language): CodeFormat.Formatter? = serving(language).firstNotNullOfOrNull { it.formatter(language) }
+
+        /** [document]'s analysis: its language's own module's, else the first another module adds; null where none has one. */
+        fun analysisOf(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
+            serving(document.editor.language).firstNotNullOfOrNull { it.analysis(document, documents, scope, marks) }
     }
 }
 

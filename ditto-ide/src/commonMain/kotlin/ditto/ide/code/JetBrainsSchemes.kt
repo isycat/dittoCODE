@@ -165,6 +165,8 @@ object JetBrainsSchemes {
             searchMatch = attribute("TEXT_SEARCH_RESULT_ATTRIBUTES")?.background ?: Color(0xFF32593D),
             searchMatchCurrent = attribute("TEXT_SEARCH_RESULT_ATTRIBUTES")?.background ?: Color(0xFF32593D),
             searchMatchCurrentBorder = colour("CARET_COLOR") ?: foreground,
+            // Their ticks on the error stripe in the style's own stripe colour, as IntelliJ marks them there.
+            searchMatchStripe = attribute("TEXT_SEARCH_RESULT_ATTRIBUTES")?.stripe ?: Color(0x7ED18616),
             foldedForeground = attribute("FOLDED_TEXT_ATTRIBUTES")?.foreground ?: foreground.copy(alpha = 0.6f),
             foldedBackground = attribute("FOLDED_TEXT_ATTRIBUTES")?.background,
             foldedBorder = colour("FOLDED_TEXT_BORDER_COLOR"),

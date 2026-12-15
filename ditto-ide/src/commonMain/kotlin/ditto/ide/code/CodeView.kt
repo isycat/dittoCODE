@@ -695,18 +695,13 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         marks.sortedBy { if (it.error) 0 else 1 }.mapNotNull { it.message }.distinct().joinToString("\n").ifEmpty { null }
 
     /** The top of [mark]'s tick on the scrollbar, where the scrollbar draws it. */
-    private fun tickTop(mark: CodeMark): Float {
-        val total = scrollTotal()
-        return rows().rowOf(mark.start.line) * lineHeight / (total - viewHeight + lineHeight) * (viewHeight - 2f * density)
-    }
+    private fun tickTop(mark: CodeMark): Float =
+        ScrollLane.tickTop(rows().rowOf(mark.start.line) * lineHeight / (scrollTotal() - viewHeight + lineHeight), viewHeight, density)
 
     /** The problems whose scrollbar ticks lie at [y], within a few pixels, as IntelliJ's error stripe finds them. */
     private fun ticksAt(y: Float): List<CodeMark> {
         if (scrollTotal() <= viewHeight) return emptyList()
-        return marks.toList().filter { mark ->
-            val my = tickTop(mark)
-            y >= my - 3f * density && y <= my + 5f * density
-        }
+        return marks.toList().filter { mark -> ScrollLane.onTick(y, tickTop(mark), density) }
     }
     var stripes: List<CodeStripe> = emptyList()
     var bulb: CodeBulb? = null
@@ -1318,17 +1313,12 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     private fun scrollTotal(): Float = rows().total * lineHeight + viewHeight - lineHeight
 
     /** The scrollbar thumb's top and height. */
-    private fun thumb(): Pair<Float, Float> {
-        val total = scrollTotal()
-        val height = max(20f * density, viewHeight * viewHeight / total)
-        return (editor.scrollY / (total - viewHeight)) * (viewHeight - height) to height
-    }
+    private fun thumb(): Pair<Float, Float> = ScrollLane.thumb(viewHeight, scrollTotal(), editor.scrollY, density)
 
     /** Scrolls so the thumb's grabbed point is at [y]. */
     private fun dragScroll(y: Float) {
         val (_, height) = thumb()
-        val travel = (viewHeight - height).coerceAtLeast(1f)
-        val fraction = ((y - thumbGrab) / travel).coerceIn(0f, 1f)
+        val fraction = ScrollLane.fractionAt(y, thumbGrab, viewHeight, height)
         editor.scrollY = (fraction * (scrollTotal() - viewHeight)).coerceIn(0f, maxScrollY())
     }
 
@@ -1600,25 +1590,31 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         }
     }
 
-    /** The vertical scrollbar, with a tick for each mark, drawn over the code's right edge. */
+    /** The vertical scrollbar, with a tick for each mark, drawn over the code's right edge ([ScrollLane]). */
     private fun drawScrollbar(skia: org.jetbrains.skia.Canvas, rows: Rows, palette: EditorPalette) {
         val total = scrollTotal()
         if (total <= viewHeight) return
-        val width = SCROLLBAR * density
-        val x = viewWidth - width
         val (y, thumb) = thumb()
-        paint.color = palette.foreground.copy(alpha = 0.14f).toArgb()
-        skia.drawRRect(org.jetbrains.skia.RRect.makeLTRB(x + 2f * density, y, viewWidth - 2f * density, y + thumb, 3f * density), paint)
+        ScrollLane.drawThumb(skia, paint, viewWidth, y, thumb, density, palette.foreground)
         // Under the problems' ticks, as IntelliJ's error stripe lays the uses of the name at the caret under them.
+        val document = total - viewHeight + lineHeight
         for (stripe in stripes) {
-            paint.color = (theme.style(stripe.key).stripe ?: continue).toArgb()
-            val my = rows.rowOf(stripe.line) * lineHeight / (total - viewHeight + lineHeight) * (viewHeight - 2f * density)
-            skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(x + 3f * density, my, viewWidth - 3f * density, my + 2f * density), paint)
+            val colour = theme.style(stripe.key).stripe ?: continue
+            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop(rows.rowOf(stripe.line) * lineHeight / document, viewHeight, density), density, colour)
+        }
+        // The find bar's matches, under the problems' ticks: one tick a pixel row, however many matches stand there.
+        editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
+            val buffer = editor.buffer
+            var drawn = Int.MIN_VALUE
+            for (start in found.starts) {
+                val top = ScrollLane.tickTop(rows.rowOf(buffer.placeOf(start).line) * lineHeight / document, viewHeight, density)
+                if (top.toInt() == drawn) continue
+                drawn = top.toInt()
+                ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.searchMatchStripe)
+            }
         }
         marks.forEach { mark ->
-            paint.color = (if (mark.error) palette.error else palette.warning).toArgb()
-            val my = rows.rowOf(mark.start.line) * lineHeight / (total - viewHeight + lineHeight) * (viewHeight - 2f * density)
-            skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(x + 3f * density, my, viewWidth - 3f * density, my + 2f * density), paint)
+            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop(rows.rowOf(mark.start.line) * lineHeight / document, viewHeight, density), density, if (mark.error) palette.error else palette.warning)
         }
     }
 
@@ -1972,7 +1968,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         const val GUTTER_ICONS = 18f
         const val BULB = 14f
         const val TEXT_INSET = 6f
-        const val SCROLLBAR = 12f
+        const val SCROLLBAR = ScrollLane.WIDTH
 
         /** The cells between visions on one row, and how far they are dimmed: as IntelliJ's code vision entries. */
         const val VISION_GAP = 2f

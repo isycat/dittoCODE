@@ -187,8 +187,23 @@ fun MarkdownLive(
         }
     }
 
+    val scrollbar = remember(state) { MarkdownScrollbar(state.list) }
+    val laneBlocks = remember(items, revision) {
+        val buffer = editor.buffer
+        LaneBlocks.of(items.map { it.node }, { items[it].id }, { i -> startOf(items[i].node)?.let { it + items[i].shift } }, { i -> endOf(items[i].node)?.let { it + items[i].shift } }) { offset ->
+            buffer.placeOf(offset.coerceIn(0, buffer.length)).line
+        }
+    }
+    val density = LocalDensity.current.density
+    androidx.compose.runtime.SideEffect {
+        scrollbar.blocks = laneBlocks
+        scrollbar.foreground = theme.palette.foreground
+        scrollbar.density = density
+        scrollbar.lineHeight = look.lineHeight * density
+    }
     Box(
         modifier.background(look.background)
+            .markdownScrollbar(scrollbar)
             .onGloballyPositioned {
                 if (state.root == null) ditto.ide.OpenTrail.step("first layout", "live markdown")
                 state.root = it

@@ -1094,7 +1094,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val marks = remember(document) { DocumentMarks() }
         val scope = rememberCoroutineScope()
         // Its language's analysis, where it has one here.
-        val analysis = remember(document, editor.language) { LanguageModule.of(editor.language)?.analysis(document, documents, scope, marks) }
+        val analysis = remember(document, editor.language) { LanguageModule.analysisOf(document, documents, scope, marks) }
         // They move with the text as it is edited, until the next analysis gives them again: those near each edit one
         // by one, those after it together, so a key costs the same however many there are.
         if (analysis != null) DisposableEffect(editor) {

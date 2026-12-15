@@ -1,0 +1,43 @@
+package ditto.ide.code
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Image
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The code view's scrollbar: a tick for each line the find bar found, as VS Code's overview ruler and IntelliJ's error stripe show them. */
+class ScrollLaneTest {
+    private val width = 700
+    private val height = 300
+
+    private fun Image.at(x: Int, y: Int): Int = Bitmap.makeFromImage(this).getColor(x, y)
+
+    @Test
+    fun theFindBarsMatchesShowAsTicksOnTheScrollbarAndGoWithThem() {
+        val text = (0 until 200).joinToString("\n") { if (it == 50 || it == 150) "val found$it = 1" else "val name$it = 2" }
+        val editor = CodeEditor(text, Language.PLAIN)
+        val theme = Themes.DITTO_DARK
+        CodeScene(editor, theme, width, height).use { scene ->
+            repeat(2) { scene.render() }
+            val x = width - (ScrollLane.WIDTH / 2).toInt()
+            fun tickY(line: Int): Int = (ScrollLane.tickTop(line.toFloat() / 200f, height.toFloat(), 1f) + 1f).toInt()
+            val background = scene.render().at(x, tickY(150))
+            val starts = listOf(50, 150).map { editor.buffer.offsetOf(Place(it, 4)) }
+            editor.showFound(FoundMatches(starts.toIntArray(), starts.map { it + 5 }.toIntArray(), 0, editor.revision))
+            scene.render()
+            val shown = scene.render()
+            CodeScene.captures?.let { scene.save(shown, it.resolve("scrollbar-find-ticks.png")) }
+            val tick = theme.palette.searchMatchStripe.compositeOver(Color(background)).toArgb()
+            val drawn = shown.at(x, tickY(150))
+            assertTrue((0..24 step 8).all { kotlin.math.abs((tick shr it and 0xFF) - (drawn shr it and 0xFF)) <= 2 }, "the match on line 151 ticked in the theme's colour")
+            assertTrue(shown.at(x, tickY(100)) == background, "no tick where nothing was found")
+            editor.showFound(null)
+            scene.render()
+            assertEquals(background, scene.render().at(x, tickY(150)), "the ticks go with the matches")
+        }
+    }
+}

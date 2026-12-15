@@ -57,6 +57,7 @@ object TypeScriptLanguageServer : ServerKind {
         "jsx" -> "javascriptreact"
         else -> "javascript"
     }
+    // It runs the TypeScript the project has (`node_modules/typescript`, as every TypeScript project with a build has it); where there is none it says so itself.
     override fun command(root: FilePath): List<String>? = findProgram("typescript-language-server")?.let { listOf(it, "--stdio") }
 }
 

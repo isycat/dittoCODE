@@ -30,7 +30,15 @@ object YamlFolding : FoldingProvider {
      * The regions, a node of [sideBySide] composite children or more having them read side by side in parts of that many;
      * a text with a block collection of [minPart] characters or more read in up to [parts] parts side by side ([YamlParts]).
      */
-    internal fun regions(given: CharSequence, sideBySide: Int, parts: Int = PARTS, minPart: Int = MIN_PART): List<FoldRegion> {
+    internal fun regions(given: CharSequence, sideBySide: Int, parts: Int = PARTS, minPart: Int = MIN_PART): List<FoldRegion> =
+        try {
+            read(given, sideBySide, parts, minPart)
+        } catch (_: YamlTooDeep) {
+            // Nested past what the parser reads (YamlParser.MAX_NESTING): no regions, as none of its tree is read.
+            emptyList()
+        }
+
+    private fun read(given: CharSequence, sideBySide: Int, parts: Int, minPart: Int): List<FoldRegion> {
         // Read where it lies, with no copy: a huge file's copy would be one more of its size at each pass.
         val text = given
         // A pass over a text that has changed since stops where it is.

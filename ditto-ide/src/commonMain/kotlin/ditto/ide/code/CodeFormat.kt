@@ -35,7 +35,7 @@ object CodeFormat {
     }
 
     /** [language]'s formatter; null where it has none. */
-    fun formatterFor(language: Language): Formatter? = ditto.ide.LanguageModule.of(language)?.formatter(language)
+    fun formatterFor(language: Language): Formatter? = ditto.ide.LanguageModule.formatterFor(language)
 
     /** Where the choice is kept: the program's preferences or dittoCODE's ([ditto.ide.EditorSettings]). */
     private val preferences: Preferences? get() = ditto.ide.EditorSettings.store

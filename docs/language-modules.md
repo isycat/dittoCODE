@@ -100,3 +100,6 @@ language module reads it through the extension.
    File Structure, Parameter Info, uses at the caret, hints, Alt+Enter's actions, refactorings and Rename come from the
    server, as Rust's from rust-analyzer (which adds its own over it: `RustAnalyzer.ACCESS`). A formatter that is a
    program is a `ProgramFormatter` (gofmt, shfmt, clang-format, prettier).
+   Language plugins (docs/plugins.md): a VS Code language extension's directory with a `dittocode` section naming its
+   servers and formatters, in `~/.dittocode/plugins` or beside the program, read as it starts (`ditto.ide.plugins`);
+   each a `PluginModule`, which may also serve a language another module brings (`LanguageModule.serves`).

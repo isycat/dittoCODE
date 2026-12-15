@@ -588,8 +588,16 @@ internal class YamlBuilder(private val text: CharSequence, private val cancelled
 }
 
 /** IntelliJ IDEA's YAML parser (YAMLParser, idea/253.30387.90), over [YamlBuilder]. */
+/**
+ * A text nested deeper than [YamlParser.MAX_NESTING] levels, which the parser does not read: it and what reads its tree
+ * recurse once a level, and past that a thread's stack runs out (natively that ends the program, IDE-131).
+ */
+internal class YamlTooDeep : RuntimeException()
+
 internal class YamlParser(private val builder: YamlBuilder) {
     private var eolSeen = false
+    // Block nodes and flow collections open around the token being read.
+    private var nesting = 0
     private var indent = 0
     private var afterLastEol: YamlBuilder.Marker? = null
     private val stopTokens = ArrayList<YamlTypes>()
@@ -626,6 +634,7 @@ internal class YamlParser(private val builder: YamlBuilder) {
     }
 
     private fun parseBlockNode(indent: Int, insideSequence: Boolean) {
+        if (++nesting > MAX_NESTING) throw YamlTooDeep()
         if (tokenType() === EOL) {
             advance()
             if (tokenType() === INDENT) advance()
@@ -671,6 +680,7 @@ internal class YamlParser(private val builder: YamlBuilder) {
         } else {
             marker.drop()
         }
+        nesting--
     }
 
     private fun includeBlockEmptyTail(indent: Int) {
@@ -884,6 +894,7 @@ internal class YamlParser(private val builder: YamlBuilder) {
     }
 
     private fun parseHash(): YamlType {
+        if (++nesting > MAX_NESTING) throw YamlTooDeep()
         advance()
         stopTokens += HASH_STOP
         while (!eof()) {
@@ -895,10 +906,12 @@ internal class YamlParser(private val builder: YamlBuilder) {
         }
         stopTokens.removeAt(stopTokens.lastIndex)
         dropEolMarker()
+        nesting--
         return YamlElements.HASH
     }
 
     private fun parseArray(): YamlType {
+        if (++nesting > MAX_NESTING) throw YamlTooDeep()
         advance()
         stopTokens += ARRAY_STOP
         while (!eof()) {
@@ -916,6 +929,7 @@ internal class YamlParser(private val builder: YamlBuilder) {
         }
         stopTokens.removeAt(stopTokens.lastIndex)
         dropEolMarker()
+        nesting--
         return YamlElements.ARRAY
     }
 
@@ -968,8 +982,10 @@ internal class YamlParser(private val builder: YamlBuilder) {
         return type === INDENT || type === EOL
     }
 
-    private companion object {
-        val HASH_STOP = typesOf(YamlTokenTypes.RBRACE, YamlTokenTypes.COMMA)
-        val ARRAY_STOP = typesOf(YamlTokenTypes.RBRACKET, YamlTokenTypes.COMMA)
+    companion object {
+        /** Nesting no real file reaches, as JSON's checks bound theirs ([ditto.ide.code.languages.JsonChecks]). */
+        const val MAX_NESTING = 1000
+        private val HASH_STOP = typesOf(YamlTokenTypes.RBRACE, YamlTokenTypes.COMMA)
+        private val ARRAY_STOP = typesOf(YamlTokenTypes.RBRACKET, YamlTokenTypes.COMMA)
     }
 }
