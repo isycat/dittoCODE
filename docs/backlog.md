@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-159 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-161 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -34,6 +34,30 @@ blocks, lands and is built.
   deps: IDE-148
   spec: 'Found by CI''s first Windows JVM run (IDE-148, run 49498098787 at c65843f): IdeOpeningTest.aRecentDirectoryWithPicturesInItsReadmeOpensWithoutHoldingTheInterface, slowest frame 1122 ms (bound 1000), on the Windows runner; it passes on Linux. Cause not yet tested: the runner''s speed or Windows'' own path (picture decoding, file reads) on the interface thread.'
   accept: 'The test passes on the Windows runner in three runs in a row, with the cause found and written here.'
+  progress: '12-15: row added.'
+- id: IDE-161
+  title: Build the Windows package in the cloud so her PC only downloads, smoke-tests and installs
+  area: install
+  status: todo
+  owner: unassigned
+  priority: P0
+  difficulty: 4
+  model: opus
+  deps: none
+  spec: 'Coordinator 12-15: the PC build takes 26 to 27 min (cb14a25f 27 min 1 s, 14bef2e2 26 min 38 s; 11 to 14 min earlier) because the watcher''s job is capped at 25% while she uses the PC and the machine sits at 100%, so installs run hours stale. Idea: Kotlin/Native cross-compiles mingwX64 from Linux and the JVM parts are platform-neutral. Measured 12-15: the Linux native exe builds in the cloud in about 5 min (singleIdeNative); the mingw toolchain (msys2-mingw-w64-x86_64-2) redirects from download.jetbrains.com to download-cdn.jetbrains.com, which the cloud proxy refuses (403), so mingwX64 cannot build there until that host is allowed in the environment''s network settings. Also open: where the PC downloads the package from (repo.isycat.com needs the publish token the cloud lacks; a git branch or release would do).'
+  accept: 'A dev head is built into ditto-ide.exe in the cloud in under 10 min; the PC watcher downloads it, smoke-tests and installs it, taking under 3 min; the installed exe is the same as one built on the PC.'
+  progress: '12-15: row added with the measurements above; proposal sent to the coordinator.'
+- id: IDE-160
+  title: Counting usages fails with "Sourceless FirFile contains a FirElement with a real source element"
+  area: kotlin
+  status: todo
+  owner: unassigned
+  priority: P2
+  difficulty: 3
+  model: opus
+  deps: none
+  spec: 'Seen 12-15 in the log of the native exe opening ditto-ide/src/commonMain/kotlin/ditto/ide/code/CodeView.kt (cloud, Linux): `warning: Counting the usages in CodeView.kt failed (ServiceFailure: Sourceless FirFile contains a FirElement with a real source element)`. The code vision shows no "N usages" for the file. Cause not looked for; test it before reporting.'
+  accept: 'Opening CodeView.kt in the native exe logs no such warning and shows its usages counts.'
   progress: '12-15: row added.'
 - id: IDE-159
   title: Opening a file in the installed native exe stays on "Opening CodeView.kt…" for up to 90 s
