@@ -44,7 +44,7 @@ These rules apply to every change, by people and agents alike. Read this file be
 - Work has three states only: in progress, pushed, built ("in progress, pushed, built, that's it", the owner). Built
   means in her installed exe: "If it's not in a user-testable binary, it has NOT been delivered AT ALL" (the owner). The
   thread drives its commit there: it confirms the commit was built and installed on the local machine (commit, time) and checks it
-  there. A backlog row is marked done only with the installed commit.
+  there. A backlog item is marked done only with the installed commit.
 
 ## Publishing
 
@@ -83,5 +83,6 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 ## Backlog
 
-- [docs/backlog.md](docs/backlog.md) holds every open task. Work only on a task you were given; keep its row's state
-  current (open, in-progress with owner, blocked with reason, done with its commit). New feedback becomes a row.
+- The backlog is on dittoSPACE, project `dittocode`: every task is an item there (docs/backlog.md is the old one,
+  frozen). Work only on a task you were given; keep its item current as it happens (state, `thread`, a log comment
+  for each step, `delivery` pushed/built/installed with the commit). New feedback becomes an item.

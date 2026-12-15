@@ -282,9 +282,9 @@ while (-not $session.HasExited) {
         else {
             # Changes only in docs/ or the backlog page's scripts since the installed head: marked current, not built.
             $files = if ($have) { @(git -C $Checkout diff --name-only $have $dev 2>$null) } else { @() }
-            if ($have -and $LASTEXITCODE -eq 0 -and $files.Count -gt 0 -and -not @($files | Where-Object { $_ -notmatch '^(docs/|scripts/backlog-page)' }).Count) {
+            if ($have -and $LASTEXITCODE -eq 0 -and $files.Count -gt 0 -and -not @($files | Where-Object { $_ -notmatch '^docs/' }).Count) {
                 Set-Content $record "$dev installed $(Get-Date -Format s) from $Checkout (only docs and backlog page since ${have}: not rebuilt, the exe is ${have}'s)"
-                Say "$dev changes only docs/ or scripts/backlog-page since the installed ${have}: marked current, not built"
+                Say "$dev changes only docs/ since the installed ${have}: marked current, not built"
             } else {
                 $attempt = if ($retry.Head -eq $dev) { $retry.Count + 1 } else { 1 }
                 Say "$dev attempt $attempt"
