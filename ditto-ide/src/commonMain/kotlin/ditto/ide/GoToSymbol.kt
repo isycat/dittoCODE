@@ -1,5 +1,6 @@
 package ditto.ide
 
+import toolkit.ui.middleButtonAutoScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -224,7 +225,7 @@ fun GoToSymbolContent(state: GoToSymbolState) {
             if (found.isEmpty() && state.query.isNotBlank() && !state.searching) {
                 Label("No symbols match".loc, Modifier.padding(6.dp), style = Theme.type.small, color = colors.textMuted)
             }
-            LazyColumn(Modifier.fillMaxWidth(), state = list) {
+            LazyColumn(Modifier.fillMaxWidth().middleButtonAutoScroll(list), state = list) {
                 itemsIndexed(found) { index, shown ->
                     SymbolRow(shown, state.root, index == state.chosen) { state.go(shown.symbol) }
                 }

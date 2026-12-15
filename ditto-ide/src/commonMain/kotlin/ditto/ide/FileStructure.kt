@@ -1,5 +1,6 @@
 package ditto.ide
 
+import toolkit.ui.middleButtonAutoScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -210,7 +211,7 @@ fun FileStructureContent(state: FileStructureState) {
             if (state.tree?.isEmpty() == true || (rows.isEmpty() && state.query.isNotBlank())) {
                 Label(if (state.query.isBlank()) "No declarations".loc else "No declarations match".loc, Modifier.padding(6.dp), style = Theme.type.small, color = colors.textMuted)
             }
-            LazyColumn(Modifier.fillMaxWidth(), state = list) {
+            LazyColumn(Modifier.fillMaxWidth().middleButtonAutoScroll(list), state = list) {
                 itemsIndexed(rows) { index, row -> StructureRow(row, index == state.chosen) { state.go(row.node) } }
             }
         }
