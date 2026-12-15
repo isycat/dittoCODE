@@ -413,7 +413,7 @@ SOFTWARE.
 ---------------------------------------------------------
 Slang (shader-slang/slang): its language server's formatting (source/slang/slang-language-server-auto-format.cpp:
 findClangFormatTool, extractFormattingExclusionRanges, formatSource), as its VS Code extension 2.0.10 runs it, ported to
-ditto.ide.code.languages.SlangFormat - Apache License 2.0 WITH LLVM-exception
+ditto.ide.slang.SlangFormat - Apache License 2.0 WITH LLVM-exception
 
 By the Slang authors.
 

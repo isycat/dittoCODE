@@ -5,6 +5,16 @@ ditto-ide-jvm
 ditto-ide-linuxx64
 ditto-ide-mingwx64
 ditto-ide-macosarm64
+ditto-ide-markdown
+ditto-ide-markdown-jvm
+ditto-ide-markdown-linuxx64
+ditto-ide-markdown-mingwx64
+ditto-ide-markdown-macosarm64
+ditto-ide-slang
+ditto-ide-slang-jvm
+ditto-ide-slang-linuxx64
+ditto-ide-slang-mingwx64
+ditto-ide-slang-macosarm64
 ditto-ide-module
 ditto-ide-module-jvm
 ditto-ide-module-linuxx64

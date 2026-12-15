@@ -81,7 +81,6 @@ class CodeDocument internal constructor(
 
     /** Whether its text, as its analysis last checked it, has errors: false until one has, and for a language with none. */
     var hasErrors by mutableStateOf(false)
-        internal set
 
     /** Whether Alt is held over its text, read from the keys that reach it: a selection bar then shows its buttons' keys. */
     var altHeld by mutableStateOf(false)
@@ -640,13 +639,15 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** Find in Files over the host's directory. */
     val projectFind: ProjectFindState get() = host.projectFind
 
-    /**
-     * The shaders' names, as Slang's own completion and going to definitions find them ([SlangIndex]): a module imported
-     * from beside its shader or from the directory open, read from its open document where it is one.
-     */
-    val slang: SlangIndex by lazy {
-        SlangIndex(host.root, emptyList()) { file -> documents.firstOrNull { it.file == file }?.editor?.text }
+    /** What [key]'s module keeps for these documents (a project's index), made the first time it is asked for. */
+    fun <T : Any> data(key: DocumentsData<T>): T {
+        @Suppress("UNCHECKED_CAST")
+        return kept.getOrPut(key) { key.make(this) } as T
     }
+    private val kept = ditto.ide.code.SharedMap<DocumentsData<*>, Any>()
+
+    /** The text of the document open on [file], as it stands here; null where none is open. */
+    fun openText(file: FilePath): String? = documents.firstOrNull { it.file == file }?.editor?.text
 
     private fun changed(document: CodeDocument) {
         scheduleAutoSave(document)

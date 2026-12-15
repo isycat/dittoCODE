@@ -46,8 +46,6 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.compose.ui.test)
             implementation(libs.kotlinx.serialization.json)
-            // The test session hook that gives the editor its languages (LanguagesForTests).
-            implementation("org.junit.platform:junit-platform-launcher")
             runtimeOnly(libs.skiko.windows)
             runtimeOnly(libs.skiko.linux)
             runtimeOnly(libs.skiko.macos.x64)

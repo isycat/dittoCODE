@@ -88,7 +88,7 @@ val ideJavaOptions = listOf(
 val javaModules = listOf("java.se", "jdk.unsupported", "jdk.accessibility", "jdk.zipfs", "jdk.management", "jdk.crypto.ec")
 
 /**
- * slangd, Slang's language server, as dittoCODE ships it for Slang's problems (ditto.ide.code.slang.Slangd), as VS Code's
+ * slangd, Slang's language server, as dittoCODE ships it for Slang's problems (ditto.ide.slang.Slangd), as VS Code's
  * Slang extension ships it: one Slang release, pinned with each platform's SHA-256, of which
  * slangd, the compiler library it links and the GLSL module it loads (without which it writes that module's cache
  * beside itself), into build/slangd/slang for this platform, in the release's own layout (slangd finds its libraries
@@ -257,7 +257,7 @@ val packageIde by tasks.registering(Exec::class) {
             "--java-options", "-Dsun.java2d.d3d=false",
             // The rust-analyzer it ships, for a toolchain without one (ditto.ide.code.rust.RustAnalyzer).
             "--java-options", "-Dditto.ide.rustAnalyzer=\$APPDIR/$analyzer",
-            // The slangd it ships, for Slang's problems (ditto.ide.code.slang.Slangd).
+            // The slangd it ships, for Slang's problems (ditto.ide.slang.Slangd).
             "--java-options", "-Dditto.ide.slangd=\$APPDIR/$shippedSlangd",
             *ditto.gradle.Packaging.NATIVE_OPTIONS.flatMap { listOf("--java-options", it) }.toTypedArray(),
             "--add-modules", modules.joinToString(","),

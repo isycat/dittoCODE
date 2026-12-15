@@ -5,7 +5,7 @@ import ditto.ide.code.languages.JsonLanguage
 import ditto.ide.code.languages.KotlinLanguage
 import ditto.ide.markdown.MarkdownLanguage
 import ditto.ide.code.languages.RustLanguage
-import ditto.ide.code.languages.SlangLanguage
+import ditto.ide.slang.SlangLanguage
 import ditto.ide.code.languages.TomlLanguage
 import ditto.ide.code.languages.YamlLanguage
 import kotlin.test.Test

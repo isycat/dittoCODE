@@ -1,7 +1,7 @@
 package ditto.ide.code
 
 import ditto.ide.code.languages.KotlinLanguage
-import ditto.ide.code.languages.SlangLanguage
+import ditto.ide.slang.SlangLanguage
 import ditto.ide.code.languages.YamlLanguage
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals

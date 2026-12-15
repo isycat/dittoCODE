@@ -65,10 +65,10 @@ internal expect fun restNanos(nanos: Long)
 expect fun <T> parallelMap(count: Int, make: (Int) -> T): List<T>
 
 /** This program's process id, as a language server is told it (it ends once this process has). */
-internal expect fun ownProcessId(): Long
+expect fun ownProcessId(): Long
 
 /**
  * Runs [action] as the program ends, on the JVM (a shutdown hook): a language server asked to exit. Natively nothing:
  * the program's own processes end with it (toolkit.shell.OwnProcesses).
  */
-internal expect fun onProgramEnd(action: () -> Unit)
+expect fun onProgramEnd(action: () -> Unit)

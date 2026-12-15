@@ -100,7 +100,7 @@ internal object Programs {
  * [file] as a `file:` URI in ASCII, as Java's URI.toASCIIString writes it (`file:///D:/a%20b/%C3%BCn.rs`): every byte of
  * its UTF-8 outside a path's own characters escaped, on every system. What a language server is told.
  */
-internal fun fileUri(file: FilePath): String = buildString {
+fun fileUri(file: FilePath): String = buildString {
     append("file://")
     if (!file.text.startsWith("/")) append('/')
     for (byte in file.text.encodeToByteArray()) {
@@ -114,7 +114,7 @@ internal fun fileUri(file: FilePath): String = buildString {
 }
 
 /** The file a `file:` URI names, its escapes read (`file:///d%3A/a%20b` is `d:/a b`, its drive in capitals); null for another URI. */
-internal fun fileOfUri(uri: String): FilePath? {
+fun fileOfUri(uri: String): FilePath? {
     if (!uri.startsWith("file:", ignoreCase = true)) return null
     var rest = uri.substring(5)
     if (rest.startsWith("//")) rest = rest.substring(2).let { it.substring(it.indexOf('/').takeIf { at -> at >= 0 } ?: return null) }

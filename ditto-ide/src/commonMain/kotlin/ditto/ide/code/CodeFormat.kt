@@ -200,4 +200,4 @@ object CodeFormat {
  * The formatter named [name] ([FormatterNames]) for [language], which runs on the JVM (ktlint, rustfmt, clang-format,
  * Taplo): called directly in the JVM program, through the JVM part in the native one; null where it cannot run here.
  */
-internal expect fun jvmFormatter(language: Language, name: String): CodeFormat.Formatter?
+expect fun jvmFormatter(language: Language, name: String): CodeFormat.Formatter?

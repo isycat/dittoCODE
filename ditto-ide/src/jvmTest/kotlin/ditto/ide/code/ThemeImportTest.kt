@@ -1,7 +1,7 @@
 package ditto.ide.code
 
 import androidx.compose.ui.graphics.Color
-import ditto.ide.code.languages.SlangLanguage
+import ditto.ide.slang.SlangLanguage
 import ditto.ide.textmate.TextMateWarmup
 import java.nio.file.Path
 import kotlin.io.path.readText

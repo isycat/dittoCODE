@@ -2,7 +2,7 @@ package ditto.ide.app
 
 import toolkit.files.filePath
 import ditto.ide.code.Place
-import ditto.ide.code.slang.Slangd
+import ditto.ide.slang.Slangd
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout

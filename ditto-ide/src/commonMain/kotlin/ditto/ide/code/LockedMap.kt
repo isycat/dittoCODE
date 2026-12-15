@@ -4,7 +4,7 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
 /** A map many threads read and change, each call whole under one lock; its keys, values and entries read as copies. */
-internal class LockedMap<K : Any, V : Any> {
+class LockedMap<K : Any, V : Any> {
     private val lock = SynchronizedObject()
     private val map = HashMap<K, V>()
 

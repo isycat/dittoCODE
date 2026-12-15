@@ -7,7 +7,7 @@ import kotlinx.atomicfu.locks.synchronized
  * A map the interface's thread, the write thread and the file watch share: each call whole under one lock, and
  * [entries] a copy, read while the others change it.
  */
-internal class Shared<K, V : Any> {
+class Shared<K, V : Any> {
     private val lock = SynchronizedObject()
     private val map = HashMap<K, V>()
 

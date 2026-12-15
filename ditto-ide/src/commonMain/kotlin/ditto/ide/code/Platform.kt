@@ -9,7 +9,7 @@ internal expect fun nanoTime(): Long
  * Whether [c] may be part of a word the caret and Find's whole-word matches step over: Java's identifier part on the
  * JVM, where the code view was made, and the same classes of character natively.
  */
-internal expect fun isIdentifierPart(c: Char): Boolean
+expect fun isIdentifierPart(c: Char): Boolean
 
 /** The system's clipboard as plain text, or nothing where there is none, as on a machine without a display. */
 internal expect val systemClipboard: CodeClipboard

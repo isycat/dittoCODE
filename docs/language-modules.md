@@ -82,6 +82,10 @@ language module reads it through the extension.
    views on it, Split added; a module keeps its own data per document (`DocumentData`).
 4. Each language its own Gradle module, an editor module with the code extension; Markdown and Slang first. Markdown
    done: `ditto-ide-markdown`; a program gives the editor its modules as it starts (`DittoLanguages`, `LanguageModule.install`).
+   Slang done: `ditto-ide-slang` (package `ditto.ide.slang`), its index kept per set of documents (`DocumentsData`). A JVM
+   given no modules (the native program's JVM part, which formats Slang; a test) finds them on its class path
+   (`LanguageModules` in `META-INF/services`). Their TextMate grammars still sit with the editor's (`ditto/ide/grammars`):
+   they move into their modules with the plugin layer (step 6), which gives a module's grammars to the registry.
 5. Host: process views and the Doom bar test; the system's web view (HOST-WEBVIEW); Slang's render (IDE-83), HTML
    (IDE-145), images (IDE-146).
 6. Host: plugins (HOST-PLUGINS); the LSP-backed plugin kind; Makefile, shell, TS/JS, C, C++, Go, Java.

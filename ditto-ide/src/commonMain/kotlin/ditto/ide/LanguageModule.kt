@@ -53,18 +53,26 @@ abstract class LanguageModule(vararg languages: Language) {
 
         /**
          * Gives the editor [modules] besides its own, as the program is built with them (Markdown, in its own build
-         * module): before any language is read, as the program starts. Given again, the same modules change nothing.
+         * module): before any language is read, as the program starts. Given again, or after the editor found them of itself,
+         * the same modules change nothing.
          */
         fun install(modules: List<LanguageModule>) {
             if (given == modules) return
-            check(!read) { "language modules are installed before any language is read" }
+            // Read already: only the modules it has, as a JVM finds them of itself ([foundModules]).
+            if (read) {
+                check(all.containsAll(modules)) { "language modules are installed before any language is read" }
+                return
+            }
             given = modules
         }
 
-        /** Every module the editor has, in the order the language picker lists their languages: its own, then those [install]ed. */
+        /**
+         * Every module the editor has: its own, then those [install]ed, or where none were, those this process finds of
+         * itself ([foundModules]).
+         */
         val all: List<LanguageModule> by lazy {
             read = true
-            builtInModules() + given.orEmpty()
+            builtInModules() + (given ?: foundModules())
         }
 
         /** The module that brings [language]; null for plain text. */
@@ -74,3 +82,6 @@ abstract class LanguageModule(vararg languages: Language) {
 
 /** What a module keeps for each document, made by [make] the first time the document is asked for it ([CodeDocument.data]). */
 class DocumentData<T>(val make: (CodeDocument) -> T)
+
+/** What a module keeps for a set of open documents (a project's index), made by [make] the first time it is asked for ([CodeDocuments.data]). */
+class DocumentsData<T : Any>(val make: (CodeDocuments) -> T)
