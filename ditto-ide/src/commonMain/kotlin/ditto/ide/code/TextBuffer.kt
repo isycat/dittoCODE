@@ -93,6 +93,9 @@ class TextChange private constructor(val start: Place, private val taken: Side, 
     override fun toString(): String = "at $start take \"$removed\" put \"$inserted\""
 
     companion object {
+        /** [text] split at its line breaks. */
+        fun linesOf(text: String): Array<String?> = split(text)
+
         private fun split(text: String): Array<String?> {
             var count = 1
             for (c in text) if (c == '\n') count++
@@ -105,6 +108,18 @@ class TextChange private constructor(val start: Place, private val taken: Side, 
             }
             out[count - 1] = text.substring(from)
             return out
+        }
+
+        /**
+         * The change at [start] taking out [removed] and putting in [inserted], each given as its lines, made ahead
+         * ([prepare]d) on any thread: a change of a whole large file read as lines already, which neither joins nor
+         * splits its text.
+         */
+        fun ofLines(start: Place, removed: Array<String?>, inserted: Array<String?>): TextChange {
+            fun length(lines: Array<String?>): Int = lines.sumOf { it!!.length } + lines.size - 1
+            fun end(lines: Array<String?>): Place =
+                if (lines.size == 1) Place(start.line, start.column + lines[0]!!.length) else Place(start.line + lines.size - 1, lines.last()!!.length)
+            return TextChange(start, Side(null, removed, length(removed)), Side(null, inserted, length(inserted)), end(removed), end(inserted)).also { it.prepare() }
         }
 
         /** Where [text] put at [start] ends. */

@@ -524,6 +524,20 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
     }
 
     /**
+     * Makes [change], worked out on any thread from the text as it stood at [revision] ([TextBuffer.revision]) and
+     * [TextChange.prepare]d there, as one undo step named by [kind]: a change of a whole large file (a table's rows
+     * sorted) whose lines need no splitting or joining here. The selections are then [after]. False where the text
+     * changed since [revision], or it is read-only, and nothing is made.
+     */
+    fun change(kind: EditKind, change: TextChange, revision: Long, after: List<Selection>, title: String? = null): Boolean {
+        if (readOnly || buffer.revision != revision) return false
+        val before = selections
+        buffer.apply(change)
+        commit(kind, listOf(change), before, after, title)
+        return true
+    }
+
+    /**
      * Puts [text] in place of the whole text, changing only what differs, as one undo step named by [kind]; the
      * carets move with the change, as when a file changes on disk.
      */
