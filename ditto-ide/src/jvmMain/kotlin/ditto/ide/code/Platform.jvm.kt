@@ -3,7 +3,7 @@ package ditto.ide.code
 import androidx.compose.ui.input.key.KeyEvent
 import toolkit.ui.spell.installSystem
 
-internal actual fun nanoTime(): Long = System.nanoTime()
+actual fun nanoTime(): Long = System.nanoTime()
 
 actual fun isIdentifierPart(c: Char): Boolean = Character.isJavaIdentifierPart(c)
 

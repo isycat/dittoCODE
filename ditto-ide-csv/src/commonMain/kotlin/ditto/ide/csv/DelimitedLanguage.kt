@@ -1,4 +1,4 @@
-package ditto.ide.code.languages
+package ditto.ide.csv
 
 import ditto.ide.code.DefaultKeys
 import ditto.ide.code.HighlightKey

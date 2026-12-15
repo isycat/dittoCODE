@@ -1,4 +1,4 @@
-package ditto.ide.table
+package ditto.ide.csv
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import ditto.ide.code.CodeEditor

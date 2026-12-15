@@ -2,18 +2,10 @@ package ditto.ide.modules
 
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
-import ditto.ide.DocumentData
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.runtime.Composable
-import ditto.ide.table.DelimitedFormat
-import ditto.ide.table.TableState
 import ditto.ide.DocumentAnalysis
 import ditto.ide.DocumentMarks
 import ditto.ide.JsonAnalysis
 import ditto.ide.LanguageModule
-import ditto.ide.TableDocumentView
-import com.isycat.editormodule.ui.DocumentMode
-import com.isycat.editormodule.ui.DocumentModes
 import ditto.ide.TomlAnalysis
 import ditto.ide.YamlAnalysis
 import ditto.ide.StructureNode
@@ -22,7 +14,6 @@ import ditto.ide.code.FormatterNames
 import ditto.ide.code.Language
 import ditto.ide.code.jvmFormatter
 import ditto.ide.code.languages.DataOutlines
-import ditto.ide.code.languages.DelimitedLanguage
 import ditto.ide.code.languages.JsonFormat
 import ditto.ide.code.languages.JsonLanguage
 import ditto.ide.code.languages.TomlLanguage
@@ -49,36 +40,4 @@ object TomlModule : LanguageModule(TomlLanguage) {
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis = TomlAnalysis(document, documents, marks)
     override fun formatter(language: Language): CodeFormat.Formatter? = jvmFormatter(language, FormatterNames.TAPLO)
     override val outline: (String) -> List<StructureNode> get() = DataOutlines::toml
-}
-
-/** Comma- and tab-separated values, seen and edited as a table by default. */
-object DelimitedModule : LanguageModule(DelimitedLanguage.CSV, DelimitedLanguage.TSV) {
-    /** A file of delimiter-separated values (CSV, TSV, by its name) as a table; null for any other file. */
-    private val TABLE = DocumentData { document -> if (DelimitedFormat.isTable(document.file.name)) TableState(document.editor, document.file.name) else null }
-
-    /** [document]'s table, made as it opens ([prepare]) or first shows; null where its file is no table. */
-    fun table(document: CodeDocument): TableState? = document.data(TABLE)
-
-    /**
-     * The largest table it opens: a table is read in place, its records found by line, at about four times its size in
-     * memory (100 MB measured at 407 MB).
-     */
-    const val MAX_TABLE_BYTES = 256L shl 20
-
-    // Its records are found as the file opens, so the table's first frame need not.
-    override fun prepare(document: CodeDocument) {
-        table(document)
-    }
-
-    override fun largestFile(fileName: String): Long? = if (DelimitedFormat.isTable(fileName)) MAX_TABLE_BYTES else null
-
-    override fun modes(document: CodeDocument): DocumentModes? = table(document)?.let { table ->
-        val view = TableDocumentView(document, table)
-        DocumentModes(listOf(view), DocumentMode.View(view), order = listOf(DocumentMode.View(view), DocumentMode.Source))
-    }
-
-    @Composable
-    override fun RowScope.BarEnd(document: CodeDocument) {
-        table(document)?.let { with(TableDocumentView) { Separators(it) } }
-    }
 }

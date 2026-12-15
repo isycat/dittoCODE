@@ -7,7 +7,7 @@ import toolkit.ui.spell.installSystem
 
 private val started = TimeSource.Monotonic.markNow()
 
-internal actual fun nanoTime(): Long = started.elapsedNow().inWholeNanoseconds
+actual fun nanoTime(): Long = started.elapsedNow().inWholeNanoseconds
 
 // Java's Character.isJavaIdentifierPart(char) by the same general categories: letters, currency symbols, connecting
 // punctuation, digits, letter numbers, combining and non-spacing marks, and the characters Java ignores in identifiers.

@@ -6,7 +6,7 @@ package ditto.ide.schema
  * [toPlainString] writes it as it was written. What it does is only what the schema check needs: order, whole-ness,
  * whether one divides another, a whole value as a `Long`.
  */
-internal class Decimal private constructor(private val negative: Boolean, private val unscaled: String, private val scale: Int) : Comparable<Decimal> {
+class Decimal private constructor(private val negative: Boolean, private val unscaled: String, private val scale: Int) : Comparable<Decimal> {
     /** -1, 0 or 1 as the number is below, at or above zero. */
     fun signum(): Int = if (unscaled == "0") 0 else if (negative) -1 else 1
 

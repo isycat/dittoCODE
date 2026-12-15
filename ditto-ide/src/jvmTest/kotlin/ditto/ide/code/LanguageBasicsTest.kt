@@ -1,6 +1,6 @@
 package ditto.ide.code
 
-import ditto.ide.code.languages.DelimitedLanguage
+import ditto.ide.csv.DelimitedLanguage
 import ditto.ide.code.languages.JsonLanguage
 import ditto.ide.code.languages.KotlinLanguage
 import ditto.ide.markdown.MarkdownLanguage

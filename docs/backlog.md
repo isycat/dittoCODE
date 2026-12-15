@@ -287,7 +287,7 @@ blocks, lands and is built.
   deps: IDE-137
   spec: '"csv/tsv module also one of the modules" (12-15). CSV and TSV leave the editor for their own Gradle module, as Markdown and Slang did: their languages, the table view and its code, the separator choice, their settings page (IDE-152) once the host publishes.'
   accept: 'Her installed exe: a .csv and a .tsv open as tables as before, pixel-identical; the editor (ditto-ide) names no table code.'
-  progress: '12-15: row added; started.'
+  progress: '12-15: row added; started. ditto-ide-csv (package ditto.ide.csv): DelimitedLanguage, the table code (was ditto.ide.table) and TableDocumentView with CsvModule; dittoCODE''s program lists it first among its modules, so the languages keep their order.'
 - id: IDE-163
   title: Kotlin notebook editor
   area: ide

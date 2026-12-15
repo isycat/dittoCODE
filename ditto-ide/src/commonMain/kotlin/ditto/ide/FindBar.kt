@@ -384,11 +384,11 @@ fun FindBar(state: FindState, editor: CodeEditor, backToEditor: () -> Unit) {
     }
 }
 
-internal class FindIcons(val matchCase: Painter, val words: Painter, val regex: Painter, val up: Painter, val down: Painter, val close: Painter)
+class FindIcons(val matchCase: Painter, val words: Painter, val regex: Painter, val up: Painter, val down: Painter, val close: Painter)
 
 /** IntelliJ's find bar icons, its dark ones on a dark interface. */
 @Composable
-internal fun findIcons(): FindIcons {
+fun findIcons(): FindIcons {
     val dark = Theme.colors.header.luminance() < 0.5f
     val density = LocalDensity.current
     return remember(dark, density) {
@@ -399,7 +399,7 @@ internal fun findIcons(): FindIcons {
 
 /** The search field's case, words and regular expression toggles, as IntelliJ's. */
 @Composable
-internal fun FindToggles(query: FindQuery, onChange: (FindQuery) -> Unit) {
+fun FindToggles(query: FindQuery, onChange: (FindQuery) -> Unit) {
     val icons = findIcons()
     Toggle(icons.matchCase, "Match case (Alt+C)".loc, query.matchCase) { onChange(query.copy(matchCase = !query.matchCase)) }
     Toggle(icons.words, "Words (Alt+W)".loc, query.words) { onChange(query.copy(words = !query.words)) }
@@ -424,7 +424,7 @@ private fun Toggle(icon: Painter, tip: String, on: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-internal fun IconAction(icon: Painter, tip: String, onClick: () -> Unit) {
+fun IconAction(icon: Painter, tip: String, onClick: () -> Unit) {
     val colors = Theme.colors
     val hover = rememberHover()
     Tip(tip) {
