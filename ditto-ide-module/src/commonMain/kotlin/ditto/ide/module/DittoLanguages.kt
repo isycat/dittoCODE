@@ -11,10 +11,12 @@ import ditto.ide.java.JavaModule
 import ditto.ide.c.CModule
 import ditto.ide.cpp.CppModule
 import ditto.ide.typescript.TypeScriptModule
+import ditto.ide.html.HtmlModule
+import ditto.ide.css.CssModule
 
 /** The language modules dittoCODE is built with besides the editor's own (IDE-137), given to it as a program starts. */
 object DittoLanguages {
-    val modules: List<LanguageModule> = listOf(CsvModule, SlangModule, MarkdownModule, MakefileModule, ShellModule, GoModule, JavaModule, CModule, CppModule, TypeScriptModule)
+    val modules: List<LanguageModule> = listOf(CsvModule, SlangModule, MarkdownModule, MakefileModule, ShellModule, GoModule, JavaModule, CModule, CppModule, TypeScriptModule, HtmlModule, CssModule)
 
     /** Gives the editor [modules]: first thing as a program starts, before any language is read. */
     fun install() = LanguageModule.install(modules)

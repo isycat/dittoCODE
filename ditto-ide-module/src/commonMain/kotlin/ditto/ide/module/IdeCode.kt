@@ -77,7 +77,7 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
         if (quiet) previewing = null
         val toRead = reading == wanted
         if (toRead) reading = null
-        return codeOf(wanted, takeKeys = !quiet)?.also { if (toRead) showRendered(it) }?.let(::documentOf)
+        return codeOf(wanted, takeKeys = !quiet)?.also { if (toRead) it.startsInPreview = true }?.let(::documentOf)
     }
 
     /**
@@ -139,11 +139,6 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
         previewing = file.takeIf { opening }
         reading = file.takeIf { opening && read }
         context.preview(file)
-    }
-
-    private fun showRendered(document: CodeDocument) {
-        val modes = document.modes ?: return
-        modes.preview?.let { modes.choose(com.isycat.editormodule.ui.DocumentMode.View(it)) }
     }
 
     /** [document]'s tab, made the first time it is asked for. */

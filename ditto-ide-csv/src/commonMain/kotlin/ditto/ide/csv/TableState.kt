@@ -269,10 +269,21 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     /** Notes the records from [first] to [last] shown, widening the table where one has more values than any before. */
     fun seen(first: Int, last: Int) {
         var widest = columns
-        for (row in first..last) widest = maxOf(widest, index.values(recordOf(row)).size)
+        var wider: IntArray? = null
+        for (row in first..last) {
+            val values = index.values(recordOf(row))
+            widest = maxOf(widest, values.size)
+            // A value longer than its column's fit, from past the sample: the column widens to show it whole, never cut.
+            for (c in 0 until minOf(values.size, fitted.size)) {
+                val shown = minOf(MAX_CHARS, displayLength(values[c]))
+                if (shown > (wider ?: fitted)[c]) (wider ?: fitted.copyOf().also { wider = it })[c] = shown
+            }
+        }
         if (widest > columns) {
             columns = widest
             fit()
+        } else {
+            wider?.let { fitted = it }
         }
     }
 
@@ -304,12 +315,12 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         for (record in 0 until minOf(index.size, SAMPLE)) {
             val values = index.values(record)
             for (c in 0 until minOf(values.size, widths.size)) {
-                // A name has room for the sort arrow beside it.
-                val shown = displayLength(values[c]) + if (record == 0 && header) 2 else 0
+                // A name has room for the filter's funnel and the sort arrow beside it.
+                val shown = displayLength(values[c]) + if (record == 0 && header) NAME_ROOM else 0
                 if (shown > widths[c]) widths[c] = minOf(MAX_CHARS, shown)
             }
         }
-        if (!header) for (c in widths.indices) widths[c] = maxOf(widths[c], letters(c).length + 2)
+        if (!header) for (c in widths.indices) widths[c] = maxOf(widths[c], letters(c).length + NAME_ROOM)
         fitted = widths
     }
 
@@ -974,6 +985,9 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         private val WIDE_SCRIPTS = setOf("HAN", "HIRAGANA", "KATAKANA", "HANGUL")
 
         const val SAMPLE = 200
+
+        /** How many characters' room a column's name has beside it: the filter's funnel and the sort arrow. */
+        const val NAME_ROOM = 4
 
         /** How many replacements one edit makes field by field; more go as one change over their lines. */
         const val MERGE_FROM = 256

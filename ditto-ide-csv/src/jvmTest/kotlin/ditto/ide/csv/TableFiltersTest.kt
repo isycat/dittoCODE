@@ -143,4 +143,14 @@ class TableFiltersTest {
         runBlocking { open.writeView(order = true, keep = false) }
         assertEquals("n\n2\n\"1\n3", open.editor.text)
     }
+
+    @Test
+    fun aValueLongerThanItsColumnPastTheSampleWidensTheColumnAsItShows() {
+        val text = "id\n" + (1..300).joinToString("\n") { if (it == 300) "123456789012" else "$it" }
+        val state = table(text)
+        val before = state.fittedChars(0)
+        assertTrue(before < 12)
+        state.seen(290, 299)
+        assertEquals(12, state.fittedChars(0))
+    }
 }

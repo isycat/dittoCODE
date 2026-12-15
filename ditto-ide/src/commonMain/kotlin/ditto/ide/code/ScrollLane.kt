@@ -63,6 +63,7 @@ object ScrollLane {
      * The least contrast the thumb has with the code's background, at rest, under the pointer and held: WCAG's 3:1 for
      * what a control shows (1.4.11), more as it is lit. VS Code's own grey at 40% is 1.66:1 on a dark background, which
      * could not be seen (12-15); a theme's colour too faint is brought up to it, one that reaches it is drawn as it is.
+     * Measured on the lighter of what lies under it (the caret's line over the code: 2.74:1 at first, 12-15).
      */
     private val LEAST_CONTRAST = floatArrayOf(3f, 4f, 5f)
 
@@ -73,7 +74,15 @@ object ScrollLane {
             HOVER -> palette.scrollThumbHover
             else -> palette.scrollThumb
         }
-        return seen(theme, palette.background, LEAST_CONTRAST[lit.coerceIn(REST, HELD)])
+        // Against what lies under it that is nearest its own colour: the code's background, or the caret's line, whose
+        // highlight runs under the lane.
+        val line = palette.caretRow.compositeOver(palette.background)
+        val under = if (palette.background.luminance() < 0.5f) {
+            if (line.luminance() > palette.background.luminance()) line else palette.background
+        } else {
+            if (line.luminance() < palette.background.luminance()) line else palette.background
+        }
+        return seen(theme.compositeOver(palette.background), under, LEAST_CONTRAST[lit.coerceIn(REST, HELD)])
     }
 
     /** [colour] over [background], or that moved toward white on a dark background (black on a light) until it stands out [contrast] to 1. */

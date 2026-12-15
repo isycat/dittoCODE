@@ -123,10 +123,6 @@ internal class TableDocumentView(private val document: CodeDocument, private val
             table.filtering = !table.filtering
             if (!table.filtering) table.filters.clear()
         }
-        // Shown while the view's sort or filters differ from the file: they are the view's until applied.
-        if (table.sort.isNotEmpty() || table.holdsBack) {
-            toolkit.ui.MenuButton(Icons.Save, "Apply".loc, "Write the table's sort or filters to the file".loc) { applyItems(table, work).drop(1) }
-        }
         Spacer(Modifier.width(8.dp))
         toolkit.ui.Checkbox(table.header, { table.header = it })
         Spacer(Modifier.width(6.dp))

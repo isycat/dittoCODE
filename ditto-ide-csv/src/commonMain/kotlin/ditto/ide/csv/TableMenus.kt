@@ -19,7 +19,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,11 +49,11 @@ internal class ValueListAt(val column: Int, val at: IntOffset)
 
 /**
  * A column name's or a cell's right-click menu: sorting by the column, its value list, quick filters by the cell's
- * value, clearing filters, and applying the view's sort and filters to the file.
+ * value, clearing filters, and applying the view's sort and filters to the file: in [work], the table's, which outlives
+ * the menu.
  */
 @Composable
-internal fun TableMenu(state: TableState, menu: TableMenuAt, openValues: (Int) -> Unit, onDismiss: () -> Unit) {
-    val work = rememberCoroutineScope()
+internal fun TableMenu(state: TableState, menu: TableMenuAt, work: CoroutineScope, openValues: (Int) -> Unit, onDismiss: () -> Unit) {
     val column = menu.column
     val name = state.columnName(column)
     val items = buildList {

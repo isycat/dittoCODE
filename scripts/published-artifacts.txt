@@ -60,6 +60,16 @@ ditto-ide-typescript-jvm
 ditto-ide-typescript-linuxx64
 ditto-ide-typescript-mingwx64
 ditto-ide-typescript-macosarm64
+ditto-ide-html
+ditto-ide-html-jvm
+ditto-ide-html-linuxx64
+ditto-ide-html-mingwx64
+ditto-ide-html-macosarm64
+ditto-ide-css
+ditto-ide-css-jvm
+ditto-ide-css-linuxx64
+ditto-ide-css-mingwx64
+ditto-ide-css-macosarm64
 ditto-ide-module
 ditto-ide-module-jvm
 ditto-ide-module-linuxx64

@@ -51,6 +51,13 @@ abstract class LanguageModule(vararg languages: Language) {
         }
     }
 
+    /**
+     * Whether a plain middle press autoscrolls in its languages' code editors (true) or selects columns (false), where
+     * the module chooses for itself (one of its own [settings], read here); null, as by default, follows the one choice
+     * for every code editor (Preferences ▸ Code ▸ Mouse, [ditto.ide.code.MiddleButton]).
+     */
+    open val middleButtonAutoscroll: Boolean? get() = null
+
     /** Every setting on its page: [formatOnSave], then its own. */
     val allSettings: List<LanguageSetting<*>> get() = listOfNotNull(formatOnSave) + settings
 
