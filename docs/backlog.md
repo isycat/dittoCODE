@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-152 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-153 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -198,6 +198,18 @@ blocks, lands and is built.
   spec: '"an html viewer should be able to do a source/split/preview editor etc." and "talking of which we need that html viewer" (12-14). .html, .htm: colours, folding, problems (vscode-html-language-server), a formatter, and a preview drawn by the system''s own web engine, wired once in the editor module host so every program on it can show web pages (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux) in its own process into the view (IDE-137 point 2), so it proves the plugin way of drawing a view. Never a browser of our own: "we don''t ship a browser, that much is for sure" (12-14, choosing the system''s engine). Compose has no web view of its own; the libraries that add one on the desktop (compose-webview-multiplatform, which dota-halp uses) bring Chromium through KCEF and run on the JVM only, so neither fits. Preview follows the source as it is typed; links open as the Markdown preview''s do.'
   accept: 'Her installed exe: an .html file opens with Source / Split / Preview; Preview shows the page as her browser does (CSS, images, scripts), Split scrolls with the source; killing the preview process leaves the editor running.'
   progress: '12-14: row added.'
+- id: IDE-152
+  title: Settings per language module, each its own Preferences page under Code
+  area: ide
+  status: in-progress
+  owner: 'language modules thread (12-14)'
+  priority: P1
+  difficulty: 4
+  model: opus
+  deps: IDE-137
+  spec: '"this needs a lot of work. All the per language-module settings etc." (12-15, on the Preferences > Code page). The Code page keeps what applies to every file (theme, saving, spelling); each language module declares its settings through the module API and gets its own page under Code (Kotlin, Rust, Markdown, Slang, CSV, ...): its formatter and format on save, its tools (rust-analyzer, rustfmt, slangd, clang-format) and its own options. Drawn with the host''s preference rows, found by Preferences search, kept in the code editor settings (shared with dittoCODE where chosen). A third-party module gets a page the same way. Host: pages under a page.'
+  accept: 'In her installed exe: Preferences shows Code with a page per language under it; the global Format on save is gone, each language has its own; a plugin language shows its page.'
+  progress: '12-15: row added.'
 - id: IDE-137
   title: Each file type is one language module, and others can be added like plugins
   area: ide
