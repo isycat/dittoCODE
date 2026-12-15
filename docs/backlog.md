@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-154 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-156 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,30 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-155
+  title: Opening a directory whose README has pictures holds a frame for over a second on Windows
+  area: ide
+  status: open
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: IDE-148
+  spec: 'Found by CI''s first Windows JVM run (IDE-148, run 49498098787 at c65843f): IdeOpeningTest.aRecentDirectoryWithPicturesInItsReadmeOpensWithoutHoldingTheInterface, slowest frame 1122 ms (bound 1000), on the Windows runner; it passes on Linux. Cause not yet tested: the runner''s speed or Windows'' own path (picture decoding, file reads) on the interface thread.'
+  accept: 'The test passes on the Windows runner in three runs in a row, with the cause found and written here.'
+  progress: '12-15: row added.'
+- id: IDE-156
+  title: A Rust build script that fails is not the one cause on Windows
+  area: ide
+  status: open
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: IDE-148
+  spec: 'Found by CI''s first Windows JVM run (IDE-148, at c65843f): BuildCauseTest.aBuildScriptThatFailsIsTheOneCauseAndNoErrorFollows fails on Windows: lib.rs shows "1 of rust-analyzer''s errors unconfirmable: the compiler never read it" where Linux shows the build script as the one cause. Her PC is Windows, so she may see it.'
+  accept: 'The test passes on the Windows runner; cause found and written here.'
+  progress: '12-15: row added.'
 - id: IDE-153
   title: Markdown tables lay their columns out too narrow
   area: markdown
@@ -59,7 +83,7 @@ blocks, lands and is built.
   files: 'build.gradle.kts (ditto.system), .github/workflows/build.yml'
   spec: '"This is not a windows app. This is mac, linux, windows, etc." and "not just this fix, the whole thing" (12-15). Build ran `productFree build integrationTest` on Linux alone; Windows and macOS ran only smokeRustAnalyzer, so their native targets (mingwX64, macosArm64) were never linked or tested and the JVM tests never ran there. Each system''s job builds and tests the JVM and its own native target (-Pditto.system, as the host''s Build does, HOST-CI-TARGETS), the integration tests included, which open real windows.'
   accept: 'One Build run green on dev with full build and test jobs on Windows, Linux and macOS; each job under 10 minutes warm, none over 30; the tests-run list shows each system''s native tests ran.'
-  progress: '12-15: row added; started.'
+  progress: '12-15: pushed bf9d7cb (jobs per system), 1ea088f (macOS tests carry Skia''s macOS library: every drawing test failed there). Linux green. First runs found: Windows'' native YAML test process ended (IDE-131, fix c9cdf01), IDE-155, IDE-156; macOS native job 26 min (to split as the host''s). Runs queue for macOS runners behind every dev push.'
 - id: IDE-149
   title: dittoCODE's per-system code is checked by platformCode, as the host's is
   area: ci
