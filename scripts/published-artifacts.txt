@@ -20,6 +20,11 @@ ditto-ide-makefile-jvm
 ditto-ide-makefile-linuxx64
 ditto-ide-makefile-mingwx64
 ditto-ide-makefile-macosarm64
+ditto-ide-shell
+ditto-ide-shell-jvm
+ditto-ide-shell-linuxx64
+ditto-ide-shell-mingwx64
+ditto-ide-shell-macosarm64
 ditto-ide-images
 ditto-ide-images-jvm
 ditto-ide-images-linuxx64

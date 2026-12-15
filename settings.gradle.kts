@@ -59,6 +59,7 @@ include(":ditto-ide")
 include(":ditto-ide-markdown")
 include(":ditto-ide-slang")
 include(":ditto-ide-makefile")
+include(":ditto-ide-shell")
 // dittoCODE's image viewer, an editor module of the standalone dittoCODE alone (IDE-146).
 include(":ditto-ide-images")
 // What the code editors' tests share (the off-screen scene a code view is tested in).

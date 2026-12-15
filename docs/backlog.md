@@ -280,15 +280,15 @@ blocks, lands and is built.
 - id: IDE-139
   title: Shell scripts language module
   area: ide
-  status: open
-  owner: unassigned
+  status: in-progress
+  owner: 'language modules thread (IDE-139..144)'
   priority: P1
   difficulty: 3
   model: sonnet
   deps: IDE-137
   spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (12-14). A language module on IDE-137''s API: .sh, .bash, .zsh; bash-language-server and shellcheck problems, shfmt formatter. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a Shell scripts file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+  progress: '12-15: ditto-ide-shell: .sh, .bash, .zsh, .ksh, .fish, the shells'' start-up files (.bashrc, .zshrc, ...) and PKGBUILD, .envrc by extension and name; VS Code''s shellscript grammar (better-shell-syntax) in the module''s own resources; # comments; folds by indentation and #region markers (IndentFolding); its functions in File Structure. Tests. Language server (bash-language-server), shellcheck and shfmt: the generic server-backed module kind the other language modules thread is building, not wired here. Next: her installed exe.'
 - id: IDE-140
   title: TypeScript and JavaScript language module
   area: ide
