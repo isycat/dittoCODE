@@ -264,6 +264,30 @@ blocks, lands and is built.
   spec: '"a plugin can provide an editor module, it is not an editor module itself. That way we can provide all kinds of functionality from a plugin" (12-14). A plugin is a package that provides contributions of kinds the host knows: editor modules, language modules, in time themes, key maps, commands, panels, tools (docs/language-modules.md in dittoCODE). A folder per plugin under the program''s home (~/.dittocode/plugins for dittoCODE): a manifest, and either no code in the program (grammar, editing rules, programs to run: language server, formatter, view process) or a Kotlin jar run in the JVM part through the module bridge. Loaded at start, without a rebuild. Plugins come from the program''s own install as well as the home, so a program can ship some by default, and a bundle is several plugins installed together ("this would be a separate plugin module, that we maybe ship by default or part of a moonshine bundle", the owner, 12-14, of moonshine''s editor in dittoCODE).'
   accept: 'A Go plugin folder (grammar + gopls + gofmt) dropped in ~/.dittocode/plugins colours, checks and formats .go files in her installed exe.'
   progress: '12-14: row added. 12-15: the first kind, language plugins (dittoCODE docs/plugins.md, ditto.ide.plugins): a VS Code language extension''s directory (package.json contributes.languages and grammars, its language configuration) with a dittocode section naming its language servers and formatters, read from ~/.dittocode/plugins and plugins beside the program as it starts; a plugin''s server and formatter also serve a language the editor has where its module gives none. Tested with a Go plugin (grammar, real gopls, gofmt). Next: the host''s plugin layer for other kinds (editor modules as jars through the bridge), which moves the reading of plugin directories there.'
+- id: IDE-162
+  title: CSV and TSV as their own language module
+  area: ide
+  status: in-progress
+  owner: 'language modules thread (12-15)'
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: IDE-137
+  spec: '"csv/tsv module also one of the modules" (12-15). CSV and TSV leave the editor for their own Gradle module, as Markdown and Slang did: their languages, the table view and its code, the separator choice, their settings page (IDE-152) once the host publishes.'
+  accept: 'Her installed exe: a .csv and a .tsv open as tables as before, pixel-identical; the editor (ditto-ide) names no table code.'
+  progress: '12-15: row added; started.'
+- id: IDE-163
+  title: Kotlin notebook editor
+  area: ide
+  status: open
+  owner: ''
+  priority: P2
+  difficulty: 4
+  model: opus
+  deps: IDE-137
+  spec: '"we will do kotlin notebook editor, don''t forget, but not right now" (12-15). Not started; to be designed when the owner asks for it.'
+  accept: 'To be written with its design.'
+  progress: '12-15: row added; not started, on hold until the owner asks.'
 - id: IDE-146
   title: Image viewer module that renders the image
   area: ide
