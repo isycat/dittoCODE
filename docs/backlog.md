@@ -2432,6 +2432,26 @@ blocks, lands and is built.
   model: opus
   spec: 'Cause tested 12-10: the window manager answer to the first move arrived after the second and put the window back. Fix: wait for componentMoved before the next move.'
   done: 'host d1dfd2e; 100/100 under load; Build run 48533468972 green (12-10)'
+- id: GRADLE-BUILDS-ISOLATED
+  title: 'GradleBuildsTest flake under load: another test''s Gradle read counted among its own'
+  area: tests
+  status: pushed
+  owner: 'cheap tasks thread (B1mq)'
+  priority: P1
+  model: opus
+  spec: 'Coordinator 12-15 04:24: GradleBuildsTest failed under the whole build''s load ("nothing asked Gradle", 13 vs 14). Find the race and fix it properly, no retries, no longer timeouts; 20 runs under full-build load.'
+  progress: '12-15: cause tested: GradleBuildsTest turns GradleBuilds.reads on for the whole process; it ran beside other test classes (CONCURRENT), and a Kotlin colouring test analysing a file of the dittoCODE repository itself had the repository''s build created while reads were on (logged: KotlinColouring.storedMarks -> sourceSetOf -> GradleBuilds.buildOf), so Gradle was asked once more and its model publish moved revisions other tests count (KotlinColouringTest''s "another build''s model analyses nothing" 1 vs 2 is the same cause). Fix: GradleBuildsTest is @Isolated. Whole jvmTest suite under 4 busy loops: repository builds made with reads on 0, GradleBuildsTest passed in all 20.'
+  done: 'c051cbf (pushed 12-15); waits for her installed exe'
+- id: KOTLIN-RENAME-ONE-STEP
+  title: 'Kotlin rename: one step to undo from Enter on, not only once the other files are written'
+  area: editor
+  status: pushed
+  owner: 'cheap tasks thread (B1mq)'
+  priority: P1
+  model: opus
+  spec: 'Coordinator 12-15 06:10: KotlinRenameTest failed under load (B.kt still renamed after undo). Wait on the rename''s completion signal, no sleeps; where the rename is not one atomic step, fix the product. 20 runs under load.'
+  progress: '12-15: product bug: KotlinRename tied the step (SharedStep) only after the files not open were written off the interface''s thread, so an undo in between (a person''s Ctrl+Z, or the test reading B.kt as written) undid the open file only and left the others renamed. Fix: the step is tied at Enter with each file not open as its part (OnDisk), written once its text is renamed; an undo or redo before that is followed (undone first, it is not written; redone, it is), each under one lock. The same for KotlinRename.rename. Tests wait on the rename''s last line ("Renamed ..."), and a new one undoes at once after Enter and redoes. KotlinRenameTest 20 of 20 under 4 busy loops, and clean in 13 whole-suite runs under load (the old code failed it in 3 of 7). RustDocumentTest renameInPlaceOfAModuleRenamesItsFile failed once in 20 suite runs: the same race in RustRename (step tied after the server''s edits and the file move), reported, not this row.'
+  done: '6eb81c0 (pushed 12-15); waits for her installed exe'
 - id: HOST-JVM-BESIDE
   title: 'Native dittoCODE on the host''s JvmBeside and iconBeside'
   area: build
