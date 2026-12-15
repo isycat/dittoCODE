@@ -1,16 +1,10 @@
 name: Build
 
-# macOS only. Linux builds and tests run in Claude cloud containers (docs/HANDOVER.md, "CI"), Windows on the owner's PC;
+# macOS only, started by hand (she has no Actions minutes: nothing runs on a push). Linux builds and tests run in Claude cloud containers (docs/HANDOVER.md, "CI"), Windows on the owner's PC;
 # none of them uses GitHub Actions minutes. What only a Mac can check runs here: the shipped rust-analyzer on macOS.
 
 on:
     workflow_dispatch:
-    push:
-        branches: [ dev, main ]
-        paths-ignore:
-            - "**.md"
-            - "LICENSE"
-
 jobs:
     # The rust-analyzer the packaged dittoCODE ships, run on macOS (it is fetched per system; Linux's runs in the cloud, Windows' on the owner's PC).
     shipped-rust-analyzer:

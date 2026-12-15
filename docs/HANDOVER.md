@@ -101,7 +101,7 @@ The owner owns the product. She judges only what she runs: the exe installed on 
   cache unless copied with `cp -a` (modified times).
 - CI: no Linux or Windows Actions jobs (the owner, 12-15: her Actions minutes are spent). Linux builds and tests run in
   the cloud: `./gradlew productFree build integrationTest` in the "dittoCODE" environment. Windows is checked on her PC
-  (install watcher). `.github/workflows/build.yml` is macOS only (`smokeRustAnalyzer`, on pushes to `dev`).
+  (install watcher). `.github/workflows/build.yml` is macOS only (`smokeRustAnalyzer`) and runs only when dispatched: no workflow in any isycat repo runs on a push, pull request or tag (she has no Actions minutes).
   Publish.yml has no Build-run gate: build and test the exact commit in the cloud first, then dispatch.
 - Kotlin/Native native test failures in CI show `AssertionError at null:-1` with no message: put a message in each
   assertion or reproduce locally.

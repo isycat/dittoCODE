@@ -2,18 +2,11 @@ name: Publish
 
 # Publishes dittoCODE's modules (group com.isycat) to https://repo.isycat.com, as the editor-module host does.
 #
-# Automatic: push a tag release-<version> (release-1.2.0, release-1.2.0-rc1, release-1.3.0-SNAPSHOT).
-# Manual: run the workflow with a version, optionally a commit, and public or private.
+# Manual only (no push or tag trigger): run the workflow with a version, optionally a commit, and public or private.
 #
 # The native IDE library (ditto-ide-native) is built on each system it runs on, then the one published jar carries all of them.
 
 on:
-    push:
-        tags:
-            - 'release-[0-9]+.[0-9]+.[0-9]+'
-            - 'release-[0-9]+.[0-9]+.[0-9]+[0-9A-Za-z]+'
-            - 'release-[0-9]+.[0-9]+.[0-9]+-SNAPSHOT'
-            - 'release-[0-9]+.[0-9]+.[0-9]+[0-9A-Za-z]+-SNAPSHOT'
     workflow_dispatch:
         inputs:
             version:

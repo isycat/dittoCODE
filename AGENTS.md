@@ -27,8 +27,8 @@ These rules apply to every change, by people and agents alike. Read this file be
   branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
 - The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...),
   then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container (never GitHub Actions
-  minutes: the owner's budget is spent). `.github/workflows/build.yml` runs only the macOS job; look at its run before
-  you end your turn, and fix or revert a red one at once. Windows is checked on her PC through the install watcher.
+  minutes: the owner's budget is spent). No workflow runs on a push or pull request: `build.yml` (macOS only) and `publish.yml` are dispatched by hand, and only
+  for what a Mac must check or publish. Windows is checked on her PC through the install watcher.
   Never add a Linux or Windows Actions job or a pull request trigger.
 - Before every push that touches Kotlin, run `./gradlew :ditto-ide:compileCommonMainKotlinMetadata` (and
   `:ditto-ide-module:compileCommonMainKotlinMetadata` where that module changed), online, not `--offline`. The JVM and
