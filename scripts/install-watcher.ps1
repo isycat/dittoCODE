@@ -6,7 +6,7 @@
 # while she is away, Below Normal and 25% while she has used the PC in the last 10 minutes, Below Normal and 20% while
 # a game runs) before it starts anything, and when the app's process ends it exits and Windows ends everything in the job.
 # A build starts at once whatever she does, its packaging's class cache start (ditto-ide --off-screen --timed) with it;
-# the smoke and the warm start wait until she has been away 10 minutes and no game runs. No session's end, and nothing another program's installs stop or start, ends it.
+# the smoke and the warm start (off screen, on a private desktop) wait only while a game or a full-screen application runs. No session's end, and nothing another program's installs stop or start, ends it.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-watcher.ps1 -Start
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-watcher.ps1 -Check
@@ -122,8 +122,8 @@ function Held([bool]$starting) {
     if ($script:low -ge 3) { return "$([math]::Round($free, 1)) GB of memory free" }
     ''
 }
-# The smoke and the warm start draw dittoCODE off the screen: a game or her use of the PC holds them and ends them, and it runs again once she has been away 10 minutes with no game.
-function Starts { $game = Game; if ($game) { return "$game runs" }; if ([JobHost]::FullScreen()) { return 'a full-screen application runs' }; AtPc }
+# The smoke and the warm start draw dittoCODE off the screen, on a private desktop: only a game or a full-screen application holds them and ends them, and they run again once it is closed. Her use of the PC holds nothing (a new exe is installed at once); it only lowers the processor share (Share).
+function Starts { $game = Game; if ($game) { return "$game runs" }; if ([JobHost]::FullScreen()) { return 'a full-screen application runs' }; '' }
 function StartHeld([bool]$starting) { $why = Starts; if ($why) { return $why }; Held $starting }
 
 # Another builder working on [dev]: a Gradle build running in one of $Others, or that checkout at [dev] with a build
@@ -204,7 +204,7 @@ function Place-One([string]$srcPath, [string]$name) {
 }
 
 # Right after an install the exe is started once, off screen and hidden, so its antivirus scan and its unpack happen
-# now and not at her click. Waits while she uses the PC or a game runs (the loop below starts it once she is away);
+# now and not at her click. Waits while a game runs (the loop below starts it once it is closed);
 # skipped while she has it open.
 $script:warm = $null
 function Warm($desktop) {
@@ -237,13 +237,13 @@ function Install-Head([string]$head) {
     if (-not $desktop) { Say "${head}: no toolkit-desktop.exe; packageIde has not run in $Checkout"; return 'failed' }
     $step = 'build'
     $r = Step "$head build" "$($desktop.FullName) $gradle :ditto-ide-app:singleIde :ditto-ide-app:singleIdeNative --build-cache --no-configuration-cache" "$dir\build.log" 'Held' $head
-    # Then the smoke, once she is away and no game runs; one her return or a game ends runs again.
+    # Then the smoke, once no game runs; one her return or a game ends runs again.
     if ($r -eq 'ok') {
         $step = 'smoke'
         do {
             while (($why = Starts) -and -not $session.HasExited) { Share; $script:doing = "smoke of $head waits: $why"; Status $head; Start-Sleep 10 }
             $r = Step "$head smoke" "$($desktop.FullName) $gradle :ditto-ide-app:smokeIde --no-configuration-cache" "$dir\smoke.log" 'StartHeld' $head
-        } while ($r -match '^stopped .*(runs|used the PC)' -and -not $session.HasExited)
+        } while ($r -match '^stopped .*runs' -and -not $session.HasExited)
     }
     if ($r -eq 'ok') {
         $step = 'install'

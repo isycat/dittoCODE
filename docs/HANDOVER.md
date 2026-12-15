@@ -180,7 +180,7 @@ to run everything but the upload.
   installed 20 min after the watcher saw it. A request to spare her PC never stops the watcher: it already drops to
   Below Normal and 20% while a game runs and holds a start then, and to Below Normal and 25% while she has used the PC
   in the last 10 minutes; the build and its packaging (with its class cache start, `--off-screen --timed`) start at once
-  at that share, while the smoke and the warm start wait until she has been away 10 minutes with no game (12-14).
+  at that share, while the smoke and the warm start wait only for a game or a full-screen application, not for her to be away (12-15).
 - Her rules for her PC: never open windows on her desktop, no focus stealing, no real OS input, every process we
   start dies with Claude (the session, or for the install watcher the Claude app; nothing scheduled, nothing outside
   Claude), capped at 50% CPU and 16 GB while she is away; Below Normal and 25% CPU, no smoke or warm start,
