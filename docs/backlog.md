@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-165 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-167 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,19 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-167
+  title: The native exe can crash after a few seconds (the GC frees objects text shaping still uses)
+  area: native
+  status: in-progress
+  owner: 'native crash thread (12-15)'
+  priority: P0
+  difficulty: 4
+  model: opus
+  deps: none
+  files: 'host compose-native (skiko version), gradle/libs.versions.toml (kotlin, compose)'
+  spec: 'Seen 12-15 in her installed native exe (c0a7e9b) on a private desktop: 1 of 3 starts opening CodeView.kt ended after about 6 s, black window, access violation in ditto-ide.dll+0x1121124, and its log empty. Cause, tested on her PC: the dump''s fault is a read of address 0 in the GC''s mark loop (MainGCThread<CmsGCTraits>::PerformFullGC+0x1294, the GC thread), an object whose type pointer is 0 (already freed and swept). skiko 0.150.2 calls its bridges through SymbolName (the thread stays Runnable) while its five callbacks (staticCFunction, skia/impl/Native.native.kt) set the thread Native as they return; after a text shaping call that calls back (Shaper_nShape) the UI thread runs Kotlin marked Native, the GC does not stop it, misses its roots and frees live objects. Seen in the debugger: Native after 41 of 41 shaping calls. GC forced every 5 ms: 10 of 20 starts crashed (cms), 20 of 20 (pmcs); the same dlls with the callbacks patched to leave the thread Runnable: 0 of 20 each; the installed exe unmodified: 0 of 40. Upstream fixed it in skiko 0.156.1 (JetBrains/skiko d9593c7, ForceNativeThreadState on calls that block or call back), which Compose 1.13.0 takes; it needs Kotlin 2.4. Fix: the host and dittoCODE on Compose 1.13.0, skiko 0.156.1 and Kotlin 2.4 (no change to Compose or skiko themselves).'
+  accept: 'Her installed exe: 40 starts opening CodeView.kt, and 20 with the GC forced every 5 ms, with no crash; a crash forced on purpose leaves a line in the run''s log and a report.'
+  progress: '12-15: row added; cause tested (above). A native crash now says itself in the run''s log, and the native runEditor installs crash reports (host b83989a pushed, Linux tests pass; Windows build and host publish owed).'
 - id: IDE-165
   title: 'CSV and TSV tables: compound filters, value lists, and sorts and filters written to the file'
   area: ide
