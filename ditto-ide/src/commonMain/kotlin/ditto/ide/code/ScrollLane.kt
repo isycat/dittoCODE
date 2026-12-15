@@ -1,6 +1,9 @@
 package ditto.ide.code
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Paint
@@ -56,11 +59,42 @@ object ScrollLane {
     const val HOVER = 1
     const val HELD = 2
 
-    /** The thumb's colour lit as [lit] ([REST], [HOVER], [HELD]) in [palette]. */
-    fun thumbColour(palette: EditorPalette, lit: Int): Color = when (lit) {
-        HELD -> palette.scrollThumbActive
-        HOVER -> palette.scrollThumbHover
-        else -> palette.scrollThumb
+    /**
+     * The least contrast the thumb has with the code's background, at rest, under the pointer and held: WCAG's 3:1 for
+     * what a control shows (1.4.11), more as it is lit. VS Code's own grey at 40% is 1.66:1 on a dark background, which
+     * could not be seen (12-15); a theme's colour too faint is brought up to it, one that reaches it is drawn as it is.
+     */
+    private val LEAST_CONTRAST = floatArrayOf(3f, 4f, 5f)
+
+    /** The thumb's colour lit as [lit] ([REST], [HOVER], [HELD]) in [palette], seen against its background. */
+    fun thumbColour(palette: EditorPalette, lit: Int): Color {
+        val theme = when (lit) {
+            HELD -> palette.scrollThumbActive
+            HOVER -> palette.scrollThumbHover
+            else -> palette.scrollThumb
+        }
+        return seen(theme, palette.background, LEAST_CONTRAST[lit.coerceIn(REST, HELD)])
+    }
+
+    /** [colour] over [background], or that moved toward white on a dark background (black on a light) until it stands out [contrast] to 1. */
+    fun seen(colour: Color, background: Color, contrast: Float): Color {
+        val over = colour.compositeOver(background)
+        if (contrastOf(over, background) >= contrast) return colour
+        val toward = if (background.luminance() < 0.5f) Color.White else Color.Black
+        var step = 1
+        while (step < 50) {
+            val mixed = lerp(over, toward, step / 50f)
+            if (contrastOf(mixed, background) >= contrast) return mixed
+            step++
+        }
+        return toward
+    }
+
+    /** WCAG's contrast ratio of [a] and [b]. */
+    fun contrastOf(a: Color, b: Color): Float {
+        val la = a.luminance()
+        val lb = b.luminance()
+        return (max(la, lb) + 0.05f) / (kotlin.math.min(la, lb) + 0.05f)
     }
 
     /** The thumb, its top [top] and [height] tall, in a lane whose right edge is [right], in [colour]. */
