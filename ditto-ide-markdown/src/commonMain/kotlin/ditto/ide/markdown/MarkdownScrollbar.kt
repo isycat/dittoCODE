@@ -68,7 +68,7 @@ internal class MarkdownScrollbar(val list: LazyListState) {
             field = value
         }
     var ticks: List<LaneTick> = emptyList()
-    var foreground: Color = Color.Unspecified
+    var palette: ditto.ide.code.EditorPalette? = null
     /** Told of a click on a tick, with its line. */
     var onTick: (Int) -> Unit = {}
     /** A line's height when no block has been laid out yet, in pixels. */
@@ -83,6 +83,20 @@ internal class MarkdownScrollbar(val list: LazyListState) {
 
     // Where the thumb was grabbed, from its top; below nought while it is not held.
     private var grab = -1f
+        set(value) {
+            field = value
+            lit = if (value >= 0f) ScrollLane.HELD else ScrollLane.REST
+        }
+
+    /** How the thumb is lit ([ScrollLane.REST], [ScrollLane.HOVER], [ScrollLane.HELD]). */
+    var lit by androidx.compose.runtime.mutableIntStateOf(ScrollLane.REST)
+        private set
+
+    private fun onThumb(x: Float, y: Float, g: Geometry): Boolean {
+        if (!onLane(x, g)) return false
+        val (top, height) = ScrollLane.thumb(g.view, g.total, g.scrolled, density)
+        return y in top..top + height
+    }
 
     /** What the pointer shows over the lane; null off it, where the view's own shows. */
     var icon by mutableStateOf<PointerIcon?>(null)
@@ -147,8 +161,9 @@ internal class MarkdownScrollbar(val list: LazyListState) {
     fun draw(canvas: org.jetbrains.skia.Canvas) {
         val g = geometry() ?: return
         if (g.total <= g.view) return
+        val palette = palette ?: return
         val (top, height) = ScrollLane.thumb(g.view, g.total, g.scrolled, density)
-        ScrollLane.drawThumb(canvas, paint, g.width, top, height, density, foreground)
+        ScrollLane.drawThumb(canvas, paint, g.width, top, height, density, ScrollLane.thumbColour(palette, lit))
         for (tick in ticks) ScrollLane.drawTick(canvas, paint, g.width, tickTop(tick, g), density, tick.colour)
     }
 
@@ -195,6 +210,7 @@ internal class MarkdownScrollbar(val list: LazyListState) {
                         change.consume()
                         continue
                     }
+                    lit = if (g != null && onThumb(change.position.x, change.position.y, g)) ScrollLane.HOVER else ScrollLane.REST
                     icon = when {
                         g == null || !onLane(change.position.x, g) -> null
                         tickAt(change.position.y, g) != null -> PointerIcon.Hand
@@ -204,10 +220,14 @@ internal class MarkdownScrollbar(val list: LazyListState) {
                 PointerEventType.Release -> {
                     if (grab >= 0f) {
                         grab = -1f
+                        if (g != null && onThumb(change.position.x, change.position.y, g)) lit = ScrollLane.HOVER
                         change.consume()
                     }
                 }
-                PointerEventType.Exit -> if (grab < 0f) icon = null
+                PointerEventType.Exit -> if (grab < 0f) {
+                    icon = null
+                    lit = ScrollLane.REST
+                }
             }
         }
     }

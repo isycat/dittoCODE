@@ -43,9 +43,29 @@ object ScrollLane {
     /** Whether the point at [y] is on the tick whose top is [top]. */
     fun onTick(y: Float, top: Float, density: Float): Boolean = y >= top - TICK_REACH_ABOVE * density && y <= top + TICK_REACH_BELOW * density
 
-    /** The thumb, its top [top] and [height] tall, in a lane whose right edge is [right], in [foreground] faded. */
-    fun drawThumb(canvas: Canvas, paint: Paint, right: Float, top: Float, height: Float, density: Float, foreground: Color) {
-        paint.color = foreground.copy(alpha = 0.14f).toArgb()
+    // VS Code's scrollbarSlider defaults, dark and light: at rest, under the pointer, held.
+    val DARK_THUMB = Color(0x66797979)
+    val DARK_THUMB_HOVER = Color(0xB3646464)
+    val DARK_THUMB_ACTIVE = Color(0x66BFBFBF)
+    val LIGHT_THUMB = Color(0x66646464)
+    val LIGHT_THUMB_HOVER = Color(0xB3646464)
+    val LIGHT_THUMB_ACTIVE = Color(0x99000000)
+
+    /** How the thumb is lit: at rest, under the pointer, held. */
+    const val REST = 0
+    const val HOVER = 1
+    const val HELD = 2
+
+    /** The thumb's colour lit as [lit] ([REST], [HOVER], [HELD]) in [palette]. */
+    fun thumbColour(palette: EditorPalette, lit: Int): Color = when (lit) {
+        HELD -> palette.scrollThumbActive
+        HOVER -> palette.scrollThumbHover
+        else -> palette.scrollThumb
+    }
+
+    /** The thumb, its top [top] and [height] tall, in a lane whose right edge is [right], in [colour]. */
+    fun drawThumb(canvas: Canvas, paint: Paint, right: Float, top: Float, height: Float, density: Float, colour: Color) {
+        paint.color = colour.toArgb()
         val x = right - WIDTH * density
         canvas.drawRRect(RRect.makeLTRB(x + 2f * density, top, right - 2f * density, top + height, 3f * density), paint)
     }
