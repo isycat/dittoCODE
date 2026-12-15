@@ -34,6 +34,25 @@ allprojects {
                 }
             }
     }
+    // A CI job checks its own system (build.yml names it with -Pditto.system, as the host's Build does): the JVM and the
+    // native target it runs. The Linux job also compiles the other targets' main code; their tests and links run in the
+    // jobs of their systems. Every target is built and tested where the property is unset.
+    providers.gradleProperty("ditto.system").orNull?.let { system ->
+        val targets = mapOf("linux" to "linuxX64", "windows" to "mingwX64", "macos" to "macosArm64")
+        val own = targets[system] ?: throw GradleException("ditto.system is linux, windows or macos, not $system")
+        val others = targets.values - own
+        // A system's job in two parts (-Pditto.part): `jvm` leaves out this system's native tests and links, `native`
+        // the JVM's test runs (their classes are built still).
+        val part = providers.gradleProperty("ditto.part").orNull
+        tasks.configureEach {
+            // A target's tasks are named for it either way: `mingwX64Test`, `linkDebugTestMingwX64`.
+            fun of(target: String) = name.startsWith(target) || name.endsWith(target.replaceFirstChar(Char::uppercase))
+            val testOrLink = name.contains("Test") || name.startsWith("link")
+            val ofOther = others.any(::of) && (system != "linux" || testOrLink)
+            val apart = (part == "jvm" && of(own) && testOrLink) || (part == "native" && (name == "test" || name == "jvmTest" || name == "integrationTest"))
+            if (ofOther || apart) onlyIf("another job checks this") { false }
+        }
+    }
 }
 
 /** The standalone program (its common code and native main, its JVM app), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */
