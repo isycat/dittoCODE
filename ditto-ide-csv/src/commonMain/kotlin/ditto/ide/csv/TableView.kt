@@ -364,7 +364,9 @@ fun TableView(
                                         val at = point.x - shown.gutter + state.scrollX
                                         val column = shown.columnAt(at)
                                         val funnelRight = funnelRight(state, column, shown.lefts[column + 1], faces, shown)
-                                        if (at in funnelRight - funnelWidth(faces)..funnelRight && funnelFits(shown.lefts[column], funnelRight, faces, shown)) {
+                                        val nameRight = shown.lefts[column] + shown.pad + cache.of(state.columnName(column), strong = state.header).width
+                                        val funnelShown = state.filtered(column) || nameRight <= funnelRight - funnelWidth(faces) - shown.pad / 2f
+                                        if (funnelShown && at in funnelRight - funnelWidth(faces)..funnelRight && funnelFits(shown.lefts[column], funnelRight, faces, shown)) {
                                             // The funnel opens the column's value list, under it.
                                             valueList = ValueListAt(column, place.at(Offset(shown.gutter + funnelRight - funnelWidth(faces) - state.scrollX, shown.headerHeight)))
                                         } else if (shown.lefts[column + 1] - at <= sortRoom(faces, shown)) {
@@ -405,6 +407,10 @@ fun TableView(
                                     lastClick = now
                                     change.consume()
                                 }
+                                PointerEventType.Exit -> {
+                                    hovered = -1
+                                    if (resizing < 0) pointerIcon = PointerIcon.Default
+                                }
                                 PointerEventType.Release -> {
                                     dragging = false
                                     resizing = -1
@@ -430,7 +436,12 @@ fun TableView(
                 },
         )
         if (state.filtering) FilterFields(state, layout, viewWidth)
-        menu?.let { shownMenu -> TableMenu(state, shownMenu, openValues = { column -> valueList = ValueListAt(column, shownMenu.at) }) { menu = null } }
+        menu?.let { shownMenu ->
+            TableMenu(state, shownMenu, work, openValues = { column -> valueList = ValueListAt(column, shownMenu.at) }) {
+                menu = null
+                focusRequester.requestFocus()
+            }
+        }
         valueList?.let { list -> ValueList(state, list) { valueList = null; focusRequester.requestFocus() } }
         state.editing?.let { cell -> CellEditor(state, cell, layout, faces, theme, focusRequester) }
         VerticalScrollbar(
@@ -682,7 +693,9 @@ private fun DrawScope.drawTable(state: TableState, layout: TableLayout, faces: C
             // The funnel: lit where the column filters the rows, faint under the pointer, to say a click there filters.
             val filtered = state.filtered(c)
             val funnelRight = funnelRight(state, c, layout.lefts[c + 1], faces, layout) + x0
-            if ((filtered || c == hovered) && funnelFits(left, funnelRight, faces, layout)) {
+            // Under the pointer it shows only beside the whole name, never over it; filtering, its column is fitted with room for it.
+            val nameFits = filtered || left + layout.pad + cache.of(name, strong = state.header).width <= funnelRight - funnelWidth(faces) - layout.pad / 2f
+            if ((filtered || c == hovered) && nameFits && funnelFits(left, funnelRight, faces, layout)) {
                 val w = funnelWidth(faces)
                 nameRight = min(nameRight, funnelRight - w - layout.pad / 2f)
                 drawFunnel(funnelRight - w, (layout.headerHeight - w * 14f / 16f) / 2f, w, if (filtered) accent else palette.lineNumber, filled = filtered)

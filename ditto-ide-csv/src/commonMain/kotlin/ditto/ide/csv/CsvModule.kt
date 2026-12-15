@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -125,7 +129,13 @@ internal class TableDocumentView(private val document: CodeDocument, private val
         }
         // Shown while the view's sort or filters differ from the file: they are the view's until applied.
         if (table.sort.isNotEmpty() || table.holdsBack) {
-            toolkit.ui.MenuButton(Icons.Save, "Apply".loc, "Write the table's sort or filters to the file".loc) { applyItems(table, work).drop(1) }
+            var open by remember { mutableStateOf(false) }
+            androidx.compose.foundation.layout.Box {
+                IconButton(Icons.Save, "Apply the sort or filters to the file".loc, selected = open) { open = !open }
+                if (open) {
+                    toolkit.ui.PopupMenu(applyItems(table, work).drop(1), onDismiss = { open = false; panel.focus.requestFocus() }, below = true)
+                }
+            }
         }
         Spacer(Modifier.width(8.dp))
         toolkit.ui.Checkbox(table.header, { table.header = it })

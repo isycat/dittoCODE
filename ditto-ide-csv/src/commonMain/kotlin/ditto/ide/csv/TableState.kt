@@ -269,10 +269,21 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     /** Notes the records from [first] to [last] shown, widening the table where one has more values than any before. */
     fun seen(first: Int, last: Int) {
         var widest = columns
-        for (row in first..last) widest = maxOf(widest, index.values(recordOf(row)).size)
+        var wider: IntArray? = null
+        for (row in first..last) {
+            val values = index.values(recordOf(row))
+            widest = maxOf(widest, values.size)
+            // A value longer than its column's fit, from past the sample: the column widens to show it whole, never cut.
+            for (c in 0 until minOf(values.size, fitted.size)) {
+                val shown = minOf(MAX_CHARS, displayLength(values[c]))
+                if (shown > (wider ?: fitted)[c]) (wider ?: fitted.copyOf().also { wider = it })[c] = shown
+            }
+        }
         if (widest > columns) {
             columns = widest
             fit()
+        } else {
+            wider?.let { fitted = it }
         }
     }
 
