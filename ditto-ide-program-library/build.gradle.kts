@@ -12,8 +12,11 @@ kotlin {
         // Named apart from the JVM program's launcher (ditto-ide.exe): the launcher's name is its app's name, which
         // keys the directory it unpacks into, so each program keeps one unpacked copy of its own.
         baseName = "ditto-ide-native"
-        // Links on Windows, where it is packaged and run, as the program's executable does.
-        linkTaskProvider.configure { enabled = System.getProperty("os.name").startsWith("Windows") }
+        // Links where it is packaged and run (Windows), and in the cloud on request (-Pditto.windowsLink=true: the mingw
+        // toolchain cross-links it on Linux, which takes 5 to 6 minutes and a 6 GB compiler heap, so `build` does not).
+        linkTaskProvider.configure {
+            enabled = System.getProperty("os.name").startsWith("Windows") || providers.gradleProperty("ditto.windowsLink").orNull == "true"
+        }
         // Whole-program optimisation once, at link time (ditto-ide-program's build says why).
         freeCompilerArgs += "-Xllvm-module-passes=globaldce"
     }
