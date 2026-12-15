@@ -206,7 +206,7 @@ blocks, lands and is built.
 - id: HOST-PLUGINS
   title: Host - plugins, which provide editor modules and more, load in the native exe
   area: host
-  status: open
+  status: in-progress
   owner: 'language modules thread (12-14)'
   priority: P1
   difficulty: 4
@@ -214,7 +214,7 @@ blocks, lands and is built.
   deps: HOST-DOCUMENT-VIEWS
   spec: '"a plugin can provide an editor module, it is not an editor module itself. That way we can provide all kinds of functionality from a plugin" (12-14). A plugin is a package that provides contributions of kinds the host knows: editor modules, language modules, in time themes, key maps, commands, panels, tools (docs/language-modules.md in dittoCODE). A folder per plugin under the program''s home (~/.dittocode/plugins for dittoCODE): a manifest, and either no code in the program (grammar, editing rules, programs to run: language server, formatter, view process) or a Kotlin jar run in the JVM part through the module bridge. Loaded at start, without a rebuild. Plugins come from the program''s own install as well as the home, so a program can ship some by default, and a bundle is several plugins installed together ("this would be a separate plugin module, that we maybe ship by default or part of a moonshine bundle", the owner, 12-14, of moonshine''s editor in dittoCODE).'
   accept: 'A Go plugin folder (grammar + gopls + gofmt) dropped in ~/.dittocode/plugins colours, checks and formats .go files in her installed exe.'
-  progress: '12-14: row added.'
+  progress: '12-14: row added. 12-15: the first kind, language plugins (dittoCODE docs/plugins.md, ditto.ide.plugins): a VS Code language extension''s directory (package.json contributes.languages and grammars, its language configuration) with a dittocode section naming its language servers and formatters, read from ~/.dittocode/plugins and plugins beside the program as it starts; a plugin''s server and formatter also serve a language the editor has where its module gives none. Tested with a Go plugin (grammar, real gopls, gofmt). Next: the host''s plugin layer for other kinds (editor modules as jars through the bridge), which moves the reading of plugin directories there.'
 - id: IDE-146
   title: Image viewer module that renders the image
   area: ide

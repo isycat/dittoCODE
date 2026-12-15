@@ -49,8 +49,8 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
     }
 
     companion object {
-        /** The bundled grammars, then those of the person's VS Code over them. */
-        val installed: Grammars by lazy { load(listOfNotNull(bundled()) + vsCodeExtensionDirectories()) }
+        /** The bundled grammars, then those of the person's VS Code over them, then those of dittoCODE's plugins over those. */
+        val installed: Grammars by lazy { load(listOfNotNull(bundled()) + vsCodeExtensionDirectories() + plugins(ditto.ide.plugins.Plugins.all)) }
 
         /** Grammars from these extension directories, later ones over earlier ones, as VS Code lets an extension override a built-in. */
         fun load(sources: List<ExtensionSource>): Grammars {
@@ -93,6 +93,9 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
             0
         }
 
+        /** [plugins]' grammars, as they name them in `contributes.grammars`, as a VS Code extension's. */
+        fun plugins(plugins: List<ditto.ide.plugins.Plugin>): List<ExtensionSource> = if (plugins.isEmpty()) emptyList() else listOf(PluginSource(plugins))
+
         /** The person's VS Code: its built-in extensions and those they installed, where VS Code is found. */
         fun vsCodeExtensionDirectories(): List<ExtensionSource> {
             val out = ArrayList<ExtensionSource>()
@@ -132,6 +135,18 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
                     override fun has(path: String) = Disk.exists(dir.resolve(path))
                     override fun read(path: String) = Disk.text(dir.resolve(path)) ?: throw IllegalStateException("$dir/$path does not read")
                 }
+            }
+        }
+    }
+
+    private class PluginSource(private val plugins: List<ditto.ide.plugins.Plugin>) : ExtensionSource {
+        override val name = "plugins"
+
+        override fun extensions(): List<Extension> = plugins.map { plugin ->
+            object : Extension {
+                override fun manifest() = Disk.text(plugin.file(ditto.ide.plugins.Plugins.MANIFEST)) ?: throw IllegalStateException("$plugin: its manifest does not read")
+                override fun has(path: String) = Disk.isFile(plugin.file(path))
+                override fun read(path: String) = Disk.text(plugin.file(path)) ?: throw IllegalStateException("$plugin: $path does not read")
             }
         }
     }
