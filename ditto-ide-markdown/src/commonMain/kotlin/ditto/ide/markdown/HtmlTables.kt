@@ -20,7 +20,8 @@ internal class HtmlTable(val members: List<Node>, val rows: List<HtmlRow>, val b
     }
 }
 
-internal class HtmlRow(val cells: List<HtmlCell>)
+/** A row's [position] counts from 1 among the rows of its own section (CSS's `:nth-child` in its thead, tbody or tfoot, a browser's implicit tbody where none is written). */
+internal class HtmlRow(val cells: List<HtmlCell>, val position: Int)
 
 internal class HtmlCell(val head: Boolean, val blocks: List<Node>)
 
@@ -69,6 +70,7 @@ internal object HtmlTables {
         var cells: ArrayList<HtmlCell>? = null
         var blocks: ArrayList<Node>? = null
         var head = false
+        var inSection = 0
         val text = StringBuilder()
 
         fun flushText() {
@@ -85,7 +87,7 @@ internal object HtmlTables {
         }
         fun closeRow() {
             closeCell()
-            cells?.let { if (it.isNotEmpty()) rows += HtmlRow(it) }
+            cells?.let { if (it.isNotEmpty()) rows += HtmlRow(it, ++inSection) }
             cells = null
         }
 
@@ -102,7 +104,12 @@ internal object HtmlTables {
                 at = tag.range.last + 1
                 val closing = tag.groupValues[1] == "/"
                 when (tag.groupValues[2].lowercase()) {
-                    "table", "thead", "tbody", "tfoot", "colgroup", "col", "caption" -> flushText()
+                    "table", "thead", "tbody", "tfoot", "colgroup", "col", "caption" -> {
+                        flushText()
+                        // Each section counts its own rows, as `:nth-child` does.
+                        closeRow()
+                        inSection = 0
+                    }
                     "tr" -> if (closing) closeRow() else {
                         closeRow()
                         cells = ArrayList()

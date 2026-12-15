@@ -114,8 +114,13 @@ internal object CssText {
                 val c = codePointAt(text, i)
                 val at = i
                 i += if (c > 0xFFFF) 2 else 1
-                // An inline object is a placeholder, no glyph of the run's.
-                if (placeholders.any { at >= it.start && at < it.end }) continue
+                // An inline object is a placeholder, no glyph of the run's; one centred on the text (inline code's padding, in the
+                // line's own font where code's is another) still has the run's font's room, as Skia sets it.
+                val placeholder = placeholders.firstOrNull { at >= it.start && at < it.end }
+                if (placeholder != null) {
+                    if ((placeholder.item as? androidx.compose.ui.text.Placeholder)?.placeholderVerticalAlign == androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter) held = true
+                    continue
+                }
                 held = true
                 // ASCII is in every font; only characters beyond a run's font can raise the line.
                 if (c < 0x80 || (Unicode.isSpaceOrControl(c) && c !in 0x80..0x9F) || Unicode.isFormat(c)) continue
