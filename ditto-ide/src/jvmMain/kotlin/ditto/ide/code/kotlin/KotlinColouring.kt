@@ -240,6 +240,22 @@ object KotlinColouring {
         return documents.values.any { it.file == target && it.read == java.util.Optional.ofNullable(now) }
     }
 
+    /**
+     * What [givenWithBuildAsRead] compared, as words: for a check that failed to say why. Whether each document of [file]
+     * was analysed at all, and with a model, a failure or neither; and what the build is read as now.
+     */
+    fun buildReadState(file: Path): String {
+        val target = file.toAbsolutePath().normalize()
+        fun word(read: Pair<ditto.ide.gradle.GradleModel?, String?>?): String = when {
+            read == null -> "none"
+            read.first != null -> "model" + (read.second?.let { " and failure" } ?: "")
+            else -> "failure ${read.second}"
+        }
+        val followed = documents.values.filter { it.file == target }
+        val analysed = if (followed.isEmpty()) "no document followed" else followed.joinToString { f -> f.read?.let { "analysed with ${word(it.orElse(null))}" } ?: "never analysed" }
+        return "$analysed; the build is read as ${word(ditto.ide.gradle.GradleBuilds.readOf(target))}"
+    }
+
     /** Where a declaration is: its file and its offset there. */
     class Location(val file: Path, val offset: Int)
 
