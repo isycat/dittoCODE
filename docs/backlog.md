@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-167 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-168 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,18 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-168
+  title: Starting the native exe with a file whose directory does not exist ends it (uncaught FileProblem, exit 3)
+  area: native
+  status: open
+  owner: unassigned
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: none
+  spec: 'Seen 12-15 on her PC by the native crash thread (IDE-167): `ditto-ide.exe <file in a directory that is not there>` ends with an uncaught toolkit.files.FileProblem ("There is no ..."), exit 3. A file that cannot be opened must never end the program: it says so, as VS Code and IntelliJ do, and the window opens. Cause not looked for; test it before reporting.'
+  accept: 'Her installed exe: started with a file in a missing directory, the window opens and says the file is not there; exit 0 on quit; the JVM program the same.'
+  progress: '12-15: row added.'
 - id: IDE-167
   title: The native exe can crash after a few seconds (the GC frees objects text shaping still uses)
   area: native
