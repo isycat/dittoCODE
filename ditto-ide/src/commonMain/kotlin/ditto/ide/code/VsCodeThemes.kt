@@ -52,6 +52,7 @@ object VsCodeThemes {
             searchMatchCurrent = colour("editor.findMatchBackground") ?: Color(0xFF515C6A),
             searchMatchBorder = colour("editor.findMatchHighlightBorder"),
             searchMatchCurrentBorder = colour("editor.findMatchBorder"),
+            searchMatchStripe = colour("editorOverviewRuler.findMatchForeground") ?: Color(0x7ED18616),
             // VS Code's fold colours (its defaults: placeholder #808080, the background its selection at 30%).
             foldedForeground = colour("editor.foldPlaceholderForeground") ?: Color(0xFF808080),
             foldedBackground = colour("editor.foldBackground") ?: (colour("editor.selectionBackground") ?: Color(0xFF264F78)).copy(alpha = 0.3f),

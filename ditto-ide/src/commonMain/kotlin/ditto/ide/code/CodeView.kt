@@ -1602,6 +1602,17 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             val colour = theme.style(stripe.key).stripe ?: continue
             ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop(rows.rowOf(stripe.line) * lineHeight / document, viewHeight, density), density, colour)
         }
+        // The find bar's matches, under the problems' ticks: one tick a pixel row, however many matches stand there.
+        editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
+            val buffer = editor.buffer
+            var drawn = Int.MIN_VALUE
+            for (start in found.starts) {
+                val top = ScrollLane.tickTop(rows.rowOf(buffer.placeOf(start).line) * lineHeight / document, viewHeight, density)
+                if (top.toInt() == drawn) continue
+                drawn = top.toInt()
+                ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.searchMatchStripe)
+            }
+        }
         marks.forEach { mark ->
             ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop(rows.rowOf(mark.start.line) * lineHeight / document, viewHeight, density), density, if (mark.error) palette.error else palette.warning)
         }
