@@ -105,3 +105,10 @@ What "good" means here:
    open, put back on undoing a write.
 8. Speed: filtering 1 M rows by a compound condition under 1 s off the UI thread, typing in a filter never holding a
    frame; no change to scrolling, opening or editing times measured for IDE-36.
+
+Measured (12-15, the 100 MB table, about 1 M rows, cloud container, `-Pditto.ide.bench=true`): a compound condition
+over two columns 0.37 s, a value list filter 0.36 s, a column's value list of 8 values 0.16 s and of 100 k values
+0.61 s (all off the UI thread); the sort applied to the file 1.3 s, the filter applied 0.9 s, each to its frame, of
+which 30 to 115 ms on the UI thread; undoing either 65 ms. The whole-file change is now made and split into lines off
+the UI thread (`CodeEditor.change` with a `TextChange.ofLines` made ahead), which also took adding a column from 2.2 s
+to 1.4 s and deleting one from 2.2 s to 1.1 s (their UI-thread part from 0.8 to 1.1 s down to under 0.12 s).

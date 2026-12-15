@@ -54,6 +54,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed as pointerShift
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,7 +81,9 @@ import org.jetbrains.skia.Rect
 import toolkit.text.loc
 import toolkit.ui.TextInput
 import toolkit.ui.Theme
+import toolkit.ui.WindowPlace
 import toolkit.ui.widgetPlatform
+import toolkit.ui.windowPlace
 import toolkit.ui.wheelLines
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -97,7 +100,7 @@ import kotlin.math.min
 fun TableRowsRunner(state: TableState) {
     LaunchedEffect(state) {
         var lastAsk: Any? = null
-        snapshotFlow { listOf(state.sort, state.filters.toMap(), state.find, state.onlyMatching, state.header, state.format, state.rebuilds) to state.editor.revision }
+        snapshotFlow { listOf(state.sort, state.filters.toMap(), state.valueFilters.toMap(), state.find, state.onlyMatching, state.header, state.format, state.rebuilds) to state.editor.revision }
             .collectLatest { (ask, _) ->
                 val edited = ask == lastAsk
                 lastAsk = ask
@@ -115,12 +118,13 @@ fun TableRowsRunner(state: TableState) {
                 val records = state.index.snapshot()
                 val header = state.headerRecords
                 val filters = state.filters.toMap()
+                val values = state.valueFilters.toMap()
                 val find = state.find
                 val onlyMatching = state.onlyMatching
                 val sort = state.sort
                 val made = withContext(Dispatchers.Default) {
                     val job = coroutineContext
-                    TableRows.compute(records, header, filters, find, onlyMatching, sort) { !job.isActive }
+                    TableRows.compute(records, header, filters, find, onlyMatching, sort, values) { !job.isActive }
                 } ?: return@collectLatest
                 // An edit made while they were worked out: they number the records as they were, and the run it starts makes them again.
                 if (state.editor.buffer.revision != revision) return@collectLatest
@@ -230,7 +234,7 @@ fun TableView(
     val columns = state.columns
     val fitted = state.fitted
     val lefts = FloatArray(columns + 1).also {
-        for (c in 0 until columns) it[c + 1] = it[c] + (state.widths[c] ?: (state.fittedChars(c) * faces.cell + 2 * pad))
+        for (c in 0 until columns) it[c + 1] = it[c] + (state.widths[c] ?: fittedWidth(state, c, faces, pad))
     }
     val rowCount = state.rowCount
     val gutter = ceil((rowCount.coerceAtLeast(1).toString().length + 2) * faces.cell)
@@ -246,6 +250,9 @@ fun TableView(
     val lastShown = min(rowCount - 1, floor((state.scrollY + bodyHeight) / rowHeight).toInt())
     LaunchedEffect(firstShown, lastShown, state.structure, state.editor.revision) { if (lastShown >= firstShown) state.seen(firstShown, lastShown) }
     var hovered by remember { mutableStateOf(-1) }
+    var menu by remember { mutableStateOf<TableMenuAt?>(null) }
+    var valueList by remember { mutableStateOf<ValueListAt?>(null) }
+    val place = remember { WindowPlace() }
 
     // The caret brought into view each time it moves by the keyboard or a click.
     LaunchedEffect(state.reveals, viewHeight, viewWidth) {
@@ -281,6 +288,7 @@ fun TableView(
                 .focusable()
                 .onKeyEvent { event -> onKey(event) || tableKey(state, event, (bodyHeight / rowHeight).toInt().coerceAtLeast(1), work) }
                 .pointerHoverIcon(pointerIcon)
+                .windowPlace(place)
                 .pointerInput(state, layout.rowHeight, layout.gutter, layout.top) {
                     var dragging = false
                     var resizing = -1
@@ -316,6 +324,22 @@ fun TableView(
                                     }
                                 }
                                 PointerEventType.Press -> {
+                                    if (event.buttons.isSecondaryPressed) {
+                                        // A right-click's menu: a column name's, or a cell's, the cell selected first where it is not.
+                                        focusRequester.requestFocus()
+                                        state.stopEditing(commit = true)
+                                        if (point.y < shown.headerHeight && point.x >= shown.gutter) {
+                                            menu = TableMenuAt(shown.columnAt(point.x - shown.gutter + state.scrollX), null, place.at(point))
+                                        } else if (point.y >= shown.top) {
+                                            cellAt(state, shown, point)?.let { cell ->
+                                                val (from, to) = state.selected
+                                                if (cell.row !in from.row..to.row || cell.column !in from.column..to.column) state.select(cell)
+                                                menu = TableMenuAt(cell.column, cell, place.at(point))
+                                            }
+                                        }
+                                        change.consume()
+                                        continue
+                                    }
                                     if (!event.buttons.isPrimaryPressed) continue
                                     focusRequester.requestFocus()
                                     state.stopEditing(commit = true)
@@ -339,7 +363,11 @@ fun TableView(
                                     if (point.y < shown.headerHeight && point.x >= shown.gutter) {
                                         val at = point.x - shown.gutter + state.scrollX
                                         val column = shown.columnAt(at)
-                                        if (shown.lefts[column + 1] - at <= sortRoom(faces, shown)) {
+                                        val funnelRight = funnelRight(state, column, shown.lefts[column + 1], faces, shown)
+                                        if (at in funnelRight - funnelWidth(faces)..funnelRight && funnelFits(shown.lefts[column], funnelRight, faces, shown)) {
+                                            // The funnel opens the column's value list, under it.
+                                            valueList = ValueListAt(column, place.at(Offset(shown.gutter + funnelRight - funnelWidth(faces) - state.scrollX, shown.headerHeight)))
+                                        } else if (shown.lefts[column + 1] - at <= sortRoom(faces, shown)) {
                                             // The arrow at a name's right sorts by its column: up, down, then as written; Shift held adds it to the columns sorted by.
                                             state.sortBy(column, adding = event.keyboardModifiers.pointerShift)
                                         } else if (state.rowCount > 0) {
@@ -395,11 +423,15 @@ fun TableView(
                     state.scrollX
                     state.scrollY
                     state.sort
+                    state.filters.toMap()
+                    state.valueFilters.toMap()
                     state.composing
                     drawTable(state, layout, faces, cache, paints, theme, colors.accent, hovered)
                 },
         )
         if (state.filtering) FilterFields(state, layout, viewWidth)
+        menu?.let { shownMenu -> TableMenu(state, shownMenu, openValues = { column -> valueList = ValueListAt(column, shownMenu.at) }) { menu = null } }
+        valueList?.let { list -> ValueList(state, list) { valueList = null; focusRequester.requestFocus() } }
         state.editing?.let { cell -> CellEditor(state, cell, layout, faces, theme, focusRequester) }
         VerticalScrollbar(
             remember(state) { TableScrollbar(state, vertical = true) }.also { it.update(rowCount * rowHeight + rowHeight, bodyHeight, maxY) },
@@ -414,6 +446,26 @@ fun TableView(
 
 private const val DOUBLE_CLICK_MS = 400L
 
+/**
+ * Where the funnel in [column]'s name ends, its column's right edge at [right] (from the table's left): left of the sort
+ * arrow, and of its place in the order where the rows sort by several columns.
+ */
+private fun funnelRight(state: TableState, column: Int, right: Float, faces: CodeFaces, layout: TableLayout): Float {
+    val at = state.sort.indexOfFirst { it.column == column }
+    val digits = if (at >= 0 && state.sort.size > 1) (at + 1).toString().length else 0
+    return right - sortRoom(faces, layout) + layout.pad - (if (digits > 0) digits * faces.cell + layout.pad / 2f else 0f)
+}
+
+/** How wide [column] is fitted to its values: its name's funnel beside them where it filters the rows. */
+private fun fittedWidth(state: TableState, column: Int, faces: CodeFaces, pad: Float): Float =
+    state.fittedChars(column) * faces.cell + 2 * pad + if (state.filtered(column)) funnelWidth(faces) + pad / 2f else 0f
+
+/** How wide a column name's funnel is. */
+private fun funnelWidth(faces: CodeFaces): Float = faces.cell * 1.6f
+
+/** Whether a funnel ending at [funnelRight] fits in the column from [left], beside some of its name. */
+private fun funnelFits(left: Float, funnelRight: Float, faces: CodeFaces, layout: TableLayout): Boolean = funnelRight - funnelWidth(faces) >= left + layout.pad
+
 /** How far in from a column name's right edge a click sorts by it: the arrow's room. */
 private fun sortRoom(faces: CodeFaces, layout: TableLayout): Float = faces.cell * 2 + layout.pad
 
@@ -427,7 +479,7 @@ private class TablePaints {
 /** The layout as the pointer finds it: the composed one's measures, read again for widths dragged since. */
 private fun currentLayout(state: TableState, faces: CodeFaces, pad: Float, density: Float): TableLayout {
     val lefts = FloatArray(state.columns + 1)
-    for (c in 0 until state.columns) lefts[c + 1] = lefts[c] + (state.widths[c] ?: (state.fittedChars(c) * faces.cell + 2 * pad))
+    for (c in 0 until state.columns) lefts[c + 1] = lefts[c] + (state.widths[c] ?: fittedWidth(state, c, faces, pad))
     val rowHeight = ceil(faces.lineHeight + 6f * density)
     val headerHeight = ceil(faces.lineHeight + 10f * density)
     val filterHeight = if (state.filtering) ceil(28f * density) else 0f
@@ -626,7 +678,15 @@ private fun DrawScope.drawTable(state: TableState, layout: TableLayout, faces: C
             val arrow = if (showsArrow) cache.of(if (!sorted) "↕" else if (sort[sortAt].descending) "↓" else "↑") else null
             val place = if (sorted && sort.size > 1) cache.of((sortAt + 1).toString()) else null
             val arrowX = right - layout.pad - (arrow?.width ?: 0f)
-            val nameRight = if (place != null) min(right - sortRoom(faces, layout) + layout.pad, arrowX - place.width - layout.pad / 2f) else right - sortRoom(faces, layout) + layout.pad
+            var nameRight = if (place != null) min(right - sortRoom(faces, layout) + layout.pad, arrowX - place.width - layout.pad / 2f) else right - sortRoom(faces, layout) + layout.pad
+            // The funnel: lit where the column filters the rows, faint under the pointer, to say a click there filters.
+            val filtered = state.filtered(c)
+            val funnelRight = funnelRight(state, c, layout.lefts[c + 1], faces, layout) + x0
+            if ((filtered || c == hovered) && funnelFits(left, funnelRight, faces, layout)) {
+                val w = funnelWidth(faces)
+                nameRight = min(nameRight, funnelRight - w - layout.pad / 2f)
+                drawFunnel(funnelRight - w, (layout.headerHeight - w * 14f / 16f) / 2f, w, if (filtered) accent else palette.lineNumber, filled = filtered)
+            }
             drawValue(skia, cache, faces, name, left, nameRight, (layout.headerHeight - rh) / 2f, layout, if (state.header) foreground else muted, paint, numeric = false, strong = state.header)
             if (arrow != null) {
                 paint.color = if (sorted) accent.toArgb() else muted
@@ -658,6 +718,24 @@ private fun DrawScope.drawTable(state: TableState, layout: TableLayout, faces: C
         fill.color = palette.indentGuide.toArgb()
         skia.drawRect(Rect.makeLTRB(layout.gutter - 1f, 0f, layout.gutter, height), fill)
     }
+}
+
+/** The filter's funnel (the Filter icon's shape) [width] wide from [left], [top]: filled where [filled], else outlined. */
+private fun DrawScope.drawFunnel(left: Float, top: Float, width: Float, colour: Color, filled: Boolean) {
+    val k = width / 16f
+    fun x(at: Float) = left + (at - 4f) * k
+    fun y(at: Float) = top + (at - 5f) * k
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(x(4f), y(5f))
+        lineTo(x(20f), y(5f))
+        lineTo(x(13.8f), y(12.4f))
+        lineTo(x(13.8f), y(19f))
+        lineTo(x(10.2f), y(17.2f))
+        lineTo(x(10.2f), y(12.4f))
+        close()
+    }
+    if (filled) drawPath(path, colour)
+    else drawPath(path, colour, style = androidx.compose.ui.graphics.drawscope.Stroke(width = maxOf(1f, 1.5f * k)))
 }
 
 /** Draws [value] in its cell from [left] to [right] at the row's top [top]: line breaks shown as ⏎, clipped to the cell. */
@@ -709,6 +787,9 @@ private class TableScrollbar(private val state: TableState, private val vertical
     }
 }
 
+/** What a filter field takes, said as the pointer rests on it ([CellFilter]). */
+private const val FILTER_TIP = "Contains text · !text not · ^begins · ends$ · * and ? wildcards · = != > < >= <= · =  empty · a..b between · /regex/ · & and · | or"
+
 /** A field under each column's name in sight, filtering the rows by what is typed in it. */
 @Composable
 private fun FilterFields(state: TableState, layout: TableLayout, viewWidth: Float) {
@@ -721,11 +802,16 @@ private fun FilterFields(state: TableState, layout: TableLayout, viewWidth: Floa
             val width = layout.lefts[c + 1] - layout.lefts[c]
             if (left + width <= layout.gutter) continue
             Box(Modifier.offset(x = (left / density).dp).size(width = (width / density).dp, height = (layout.filterHeight / density).dp).padding(2.dp)) {
-                TextInput(
-                    state.filters[c] ?: "", { typed -> if (typed.isEmpty()) state.filters.remove(c) else state.filters[c] = typed },
-                    placeholder = "Filter".loc, live = true, style = Theme.type.small,
-                    onEscape = { state.filters.remove(c) },
-                )
+                val typed = state.filters[c] ?: ""
+                // What it filters by, as the pointer rests on it: why it does not read, where it does not.
+                val error = remember(typed) { CellFilter.read(typed).error }
+                toolkit.ui.Tip(error ?: FILTER_TIP.loc) {
+                    TextInput(
+                        typed, { text -> if (text.isEmpty()) state.filters.remove(c) else state.filters[c] = text },
+                        placeholder = "Filter".loc, live = true, style = Theme.type.small,
+                        onEscape = { state.filters.remove(c) },
+                    )
+                }
             }
         }
     }

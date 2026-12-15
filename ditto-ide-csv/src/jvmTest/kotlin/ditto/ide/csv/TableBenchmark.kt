@@ -83,17 +83,27 @@ class TableBenchmark {
                 val snapshot = timed { state.index.snapshot() }
                 report.append("  snapshot for the work off the UI thread (on it): ${ms(snapshot)}\n")
                 val records = state.index.snapshot()
-                fun rows(what: String, filters: Map<Int, String> = emptyMap(), find: FindQuery = FindQuery(""), only: Boolean = false, sort: List<TableSort> = emptyList()) {
+                fun rows(what: String, filters: Map<Int, String> = emptyMap(), find: FindQuery = FindQuery(""), only: Boolean = false, sort: List<TableSort> = emptyList(), values: Map<Int, ValueFilter> = emptyMap()) {
                     var made: TableRows? = null
                     // Once to warm the code up, as a second sort in a session runs; the second is measured.
-                    TableRows.compute(records, 1, filters, find, only, sort)
-                    val took = timed { made = TableRows.compute(records, 1, filters, find, only, sort) }
+                    TableRows.compute(records, 1, filters, find, only, sort, values)
+                    val took = timed { made = TableRows.compute(records, 1, filters, find, only, sort, values) }
                     report.append("  $what: ${ms(took)} (${made!!.order.size} rows, ${made.matches.size} cells found)\n")
                 }
                 rows("sort by a number column", sort = listOf(TableSort(2, descending = false)))
                 rows("sort by a text column", sort = listOf(TableSort(1, descending = true)))
                 rows("filter a number column", filters = mapOf(2 to ">4500000"))
                 rows("filter a text column", filters = mapOf(1 to "os"))
+                rows("filter by a compound condition in two columns", filters = mapOf(2 to ">1000000 & <5000000 | =0", 1 to "^os | /kra/"))
+                rows("filter by a value list", values = mapOf(1 to ValueFilter(setOf("Oslo", "Perth"), keep = true)))
+                fun distinct(what: String, column: Int) {
+                    TableRows.distinct(records, 1, column, emptyMap(), emptyMap())
+                    var made: ColumnValues? = null
+                    val took = timed { made = TableRows.distinct(records, 1, column, emptyMap(), emptyMap()) }
+                    report.append("  $what: ${ms(took)} (${made!!.size} values)\n")
+                }
+                distinct("value list of a column of 8 values", 1)
+                distinct("value list of a column of 100 k values", 5)
                 rows("find in every cell", find = FindQuery("Kraków"))
                 rows("find, only rows matching", find = FindQuery("note 99"), only = true)
                 state.select(Cell(500_000, 1))
@@ -123,6 +133,16 @@ class TableBenchmark {
                 state.shown(TableRows.compute(state.index.snapshot(), 1, emptyMap(), state.find, false, emptyList()))
                 var replaced = 0
                 report.append("  replace all: ${ms(timed { replaced = kotlinx.coroutines.runBlocking { state.replaceAll() }; time += 16_666_667L; scene.render(time).close() })} ($replaced cells)\n")
+                editor.undo.undo()
+                state.find = FindQuery("")
+                state.shown(null)
+                state.sort = listOf(TableSort(2, descending = false))
+                report.append("  apply a sort by a number column to the file, to its frame: ${ms(timed { kotlinx.coroutines.runBlocking { state.writeView(order = true, keep = false) }; time += 16_666_667L; scene.render(time).close() })}\n")
+                report.append("  undo it: ${ms(timed { editor.undo.undo(); time += 16_666_667L; scene.render(time).close() })}\n")
+                state.sort = emptyList()
+                state.filters[1] = "^os"
+                report.append("  apply a filter to the file, to its frame: ${ms(timed { kotlinx.coroutines.runBlocking { state.writeView(order = false, keep = true) }; time += 16_666_667L; scene.render(time).close() })} (${state.index.size} records left)\n")
+                editor.undo.undo()
                 report.append("  the unsaved mark after an edit (comparing in place): ${ms(timed { editor.buffer.contentEquals(text) })}\n")
                 report.append("  the whole text joined, as saving does: ${ms(timed { editor.text })}\n")
                 val runtime = Runtime.getRuntime()
