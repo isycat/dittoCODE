@@ -5,8 +5,16 @@ name: Build
 
 on:
     workflow_dispatch:
+    push:
+        branches: [ dev, main ]
+        paths-ignore:
+            - "**.md"
+            - "LICENSE"
+    pull_request:
+        paths-ignore:
+            - "**.md"
+            - "LICENSE"
 
-# Started by hand only: development work is built and tested in Claude cloud containers; Actions is for publishing.
 jobs:
     build:
         runs-on: ubuntu-latest
