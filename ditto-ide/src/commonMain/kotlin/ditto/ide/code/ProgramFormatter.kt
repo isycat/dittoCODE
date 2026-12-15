@@ -6,6 +6,12 @@ import kotlinx.coroutines.withContext
 import toolkit.files.FilePath
 
 /**
+ * Where the program [name] is, found on the `PATH` as a terminal finds it (a Windows script of an npm tool, `.cmd`,
+ * too); null where it is not installed. For a language server's [ditto.ide.lsp.ServerKind.command], which is null then.
+ */
+fun findProgram(name: String): String? = Programs.tool(name).takeIf { it != name }
+
+/**
  * A formatter that is a program (gofmt, shfmt, clang-format, prettier): the text on its standard input, the formatted
  * text on its output, run in the file's directory as a terminal there would run it, found on the `PATH` as a terminal
  * finds it. [command] is the program's name and arguments for the file at a path (its name told, as `prettier

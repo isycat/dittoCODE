@@ -6,6 +6,10 @@ import ditto.ide.code.Language
 import ditto.ide.code.LineTokens
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import toolkit.files.filePath
+import ditto.ide.code.findProgram
+import org.junit.jupiter.api.Assumptions
+import kotlin.test.assertTrue
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -57,5 +61,21 @@ class CModuleTest {
     @Test
     fun itFolds() {
         assertEquals(listOf(3 to 5), folds(text))
+    }
+
+    @Test
+    fun clangFormatFormatsItsFiles() {
+        Assumptions.assumeTrue(findProgram("clang-format") != null, "clang-format")
+        val dir = java.nio.file.Files.createTempDirectory("clang-fmt")
+        java.nio.file.Files.writeString(dir.resolve(".clang-format"), "BasedOnStyle: LLVM\n")
+        val formatted = CModule.formatter(CLanguage).format("int main(){int x=1;return x;}\n", dir.resolve("main.c").filePath, "    ").getOrThrow()
+        assertEquals("int main() {\n  int x = 1;\n  return x;\n}\n", formatted)
+    }
+
+    @Test
+    fun clangdIsFoundByItsName() {
+        val dir = java.nio.file.Files.createTempDirectory("clangd-kind").filePath
+        assertEquals("c", ClangdC.languageId(dir.resolve("a.c")))
+        assertEquals(findProgram("clangd") != null, ClangdC.command(dir) != null, "null where it is not installed")
     }
 }

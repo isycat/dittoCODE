@@ -1,7 +1,19 @@
 package ditto.ide.shell
 
 import androidx.compose.ui.graphics.Color
+import ditto.ide.CodeDocument
+import ditto.ide.CodeDocuments
+import ditto.ide.DocumentAnalysis
+import ditto.ide.DocumentMarks
 import ditto.ide.LanguageModule
+import ditto.ide.ServerDocumentAnalysis
+import ditto.ide.code.CodeFormat
+import ditto.ide.code.ProgramFormatter
+import ditto.ide.code.findProgram
+import ditto.ide.lsp.LanguageServers
+import ditto.ide.lsp.ServerKind
+import kotlinx.coroutines.CoroutineScope
+import toolkit.files.FilePath
 import ditto.ide.StructureNode
 import ditto.ide.code.IndentFolding
 import ditto.ide.code.Language
@@ -33,9 +45,26 @@ object ShellLanguage : Language(
     override fun readyLexer(): Lexer? = KeyGrammars.readyLexer(this)
 }
 
+/** bash-language-server, as VS Code's Bash IDE extension starts it: found on the `PATH`; it runs shellcheck where that is installed. */
+object BashLanguageServer : ServerKind {
+    override val name = "bash-language-server"
+    override fun languageId(file: FilePath) = "shellscript"
+    override fun command(root: FilePath): List<String>? = findProgram("bash-language-server")?.let { listOf(it, "start") }
+}
+
 /** Shell scripts' module: their language and grammar, and their functions as File Structure lists them. */
 object ShellModule : LanguageModule(ShellLanguage) {
     override val grammars: List<String> get() = listOf("shellscript")
+
+    private val SERVERS = LanguageServers(BashLanguageServer, "shell script analysis")
+
+    // shfmt, told the editor's indent (0 is a tab, as shfmt takes it); it reads the file's `.editorconfig` where the flags leave it a say.
+    private val shfmt = ProgramFormatter("shfmt", command = { _, indent -> listOf("shfmt", "-i", if (indent == "\t") "0" else indent.length.toString()) })
+
+    override fun formatter(language: Language): CodeFormat.Formatter = shfmt
+
+    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis =
+        ServerDocumentAnalysis(document, documents, scope, marks, SERVERS)
     override val outline: (String) -> List<StructureNode> get() = ::functions
 
     private val FUNCTION = "f" to Color(0xFFC59BFF)

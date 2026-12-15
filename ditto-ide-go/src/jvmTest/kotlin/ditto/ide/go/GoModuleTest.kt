@@ -6,6 +6,10 @@ import ditto.ide.code.Language
 import ditto.ide.code.LineTokens
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import toolkit.files.filePath
+import ditto.ide.code.findProgram
+import org.junit.jupiter.api.Assumptions
+import kotlin.test.assertTrue
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -59,5 +63,25 @@ class GoModuleTest {
     @Test
     fun itFolds() {
         assertEquals(listOf(2 to 8, 5 to 6), folds(text))
+    }
+
+    @Test
+    fun gofmtFormatsGoFilesAndLeavesModuleFilesAlone() {
+        Assumptions.assumeTrue(findProgram("gofmt") != null, "gofmt")
+        val formatter = GoModule.formatter(GoLanguage)
+        val dir = java.nio.file.Files.createTempDirectory("go-fmt")
+        val messy = "package main\nfunc main(){\nx:=1\n_ = x}\n"
+        assertEquals("package main\n\nfunc main() {\n\tx := 1\n\t_ = x\n}\n", formatter.format(messy, dir.resolve("main.go").filePath, "\t").getOrThrow())
+        val mod = "module  demo\ngo   1.22\n"
+        assertEquals(mod, formatter.format(mod, dir.resolve("go.mod").filePath, "\t").getOrThrow(), "a module file is no Go to gofmt")
+    }
+
+    @Test
+    fun goplsIsFoundByItsNameAndKnowsModuleFiles() {
+        val dir = java.nio.file.Files.createTempDirectory("go-kind").filePath
+        assertEquals("go", Gopls.languageId(dir.resolve("a.go")))
+        assertEquals("go.mod", Gopls.languageId(dir.resolve("go.mod")))
+        assertEquals("go.work", Gopls.languageId(dir.resolve("go.work")))
+        assertEquals(findProgram("gopls") != null, Gopls.command(dir) != null, "null where it is not installed")
     }
 }

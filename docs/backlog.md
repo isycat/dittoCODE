@@ -288,7 +288,7 @@ blocks, lands and is built.
   deps: IDE-137
   spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (12-14). A language module on IDE-137''s API: .sh, .bash, .zsh; bash-language-server and shellcheck problems, shfmt formatter. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a Shell scripts file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-15: ditto-ide-shell: .sh, .bash, .zsh, .ksh, .fish, the shells'' start-up files (.bashrc, .zshrc, ...) and PKGBUILD, .envrc by extension and name; VS Code''s shellscript grammar (better-shell-syntax) in the module''s own resources; # comments; folds by indentation and #region markers (IndentFolding); its functions in File Structure. Tests. Language server (bash-language-server), shellcheck and shfmt: the generic server-backed module kind the other language modules thread is building, not wired here. Next: her installed exe.'
+  progress: '12-15: ditto-ide-shell: .sh, .bash, .zsh, .ksh, .fish, the shells'' start-up files (.bashrc, .zshrc, ...) and PKGBUILD, .envrc by extension and name; VS Code''s shellscript grammar (better-shell-syntax) in the module''s own resources; # comments; folds by indentation and #region markers (IndentFolding); its functions in File Structure. Tests. Server and formatter wired (12-15): bash-language-server (where installed, with shellcheck) for every editor feature through ditto.ide.lsp, shfmt told the editor's indent. Not wired yet: settings pages (wait for the host release). Next: her installed exe.'
 - id: IDE-140
   title: TypeScript and JavaScript language module
   area: ide
@@ -300,7 +300,7 @@ blocks, lands and is built.
   deps: IDE-137
   spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (12-14). A language module on IDE-137''s API: .ts, .tsx, .js, .jsx, .mjs, .cjs; typescript-language-server, the project''s prettier where it has one. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a TypeScript and JavaScript file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-15: ditto-ide-typescript: .ts, .cts, .mts, .tsx, .js, .es6, .mjs, .cjs, .pac, .jsx and jakefile; VS Code''s TypeScript, TSX, JavaScript and JSX grammars with their JSDoc injections in the module''s own resources; backtick quotes; folds by indentation and // region markers. Tests. typescript-language-server and prettier come with the language-server-backed module kind (other language modules thread), not wired here. Next: her installed exe.'
+  progress: '12-15: ditto-ide-typescript: .ts, .cts, .mts, .tsx, .js, .es6, .mjs, .cjs, .pac, .jsx and jakefile; VS Code''s TypeScript, TSX, JavaScript and JSX grammars with their JSDoc injections in the module''s own resources; backtick quotes; folds by indentation and // region markers. Tests. Server and formatter wired (12-15): typescript-language-server for every editor feature through ditto.ide.lsp; the project's own prettier (node_modules/.bin, found upward from the file) formats, and says so where the project has none. Not wired yet: settings pages (wait for the host release). Next: her installed exe.'
 - id: IDE-141
   title: C language module
   area: ide
@@ -312,7 +312,7 @@ blocks, lands and is built.
   deps: IDE-137
   spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (12-14). A language module on IDE-137''s API: .c, .h; clangd with compile_commands.json found as a terminal would, clang-format. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a C file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-15: ditto-ide-c: .c and .i by extension; VS Code''s C grammar in the module''s own resources; folds as clangd folds (ClangdFolding: brackets, preprocessor branches, comments, #pragma region). .h is C++''s as in VS Code (a header may be either; the C++ grammar reads C), not C''s as this row first said. Tests. clangd and clang-format come with the language-server-backed module kind (other language modules thread), not wired here. Next: her installed exe.'
+  progress: '12-15: ditto-ide-c: .c and .i by extension; VS Code''s C grammar in the module''s own resources; folds as clangd folds (ClangdFolding: brackets, preprocessor branches, comments, #pragma region). .h is C++''s as in VS Code (a header may be either; the C++ grammar reads C), not C''s as this row first said. Tests. Server and formatter wired (12-15): clangd (compile_commands.json found as clangd finds it) through ditto.ide.lsp, clang-format told the file's path so it reads its .clang-format. Not wired yet: settings pages (wait for the host release). Next: her installed exe.'
 - id: IDE-142
   title: C++ language module
   area: ide
@@ -324,7 +324,7 @@ blocks, lands and is built.
   deps: IDE-137
   spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (12-14). A language module on IDE-137''s API: .cpp, .cc, .cxx, .hpp, .hh, .hxx; clangd, clang-format. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a C++ file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-15: ditto-ide-cpp: .cpp, .cc, .cxx, .hpp, .hh, .hxx, .h and the rest of VS Code''s C++ extensions; VS Code''s C++ grammar in the module''s own resources; folds as clangd folds (ClangdFolding). Tests. clangd and clang-format come with the language-server-backed module kind (other language modules thread), not wired here. Next: her installed exe.'
+  progress: '12-15: ditto-ide-cpp: .cpp, .cc, .cxx, .hpp, .hh, .hxx, .h and the rest of VS Code''s C++ extensions; VS Code''s C++ grammar in the module''s own resources; folds as clangd folds (ClangdFolding). Tests. Server and formatter wired (12-15): clangd through ditto.ide.lsp, clang-format told the file's path. Not wired yet: settings pages (wait for the host release). Next: her installed exe.'
 - id: IDE-143
   title: Go language module
   area: ide
@@ -336,7 +336,7 @@ blocks, lands and is built.
   deps: IDE-137
   spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (12-14). A language module on IDE-137''s API: .go, go.mod; gopls, gofmt. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a Go file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-15: ditto-ide-go: .go by extension; VS Code''s Go grammar in the module''s own resources; // and /* */ comments, tabs as gofmt writes them, folds by indentation and // region markers (IndentFolding). Tests. go.mod and go.work are matched as Go (comments and blocks read as the grammar can; VS Code has a language of its own for them). gopls and gofmt come with the language-server-backed module kind (other language modules thread), not wired here. Next: her installed exe.'
+  progress: '12-15: ditto-ide-go: .go by extension; VS Code''s Go grammar in the module''s own resources; // and /* */ comments, tabs as gofmt writes them, folds by indentation and // region markers (IndentFolding). Tests. go.mod and go.work are matched as Go (comments and blocks read as the grammar can; VS Code has a language of its own for them).Server and formatter wired (12-15): gopls through ditto.ide.lsp (go.mod and go.work with their own ids), gofmt for Go files. Not wired yet: settings pages (wait for the host release). Next: her installed exe.'
 - id: IDE-144
   title: Java language module
   area: ide
