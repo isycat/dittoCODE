@@ -65,6 +65,7 @@ it from a language server with no Kotlin.
 | Smart typing and paste (lists, tables, pasted links) | editing actions, keys | Markdown | none |
 | A bar over the selection, the document's toolbar | document toolbar | Markdown, CSV | none |
 | Views: preview, live, table, render | host views | Markdown, CSV; Slang render, HTML, images to come | view process |
+| Settings: a page under Preferences ▸ Code, Format on save, its own choices (IDE-152) | `LanguageModule.formatting`, `settings` (`LanguageSetting.Toggle`, `Choice`) | all: Format on save where a formatter, Kotlin's Introduce Variable choices, Markdown's first view, CSV's table | `contributes.configuration` |
 | Library sources opened read-only | library sources | Kotlin | none |
 | Dialects (an embedding program's Kotlin) | `KotlinDialect` (module API) | Kotlin | none |
 | Refactoring status in the status row | status | Kotlin | none |

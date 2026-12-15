@@ -24,6 +24,9 @@ import ditto.ide.CodeDocumentView
 import ditto.ide.LocalCodePanel
 import ditto.ide.DocumentData
 import ditto.ide.LanguageModule
+import ditto.ide.LanguageSetting
+import toolkit.text.SourceText
+import androidx.compose.ui.graphics.vector.ImageVector
 import ditto.ide.code.CodeThemes
 import kotlinx.coroutines.launch
 import toolkit.text.loc
@@ -34,6 +37,16 @@ import toolkit.ui.Theme
 
 /** Comma- and tab-separated values, seen and edited as a table by default. */
 object CsvModule : LanguageModule(DelimitedLanguage.CSV, DelimitedLanguage.TSV) {
+    override val name: SourceText get() = "CSV and TSV"
+    override val icon: ImageVector get() = Icons.Grid
+
+    /** How a file of values shows as it opens: as a table, or as its text. */
+    val OPENS_AS_TABLE = LanguageSetting.Toggle(
+        "ide-csv-opens-as-table", "Opens as a table", "A CSV or TSV file shows as a table as it opens; off, as its text. The bar over it changes it for that file",
+        default = true,
+    )
+    override val settings: List<LanguageSetting<*>> get() = listOf(OPENS_AS_TABLE)
+
     /** A file of delimiter-separated values (CSV, TSV, by its name) as a table; null for any other file. */
     private val TABLE = DocumentData { document -> if (DelimitedFormat.isTable(document.file.name)) TableState(document.editor, document.file.name) else null }
 
@@ -55,7 +68,7 @@ object CsvModule : LanguageModule(DelimitedLanguage.CSV, DelimitedLanguage.TSV) 
 
     override fun modes(document: CodeDocument): DocumentModes? = table(document)?.let { table ->
         val view = TableDocumentView(document, table)
-        DocumentModes(listOf(view), DocumentMode.View(view), order = listOf(DocumentMode.View(view), DocumentMode.Source))
+        DocumentModes(listOf(view), if (OPENS_AS_TABLE.value) DocumentMode.View(view) else DocumentMode.Source, order = listOf(DocumentMode.View(view), DocumentMode.Source))
     }
 
     @Composable

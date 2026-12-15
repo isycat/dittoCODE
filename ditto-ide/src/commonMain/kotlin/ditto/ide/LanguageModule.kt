@@ -2,7 +2,10 @@ package ditto.ide
 
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
 import ditto.ide.code.CodeFormat
+import toolkit.text.SourceText
+import toolkit.ui.Icons
 import ditto.ide.code.Language
 import ditto.ide.modules.builtInModules
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +21,38 @@ abstract class LanguageModule(vararg languages: Language) {
 
     /** Whether it serves [language]: one of its own, or one of another module's it adds to (a plugin's server for it). */
     open fun serves(language: Language): Boolean = language in languages
+
+    /** Names it among the modules, in the keys of its settings: its first language's id. */
+    open val id: String get() = languages.first().id
+
+    /** What its Preferences page under Code is called: its first language's name. */
+    open val name: SourceText get() = languages.first().displayName
+
+    /** Its Preferences page's icon. */
+    open val icon: ImageVector get() = Icons.Code
+
+    /** What its default formatter does, said under Format on save on its page: its formatter's name; null where it has none. */
+    open val formatting: SourceText? get() = languages.firstNotNullOfOrNull { formatter(it) }?.let { "Formatted with ${it.name}" }
+
+    /** Its own settings, on its page after Format on save, in this order. */
+    open val settings: List<LanguageSetting<*>> get() = emptyList()
+
+    /** Whether its files are formatted as they are saved (its page); null where it has no formatter ([formatting]). */
+    val formatOnSave: LanguageSetting.Toggle? by lazy {
+        if (formatting == null) {
+            null
+        } else {
+            LanguageSetting.Toggle(
+                "ide-$id-format-on-save", "Format on save",
+                "Each save lays the file out with its formatter, as Reformat Code (Ctrl+Alt+L) does. The first save of a file laid out otherwise rewrites its layout",
+                // Kept for every language at once before each had its own.
+                was = listOf("ide-format-on-save", "ide-format-kotlin-on-save"),
+            )
+        }
+    }
+
+    /** Every setting on its page: [formatOnSave], then its own. */
+    val allSettings: List<LanguageSetting<*>> get() = listOfNotNull(formatOnSave) + settings
 
     /** [language]'s default formatter, for Reformat Code and formatting on save; null where it has none. */
     open fun formatter(language: Language): CodeFormat.Formatter? = null
@@ -83,6 +118,11 @@ abstract class LanguageModule(vararg languages: Language) {
             read = true
             val modules = builtInModules() + (given ?: foundModules())
             modules + ditto.ide.plugins.Plugins.modules(ditto.ide.plugins.Plugins.all, modules.flatMap { it.languages })
+        }
+
+        /** Has every module read its settings again from where they are kept now ([IdeSettings.store]), where any is read. */
+        fun reloadSettings() {
+            if (read) all.forEach { module -> module.allSettings.forEach { it.reload() } }
         }
 
         /** The module that brings [language]; null for plain text. */

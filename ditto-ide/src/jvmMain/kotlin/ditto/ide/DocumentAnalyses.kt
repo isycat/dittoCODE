@@ -36,7 +36,6 @@ internal actual object LanguageServices {
 
     actual fun symbolsOf(root: FilePath): SymbolSource? = ProjectSymbols.of(root)
 
-    actual fun settingsReloaded() = IntroduceVariableChoices.reload()
 
     actual fun learnProjectWords(root: FilePath) {
         toolkit.ui.spell.SpellChecking.learnProject(root.path, runCatching { KotlinColouring.classpath() }.getOrDefault(emptyList()))
