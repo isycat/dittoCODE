@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-161 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-164 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -35,6 +35,18 @@ blocks, lands and is built.
   spec: 'Found by CI''s first Windows JVM run (IDE-148, run 49498098787 at c65843f): IdeOpeningTest.aRecentDirectoryWithPicturesInItsReadmeOpensWithoutHoldingTheInterface, slowest frame 1122 ms (bound 1000), on the Windows runner; it passes on Linux. Cause not yet tested: the runner''s speed or Windows'' own path (picture decoding, file reads) on the interface thread.'
   accept: 'The test passes on the Windows runner in three runs in a row, with the cause found and written here.'
   progress: '12-15: row added.'
+- id: IDE-164
+  title: Type hints and usage counts of a Kotlin file take 8 to 20 s in the native exe
+  area: kotlin
+  status: todo
+  owner: unassigned
+  priority: P1
+  difficulty: 4
+  model: opus
+  deps: none
+  spec: 'Measured 12-15 in the installed native exe (14bef2e2) on her PC at 98 to 100% machine CPU, CodeView.kt opened from the file tree, three fresh starts: text showing at 0.5 to 1.0 s, type hints at 8.5, 10 and 9 s, usage counts at 17, 20 and 19 s; the exe used 24 to 47% of the machine from 5 to 10 s after the click and under 3% once the counts showed, the JVM part (child java) 4 to 8%. A cached mark set (run 3) did not shorten it. The bar is better than IntelliJ: these should show within about 1 s of the text. Cause not looked for; test it before reporting (the JVM part''s start and Gradle model read are the first suspects).'
+  accept: 'Her installed exe: type hints and usage counts of CodeView.kt show within 2 s of the text on a busy machine, three fresh starts in a row, timed.'
+  progress: '12-15: row added with the numbers.'
 - id: IDE-161
   title: Build the Windows package in the cloud so her PC only downloads, smoke-tests and installs
   area: install
