@@ -26,7 +26,7 @@ blocks, lands and is built.
 - id: IDE-165
   title: 'CSV and TSV tables: compound filters, value lists, and sorts and filters written to the file'
   area: ide
-  status: in-progress
+  status: pushed
   owner: 'CSV table view thread (12-15)'
   priority: P1
   roadmap: P2 IDE (code editors)
@@ -37,6 +37,8 @@ blocks, lands and is built.
   spec: '"proper table view: complex filtering and sorting: both temporary and applyable. searchable etc" (12-15). The bar against Excel, IntelliJ''s data editor, Data Wrangler and Rainbow CSV is docs/table-view.md, section IDE-165: filters and sorts are the view''s until written; written on request as one undo step (sort the file as shown, delete the rows filtered out, or both); typed compound filters in the filter row (and, or, not, begins, ends, wildcards, regex, between, empty); Excel''s value list per column, searchable, with counts; quick filters from a cell; a funnel on filtered columns. Same look, no new bars.'
   accept: 'Her installed exe: a 100 k-row CSV filtered by a typed compound condition and by a value list, sorted by two columns, then written to the file (sort and delete filtered) as one undo step; undo puts file and view back. Measured on 1 M rows: filter under 1 s, value list under 0.5 s, write under 2 s, all off the UI thread.'
   progress: '12-15: row added; the bar written (docs/table-view.md). Built in ditto-ide-csv: CellFilter (compound typed filters), ValueFilter and the value list (TableMenus.kt), the funnel on filtered columns, right-click menus on names and cells, Apply (sort, filters, both) as one undo step with the view; measured in docs/table-view.md.'
+  landed: '9ce222c, f04175d'
+  built: 'In her installed exe 0637544 (14:18 her time, 12-15, D:\w\dittoCODE-install); not yet checked there by hand: the native frame has no capture to drive a table off the screen.'
 - id: IDE-155
   title: Opening a directory whose README has pictures holds a frame for over a second on Windows
   area: ide
