@@ -2832,4 +2832,17 @@ blocks, lands and is built.
   spec: '12-14: "what is this home tab?"; "should it even be there while we have a dir open? no". An empty house-icon tab shows before the file tabs in the installed ditto-ide.exe, with an empty editor area when selected.'
   progress: '12-14 cause: the host's start tab (EditorProgram.startTab, default true), which the program's own start page and its empty middle sat behind, on the JVM program too. ideProgram now sets startTab = false (host 0.20.0) and its empty middle takes the code theme's background. Also in scope (12-14): the empty editor panel''s background colour is wrong; it must match an empty code editor.'
   accept: 'Her installed ditto-ide.exe, captured on a private desktop: no home tab with a directory open; the empty panel is the colour of an empty code editor; the no-directory case matches what the old program showed; dittoCAD and moonshine unchanged.'
+- id: MIDDLE-AUTOSCROLL
+  title: Middle mouse autoscroll in every view that scrolls
+  area: ux
+  status: in-progress
+  owner: 'middle mouse thread (12-15)'
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: none
+  files: 'isycat/ditto-editor-module-host: toolkit-widgets AutoScroll.kt, toolkit-ui SceneWindow, compose-native NativeWindow.turnWheel, editor-module-frame ComposeNativeFrames; dittoCODE CodeView (middle click)'
+  spec: '12-15: "we don''t have middle mouse scrolling aaah!" Autoscroll as Windows'' browsers give it, the same on Windows, Linux and macOS: a middle press nothing under it takes marks the origin; the view under the origin scrolls towards the pointer, faster further away; let go after moving, it stops; a click keeps it on until the next press, Escape or a wheel turn. In the host, so every view that scrolls with the wheel and every program on the host gets it. The code editor keeps its middle drag (rectangle of columns); what a middle click does there is her choice (asked 12-15).'
+  accept: 'Her installed ditto-ide.exe, on a private desktop with a scratch home: a middle press and move scrolls the file tree, Markdown and settings; in the code editor as she chose.'
+  progress: '12-15: host change written (AutoScroll, WindowWheel per window: JVM SceneWindow, compose-native turnWheel), tests AutoScrollTest and AutoScrollingTest pass on the JVM. Needs compose-native revision 11 and a host release.'
 ```
