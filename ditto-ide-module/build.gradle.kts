@@ -42,6 +42,8 @@ kotlin {
             api(project(":ditto-ide-c"))
             api(project(":ditto-ide-cpp"))
             api(project(":ditto-ide-typescript"))
+            api(project(":ditto-ide-html"))
+            api(project(":ditto-ide-css"))
             api(libs.editor.module.api.ui)
             implementation(libs.kotlinx.coroutines.core)
         }

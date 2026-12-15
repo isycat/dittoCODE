@@ -359,7 +359,7 @@ blocks, lands and is built.
 - id: IDE-145
   title: HTML language module with Source, Split and Preview
   area: ide
-  status: open
+  status: in-progress
   owner: 'language modules thread (12-14)'
   priority: P1
   difficulty: 4
@@ -367,7 +367,7 @@ blocks, lands and is built.
   deps: IDE-137
   spec: '"an html viewer should be able to do a source/split/preview editor etc." and "talking of which we need that html viewer" (12-14). .html, .htm: colours, folding, problems (vscode-html-language-server), a formatter, and a preview drawn by the system''s own web engine, wired once in the editor module host so every program on it can show web pages (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux) in its own process into the view (IDE-137 point 2), so it proves the plugin way of drawing a view. Never a browser of our own: "we don''t ship a browser, that much is for sure" (12-14, choosing the system''s engine). Compose has no web view of its own; the libraries that add one on the desktop (compose-webview-multiplatform, which dota-halp uses) bring Chromium through KCEF and run on the JVM only, so neither fits. Preview follows the source as it is typed; links open as the Markdown preview''s do.'
   accept: 'Her installed exe: an .html file opens with Source / Split / Preview; Preview shows the page as her browser does (CSS, images, scripts), Split scrolls with the source; killing the preview process leaves the editor running.'
-  progress: '12-14: row added.'
+  progress: '12-14: row added. 12-15: the language without its preview pushed: ditto-ide-html (HtmlModule: VS Code''s HTML grammar, its style and script coloured by CSS''s and JavaScript''s, indenting and folding as VS Code, vscode-html-language-server for problems in its style and script, hover, completion, outline; the project''s prettier) and ditto-ide-css (same, vscode-css-language-server). Both servers need their settings with defaults (null fails every check). Preview waits on HOST-WEBVIEW (host af0800c, docs/webview.md).'
 - id: IDE-152
   title: Settings per language module, each its own Preferences page under Code
   area: ide

@@ -7,13 +7,12 @@ import ditto.ide.DocumentMarks
 import ditto.ide.LanguageModule
 import ditto.ide.ServerDocumentAnalysis
 import ditto.ide.code.CodeFormat
-import ditto.ide.code.ProgramFormatter
+import ditto.ide.code.ProjectPrettier
 import ditto.ide.code.findProgram
 import ditto.ide.lsp.LanguageServers
 import ditto.ide.lsp.ServerKind
 import kotlinx.coroutines.CoroutineScope
 import toolkit.files.FilePath
-import ditto.ide.Disk
 import ditto.ide.code.IndentFolding
 import ditto.ide.code.Language
 import ditto.ide.code.Lexer
@@ -59,38 +58,6 @@ object TypeScriptLanguageServer : ServerKind {
     }
     // It runs the TypeScript the project has (`node_modules/typescript`, as every TypeScript project with a build has it); where there is none it says so itself.
     override fun command(root: FilePath): List<String>? = findProgram("typescript-language-server")?.let { listOf(it, "--stdio") }
-}
-
-/** The prettier of the project [file] is in: `node_modules/.bin/prettier` of its directory or the nearest one above; null where there is none. */
-internal fun projectPrettier(file: FilePath?): String? {
-    var dir = file?.parent
-    while (dir != null) {
-        val bin = dir.resolve("node_modules").resolve(".bin")
-        for (name in listOf("prettier", "prettier.cmd")) {
-            val candidate = bin.resolve(name)
-            if (Disk.isFile(candidate)) return candidate.text
-        }
-        dir = dir.parent
-    }
-    return null
-}
-
-/** The project's prettier, told the file's path (which it reads its configuration and its parser from); where the project has none, a failure that says so. */
-internal object ProjectPrettier : CodeFormat.Formatter {
-    override val name = "prettier"
-    private fun program(path: FilePath?) = projectPrettier(path)?.let { prettier ->
-        ProgramFormatter("prettier", command = { file, _ -> listOf(prettier, "--stdin-filepath", file?.text ?: "file.ts") })
-    }
-
-    override fun format(text: String, path: FilePath?, indent: String): Result<String> =
-        program(path)?.format(text, path, indent) ?: Result.failure(NoPrettier())
-
-    override suspend fun formatOffThread(text: String, path: FilePath?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> =
-        program(path)?.formatOffThread(text, path, indent) ?: Result.failure(NoPrettier())
-
-    override fun reason(failure: Throwable): String = if (failure is NoPrettier) "no prettier in this project (node_modules/.bin): left as it was" else "prettier left it as it was: ${failure.message}"
-
-    private class NoPrettier : Exception("no prettier in the project")
 }
 
 /** TypeScript's and JavaScript's module: their languages and grammars, their analysis from typescript-language-server and the project's prettier. */
