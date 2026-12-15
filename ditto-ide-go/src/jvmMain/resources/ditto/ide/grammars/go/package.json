@@ -1,0 +1,26 @@
+{
+  "name": "go",
+  "version": "10.0.0",
+  "publisher": "vscode",
+  "license": "MIT",
+  "contributes": {
+    "languages": [
+      {
+        "id": "go",
+        "aliases": [
+          "Go"
+        ],
+        "extensions": [
+          ".go"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "go",
+        "scopeName": "source.go",
+        "path": "./syntaxes/go.tmLanguage.json"
+      }
+    ]
+  }
+}

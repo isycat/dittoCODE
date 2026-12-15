@@ -36,6 +36,7 @@ kotlin {
             api(project(":ditto-ide-slang"))
             api(project(":ditto-ide-makefile"))
             api(project(":ditto-ide-shell"))
+            api(project(":ditto-ide-go"))
             api(libs.editor.module.api.ui)
             implementation(libs.kotlinx.coroutines.core)
         }

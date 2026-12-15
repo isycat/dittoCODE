@@ -30,6 +30,11 @@ ditto-ide-images-jvm
 ditto-ide-images-linuxx64
 ditto-ide-images-mingwx64
 ditto-ide-images-macosarm64
+ditto-ide-go
+ditto-ide-go-jvm
+ditto-ide-go-linuxx64
+ditto-ide-go-mingwx64
+ditto-ide-go-macosarm64
 ditto-ide-module
 ditto-ide-module-jvm
 ditto-ide-module-linuxx64
