@@ -12,7 +12,10 @@ import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinAnalyses
 import ditto.ide.code.kotlin.KotlinUses
 import toolkit.text.loc
+import toolkit.ui.model.Edit
 import toolkit.ui.model.SharedStep
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.IO
 import toolkit.files.FilePath
 import toolkit.files.FileProblem
@@ -49,11 +52,13 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
         val onDisk = LinkedHashMap<FilePath, List<IntRange>>()
         val open = renameOpen(documents, rename.found.byFile, oldName, newName, skipped, onDisk)
         val histories = listOf(SharedStep.History(document.name, editor.undo, here)) + open
+        // One step in every file it changes, undone from any of them (docs/ux-standards.md U8), whole from here: the
+        // files not open are written after, and an undo or redo before one is written is followed there.
+        val parts = onDisk.keys.map { OnDisk(documents, it, renameTitle(oldName, newName)) }
+        SharedStep.tie(step, histories, parts.map { it.file.name to it }, documents.log::info)
         return scope.launch {
-            val written = withContext(Dispatchers.IO) { onDisk.mapNotNull { (path, ranges) -> renameOnDisk(documents, path, ranges, oldName, newName, skipped) } }
+            val written = withContext(Dispatchers.IO) { parts.mapNotNull { it.land(renameOnDisk(it.file, onDisk.getValue(it.file), oldName, newName, skipped)) } }
             val changed = open.size + written.size
-            // One step in every file it changed, undone from any of them (docs/ux-standards.md U8).
-            SharedStep.tie(step, histories, written.map { it.file.name to it }, documents.log::info)
             documents.log.info("Renamed $oldName to $newName here and in $changed other file${if (changed == 1) "" else "s"}")
             if (skipped.isNotEmpty()) documents.log.warning("Some uses of $oldName were not renamed, as their files changed since: ${skipped.distinct().joinToString()}")
         }
@@ -105,9 +110,11 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
             val open = renameOpen(documents, uses.byFile - here, uses.name, newName, skipped, onDisk)
             histories += open
             changed += open.map { history -> documents.documents.first { it.editor.undo === history.stack } }
-            val written = withContext(Dispatchers.IO) { onDisk.mapNotNull { (path, ranges) -> renameOnDisk(documents, path, ranges, uses.name, newName, skipped) } }
-            // One step in every file it changed, undone from any of them (docs/ux-standards.md U8).
-            SharedStep.tie("Rename ${uses.name} to $newName", histories, written.map { it.file.name to it }, documents.log::info)
+            // One step in every file it changes, undone from any of them (docs/ux-standards.md U8), whole before the
+            // files not open are written, as [apply] ties it.
+            val parts = onDisk.keys.map { OnDisk(documents, it, renameTitle(uses.name, newName)) }
+            SharedStep.tie("Rename ${uses.name} to $newName", histories, parts.map { it.file.name to it }, documents.log::info)
+            val written = withContext(Dispatchers.IO) { parts.mapNotNull { it.land(renameOnDisk(it.file, onDisk.getValue(it.file), uses.name, newName, skipped)) } }
             documents.log.info("Renamed ${uses.name} to $newName in ${changed.size + written.size} file${if (changed.size + written.size == 1) "" else "s"}")
             if (skipped.isNotEmpty()) documents.log.warning("Some uses of ${uses.name} were not renamed, as their files changed since: ${skipped.distinct().joinToString()}")
             return Renamed(null, uses.name, at, changed)
@@ -142,11 +149,13 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
 
         private val KOTLIN_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
 
+        private fun renameTitle(oldName: String, newName: String) = "Rename {old} to {new}".loc("old" to oldName, "new" to newName)
+
         /**
-         * Renames [ranges] (offsets in the text as an editor reads it: `\n` line ends, no byte order mark) of the file at
-         * [path], in its own encoding and line ends; what was written, to undo with the rename, where it was.
+         * [ranges] (offsets in the text as an editor reads it: `\n` line ends, no byte order mark) of the file at [path]
+         * renamed, in its own encoding and line ends: what to write ([OnDisk.land]), or null where nothing is.
          */
-        private suspend fun renameOnDisk(documents: CodeDocuments, path: FilePath, ranges: List<IntRange>, oldName: String, newName: String, skipped: MutableList<String>): WrittenFile? {
+        private suspend fun renameOnDisk(path: FilePath, ranges: List<IntRange>, oldName: String, newName: String, skipped: MutableList<String>): DiskRename? {
             val bytes = try {
                 systemFiles.read(path)
             } catch (_: FileProblem) {
@@ -169,7 +178,55 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
             if (still.isEmpty()) return null
             val renamed = StringBuilder(raw)
             for (range in still.sortedByDescending { it.first }) renamed.setRange(toRaw[range.first], toRaw[range.last + 1], newName)
-            return WrittenFile.write(documents, path, bytes, read.encoding, renamed.toString(), "Rename {old} to {new}".loc("old" to oldName, "new" to newName))
+            return DiskRename(bytes, read.encoding, renamed.toString())
+        }
+    }
+
+    /** A file's text renamed ([out], in [encoding]), to write where the file still holds [before]. */
+    private class DiskRename(val before: ByteArray, val encoding: TextEncoding, val out: String)
+
+    /**
+     * A file not open, [file], in a rename's step from the moment the step is tied, written once its text is renamed
+     * ([land]): undone before that, it is not written, and redone, it is then; undone or redone after, the file is.
+     * Each under one lock, so the step undoes and redoes whole whichever comes first.
+     */
+    private class OnDisk(private val documents: CodeDocuments, val file: FilePath, override val name: String) : Edit {
+        private val lock = SynchronizedObject()
+        private var renamed: DiskRename? = null
+        private var landed = false
+        private var wanted = true
+        private var tried = false
+        private var written: WrittenFile? = null
+
+        /** [renamed] (null for nothing to write) in, written where the step is not undone; what was written. */
+        fun land(renamed: DiskRename?): WrittenFile? = synchronized(lock) {
+            this.renamed = renamed
+            landed = true
+            if (wanted) write()
+            written
+        }
+
+        override fun apply() {
+            synchronized(lock) {
+                wanted = true
+                if (!landed) return
+                if (tried) written?.apply() else write()
+            }
+        }
+
+        override fun revert() {
+            synchronized(lock) {
+                wanted = false
+                if (landed) written?.revert()
+            }
+        }
+
+        // Only over the text it was renamed from, as [WrittenFile] undoes and redoes.
+        private fun write() {
+            tried = true
+            val renamed = renamed ?: return
+            if (Disk.bytes(file)?.contentEquals(renamed.before) != true) return
+            written = WrittenFile.write(documents, file, renamed.before, renamed.encoding, renamed.out, name)
         }
     }
 }
