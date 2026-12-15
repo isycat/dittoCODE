@@ -113,9 +113,22 @@ jobs:
               if: runner.os == 'Linux'
               run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
 
+            # Mesa's OpenGL (llvmpipe) installed for the system: the Windows runner's graphics driver gives only GDI's
+            # OpenGL 1.1, on which Skia makes no context, and the packaged programs' first starts draw.
+            - name: Mesa's OpenGL on Windows
+              if: runner.os == 'Windows'
+              shell: bash
+              run: |
+                  tag=$(curl -sSf https://api.github.com/repos/pal1000/mesa-dist-win/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)
+                  echo "Mesa $tag"
+                  curl -sSfL -o ../mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/$tag/mesa3d-$tag-release-msvc.7z"
+                  7z x -y -o../mesa ../mesa.7z > /dev/null
+                  cd ../mesa && MSYS_NO_PATHCONV=1 cmd /c "systemwidedeploy.cmd 1"
+
+            # The native link takes more heap than the build's daemon is given for every day work (singleIdeNative).
             - name: Package, and the JVM program's smoke test
               shell: bash
-              run: ./gradlew :ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIde -Pditto.system=${{ matrix.system }}
+              run: ./gradlew :ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIde -Pditto.system=${{ matrix.system }} "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC"
 
             - name: The native program's start
               shell: bash
