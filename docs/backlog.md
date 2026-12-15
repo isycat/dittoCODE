@@ -2946,7 +2946,7 @@ blocks, lands and is built.
 - id: MIDDLE-AUTOSCROLL
   title: Middle mouse autoscroll in every view that scrolls
   area: ux
-  status: built (in her installed exe 0637544, 12-15 14:18; dittoCODE 080ab6b on host 0.26.3)
+  status: built, checked (in her installed exe 0637544, 12-15 14:18; dittoCODE 080ab6b on host 0.26.3)
   owner: 'middle mouse thread (12-15)'
   priority: P1
   difficulty: 3
@@ -2955,5 +2955,5 @@ blocks, lands and is built.
   files: 'isycat/ditto-editor-module-host: toolkit-widgets MiddleButtonAutoScroll.kt (used in ScrollColumn, QuickSearch, ConsolePanel, HistoryPanel, FilePicker); dittoCODE: MarkdownView, MarkdownLive, FileTree, popups, CodeView + MiddleButton setting'
   spec: '12-15: "we don''t have middle mouse scrolling aaah!" Then: "it should do the same as all of our other apps: toggle, hold, drag, scroll at reasonable rate that makes sense based on distance"; "dont touch the multiselect! This only applies to views like full preview markdown"; "add this as an option ... in settings: middle mouse toggle scroll|multi text select". "We don''t yolo fork compose": built on Compose''s public scroll API only, compost''s middle_button_autoscroll ported (speed curve, click toggles, hold and drag, wheel or any press ends it).'
   accept: 'Her installed ditto-ide.exe, on a private desktop with a scratch home: a middle click or hold-and-drag scrolls the Markdown preview, the file tree and the settings pages; the code editor still selects columns, and autoscrolls when Preferences ▸ Code ▸ Middle button says so.'
-  progress: '12-15: a first try changed compose-native''s window (wheel injection); stopped before any publish, reverted, never on dev. Redone as a per-view modifier in the host (published in 0.26.3) and dittoCODE 50ba18d, 080ab6b. Installed 0637544 checked on a private desktop with a scratch home: the native dll holds the setting and the modifier; a 300-line Markdown file and a .txt start clean (exit 0, first frame 290 and 266 ms). Scrolling itself is covered by MiddleButtonAutoScrollTest and MultiCaretTest, not yet tried by hand.'
+  progress: '12-15: a first try changed compose-native''s window (wheel injection); stopped before any publish, reverted, never on dev. Redone as a per-view modifier in the host (published in 0.26.3) and dittoCODE 50ba18d, 080ab6b. Installed 0637544 checked on a private desktop with a scratch home: the native dll holds the setting and the modifier; a 300-line Markdown file and a .txt start clean (exit 0, first frame 290 and 266 ms). 12-15 14:40 checked by hand in installed 0637544 (private desktop, posted window messages, captured frames): click toggles in Preview and Live (first heading 1 to 16 to 25, a left click stops it); hold and drag up scrolls up and stops on release (3 of 3); code editor default selects columns lines 6-14, no scroll. Not proven: the up/down cursor (not readable that way), smoothness, file tree, popups, editor set to autoscroll.'
 ```
