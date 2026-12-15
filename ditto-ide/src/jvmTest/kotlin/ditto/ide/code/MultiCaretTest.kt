@@ -175,6 +175,26 @@ class MultiCaretTest {
         }
     }
 
+    /** With the middle button set to autoscroll (Preferences ▸ Code), a plain middle drag leaves the selection; Alt+Shift keeps its rectangle. */
+    @Test
+    fun theMiddleButtonSetToAutoscrollLeavesTheSelection() {
+        val editor = CodeEditor("alpha beta\nab\ngamma delta\n", SlangLanguage)
+        MiddleButton.autoscroll = true
+        try {
+            CodeScene(editor).use { scene ->
+                scene.render()
+                fun at(line: Int, column: Int): Offset = scene.layout.caretRect(Place(line, column)).let { Offset(it.left + 1f, it.center.y) }
+                scene.click(at(0, 1).x, at(0, 1).y)
+                scene.drag(at(0, 6), listOf(at(2, 8)), middle = true)
+                assertEquals(listOf(Selection(Place(0, 1))), editor.selections.map { Selection(it.anchor, it.caret) })
+                scene.drag(at(2, 3), middle = true, alt = true, shift = true)
+                assertEquals(listOf(Selection(Place(0, 1), Place(0, 3)), Selection(Place(1, 1), Place(1, 2)), Selection(Place(2, 1), Place(2, 3))), editor.selections.map { Selection(it.anchor, it.caret) })
+            }
+        } finally {
+            MiddleButton.autoscroll = false
+        }
+    }
+
     /**
      * The guide's picture of a rectangle of columns typed into: written to `ditto.ide.docShots` where that is given,
      * else to the build's own directory.

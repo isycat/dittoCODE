@@ -31,6 +31,7 @@ import toolkit.ui.AutoSave
 import toolkit.ui.spell.SpellChecking
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.CodeFormat
+import ditto.ide.code.MiddleButton
 
 /**
  * The Code page of Preferences: the colour theme every code editor and the shader editor use, chosen from the IDE's
@@ -55,8 +56,8 @@ fun CodeThemePage(modifier: Modifier) {
     }
     Column(modifier.fillMaxWidth()) {
         PreferencesPageHeader(
-            "Back to the default theme, {theme}, on the window's background, and files not formatted on save".loc("theme" to (default?.label ?: "GitHub Dark Default")),
-            enabled = CodeThemes.currentId != CodeThemes.DEFAULT_ID || CodeFormat.onSave || CodeThemes.themeBackground || !AutoSave.enabled || !SpellChecking.enabled || AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS,
+            "Back to the default theme, {theme}, on the window's background, files not formatted on save, and the middle button selecting columns".loc("theme" to (default?.label ?: "GitHub Dark Default")),
+            enabled = CodeThemes.currentId != CodeThemes.DEFAULT_ID || CodeFormat.onSave || CodeThemes.themeBackground || !AutoSave.enabled || !SpellChecking.enabled || AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS || MiddleButton.autoscroll,
             onReset = {
                 default?.let(::choose)
                 CodeFormat.chooseOnSave(false)
@@ -64,6 +65,7 @@ fun CodeThemePage(modifier: Modifier) {
                 AutoSave.choose(true)
                 SpellChecking.choose(true)
                 AutoSave.chooseIdle(AutoSave.DEFAULT_IDLE_SECONDS)
+                MiddleButton.choose(false)
             },
         ) {
             Label("How code is coloured in the code and shader editors, and formatted, in every project.".loc, Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
@@ -148,6 +150,17 @@ fun CodeThemePage(modifier: Modifier) {
             ) {
                 Checkbox(CodeFormat.onSave, CodeFormat::chooseOnSave)
                 Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(14.dp))
+            Label("Mouse".loc, style = Theme.type.heading)
+            Spacer(Modifier.height(6.dp))
+            fun middle(autoscroll: Boolean) = if (autoscroll) "Autoscroll".loc else "Column selection".loc
+            PreferenceRow(
+                "Middle button".loc,
+                "In the code editor, a middle drag selects a rectangle of columns, as IntelliJ IDEA's does; or it autoscrolls, as in every other view: hold and move, or click to toggle, then move away from the mark, faster further away. With Alt or Shift it keeps its column actions either way".loc,
+                MiddleButton.autoscroll, middle(false), { MiddleButton.choose(false) },
+            ) {
+                Dropdown(MiddleButton.autoscroll, listOf(false, true), ::middle, MiddleButton::choose, Modifier.weight(1f))
             }
         }
     }

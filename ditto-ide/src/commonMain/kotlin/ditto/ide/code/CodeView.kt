@@ -1062,6 +1062,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
                         if (point.x < gutterWidth || onScrollbar) continue
                         val m = event.keyboardModifiers
+                        // Chosen in Preferences, a plain press is left to the window's autoscroll (toolkit.ui.AutoScrolling).
+                        if (MiddleButton.autoscroll && !m.pointerCtrl && !m.pointerAlt && !m.pointerShift) continue
                         val (_, x) = cellAt(point)
                         when {
                             m.pointerCtrl -> continue
