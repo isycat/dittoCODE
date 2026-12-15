@@ -39,7 +39,7 @@ class InlineCodeBoxTest {
     @Test
     fun aLineOfCodeAloneStandsInItsBox() {
         for (density in listOf(1f, 1.5f, 2f)) {
-            val picture = render("`moonshine check`", density)
+            val picture = render("`ditto check`", density)
             val background = picture.at(2, 2)
             // The box's rows: those with pixels beside the page's own; its colour, the one most of them have.
             val rows = (0 until picture.height).filter { y -> (0 until picture.width).any { x -> picture.at(x, y) != background } }
