@@ -4,7 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import ditto.ide.Disk
-import ditto.ide.JvmPart
+import ditto.ide.jvmPart
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlin.concurrent.Volatile
@@ -19,7 +19,7 @@ import toolkit.files.FilePath
  * file tree asks is answered from what was last read there, and [revision] moves as more is read.
  */
 actual object ProjectBuilds {
-    private val models: BuildModels? by lazy { JvmPart.service(BuildModelsCodec, BuildModelsCodec.IMPLEMENTATION) }
+    private val models: BuildModels? by lazy { jvmPart.service(BuildModelsCodec, BuildModelsCodec.IMPLEMENTATION) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = SynchronizedObject()
     private val opened = HashSet<FilePath>()

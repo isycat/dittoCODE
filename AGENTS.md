@@ -66,7 +66,8 @@ These rules apply to every change, by people and agents alike. Read this file be
 ## Platforms and files
 
 - Windows, Linux and macOS alike from the first commit of every feature; one system's own APIs only behind a seam with
-  an implementation for each of the three.
+  an implementation for each of the three. `./gradlew platformCode` (part of `check`) fails on new single-system code
+  and checks [platform-code.txt](platform-code.txt), whose gaps and untested systems only shrink.
 - Per-user data only in the visible `~/.dittocode` (`Product.home`), no large files there, nothing in AppData, no
   cleanup schemes. A project's cache is `.<product id>/cache` in the project.
 - Build tools are never configured in the IDE: a build runs as a terminal in its directory would run it (its wrapper,

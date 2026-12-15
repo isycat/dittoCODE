@@ -13,12 +13,16 @@ import kotlin.test.assertTrue
 
 /** Kotlin's in-place rename, by its keys: Shift+F6, the new name typed at every use here, Enter renaming it in the module's other files too. */
 class KotlinRenameTest {
+    // What the rename says: its last line ("Renamed ...") is said once every file is written, the rename done.
+    private val said = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val dir = Files.createTempDirectory("kotlin-rename")
     private val documents = CodeDocuments(object : CodeHost {
         override val root: FilePath get() = dir.filePath
         override val sourceDirectory: FilePath? get() = dir.filePath
         override val log: CodeLog = object : CodeLog {
-            override fun info(message: String) = Unit
+            override fun info(message: String) {
+                said += message
+            }
             override fun warning(message: String) = Unit
             override fun error(message: String, failure: Throwable?) = Unit
         }
@@ -32,8 +36,8 @@ class KotlinRenameTest {
         dir.toFile().deleteRecursively()
     }
 
-    @Test
-    fun shiftF6RenamesHereAsTypedAndEnterInTheOtherFilesAsOneStep() {
+    // A.kt open with Point selected, typed over as Spot; B.kt not open, using Point.
+    private fun renaming(test: (CodeScene, ditto.ide.code.CodeEditor) -> Unit) {
         Files.writeString(dir.resolve("A.kt"), "class Point(val x: Int)\n\nfun make() = Point(1)\n")
         Files.writeString(dir.resolve("B.kt"), "fun show(p: Point) = p.x\n")
         val document = assertNotNull(documents.openFile(dir.resolve("A.kt").filePath))
@@ -47,14 +51,38 @@ class KotlinRenameTest {
             assertEquals("class Spot(val x: Int)", editor.buffer.line(0))
             assertEquals("fun make() = Spot(1)", editor.buffer.line(2))
             assertEquals("fun show(p: Point) = p.x\n", Files.readString(dir.resolve("B.kt")))
-            scene.key(java.awt.event.KeyEvent.VK_ENTER)
-            scene.renderAsWorkComes("the other file renamed") { Files.readString(dir.resolve("B.kt")).contains("Spot") }
+            test(scene, editor)
         }
+    }
+
+    private fun renamed(scene: CodeScene) = scene.renderAsWorkComes("the rename done") { said.any { it.startsWith("Renamed Point to Spot") } }
+
+    @Test
+    fun shiftF6RenamesHereAsTypedAndEnterInTheOtherFilesAsOneStep() = renaming { scene, editor ->
+        scene.key(java.awt.event.KeyEvent.VK_ENTER)
+        renamed(scene)
         assertEquals("fun show(p: Spot) = p.x\n", Files.readString(dir.resolve("B.kt")))
         // One step here and on disk: undone from here, both are as they were.
         ditto.ide.code.onUi { editor.undo.undo() }
         assertEquals("class Point(val x: Int)", editor.buffer.line(0))
         assertEquals("fun make() = Point(1)", editor.buffer.line(2))
-        assertTrue(Files.readString(dir.resolve("B.kt")).contains("Point"))
+        assertEquals("fun show(p: Point) = p.x\n", Files.readString(dir.resolve("B.kt")))
+    }
+
+    /** Undone as soon as Enter is pressed, the step undoes whole: whether B.kt was written yet or not, it ends as it was, and redone, renamed. */
+    @Test
+    fun undoneAtOnceAfterEnterTheRenameUndoesEverywhere() = renaming { scene, editor ->
+        ditto.ide.code.onUi {
+            scene.key(java.awt.event.KeyEvent.VK_ENTER)
+            // One step in both files from Enter on, written or not.
+            assertTrue(editor.undo.nextUndo is toolkit.ui.model.SharedStep.Part, "one step at once")
+            editor.undo.undo()
+        }
+        assertEquals("class Point(val x: Int)", editor.buffer.line(0))
+        renamed(scene)
+        assertEquals("fun show(p: Point) = p.x\n", Files.readString(dir.resolve("B.kt")), "as it was, once undone")
+        ditto.ide.code.onUi { editor.undo.redo() }
+        assertEquals("class Spot(val x: Int)", editor.buffer.line(0))
+        assertEquals("fun show(p: Spot) = p.x\n", Files.readString(dir.resolve("B.kt")), "written as redone")
     }
 }

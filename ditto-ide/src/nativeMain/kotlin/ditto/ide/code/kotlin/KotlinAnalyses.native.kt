@@ -1,6 +1,6 @@
 package ditto.ide.code.kotlin
 
-import ditto.ide.JvmPart
+import ditto.ide.jvmPart
 
-/** Natively, the Kotlin compiler runs in the JVM the program starts inside itself ([JvmPart]). */
-internal actual val kotlinAnalyses: KotlinAnalyses? = JvmPart.service(KotlinAnalysesCodec, KotlinAnalysesCodec.IMPLEMENTATION)
+/** Natively, the Kotlin compiler runs in the JVM the program starts inside itself ([jvmPart]). */
+internal actual val kotlinAnalyses: KotlinAnalyses? = jvmPart.service(KotlinAnalysesCodec, KotlinAnalysesCodec.IMPLEMENTATION)

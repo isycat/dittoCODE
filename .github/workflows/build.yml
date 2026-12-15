@@ -1,7 +1,8 @@
 name: Build
 
-# Compiles every module, builds the native IDE library and runs the unit and integration tests (the latter in windows on
-# a virtual display), against the editor-module host as published at https://repo.isycat.com.
+# Compiles every module, builds the native IDE library and runs the unit and integration tests (the latter in windows;
+# on Linux on a virtual display), on Windows, Linux and macOS, against the editor-module host as published at
+# https://repo.isycat.com.
 
 on:
     workflow_dispatch:
@@ -17,7 +18,22 @@ on:
 
 jobs:
     build:
-        runs-on: ubuntu-latest
+        # Every system dittoCODE runs on: a bug of one system's code shows only there. A job builds and tests the JVM and
+        # its own system's native target (-Pditto.system, the root build.gradle.kts); the Linux job also compiles the
+        # others' main code. Windows and macOS run their JVM tests and their native links and tests apart (-Pditto.part),
+        # as the host's Build does: one job of each took too long on their runners.
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { os: ubuntu-24.04, system: linux, part: build, tasks: 'productFree build integrationTest' }
+                    - { os: windows-latest, system: windows, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    - { os: windows-latest, system: windows, part: native, tasks: 'build -Pditto.part=native' }
+                    - { os: macos-latest, system: macos, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    - { os: macos-latest, system: macos, part: native, tasks: 'build -Pditto.part=native' }
+        runs-on: ${{ matrix.os }}
+        # "10 mins is heavy, 45 minutes is illegal" (the owner): a run stuck or starved is stopped and fails.
+        timeout-minutes: 30
         permissions:
             contents: read
         steps:
@@ -39,24 +55,83 @@ jobs:
               run: rustup component add rust-analyzer rust-src
 
             - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
+              if: runner.os == 'Linux'
               run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
 
             - name: Build and test
-              run: ./gradlew productFree build integrationTest
+              shell: bash
+              run: ./gradlew ${{ matrix.tasks }} -Pditto.system=${{ matrix.system }}
+
+            # Each test class's count of tests run and skipped on this system: only this says a system's tests ran there.
+            - name: Tests run and skipped
+              if: always()
+              shell: bash
+              run: for f in */build/test-results/*/TEST-*.xml; do sed -n 's/.*<testsuite name="\([^"]*\)" tests="\([0-9]*\)" skipped="\([0-9]*\)" failures="\([0-9]*\)".*/\1 tests=\2 skipped=\3 failures=\4/p' "$f" | head -1; done
 
             - name: Failed tests' output
               if: failure()
+              shell: bash
               run: for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; ls -R */build/crashes 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200
 
             - name: Test reports
               if: failure()
               uses: actions/upload-artifact@v4
               with:
-                  name: test-reports
+                  name: test-reports-${{ matrix.system }}-${{ matrix.part }}
                   path: |
                       */build/test-results
                       */build/crashes
                       build/stopped-tests
+
+    # dittoCODE as it ships, on each system: the JVM program's smoke test (it opens this repository's sources, draws and
+    # reads folds) and the native program packaged (on macOS its bundle) and started, its first frame's time in the log.
+    package:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { os: ubuntu-24.04, system: linux, native: 'ditto-ide-app/build/package-native/ditto-ide' }
+                    - { os: windows-latest, system: windows, native: 'ditto-ide-app/build/package-native/ditto-ide.exe' }
+                    - { os: macos-latest, system: macos, native: 'ditto-ide-app/build/package-native/ditto-ide.app/Contents/MacOS/ditto-ide' }
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 30
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+
+            - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+
+            - name: Xvfb and EGL, which the programs draw their windows with on Linux
+              if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
+
+            - name: Package, and the JVM program's smoke test
+              shell: bash
+              run: ./gradlew :ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIde -Pditto.system=${{ matrix.system }}
+
+            - name: The native program's start
+              shell: bash
+              run: |
+                  export HOME="$RUNNER_TEMP/home" USERPROFILE="$RUNNER_TEMP/home"
+                  mkdir -p "$HOME"
+                  run=("${{ matrix.native }}" --timed --quit-after 3 "$PWD/README.md")
+                  if [ "$RUNNER_OS" = Linux ]; then run=(xvfb-run -a "${run[@]}"); fi
+                  "${run[@]}"
+
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: smoke-${{ matrix.system }}
+                  path: ditto-ide-app/build/ide-smoke
+                  if-no-files-found: ignore
 
     # The rust-analyzer the packaged dittoCODE ships, run on each system it ships for (it is fetched per system).
     shipped-rust-analyzer:

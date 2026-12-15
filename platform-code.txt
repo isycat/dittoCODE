@@ -1,0 +1,31 @@
+# Platform code: dittoCODE runs on Windows, Linux and macOS alike.
+#
+# `./gradlew platformCode` (part of `check`) finds every main source file that calls one system's own APIs and checks it
+# against this list, with the host's rules (ditto.gradle.PlatformCodeCheck; the host's platform-code.txt says them whole):
+#
+#   seam <name> = <file> ...         files that each implement one thing for some systems, covering all three between them
+#   covers <seam or file> <system>   plain Kotlin in it serves that system (checked on it), with no API call to see
+#   gap <seam or file> <system> ...  exactly the systems it still lacks
+#   untested <seam or file> <system> ...  it serves that system but has never run there: what a first run on it checks
+#
+# New single-system code fails the check: it comes with its counterparts, never with a new gap. This list only shrinks.
+# Systems: windows, linux, macos.
+
+# The native program's start. Windows' single-file launcher runs it as a library in its own process (ProgramLibrary.kt,
+# ditto-ide.dll), so its windows are the pinned file's on the taskbar; Linux's and macOS' start the executable's main.
+# macOS has no native package yet (IDE-150), so its start has never run.
+seam native-start = ditto-ide-program-library/src/mingwX64Main/kotlin/ditto/ide/app/ProgramLibrary.kt ditto-ide-program/src/nativeMain/kotlin/ditto/ide/app/Main.kt
+covers native-start linux
+untested native-start macos
+
+# The native editor's interface thread and clipboards: compose-native's window on Linux and Windows, Compose's own
+# macOS build (AppKit's main queue, NSPasteboard) on macOS.
+seam interface-thread = ditto-ide/src/composeNativeMain/kotlin/ditto/ide/InterfaceThread.composeNative.kt ditto-ide/src/macosMain/kotlin/ditto/ide/InterfaceThread.macos.kt
+covers interface-thread linux windows
+untested interface-thread macos
+seam text-clipboard = ditto-ide/src/composeNativeMain/kotlin/ditto/ide/code/Clipboard.composeNative.kt ditto-ide/src/macosMain/kotlin/ditto/ide/code/Clipboard.macos.kt
+covers text-clipboard linux windows
+untested text-clipboard macos
+seam file-clipboard = ditto-ide-module/src/composeNativeMain/kotlin/ditto/ide/module/FileClipboard.composeNative.kt ditto-ide-module/src/macosMain/kotlin/ditto/ide/module/FileClipboard.macos.kt
+covers file-clipboard linux windows
+untested file-clipboard macos

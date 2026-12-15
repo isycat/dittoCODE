@@ -27,7 +27,7 @@ internal actual object LanguageServices {
     actual fun learnProjectWords(root: FilePath) {
         awaitFirstPicture()
         kotlinx.coroutines.runBlocking {
-            toolkit.ui.spell.SpellChecking.learnProject(root, ditto.ide.code.kotlin.KotlinStandardLibrary.of(JvmPart.classPath).map(FilePath::of))
+            toolkit.ui.spell.SpellChecking.learnProject(root, ditto.ide.code.kotlin.KotlinStandardLibrary.of(jvmPart.classPath).map(FilePath::of))
         }
     }
 

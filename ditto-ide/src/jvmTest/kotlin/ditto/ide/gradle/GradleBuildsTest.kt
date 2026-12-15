@@ -1,10 +1,8 @@
 package ditto.ide.gradle
 
-import org.junit.jupiter.api.parallel.Execution
 import ditto.ide.code.kotlin.KotlinFollow
 import toolkit.files.filePath
-import org.junit.jupiter.api.parallel.ExecutionMode
-import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Isolated
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -28,10 +26,10 @@ import kotlin.test.assertTrue
  * `@ReplaceReferencesWithLiteral`), its build scripts analysed as Gradle compiles them, the model kept by its files and
  * read again from Gradle only once they change. Offline, with the repository's own Gradle (its wrapper's).
  */
-// Holds no window and shares nothing with another test: it runs beside the rest (junit-platform.properties).
-@Execution(ExecutionMode.CONCURRENT)
-// Its tests one at a time, each a Gradle build of its own.
-@ResourceLock("gradle builds")
+// Alone: it turns Gradle's reads on for the whole process (GradleBuilds.reads), so a test beside it analysing one of
+// the repository's own files had the repository's build read and made by Gradle, counted among this test's reads and
+// publishing models other tests count (seen 12-15: 13 reads asked for 14).
+@Isolated
 class GradleBuildsTest {
     private val build: Path = Files.createTempDirectory("ditto-gradle-build")
 
