@@ -61,7 +61,7 @@ blocks, lands and is built.
 - id: IDE-154
   title: The resize pointer over splitters on macOS and Linux, as on Windows
   area: host
-  status: in-progress
+  status: blocked
   owner: 'three systems thread (12-15)'
   priority: P1
   difficulty: 4
@@ -71,6 +71,7 @@ blocks, lands and is built.
   spec: 'IDE-135 gave the native window the system''s size pointers over splitters on Windows (checked on her PC) and Linux (compose-native maps ew-resize and ns-resize to X11''s double arrows; never seen on a desktop). On macOS the native window is Compose''s own (1.12.2, macosMain): its window sets only MacosCursor, an internal class holding arrow, crosshair, I-beam or hand, and any other PointerIcon falls back to the arrow (ComposeWindow.macos.kt setPointerIcon); upstream''s jb-main is the same. So toolkit-widgets'' macOS half asks for the hand. Fix: the host''s compose-native carries macOS''s window too, from the same upstream source, so SystemPointerIcon("ew-resize") and ("ns-resize") map to NSCursor.resizeLeftRightCursor and resizeUpDownCursor there, as on Linux and Windows; the macOS half of ResizePointers goes.'
   accept: 'On the macOS and Linux CI runners, a test hovers a splitter in the native window and reads the system''s current cursor (NSCursor.currentSystemCursor, XFixesGetCursorImage): the left-right resize cursor. platform-code.txt has no untested resize-pointers line.'
   progress: '12-15: row added; cause read in Compose 1.12.2''s macOS source.'
+  blocked: 'Waiting for a Mac (12-15: none for now). The fix compiles only on macOS: compose-native builds Compose''s macOS ui with its own SystemPointerIcon (MacosCursor of NSCursor.resizeLeftRightCursor, resizeUpDownCursor) and programs take it in place of Compose''s own.'
 - id: IDE-148
   title: CI builds and tests all of dittoCODE on Windows, Linux and macOS
   area: ci
@@ -84,7 +85,7 @@ blocks, lands and is built.
   spec: '"This is not a windows app. This is mac, linux, windows, etc." and "not just this fix, the whole thing" (12-15). Build ran `productFree build integrationTest` on Linux alone; Windows and macOS ran only smokeRustAnalyzer, so their native targets (mingwX64, macosArm64) were never linked or tested and the JVM tests never ran there. Each system''s job builds and tests the JVM and its own native target (-Pditto.system, as the host''s Build does, HOST-CI-TARGETS), the integration tests included, which open real windows.'
   accept: 'One Build run green on dev with full build and test jobs on Windows, Linux and macOS; each job under 10 minutes warm, none over 30; the tests-run list shows each system''s native tests ran.'
   progress: '12-15: pushed bf9d7cb (jobs per system), 1ea088f (the JVM tests carry Skia''s macOS library: on the first macOS run every drawing test failed). Runs found: Windows'' native YAML test process ended (IDE-131, fix c9cdf01), IDE-155, IDE-156; the macOS native job took 26 min. Reverted 30362a1 (Actions minutes); the Skia fix stays.'
-  blocked: '12-15: "you can''t use my github action minutes" (the owner): the per-system jobs (bf9d7cb) are reverted (30362a1), Build is Linux alone again. Windows and macOS checks need another machine: Windows on her PC (the install watcher''s build), macOS to be decided.'
+  blocked: '12-15: "you can''t use my github action minutes" (the owner): the per-system jobs (bf9d7cb) are reverted (30362a1), Build is Linux alone again. Windows runs on her PC (12-15: IDE-131, IDE-155, IDE-156 there); macOS waits for a Mac.'
 - id: IDE-149
   title: dittoCODE's per-system code is checked by platformCode, as the host's is
   area: ci
@@ -101,7 +102,7 @@ blocks, lands and is built.
 - id: IDE-150
   title: The native dittoCODE is packaged and starts on macOS and Linux, as on Windows
   area: packaging
-  status: in-progress
+  status: blocked
   owner: 'three systems thread (12-15)'
   priority: P1
   difficulty: 4
@@ -111,6 +112,7 @@ blocks, lands and is built.
   spec: 'nativeImage packs the Windows library (ditto-ide.dll) or else the linuxX64 executable, so on macOS it links Linux''s and no app is made; singleIdeNative says "macOS packages a bundle, which the native program does not have yet". macOS gets the native program as a bundle (ditto-ide.app: the macosArm64 executable, the JVM part''s runtime and jars, its icon, Info.plist with the product''s identifier), and Linux''s native package is started and checked as Windows'' is.'
   accept: 'On the macOS and Linux CI runners the native package starts, shows its first frame (picture kept with the run) and quits cleanly with --timed --quit-after; its start time is in the log.'
   progress: '12-15: c65843f: on macOS nativeImage is the JVM program''s bundle with the native executable as Contents/MacOS/ditto-ide, toolkit-keeper and the icon beside it, signed again ad hoc; singleIdeNative copies it. Host c5f6bb3: JvmBeside finds Contents/app and Contents/runtime/Contents/Home. Never run on a Mac yet (IDE-148 blocked).'
+  blocked: 'Waiting for a Mac to run it (12-15: none for now); the bundle''s build is pushed (c65843f, host c5f6bb3).'
 - id: IDE-151
   title: The packaged dittoCODE's smoke test runs on Windows, Linux and macOS in CI
   area: ci
@@ -142,7 +144,7 @@ blocks, lands and is built.
 - id: HOST-UNTESTED-MACOS
   title: Host - every macOS seam listed untested has run on macOS
   area: host
-  status: open
+  status: blocked
   owner: 'three systems thread (12-15)'
   priority: P1
   difficulty: 4
@@ -152,6 +154,7 @@ blocks, lands and is built.
   spec: 'platform-code.txt lists 29 seams as untested on macOS: the interface''s GPU surface (Metal), view pictures, composition, title bars, window shapes, the opening card, off-screen windows, pointer, UI thread priority, file associations, app identity, launcher splash, system places, file manager, single-file launcher, atomic files, thread CPU, crash handler, system keys, spell check, trash, native own processes, child process, web, processes, double-click time, wheel lines, AltGr, resize pointers. Each gets a test that runs on the macOS runner (integration test where it needs a window), and its untested line comes off.'
   accept: 'No `untested ... macos` line left in platform-code.txt; each seam''s test is in the macOS job''s tests-run list.'
   progress: '12-15: row added.'
+  blocked: 'Waiting for a Mac (12-15: none for now).'
 - id: HOST-UNTESTED-WINDOWS-LINUX
   title: Host - the Windows and Linux seams listed untested have run there
   area: host
