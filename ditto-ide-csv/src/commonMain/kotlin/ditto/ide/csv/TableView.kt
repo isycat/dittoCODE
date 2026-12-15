@@ -237,7 +237,7 @@ fun TableView(
         for (c in 0 until columns) it[c + 1] = it[c] + (state.widths[c] ?: fittedWidth(state, c, faces, pad))
     }
     val rowCount = state.rowCount
-    val gutter = ceil((rowCount.coerceAtLeast(1).toString().length + 2) * faces.cell)
+    val gutter = ceil((maxOf(1, state.index.size - state.headerRecords).toString().length + 2) * faces.cell)
     val layout = TableLayout(rowHeight, headerHeight, filterHeight, gutter, pad, lefts)
     val bodyHeight = max(0f, viewHeight - layout.top)
     val bodyWidth = max(0f, viewWidth - gutter)
@@ -469,7 +469,7 @@ private fun funnelRight(state: TableState, column: Int, right: Float, faces: Cod
 
 /** How wide [column] is fitted to its values: its name's funnel beside them where it filters the rows. */
 private fun fittedWidth(state: TableState, column: Int, faces: CodeFaces, pad: Float): Float =
-    state.fittedChars(column) * faces.cell + 2 * pad + if (state.filtered(column)) funnelWidth(faces) + pad / 2f else 0f
+    state.fittedChars(column) * faces.cell + 2 * pad
 
 /** How wide a column name's funnel is. */
 private fun funnelWidth(faces: CodeFaces): Float = faces.cell * 1.6f
@@ -494,7 +494,7 @@ private fun currentLayout(state: TableState, faces: CodeFaces, pad: Float, densi
     val rowHeight = ceil(faces.lineHeight + 6f * density)
     val headerHeight = ceil(faces.lineHeight + 10f * density)
     val filterHeight = if (state.filtering) ceil(28f * density) else 0f
-    val gutter = ceil((state.rowCount.coerceAtLeast(1).toString().length + 2) * faces.cell)
+    val gutter = ceil((maxOf(1, state.index.size - state.headerRecords).toString().length + 2) * faces.cell)
     return TableLayout(rowHeight, headerHeight, filterHeight, gutter, pad, lefts)
 }
 

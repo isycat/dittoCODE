@@ -315,12 +315,12 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         for (record in 0 until minOf(index.size, SAMPLE)) {
             val values = index.values(record)
             for (c in 0 until minOf(values.size, widths.size)) {
-                // A name has room for the sort arrow beside it.
-                val shown = displayLength(values[c]) + if (record == 0 && header) 2 else 0
+                // A name has room for the filter's funnel and the sort arrow beside it.
+                val shown = displayLength(values[c]) + if (record == 0 && header) NAME_ROOM else 0
                 if (shown > widths[c]) widths[c] = minOf(MAX_CHARS, shown)
             }
         }
-        if (!header) for (c in widths.indices) widths[c] = maxOf(widths[c], letters(c).length + 2)
+        if (!header) for (c in widths.indices) widths[c] = maxOf(widths[c], letters(c).length + NAME_ROOM)
         fitted = widths
     }
 
@@ -985,6 +985,9 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         private val WIDE_SCRIPTS = setOf("HAN", "HIRAGANA", "KATAKANA", "HANGUL")
 
         const val SAMPLE = 200
+
+        /** How many characters' room a column's name has beside it: the filter's funnel and the sort arrow. */
+        const val NAME_ROOM = 4
 
         /** How many replacements one edit makes field by field; more go as one change over their lines. */
         const val MERGE_FROM = 256
