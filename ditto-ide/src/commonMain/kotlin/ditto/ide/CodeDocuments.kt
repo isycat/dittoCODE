@@ -706,7 +706,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         }
     }
 
-    private fun formatterOnSave(document: CodeDocument) = if (CodeFormat.onSave) CodeFormat.formatterFor(document.editor.language) else null
+    private fun formatterOnSave(document: CodeDocument) = if (CodeFormat.onSave(document.editor.language)) CodeFormat.formatterFor(document.editor.language) else null
 
     /**
      * Writes [document]'s text to its file, as the file was written: its lines taken here, then joined, encoded, checked
@@ -1060,7 +1060,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val module = LanguageModule.of(document.editor.language)
         CodeThemes.ensureLoaded()
         // The formatter made ready while the file is read, where saving formats it.
-        if (CodeFormat.onSave) CodeFormat.formatterFor(editor.language)?.let { LaunchedEffect(Unit) { it.warm() } }
+        if (CodeFormat.onSave(editor.language)) CodeFormat.formatterFor(editor.language)?.let { LaunchedEffect(Unit) { it.warm() } }
         // Alt held shows the selection bar's keys on its buttons; read from the keys that reach the text, and let go of with the keyboard.
         DisposableEffect(document) { onDispose { document.altHeld = false } }
         val onKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->

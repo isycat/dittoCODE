@@ -1,14 +1,10 @@
 package ditto.ide.code
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import toolkit.files.FilePath
-import toolkit.files.Preferences
 
 /**
  * Formatting in the code editor: each language's formatter (Kotlin's is ktlint, JSON's VS Code's, Rust's rustfmt, Slang's clang-format, Markdown's Markdown All in One's, YAML's Prettier, as Red Hat's extension runs it, TOML's Taplo) for Reformat Code (Ctrl+Alt+L) and,
- * where chosen in Preferences ▸ Code, on every save, in every language that has one; and the edits that bring the
+ * where chosen on its language's page under Preferences ▸ Code, on every save; and the edits that bring the
  * editor's text to what a formatter made, so the code that stays keeps its place.
  */
 object CodeFormat {
@@ -37,27 +33,8 @@ object CodeFormat {
     /** [language]'s formatter; null where it has none. */
     fun formatterFor(language: Language): Formatter? = ditto.ide.LanguageModule.of(language)?.formatter(language)
 
-    /** Where the choice is kept: the program's preferences or dittoCODE's ([ditto.ide.EditorSettings]). */
-    private val preferences: Preferences? get() = ditto.ide.EditorSettings.store
-    private const val ON_SAVE_KEY = "ide-format-on-save"
-
-    /**
-     * Whether each file is formatted as it is saved (Preferences ▸ Code), in every language with a formatter; off unless
-     * chosen. Set, it holds for this run alone, as a test sets it; [chooseOnSave] keeps the choice.
-     */
-    var onSave: Boolean by mutableStateOf(kept())
-
-    private fun kept(): Boolean = (preferences?.read(ON_SAVE_KEY) ?: preferences?.read("ide-format-kotlin-on-save"))?.trim() == "true"
-
-    /** Reads the choice again from where it is kept now ([ditto.ide.IdeSettings.store]). */
-    fun reload() {
-        onSave = kept()
-    }
-
-    fun chooseOnSave(value: Boolean) {
-        onSave = value
-        preferences?.write(ON_SAVE_KEY, value.toString())
-    }
+    /** Whether a file in [language] is formatted as it is saved: chosen on its module's page (Preferences ▸ Code). */
+    fun onSave(language: Language): Boolean = ditto.ide.LanguageModule.of(language)?.formatOnSave?.value == true
 
     /** A part of the text, from [start] to just before [end], put as [text]. */
     class Edit(val start: Int, val end: Int, val text: String)

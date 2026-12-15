@@ -6,6 +6,8 @@ import ditto.ide.CodeEditorSettings
 import ditto.ide.IdeKeys
 import ditto.ide.IdeSettings
 import ditto.ide.code.CodeFormat
+import ditto.ide.code.languages.KotlinLanguage
+import ditto.ide.modules.KotlinModule
 import toolkit.appshell.keys.KeyChord
 import toolkit.appshell.keys.KeyCodes
 import toolkit.appshell.keys.KeyCommand
@@ -33,21 +35,22 @@ class CodeSettingsSourceTest {
         try {
             assertFalse(IdeSettings.dittoSettings || IdeSettings.dittoKeys, "the program's own by default")
 
-            // Settings: format on save chosen in dittoCODE, not in the program.
+            // Settings: Kotlin formatted on save, chosen in dittoCODE (as kept for every language before each had its own), not in the program.
+            val onSave = checkNotNull(KotlinModule.formatOnSave)
             ditto.write("ide-format-on-save", "true")
             IdeSettings.current.reload()
-            assertFalse(CodeFormat.onSave)
+            assertFalse(CodeFormat.onSave(KotlinLanguage))
             IdeSettings.chooseDittoSettings(true)
-            assertTrue(CodeFormat.onSave, "dittoCODE's")
-            CodeFormat.chooseOnSave(false)
-            assertEquals("false", ditto.read("ide-format-on-save"), "a change made here is made in dittoCODE's")
+            assertTrue(CodeFormat.onSave(KotlinLanguage), "dittoCODE's")
+            onSave.choose(false)
+            assertEquals("false", ditto.read("ide-kotlin-format-on-save"), "a change made here is made in dittoCODE's")
             IdeSettings.chooseDittoSettings(false)
-            CodeFormat.chooseOnSave(true)
-            assertEquals("false", ditto.read("ide-format-on-save"), "the program's own again: dittoCODE's left as it was")
-            assertEquals("true", own.read("ide-format-on-save"))
+            onSave.choose(true)
+            assertEquals("false", ditto.read("ide-kotlin-format-on-save"), "the program's own again: dittoCODE's left as it was")
+            assertEquals("true", own.read("ide-kotlin-format-on-save"))
             assertEquals(dir.resolve("dittocode").filePath, IdeSettings.current.also { it.chooseDittoSettings(true) }.home, "imported themes kept with dittoCODE's")
             IdeSettings.chooseDittoSettings(false)
-            CodeFormat.chooseOnSave(false)
+            onSave.choose(false)
 
             // Keys: a code editor key rebound in dittoCODE.
             val action = IdeKeys.all.first()

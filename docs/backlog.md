@@ -251,7 +251,7 @@ blocks, lands and is built.
   deps: IDE-137
   spec: '"this needs a lot of work. All the per language-module settings etc." (12-15, on the Preferences > Code page). The Code page keeps what applies to every file (theme, saving, spelling); each language module declares its settings through the module API and gets its own page under Code (Kotlin, Rust, Markdown, Slang, CSV, ...): its formatter and format on save, its tools (rust-analyzer, rustfmt, slangd, clang-format) and its own options. Drawn with the host''s preference rows, found by Preferences search, kept in the code editor settings (shared with dittoCODE where chosen). A third-party module gets a page the same way. Host: pages under a page.'
   accept: 'In her installed exe: Preferences shows Code with a page per language under it; the global Format on save is gone, each language has its own; a plugin language shows its page.'
-  progress: '12-15: row added.'
+  progress: '12-15: row added. Host: PreferencesPage.pages, a page''s pages stand under it in the rail (67eb17f). dittoCODE: LanguageSetting (Toggle, Choice) kept as ide-<key>, LanguageModule.formatting/settings/name/icon, languagePages() under Code by name; Format on save per language (the old choice for all carries over), Kotlin''s Introduce Variable choices, Markdown Opens in (Live, Source, Split, Preview), CSV Opens as a table. Tests: LanguagePagesTest, CodeSettingsSourceTest.'
 - id: IDE-137
   title: Each file type is one language module, and others can be added like plugins
   area: ide
