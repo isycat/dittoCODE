@@ -370,6 +370,7 @@ blocks, lands and is built.
   model: opus
   spec: 'YamlNativeTest.nestingDeeperThanTheStackHoldsIsAProblemNotACrash ends the mingwX64 test process (found 12-12 at 89337da; CI runs the native tests on Linux only, where it passes). Natively on Windows a stack overflow is not caught as on Linux: the YAML checks and formatter must not recurse past the stack there.'
   accept: ':ditto-ide:mingwX64Test passes; a 100 000-deep YAML file opened in the native program shows the problem, no crash.'
+  progress: '12-15: CI''s new Windows native job (IDE-148) ran it and the test process ended. The native nesting limit was 128 levels at about 10 KB of stack each, over Windows'' 1 MB main thread; lowered to 64. Pushed; Windows CI is the check.'
 - id: IDE-130
   title: A fresh build of the installable exes is fast
   area: packaging

@@ -8,5 +8,6 @@ internal actual fun availableProcessors(): Int = Platform.getAvailableProcessors
 
 internal actual fun isStackOverflow(failure: Error): Boolean = false
 
-// About 10 KB of stack a level in a debug build (12-11, linuxX64): 128 levels stay near 1 MB, inside every native thread's stack.
-internal actual val nestingLimit: Int = 128
+// About 10 KB of stack a level in a debug build (12-11, linuxX64): 64 levels stay near 640 KB, inside the smallest stack
+// a native thread has, Windows' 1 MB main thread (128 levels overran it: the mingwX64 test process ended, IDE-131).
+internal actual val nestingLimit: Int = 64
