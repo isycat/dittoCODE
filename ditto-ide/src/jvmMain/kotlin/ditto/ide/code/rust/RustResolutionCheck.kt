@@ -31,7 +31,7 @@ object RustResolutionCheck {
     class CompilerError(val file: Path?, val line: Int, val message: String)
 
     /** One file's errors: those the editor shows with the file open ([typing]) and after a save and check ([saved]), and the compiler's. */
-    class Counted(val file: Path, val typing: List<RustAnalyzer.Problem>, val saved: List<RustAnalyzer.Problem>, val compiler: List<CompilerError>)
+    class Counted(val file: Path, val typing: List<ditto.ide.lsp.Problem>, val saved: List<ditto.ide.lsp.Problem>, val compiler: List<CompilerError>)
 
     /**
      * What the check found: [elsewhere] are the compiler's errors in no file it counted (a path dependency's, or a
@@ -39,8 +39,8 @@ object RustResolutionCheck {
      * could not be read (rust-analyzer or `cargo check` did not run).
      */
     class Result(val files: List<Counted>, val elsewhere: List<CompilerError>, val unplaced: Int, val failures: Map<Path, String>) {
-        val typing: Int get() = files.sumOf { it.typing.count(RustAnalyzer.Problem::error) }
-        val saved: Int get() = files.sumOf { it.saved.count(RustAnalyzer.Problem::error) }
+        val typing: Int get() = files.sumOf { it.typing.count(ditto.ide.lsp.Problem::error) }
+        val saved: Int get() = files.sumOf { it.saved.count(ditto.ide.lsp.Problem::error) }
         val compiler: Int get() = files.sumOf { it.compiler.size } + elsewhere.size + unplaced
         val errors: Int get() = typing + saved
     }
@@ -99,7 +99,7 @@ object RustResolutionCheck {
                     val loaded = runBlocking { withTimeoutOrNull(minutes * 60_000) { server.loaded.first { it } } }
                     if (loaded == null) failures[workspace] = "rust-analyzer had not loaded the workspace in $minutes minutes"
                     runBlocking { quiet(server) }
-                    out.println("as typed: ${files.sumOf { server.problems(it.filePath).value.count(RustAnalyzer.Problem::error) }} errors, ${since()}")
+                    out.println("as typed: ${files.sumOf { server.problems(it.filePath).value.count(ditto.ide.lsp.Problem::error) }} errors, ${since()}")
                     val typing = files.associateWith { server.problems(it.filePath).value }
                     val checks = server.checks.value
                     server.saved(files.first().filePath)
@@ -110,7 +110,7 @@ object RustResolutionCheck {
                         if (checked == null) out.println("no check of rust-analyzer's ended in ${CHECK_MILLIS / 1000} s after the save")
                     }
                     runBlocking { quiet(server) }
-                    out.println("after save: ${files.sumOf { server.problems(it.filePath).value.count(RustAnalyzer.Problem::error) }} errors, ${since()}")
+                    out.println("after save: ${files.sumOf { server.problems(it.filePath).value.count(ditto.ide.lsp.Problem::error) }} errors, ${since()}")
                     server.cause.value?.let { out.println("the build cannot run: $it") }
                     for (file in files) counted += Counted(file, typing.getValue(file).filter { it.error }, server.problems(file.filePath).value.filter { it.error }, compiler.errors.filter { it.file == file })
                 } finally {

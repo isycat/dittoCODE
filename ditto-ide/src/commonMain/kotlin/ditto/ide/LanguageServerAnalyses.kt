@@ -252,7 +252,7 @@ internal class RustDocumentAnalysis(
     override val macroExpansionShown: MacroExpansion? get() = expansion.shown?.expansion
 
     override val structure: suspend () -> List<StructureNode> = {
-        fun node(outline: RustAnalyzer.Server.Outline): StructureNode {
+        fun node(outline: ditto.ide.lsp.Outline): StructureNode {
             val (mark, tint) = rustMark(outline.kind)
             // A function's detail is its signature, `fn(side: u32) -> u32`: shown after its name as `(side: u32) -> u32`; a field's, its type.
             val detail = outline.detail?.removePrefix("pub ")?.let { if (it.startsWith("fn(")) it.removePrefix("fn") else ": $it" }
@@ -282,7 +282,7 @@ internal class RustDocumentAnalysis(
     }
 
     // [spans] as the uses list shows them, in each file's text as rust-analyzer has it: an open file's as edited, another's as on disk.
-    private fun usagesOf(name: String, spans: List<RustAnalyzer.Span>): Usages {
+    private fun usagesOf(name: String, spans: List<ditto.ide.lsp.Span>): Usages {
         val texts = spans.map { it.file }.distinct().associateWith { file ->
             documents.documents.firstOrNull { it.file == file }?.editor?.text
                 ?: Disk.text(file)

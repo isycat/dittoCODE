@@ -74,7 +74,7 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
             val loose = ArrayList<Pair<String, Edit>>()
             val failed = ArrayList<String>()
             for (part in changes.parts) when (part) {
-                is RustAnalyzer.Change.Text -> {
+                is ditto.ide.lsp.Change.Text -> {
                     val open = documents.documents.firstOrNull { it.file == part.file }
                     if (open != null) {
                         depths.getOrPut(open) { open.editor.undo.history.size }
@@ -84,7 +84,7 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
                         if (written != null) loose += written.file.name to written else failed += part.file.name.toString()
                     }
                 }
-                is RustAnalyzer.Change.Moved -> {
+                is ditto.ide.lsp.Change.Moved -> {
                     val moved = MovedFile(documents, part.from, part.to, rename.step)
                     val done = withContext(Dispatchers.IO) { runCatching { moved.apply() } }
                     if (done.isSuccess) loose += part.to.name.toString() to moved else failed += "${part.from.name} (${done.exceptionOrNull()?.message})"
@@ -114,7 +114,7 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
         }
 
         /** Makes [edits] (each in the text before any of them, none overlapping) in [editor], its carets kept on the text they stood on; false where it cannot be changed. */
-        internal fun edit(editor: CodeEditor, edits: List<RustAnalyzer.Edit>): Boolean {
+        internal fun edit(editor: CodeEditor, edits: List<ditto.ide.lsp.Edit>): Boolean {
             if (edits.isEmpty()) return true
             if (editor.readOnly) return false
             val buffer = editor.buffer
@@ -148,7 +148,7 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
          * Makes [edits] (in lines and UTF-16 columns of the file's text, any line ends) to [path], a file not open, in its
          * own encoding and line ends; what was written, to undo with the rename, where it was.
          */
-        private fun CodeDocuments.editOnDiskOf(path: FilePath, edits: List<RustAnalyzer.Edit>, title: String): WrittenFile? {
+        private fun CodeDocuments.editOnDiskOf(path: FilePath, edits: List<ditto.ide.lsp.Edit>, title: String): WrittenFile? {
             val bytes = Disk.bytes(path) ?: return null
             val read = runCatching { CodeDocuments.decode(bytes) }.getOrNull() ?: return null
             val raw = read.text
@@ -172,6 +172,6 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
         }
     }
 
-    private fun editOnDisk(path: FilePath, edits: List<RustAnalyzer.Edit>, rename: InPlaceRename.Applying<*>): WrittenFile? =
+    private fun editOnDisk(path: FilePath, edits: List<ditto.ide.lsp.Edit>, rename: InPlaceRename.Applying<*>): WrittenFile? =
         documents.editOnDiskOf(path, edits, "Rename {old} to {new}".loc("old" to rename.oldName, "new" to rename.newName))
 }
