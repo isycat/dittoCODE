@@ -23,9 +23,18 @@ import ditto.ide.code.languages.KeyGrammars
  * indented with tabs as gofmt writes it, folded by indentation and by `// region` markers.
  */
 object GoLanguage : Language("go", "Go", "go") {
-    // The module files too (`go.mod`, `go.work`): `//` comments and `require ( ... )` blocks, which the Go grammar reads as it can.
-    override val fileNames: List<String> get() = listOf("go.mod", "go.work")
     override val quotes: String get() = "\"'`"
+    override val indent: String get() = "\t"
+    override val folding: IndentFolding = IndentFolding(markers = Regex("^\\s*//\\s*#?region\\b") to Regex("^\\s*//\\s*#?endregion\\b"))
+
+    override fun lexer(): Lexer = KeyGrammars.lexer(this)
+    override fun readyLexer(): Lexer? = KeyGrammars.readyLexer(this)
+}
+
+/** `go.mod` and `go.work`: their own grammar (directives, versions, `=>`), as VS Code names them "Go Module", commented with `//`, indented with tabs. */
+object GoModLanguage : Language("go.mod", "Go Module") {
+    override val fileNames: List<String> get() = listOf("go.mod", "go.work")
+    override val quotes: String get() = "\"`"
     override val indent: String get() = "\t"
     override val folding: IndentFolding = IndentFolding(markers = Regex("^\\s*//\\s*#?region\\b") to Regex("^\\s*//\\s*#?endregion\\b"))
 
@@ -56,8 +65,8 @@ private object Gofmt : CodeFormat.Formatter by gofmt {
 }
 
 /** Go's module: its language and grammar, its analysis from gopls and its formatter gofmt. */
-object GoModule : LanguageModule(GoLanguage) {
-    override val grammars: List<String> get() = listOf("go")
+object GoModule : LanguageModule(GoLanguage, GoModLanguage) {
+    override val grammars: List<String> get() = listOf("go", "gomod")
 
     private val SERVERS = LanguageServers(Gopls, "Go analysis")
 

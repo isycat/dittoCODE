@@ -1,0 +1,35 @@
+{
+  "name": "Go Module",
+  "scopeName": "source.go.mod",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#directive" },
+    { "include": "#operator" },
+    { "include": "#string" },
+    { "include": "#version" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "//.*$",
+      "name": "comment.line.double-slash.go.mod"
+    },
+    "directive": {
+      "match": "^\\s*(module|go|toolchain|godebug|require|replace|exclude|retract|tool|ignore|use)(?=\\s|\\(|$)",
+      "captures": { "1": { "name": "keyword.control.go.mod" } }
+    },
+    "operator": {
+      "match": "=>",
+      "name": "keyword.operator.go.mod"
+    },
+    "string": {
+      "patterns": [
+        { "begin": "\"", "end": "\"", "name": "string.quoted.double.go.mod", "patterns": [ { "match": "\\\\.", "name": "constant.character.escape.go.mod" } ] },
+        { "begin": "`", "end": "`", "name": "string.quoted.raw.go.mod" }
+      ]
+    },
+    "version": {
+      "match": "(?<![\\w.])v\\d+(\\.\\d+){0,2}([-+][0-9A-Za-z.+-]*)?(?![\\w.])|(?<![\\w.])\\d+(\\.\\d+)+(?![\\w.])",
+      "name": "constant.numeric.version.go.mod"
+    }
+  }
+}

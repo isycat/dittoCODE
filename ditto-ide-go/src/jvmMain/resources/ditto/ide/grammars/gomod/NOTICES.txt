@@ -1,0 +1,1 @@
+The go.mod and go.work grammar: written for dittoCODE (MIT, same licence as this repository), after the file formats in https://go.dev/ref/mod#go-mod-file and https://go.dev/ref/mod#workspaces.
