@@ -4,7 +4,7 @@ Everything a new owner needs to run dittoCODE alone: what it is, where its parts
 ship it, how her installed exe is made, the architecture, the owner's standing rules and the open work. Written 12-10
 for an owner with no earlier context, who takes full responsibility for every part of dittoCODE, including the editor
 module host it stands on and publishing the editor module. Read [AGENTS.md](../AGENTS.md) (the rules for every change)
-and [backlog.md](backlog.md) (every task) beside it.
+and the backlog (every task, on dittoSPACE, project `dittocode`) beside it.
 
 The owner owns the product. She judges only what she runs: the exe installed on her PC.
 
@@ -77,12 +77,12 @@ The owner owns the product. She judges only what she runs: the exe installed on 
   `productFree`, and the ABI check).
 - Work has three states only: in progress, pushed, built. Built = in the exe installed on her PC and checked there.
   "If it's not in a user-testable binary, it has NOT been delivered AT ALL" (12-10). Do not stop at "pushed"
-  or "published": confirm the installed commit, check it there, then mark the row done with `built`.
+  or "published": confirm the installed commit, check it there, then mark the item done with `delivery` installed and the commit.
 - Run times: "10 mins is heavy, 45 minutes is illegal". A run over 10 min is a problem to fix; stop any run at 45.
 - Report a cause only after testing it (change that one thing, see the difference). Never say "works" without having
   looked at the result as she will see it.
 - Status messages name the exact commit, step, measured progress and next action. No vague status.
-- Only work on backlog rows; new feedback becomes a row. Keep the row state current.
+- Only work on backlog items (dittoSPACE, project `dittocode`); new feedback becomes an item. Keep its state current.
 - Never run two Gradle builds at once in one container (memory cgroup OOM kills). Stop daemons before a long check.
 
 ## 4. Building and testing
@@ -287,9 +287,8 @@ analysis and the Gradle model stay on the JVM, behind the module bridge. Not a s
 
 ## 10. Open work and where decisions are recorded
 
-- [backlog.md](backlog.md): every row, open and done (done rows hold the reasons). Its page:
-  https://claude.ai/artifact/WkL2n8QqLq7HM8e2QLgFJV, made by `scripts/backlog-page.py` (58e9ffe). Every backlog push
-  runs it and republishes the page. P0: IDE-NATIVE-START and its
+- The backlog: dittoSPACE, project `dittocode`, every item open and done (done items hold the reasons);
+  [backlog.md](backlog.md) is the old file, frozen at its import on 12-15. P0: IDE-NATIVE-START and its
   steps, IDE-23 (warm start), IDE-24 (all code resolves). P1: IDE-11 (performance targets against VS Code and
   IntelliJ), IDE-30/31 (Gradle resolution and start analysis), IDE-40 (giant files), IDE-92/92b (Markdown Page Down),
   IDE-65 (core multiplatform), host IDE-67..75. Blocked: IDE-77 (animated pictures cost: needs skiko RenderNode

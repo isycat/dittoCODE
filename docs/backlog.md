@@ -1,25 +1,11 @@
-# dittoCODE backlog
+# dittoCODE backlog (frozen)
 
-Every dittoCODE task, one row each, in the one YAML block below (a row written after the block's closing fence is not
-read). It covers dittoCODE itself (`ditto-ide`, `ditto-ide-module`, `ditto-ide-app` and the other modules here) and the
-parts of the editor module host (isycat/ditto-editor-module-host) and its native Compose build (`com.isycat.compose`)
-that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
-publish and ship, and what the owner's standing rules are.
+dittoCODE's backlog lives on dittoSPACE, project `dittocode` (ids `IDE-`, `PKG-`, `HOST-`), from 12-15 16:12Z (the
+owner, 12-15: "we migrate to using backlog on dittospace"). Read, add and update tasks there only, through its tools
+(`task_list`, `task_get`, `task_create`, `task_set_state`, `task_set_fields`, `task_set_body`, `task_comment`).
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-168 on 12-15), `IDE-NATIVE-START-<x>` for
-the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
-`landed` say why the code is the way it is.
-
-Fields: `id`, `title`, `area`, `status` (open, queued, in-progress, blocked, done; `dropped` for work she stopped),
-`owner` (the thread that held it before the 12-10 handover; the new owner takes every row), `priority` (P0 her open
-bugs and the native start, P1 her requests, P2 the rest, P3 later), `difficulty` (1-5), `model` (sonnet for drudge and
-mechanical work, opus for design, deep debugging and performance), `risk`, `deps`, `files`, `spec`, `accept` (a
-measurable check), `progress`, `blocked` (why), `landed` (commit on dev), `built` (the commit installed on her PC and
-how it was checked there).
-
-A row is done only when its commit is in the exe installed on her PC and was checked there ("If it's not in a
-user-testable binary, it has NOT been delivered AT ALL", the owner, 12-10). Keep each row's state current as it starts,
-blocks, lands and is built.
+This file is the old backlog as it stood when it was imported (dev 7f8ba2b), kept as history: the reasons in done rows'
+`spec`, `progress` and `landed` are on the items too. Nothing here is current, and nothing is added or changed here.
 
 ## Tasks
 ```yaml
