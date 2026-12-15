@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-153 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-154 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -34,7 +34,7 @@ blocks, lands and is built.
   spec: 'Found 12-15 checking the installed exe on a private desktop: in Live view a Markdown table''s columns are too narrow, so header words break inside ("Nam/e", "Coun/t") and "second row" wraps while free width remains. GitHub does not do that. The exe from 12-14 17:40 does the same, so the Markdown module split did not cause it. Cause not looked for yet; test it before reporting.'
   accept: 'Her installed exe: a table sizes its columns to their content as GitHub does, no word broken inside, compared with GitHub''s rendering of the same file; Preview and Split checked too.'
   progress: '12-15: row added.'
-- id: IDE-152
+- id: IDE-154
   title: The resize pointer over splitters on macOS and Linux, as on Windows
   area: host
   status: in-progress
