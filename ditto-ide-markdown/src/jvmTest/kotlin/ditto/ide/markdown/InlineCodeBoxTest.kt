@@ -41,11 +41,11 @@ class InlineCodeBoxTest {
         for (density in listOf(1f, 1.5f, 2f)) {
             val picture = render("`ditto check`", density)
             val background = picture.at(2, 2)
-            // The box's rows: those with pixels beside the page's own; its colour, the one most of them have.
+            // The box's rows: those with pixels beside the page's own; its colour, from its padding left of the glyphs.
             val rows = (0 until picture.height).filter { y -> (0 until picture.width).any { x -> picture.at(x, y) != background } }
             val top = rows.first()
             val bottom = rows.last()
-            val box = picture.at((picture.width * 0.0).toInt() + (48 * density).toInt() + 2, (top + bottom) / 2)
+            val box = picture.at((32 * density).toInt() + 3, (top + bottom) / 2)
             // The glyphs' rows: pixels clearly lighter than the box.
             val glyphRows = (top..bottom).filter { y -> (0 until picture.width).any { x -> picture.at(x, y) > box + 90 } }
             val above = glyphRows.first() - top
