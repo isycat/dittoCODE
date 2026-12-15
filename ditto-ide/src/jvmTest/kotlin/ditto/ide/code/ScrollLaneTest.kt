@@ -46,6 +46,9 @@ class ScrollLaneTest {
             val code = palette.background
             val rest = ScrollLane.thumbColour(palette, ScrollLane.REST).compositeOver(code)
             assertTrue(ScrollLane.contrastOf(rest, code) >= 2.95f, "seen: ${rest.toArgb().toString(16)} on ${code.toArgb().toString(16)}")
+            // Over the caret's line too, whose highlight runs under the lane, as the thumb at the top of a file is drawn.
+            val line = palette.caretRow.compositeOver(code)
+            assertTrue(ScrollLane.contrastOf(Color(at()), line) >= 2.95f, "seen over the caret's line: ${at().toString(16)} on ${line.toArgb().toString(16)}")
             val hover = ScrollLane.thumbColour(palette, ScrollLane.HOVER).compositeOver(code)
             assertTrue(ScrollLane.contrastOf(hover, code) > ScrollLane.contrastOf(rest, code) + 0.5f, "brighter under the pointer")
         }
