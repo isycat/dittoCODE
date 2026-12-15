@@ -122,7 +122,7 @@ blocks, lands and is built.
   files: 'ditto-ide-app/build.gradle.kts (nativeImage, singleIdeNative), ditto-ide-program'
   spec: 'nativeImage packs the Windows library (ditto-ide.dll) or else the linuxX64 executable, so on macOS it links Linux''s and no app is made; singleIdeNative says "macOS packages a bundle, which the native program does not have yet". macOS gets the native program as a bundle (ditto-ide.app: the macosArm64 executable, the JVM part''s runtime and jars, its icon, Info.plist with the product''s identifier), and Linux''s native package is started and checked as Windows'' is.'
   accept: 'On the macOS and Linux CI runners the native package starts, shows its first frame (picture kept with the run) and quits cleanly with --timed --quit-after; its start time is in the log.'
-  progress: '12-15: c65843f: on macOS nativeImage is the JVM program''s bundle with the native executable as Contents/MacOS/ditto-ide, toolkit-keeper and the icon beside it, signed again ad hoc; singleIdeNative copies it. Host c5f6bb3: JvmBeside finds Contents/app and Contents/runtime/Contents/Home. Never run on a Mac yet (IDE-148 blocked).'
+  progress: '12-15: c65843f: on macOS nativeImage is the JVM program''s bundle with the native executable as Contents/MacOS/ditto-ide, toolkit-keeper and the icon beside it, signed again ad hoc; singleIdeNative copies it. Host c5f6bb3: JvmBeside finds Contents/app and Contents/runtime/Contents/Home, published in host 0.26.2, which dittoCODE takes since 71fae86. Never run on a Mac yet (IDE-148 blocked).'
   blocked: 'Waiting for a Mac to run it (12-15: none for now); the bundle''s build is pushed (c65843f, host c5f6bb3).'
 - id: IDE-151
   title: The packaged dittoCODE's smoke test runs on Windows, Linux and macOS in CI
@@ -137,7 +137,7 @@ blocks, lands and is built.
   spec: 'smokeIde (the packaged program opens a directory, draws, reads folds) runs on no CI runner. Run it, for the JVM and the native program, on each system: Windows'' and macOS'' runners on their own desktop, Linux on Xvfb; the pictures kept with the run and printed to the log.'
   accept: 'Each Build run on dev has three smoke pictures (one per system) and fails where a packaged program does not start or draw.'
   progress: '12-15: row added.'
-  blocked: 'Not on GitHub Actions (12-15, IDE-148). Its first run found Linux packaging broken (packageIde: two inputs named packagingTool; host fix fe41f9e, in host''s next publish) and Windows packaging needing more heap for the native link and an OpenGL for the first start.'
+  blocked: 'Not on GitHub Actions (12-15, IDE-148). Its first run found Linux packaging broken (packageIde: two inputs named packagingTool; host fix fe41f9e, published in 0.26.2, taken since 71fae86) and Windows packaging needing more heap for the native link and an OpenGL for the first start.'
 - id: HOST-INTEGRATION-3OS
   title: Host - the integration tests (real windows) run on Windows and macOS too
   area: host
