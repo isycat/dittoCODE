@@ -112,4 +112,20 @@ class IdeOpeningTest {
         }
         window.close()
     }
+
+    @Test
+    fun aMakefileOpensAsAMakefileByItsName() {
+        val file = directory.resolve("Makefile")
+        file.writeText("# Build the tool.\nCC := gcc\n\n.PHONY: all\nall: tool\n\ntool: main.o\n\t$(CC) -o $@ $^\n")
+        val window = IdeTestWindow(directory)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
+            scene.frames(5)
+            ditto.ide.code.onUi { window.open(file) }
+            scene.renderUntil("the Makefile in front") { window.front?.file == file.filePath }
+            assertEquals("makefile", window.front?.editor?.language?.id, "read as a Makefile")
+            scene.frames(10)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("makefile.png")) }
+        }
+        window.close()
+    }
 }

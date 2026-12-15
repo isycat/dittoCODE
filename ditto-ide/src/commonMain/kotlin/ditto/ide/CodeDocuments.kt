@@ -519,7 +519,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * its unsaved text kept, read in the language [file]'s name says.
      */
     internal fun renamedTo(document: CodeDocument, file: FilePath) {
-        val language = document.file.extension != file.extension
+        val language = document.file.extension != file.extension || Language.forFile(document.file.name) != Language.forFile(file.name)
         moved(document, shownPath(file), file)
         watched.updateIfPresent(document) { Stamp.of(file) }
         if (language) document.relanguage()

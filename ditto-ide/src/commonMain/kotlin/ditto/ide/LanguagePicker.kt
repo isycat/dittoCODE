@@ -68,17 +68,17 @@ class LanguageOption(val language: Language?, val title: String, val detail: Str
 /**
  * The language picker's entries for [query]: auto detect first, saying what it reads the file in ([detects]), then
  * every language the code editor knows by its name, as VS Code's Select Language Mode lists them. Typed, they match by
- * name, by id (`yaml`) or by extension (`yml`), best first, as quick search ranks ([matchScore]).
+ * name, by id (`yaml`), by extension (`yml`) or by file name (`Makefile`), best first, as quick search ranks ([matchScore]).
  */
 fun languageOptions(query: String, detects: String): List<LanguageOption> {
     val auto = LanguageOption(null, "Auto detect".loc, detects)
     val languages = Language.all.sortedBy { it.displayName.lowercase() }.map { language ->
-        LanguageOption(language, language.displayName, language.extensions.joinToString(", ") { ".$it" })
+        LanguageOption(language, language.displayName, (language.fileNames + language.extensions.map { ".$it" }).joinToString(", "))
     }
     if (query.isBlank()) return listOf(auto) + languages
     fun score(option: LanguageOption): Int? {
         val language = option.language
-        val words = if (language == null) listOf(option.title) else listOf(language.displayName, language.id) + language.extensions
+        val words = if (language == null) listOf(option.title) else listOf(language.displayName, language.id) + language.extensions + language.fileNames
         return words.mapNotNull { matchScore(query, it) }.maxOrNull()
     }
     return (listOf(auto) + languages).mapNotNull { option -> score(option)?.let { option to it } }.sortedByDescending { it.second }.map { it.first }

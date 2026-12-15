@@ -34,6 +34,7 @@ kotlin {
             // The language modules dittoCODE is built with, besides the editor's own (IDE-137).
             api(project(":ditto-ide-markdown"))
             api(project(":ditto-ide-slang"))
+            api(project(":ditto-ide-makefile"))
             api(libs.editor.module.api.ui)
             implementation(libs.kotlinx.coroutines.core)
         }

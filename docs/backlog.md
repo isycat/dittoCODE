@@ -268,15 +268,15 @@ blocks, lands and is built.
 - id: IDE-138
   title: Makefiles language module
   area: ide
-  status: open
-  owner: unassigned
+  status: in-progress
+  owner: language modules thread
   priority: P1
   difficulty: 3
   model: sonnet
   deps: IDE-137
   spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (12-14). A language module on IDE-137''s API: Makefile, GNUmakefile, *.mk; tabs kept; make''s own targets in Go to Symbol. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a Makefiles file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+  progress: '12-15: ditto-ide-makefile: Makefile, makefile, GNUmakefile, *.mk, *.mak by name and extension; VS Code''s make grammar (in the module''s own resources, copied beside the native program); tabs; folds by indentation as VS Code (IndentFolding); its targets in File Structure. Tests and a capture of the editor. Problems and formatting: make has no checker or formatter VS Code ships; none added. Next: her installed exe.'
 - id: IDE-139
   title: Shell scripts language module
   area: ide

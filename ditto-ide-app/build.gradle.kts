@@ -400,7 +400,8 @@ val nativeImage by tasks.registering(Sync::class) {
             // its app's name, the program's own.
             rename("ditto_ide_native\\.dll", "ditto-ide.dll")
         }
-        from(rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")) { into("ditto/ide") }
+        // The editor's files, its own and each language module's, as the program's link puts them beside it.
+        from(rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }) { into("ditto/ide") }
         // Its mark, which the window wears (the host's iconBeside): the launcher's own icon's picture.
         from(dittoCodeIcons) { include("dittocode.png") }
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }

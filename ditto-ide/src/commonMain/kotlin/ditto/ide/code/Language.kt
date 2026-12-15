@@ -14,6 +14,9 @@ abstract class Language(
     /** Its files' extensions, lowercase, without the dot. */
     val extensions: List<String> = extensions.toList()
 
+    /** Whole names its files go by whatever their extension, as `Makefile`; matched before any extension, as VS Code matches its `filenames`. */
+    open val fileNames: List<String> get() = emptyList()
+
     /** A new lexer for one text. */
     abstract fun lexer(): Lexer
 
@@ -73,9 +76,11 @@ abstract class Language(
         /** Every language the code editor knows, its modules' ([ditto.ide.LanguageModule]), plain text last. */
         val all: List<Language> by lazy { ditto.ide.LanguageModule.all.flatMap { it.languages } + PLAIN }
 
-        /** The language a file named [name] is written in, by its extension; plain text for one none knows. */
+        /** The language a file named [name] is written in, by its whole name, then its extension; plain text for one none knows. */
         fun forFile(name: String): Language {
-            val extension = name.substringAfterLast('/').substringAfterLast('\\').substringAfterLast('.', "").lowercase()
+            val base = name.substringAfterLast('/').substringAfterLast('\\')
+            all.firstOrNull { base in it.fileNames }?.let { return it }
+            val extension = base.substringAfterLast('.', "").lowercase()
             return all.firstOrNull { extension in it.extensions } ?: PLAIN
         }
     }

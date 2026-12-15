@@ -47,6 +47,12 @@ abstract class LanguageModule(vararg languages: Language) {
     /** The declarations of a text, for File Structure where its analysis gives none; null where the language cannot say. */
     open val outline: ((String) -> List<StructureNode>)? get() = null
 
+    /**
+     * The TextMate grammars it brings, as directories of VS Code extensions under `ditto/ide/grammars/` in its own
+     * resources (each with its `package.json`), read as the editor's own are where the person's VS Code has none.
+     */
+    open val grammars: List<String> get() = emptyList()
+
     companion object {
         private var given: List<LanguageModule>? = null
         private var read = false
