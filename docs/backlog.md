@@ -35,6 +35,17 @@ blocks, lands and is built.
   spec: 'Found by CI''s first Windows JVM run (IDE-148, run 49498098787 at c65843f): IdeOpeningTest.aRecentDirectoryWithPicturesInItsReadmeOpensWithoutHoldingTheInterface, slowest frame 1122 ms (bound 1000), on the Windows runner; it passes on Linux. Cause not yet tested: the runner''s speed or Windows'' own path (picture decoding, file reads) on the interface thread.'
   accept: 'The test passes on the Windows runner in three runs in a row, with the cause found and written here.'
   progress: '12-15: row added.'
+- id: IDE-157
+  title: Text in a table cell that holds only inline code sits too low
+  area: markdown
+  status: todo
+  owner: unassigned
+  priority: P2
+  difficulty: 2
+  model: sonnet
+  spec: 'Found 12-15 comparing the installed exe with GitHub at 150%: in a table cell holding only inline code the text sits about 8 px too low and its bottom edge sticks out of the grey box. The exe from before the table fixes did the same. Picture D:\w\zz-scratch\ditto-check-1215\code-cell-ditto-above-github-below.png. Cause not looked for; test it before reporting.'
+  accept: 'Her installed exe: a code-only cell draws its text centred in the grey box as GitHub does, at 100% and 150%, compared with GitHub''s rendering.'
+  progress: '12-15: row added.'
 - id: IDE-156
   title: A Rust build script that fails is not the one cause on Windows
   area: ide
@@ -57,7 +68,7 @@ blocks, lands and is built.
   model: sonnet
   spec: 'Found 12-15 checking the installed exe on a private desktop: in Live view a Markdown table''s columns are too narrow, so header words break inside ("Nam/e", "Coun/t") and "second row" wraps while free width remains. GitHub does not do that. The exe from 12-14 17:40 does the same, so the Markdown module split did not cause it. Cause not looked for yet; test it before reporting.'
   accept: 'Her installed exe: a table sizes its columns to their content as GitHub does, no word broken inside, compared with GitHub''s rendering of the same file; Preview and Split checked too.'
-  progress: '12-15: cause found by a test, on the JVM as well as in the native exe. TableGrid gave the two sides of a cell''s padding as (2 * 13).dp rounded once, 39 px at 150%, while the cells round each side, 20 + 20 = 40 px. Each column was 1 px short of its widest text ("Name" 65 px in 64, "Count" 66 in 65, "second row" 122 in 121). 100% and 125% were not hit. Now each side is rounded on its own; TableWidthsTest checks plain cells at 100% to 300%. On a branch with a draft pull request, not on dev, not in her exe. Open: the check in her exe, Preview and Split, the comparison with GitHub.'
+  progress: '12-15: two causes, both fixed on dev: (1) TableGrid gave a cell''s two padding sides as (2 * 13).dp rounded once, 39 px at 150%, while the cells round each side, 20 + 20 = 40 px, so each column was 1 px short of its widest text (3e7d971; TableWidthsTest checks plain cells at 100% to 300%); (2) a cell ending in inline code or bold was a few px short because the padding round code counted as a space (2ba22e8; test fails before). Built: installed 12-15 10:56 (de025796): Live view at 150%, every cell on one line; column widths 182/108/482 px against GitHub''s 180/106/475 (drawn in Edge from styles written from memory), row height 55-56 against 55. Open: Preview and Split (the private desktop catches only the first frame, Live), zebra stripes against GitHub''s stylesheet, and IDE-157 (code-only cell). Not done until those are checked.'
 - id: IDE-154
   title: The resize pointer over splitters on macOS and Linux, as on Windows
   area: host
