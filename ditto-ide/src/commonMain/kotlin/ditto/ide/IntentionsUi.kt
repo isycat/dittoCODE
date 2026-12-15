@@ -63,7 +63,7 @@ import ditto.ide.code.kotlin.KotlinChanges
 
 /**
  * What an [IntentionsUi] takes of a language: the actions at the caret and the edits each makes. Kotlin's are the Kotlin
- * compiler's intentions and fixes ([KotlinIntentionSource]), Rust's rust-analyzer's code actions ([RustIntentionSource]).
+ * compiler's intentions and fixes ([KotlinIntentionSource]), a language server's code actions ([ServerIntentionSource]).
  */
 interface IntentionSource<A : Any> {
     /** How long the caret rests before its actions are asked for, in milliseconds (0 where they come from an analysis already made). */

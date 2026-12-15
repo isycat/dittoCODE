@@ -26,10 +26,11 @@ These rules apply to every change, by people and agents alike. Read this file be
 - All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
   branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
 - The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...),
-  then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container (never GitHub Actions
-  minutes: the owner's budget is spent). No workflow runs on a push or pull request: `build.yml` (macOS only) and `publish.yml` are dispatched by hand, and only
-  for what a Mac must check or publish. Windows is checked on the local machine through the install watcher.
-  Never add a Linux or Windows Actions job or a pull request trigger.
+  then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container. Never use GitHub Actions
+  runs for development work: no dispatching, re-running or waiting on a run; build and test yourself in the cloud (Windows
+  on the local machine). Actions is for publishing. The workflows keep their triggers, and the Linux jobs run on pushes as they
+  always did, but the owner has no minutes (12-15), so they starve. Their Windows and macOS parts are off (commented out
+  or gated by the repository variable `ACTIONS_MINUTES`, which turns them on again with `true`).
 - Before every push that touches Kotlin, run `./gradlew :ditto-ide:compileCommonMainKotlinMetadata` (and
   `:ditto-ide-module:compileCommonMainKotlinMetadata` where that module changed), online, not `--offline`. The JVM and
   linuxX64 compiles pass on JVM- or native-only API in `commonMain` (`MatchGroup.range`, `java.*`, a target's own
@@ -47,7 +48,7 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 ## Publishing
 
-- Actions run the Publish workflow (manual dispatch only; its Mac and native jobs are the only Actions use) (`.github/workflows/publish.yml`): dispatch it with a version and the FULL commit
+- Actions runs the Publish workflow (`.github/workflows/publish.yml`; its macOS and Windows parts are off until minutes exist, so it cannot complete now; publishing from the cloud is being set up). When it can run,: dispatch it with a version and the FULL commit
   SHA (`gh api -X POST repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev
   -f inputs[version]=<x.y.z> -f inputs[commit]=<sha>`). Tag pushes are refused from the cloud. The workflow builds
   `ditto-ide-native` on each system and merges them into one jar.

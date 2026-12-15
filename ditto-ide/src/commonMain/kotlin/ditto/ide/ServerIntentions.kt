@@ -4,18 +4,20 @@ import ditto.ide.code.BulbKind
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Place
 import ditto.ide.code.TextChange
-import ditto.ide.code.rust.RustAnalyzer
+import ditto.ide.lsp.ServerAccess
 import kotlinx.coroutines.launch
 
 /**
- * Rust's actions at the caret (Alt+Enter and the bulb): rust-analyzer's code actions, its assists and the quick fixes of the
- * problems it reads there, listed as Kotlin's are; the edits of the one chosen are asked of it then, as VS Code asks.
+ * The actions at the caret (Alt+Enter and the bulb) a document's language server offers: its code actions, its assists
+ * and the quick fixes of the problems it reads there, listed as Kotlin's are; the edits of the one chosen are asked of
+ * it then, as VS Code asks.
  */
-class RustIntentionSource(
+class ServerIntentionSource(
     private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments,
-    /** Shows the expansion of the macro call at a place, which the list offers on one. */
+    private val access: ServerAccess,
+    /** Shows the expansion of the macro call at a place, which the list offers on one where the server expands macros. */
     private val expand: (Place) -> Unit = {},
-    /** What changes as rust-analyzer's reading of the file does (its problems), which asks for the actions again; read where the interface follows it. */
+    /** What changes as the server's reading of the file does (its problems), which asks for the actions again; read where the interface follows it. */
     private val reading: () -> Any?,
 ) : IntentionSource<ditto.ide.lsp.CodeAction> {
     // Answers come once it has read the workspace and for the text it has been told: a caret rested a moment on is asked.
@@ -28,11 +30,11 @@ class RustIntentionSource(
     override fun kind(action: ditto.ide.lsp.CodeAction) = if (action.fix) BulbKind.QUICK_FIX else BulbKind.INTENTION
 
     override suspend fun at(caret: Place, analyse: Boolean): List<ditto.ide.lsp.CodeAction>? {
-        val server = RustAnalyzer.running(document.file) ?: return null
-        // Fixes of problems come first, as IntelliJ lists them; each kind in rust-analyzer's own order; on a macro call,
+        val server = access.running(document.file) ?: return null
+        // Fixes of problems come first, as IntelliJ lists them; each kind in the server's own order; on a macro call,
         // showing its expansion last, as RustRover lists it.
         val actions = server.codeActions(document.file, caret).sortedBy { !it.fix }
-        val macro = server.expandMacro(document.file, caret) ?: return actions
+        val macro = access.expandMacro(server, document.file, caret) ?: return actions
         return actions + ditto.ide.lsp.CodeAction("Show recursive expansion of ${macro.first}!", EXPAND, false, kotlinx.serialization.json.JsonObject(emptyMap()))
     }
 
@@ -49,14 +51,14 @@ class RustIntentionSource(
     class Made(val edits: List<ditto.ide.lsp.Edit>, val anchor: Place, val caret: Place, val named: Boolean)
 
     /**
-     * Works out [action]'s edits (asked of rust-analyzer as it is chosen) for the text [text], [caret] where the caret stood: the
-     * caret goes where rust-analyzer says (the first tab stop of an edit's snippet, its text selected: a name to be given), else
+     * Works out [action]'s edits (asked of the server as it is chosen) for the text [text], [caret] where the caret stood: the
+     * caret goes where the server says (the first tab stop of an edit's snippet, its text selected: a name to be given), else
      * moves with the edits. Edits in other files are made in their documents, each its own undo step there.
      */
     suspend fun made(action: ditto.ide.lsp.CodeAction, text: String, caret: Place): Made? {
-        val server = RustAnalyzer.running(document.file) ?: return null
+        val server = access.running(document.file) ?: return null
         val made = server.edits(action) ?: run {
-            documents.log.warning("${action.title}: rust-analyzer gives no edits for it")
+            documents.log.warning("${action.title}: ${server.kind.name} gives no edits for it")
             return null
         }
         for ((file, edits) in made) {
@@ -93,23 +95,23 @@ class RustIntentionSource(
     }
 
     private companion object {
-        /** The kind of the action that shows a macro call's expansion, the editor's own, not rust-analyzer's. */
+        /** The kind of the action that shows a macro call's expansion, the editor's own, not the server's. */
         const val EXPAND = "ditto.expandMacro"
     }
 }
 
 /**
- * Extract function, introduce variable and inline in Rust: Kotlin's keys run rust-analyzer's assist of that name on the
- * selection (or the caret), as one undo step; where the assist gives the new name a place (its snippet's tab stop), that
- * name is then renamed in place, as Kotlin's refactorings leave the name for the person to type.
+ * Extract function, introduce variable and inline by a language server: Kotlin's keys run the server's assist of that
+ * name on the selection (or the caret), as one undo step; where the assist gives the new name a place (its snippet's tab
+ * stop), that name is then renamed in place, as Kotlin's refactorings leave the name for the person to type.
  */
-class RustRefactoring(
+class ServerRefactoring(
     private val editor: CodeEditor, private val document: CodeDocument, private val scope: kotlinx.coroutines.CoroutineScope,
-    private val source: RustIntentionSource, private val rename: () -> Unit,
+    private val access: ServerAccess, private val source: ServerIntentionSource, private val rename: () -> Unit,
 ) {
     /**
      * Runs the assist whose title begins with one of [titles] (the first that does), over the selection; [nothing] is said
-     * where rust-analyzer offers none there. Returns the work, done once the edits are made and the rename begun.
+     * where the server offers none there. Returns the work, done once the edits are made and the rename begun.
      */
     fun run(titles: List<String>, nothing: String): kotlinx.coroutines.Job? {
         if (editor.readOnly) return null
@@ -117,7 +119,7 @@ class RustRefactoring(
         val revision = editor.revision
         val text = editor.text
         return scope.launch {
-            val server = RustAnalyzer.running(document.file) ?: return@launch
+            val server = access.running(document.file) ?: return@launch
             val offered = server.codeActions(document.file, selection.start, selection.end, only = listOf("refactor"))
             val action = titles.firstNotNullOfOrNull { title -> offered.firstOrNull { it.title.startsWith(title) } }
             if (editor.revision != revision) return@launch

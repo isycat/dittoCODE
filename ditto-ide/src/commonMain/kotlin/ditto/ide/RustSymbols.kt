@@ -26,7 +26,7 @@ internal object RustSymbols {
         val found = ArrayList<CodeSymbol>()
         for (server in RustAnalyzer.runningIn(root)) {
             for (symbol in withTimeoutOrNull(MILLIS) { server.symbols(pattern.filter { it != ' ' && it != '*' }) }.orEmpty()) {
-                val (mark, tint) = rustMark(symbol.kind)
+                val (mark, tint) = symbolMark(symbol.kind)
                 found += CodeSymbol(symbol.name, mark, tint, symbol.container, symbol.file, symbol.place)
             }
         }

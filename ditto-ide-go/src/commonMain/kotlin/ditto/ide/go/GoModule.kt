@@ -1,6 +1,18 @@
 package ditto.ide.go
 
+import ditto.ide.CodeDocument
+import ditto.ide.CodeDocuments
+import ditto.ide.DocumentAnalysis
+import ditto.ide.DocumentMarks
 import ditto.ide.LanguageModule
+import ditto.ide.ServerDocumentAnalysis
+import ditto.ide.code.CodeFormat
+import ditto.ide.code.ProgramFormatter
+import ditto.ide.code.findProgram
+import ditto.ide.lsp.LanguageServers
+import ditto.ide.lsp.ServerKind
+import kotlinx.coroutines.CoroutineScope
+import toolkit.files.FilePath
 import ditto.ide.code.IndentFolding
 import ditto.ide.code.Language
 import ditto.ide.code.Lexer
@@ -21,7 +33,36 @@ object GoLanguage : Language("go", "Go", "go") {
     override fun readyLexer(): Lexer? = KeyGrammars.readyLexer(this)
 }
 
-/** Go's module: its language and grammar. */
+/** gopls, Go's language server, as VS Code's Go extension starts it: found on the `PATH`; its module files have ids of their own. */
+object Gopls : ServerKind {
+    override val name = "gopls"
+    override fun languageId(file: FilePath) = when (file.name) {
+        "go.mod" -> "go.mod"
+        "go.work" -> "go.work"
+        else -> "go"
+    }
+    override fun command(root: FilePath): List<String>? = findProgram("gopls")?.let { listOf(it) }
+}
+
+private val gofmt = ProgramFormatter("gofmt", command = { _, _ -> listOf("gofmt") })
+
+/** gofmt, Go's formatter, for Go files: a module file is no Go for it, and stays as it is. */
+private object Gofmt : CodeFormat.Formatter by gofmt {
+    private fun module(path: FilePath?) = path != null && !path.name.endsWith(".go")
+    override fun format(text: String, path: FilePath?, indent: String) =
+        if (module(path)) Result.success(text) else gofmt.format(text, path, indent)
+    override suspend fun formatOffThread(text: String, path: FilePath?, indent: String) =
+        if (module(path)) Result.success(text to emptyList()) else gofmt.formatOffThread(text, path, indent)
+}
+
+/** Go's module: its language and grammar, its analysis from gopls and its formatter gofmt. */
 object GoModule : LanguageModule(GoLanguage) {
     override val grammars: List<String> get() = listOf("go")
+
+    private val SERVERS = LanguageServers(Gopls, "Go analysis")
+
+    override fun formatter(language: Language): CodeFormat.Formatter = Gofmt
+
+    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis =
+        ServerDocumentAnalysis(document, documents, scope, marks, SERVERS)
 }

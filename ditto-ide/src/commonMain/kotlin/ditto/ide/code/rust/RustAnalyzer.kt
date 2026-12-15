@@ -2,8 +2,10 @@ package ditto.ide.code.rust
 
 import ditto.ide.code.LanguageServer
 import ditto.ide.lsp.LanguageServerClient
+import ditto.ide.lsp.Lens
 import ditto.ide.lsp.Problem
 import ditto.ide.lsp.ServerKind
+import ditto.ide.lsp.ServerAccess
 import ditto.ide.code.Place
 import ditto.ide.code.TextChange
 import kotlinx.coroutines.CoroutineScope
@@ -229,6 +231,26 @@ object RustAnalyzer {
         override val semanticLanguage = "rust"
     }
 
+    /** How Rust's documents reach rust-analyzer: one server for each Cargo workspace, a library source lent the one that led to it. */
+    val ACCESS: ServerAccess = object : ServerAccess {
+        override val analysisName = "Rust analysis"
+        override fun running(file: FilePath) = RustAnalyzer.running(file)
+        override suspend fun start(file: FilePath, documents: ditto.ide.CodeDocuments) = RustAnalyzer.start(file)
+        override val retryMillis = RETRY_MILLIS
+        override fun lend(file: FilePath, server: LanguageServerClient) { if (server is Server) RustAnalyzer.lend(file, server) }
+        override fun keyMarks(lines: List<IntArray?>) = ditto.ide.code.languages.RustKeys.marks(lines)
+        override suspend fun lenses(server: LanguageServerClient, file: FilePath) = (server as? Server)?.lenses(file)
+        override suspend fun expandMacro(server: LanguageServerClient, file: FilePath, place: Place) = (server as? Server)?.expandMacro(file, place)
+
+        // A build that cannot run is said once, by its cause, as a Gradle build that cannot be read is.
+        override suspend fun follow(server: LanguageServerClient, documents: ditto.ide.CodeDocuments) {
+            val rust = server as? Server ?: return
+            rust.cause.collect { found ->
+                if (found != null && rust.tell(found)) documents.log.warning("Cargo cannot build ${rust.root.name}: $found")
+            }
+        }
+    }
+
     /** One rust-analyzer, for the workspace at [root]. */
     class Server internal constructor(root: FilePath) : LanguageServerClient(root, KIND) {
         private val savedLoading = LockedMap<FilePath, Unit>()
@@ -413,9 +435,6 @@ object RustAnalyzer {
             }
         }
     }
-
-    /** The count of uses above a declaration: [count] uses of the one that begins at [place], whose name is at [target]. */
-    class Lens(val place: Place, val target: Place, val count: Int)
 
     // The semantic token types and modifiers the client knows, as VS Code with rust-analyzer's extension knows them:
     // the protocol's, then those the extension adds (its package.json's semanticTokenTypes and semanticTokenModifiers).

@@ -91,7 +91,7 @@ internal object Programs {
 
     /** [file], or it with the system's executable extension, where either is a file; as the system writes paths. */
     private fun probe(file: FilePath): String? {
-        val found = sequenceOf(file).plus(if (Disk.windows) sequenceOf(FilePath.of(file.text + ".exe")) else emptySequence()).firstOrNull { Disk.isFile(it) }
+        val found = sequenceOf(file).plus(if (Disk.windows) sequenceOf(FilePath.of(file.text + ".exe"), FilePath.of(file.text + ".cmd")) else emptySequence()).firstOrNull { Disk.isFile(it) }
         return found?.let { if (Disk.windows) it.text.replace('/', '\\') else it.text }
     }
 }

@@ -7,6 +7,10 @@ import ditto.ide.code.Language
 import ditto.ide.code.LineTokens
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import toolkit.files.filePath
+import ditto.ide.code.findProgram
+import org.junit.jupiter.api.Assumptions
+import kotlin.test.assertTrue
 import kotlin.test.assertSame
 
 /** Shell scripts as their module reads them: found by extension and name, coloured by VS Code's grammar, folded, their functions listed. */
@@ -75,5 +79,14 @@ class ShellModuleTest {
         assertEquals(listOf("log", "build"), ShellModule.functions(text).map { it.name })
         assertEquals(listOf("a", "b", "c"), ShellModule.functions("a () { :; }\nfunction b() {\n}\nfunction c\n{\n}\n").map { it.name })
         assertEquals(listOf(), ShellModule.functions("echo foo()\nx=\$(f)\nif [ -n \"\$a\" ]; then :; fi\n").map { it.name })
+    }
+
+    @Test
+    fun theServerAndTheFormatterAreFoundByName() {
+        val dir = java.nio.file.Files.createTempDirectory("shell-kind").filePath
+        assertEquals("shellscript", BashLanguageServer.languageId(dir.resolve("a.sh")))
+        assertEquals(findProgram("bash-language-server") != null, BashLanguageServer.command(dir) != null, "null where it is not installed")
+        Assumptions.assumeTrue(findProgram("shfmt") != null, "shfmt")
+        assertEquals("if true; then\n\techo a\nfi\n", ShellModule.formatter(ShellLanguage).format("if true; then\n        echo a\nfi\n", dir.resolve("a.sh"), "\t").getOrThrow())
     }
 }

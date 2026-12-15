@@ -5,7 +5,8 @@ import ditto.ide.CodeDocuments
 import ditto.ide.DocumentAnalysis
 import ditto.ide.DocumentMarks
 import ditto.ide.LanguageModule
-import ditto.ide.RustDocumentAnalysis
+import ditto.ide.ServerDocumentAnalysis
+import ditto.ide.code.rust.RustAnalyzer
 import ditto.ide.code.CodeFormat
 import ditto.ide.code.FormatterNames
 import ditto.ide.code.Language
@@ -18,5 +19,5 @@ object RustModule : LanguageModule(RustLanguage) {
     override fun formatter(language: Language): CodeFormat.Formatter? = jvmFormatter(language, FormatterNames.RUSTFMT)
 
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis =
-        RustDocumentAnalysis(document, documents, scope, marks)
+        ServerDocumentAnalysis(document, documents, scope, marks, RustAnalyzer.ACCESS)
 }

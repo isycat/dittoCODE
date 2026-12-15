@@ -5,7 +5,7 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
-import ditto.ide.code.rust.RustAnalyzer
+import ditto.ide.lsp.ServerAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,20 +18,20 @@ import toolkit.ui.model.UndoStack
 import toolkit.files.FilePath
 
 /**
- * Rust's part in the in-place rename ([InPlaceRename]), as rust-analyzer renames: it says whether the name at the caret
- * can be renamed (`textDocument/prepareRename`), the carets go on its uses here (its references), and Enter applies
- * rust-analyzer's own edits across the workspace (`textDocument/rename`), a module's file renamed with it. Its edits are
- * the truth: a field renamed through a shorthand initialiser `Foo { x }` becomes `Foo { y: x }`, which renaming the same
- * text everywhere gets wrong. One step to undo in every file it changed.
+ * A language server's part in the in-place rename ([InPlaceRename]), as the server renames: it says whether the name at
+ * the caret can be renamed (`textDocument/prepareRename`), the carets go on its uses here (its references), and Enter
+ * applies the server's own edits across the project (`textDocument/rename`), a module's file renamed with it. Its edits
+ * are the truth: a Rust field renamed through a shorthand initialiser `Foo { x }` becomes `Foo { y: x }`, which renaming
+ * the same text everywhere gets wrong. One step to undo in every file it changed.
  */
-class RustRename(private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope) : InPlaceRename.Language<InPlaceRename.Found> {
-    override val name: String get() = "Rust"
+class ServerRename(private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope, private val access: ServerAccess) : InPlaceRename.Language<InPlaceRename.Found> {
+    override val name: String get() = document.editor.language.displayName
 
     override suspend fun find(text: String, offset: Int): InPlaceRename.Found? {
         val file = document.file
-        val server = RustAnalyzer.running(file)
+        val server = access.running(file)
         if (server == null) {
-            documents.log.info("Nothing to rename at the caret: Rust analysis of ${document.name} is not running")
+            documents.log.info("Nothing to rename at the caret: ${access.analysisName} of ${document.name} is not running")
             return null
         }
         val place = editor.buffer.placeOf(offset)
@@ -50,11 +50,11 @@ class RustRename(private val editor: CodeEditor, private val document: CodeDocum
 
     override fun apply(rename: InPlaceRename.Applying<InPlaceRename.Found>): Job? {
         val file = document.file
-        val server = RustAnalyzer.running(file)
-        // rust-analyzer's edits are of the code as it was: the old name back here first, told to it before it is asked.
+        val server = access.running(file)
+        // The server's edits are of the code as it was: the old name back here first, told to it before it is asked.
         rename.putBack()
         if (server == null) {
-            documents.log.warning("${rename.oldName} was not renamed: Rust analysis of ${document.name} is not running")
+            documents.log.warning("${rename.oldName} was not renamed: ${access.analysisName} of ${document.name} is not running")
             return null
         }
         val revision = editor.revision

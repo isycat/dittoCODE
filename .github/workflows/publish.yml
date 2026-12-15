@@ -2,11 +2,18 @@ name: Publish
 
 # Publishes dittoCODE's modules (group com.isycat) to https://repo.isycat.com, as the editor-module host does.
 #
-# Manual only (no push or tag trigger): run the workflow with a version, optionally a commit, and public or private.
+# Automatic: push a tag release-<version> (release-1.2.0, release-1.2.0-rc1, release-1.3.0-SNAPSHOT).
+# Manual: run the workflow with a version, optionally a commit, and public or private.
 #
 # The native IDE library (ditto-ide-native) is built on each system it runs on, then the one published jar carries all of them.
 
 on:
+    push:
+        tags:
+            - 'release-[0-9]+.[0-9]+.[0-9]+'
+            - 'release-[0-9]+.[0-9]+.[0-9]+[0-9A-Za-z]+'
+            - 'release-[0-9]+.[0-9]+.[0-9]+-SNAPSHOT'
+            - 'release-[0-9]+.[0-9]+.[0-9]+[0-9A-Za-z]+-SNAPSHOT'
     workflow_dispatch:
         inputs:
             version:
@@ -35,6 +42,8 @@ jobs:
     natives:
         strategy:
             matrix:
+                # Windows and macOS are off while the owner has no Actions minutes: restore the commented entries (or set repository variable ACTIONS_MINUTES = true where a job is gated by it).
+                # runner: [ ubuntu-latest, windows-latest, macos-latest, macos-15-intel ]
                 runner: [ ubuntu-latest ]
         runs-on: ${{ matrix.runner }}
         permissions:
@@ -90,10 +99,14 @@ jobs:
     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
     publish:
         needs: natives
-        runs-on: ubuntu-latest
-        # Tests are not run again here: the commit must already have passed `build integrationTest` in the cloud.
+        # macOS: off with Actions minutes (see above).
+        if: ${{ vars.ACTIONS_MINUTES == 'true' }}
+        runs-on: macos-latest
+        # Tests are not run again here: the commit must already have passed Build (build.yml), which runs
+        # `build integrationTest`, the same tests the publish ran a second time (8 of its 30 minutes, 12-11).
         permissions:
             contents: read
+            actions: read
         steps:
             - uses: actions/checkout@v4
               with:
@@ -123,8 +136,19 @@ jobs:
                   path: natives
                   merge-multiple: true
 
-            # No Actions run gates a publish: the commit was built and tested in a Claude cloud container (`./gradlew productFree
-            # build integrationTest`, docs/HANDOVER.md), and the checks below make the publication all or nothing.
+            - name: Build passed on this commit
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  SHA=$(git rev-parse HEAD)
+                  # By each run's conclusion: the API's status=success filter missed a passed run (dittoCODE 7533e07, 12-11).
+                  PASSED=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$SHA&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
+                  if [ "$PASSED" = "0" ]; then
+                    echo "::error::Build (build.yml) has not passed on $SHA; publish only a commit it passed on"
+                    exit 1
+                  fi
+                  echo "Build passed on $SHA"
+
             # All or nothing: every artifact of every target is built and checked in a local stage before the first byte is
             # uploaded, and the repository is checked after it. A version the repository has half of cannot be published
             # again (it refuses a second upload), so nothing may reach it that is not whole.

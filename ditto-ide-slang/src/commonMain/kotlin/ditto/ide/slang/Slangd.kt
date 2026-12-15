@@ -54,7 +54,7 @@ object Slangd {
      * The server for the project at [root], started as the first of its shaders opens; one that stopped is started
      * again only [RETRY_MILLIS] after it was started. Null where no slangd ships.
      */
-    suspend fun start(root: FilePath): LanguageServerClient? = if (command() == null) null else servers.start(root)
+    suspend fun start(root: FilePath): LanguageServerClient? = if (command() == null) null else servers.startIn(root)
 
     const val RETRY_MILLIS = LanguageServers.RETRY_MILLIS
 

@@ -54,7 +54,7 @@ internal class ProjectSymbols(private val root: Path) : SymbolSource {
 
     companion object {
         /** A protocol SymbolKind's letter and colour, as Rust's completion list marks its kinds. */
-        fun rustMark(kind: Int): Pair<String, Color> = ditto.ide.rustMark(kind)
+        fun rustMark(kind: Int): Pair<String, Color> = ditto.ide.symbolMark(kind)
 
         private val sources = java.util.concurrent.ConcurrentHashMap<Path, ProjectSymbols>()
 

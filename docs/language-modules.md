@@ -94,3 +94,9 @@ language module reads it through the extension.
    resources (`ditto/ide/grammars/<dir>`, named by `LanguageModule.grammars`, copied beside the native program with
    the editor's), its files by name too (`Language.fileNames`), folded by indentation as VS Code folds a language with
    no folding of its own (`IndentFolding`, with its `folding.markers`).
+   The LSP-backed kind (b2d30ca and after): `ditto.ide.lsp`. A module names its server as a `ServerKind` (its command,
+   found on the `PATH` as a terminal finds it; its language id; its settings) and gives `LanguageServers(kind)` to
+   `ServerDocumentAnalysis` from its `analysis`: problems, completion, hover, definition, Find Usages, implementations,
+   File Structure, Parameter Info, uses at the caret, hints, Alt+Enter's actions, refactorings and Rename come from the
+   server, as Rust's from rust-analyzer (which adds its own over it: `RustAnalyzer.ACCESS`). A formatter that is a
+   program is a `ProgramFormatter` (gofmt, shfmt, clang-format, prettier).
