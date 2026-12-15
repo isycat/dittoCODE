@@ -84,7 +84,7 @@ class RustDocumentTest {
         editor.selectOne(Place(5, 9))
         // Answers come once it has read the workspace, which its first problems say.
         kotlinx.coroutines.withTimeout(120_000) { server.problems(file.filePath).first { it.isNotEmpty() } }
-        val completion = RustCompletion(editor, document, this)
+        val completion = ServerCompletion(editor, document, this) { ditto.ide.code.rust.RustAnalyzer.running(document.file) }
         completion.offer(asked = true)!!.join()
         val open = assertNotNull(completion.open, "offers for add_o")
         completion.accept(open.offers.first { it.label.startsWith("add_one") })
@@ -104,7 +104,7 @@ class RustDocumentTest {
         server.opened(file.filePath, editor.text)
         editor.selectOne(Place(5, 17))
         kotlinx.coroutines.withTimeout(120_000) { server.loaded.first { it } }
-        val completion = RustCompletion(editor, document, this)
+        val completion = ServerCompletion(editor, document, this) { ditto.ide.code.rust.RustAnalyzer.running(document.file) }
         completion.offer(asked = true)!!.join()
         val open = assertNotNull(completion.open, "offers for HashMa")
         completion.accept(open.offers.firstOrNull { it.label.startsWith("HashMap") } ?: error(open.offers.joinToString { it.label }))?.join()

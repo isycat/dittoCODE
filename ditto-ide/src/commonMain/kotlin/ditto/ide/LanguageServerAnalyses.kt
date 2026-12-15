@@ -11,7 +11,8 @@ import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.CodeMark
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
-import ditto.ide.code.rust.RustAnalyzer
+import ditto.ide.lsp.LanguageServerClient
+import ditto.ide.lsp.ServerAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -28,29 +29,35 @@ private const val USES_PAUSE_MILLIS = 40L
 /** How long the text rests before the names before its arguments are asked for again, in milliseconds. */
 private const val HINT_PAUSE_MILLIS = 150L
 
-// How rust-analyzer's semantic tokens are laid on: as semantic classes a VS Code theme styles, or as a JetBrains scheme's keys.
+// How a server's semantic tokens are laid on: as semantic classes a VS Code theme styles, or as a JetBrains scheme's keys.
 private const val SEMANTIC = 0
 private const val KEYS = 1
 
-/** Rust, as rust-analyzer analyses it: its problems as it publishes them, completion, hover, go to definition, Find Usages and Rename. */
-internal class RustDocumentAnalysis(
+/**
+ * A document as its language server analyses it ([ServerAccess]: rust-analyzer for Rust, a plugin's server for its
+ * language): its problems as the server gives them, completion, hover, go to definition, Find Usages, implementations,
+ * File Structure, Parameter Info, the uses at the caret, hints, usage counts, Alt+Enter's actions, the refactorings and
+ * Rename, each where the server answers it, as VS Code's client asks for them.
+ */
+class ServerDocumentAnalysis(
     private val document: CodeDocument,
     private val documents: CodeDocuments,
     private val scope: CoroutineScope,
     private val marks: DocumentMarks,
+    private val access: ServerAccess,
 ) : DocumentAnalysis {
     private val editor: CodeEditor = document.editor
-    private val completion = RustCompletion(editor, document, scope)
-    private val parameters = ParameterInfoState(editor, scope) { place -> RustAnalyzer.running(document.file)?.parameterInfo(document.file, place) }
-    private val renaming = InPlaceRename(editor, document, documents, scope, RustRename(editor, document, documents, scope))
-    // Counts the times rust-analyzer's reading of the file changed (its problems came): what the actions and the uses at the caret follow.
+    private val completion = ServerCompletion(editor, document, scope) { access.running(document.file) }
+    private val parameters = ParameterInfoState(editor, scope) { place -> access.running(document.file)?.parameterInfo(document.file, place) }
+    private val renaming = InPlaceRename(editor, document, documents, scope, ServerRename(editor, document, documents, scope, access))
+    // Counts the times the server's reading of the file changed (its problems came): what the actions and the uses at the caret follow.
     private var readings by androidx.compose.runtime.mutableIntStateOf(0)
     private val expansion = MacroExpansionState(editor, scope) { place ->
-        RustAnalyzer.running(document.file)?.expandMacro(document.file, place)?.let { (name, code) -> MacroExpansion(name, code, editor.language) }
+        access.running(document.file)?.let { access.expandMacro(it, document.file, place) }?.let { (name, code) -> MacroExpansion(name, code, editor.language) }
     }
-    private val intentionSource = RustIntentionSource(editor, document, documents, expand = { expansion.show(it) }) { readings }
+    private val intentionSource = ServerIntentionSource(editor, document, documents, access, expand = { expansion.show(it) }) { readings }
     private val intentions = IntentionsUi(editor, document, documents, scope, intentionSource) { completion.open != null || renaming.renaming != null }
-    private val refactoring = RustRefactoring(editor, document, scope, intentionSource) { renaming.start() }
+    private val refactoring = ServerRefactoring(editor, document, scope, access, intentionSource) { renaming.start() }
 
     @Composable
     override fun Run() {
@@ -72,7 +79,7 @@ internal class RustDocumentAnalysis(
                 }
                 // Rested on in real time (keys held down move the caret fast), whatever clock the interface's own coroutines keep.
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(USES_PAUSE_MILLIS) }
-                val server = RustAnalyzer.running(file) ?: return@collectLatest
+                val server = access.running(file) ?: return@collectLatest
                 // No answer is none: marks of the name the caret left must not stay.
                 val found = server.uses(file, primary.caret).orEmpty()
                 if (editor.revision != revision) return@collectLatest
@@ -94,14 +101,14 @@ internal class RustDocumentAnalysis(
             var said: String? = null
             // A server that stops is started again, and the document opened on it again, with its text as it is then.
             while (true) {
-                val server = RustAnalyzer.start(file) ?: return@LaunchedEffect
+                val server = access.start(file, documents) ?: return@LaunchedEffect
                 if (server.started()) {
                     // Opened with the text as it is now, then told each change from here on, on this thread, so none is missed.
                     server.opened(file, editor.text)
                     val listening = editor.buffer.listen { change -> server.changed(file, change) }
                     try {
                         coroutineScope {
-                            // Saved, rust-analyzer runs `cargo check` over the workspace, as VS Code's does.
+                            // Saved, the server is told (rust-analyzer then runs `cargo check` over the workspace), as VS Code's client tells it.
                             val saving = launch { snapshotFlow { document.saved }.drop(1).collect { server.saved(file) } }
                             val showing = launch {
                                 server.problems(file).collect { found ->
@@ -130,7 +137,7 @@ internal class RustDocumentAnalysis(
                                 kotlinx.coroutines.flow.combine(snapshotFlow { editor.revision }, server.loaded, server.lensesRefreshed) { revision, loaded, _ -> revision to loaded }.collectLatest { (revision, loaded) ->
                                     if (!loaded || document.readOnly) return@collectLatest
                                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(COUNT_PAUSE_MILLIS) }
-                                    val found = server.lenses(file) ?: return@collectLatest
+                                    val found = access.lenses(server, file) ?: return@collectLatest
                                     if (editor.revision != revision) return@collectLatest
                                     val buffer = editor.buffer
                                     marks.visions = ditto.ide.code.anchoredVisions(found.map { ditto.ide.code.CodeVision(buffer.clamp(it.place), usagesText(it.count), buffer.clamp(it.target)) })
@@ -147,19 +154,15 @@ internal class RustDocumentAnalysis(
                                     .collectLatest { (revision, laid, loaded) ->
                                         if (!loaded || laid == null) return@collectLatest
                                         // Rested in real time, whatever clock the interface's own coroutines keep.
-                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(RustAnalyzer.ASK_PAUSE_MILLIS) }
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(LanguageServerClient.ASK_PAUSE_MILLIS) }
                                         val lines = server.semanticTokens(file) ?: return@collectLatest
                                         if (editor.revision != revision) return@collectLatest
-                                        // Under a VS Code theme styled as the theme styles the classes; under a JetBrains scheme as its Rust keys.
-                                        if (laid == SEMANTIC) editor.markSemantic(lines) else editor.mark(ditto.ide.code.languages.RustKeys.marks(lines))
+                                        // Under a VS Code theme styled as the theme styles the classes; under a JetBrains scheme as the language's keys, where it has them.
+                                        if (laid == SEMANTIC) editor.markSemantic(lines) else editor.mark(access.keyMarks(lines) ?: return@collectLatest)
                                     }
                             }
-                            // A build that cannot run is said once, by its cause, as a Gradle build that cannot be read is.
-                            val telling = launch {
-                                server.cause.collect { found ->
-                                    if (found != null && server.tell(found)) documents.log.warning("Cargo cannot build ${server.root.name}: $found")
-                                }
-                            }
+                            // What else the language follows on its server (a build's cause, said once).
+                            val telling = launch { access.follow(server, documents) }
                             server.ended()
                             saving.cancel()
                             showing.cancel()
@@ -178,9 +181,9 @@ internal class RustDocumentAnalysis(
                     }
                 }
                 val why = server.ended()
-                if (why != said) documents.log.warning("Rust analysis of ${document.name} is off: $why")
+                if (why != said) documents.log.warning("${access.analysisName} of ${document.name} is off: $why")
                 said = why
-                delay(RustAnalyzer.RETRY_MILLIS)
+                delay(access.retryMillis)
             }
         }
     }
@@ -211,15 +214,15 @@ internal class RustDocumentAnalysis(
     override val extractFunction: () -> Unit = { refactoring.run(listOf("Extract into function"), "Nothing here to extract a function from") }
     override val inline: () -> Unit = { refactoring.run(listOf("Inline variable", "Inline call", "Inline"), "Nothing here to inline") }
 
-    /** Goes to where the Rust name at a place is declared, as rust-analyzer finds it: here, in another file, or in a crate's source. */
+    /** Goes to where the name at a place is declared, as the server finds it: here, in another file, or in a library's source. */
     override val goToDefinition: (Place) -> Unit = { place ->
         val from = documents.navigation.here()
         val revision = editor.revision
         scope.launch {
-            val server = RustAnalyzer.running(document.file) ?: return@launch
+            val server = access.running(document.file) ?: return@launch
             val found = server.definition(document.file, place) ?: return@launch
             if (editor.revision != revision) return@launch
-            RustAnalyzer.lend(found.file, server)
+            access.lend(found.file, server)
             val target = if (found.file == document.file) document else documents.openFile(found.file) ?: return@launch
             target.editor.selectOne(target.editor.buffer.clamp(found.place))
             target.editor.reveal(centre = true)
@@ -227,14 +230,14 @@ internal class RustDocumentAnalysis(
         }
     }
 
-    override val documentation: suspend (Place) -> String? = { place -> RustAnalyzer.running(document.file)?.hover(document.file, place) }
+    override val documentation: suspend (Place) -> String? = { place -> access.running(document.file)?.hover(document.file, place) }
 
-    /** Lists the uses of the Rust name at a place across the workspace, as rust-analyzer finds them (Find Usages). */
+    /** Lists the uses of the name at a place across the project, as the server finds them (Find Usages). */
     override val findUsages: (Place, Boolean) -> Unit = { place, _ ->
         val revision = editor.revision
         val name = nameAt(place)
         scope.launch {
-            val server = RustAnalyzer.running(document.file) ?: return@launch
+            val server = access.running(document.file) ?: return@launch
             val found = server.references(document.file, place)
             if (editor.revision != revision) return@launch
             val uses = usagesOf(name, found)
@@ -247,31 +250,31 @@ internal class RustDocumentAnalysis(
     override val parameterInfo: () -> Unit = { parameters.show() }
     override val parameterInfoShown: ParameterInfo? get() = parameters.shown?.info
 
-    /** Lists the implementations of the Rust trait, type or method at a place, as rust-analyzer finds them, or goes to the one there is. */
+    /** Lists the implementations of the type or method at a place, as the server finds them, or goes to the one there is. */
     override val expandMacro: (Place) -> Unit = { place -> expansion.show(place) }
     override val macroExpansionShown: MacroExpansion? get() = expansion.shown?.expansion
 
     override val structure: suspend () -> List<StructureNode> = {
         fun node(outline: ditto.ide.lsp.Outline): StructureNode {
-            val (mark, tint) = rustMark(outline.kind)
+            val (mark, tint) = symbolMark(outline.kind)
             // A function's detail is its signature, `fn(side: u32) -> u32`: shown after its name as `(side: u32) -> u32`; a field's, its type.
             val detail = outline.detail?.removePrefix("pub ")?.let { if (it.startsWith("fn(")) it.removePrefix("fn") else ": $it" }
             return StructureNode(outline.name, detail, mark, tint, outline.at, outline.start, outline.end, outline.children.map(::node))
         }
-        RustAnalyzer.running(document.file)?.outline(document.file).orEmpty().map(::node)
+        access.running(document.file)?.outline(document.file).orEmpty().map(::node)
     }
 
     override val goToImplementation: (Place) -> Unit = { place ->
         val revision = editor.revision
         scope.launch {
-            val server = RustAnalyzer.running(document.file) ?: return@launch
+            val server = access.running(document.file) ?: return@launch
             val found = server.implementations(document.file, place)
             if (editor.revision != revision) return@launch
             if (!documents.usages.showImplementations(usagesOf(nameAt(place), found))) editor.hint = "No implementations found"
         }
     }
 
-    // The word of a Rust name at [place], as the list's heading names it.
+    // The word of the name at [place], as the list's heading names it.
     private fun nameAt(place: Place): String = editor.text.let { text ->
         val at = editor.buffer.offsetOf(place).coerceIn(0, text.length)
         var from = at
@@ -281,7 +284,7 @@ internal class RustDocumentAnalysis(
         text.substring(from, to)
     }
 
-    // [spans] as the uses list shows them, in each file's text as rust-analyzer has it: an open file's as edited, another's as on disk.
+    // [spans] as the uses list shows them, in each file's text as the server has it: an open file's as edited, another's as on disk.
     private fun usagesOf(name: String, spans: List<ditto.ide.lsp.Span>): Usages {
         val texts = spans.map { it.file }.distinct().associateWith { file ->
             documents.documents.firstOrNull { it.file == file }?.editor?.text
@@ -295,7 +298,7 @@ internal class RustDocumentAnalysis(
         return Usages(name, byFile, texts = texts.mapNotNull { (file, text) -> text?.let { file to it } }.toMap())
     }
 
-    override val linkable: suspend (Place) -> Boolean = { place -> RustAnalyzer.running(document.file)?.definition(document.file, place) != null }
+    override val linkable: suspend (Place) -> Boolean = { place -> access.running(document.file)?.definition(document.file, place) != null }
 
     override val complete: () -> Unit = { completion.offer(asked = true) }
     override val showIntentions: () -> Unit = { intentions.show() }
@@ -311,8 +314,8 @@ internal class RustDocumentAnalysis(
     override fun onBlur() = intentions.close()
 }
 
-/** A protocol SymbolKind's letter and colour, as Rust's completion list marks its kinds. */
-internal fun rustMark(kind: Int): Pair<String, androidx.compose.ui.graphics.Color> = when (kind) {
+/** A protocol SymbolKind's letter and colour, as the completion list and File Structure mark its kinds. */
+internal fun symbolMark(kind: Int): Pair<String, androidx.compose.ui.graphics.Color> = when (kind) {
     5, 23 -> "S" to androidx.compose.ui.graphics.Color(0xFF6FD0C5) // class, struct
     11 -> "T" to androidx.compose.ui.graphics.Color(0xFF6FD0C5) // interface: a trait
     10 -> "E" to androidx.compose.ui.graphics.Color(0xFF6FD0C5) // enum

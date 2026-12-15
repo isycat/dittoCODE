@@ -21,20 +21,20 @@ import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.TextChange
-import ditto.ide.code.rust.RustAnalyzer
+import ditto.ide.lsp.LanguageServerClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import toolkit.ui.EditorPopup
 
 /**
- * Completion in a Rust document, from rust-analyzer, working as Kotlin's does ([KotlinCompletion]): it opens as a name
- * is typed (two characters), after `.` or `::`, or with Ctrl+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab
- * replaces the rest of the word too), Esc closes. rust-analyzer offers everything that fits the place; the word typed
- * picks out those it matches (its letters in order, case ignored), in rust-analyzer's own order, as VS Code filters
- * them. A function's parentheses go in with it, the caret between them where it takes arguments.
+ * Completion from a document's language server, working as Kotlin's does ([KotlinCompletion]): it opens as a name is
+ * typed (two characters), after `.` or `::`, or with Ctrl+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab
+ * replaces the rest of the word too), Esc closes. The server offers everything that fits the place; the word typed
+ * picks out those it matches (its letters in order, case ignored), in the server's own order, as VS Code filters them.
+ * A function's parentheses go in with it, the caret between them where it takes arguments.
  */
-class RustCompletion(private val editor: CodeEditor, private val document: CodeDocument, private val scope: CoroutineScope) {
+class ServerCompletion(private val editor: CodeEditor, private val document: CodeDocument, private val scope: CoroutineScope, private val server: () -> LanguageServerClient?) {
     /** Completion open at the caret: the offers that match the word, the one chosen, where the word starts, and the text and caret it is for. */
     class Open(val offers: List<ditto.ide.lsp.Completion>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
 
@@ -60,7 +60,7 @@ class RustCompletion(private val editor: CodeEditor, private val document: CodeD
         val typed = line.substring(start, caret.column)
         asking?.cancel()
         return scope.launch {
-            val server = RustAnalyzer.running(document.file) ?: return@launch
+            val server = server() ?: return@launch
             val offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
             if (editor.revision != revision || editor.primary.caret != caret) return@launch
             val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
@@ -74,12 +74,12 @@ class RustCompletion(private val editor: CodeEditor, private val document: CodeD
     }
 
     /**
-     * Puts [offer] in place of the typed part of the word, or of the whole word with [wholeWord], once rust-analyzer has
-     * said what else it brings (an item's `use` line); nothing where the text changed meanwhile.
+     * Puts [offer] in place of the typed part of the word, or of the whole word with [wholeWord], once the server has
+     * said what else it brings (an import); nothing where the text changed meanwhile.
      */
     fun accept(offer: ditto.ide.lsp.Completion, wholeWord: Boolean = false): Job? {
         val now = open ?: return null
-        val server = RustAnalyzer.running(document.file)
+        val server = server()
         if (offer.item?.get("data") == null || offer.extraEdits.isNotEmpty() || server == null) {
             put(now, offer, wholeWord)
             return null
@@ -99,12 +99,12 @@ class RustCompletion(private val editor: CodeEditor, private val document: CodeD
         var to = caret.column
         if (wholeWord) while (to < line.length && (line[to].isLetterOrDigit() || line[to] == '_')) to++
         val insert = offer.insert
-        // The parentheses come with rust-analyzer's snippet; where they follow already, only the name goes in.
+        // The parentheses come with the server's snippet; where they follow already, only the name goes in.
         val named = if (line.getOrNull(to) == '(' && insert.endsWith(")") && '(' in insert) insert.substringBefore('(') else insert
         val caretAt = minOf(offer.caret, named.length)
         val selected = minOf(offer.caretEnd, named.length)
         val end = Place(caret.line, to)
-        // With it, the edits rust-analyzer adds elsewhere (an item's `use` line), in the same undo step, as VS Code makes them.
+        // With it, the edits the server adds elsewhere (an import), in the same undo step, as VS Code makes them.
         val extra = offer.extraEdits.filter { it.to <= from || it.from >= end }
         var anchor = placeIn(from, named, caretAt)
         var head = placeIn(from, named, selected)

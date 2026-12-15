@@ -168,7 +168,10 @@ interface ServerKind {
     /** The protocol's language id of [file] (`rust`, `go`), as its `textDocument/didOpen` names it. */
     fun languageId(file: FilePath): String
 
-    /** The command that starts it for the project at [root]; null where it is not installed ([notInstalled] says so). */
+    /**
+     * The command that starts it for the project at [root], its program by path or by bare name (found on the `PATH`, as
+     * a terminal finds it); null where it is not installed ([notInstalled] says so).
+     */
     fun command(root: FilePath): List<String>?
 
     /** Why it cannot run where [command] finds none. */
@@ -262,7 +265,9 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
             failure = kind.notInstalled
             null
         } else {
-            val process = ChildProcess.start(command, root, kind.environment(root))
+            // A bare name is found as a terminal finds it, on the PATH.
+            val program = command.first().let { if ('/' in it || '\\' in it) it else ditto.ide.code.Programs.tool(it) }
+            val process = ChildProcess.start(listOf(program) + command.drop(1), root, kind.environment(root))
             if (process == null) {
                 failure = "${kind.name} could not be started (${command.joinToString(" ")})"
                 null
