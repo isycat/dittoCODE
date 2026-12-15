@@ -76,8 +76,8 @@ internal actual fun restNanos(nanos: Long) = LockSupport.parkNanos(nanos)
 actual fun <T> parallelMap(count: Int, make: (Int) -> T): List<T> =
     java.util.stream.IntStream.range(0, count).parallel().mapToObj { make(it) }.toList()
 
-internal actual fun ownProcessId(): Long = ProcessHandle.current().pid()
+actual fun ownProcessId(): Long = ProcessHandle.current().pid()
 
-internal actual fun onProgramEnd(action: () -> Unit) {
+actual fun onProgramEnd(action: () -> Unit) {
     Runtime.getRuntime().addShutdownHook(Thread(action, "ditto-ide-program-end"))
 }

@@ -55,8 +55,13 @@ dependencyResolutionManagement {
 // (ditto-ide-module), and the standalone dittoCODE (ditto-ide-app).
 include(":ditto-commonmark")
 include(":ditto-ide")
-// Markdown's language module, on the code editors (IDE-137).
+// Markdown's and Slang's language modules, on the code editors (IDE-137).
 include(":ditto-ide-markdown")
+include(":ditto-ide-slang")
+include(":ditto-ide-makefile")
+include(":ditto-ide-shell")
+// dittoCODE's image viewer, an editor module of the standalone dittoCODE alone (IDE-146).
+include(":ditto-ide-images")
 // What the code editors' tests share (the off-screen scene a code view is tested in).
 include(":ditto-ide-testing")
 include(":ditto-ide-native")
@@ -71,3 +76,8 @@ include(":ditto-ide-module")
 include(":ditto-ide-program")
 include(":ditto-ide-program-library")
 include(":ditto-ide-app")
+include(":ditto-ide-go")
+include(":ditto-ide-java")
+include(":ditto-ide-c")
+include(":ditto-ide-cpp")
+include(":ditto-ide-typescript")

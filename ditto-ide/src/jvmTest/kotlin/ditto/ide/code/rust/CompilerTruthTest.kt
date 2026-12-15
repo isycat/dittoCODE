@@ -67,7 +67,7 @@ class CompilerTruthTest {
         if (::dir.isInitialized) dir.toFile().deleteRecursively()
     }
 
-    private fun List<RustAnalyzer.Problem>.errorOn(line: Int) = any { it.error && it.start.line == line }
+    private fun List<ditto.ide.lsp.Problem>.errorOn(line: Int) = any { it.error && it.start.line == line }
 
     private suspend fun noted(what: String) = withTimeout(120_000) { while (what !in server.notes()) kotlinx.coroutines.delay(20) }
 

@@ -17,26 +17,26 @@ class RustIntentionSource(
     private val expand: (Place) -> Unit = {},
     /** What changes as rust-analyzer's reading of the file does (its problems), which asks for the actions again; read where the interface follows it. */
     private val reading: () -> Any?,
-) : IntentionSource<RustAnalyzer.CodeAction> {
+) : IntentionSource<ditto.ide.lsp.CodeAction> {
     // Answers come once it has read the workspace and for the text it has been told: a caret rested a moment on is asked.
     override val pause: Long get() = 60
 
     override fun trigger(): Any? = reading()
 
-    override fun text(action: RustAnalyzer.CodeAction) = action.title
+    override fun text(action: ditto.ide.lsp.CodeAction) = action.title
 
-    override fun kind(action: RustAnalyzer.CodeAction) = if (action.fix) BulbKind.QUICK_FIX else BulbKind.INTENTION
+    override fun kind(action: ditto.ide.lsp.CodeAction) = if (action.fix) BulbKind.QUICK_FIX else BulbKind.INTENTION
 
-    override suspend fun at(caret: Place, analyse: Boolean): List<RustAnalyzer.CodeAction>? {
+    override suspend fun at(caret: Place, analyse: Boolean): List<ditto.ide.lsp.CodeAction>? {
         val server = RustAnalyzer.running(document.file) ?: return null
         // Fixes of problems come first, as IntelliJ lists them; each kind in rust-analyzer's own order; on a macro call,
         // showing its expansion last, as RustRover lists it.
         val actions = server.codeActions(document.file, caret).sortedBy { !it.fix }
         val macro = server.expandMacro(document.file, caret) ?: return actions
-        return actions + RustAnalyzer.CodeAction("Show recursive expansion of ${macro.first}!", EXPAND, false, kotlinx.serialization.json.JsonObject(emptyMap()))
+        return actions + ditto.ide.lsp.CodeAction("Show recursive expansion of ${macro.first}!", EXPAND, false, kotlinx.serialization.json.JsonObject(emptyMap()))
     }
 
-    override suspend fun change(action: RustAnalyzer.CodeAction, text: String, caret: Place): IntentionChange? {
+    override suspend fun change(action: ditto.ide.lsp.CodeAction, text: String, caret: Place): IntentionChange? {
         if (action.kind == EXPAND) {
             expand(caret)
             return null
@@ -46,14 +46,14 @@ class RustIntentionSource(
     }
 
     /** What an action does to this file: its [edits], and the selection it leaves, from [anchor] to [caret]. */
-    class Made(val edits: List<RustAnalyzer.Edit>, val anchor: Place, val caret: Place, val named: Boolean)
+    class Made(val edits: List<ditto.ide.lsp.Edit>, val anchor: Place, val caret: Place, val named: Boolean)
 
     /**
      * Works out [action]'s edits (asked of rust-analyzer as it is chosen) for the text [text], [caret] where the caret stood: the
      * caret goes where rust-analyzer says (the first tab stop of an edit's snippet, its text selected: a name to be given), else
      * moves with the edits. Edits in other files are made in their documents, each its own undo step there.
      */
-    suspend fun made(action: RustAnalyzer.CodeAction, text: String, caret: Place): Made? {
+    suspend fun made(action: ditto.ide.lsp.CodeAction, text: String, caret: Place): Made? {
         val server = RustAnalyzer.running(document.file) ?: return null
         val made = server.edits(action) ?: run {
             documents.log.warning("${action.title}: rust-analyzer gives no edits for it")

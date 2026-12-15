@@ -33,6 +33,14 @@ kotlin {
             api(project(":ditto-ide"))
             // The language modules dittoCODE is built with, besides the editor's own (IDE-137).
             api(project(":ditto-ide-markdown"))
+            api(project(":ditto-ide-slang"))
+            api(project(":ditto-ide-makefile"))
+            api(project(":ditto-ide-shell"))
+            api(project(":ditto-ide-go"))
+            api(project(":ditto-ide-java"))
+            api(project(":ditto-ide-c"))
+            api(project(":ditto-ide-cpp"))
+            api(project(":ditto-ide-typescript"))
             api(libs.editor.module.api.ui)
             implementation(libs.kotlinx.coroutines.core)
         }
@@ -50,8 +58,6 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.compose.ui.test)
             implementation(libs.kotlinx.serialization.json)
-            // The test session hook that gives the editor its languages (LanguagesForTests).
-            implementation("org.junit.platform:junit-platform-launcher")
             runtimeOnly(libs.skiko.windows)
             runtimeOnly(libs.skiko.linux)
             runtimeOnly(libs.skiko.macos.x64)

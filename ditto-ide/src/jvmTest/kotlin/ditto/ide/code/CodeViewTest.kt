@@ -2,7 +2,7 @@ package ditto.ide.code
 
 import ditto.ide.markdown.MarkdownLinks
 
-import ditto.ide.code.languages.SlangLanguage
+import ditto.ide.slang.SlangLanguage
 import java.awt.event.KeyEvent.CTRL_DOWN_MASK
 import java.awt.event.KeyEvent.SHIFT_DOWN_MASK
 import java.awt.event.KeyEvent.VK_DOWN

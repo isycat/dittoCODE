@@ -104,6 +104,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ditto.ide.pictures.Picture
+import ditto.ide.pictures.playing
 import ditto.commonmark.ext.footnotes.FootnoteDefinition
 import ditto.commonmark.ext.footnotes.FootnoteReference
 import ditto.commonmark.ext.gfm.strikethrough.Strikethrough
@@ -788,8 +790,10 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val builts = remember(table, look) { cells.map { (cell, _) -> InlineBuilder(context).build(cell) } }
     val pictures = pictureWidths(builts)
+    // The head's one row first: the body's rows count from 1, the second, fourth... striped.
+    val headRows = rows.count { (section, _) -> section is TableHead }
     TableGrid(
-        columns, exact, look,
+        columns, exact, look, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
         widths = { pad ->
             val most = IntArray(cells.size)
             val least = IntArray(cells.size)
@@ -828,7 +832,7 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
     val grid = remember { Exact() }
     val gridBlock: @Composable () -> Unit = {
         TableGrid(
-            columns, grid, look,
+            columns, grid, look, striped = { row -> table.rows.getOrNull(row)?.position?.rem(2) == 0 },
             widths = { pad ->
                 val most = IntArray(cells.size)
                 val least = IntArray(cells.size)
@@ -968,10 +972,11 @@ private fun blockWidths(block: Node, built: BuiltInline?, style: TextStyle, cont
  * 100%; overflow: auto`): each column as wide as its widest cell ([widths] gives each cell's widest and narrowest,
  * padding [pad] included) where the table fits; where not, each column as narrow as its narrowest cell and given the
  * rest of the room as far as it would grow (a browser's automatic table layout); where even that does not fit, as
- * narrow as it goes, the table scrolling sideways with a scrollbar while it can. A line stands round every cell.
+ * narrow as it goes, the table scrolling sideways with a scrollbar while it can. A line stands round every cell, and the
+ * rows [striped] tells, GitHub's `tr:nth-child(2n)`, stand on the code blocks' colour, GitHub's muted background.
  */
 @Composable
-private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
+private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, striped: (row: Int) -> Boolean, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
     val drawn = remember { TableLines() }
     val sideways = rememberScrollState()
     val room = remember { IntArray(1) }
@@ -989,6 +994,7 @@ private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, widths: an
                 content = content,
                 modifier = Modifier.drawBehind {
                     val one = 1.dp.toPx()
+                    for (r in 0 until drawn.rows.size - 1) if (striped(r)) drawRect(look.codeBlockBackground, Offset(0f, drawn.rows[r].toFloat()), Size(size.width, (drawn.rows[r + 1] - drawn.rows[r]).toFloat()))
                     for (y in drawn.rows) drawRect(look.rule, Offset(0f, y.toFloat()), Size(size.width, one))
                     for (x in drawn.columns) drawRect(look.rule, Offset(x.toFloat(), 0f), Size(one, size.height))
                 },
@@ -1212,18 +1218,7 @@ private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, I
         // An animated one shows each frame its time, round and round, for as long as it is on the screen. Only the
         // drawing reads the frame: a new frame is drawn again, the text is not composed or laid out again.
         val shown = picture?.first
-        val frame = key(id, picture) {
-            produceState<ImageBitmap?>(shown, picture) {
-                val read = picture ?: return@produceState
-                if (read.frames < 2) return@produceState
-                var at = 0
-                while (true) {
-                    delay(read.durations[at].toLong())
-                    at = (at + 1) % read.frames
-                    value = withContext(Dispatchers.Default) { read.frame(at) }
-                }
-            }
-        }
+        val frame = key(id, picture) { playing(picture) }
         // A picture is as many CSS pixels as it has pixels, at every scale, standing on the line's baseline, as a
         // browser's img is.
         val size = if (shown == null) Placeholder(1.sp, 1.sp, PlaceholderVerticalAlign.AboveBaseline)
@@ -1426,94 +1421,6 @@ private class BuiltInline(
 /** An image in the text: a file beside the document, or a web address, with its alternative text. */
 internal class ImageRef(val path: FilePath?, val url: String?, val alt: String)
 
-/** Reads the images of Markdown, files and web addresses, keeping the latest ones so a redraw does not read them again. */
-/**
- * A picture read: its first frame, and, for a gif or an animated webp, how long each of its frames shows ([durations],
- * milliseconds, as a browser times them) and the frames themselves, decoded as they are wanted ([frame]). Each frame is
- * decoded over the one before it, as the format draws it, so frame n costs one frame's work, not n. Every frame is kept
- * where all of them fit the frames' shared budget ([KEPT_BYTES] among all pictures read); else only the last frame a
- * later one is drawn over, so a picture of any length holds two frames at most.
- */
-internal class Picture(val first: ImageBitmap, private val codec: Codec?) {
-    /** How many frames: 1 for a still picture. */
-    val frames: Int = codec?.frameCount ?: 1
-
-    private val infos = codec?.framesInfo
-
-    /** The milliseconds each frame shows; a frame given none (0 or a hundredth) shows as long as a browser shows it, 100. */
-    val durations: IntArray = IntArray(frames) { i -> infos?.get(i)?.duration?.takeIf { it > 10 } ?: 100 }
-
-    private val frameBytes = first.width.toLong() * first.height * 4
-    private val kept: Array<ImageBitmap?>? = if (codec != null && frames > 1 && Budget.take(frameBytes * frames)) arrayOfNulls(frames) else null
-
-    /** The pixels of the last frame decoded that a later frame may be drawn over, and which frame that is; none yet. */
-    private val lock = SynchronizedObject()
-    private var base: ByteArray? = null
-    private var baseIndex = -1
-
-    /** How many frames this picture has decoded so far: the work [frame] did, counted rather than timed. */
-    var decoded = 0
-        private set
-
-    /** Frame [index] (from 0), decoded off the interface's thread. */
-    fun frame(index: Int): ImageBitmap {
-        if (codec == null || frames == 1 || index == 0) return first
-        synchronized(lock) {
-            kept?.get(index)?.let { return it }
-            // The frame it is drawn over: the one held where it may be, else the chain decoded again from the frame
-            // that needs none (only after a jump, as the loop's start; playing on, the held one is the one before).
-            val required = infos!![index].requiredFrame
-            if (required >= 0 && !(baseIndex in required until index)) {
-                var start = required
-                while (infos[start].requiredFrame >= 0) start = infos[start].requiredFrame
-                for (at in start until index) decode(at)
-            }
-            return decode(index)
-        }
-    }
-
-    /** Decodes [index] over the held frame where it needs one, holding it in turn where a later frame may be drawn over it. */
-    private fun decode(index: Int): ImageBitmap {
-        val info = codec!!.imageInfo
-        val rowBytes = info.minRowBytes
-        val bitmap = Bitmap()
-        val prior = if (infos!![index].requiredFrame >= 0) baseIndex else -1
-        val held = base
-        if (prior >= 0 && held != null) bitmap.installPixels(info, held.copyOf(), rowBytes) else bitmap.allocPixels(info)
-        if (prior >= 0) codec.readPixels(bitmap, index, prior) else codec.readPixels(bitmap, index)
-        decoded++
-        if (infos[index].disposalMethod != AnimationDisposalMode.RESTORE_PREVIOUS) {
-            base = bitmap.readPixels(info, rowBytes, 0, 0)
-            baseIndex = index
-        }
-        bitmap.setImmutable()
-        val frame = SkiaImage.makeFromBitmap(bitmap).toComposeImageBitmap()
-        kept?.set(index, frame)
-        return frame
-    }
-
-    /** Lets its kept frames go, giving their room back to the budget. */
-    fun release() {
-        if (kept != null) Budget.give(frameBytes * frames)
-    }
-
-    /** The bytes all pictures' kept frames may take together. */
-    private object Budget {
-        private val lock = SynchronizedObject()
-        private var left = KEPT_BYTES
-
-        fun take(bytes: Long): Boolean = synchronized(lock) { (bytes <= left).also { if (it) left -= bytes } }
-
-        fun give(bytes: Long) {
-            synchronized(lock) { left += bytes }
-        }
-    }
-
-    private companion object {
-        const val KEPT_BYTES = 128L shl 20
-    }
-}
-
 /** The pictures read so far, by where they came from, the last 64 kept. */
 internal object Pictures {
     private val lock = SynchronizedObject()
@@ -1542,22 +1449,11 @@ internal object Pictures {
         val picture = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = (if (ref.path != null) Disk.bytes(ref.path) else WebFetch.bytes(ref.url!!)) ?: return@runCatching null
-                decode(bytes)
+                Picture.decode(bytes)
             }.getOrNull()
         }
         if (picture != null) keep(key, picture)
         return picture
-    }
-
-    /** The picture [bytes] encode: a gif or webp of several frames animated, any other as it is. */
-    fun decode(bytes: ByteArray): Picture {
-        val codec = runCatching { Codec.makeFromData(Data.makeFromBytes(bytes)) }.getOrNull()
-        if (codec != null && codec.frameCount > 1) {
-            val first = Bitmap().apply { allocPixels(codec.imageInfo) }.also { codec.readPixels(it, 0) }
-            return Picture(SkiaImage.makeFromBitmap(first).toComposeImageBitmap(), codec)
-        }
-        codec?.close()
-        return Picture(SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap(), null)
     }
 }
 

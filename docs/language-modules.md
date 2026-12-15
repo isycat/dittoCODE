@@ -82,6 +82,15 @@ language module reads it through the extension.
    views on it, Split added; a module keeps its own data per document (`DocumentData`).
 4. Each language its own Gradle module, an editor module with the code extension; Markdown and Slang first. Markdown
    done: `ditto-ide-markdown`; a program gives the editor its modules as it starts (`DittoLanguages`, `LanguageModule.install`).
-5. Host: process views and the Doom bar test; the system's web view (HOST-WEBVIEW); Slang's render (IDE-83), HTML
+   Slang done: `ditto-ide-slang` (package `ditto.ide.slang`), its index kept per set of documents (`DocumentsData`). A JVM
+   given no modules (the native program's JVM part, which formats Slang; a test) finds them on its class path
+   (`LanguageModules` in `META-INF/services`). Their TextMate grammars still sit with the editor's (`ditto/ide/grammars`):
+   they move into their modules with the plugin layer (step 6), which gives a module's grammars to the registry.
+5. Images (IDE-146): `ditto-ide-images`, an editor module dittoCODE's program lists (a host embedding the code
+   editors keeps its own way with pictures), on the picture code Markdown shares (`ditto.ide.pictures`). Host: process views and the Doom bar test; the system's web view (HOST-WEBVIEW); Slang's render (IDE-83), HTML
    (IDE-145), images (IDE-146).
-6. Host: plugins (HOST-PLUGINS); the LSP-backed plugin kind; Makefile, shell, TS/JS, C, C++, Go, Java.
+6. Host: plugins (HOST-PLUGINS); the LSP-backed plugin kind; Makefile, shell, TS/JS, C, C++, Go, Java. Makefile and shell done
+   (`ditto-ide-makefile`, IDE-138), the pattern for a language coloured by a VS Code grammar: its grammar in its own
+   resources (`ditto/ide/grammars/<dir>`, named by `LanguageModule.grammars`, copied beside the native program with
+   the editor's), its files by name too (`Language.fileNames`), folded by indentation as VS Code folds a language with
+   no folding of its own (`IndentFolding`, with its `folding.markers`).

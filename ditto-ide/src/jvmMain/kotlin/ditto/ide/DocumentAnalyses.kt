@@ -13,7 +13,6 @@ import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
 import ditto.ide.code.kotlin.KotlinColouring
 import ditto.ide.code.rust.RustAnalyzer
-import ditto.ide.code.slang.Slangd
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope

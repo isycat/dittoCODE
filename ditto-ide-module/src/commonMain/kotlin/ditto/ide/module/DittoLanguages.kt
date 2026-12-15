@@ -2,10 +2,18 @@ package ditto.ide.module
 
 import ditto.ide.LanguageModule
 import ditto.ide.markdown.MarkdownModule
+import ditto.ide.slang.SlangModule
+import ditto.ide.makefile.MakefileModule
+import ditto.ide.shell.ShellModule
+import ditto.ide.go.GoModule
+import ditto.ide.java.JavaModule
+import ditto.ide.c.CModule
+import ditto.ide.cpp.CppModule
+import ditto.ide.typescript.TypeScriptModule
 
 /** The language modules dittoCODE is built with besides the editor's own (IDE-137), given to it as a program starts. */
 object DittoLanguages {
-    val modules: List<LanguageModule> = listOf(MarkdownModule)
+    val modules: List<LanguageModule> = listOf(SlangModule, MarkdownModule, MakefileModule, ShellModule, GoModule, JavaModule, CModule, CppModule, TypeScriptModule)
 
     /** Gives the editor [modules]: first thing as a program starts, before any language is read. */
     fun install() = LanguageModule.install(modules)

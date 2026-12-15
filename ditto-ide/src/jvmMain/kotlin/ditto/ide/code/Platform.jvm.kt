@@ -5,7 +5,7 @@ import toolkit.ui.spell.installSystem
 
 internal actual fun nanoTime(): Long = System.nanoTime()
 
-internal actual fun isIdentifierPart(c: Char): Boolean = Character.isJavaIdentifierPart(c)
+actual fun isIdentifierPart(c: Char): Boolean = Character.isJavaIdentifierPart(c)
 
 internal actual val systemClipboard: CodeClipboard = object : CodeClipboard {
     override var text: String?

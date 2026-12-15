@@ -1,8 +1,8 @@
 package ditto.ide.code
 
 import toolkit.files.filePath
-import ditto.ide.SlangDeclarationReader
-import ditto.ide.SlangIndex
+import ditto.ide.slang.SlangDeclarationReader
+import ditto.ide.slang.SlangIndex
 import ditto.ide.markdown.MarkdownLanguage
 import ditto.ide.yaml.YamlAnchors
 import java.nio.file.Files

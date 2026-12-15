@@ -96,4 +96,36 @@ class IdeOpeningTest {
         }
         window.close()
     }
+
+    @Test
+    fun aPictureOpensInTheImageViewerNotAsText() {
+        picture("photo.png", 320, 200)
+        val file = directory.resolve("photo.png")
+        val window = IdeTestWindow(directory)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
+            scene.frames(5)
+            ditto.ide.code.onUi { window.open(file) }
+            scene.renderUntil("the picture in front") { window.documents.front?.file == file.filePath }
+            assertTrue(window.documents.front is ditto.ide.images.ImageDocument, "shown as a picture: ${window.documents.front}")
+            scene.frames(3)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("image-viewer.png")) }
+        }
+        window.close()
+    }
+
+    @Test
+    fun aMakefileOpensAsAMakefileByItsName() {
+        val file = directory.resolve("Makefile")
+        file.writeText("# Build the tool.\nCC := gcc\n\n.PHONY: all\nall: tool\n\ntool: main.o\n\t$(CC) -o $@ $^\n")
+        val window = IdeTestWindow(directory)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
+            scene.frames(5)
+            ditto.ide.code.onUi { window.open(file) }
+            scene.renderUntil("the Makefile in front") { window.front?.file == file.filePath }
+            assertEquals("makefile", window.front?.editor?.language?.id, "read as a Makefile")
+            scene.frames(10)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("makefile.png")) }
+        }
+        window.close()
+    }
 }

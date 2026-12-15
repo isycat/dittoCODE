@@ -11,13 +11,12 @@ import kotlin.test.assertTrue
 
 /** An animated gif or webp in a markdown view plays: as it is drawn, its frames come one after another (IDE-12). */
 class AnimatedImageViewTest {
-    private val resources = Path.of(System.getProperty("user.dir")).resolve("src/jvmTest/resources")
 
     private fun coloursSeen(file: String): Set<String> {
         val theme = VsCodeThemes.fromSettings(Fixtures.editor.resolve("themes/green.vscode-settings.jsonc").readText(), "green", "test", install = null)
         val state = MarkdownViewState()
         val text = "![moving]($file)\n"
-        val scene = OffScreenScene(200, 100, 1f) { MarkdownView(text, theme, Modifier, base = resources.resolve("markdown").filePath, state = state) }
+        val scene = OffScreenScene(200, 100, 1f) { MarkdownView(text, theme, Modifier, base = Fixtures.editor.resolve("pictures").filePath, state = state) }
         val seen = LinkedHashSet<String>()
         try {
             var time = 0L

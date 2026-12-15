@@ -174,8 +174,8 @@ NOTICE file applies to them, as above.
 
 ---------------------------------------------------------
 Visual Studio Code 1.144 (microsoft/vscode) and vscode-textmate 9.3.2 (microsoft/vscode-textmate): the folding of a
-provider's ranges (syntaxRangeProvider), ported to ditto.ide.code.ProviderFolding, and the TextMate engine, ported
-to ditto.ide.textmate - MIT
+provider's ranges (syntaxRangeProvider) and by indentation (indentRangeProvider), ported to
+ditto.ide.code.ProviderFolding and IndentFolding, and the TextMate engine, ported to ditto.ide.textmate - MIT
 
 Copyright (c) 2015 - present Microsoft Corporation (vscode)
 Copyright (c) Microsoft Corporation (vscode-textmate)
@@ -413,7 +413,7 @@ SOFTWARE.
 ---------------------------------------------------------
 Slang (shader-slang/slang): its language server's formatting (source/slang/slang-language-server-auto-format.cpp:
 findClangFormatTool, extractFormattingExclusionRanges, formatSource), as its VS Code extension 2.0.10 runs it, ported to
-ditto.ide.code.languages.SlangFormat - Apache License 2.0 WITH LLVM-exception
+ditto.ide.slang.SlangFormat - Apache License 2.0 WITH LLVM-exception
 
 By the Slang authors.
 

@@ -35,7 +35,7 @@ jobs:
     natives:
         strategy:
             matrix:
-                runner: [ ubuntu-latest, windows-latest, macos-latest, macos-15-intel ]
+                runner: [ ubuntu-latest ]
         runs-on: ${{ matrix.runner }}
         permissions:
             contents: read
@@ -90,7 +90,7 @@ jobs:
     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
     publish:
         needs: natives
-        runs-on: macos-latest
+        runs-on: ubuntu-latest
         # Tests are not run again here: the commit must already have passed `build integrationTest` in the cloud.
         permissions:
             contents: read

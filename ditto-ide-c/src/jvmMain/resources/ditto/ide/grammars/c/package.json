@@ -1,0 +1,32 @@
+{
+  "name": "c",
+  "version": "10.0.0",
+  "publisher": "vscode",
+  "license": "MIT",
+  "contributes": {
+    "languages": [
+      {
+        "id": "c",
+        "aliases": [
+          "C",
+          "c"
+        ],
+        "extensions": [
+          ".c",
+          ".i"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "c",
+        "scopeName": "source.c",
+        "path": "./syntaxes/c.tmLanguage.json"
+      },
+      {
+        "scopeName": "source.c.platform",
+        "path": "./syntaxes/platform.tmLanguage.json"
+      }
+    ]
+  }
+}

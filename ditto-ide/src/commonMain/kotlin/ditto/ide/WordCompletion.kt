@@ -24,7 +24,7 @@ import toolkit.ui.EditorPopup
 
 /**
  * Completion of the word at the caret, working as Kotlin's and Rust's do, for a language whose names its own reading
- * finds: Slang's ([SlangCompletions]), YAML's aliases ([ditto.ide.yaml.YamlAnchors]). [offers] gives, for the text and
+ * finds: Slang's (its module's), YAML's aliases ([ditto.ide.yaml.YamlAnchors]). [offers] gives, for the text and
  * the caret's offset, where the word starts and what completes it; [opens] the characters that, typed, open it; [part]
  * those a word holds. ↑↓ choose, Enter or Tab completes, Esc closes, Ctrl+Space opens.
  */
@@ -133,18 +133,6 @@ class WordCompletion(
     }
 
     companion object {
-        /**
-         * Slang's completion: its names, its modules', and after a dot the members of what is before it; none in a
-         * comment or a string ([quiet]).
-         */
-        fun slang(editor: CodeEditor, quiet: (String, Int) -> Boolean, symbols: () -> List<SlangSymbol>): WordCompletion = WordCompletion(
-            editor, opens = { SlangSyntax.isIdentifierStart(it) || it == '.' }, part = SlangSyntax::isIdentifierPart,
-        ) { text, offset ->
-            // Already ordered and matched by what was typed, as Slang's own completion has them.
-            if (quiet(text, offset)) null
-            else SlangCompletions.typed(text, offset).first to SlangCompletions.at(text, offset, symbols()).map { CompletionItem(it.text, mark(it.kind), tint(it.kind), it.detail) }
-        }
-
         /** YAML's: after `*`, the anchors before it in its document. */
         fun yamlAliases(editor: CodeEditor): WordCompletion = WordCompletion(
             editor, opens = { it == '*' }, part = ditto.ide.yaml.YamlAnchors::isNamePart,
@@ -153,22 +141,5 @@ class WordCompletion(
         }
 
         private val ANCHOR = Color(0xFF8AB4FF)
-
-        private fun mark(kind: SlangSymbolKind?): String = when (kind) {
-            SlangSymbolKind.TYPE -> "t"
-            SlangSymbolKind.FUNCTION -> "f"
-            SlangSymbolKind.FIELD -> "p"
-            SlangSymbolKind.VARIABLE -> "v"
-            SlangSymbolKind.CONSTANT -> "c"
-            null -> "k"
-        }
-
-        private fun tint(kind: SlangSymbolKind?): Color = when (kind) {
-            SlangSymbolKind.TYPE -> Color(0xFF6FD0C5)
-            SlangSymbolKind.FUNCTION -> Color(0xFFE5B567)
-            SlangSymbolKind.FIELD, SlangSymbolKind.VARIABLE -> Color(0xFF8AB4FF)
-            SlangSymbolKind.CONSTANT -> Color(0xFFC792EA)
-            null -> Color(0xFFA3A7B3)
-        }
     }
 }

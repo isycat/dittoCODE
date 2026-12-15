@@ -30,6 +30,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":ditto-ide-module"))
+            // Its image viewer, which a host embedding the code editors does not get.
+            api(project(":ditto-ide-images"))
             api(libs.editor.module.host)
             api(libs.toolkit.app.shell)
         }
@@ -58,7 +60,8 @@ interface BesideOperations {
     @get:javax.inject.Inject val files: FileSystemOperations
     @get:javax.inject.Inject val archives: ArchiveOperations
 }
-val ideFiles = rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")
+// The editor's files beside the program (ditto/ide: grammars, themes, notices), its own and each language module's.
+val ideFiles = rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
     binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>().configureEach {
         val executable = this
@@ -68,7 +71,7 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
             val files = ideFiles
             val operations = objects.newInstance<BesideOperations>()
             inputs.files(symbolsFont)
-            inputs.dir(files)
+            inputs.files(files)
             doLast {
                 operations.files.sync {
                     from(files)

@@ -142,8 +142,8 @@ class Grammars private constructor(private val entries: Map<String, Entry>, priv
         private const val ROOT = "grammars/"
 
         override fun extensions(): List<Extension> {
-            val index = Bundled.text(ROOT + "index.txt")?.lines().orEmpty().filter { it.isNotBlank() }
-            return index.map { directory ->
+            val index = Bundled.text(ROOT + "index.txt")?.lines().orEmpty().filter { it.isNotBlank() } + ditto.ide.LanguageModule.all.flatMap { it.grammars }
+            return index.distinct().map { directory ->
                 object : Extension {
                     override fun manifest() = text("$directory/package.json")!!
                     override fun has(path: String) = Bundled.has(ROOT + "$directory/" + clean(path))

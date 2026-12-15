@@ -36,7 +36,7 @@ import toolkit.ui.EditorPopup
  */
 class RustCompletion(private val editor: CodeEditor, private val document: CodeDocument, private val scope: CoroutineScope) {
     /** Completion open at the caret: the offers that match the word, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<RustAnalyzer.Completion>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    class Open(val offers: List<ditto.ide.lsp.Completion>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -77,7 +77,7 @@ class RustCompletion(private val editor: CodeEditor, private val document: CodeD
      * Puts [offer] in place of the typed part of the word, or of the whole word with [wholeWord], once rust-analyzer has
      * said what else it brings (an item's `use` line); nothing where the text changed meanwhile.
      */
-    fun accept(offer: RustAnalyzer.Completion, wholeWord: Boolean = false): Job? {
+    fun accept(offer: ditto.ide.lsp.Completion, wholeWord: Boolean = false): Job? {
         val now = open ?: return null
         val server = RustAnalyzer.running(document.file)
         if (offer.item?.get("data") == null || offer.extraEdits.isNotEmpty() || server == null) {
@@ -92,7 +92,7 @@ class RustCompletion(private val editor: CodeEditor, private val document: CodeD
         }.also { asking = it }
     }
 
-    private fun put(now: Open, offer: RustAnalyzer.Completion, wholeWord: Boolean) {
+    private fun put(now: Open, offer: ditto.ide.lsp.Completion, wholeWord: Boolean) {
         val caret = editor.primary.caret
         val from = minOf(now.starts, offer.from?.takeIf { it.line == caret.line } ?: now.starts)
         val line = editor.buffer.line(caret.line)

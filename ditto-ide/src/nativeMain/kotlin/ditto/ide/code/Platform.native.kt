@@ -11,7 +11,7 @@ internal actual fun nanoTime(): Long = started.elapsedNow().inWholeNanoseconds
 
 // Java's Character.isJavaIdentifierPart(char) by the same general categories: letters, currency symbols, connecting
 // punctuation, digits, letter numbers, combining and non-spacing marks, and the characters Java ignores in identifiers.
-internal actual fun isIdentifierPart(c: Char): Boolean = when (c.category) {
+actual fun isIdentifierPart(c: Char): Boolean = when (c.category) {
     CharCategory.UPPERCASE_LETTER, CharCategory.LOWERCASE_LETTER, CharCategory.TITLECASE_LETTER, CharCategory.MODIFIER_LETTER,
     CharCategory.OTHER_LETTER, CharCategory.CURRENCY_SYMBOL, CharCategory.CONNECTOR_PUNCTUATION, CharCategory.DECIMAL_DIGIT_NUMBER,
     CharCategory.LETTER_NUMBER, CharCategory.COMBINING_SPACING_MARK, CharCategory.NON_SPACING_MARK, CharCategory.FORMAT -> true

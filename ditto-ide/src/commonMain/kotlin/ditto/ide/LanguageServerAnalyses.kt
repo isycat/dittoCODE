@@ -12,7 +12,6 @@ import ditto.ide.code.CodeMark
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
 import ditto.ide.code.rust.RustAnalyzer
-import ditto.ide.code.slang.Slangd
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -253,7 +252,7 @@ internal class RustDocumentAnalysis(
     override val macroExpansionShown: MacroExpansion? get() = expansion.shown?.expansion
 
     override val structure: suspend () -> List<StructureNode> = {
-        fun node(outline: RustAnalyzer.Server.Outline): StructureNode {
+        fun node(outline: ditto.ide.lsp.Outline): StructureNode {
             val (mark, tint) = rustMark(outline.kind)
             // A function's detail is its signature, `fn(side: u32) -> u32`: shown after its name as `(side: u32) -> u32`; a field's, its type.
             val detail = outline.detail?.removePrefix("pub ")?.let { if (it.startsWith("fn(")) it.removePrefix("fn") else ": $it" }
@@ -283,7 +282,7 @@ internal class RustDocumentAnalysis(
     }
 
     // [spans] as the uses list shows them, in each file's text as rust-analyzer has it: an open file's as edited, another's as on disk.
-    private fun usagesOf(name: String, spans: List<RustAnalyzer.Span>): Usages {
+    private fun usagesOf(name: String, spans: List<ditto.ide.lsp.Span>): Usages {
         val texts = spans.map { it.file }.distinct().associateWith { file ->
             documents.documents.firstOrNull { it.file == file }?.editor?.text
                 ?: Disk.text(file)
@@ -326,75 +325,6 @@ internal fun rustMark(kind: Int): Pair<String, androidx.compose.ui.graphics.Colo
     2, 3, 4 -> "m" to androidx.compose.ui.graphics.Color(0xFF6FD0C5) // module, namespace, package
     19 -> "i" to androidx.compose.ui.graphics.Color(0xFF6FD0C5) // object: an impl block
     else -> "·" to androidx.compose.ui.graphics.Color(0xFFA3A7B3)
-}
-
-/**
- * Slang's problems, as slangd (shipped with dittoCODE) publishes them for the project, as VS Code's Slang extension
- * shows them; and its names and its imported modules', completed and gone to as the shader's own index reads them.
- */
-internal class SlangDocumentAnalysis(
-    private val document: CodeDocument,
-    private val documents: CodeDocuments,
-    private val marks: DocumentMarks,
-) : WordsAnalysis(WordCompletion.slang(document.editor, documents.slang::inCommentOrString) { documents.slang.visible(document.file, document.editor.text) }) {
-    private val editor: CodeEditor = document.editor
-
-    /** The declaration of the Slang name at [place]: in the shader, or in a module it imports. */
-    private fun definition(place: Place): SlangSymbol? {
-        val text = editor.text
-        return SlangCompletions.definition(text, editor.buffer.offsetOf(place), documents.slang.visible(document.file, text))
-    }
-
-    /** Goes to where the Slang name at a place is declared: here, or in the module that declares it. */
-    override val goToDefinition: (Place) -> Unit get() = goTo@{ place ->
-        val found = definition(place) ?: return@goTo
-        val from = documents.navigation.here()
-        val target = found.file?.let { if (it == document.file) document else documents.openFile(it) ?: return@goTo } ?: document
-        target.editor.selectOne(target.editor.buffer.placeOf(found.at.coerceIn(0, target.editor.buffer.length)))
-        target.editor.reveal(centre = true)
-        documents.navigation.jumped(from)
-    }
-
-    override val linkable: suspend (Place) -> Boolean get() = { place -> definition(place) != null }
-
-    @Composable
-    override fun Run() {
-        RunCompletion()
-        LaunchedEffect(editor, document.file) {
-            val file = document.file
-            var said: String? = null
-            // A server that stops is started again, and the shader opened on it again, with its text as it is then.
-            while (true) {
-                val server = Slangd.start(documents.host.root) ?: return@LaunchedEffect
-                if (server.started()) {
-                    server.opened(file, editor.text)
-                    val listening = editor.buffer.listen { change -> server.changed(file, change) }
-                    try {
-                        coroutineScope {
-                            val showing = launch {
-                                server.problems(file).collect { found ->
-                                    val buffer = editor.buffer
-                                    marks.problems = ditto.ide.code.anchoredMarks(found.map { CodeMark(buffer.clamp(it.start), buffer.clamp(it.end), it.error, it.message) })
-                                    document.hasErrors = found.any { it.error }
-                                }
-                            }
-                            server.ended()
-                            showing.cancel()
-                        }
-                    } finally {
-                        listening.close()
-                        server.closed(file)
-                        marks.problems = ditto.ide.code.Anchored.none()
-                        document.hasErrors = false
-                    }
-                }
-                val why = server.ended()
-                if (why != said) documents.log.warning("Slang checks of ${document.name} are off: $why")
-                said = why
-                delay(Slangd.RETRY_MILLIS)
-            }
-        }
-    }
 }
 
 // Where each line of a text starts.

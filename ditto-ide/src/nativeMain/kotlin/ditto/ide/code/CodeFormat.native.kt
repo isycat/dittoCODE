@@ -11,7 +11,7 @@ private val formatters = SharedMap<Language, JvmFormatter>()
 private val made = SharedSet<String>()
 
 // ktlint, rustfmt, clang-format and Taplo run in the JVM the program starts inside itself, as the JVM program runs them.
-internal actual fun jvmFormatter(language: Language, name: String): CodeFormat.Formatter? =
+actual fun jvmFormatter(language: Language, name: String): CodeFormat.Formatter? =
     formats?.let { service -> formatters.getOrPut(language) { made.add(name); JvmFormatter(it, name, service) } }
 
 /**

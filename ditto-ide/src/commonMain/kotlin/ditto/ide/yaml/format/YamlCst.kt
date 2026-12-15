@@ -233,11 +233,26 @@ internal class YamlLexer(private val buffer: String, private val emit: (String) 
         return offset
     }
 
-    private fun getLine(): String {
-        var end = buffer.indexOf('\n', pos)
-        if (end == -1) return buffer.substring(pos)
+    // The first line break at or after pos, once found: -1 where there is none (none follows either).
+    private var lineBreak = -2
+
+    // The rest of the line from pos, read in place: a copy of it at every token made a long line quadratic (a 100 000-deep
+    // flow collection on one line took a minute natively, IDE-131).
+    private fun getLine(): CharSequence {
+        // The line's break is found once, not again for each of its tokens.
+        if (lineBreak != -1 && lineBreak < pos) lineBreak = buffer.indexOf('\n', pos)
+        var end = lineBreak
+        if (end == -1) return LineRest(buffer, pos, buffer.length)
         if (at(end - 1) == '\r') end -= 1
-        return buffer.substring(pos, maxOf(pos, end))
+        return LineRest(buffer, pos, maxOf(pos, end))
+    }
+
+    /** [text] from [start] to [end], without a copy. */
+    private class LineRest(private val text: String, private val start: Int, private val end: Int) : CharSequence {
+        override val length: Int get() = end - start
+        override fun get(index: Int): Char = text[start + index]
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = LineRest(text, start + startIndex, start + endIndex)
+        override fun toString(): String = text.substring(start, end)
     }
 
     private fun parseNext(next: State): State = when (next) {
@@ -255,7 +270,7 @@ internal class YamlLexer(private val buffer: String, private val emit: (String) 
         var line = getLine()
         if (line.startsWith(Cst.BOM)) {
             pushCount(1)
-            line = line.substring(1)
+            line = line.subSequence(1, line.length)
         }
         if (line.startsWith("%")) {
             var dirEnd = line.length
