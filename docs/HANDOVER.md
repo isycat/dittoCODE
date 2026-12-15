@@ -99,10 +99,10 @@ The owner owns the product. She judges only what she runs: the exe installed on 
   analysed them; up-to-date cached, use `--rerun`). `smokeRustAnalyzer`, `smokeSlangd` check the bundled servers.
 - The package carries a class cache (AOT) trained on a start with `<repo dir> <Main.kt>`. A copied image loses the
   cache unless copied with `cp -a` (modified times).
-- CI is not off, only GitHub Actions is (the owner, 12-15: no minutes). Unit and integration tests run as always, in the cloud.
-  Every job is gated by the repository variable `ACTIONS_MINUTES` (unset: skipped; `true`: all on, should minutes ever
-  come). Linux builds and tests run in the cloud (`./gradlew productFree build integrationTest`, "dittoCODE" environment);
-  Windows is checked on her PC (install watcher). With Actions off, publish.yml is off too.
+- CI: the owner has no Actions minutes (12-15). The workflows are kept: Linux jobs stay as they were (starved of minutes),
+  Windows and macOS jobs and matrix entries are commented out or gated by `ACTIONS_MINUTES` (set it `true` and restore
+  them if minutes come). Unit and integration tests run as always in the cloud (`./gradlew productFree build
+  integrationTest`, "dittoCODE" environment); Windows is checked on her PC (install watcher).
 - Kotlin/Native native test failures in CI show `AssertionError at null:-1` with no message: put a message in each
   assertion or reproduce locally.
 

@@ -17,8 +17,6 @@ on:
 
 jobs:
     build:
-        # Off while the owner has no Actions minutes: set the repository variable ACTIONS_MINUTES to true to turn every job on.
-        if: ${{ vars.ACTIONS_MINUTES == 'true' }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -62,12 +60,12 @@ jobs:
 
     # The rust-analyzer the packaged dittoCODE ships, run on each system it ships for (it is fetched per system).
     shipped-rust-analyzer:
-        # Off while the owner has no Actions minutes: set the repository variable ACTIONS_MINUTES to true to turn every job on.
-        if: ${{ vars.ACTIONS_MINUTES == 'true' }}
         strategy:
             fail-fast: false
             matrix:
-                os: [ ubuntu-latest, windows-latest, macos-latest ]
+                # Windows and macOS are off while the owner has no Actions minutes: restore the commented entries (or set repository variable ACTIONS_MINUTES = true where a job is gated by it).
+                # os: [ ubuntu-latest, windows-latest, macos-latest ]
+                os: [ ubuntu-latest ]
         runs-on: ${{ matrix.os }}
         permissions:
             contents: read
