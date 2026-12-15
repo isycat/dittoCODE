@@ -2,7 +2,7 @@
 # program (ditto-ide.exe, the native dittoCODE) and records which commit is installed. docs/HANDOVER.md, section 6.
 #
 # Started from any Claude Code session with -Start, it runs outside that session's process tree and lives as long as
-# the Claude app it was started under: it enters a kill-on-close job (16 GB; normal priority and 50% of the processor
+# the Claude app it was started under: it enters a kill-on-close job (14 GB; normal priority and 50% of the processor
 # while she is away, Below Normal and 25% while she has used the PC in the last 10 minutes, Below Normal and 20% while
 # a game runs) before it starts anything, and when the app's process ends it exits and Windows ends everything in the job.
 # A build starts at once whatever she does, its packaging's class cache start (ditto-ide --off-screen --timed) with it;
@@ -71,7 +71,7 @@ if ($Start) {
     "started watcher $w, tied to the Claude app's process $SessionPid"; exit 0
 }
 New-Item -ItemType Directory -Force $State, $logs, $Install | Out-Null
-[JobHost]::Enter(16GB, 50, $log)
+[JobHost]::Enter(14GB, 50, $log)
 function Say([string]$t) { [JobHost]::Log($t) }
 Say "watcher $PID in its job, tied to the Claude app's process $SessionPid"
 [JobHost]::OutsideCpu() | Out-Null
@@ -192,7 +192,7 @@ function Desktop {
     $d
 }
 
-$gradle = "$Checkout\gradlew.bat --no-daemon --max-workers=8 `"-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC`" -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false -I $Checkout\scripts\task-times.init.gradle --project-dir $Checkout"
+$gradle = "$Checkout\gradlew.bat --no-daemon --max-workers=8 `"-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC -XX:G1PeriodicGCInterval=5000 -XX:MaxHeapFreeRatio=30`" -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false -I $Checkout\scripts\task-times.init.gradle --project-dir $Checkout"
 
 # Puts a built exe in the install directory; the running one (hers may be open) is moved aside, not overwritten.
 function Place-One([string]$srcPath, [string]$name) {

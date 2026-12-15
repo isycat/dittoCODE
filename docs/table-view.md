@@ -62,3 +62,46 @@ column to every record 1.6 s off the UI thread (about 0.2 s on it), delete one 1
 its lines, so its undo step holds that text twice.
 
 Later: column summaries as Data Wrangler, hiding and moving columns, transposing.
+
+## Filters, sorts and search, for the view or for the file (IDE-165)
+
+12-15: "proper table view: complex filtering and sorting: both temporary and applyable. searchable etc".
+
+What the best do (12-15):
+
+- Excel: an autofilter per column: a list of the column's values with their checkboxes, searchable, "Select all";
+  conditions (equals, does not equal, begins with, ends with, contains, does not contain, greater, less, between, top
+  10, above average), two joined by And or Or; `*` and `?` wildcards. Filters on several columns all apply. A filtered
+  column's button shows a funnel. Sort and filter change the view only; deleting the visible rows of a filtered range
+  deletes only those, so "filter, then delete what shows" is how rows are taken out. Sorting rewrites the sheet.
+- IntelliJ's data editor: a local filter per column from its header (values from a list, or typed), quick filters from
+  a cell's menu ("Filter by this value", "Not this value"), one action clearing every column's filter, Ctrl+F row
+  search, sort by several columns from the headers. The view's order is never written back.
+- Data Wrangler: Viewing mode filters and sorts the view only (per column: value list, conditions, sort);
+  Editing mode turns each step into code, and nothing is written until the person exports.
+- Rainbow CSV: RBQL, a SQL-like query (`select * where a3 > 10 order by a1`) over the file, its result a new file.
+
+What "good" means here:
+
+1. Every filter and sort is the view's alone until the person writes it: the file and its undo history are not
+   touched by looking.
+2. Written on request, as one undo step that also brings the view back as it was: "Sort the file as shown" (every
+   record, the filtered ones too, in the sort's order), "Delete the rows filtered out" (the file keeps the rows that
+   show, in its own order), and both at once. The header stays first. After writing, the view shows the file as it now
+   is, with nothing left to filter or sort. Under 2 s for 1 M rows, off the UI thread.
+3. Typed filters, in the filter row as now (no new chrome): plain text contains; `=`, `!=`, `>`, `<`, `>=`, `<=`;
+   `!text` does not contain; `^text` begins with, `text$` ends with; `*` and `?` wildcards over the whole value;
+   `/regex/`; `a..b` between (numbers where both are, else text); `=` alone empty, `!=` alone not empty; conditions
+   joined by `&` (and) and `|` (or, binding looser), quotes for a literal. A bad one says why in the field's tip, and
+   filters nothing.
+4. Value filters as Excel's: from a column's header (right-click, or the funnel shown on a filtered or hovered column),
+   a list of its distinct values with their counts in the rows the other columns' filters let through, searchable,
+   with Select all and Clear; the list of 100 k distinct values opens in under 0.5 s and scrolls at frame rate.
+5. Quick filters from a cell's right-click: show only rows with this value, hide rows with this value; and Clear the
+   column's filter, Clear every filter.
+6. A filtered column's header shows a funnel in the accent colour, as a sorted one shows its arrow; the status line
+   says "N of M rows".
+7. Search: Find (Ctrl+F) as now; the value list searchable; the filter row's text kept per column while the table is
+   open, put back on undoing a write.
+8. Speed: filtering 1 M rows by a compound condition under 1 s off the UI thread, typing in a filter never holding a
+   frame; no change to scrolling, opening or editing times measured for IDE-36.
