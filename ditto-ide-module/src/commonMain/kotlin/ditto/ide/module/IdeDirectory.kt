@@ -62,10 +62,13 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
         context.keep(file)
     }
 
-    /** Opens the README.md at the directory's root as a preview, where it has one and nothing is open, as VS Code and IntelliJ IDEA do. */
+    /**
+     * Opens the README.md at the directory's root as a preview, where it has one and nothing is open, as VS Code and
+     * IntelliJ IDEA do: rendered whole, to be read.
+     */
     fun previewReadme() {
         if (context.documentInFront != null || code.tabs.isNotEmpty()) return
-        readmeOf(dir)?.let(::preview)
+        readmeOf(dir)?.let { code.preview(it, read = true) }
     }
 
     /**

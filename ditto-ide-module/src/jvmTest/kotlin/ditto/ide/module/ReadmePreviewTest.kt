@@ -10,6 +10,7 @@ import kotlin.io.path.writeText
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** A directory opens with the README.md at its root in a preview tab, which the next file opened takes (IDE-14, ux-standards W13). */
@@ -40,6 +41,17 @@ class ReadmePreviewTest {
         assertTrue(workspace.previews(readme), "a preview tab, its name in italics")
         assertEquals(readme, workspace.front)
         assertTrue(!readme.takesKeys, "the keyboard stays where it was, as a click in the file pane leaves it")
+        val modes = assertNotNull(readme.modes)
+        assertEquals(com.isycat.editormodule.ui.DocumentMode.View(assertNotNull(modes.preview)), modes.mode, "rendered whole, to be read")
+    }
+
+    @Test
+    fun aReadmeOpenedByThePersonShowsAsAnyMarkdownDoes() {
+        write("README.md", "# A game\n")
+        val workspace = DirectoryHost(directory).also { host = it }
+        workspace.files.preview(directory.resolve("README.md").filePath)
+        val modes = assertNotNull(workspace.tabs.single().modes)
+        assertTrue(modes.mode != com.isycat.editormodule.ui.DocumentMode.View(assertNotNull(modes.preview)), "a click opens it as Markdown opens")
     }
 
     @Test
