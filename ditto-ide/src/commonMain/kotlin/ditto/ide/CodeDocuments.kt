@@ -200,10 +200,18 @@ class CodeDocument internal constructor(
             val language = editor.language
             if (language !== modesLanguage) {
                 modesLanguage = language
-                madeModes = LanguageModule.of(language)?.modes(this)
+                madeModes = LanguageModule.of(language)?.modes(this)?.also { made ->
+                    if (startsInPreview) made.preview?.let { made.choose(com.isycat.editormodule.ui.DocumentMode.View(it)) }
+                }
             }
             return madeModes
         }
+
+    /**
+     * Whether its [modes] start in their preview view, where they have one (a README opened for the person, to be read):
+     * said before they are made, where they are first read, so the choice is made in the snapshot that makes them.
+     */
+    var startsInPreview: Boolean = false
     private var modesLanguage: Language? = null
     private var madeModes: com.isycat.editormodule.ui.DocumentModes? = null
 
