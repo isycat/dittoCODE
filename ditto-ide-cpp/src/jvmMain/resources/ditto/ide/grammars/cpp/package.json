@@ -1,0 +1,58 @@
+{
+  "name": "cpp",
+  "version": "10.0.0",
+  "publisher": "vscode",
+  "license": "MIT",
+  "contributes": {
+    "languages": [
+      {
+        "id": "cpp",
+        "aliases": [
+          "C++",
+          "Cpp",
+          "cpp"
+        ],
+        "extensions": [
+          ".cpp",
+          ".cppm",
+          ".cc",
+          ".ccm",
+          ".cxx",
+          ".cxxm",
+          ".c++",
+          ".c++m",
+          ".hpp",
+          ".hh",
+          ".hxx",
+          ".h++",
+          ".h",
+          ".ii",
+          ".ino",
+          ".inl",
+          ".ipp",
+          ".ixx",
+          ".mpp",
+          ".mxx",
+          ".tpp",
+          ".txx"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "cpp",
+        "scopeName": "source.cpp.embedded.macro",
+        "path": "./syntaxes/cpp.embedded.macro.tmLanguage.json"
+      },
+      {
+        "language": "cpp",
+        "scopeName": "source.cpp",
+        "path": "./syntaxes/cpp.tmLanguage.json"
+      },
+      {
+        "scopeName": "source.c.platform",
+        "path": "./syntaxes/platform.tmLanguage.json"
+      }
+    ]
+  }
+}

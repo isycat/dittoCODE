@@ -316,15 +316,15 @@ blocks, lands and is built.
 - id: IDE-142
   title: C++ language module
   area: ide
-  status: open
-  owner: unassigned
+  status: in-progress
+  owner: 'language modules thread (IDE-139..144)'
   priority: P1
   difficulty: 3
   model: sonnet
   deps: IDE-137
   spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (12-14). A language module on IDE-137''s API: .cpp, .cc, .cxx, .hpp, .hh, .hxx; clangd, clang-format. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a C++ file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+  progress: '12-15: ditto-ide-cpp: .cpp, .cc, .cxx, .hpp, .hh, .hxx, .h and the rest of VS Code''s C++ extensions; VS Code''s C++ grammar in the module''s own resources; folds as clangd folds (ClangdFolding). Tests. clangd and clang-format come with the language-server-backed module kind (other language modules thread), not wired here. Next: her installed exe.'
 - id: IDE-143
   title: Go language module
   area: ide

@@ -39,6 +39,7 @@ kotlin {
             api(project(":ditto-ide-go"))
             api(project(":ditto-ide-java"))
             api(project(":ditto-ide-c"))
+            api(project(":ditto-ide-cpp"))
             api(libs.editor.module.api.ui)
             implementation(libs.kotlinx.coroutines.core)
         }
