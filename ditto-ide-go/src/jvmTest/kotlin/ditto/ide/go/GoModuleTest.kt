@@ -25,7 +25,7 @@ class GoModuleTest {
     @Test
     fun filesAreFoundByTheirExtensionsAndNames() {
         assertSame(GoModule, LanguageModule.of(GoLanguage), "found on the class path, as a JVM finds modules")
-        for (name in listOf("main.go", "src/server/handler.go")) assertSame(GoLanguage, Language.forFile(name), name)
+        for (name in listOf("main.go", "src/server/handler.go", "go.mod", "app/go.work")) assertSame(GoLanguage, Language.forFile(name), name)
         assertSame(Language.PLAIN, Language.forFile("main.go.txt"), "a whole extension, not a part of one")
     }
 

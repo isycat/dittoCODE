@@ -11,6 +11,8 @@ import ditto.ide.code.languages.KeyGrammars
  * indented with tabs as gofmt writes it, folded by indentation and by `// region` markers.
  */
 object GoLanguage : Language("go", "Go", "go") {
+    // The module files too (`go.mod`, `go.work`): `//` comments and `require ( ... )` blocks, which the Go grammar reads as it can.
+    override val fileNames: List<String> get() = listOf("go.mod", "go.work")
     override val quotes: String get() = "\"'`"
     override val indent: String get() = "\t"
     override val folding: IndentFolding = IndentFolding(markers = Regex("^\\s*//\\s*#?region\\b") to Regex("^\\s*//\\s*#?endregion\\b"))
