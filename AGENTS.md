@@ -26,11 +26,11 @@ These rules apply to every change, by people and agents alike. Read this file be
 - All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
   branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
 - The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...),
-  then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container. The workflows stay as they
-  are: the owner has no GitHub Actions minutes (12-15), so the Linux jobs are starved of them and the Windows and macOS
-  jobs and matrix entries are commented out or gated by the repository variable `ACTIONS_MINUTES` (set it to `true`
-  and restore them if minutes ever come). Windows is checked on her PC. Never dispatch a workflow, and never add a
-  Windows or macOS job.
+  then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container. GitHub Actions is for
+  publishing, not for development work, CI or general runs (the owner, 12-15; she also has no minutes): `build.yml` is
+  started by hand only. Windows is checked on her PC. Never dispatch a workflow except to publish, and never add a
+  workflow that runs on a push or pull request. The Windows and macOS parts of publishing are off (commented out or
+  gated by the repository variable `ACTIONS_MINUTES`) until minutes exist.
 - Before every push that touches Kotlin, run `./gradlew :ditto-ide:compileCommonMainKotlinMetadata` (and
   `:ditto-ide-module:compileCommonMainKotlinMetadata` where that module changed), online, not `--offline`. The JVM and
   linuxX64 compiles pass on JVM- or native-only API in `commonMain` (`MatchGroup.range`, `java.*`, a target's own

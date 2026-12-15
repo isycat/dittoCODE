@@ -136,18 +136,8 @@ jobs:
                   path: natives
                   merge-multiple: true
 
-            - name: Build passed on this commit
-              env:
-                  GH_TOKEN: ${{ github.token }}
-              run: |
-                  SHA=$(git rev-parse HEAD)
-                  # By each run's conclusion: the API's status=success filter missed a passed run (dittoCODE 7533e07, 12-11).
-                  PASSED=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$SHA&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
-                  if [ "$PASSED" = "0" ]; then
-                    echo "::error::Build (build.yml) has not passed on $SHA; publish only a commit it passed on"
-                    exit 1
-                  fi
-                  echo "Build passed on $SHA"
+            # No Actions run gates a publish: the commit was built and tested in a Claude cloud container (`./gradlew productFree
+            # build integrationTest`), and the checks below make the publication all or nothing.
 
             # All or nothing: every artifact of every target is built and checked in a local stage before the first byte is
             # uploaded, and the repository is checked after it. A version the repository has half of cannot be published
