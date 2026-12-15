@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-164 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-165 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,20 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-165
+  title: 'CSV and TSV tables: compound filters, value lists, and sorts and filters written to the file'
+  area: ide
+  status: in-progress
+  owner: 'CSV table view thread (12-15)'
+  priority: P1
+  roadmap: P2 IDE (code editors)
+  difficulty: 4
+  model: opus
+  deps: IDE-162
+  files: 'ditto-ide-csv'
+  spec: '"proper table view: complex filtering and sorting: both temporary and applyable. searchable etc" (12-15). The bar against Excel, IntelliJ''s data editor, Data Wrangler and Rainbow CSV is docs/table-view.md, section IDE-165: filters and sorts are the view''s until written; written on request as one undo step (sort the file as shown, delete the rows filtered out, or both); typed compound filters in the filter row (and, or, not, begins, ends, wildcards, regex, between, empty); Excel''s value list per column, searchable, with counts; quick filters from a cell; a funnel on filtered columns. Same look, no new bars.'
+  accept: 'Her installed exe: a 100 k-row CSV filtered by a typed compound condition and by a value list, sorted by two columns, then written to the file (sort and delete filtered) as one undo step; undo puts file and view back. Measured on 1 M rows: filter under 1 s, value list under 0.5 s, write under 2 s, all off the UI thread.'
+  progress: '12-15: row added; the bar written (docs/table-view.md).'
 - id: IDE-155
   title: Opening a directory whose README has pictures holds a frame for over a second on Windows
   area: ide
