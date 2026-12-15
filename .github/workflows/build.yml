@@ -16,6 +16,12 @@ on:
             - "**.md"
             - "LICENSE"
 
+# A newer push to the same branch replaces a run still waiting or going: every system's runners check the newest commit,
+# which holds the older ones, instead of queueing behind each push (12-15: seven runs waited on the macOS runners).
+concurrency:
+    group: build-${{ github.ref }}
+    cancel-in-progress: true
+
 jobs:
     build:
         # Every system dittoCODE runs on: a bug of one system's code shows only there. A job builds and tests the JVM and
