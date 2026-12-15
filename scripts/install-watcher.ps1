@@ -60,7 +60,9 @@ if (-not $SessionPid) {
     if (-not $SessionPid) { throw 'no claude.exe above this process: the watcher runs only under the Claude app' }
 }
 $session = Get-Process -Id $SessionPid; $null = $session.Handle
-$mutex = New-Object Threading.Mutex($false, 'Local\ditto-install-watcher')
+# One watcher per state directory: the real one's name is fixed, a test's (scripts/test-watcher-lifetime.ps1) has its own.
+$mutexName = if ($State -eq 'D:\w\zz-scratch\installs') { 'Local\ditto-install-watcher' } else { 'Local\ditto-install-watcher-' + ($State.ToLowerInvariant().GetHashCode().ToString('x')) }
+$mutex = New-Object Threading.Mutex($false, $mutexName)
 if (-not $mutex.WaitOne(0)) { if ($Start) { 'a watcher already runs'; exit 0 }; throw 'a watcher already runs' }
 Add-Type -Path "$PSScriptRoot\install-watcher.cs"
 if ($Start) {
