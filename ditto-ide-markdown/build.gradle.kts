@@ -50,6 +50,8 @@ kotlin {
             implementation("org.junit.platform:junit-platform-launcher")
             runtimeOnly(libs.skiko.windows)
             runtimeOnly(libs.skiko.linux)
+            runtimeOnly(libs.skiko.macos.x64)
+            runtimeOnly(libs.skiko.macos.arm64)
         }
     }
 }
