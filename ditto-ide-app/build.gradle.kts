@@ -371,17 +371,24 @@ dependencies {
 }
 
 val nativeImage by tasks.registering(Sync::class) {
-    description = "Gathers the native dittoCODE's app directory."
+    description = "Gathers the native dittoCODE's app directory (on macOS its bundle, ditto-ide.app)."
     group = "distribution"
     // Kotlin's analysis, the Gradle model and the tools on the JVM run in a JVM the program starts inside itself (the
     // module bridge): the JVM program's app directory and Java runtime as jpackage laid them out, whose launcher's .cfg
     // names the jars and the Java options (ditto.ide.jvmPart, the host's JvmBeside); the single-file packaging adds the app's own options there.
     val image = packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() }
     val appDirectory = ditto.gradle.Packaging.APP_DIRECTORY
-    val runtimeDirectory = if (System.getProperty("os.name").startsWith("Windows")) "runtime" else "lib/runtime"
-    from(image.map { it.dir(appDirectory) }) { into(appDirectory) }
-    from(image.map { it.dir(runtimeDirectory) }) { into(runtimeDirectory) }
-    if (System.getProperty("os.name").startsWith("Windows")) {
+    val os = System.getProperty("os.name")
+    val windows = os.startsWith("Windows")
+    val mac = os.startsWith("Mac")
+    // On macOS the program is the JVM program's bundle (its Info.plist, icon and identifier) with the native executable
+    // as its launcher, Contents/MacOS/ditto-ide: what Finder and the Dock show and start.
+    val bundle = if (mac) "${ditto.gradle.Packaging.image("ditto-ide")}/" else ""
+    val runtimeDirectory = if (windows) "runtime" else if (mac) "Contents/runtime" else "lib/runtime"
+    from(image.map { it.dir(appDirectory) }) { into("$bundle$appDirectory") }
+    from(image.map { it.dir(runtimeDirectory) }) { into("$bundle$runtimeDirectory") }
+    val archives = objects.newInstance<NativeArchives>().archives
+    if (windows) {
         // The program as a library (ditto-ide.dll), which the launcher runs in its own process, with the files
         // it reads from beside itself: the IDE's own (ditto/ide) and Toolkit Symbols.
         val library = project(":ditto-ide-program-library")
@@ -396,24 +403,35 @@ val nativeImage by tasks.registering(Sync::class) {
         from(rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")) { into("ditto/ide") }
         // Its mark, which the window wears (the host's iconBeside): the launcher's own icon's picture.
         from(dittoCodeIcons) { include("dittocode.png") }
-        val archives = objects.newInstance<NativeArchives>().archives
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }
     } else {
         // The executable, with its files beside it (ditto-ide-program's link): the launcher's name is its app's
-        // name, the program's own.
-        dependsOn(":ditto-ide-program:linkReleaseExecutableLinuxX64")
-        from(project(":ditto-ide-program").layout.buildDirectory.dir("bin/linuxX64/releaseExecutable")) {
+        // name, the program's own. In a bundle beside it is Contents/MacOS.
+        val target = if (mac) "macosArm64" else "linuxX64"
+        val beside = if (mac) "${bundle}Contents/MacOS" else ""
+        dependsOn(":ditto-ide-program:linkReleaseExecutable${target.replaceFirstChar(Char::uppercase)}")
+        from(project(":ditto-ide-program").layout.buildDirectory.dir("bin/$target/releaseExecutable")) {
             rename("ditto-ide\\.kexe", "ditto-ide")
+            if (mac) into(beside)
         }
-        from(dittoCodeIcons) { include("dittocode.png") }
+        from(dittoCodeIcons) {
+            include("dittocode.png")
+            if (mac) into(beside)
+        }
         // toolkit-keeper beside the program: what it starts ends once it has ended, however it ended.
-        val archives = objects.newInstance<NativeArchives>().archives
-        val keeper = "toolkit/single/native/linux-x86_64/toolkit-keeper"
+        val keeper = "toolkit/single/native/${if (mac) "macos-aarch64" else "linux-x86_64"}/toolkit-keeper"
         from(nativeKeeper.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
             include(keeper)
-            eachFile { path = "toolkit-keeper" }
+            eachFile { path = "$beside/toolkit-keeper".removePrefix("/") }
             includeEmptyDirs = false
             filePermissions { unix("rwxr-xr-x") }
+        }
+        if (mac) {
+            // The bundle's own files, less jpackage's launcher, which the executable takes the place of.
+            from(image.map { it.dir("Contents") }) {
+                into("${bundle}Contents")
+                exclude("app/**", "runtime/**", "MacOS/ditto-ide", "_CodeSignature/**")
+            }
         }
     }
     into(layout.buildDirectory.dir("native-image"))
@@ -423,24 +441,40 @@ val nativeImage by tasks.registering(Sync::class) {
         val from = image.get().asFile
         for (directory in listOf(appDirectory, runtimeDirectory)) {
             from.resolve(directory).walkTopDown().filter { it.isFile }.forEach { source ->
-                val copy = destinationDir.resolve(source.relativeTo(from).path).toPath()
+                val copy = destinationDir.resolve(bundle + source.relativeTo(from).path).toPath()
                 Files.setLastModifiedTime(copy, Files.getLastModifiedTime(source.toPath()))
             }
+        }
+        // A bundle changed after jpackage signed it is signed again, ad hoc, or macOS will not start it.
+        if (mac) {
+            val signed = ProcessBuilder("codesign", "--force", "--deep", "--sign", "-", destinationDir.resolve(bundle).absolutePath)
+                .redirectErrorStream(true).start()
+            val log = signed.inputStream.bufferedReader().readText()
+            check(signed.waitFor() == 0) { "the native bundle could not be signed:\n$log" }
         }
     }
 }
 
 /**
  * dittoCODE, the native program, as one program, build/package-native/ditto-ide(.exe): what is installed and what
- * the person starts. With the JVM program's opening card and,
- * on Windows, its icon. Windows and Linux; macOS packages a bundle, which the native program does not have yet.
+ * the person starts. With the JVM program's opening card and, on Windows, its icon. On macOS the bundle nativeImage
+ * makes is one program already, build/package-native/ditto-ide.app.
  */
-val singleIdeNative = singleFileTask(
-    "singleIdeNative",
-    nativeImage.map { layout.buildDirectory.dir("native-image").get() },
-    if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
-    layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide")) },
-    "dittocode",
-    ideSplash.map { layout.buildDirectory.dir("splash").get() },
-    icon = dittoCodeIcons.map { layout.buildDirectory.file("icons/dittocode.ico").get() },
-)
+val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
+    tasks.register<Sync>("singleIdeNative") {
+        description = "Writes the native dittoCODE's bundle as the program that ships."
+        group = "distribution"
+        from(nativeImage)
+        into(layout.buildDirectory.dir("package-native"))
+    }
+} else {
+    singleFileTask(
+        "singleIdeNative",
+        nativeImage.map { layout.buildDirectory.dir("native-image").get() },
+        if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
+        layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide")) },
+        "dittocode",
+        ideSplash.map { layout.buildDirectory.dir("splash").get() },
+        icon = dittoCodeIcons.map { layout.buildDirectory.file("icons/dittocode.ico").get() },
+    )
+}
