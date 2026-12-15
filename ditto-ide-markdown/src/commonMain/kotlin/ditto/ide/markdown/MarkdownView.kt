@@ -995,7 +995,8 @@ private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, widths: an
             ) { measurables, _ ->
                 val line = 1.dp.toPx()
                 val lineWidth = line.roundToInt()
-                val (cellMost, cellLeast) = widths((2 * CELL_X).dp.roundToPx())
+                // Each side rounded to pixels on its own, as the cells' padding is: at 150%, 13 px a side is 2 * 20 px, not 39.
+                val (cellMost, cellLeast) = widths(2 * CELL_X.dp.roundToPx())
                 val most = IntArray(columns)
                 val least = IntArray(columns)
                 for (index in cellMost.indices) {

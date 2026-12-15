@@ -15,10 +15,10 @@ import kotlin.test.assertTrue
  * word on a second line).
  */
 class TableWidthsTest {
-    private fun tableHeight(text: String): Int {
+    private fun tableHeight(text: String, density: Float = 1f): Int {
         val theme = VsCodeThemes.theme(VsCodeThemes.githubDark(), name = "GitHub Dark Default", source = "test")
         val state = MarkdownViewState()
-        val scene = OffScreenScene(900, 400, 1f) { MarkdownView(text, theme, Modifier, base = Path.of(System.getProperty("user.dir")).filePath, state = state) }
+        val scene = OffScreenScene((900 * density).toInt(), (400 * density).toInt(), density) { MarkdownView(text, theme, Modifier, base = Path.of(System.getProperty("user.dir")).filePath, state = state) }
         try {
             var time = 0L
             scene.render(time)
@@ -49,5 +49,16 @@ class TableWidthsTest {
         val plain = tableHeight(head + "| second row | 345 | plain text, code and bold |\n")
         // A line holding inline code is a pixel taller than one without; a second line is 24 px.
         assertTrue(withCode - plain in 0..2, "the cell with inline code stands on one line: the table is $withCode px tall, $plain without code")
+    }
+
+    @Test
+    fun plainCellsDoNotWrapAtAnyDisplayScale() {
+        for (density in listOf(1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 3f)) {
+            // Each column's widest cell is another: the head's word, the figures, the last row's two words.
+            val table = tableHeight("| Name  | Count | Note |\n|---|--:|---|\n| alpha | 1 | first row |\n| beta | 20 | second row |\n", density)
+            // The same rows with no cell that could wrap.
+            val short = tableHeight("| N  | C | N |\n|---|--:|---|\n| a | 1 | f |\n| b | 2 | s |\n", density)
+            assertTrue(table - short in -2..2, "every cell stands on one line at ${density * 100}%: the table is $table px tall, $short with single letters")
+        }
     }
 }
