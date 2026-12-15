@@ -71,6 +71,7 @@ class CodeEditorSettings(val inDitto: Boolean, private val own: Preferences?, pr
     fun reload() {
         ditto.ide.code.CodeThemes.reload()
         LanguageModule.reloadSettings()
+        ditto.ide.code.MiddleButton.reload()
         ditto.ide.code.FileLanguages.shared.refresh()
     }
 
