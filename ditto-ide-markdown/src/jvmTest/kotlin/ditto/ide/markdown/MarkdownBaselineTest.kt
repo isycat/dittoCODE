@@ -76,7 +76,8 @@ class MarkdownBaselineTest {
             val text = "H\\\nH `code`\\\nH <kbd>K</kbd>\\\nH\n"
             val bitmap = rendered(text, width, height, density)
             fun ink(x: Int, y: Int) = Color(bitmap.getColor(x, y)).let { abs(it.red - background.red) + abs(it.green - background.green) + abs(it.blue - background.blue) }
-            val stem = (0 until width).maxBy { x -> (0 until height).sumOf { y -> ink(x, y).toDouble() } }
+            // Left of the scrollbar, which shows over the right edge where the text runs past the view.
+            val stem = (0 until width - (ditto.ide.code.ScrollLane.WIDTH * density).roundToInt()).maxBy { x -> (0 until height).sumOf { y -> ink(x, y).toDouble() } }
             val darkest = (0 until height).maxOf { ink(stem, it) }
             // Each H's stem's bottom edge: the first row below an inked run.
             val bottoms = (1 until height).filter { y -> ink(stem, y - 1) > 0.5f * darkest && ink(stem, y) <= 0.5f * darkest }

@@ -610,6 +610,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     private fun hovering(point: Offset) {
         pointerAt = point
         val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
+        if (thumbGrab < 0f) thumbLit = if (onScrollbar && thumb().let { (top, height) -> point.y in top..top + height }) ScrollLane.HOVER else ScrollLane.REST
         val inText = ctrlHeld && point.x >= gutterWidth && !onScrollbar
         val ranged = linkAt
         val onLink = if (ranged != null) {
@@ -1278,11 +1279,17 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     hoveredVision = null
                     problemTip = null
                     resting = null
+                    if (thumbGrab < 0f) thumbLit = ScrollLane.REST
                 }
                 PointerEventType.Release -> {
                     dragging = false
                     if (!event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) blockOrigin = null
-                    thumbGrab = -1f
+                    if (thumbGrab >= 0f) {
+                        thumbGrab = -1f
+                        // Let go over the thumb, it stays lit as the pointer is on it.
+                        val point = change.position
+                        if (point.x >= viewWidth - SCROLLBAR * density && thumb().let { (top, height) -> point.y in top..top + height }) thumbLit = ScrollLane.HOVER
+                    }
                 }
             }
         }
@@ -1308,6 +1315,14 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
 
     // Where the scrollbar's thumb was grabbed, from its top; below nought while it is not held.
     private var thumbGrab = -1f
+        set(value) {
+            field = value
+            thumbLit = if (value >= 0f) ScrollLane.HELD else ScrollLane.REST
+        }
+
+    /** How the scrollbar's thumb is lit ([ScrollLane.REST], [ScrollLane.HOVER], [ScrollLane.HELD]). */
+    var thumbLit by mutableIntStateOf(ScrollLane.REST)
+        private set
 
     /** How tall everything is that scrolls: every row, and a view's height less a row beyond the last. */
     private fun scrollTotal(): Float = rows().total * lineHeight + viewHeight - lineHeight
@@ -1595,7 +1610,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val total = scrollTotal()
         if (total <= viewHeight) return
         val (y, thumb) = thumb()
-        ScrollLane.drawThumb(skia, paint, viewWidth, y, thumb, density, palette.foreground)
+        ScrollLane.drawThumb(skia, paint, viewWidth, y, thumb, density, ScrollLane.thumbColour(palette, thumbLit))
         // Under the problems' ticks, as IntelliJ's error stripe lays the uses of the name at the caret under them.
         val document = total - viewHeight + lineHeight
         for (stripe in stripes) {

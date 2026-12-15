@@ -75,7 +75,9 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
         val wanted = file
         val quiet = previewing == wanted
         if (quiet) previewing = null
-        return codeOf(wanted, takeKeys = !quiet)?.let(::documentOf)
+        val toRead = reading == wanted
+        if (toRead) reading = null
+        return codeOf(wanted, takeKeys = !quiet)?.also { if (toRead) showRendered(it) }?.let(::documentOf)
     }
 
     /**
@@ -123,10 +125,25 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     @Volatile
     private var previewing: FilePath? = null
 
-    /** Opens [file] in the host's preview tab, the keyboard staying where it is, as a click on it in the files does. */
-    fun preview(file: FilePath) {
-        previewing = file.takeIf { tabs.none { it.file == file } }
+    /** The file a preview asked to be read ([preview] with `read`), which opens showing its preview view whole. */
+    @Volatile
+    private var reading: FilePath? = null
+
+    /**
+     * Opens [file] in the host's preview tab, the keyboard staying where it is, as a click on it in the files does; where
+     * [read], as a README opened for the person (not by them), showing its preview whole (Markdown rendered) where its
+     * language has one.
+     */
+    fun preview(file: FilePath, read: Boolean = false) {
+        val opening = tabs.none { it.file == file }
+        previewing = file.takeIf { opening }
+        reading = file.takeIf { opening && read }
         context.preview(file)
+    }
+
+    private fun showRendered(document: CodeDocument) {
+        val modes = document.modes ?: return
+        modes.preview?.let { modes.choose(com.isycat.editormodule.ui.DocumentMode.View(it)) }
     }
 
     /** [document]'s tab, made the first time it is asked for. */

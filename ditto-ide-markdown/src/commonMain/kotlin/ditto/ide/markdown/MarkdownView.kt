@@ -193,7 +193,7 @@ fun MarkdownView(
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     androidx.compose.runtime.SideEffect {
         scrollbar.blocks = laneBlocks
-        scrollbar.foreground = theme.palette.foreground
+        scrollbar.palette = theme.palette
         scrollbar.density = density
         scrollbar.lineHeight = look.lineHeight * density
     }

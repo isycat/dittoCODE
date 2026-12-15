@@ -1,0 +1,20 @@
+// Prints where a build's time goes, for the install watcher's logs: the phases (time since the Gradle JVM started) and each
+// task that took 5 s or more (TASKTIME <ms> <path>). Used with `-I`; reads nothing and changes nothing.
+import java.lang.management.ManagementFactory
+import java.util.concurrent.ConcurrentHashMap
+
+def jvmStart = ManagementFactory.runtimeMXBean.startTime
+def since = { -> (System.currentTimeMillis() - jvmStart) }
+def started = new ConcurrentHashMap<String, Long>()
+
+gradle.settingsEvaluated { println "PHASE settings evaluated at ${since()} ms" }
+gradle.projectsEvaluated { println "PHASE projects configured at ${since()} ms" }
+gradle.taskGraph.whenReady { println "PHASE task graph ready at ${since()} ms" }
+gradle.taskGraph.beforeTask { task -> started[task.path] = System.nanoTime() }
+gradle.taskGraph.afterTask { task, state ->
+    def begun = started.remove(task.path)
+    if (begun == null) return
+    def ms = (System.nanoTime() - begun).intdiv(1_000_000)
+    if (ms >= 5000) println "TASKTIME ${ms} ms ${task.path}${state.skipped ? ' (skipped)' : ''}"
+}
+gradle.buildFinished { println "PHASE build finished at ${since()} ms" }

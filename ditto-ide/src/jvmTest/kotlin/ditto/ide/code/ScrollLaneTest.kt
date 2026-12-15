@@ -16,6 +16,37 @@ class ScrollLaneTest {
 
     private fun Image.at(x: Int, y: Int): Int = Bitmap.makeFromImage(this).getColor(x, y)
 
+    private fun near(expected: Int, drawn: Int): Boolean = (0..24 step 8).all { kotlin.math.abs((expected shr it and 0xFF) - (drawn shr it and 0xFF)) <= 2 }
+
+    /**
+     * The thumb in the theme's scrollbar colours, as VS Code draws its slider: at rest, brighter under the pointer, and
+     * held while dragged (12-15: the 14% of the text's colour it was drawn in could not be seen).
+     */
+    @Test
+    fun theThumbIsDrawnInTheThemesColoursAtRestUnderThePointerAndHeld() {
+        val editor = CodeEditor((0 until 400).joinToString("\n") { "val name$it = $it" }, Language.PLAIN)
+        val theme = Themes.DITTO_DARK
+        val palette = theme.palette
+        CodeScene(editor, theme, width, height).use { scene ->
+            repeat(2) { scene.render() }
+            val x = width - (ScrollLane.WIDTH / 2).toInt()
+            // What the thumb is drawn over: the caret's line, at the lane's edge beside the thumb.
+            val background = Color(scene.render().at(width - ScrollLane.WIDTH.toInt() + 1, 8))
+            fun at() = scene.render().at(x, 8)
+            assertTrue(near(palette.scrollThumb.compositeOver(background).toArgb(), at()), "at rest")
+            scene.move(x.toFloat(), 8f)
+            scene.render()
+            assertTrue(near(palette.scrollThumbHover.compositeOver(background).toArgb(), at()), "under the pointer")
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("scrollbar-thumb-hover.png")) }
+            scene.move(10f, 100f)
+            scene.render()
+            assertTrue(near(palette.scrollThumb.compositeOver(background).toArgb(), at()), "the pointer gone")
+            // At rest it stands out from the code's background as VS Code's does: a third of the way to white at least.
+            val rest = Color(at())
+            assertTrue(rest.red - background.red > 0.12f, "seen: ${rest.toArgb().toString(16)} on ${background.toArgb().toString(16)}")
+        }
+    }
+
     @Test
     fun theFindBarsMatchesShowAsTicksOnTheScrollbarAndGoWithThem() {
         val text = (0 until 200).joinToString("\n") { if (it == 50 || it == 150) "val found$it = 1" else "val name$it = 2" }
@@ -33,7 +64,7 @@ class ScrollLaneTest {
             CodeScene.captures?.let { scene.save(shown, it.resolve("scrollbar-find-ticks.png")) }
             val tick = theme.palette.searchMatchStripe.compositeOver(Color(background)).toArgb()
             val drawn = shown.at(x, tickY(150))
-            assertTrue((0..24 step 8).all { kotlin.math.abs((tick shr it and 0xFF) - (drawn shr it and 0xFF)) <= 2 }, "the match on line 151 ticked in the theme's colour")
+            assertTrue(near(tick, drawn), "the match on line 151 ticked in the theme's colour")
             assertTrue(shown.at(x, tickY(100)) == background, "no tick where nothing was found")
             editor.showFound(null)
             scene.render()
