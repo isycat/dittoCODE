@@ -26,10 +26,10 @@ These rules apply to every change, by people and agents alike. Read this file be
 - All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
   branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
 - The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...),
-  then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container. GitHub Actions is off
-  for lack of minutes (the owner, 12-15): every job in `.github/workflows` is gated by the repository variable
-  `ACTIONS_MINUTES` (unset = skipped; set it to `true` to turn them all on, if minutes ever come). No development work,
-  tests or other checks run on GitHub, whatever the system: Linux is built and tested in the cloud, Windows on her PC.
+  then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container: CI and the unit
+  tests run as always, in the cloud. GitHub Actions is off for lack of minutes (the owner, 12-15): every job in `.github/workflows` is gated by the repository variable
+  `ACTIONS_MINUTES` (unset = skipped; set it to `true` to turn them all on, if minutes ever come). Nothing runs on
+  GitHub: Linux is built and tested in the cloud, Windows on her PC.
   Never add a workflow job that is not gated, and never dispatch one.
 - Before every push that touches Kotlin, run `./gradlew :ditto-ide:compileCommonMainKotlinMetadata` (and
   `:ditto-ide-module:compileCommonMainKotlinMetadata` where that module changed), online, not `--offline`. The JVM and

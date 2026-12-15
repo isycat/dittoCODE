@@ -99,7 +99,7 @@ The owner owns the product. She judges only what she runs: the exe installed on 
   analysed them; up-to-date cached, use `--rerun`). `smokeRustAnalyzer`, `smokeSlangd` check the bundled servers.
 - The package carries a class cache (AOT) trained on a start with `<repo dir> <Main.kt>`. A copied image loses the
   cache unless copied with `cp -a` (modified times).
-- CI: GitHub Actions is off (the owner, 12-15: no minutes; "we don't run fancy tests or do development work on GitHub").
+- CI is not off, only GitHub Actions is (the owner, 12-15: no minutes). Unit and integration tests run as always, in the cloud.
   Every job is gated by the repository variable `ACTIONS_MINUTES` (unset: skipped; `true`: all on, should minutes ever
   come). Linux builds and tests run in the cloud (`./gradlew productFree build integrationTest`, "dittoCODE" environment);
   Windows is checked on her PC (install watcher). With Actions off, publish.yml is off too.
