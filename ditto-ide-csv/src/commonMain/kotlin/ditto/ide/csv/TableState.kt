@@ -1,4 +1,4 @@
-package ditto.ide.table
+package ditto.ide.csv
 
 import ditto.ide.code.parallelMap
 import androidx.compose.runtime.getValue
@@ -14,7 +14,7 @@ import ditto.ide.code.FindQuery
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.Unicode
-import ditto.ide.code.languages.DelimitedLanguage
+import ditto.ide.csv.DelimitedLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import toolkit.text.loc

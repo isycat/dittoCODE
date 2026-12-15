@@ -1,0 +1,22 @@
+{
+  "name": "gomod",
+  "version": "1.0.0",
+  "publisher": "ditto",
+  "license": "MIT",
+  "contributes": {
+    "languages": [
+      {
+        "id": "go.mod",
+        "aliases": ["Go Module", "go.mod"],
+        "filenames": ["go.mod", "go.work"]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "go.mod",
+        "scopeName": "source.go.mod",
+        "path": "./syntaxes/go.mod.tmLanguage.json"
+      }
+    ]
+  }
+}

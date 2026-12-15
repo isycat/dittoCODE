@@ -1,4 +1,4 @@
-package ditto.ide.table
+package ditto.ide.csv
 
 import ditto.ide.code.Place
 import ditto.ide.code.TextBuffer

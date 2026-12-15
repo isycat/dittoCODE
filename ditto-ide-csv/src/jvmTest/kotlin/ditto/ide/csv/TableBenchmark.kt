@@ -1,4 +1,4 @@
-package ditto.ide.table
+package ditto.ide.csv
 
 import toolkit.files.filePath
 import androidx.compose.ui.Modifier

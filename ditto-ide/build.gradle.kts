@@ -95,7 +95,8 @@ kotlin {
         jvmTest.dependencies {
             // The off-screen scene code views are tested in, which the IDE module and the program test with too.
             implementation(project(":ditto-ide-testing"))
-            // Markdown's and Slang's modules, for the editor's tests of what every language gets (spelling, typing, colours).
+            // Markdown's, Slang's and CSV's modules, for the editor's tests of what every language gets (spelling, typing, colours).
+            implementation(project(":ditto-ide-csv"))
             implementation(project(":ditto-ide-markdown"))
             implementation(project(":ditto-ide-slang"))
             // The bridge's JVM end, which the native tests' JVM runs Kotlin's analysis behind.

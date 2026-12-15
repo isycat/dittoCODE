@@ -3,7 +3,7 @@ package ditto.ide.code
 import androidx.compose.ui.input.key.KeyEvent
 
 /** The time on a clock that only goes forward, in nanoseconds, for measuring how long work takes (Java's `System.nanoTime`). */
-internal expect fun nanoTime(): Long
+expect fun nanoTime(): Long
 
 /**
  * Whether [c] may be part of a word the caret and Find's whole-word matches step over: Java's identifier part on the
@@ -57,7 +57,7 @@ fun StringBuilder.appendCodePointOf(cp: Int): StringBuilder {
 }
 
 /** The text of code point [cp] (Java's `String(Character.toChars(cp))`). */
-internal fun codePointText(cp: Int): String = StringBuilder(2).appendCodePointOf(cp).toString()
+fun codePointText(cp: Int): String = StringBuilder(2).appendCodePointOf(cp).toString()
 
 /** [value] in upper-case hexadecimal, at least [digits] digits long (Java's `%0nX`). */
 internal fun hex(value: Int, digits: Int): String = value.toUInt().toString(16).uppercase().padStart(digits, '0')

@@ -1,4 +1,4 @@
-package ditto.ide.table
+package ditto.ide.csv
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box

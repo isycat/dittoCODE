@@ -29,7 +29,9 @@ class GoModuleTest {
     @Test
     fun filesAreFoundByTheirExtensionsAndNames() {
         assertSame(GoModule, LanguageModule.of(GoLanguage), "found on the class path, as a JVM finds modules")
-        for (name in listOf("main.go", "src/server/handler.go", "go.mod", "app/go.work")) assertSame(GoLanguage, Language.forFile(name), name)
+        for (name in listOf("main.go", "src/server/handler.go")) assertSame(GoLanguage, Language.forFile(name), name)
+        for (name in listOf("go.mod", "app/go.work")) assertSame(GoModLanguage, Language.forFile(name), name)
+        assertSame(GoModule, LanguageModule.of(GoModLanguage))
         assertSame(Language.PLAIN, Language.forFile("main.go.txt"), "a whole extension, not a part of one")
     }
 
@@ -52,6 +54,14 @@ class GoModuleTest {
         assertTrue(kinds.getValue(" region main").any { "COMMENT" in it }, "a comment: $kinds")
         assertTrue(kinds.getValue("func").any { "KEYWORD" in it }, "a keyword: $kinds")
         assertTrue(kinds.getValue("hi").any { "STRING" in it }, "a string: $kinds")
+    }
+
+    @Test
+    fun aModuleFileIsColouredByItsOwnGrammar() {
+        val kinds = spans(GoModLanguage, "module example.com/m // the name\n\ngo 1.22\n\nrequire (\n\tgolang.org/x/tools v0.1.0\n)\nreplace a => ../a\n").groupBy({ it.first }, { it.second })
+        for (word in listOf("module", "require", "replace")) assertTrue(kinds.getValue(word).any { "KEYWORD" in it }, "$word: $kinds")
+        assertTrue(kinds.entries.any { (text, kind) -> "the name" in text && kind.any { "COMMENT" in it } }, "a comment: $kinds")
+        assertTrue(kinds.getValue("v0.1.0").isNotEmpty(), "a version: $kinds")
     }
 
     private fun folds(text: String): List<Pair<Int, Int>> {

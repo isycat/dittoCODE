@@ -32,6 +32,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":ditto-ide"))
             // The language modules dittoCODE is built with, besides the editor's own (IDE-137).
+            api(project(":ditto-ide-csv"))
             api(project(":ditto-ide-markdown"))
             api(project(":ditto-ide-slang"))
             api(project(":ditto-ide-makefile"))

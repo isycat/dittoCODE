@@ -1,4 +1,4 @@
-package ditto.ide.table
+package ditto.ide.csv
 
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.FindQuery

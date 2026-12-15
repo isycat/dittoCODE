@@ -1,4 +1,4 @@
-package ditto.ide.table
+package ditto.ide.csv
 
 /** Where an [IntArray] sorted ascending holds [key] between [from] and [to]: its index, or `-(insertion point) - 1` where it holds none (Java's `Arrays.binarySearch`). */
 internal fun IntArray.search(key: Int, from: Int, to: Int): Int {

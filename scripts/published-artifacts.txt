@@ -15,6 +15,11 @@ ditto-ide-slang-jvm
 ditto-ide-slang-linuxx64
 ditto-ide-slang-mingwx64
 ditto-ide-slang-macosarm64
+ditto-ide-csv
+ditto-ide-csv-jvm
+ditto-ide-csv-linuxx64
+ditto-ide-csv-mingwx64
+ditto-ide-csv-macosarm64
 ditto-ide-makefile
 ditto-ide-makefile-jvm
 ditto-ide-makefile-linuxx64

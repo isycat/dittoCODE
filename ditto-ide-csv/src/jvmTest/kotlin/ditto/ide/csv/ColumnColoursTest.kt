@@ -1,9 +1,9 @@
-package ditto.ide.table
+package ditto.ide.csv
 
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Language
 import ditto.ide.code.LineTokens
-import ditto.ide.code.languages.DelimitedLanguage
+import ditto.ide.csv.DelimitedLanguage
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
