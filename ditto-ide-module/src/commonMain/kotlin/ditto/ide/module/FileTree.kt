@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import toolkit.ui.middleButtonAutoScroll
 import ditto.ide.Disk
 import toolkit.files.FilePath
 import ditto.ide.gradle.CodeRoot
@@ -155,7 +156,7 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
             }
         },
     ) {
-        LazyColumn(Modifier.fillMaxSize(), state = list) {
+        LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list) {
             val pending = naming
             // A new name's row goes first in its directory, as IntelliJ's and VS Code's do.
             if (pending != null && pending.renaming == null && pending.dir == dir) item(key = "naming") { NameRow(pending, 0, workspace) { naming = null; refresh++ } }

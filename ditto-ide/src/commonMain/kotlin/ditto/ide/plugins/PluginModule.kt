@@ -38,6 +38,11 @@ class PluginModule private constructor(
     private val servers: Map<String, LanguageServers>,
     private val formatters: Map<String, CodeFormat.Formatter>,
 ) : LanguageModule(*languages.toTypedArray()) {
+    // Named by its plugin, as it may bring no language of its own.
+    override val id: String get() = "plugin-${plugin.directory.name}"
+    override val name: String get() = plugin.name
+    override val formatting: String? get() = formatters.values.firstOrNull()?.let { "Formatted with ${it.name}" }
+
     override fun serves(language: Language): Boolean = language in languages || language.id in adds
 
     override fun formatter(language: Language): CodeFormat.Formatter? = formatters[language.id]

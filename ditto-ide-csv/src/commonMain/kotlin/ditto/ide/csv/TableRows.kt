@@ -12,6 +12,21 @@ class RecordsSnapshot(private val lines: List<String>, private val starts: IntAr
     fun line(index: Int): String = lines[index]
     private fun last(record: Int): Int = if (record + 1 < size) starts[record + 1] - 1 else lastLine
 
+    /** The line [record] begins on. */
+    fun firstLine(record: Int): Int = starts[record]
+
+    /** The line [record] ends on. */
+    fun lastLine(record: Int): Int = last(record)
+
+    /** [record]'s text as written, its lines joined by line breaks, added to [out]. */
+    fun appendText(record: Int, out: StringBuilder) {
+        val end = last(record)
+        for (line in starts[record]..end) {
+            out.append(lines[line])
+            if (line < end) out.append('\n')
+        }
+    }
+
     fun values(record: Int): Array<String> = reader.values(::line, starts[record], last(record))
     fun value(record: Int, column: Int): String? = reader.value(::line, starts[record], last(record), column)
     fun spans(record: Int): Pair<Array<String>, Array<FieldSpan>> = reader.spans(::line, starts[record], last(record))
@@ -27,40 +42,6 @@ class RecordsSnapshot(private val lines: List<String>, private val starts: IntAr
 
 /** One column's part of the sort: by [column], [descending] or not. Rows sort by a list of these, the first deciding first. */
 data class TableSort(val column: Int, val descending: Boolean)
-
-/**
- * A column's filter as typed: a value it contains (case ignored), or one compared with `=`, `!=`, `>`, `<`, `>=` or
- * `<=`, as numbers where both are, else as text (`=` and `!=` ignoring case).
- */
-class CellFilter private constructor(private val op: String, private val operand: String) {
-    private val number = operand.toDoubleOrNull()
-
-    fun matches(value: String?): Boolean {
-        val cell = value ?: ""
-        if (op.isEmpty()) return cell.contains(operand, ignoreCase = true)
-        val cellNumber = number?.let { cell.trim().toDoubleOrNull() }
-        val order = if (number != null && cellNumber != null) cellNumber.compareTo(number) else cell.compareTo(operand, ignoreCase = true)
-        return when (op) {
-            "=" -> order == 0
-            "!=" -> order != 0
-            ">" -> order > 0
-            "<" -> order < 0
-            ">=" -> order >= 0
-            else -> order <= 0
-        }
-    }
-
-    companion object {
-        private val OPS = listOf(">=", "<=", "!=", "=", ">", "<")
-
-        /** [typed] as a filter; null where it is blank, filtering nothing. */
-        fun of(typed: String): CellFilter? {
-            if (typed.isBlank()) return null
-            val op = OPS.firstOrNull { typed.startsWith(it) } ?: return CellFilter("", typed)
-            return CellFilter(op, typed.substring(op.length).trim())
-        }
-    }
-}
 
 /** What the table shows: which records, in what order, and which of their cells [find] matches. */
 class TableRows(
@@ -98,8 +79,8 @@ class TableRows(
         fun pack(record: Int, column: Int): Long = (record.toLong() shl 32) or column.toLong()
 
         /**
-         * The rows of [records] past the [header] (a count of records, 0 or 1) that every one of [filters] (by column)
-         * lets through, and where [onlyMatching] those [find] matches, in [sort]'s order: by its first column, rows
+         * The rows of [records] past the [header] (a count of records, 0 or 1) that every one of [filters] (typed, by
+         * column, [CellFilter]) and [values] (the value lists, by column) lets through, and where [onlyMatching] those [find] matches, in [sort]'s order: by its first column, rows
          * equal there by the next, and so on (as written where empty). In each column numbers sort as numbers where
          * every value that is not empty is one; text sorts with its runs of digits as numbers, case ignored. Empty values
          * sort last either way. Stable, so rows equal in every sorted column keep the file's order.
@@ -107,9 +88,10 @@ class TableRows(
          */
         fun compute(
             records: RecordsSnapshot, header: Int, filters: Map<Int, String>, find: FindQuery, onlyMatching: Boolean, sort: List<TableSort>,
+            values: Map<Int, ValueFilter> = emptyMap(),
             cancelled: () -> Boolean = { false },
         ): TableRows? {
-            val parsed = filters.mapNotNull { (column, typed) -> CellFilter.of(typed)?.let { column to it } }
+            val parsed = ColumnFilter.all(filters, values)
             try {
                 CodeFind.matches(find)
             } catch (failure: ditto.ide.code.FindSyntaxException) {
@@ -154,6 +136,64 @@ class TableRows(
             val matches = concatLongs(matchParts.map { it!! })
             if (sort.isNotEmpty()) sortRows(records, shown, sort, cancelled) ?: return null
             return TableRows(shown, matches)
+        }
+
+        /**
+         * [column]'s values and how many rows hold each, over the rows of [records] past the [header] that the other
+         * columns' [filters] and [values] let through, as Excel's value list counts them: in the order the column sorts
+         * ascending, the empty value last. Null where [cancelled] stopped it.
+         */
+        fun distinct(
+            records: RecordsSnapshot, header: Int, column: Int, filters: Map<Int, String>, values: Map<Int, ValueFilter>,
+            cancelled: () -> Boolean = { false },
+        ): ColumnValues? {
+            val others = ColumnFilter.all(filters - column, values - column)
+            val first = minOf(header, records.size)
+            val chunks = (records.size - first + CHUNK - 1) / CHUNK
+            val parts = arrayOfNulls<HashMap<String, IntArray>>(chunks)
+            val stopped = Flag()
+            parallelMap(chunks) { chunk ->
+                if (stopped.raised || cancelled()) {
+                    stopped.raise()
+                    return@parallelMap
+                }
+                val counts = HashMap<String, IntArray>()
+                val from = first + chunk * CHUNK
+                for (record in from until minOf(records.size, from + CHUNK)) {
+                    val value: String
+                    if (others.isEmpty()) {
+                        value = records.value(record, column) ?: ""
+                    } else {
+                        val all = records.values(record)
+                        if (others.any { (c, filter) -> !filter.matches(all.getOrNull(c)) }) continue
+                        value = all.getOrNull(column) ?: ""
+                    }
+                    val count = counts[value]
+                    if (count == null) counts[value] = intArrayOf(1) else count[0]++
+                }
+                parts[chunk] = counts
+            }
+            if (stopped.raised) return null
+            val merged = parts.firstOrNull() ?: HashMap()
+            for (i in 1 until parts.size) for ((value, count) in parts[i]!!) {
+                val into = merged[value]
+                if (into == null) merged[value] = count else into[0] += count[0]
+            }
+            val numeric = merged.keys.all { it.isEmpty() || it.trim().toDoubleOrNull() != null }
+            val keys = merged.keys.toTypedArray()
+            val numbers = if (numeric) DoubleArray(keys.size) { keys[it].trim().toDoubleOrNull() ?: 0.0 } else null
+            val order = Array(keys.size) { it }
+            order.sortWith(Comparator { a, b ->
+                val ka = keys[a]
+                val kb = keys[b]
+                when {
+                    ka.isEmpty() || kb.isEmpty() -> (if (ka.isEmpty()) 1 else 0) - (if (kb.isEmpty()) 1 else 0)
+                    numbers != null -> numbers[a].compareTo(numbers[b]).takeIf { it != 0 } ?: ka.compareTo(kb)
+                    else -> naturalCompare(ka, kb).takeIf { it != 0 } ?: ka.compareTo(kb)
+                }
+            })
+            if (cancelled()) return null
+            return ColumnValues(Array(keys.size) { keys[order[it]] }, IntArray(keys.size) { merged[keys[order[it]]]!![0] })
         }
 
         /** How many records one core reads at a time. */
@@ -265,4 +305,9 @@ class TableRows(
             return (a.length - i).compareTo(b.length - j)
         }
     }
+}
+
+/** A column's distinct [values], in its order, and how many rows hold each ([counts], by the same index). */
+class ColumnValues(val values: Array<String>, val counts: IntArray) {
+    val size: Int get() = values.size
 }

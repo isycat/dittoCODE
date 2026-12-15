@@ -533,28 +533,18 @@ private fun Options(options: List<Pair<Triple<String, String, Boolean>, () -> Un
  * unless chosen; set, they hold for this run alone, as a test sets them; the `choose` functions keep the choice.
  */
 object IntroduceVariableChoices {
-    private val preferences: toolkit.files.Preferences? get() = IdeSettings.store
-    private const val VAR_KEY = "ide-introduce-variable-var"
-    private const val TYPE_KEY = "ide-introduce-variable-type"
+    /** Declared with `var`; on Kotlin's page under Preferences ▸ Code. */
+    val WITH_VAR = LanguageSetting.Toggle("ide-introduce-variable-var", "Introduce variable with var", "Introduce Variable declares the variable with var, not val, as it did last")
 
-    var declareWithVar: Boolean by mutableStateOf(preferences?.read(VAR_KEY)?.trim() == "true")
-    var specifyType: Boolean by mutableStateOf(preferences?.read(TYPE_KEY)?.trim() == "true")
+    /** Its type written out; on Kotlin's page under Preferences ▸ Code. */
+    val WITH_TYPE = LanguageSetting.Toggle("ide-introduce-variable-type", "Introduce variable with its type", "Introduce Variable writes the variable's type out, as it did last")
 
-    /** Reads the choices again from where they are kept now ([IdeSettings.store]). */
-    fun reload() {
-        declareWithVar = preferences?.read(VAR_KEY)?.trim() == "true"
-        specifyType = preferences?.read(TYPE_KEY)?.trim() == "true"
-    }
+    var declareWithVar: Boolean by WITH_VAR::value
+    var specifyType: Boolean by WITH_TYPE::value
 
-    fun chooseVar(value: Boolean) {
-        declareWithVar = value
-        preferences?.write(VAR_KEY, value.toString())
-    }
+    fun chooseVar(value: Boolean) = WITH_VAR.choose(value)
 
-    fun chooseType(value: Boolean) {
-        specifyType = value
-        preferences?.write(TYPE_KEY, value.toString())
-    }
+    fun chooseType(value: Boolean) = WITH_TYPE.choose(value)
 }
 
 /** A choice made while the name is typed: ticked or not, its [keys] beside it; a click [onToggle]s it. */

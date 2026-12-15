@@ -1,5 +1,6 @@
 package ditto.ide
 
+import toolkit.ui.middleButtonAutoScroll
 import toolkit.files.FilePath
 import toolkit.files.shown
 import androidx.compose.foundation.background
@@ -254,7 +255,7 @@ fun ProjectFindContent(state: ProjectFindState) {
         Spacer(Modifier.height(8.dp))
         val list = rememberLazyListState()
         LaunchedEffect(state.chosen, result) { if (result.hits.isNotEmpty()) list.scrollToItem((state.chosen - 4).coerceAtLeast(0)) }
-        LazyColumn(Modifier.fillMaxWidth().weight(0.42f), state = list) {
+        LazyColumn(Modifier.fillMaxWidth().weight(0.42f).middleButtonAutoScroll(list), state = list) {
             itemsIndexed(result.hits) { index, hit ->
                 HitRow(hit, state.root, index == state.chosen, onChoose = { state.chosen = index }) { state.go(hit) }
             }

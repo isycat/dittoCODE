@@ -98,7 +98,7 @@ class ThemeImportTest {
     fun theThemesLookAsTheyShould() {
         val captures = CodeScene.captures ?: return
         val shader = worktree.resolve("ditto-ide/src/jvmTest/resources/conformance/foliage_material.slang").readText()
-        val kotlin = worktree.resolve("ditto-ide/src/jvmMain/kotlin/ditto/ide/code/CodeActions.kt").readText()
+        val kotlin = worktree.resolve("ditto-ide/src/commonMain/kotlin/ditto/ide/code/CodeActions.kt").readText()
         val cases = listOf(
             "ditto" to Themes.DITTO_DARK,
             "one-dark-pro" to VsCodeThemes.theme(VsCodeThemes.oneDarkPro()),

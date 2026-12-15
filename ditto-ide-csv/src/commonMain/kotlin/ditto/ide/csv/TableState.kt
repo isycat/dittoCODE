@@ -16,6 +16,7 @@ import ditto.ide.code.Selection
 import ditto.ide.code.Unicode
 import ditto.ide.csv.DelimitedLanguage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import toolkit.text.loc
 
@@ -87,6 +88,48 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
 
     /** What each column's filter field holds, by column. */
     val filters = mutableStateMapOf<Int, String>()
+
+    /** Each column's value list, as Excel's autofilter: which of its values show, by column; none where all do. */
+    val valueFilters = mutableStateMapOf<Int, ValueFilter>()
+
+    /** Whether [column] is filtered, by what is typed for it or by its value list. */
+    fun filtered(column: Int): Boolean = filters[column]?.isNotBlank() == true || valueFilters[column]?.all == false
+
+    /** Whether any rows are held back: by a column's filter, or by find showing only the rows that match. */
+    val holdsBack: Boolean get() = filters.values.any { it.isNotBlank() } || valueFilters.values.any { !it.all } || (onlyMatching && find.text.isNotEmpty())
+
+    /** Shows [column]'s values whichever they are: what is typed for it and its value list put away. */
+    fun clearFilter(column: Int) {
+        filters.remove(column)
+        valueFilters.remove(column)
+    }
+
+    /** Shows every row: every column's filters put away, and find's "only rows that match". */
+    fun clearFilters() {
+        filters.clear()
+        valueFilters.clear()
+        onlyMatching = false
+    }
+
+    /** Sets [column]'s value list to [filter], put away where it lets every value through. */
+    fun filterValues(column: Int, filter: ValueFilter) {
+        if (filter.all) valueFilters.remove(column) else valueFilters[column] = filter
+    }
+
+    /**
+     * [column]'s distinct values and their counts in the rows the other columns' filters show, for its value list,
+     * worked out off the UI thread; null where the text changed meanwhile.
+     */
+    suspend fun columnValues(column: Int): ColumnValues? {
+        val records = index.snapshot()
+        val header = headerRecords
+        val typed = filters.toMap()
+        val values = valueFilters.toMap()
+        return withContext(Dispatchers.Default) {
+            val job = coroutineContext
+            TableRows.distinct(records, header, column, typed, values) { !job.isActive }
+        }
+    }
 
     /** Whether the filter fields show, one under each column's name. */
     var filtering by mutableStateOf(false)
@@ -293,7 +336,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     }
 
     /** Whether anything asks for rows other than every record as written. */
-    val reordered: Boolean get() = sort.isNotEmpty() || filters.values.any { it.isNotBlank() } || find.text.isNotEmpty()
+    val reordered: Boolean get() = sort.isNotEmpty() || filters.values.any { it.isNotBlank() } || valueFilters.values.any { !it.all } || find.text.isNotEmpty()
 
     private fun restructured(from: Int, removed: Int, inserted: Int) {
         val current = rows
@@ -430,38 +473,55 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         if (editor.readOnly || busy != null) return false
         busy = title
         try {
-            fun work(records: RecordsSnapshot): Pair<Place, List<CodeEditor.Replacement>>? {
+            // Off the UI thread, one change (most: [merged]) is made whole there, its lines split ahead, from the records as they stood.
+            fun work(records: RecordsSnapshot, ahead: Boolean): Made? {
                 val replacements = make(records).filter { it.from != it.to || it.text.isNotEmpty() }
                 if (replacements.isEmpty()) return null
-                return replacements.minOf { it.from } to (if (replacements.size <= MERGE_FROM) replacements else listOf(merged(replacements, records::line)))
+                val caret = replacements.minOf { it.from }
+                val made = if (replacements.size <= MERGE_FROM) replacements else listOf(merged(replacements, records::line))
+                val one = made.singleOrNull()
+                if (!ahead || one == null) return Made(caret, made, null)
+                return Made(caret, made, ditto.ide.code.TextChange.ofLines(one.from, linesBetween(records, one.from, one.to), ditto.ide.code.TextChange.linesOf(one.text)))
             }
-            var made: Pair<Place, List<CodeEditor.Replacement>>? = null
             for (attempt in 0 until OFF_THREAD_ATTEMPTS) {
                 val revision = editor.buffer.revision
                 val records = index.snapshot()
-                val worked = withContext(Dispatchers.Default) { work(records) } ?: return false
-                if (editor.buffer.revision == revision) {
-                    made = worked
-                    break
-                }
-            }
-            // Edited each time it was worked out: worked out here, where the text cannot change under it.
-            val change = made ?: work(index.snapshot()) ?: return false
-            // The text's change and what goes with it (columns' filters and widths moving) undo as one step.
-            val textChanges = ArrayList<ditto.ide.code.TextChange>()
-            val changed = editor.buffer.listen { textChanges += it }.use {
-                editor.undo.group(title) {
-                    val changed = editor.change(EditKind.OTHER, change.second, listOf(Selection(change.first)), title)
+                val worked = withContext(Dispatchers.Default) { work(records, ahead = true) } ?: return false
+                if (editor.buffer.revision != revision) continue
+                val change = worked.change
+                if (change == null) return commitRewrite(title, worked, after, prepare = true)
+                // The text's change and what goes with it (columns' filters and widths moving) undo as one step.
+                val changed = editor.undo.group(title) {
+                    val changed = editor.change(EditKind.OTHER, change, revision, listOf(Selection(worked.caret)), title)
                     if (changed) after?.invoke()
                     changed
                 }
+                if (changed) return true
             }
-            // Its text split into lines ahead, off the interface's thread, so undoing and redoing it splits nothing there.
-            if (changed && change.second.size == 1) withContext(Dispatchers.Default) { for (c in textChanges) c.prepare() }
-            return changed
+            // Edited each time it was worked out: worked out here, where the text cannot change under it.
+            val made = work(index.snapshot(), ahead = false) ?: return false
+            return commitRewrite(title, made, after, prepare = true)
         } finally {
             busy = null
         }
+    }
+
+    /** What [rewrite] works out: where the caret goes, the replacements, and where made ahead, the one change they make. */
+    private class Made(val caret: Place, val replacements: List<CodeEditor.Replacement>, val change: ditto.ide.code.TextChange?)
+
+    /** Makes [made]'s replacements on the UI thread as one undo step, their text split into lines ahead of undoing where [prepare]. */
+    private suspend fun commitRewrite(title: String, made: Made, after: (() -> Unit)?, prepare: Boolean): Boolean {
+        val textChanges = ArrayList<ditto.ide.code.TextChange>()
+        val changed = editor.buffer.listen { textChanges += it }.use {
+            editor.undo.group(title) {
+                val changed = editor.change(EditKind.OTHER, made.replacements, listOf(Selection(made.caret)), title)
+                if (changed) after?.invoke()
+                changed
+            }
+        }
+        // Its text split into lines ahead, off the interface's thread, so undoing and redoing it splits nothing there.
+        if (prepare && changed && made.replacements.size == 1) withContext(Dispatchers.Default) { for (c in textChanges) c.prepare() }
+        return changed
     }
 
     /** What a change to many records is doing while it is worked out ([rewrite]), for the status line; null where none is. */
@@ -527,6 +587,85 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     }
 
     /**
+     * Writes the view to the file as one undo step: where [order], every record in the sort's order, those filtered out
+     * too; where [keep], only the records that show, those filtered out deleted, in the file's order unless [order];
+     * both, the file as the table shows it. The header stays first. A last record whose quote is left open stays last,
+     * where it cannot take in the records after it. The view then shows the file as it now is, the sort and filters
+     * written put away; undoing puts the text and them back. Worked out off the UI thread. False where nothing changed.
+     */
+    suspend fun writeView(order: Boolean, keep: Boolean): Boolean {
+        val sorting = if (order) sort else emptyList()
+        if (editor.readOnly || index.size == 0 || (sorting.isEmpty() && !(keep && holdsBack))) return false
+        val header = headerRecords
+        val typed = if (keep) filters.toMap() else emptyMap()
+        val values = if (keep) valueFilters.toMap() else emptyMap()
+        val only = keep && onlyMatching && find.text.isNotEmpty()
+        val query = if (only) find else FindQuery("")
+        val before = viewState()
+        fun written() {
+            if (order) sort = emptyList()
+            if (keep) clearFilters()
+        }
+        var unchanged = false
+        val title = when {
+            order && keep -> "Write the table as shown".loc
+            order -> "Sort the file".loc
+            else -> "Delete the rows filtered out".loc
+        }
+        val changed = rewrite(title, { records ->
+            val shown = TableRows.compute(records, header, typed, query, only, sorting, values)?.order ?: return@rewrite emptyList()
+            val first = minOf(header, records.size)
+            if (shown.size == records.size - first && shown.indices.all { shown[it] == first + it }) {
+                unchanged = true
+                return@rewrite emptyList()
+            }
+            val last = records.size - 1
+            val open = records.unclosed(last)
+            val out = StringBuilder()
+            var any = false
+            fun add(record: Int) {
+                if (any) out.append('\n')
+                any = true
+                records.appendText(record, out)
+            }
+            for (record in 0 until first) add(record)
+            var openShown = false
+            for (record in shown) if (open && record == last) openShown = true else add(record)
+            if (openShown) add(last)
+            val end = records.lastLine(last)
+            listOf(CodeEditor.Replacement(Place.START, Place(end, records.line(end).length), out.toString()))
+        }) {
+            written()
+            editor.undo.record(ViewEdit(before, viewState()))
+        }
+        // The file already as the view shows it: only the view is put back to show the file.
+        if (!changed && unchanged) written()
+        if (changed) select(Cell(0, caret.column))
+        return changed
+    }
+
+    /** What the view asks of the rows, as it stands: kept with a write of the view, to undo. */
+    private class ViewState(val sort: List<TableSort>, val filters: Map<Int, String>, val values: Map<Int, ValueFilter>, val onlyMatching: Boolean)
+
+    private fun viewState() = ViewState(sort, filters.toMap(), valueFilters.toMap(), onlyMatching)
+
+    /** The view's sort and filters put back with the text as a write of the view is undone, written again as it is redone. */
+    private inner class ViewEdit(private val before: ViewState, private val after: ViewState) : toolkit.ui.model.Edit {
+        override val name: String get() = ""
+        override fun apply() = restore(after)
+        override fun revert() = restore(before)
+
+        private fun restore(state: ViewState) {
+            sort = state.sort
+            filters.clear()
+            filters.putAll(state.filters)
+            valueFilters.clear()
+            valueFilters.putAll(state.values)
+            onlyMatching = state.onlyMatching
+        }
+    }
+
+    /**
      * Moves what is kept by column (filters, widths, the sort) for columns from [from] on by [by]: a column added
      * there (1) or the columns before it taken away (negative), what they held going with them.
      */
@@ -541,6 +680,9 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         val oldFilters = filters.toMap()
         filters.clear()
         for ((column, typed) in oldFilters) moved(column)?.let { filters[it] = typed }
+        val oldValues = valueFilters.toMap()
+        valueFilters.clear()
+        for ((column, filter) in oldValues) moved(column)?.let { valueFilters[it] = filter }
         val oldWidths = widths.toMap()
         widths.clear()
         for ((column, width) in oldWidths) moved(column)?.let { widths[it] = width }
@@ -556,13 +698,17 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     }
 
     /** What the table keeps by column, as it stands. */
-    private class ColumnState(val filters: Map<Int, String>, val widths: Map<Int, Float>, val sort: List<TableSort>, val columns: Int)
+    private class ColumnState(
+        val filters: Map<Int, String>, val values: Map<Int, ValueFilter>, val widths: Map<Int, Float>, val sort: List<TableSort>, val columns: Int,
+    )
 
-    private fun columnState() = ColumnState(filters.toMap(), widths.toMap(), sort, columns)
+    private fun columnState() = ColumnState(filters.toMap(), valueFilters.toMap(), widths.toMap(), sort, columns)
 
     private fun restore(state: ColumnState) {
         filters.clear()
         filters.putAll(state.filters)
+        valueFilters.clear()
+        valueFilters.putAll(state.values)
         widths.clear()
         widths.putAll(state.widths)
         sort = state.sort
@@ -742,10 +888,11 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         val format = format
         val header = headerRecords
         val filters = filters.toMap()
+        val values = valueFilters.toMap()
         var count = 0
         rewrite("Replace all".loc, { records ->
             // The matches found again in the records as they are, among the rows the filters show.
-            val matches = TableRows.compute(records, header, filters, query, onlyMatching = false, sort = emptyList())?.matches ?: return@rewrite emptyList()
+            val matches = TableRows.compute(records, header, filters, query, onlyMatching = false, sort = emptyList(), values = values)?.matches ?: return@rewrite emptyList()
             val replace = replacer(query, replacement) ?: return@rewrite emptyList()
             val out = ArrayList<CodeEditor.Replacement>()
             var record = -1
@@ -836,6 +983,16 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
 
         /** How many records one core reads at a time for a change to many. */
         private const val CHUNK = 16_384
+
+        /** The lines of [records] from [from] to [to], the first from its column, the last to its. */
+        private fun linesBetween(records: RecordsSnapshot, from: Place, to: Place): Array<String?> {
+            if (from.line == to.line) return arrayOf(records.line(from.line).substring(from.column, to.column))
+            val out = arrayOfNulls<String>(to.line - from.line + 1)
+            out[0] = records.line(from.line).substring(from.column)
+            for (line in from.line + 1 until to.line) out[line - from.line] = records.line(line)
+            out[out.size - 1] = records.line(to.line).substring(0, to.column)
+            return out
+        }
 
         /** [replacements] (none overlapping) as one, over the lines from the first's to the last's, read through [line]. */
         private fun merged(replacements: List<CodeEditor.Replacement>, line: (Int) -> String): CodeEditor.Replacement {

@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed as pointerShift
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import toolkit.ui.middleButtonAutoScroll
 import toolkit.ui.windowPlace
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.editableText
@@ -281,6 +282,8 @@ fun CodeView(
                 .onKeyEvent { event -> state.ctrlKey(event); CodeKeys.handle(editor, event, state, onTyped, onGoTo, host = onKey) }
                 .pointerHoverIcon(state.pointerIcon)
                 .windowPlace(state.windowPlace)
+                // The middle button set to autoscroll (Preferences ▸ Code): the press the view leaves scrolls it both ways.
+                .then(if (MiddleButton.autoscroll) Modifier.middleButtonAutoScroll(editor, state::scrolls, vertical = true, horizontal = true) { state.scrollBy(it.x, it.y) } else Modifier)
                 .pointerInput(editor) { state.pointer(this, focusRequester, onGoTo) }
                 .drawBehind {
                     // What is drawn reads the editor's state, so a change redraws without composing anew.
@@ -1063,6 +1066,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
                         if (point.x < gutterWidth || onScrollbar) continue
                         val m = event.keyboardModifiers
+                        // Chosen in Preferences, a plain press is left to the view's autoscroll (middleButtonAutoScroll).
+                        if (MiddleButton.autoscroll && !m.pointerCtrl && !m.pointerAlt && !m.pointerShift) continue
                         val (_, x) = cellAt(point)
                         when {
                             m.pointerCtrl -> continue
@@ -1325,6 +1330,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         private set
 
     /** How tall everything is that scrolls: every row, and a view's height less a row beyond the last. */
+    /** Whether the text is longer than the view, so it scrolls. */
+    fun scrolls(): Boolean = scrollTotal() > viewHeight
+
     private fun scrollTotal(): Float = rows().total * lineHeight + viewHeight - lineHeight
 
     /** The scrollbar thumb's top and height. */

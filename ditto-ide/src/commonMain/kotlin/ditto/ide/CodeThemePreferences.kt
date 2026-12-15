@@ -30,12 +30,13 @@ import ditto.ide.code.BundledFonts
 import toolkit.ui.AutoSave
 import toolkit.ui.spell.SpellChecking
 import ditto.ide.code.CodeThemes
-import ditto.ide.code.CodeFormat
+import ditto.ide.code.MiddleButton
 
 /**
  * The Code page of Preferences: the colour theme every code editor and the shader editor use, chosen from the IDE's
  * bundled themes, the person's JetBrains scheme and VS Code settings, or one imported from a file; the font code is
- * drawn in, the theme's own or one the IDE carries; and whether Kotlin is formatted on save.
+ * drawn in, the theme's own or one the IDE carries; saving and spelling. Each language's own settings are on its page
+ * under this one ([languagePage]).
  */
 @Composable
 fun CodeThemePage(modifier: Modifier) {
@@ -55,18 +56,18 @@ fun CodeThemePage(modifier: Modifier) {
     }
     Column(modifier.fillMaxWidth()) {
         PreferencesPageHeader(
-            "Back to the default theme, {theme}, on the window's background, and files not formatted on save".loc("theme" to (default?.label ?: "GitHub Dark Default")),
-            enabled = CodeThemes.currentId != CodeThemes.DEFAULT_ID || CodeFormat.onSave || CodeThemes.themeBackground || !AutoSave.enabled || !SpellChecking.enabled || AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS,
+            "Back to the default theme, {theme}, on the window's background, with files saved automatically, spelling checked and the middle button selecting columns".loc("theme" to (default?.label ?: "GitHub Dark Default")),
+            enabled = CodeThemes.currentId != CodeThemes.DEFAULT_ID || CodeThemes.themeBackground || !AutoSave.enabled || !SpellChecking.enabled || AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS || MiddleButton.autoscroll,
             onReset = {
                 default?.let(::choose)
-                CodeFormat.chooseOnSave(false)
                 CodeThemes.chooseThemeBackground(false)
                 AutoSave.choose(true)
                 SpellChecking.choose(true)
                 AutoSave.chooseIdle(AutoSave.DEFAULT_IDLE_SECONDS)
+                MiddleButton.choose(false)
             },
         ) {
-            Label("How code is coloured in the code and shader editors, and formatted, in every project.".loc, Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
+            Label("How code is coloured, saved and spell checked, in every project.".loc, Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
         }
         ScrollColumn(Modifier.weight(1f).fillMaxWidth(), Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
             // In a program that embeds the code editors: whose settings and keys they use, its own or dittoCODE's.
@@ -139,15 +140,15 @@ fun CodeThemePage(modifier: Modifier) {
                 Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(14.dp))
-            Label("Formatting".loc, style = Theme.type.heading)
+            Label("Mouse".loc, style = Theme.type.heading)
             Spacer(Modifier.height(6.dp))
+            fun middle(autoscroll: Boolean) = if (autoscroll) "Autoscroll".loc else "Column selection".loc
             PreferenceRow(
-                "Format on save".loc,
-                "Each save lays the file out with its language's formatter, as Reformat Code (Ctrl+Alt+L) does, in every language that has one. Kotlin uses ktlint, the Kotlin standard formatter: its own style unless an .editorconfig above the file says otherwise. JSON formats as VS Code formats it, with the file's own indent; Rust with rustfmt, as rust-analyzer runs it (it comes with Rust: rustup component add rustfmt); Slang with clang-format, as the Slang extension for VS Code runs it (its .clang-format, else the extension's style); Markdown's tables as Markdown All in One lays them out. The first save of a file laid out otherwise rewrites its layout".loc,
-                CodeFormat.onSave, "off".loc, { CodeFormat.chooseOnSave(false) },
+                "Middle button".loc,
+                "In the code editor, a middle drag selects a rectangle of columns, as IntelliJ IDEA's does; or it autoscrolls, as in every other view: hold and move, or click to toggle, then move away from where it was pressed, faster further away. With Alt or Shift it keeps its column actions either way".loc,
+                MiddleButton.autoscroll, middle(false), { MiddleButton.choose(false) },
             ) {
-                Checkbox(CodeFormat.onSave, CodeFormat::chooseOnSave)
-                Spacer(Modifier.weight(1f))
+                Dropdown(MiddleButton.autoscroll, listOf(false, true), ::middle, MiddleButton::choose, Modifier.weight(1f))
             }
         }
     }

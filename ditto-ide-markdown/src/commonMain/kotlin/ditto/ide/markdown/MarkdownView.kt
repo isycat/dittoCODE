@@ -1,5 +1,6 @@
 package ditto.ide.markdown
 
+import toolkit.ui.middleButtonAutoScroll
 import ditto.ide.code.CodeColours
 
 import androidx.compose.foundation.HorizontalScrollbar
@@ -199,7 +200,7 @@ fun MarkdownView(
     }
     Box(modifier.background(look.background).markdownScrollbar(scrollbar)) {
         SelectionContainer {
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PAGE_PADDING) {
+            LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list, contentPadding = PAGE_PADDING) {
                 itemsIndexed(blocks) { index, block ->
                     TopBlock(index, starts, context.gapAbove(blocks.getOrNull(index - 1), block), 0f) { exact -> Block(block, context, Nest(), exact) }
                 }

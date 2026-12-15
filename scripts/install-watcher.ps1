@@ -192,7 +192,7 @@ function Desktop {
     $d
 }
 
-$gradle = "$Checkout\gradlew.bat --no-daemon --max-workers=8 `"-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC -XX:G1PeriodicGCInterval=5000 -XX:MaxHeapFreeRatio=30`" -Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.vfs.watch=false -I $Checkout\scripts\task-times.init.gradle --project-dir $Checkout"
+$gradle = "$Checkout\gradlew.bat --no-daemon --max-workers=8 `"-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1536m -XX:+UseG1GC -XX:G1PeriodicGCInterval=5000 -XX:MaxHeapFreeRatio=30`" -Pkotlin.compiler.execution.strategy=in-process -Pkotlin.native.disableCompilerDaemon=true -Dorg.gradle.vfs.watch=false -I $Checkout\scripts\task-times.init.gradle --project-dir $Checkout"
 
 # Puts a built exe in the install directory; the running one (hers may be open) is moved aside, not overwritten.
 function Place-One([string]$srcPath, [string]$name) {

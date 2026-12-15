@@ -33,17 +33,21 @@ class ScrollLaneTest {
             // What the thumb is drawn over: the caret's line, at the lane's edge beside the thumb.
             val background = Color(scene.render().at(width - ScrollLane.WIDTH.toInt() + 1, 8))
             fun at() = scene.render().at(x, 8)
-            assertTrue(near(palette.scrollThumb.compositeOver(background).toArgb(), at()), "at rest")
+            assertTrue(near(ScrollLane.thumbColour(palette, ScrollLane.REST).compositeOver(background).toArgb(), at()), "at rest")
             scene.move(x.toFloat(), 8f)
             scene.render()
-            assertTrue(near(palette.scrollThumbHover.compositeOver(background).toArgb(), at()), "under the pointer")
+            assertTrue(near(ScrollLane.thumbColour(palette, ScrollLane.HOVER).compositeOver(background).toArgb(), at()), "under the pointer")
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("scrollbar-thumb-hover.png")) }
             scene.move(10f, 100f)
             scene.render()
-            assertTrue(near(palette.scrollThumb.compositeOver(background).toArgb(), at()), "the pointer gone")
-            // At rest it stands out from the code's background as VS Code's does: a third of the way to white at least.
-            val rest = Color(at())
-            assertTrue(rest.red - background.red > 0.12f, "seen: ${rest.toArgb().toString(16)} on ${background.toArgb().toString(16)}")
+            assertTrue(near(ScrollLane.thumbColour(palette, ScrollLane.REST).compositeOver(background).toArgb(), at()), "the pointer gone")
+            // At rest it stands out from the code's background 3 to 1 at least, WCAG's least for what a control shows;
+            // brighter under the pointer.
+            val code = palette.background
+            val rest = ScrollLane.thumbColour(palette, ScrollLane.REST).compositeOver(code)
+            assertTrue(ScrollLane.contrastOf(rest, code) >= 2.95f, "seen: ${rest.toArgb().toString(16)} on ${code.toArgb().toString(16)}")
+            val hover = ScrollLane.thumbColour(palette, ScrollLane.HOVER).compositeOver(code)
+            assertTrue(ScrollLane.contrastOf(hover, code) > ScrollLane.contrastOf(rest, code) + 0.5f, "brighter under the pointer")
         }
     }
 

@@ -1,5 +1,6 @@
 package ditto.ide
 
+import toolkit.ui.middleButtonAutoScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -163,7 +164,7 @@ fun LanguagePicker(current: Language, chosen: Boolean, file: FilePath, onPick: (
             )
             AutoFocus(focus)
             Spacer(Modifier.height(6.dp))
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = list) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).middleButtonAutoScroll(list), state = list) {
                 itemsIndexed(shown, key = { _, option -> option.language?.id ?: "" }) { index, option ->
                     LanguageRow(option, query, current = isCurrent(option), chosen = index == at, onPoint = { row.point(index) }) { onPick(option.language, everyFile) }
                 }

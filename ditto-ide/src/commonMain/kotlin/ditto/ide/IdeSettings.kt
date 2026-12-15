@@ -70,9 +70,9 @@ class CodeEditorSettings(val inDitto: Boolean, private val own: Preferences?, pr
     /** Has the code editors read their settings again from where they are kept now. */
     fun reload() {
         ditto.ide.code.CodeThemes.reload()
-        ditto.ide.code.CodeFormat.reload()
+        LanguageModule.reloadSettings()
+        ditto.ide.code.MiddleButton.reload()
         ditto.ide.code.FileLanguages.shared.refresh()
-        LanguageServices.settingsReloaded()
     }
 
     private var dittoKeymap: Keymap<KeyCommand>? by mutableStateOf(null)

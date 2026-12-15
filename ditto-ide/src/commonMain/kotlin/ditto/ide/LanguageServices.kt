@@ -23,8 +23,6 @@ internal expect object LanguageServices {
     /** The declarations of the project in [root], for Go to Symbol; null where no language here finds them. */
     fun symbolsOf(root: FilePath): SymbolSource?
 
-    /** The code editors' settings were read again from where they are kept now: the services read theirs again. */
-    fun settingsReloaded()
 }
 
 /** Opens [link] (a web page, a mail) in the person's own program for it: whether it opened. */
