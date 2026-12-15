@@ -2944,14 +2944,14 @@ blocks, lands and is built.
 - id: MIDDLE-AUTOSCROLL
   title: Middle mouse autoscroll in every view that scrolls
   area: ux
-  status: in-progress
+  status: pushed (dittoCODE 080ab6b on host 0.26.3; host 7e2c9fa, 18d4ee1)
   owner: 'middle mouse thread (12-15)'
   priority: P1
   difficulty: 3
   model: opus
   deps: none
-  files: 'isycat/ditto-editor-module-host: toolkit-widgets AutoScroll.kt, toolkit-ui SceneWindow, compose-native NativeWindow.turnWheel, editor-module-frame ComposeNativeFrames; dittoCODE CodeView (middle click)'
-  spec: '12-15: "we don''t have middle mouse scrolling aaah!" Autoscroll as Windows'' browsers give it, the same on Windows, Linux and macOS: a middle press nothing under it takes marks the origin; the view under the origin scrolls towards the pointer, faster further away; let go after moving, it stops; a click keeps it on until the next press, Escape or a wheel turn. In the host, so every view that scrolls with the wheel and every program on the host gets it. The code editor keeps its middle drag (rectangle of columns); what a middle click does there is her choice (asked 12-15).'
-  accept: 'Her installed ditto-ide.exe, on a private desktop with a scratch home: a middle press and move scrolls the file tree, Markdown and settings; in the code editor as she chose.'
-  progress: '12-15: host change written (AutoScroll, WindowWheel per window: JVM SceneWindow, compose-native turnWheel), tests AutoScrollTest and AutoScrollingTest pass on the JVM. Needs compose-native revision 11 and a host release.'
+  files: 'isycat/ditto-editor-module-host: toolkit-widgets MiddleButtonAutoScroll.kt (used in ScrollColumn, QuickSearch, ConsolePanel, HistoryPanel, FilePicker); dittoCODE: MarkdownView, MarkdownLive, FileTree, popups, CodeView + MiddleButton setting'
+  spec: '12-15: "we don''t have middle mouse scrolling aaah!" Then: "it should do the same as all of our other apps: toggle, hold, drag, scroll at reasonable rate that makes sense based on distance"; "dont touch the multiselect! This only applies to views like full preview markdown"; "add this as an option ... in settings: middle mouse toggle scroll|multi text select". "We don''t yolo fork compose": built on Compose''s public scroll API only, compost''s middle_button_autoscroll ported (speed curve, click toggles, hold and drag, wheel or any press ends it).'
+  accept: 'Her installed ditto-ide.exe, on a private desktop with a scratch home: a middle click or hold-and-drag scrolls the Markdown preview, the file tree and the settings pages; the code editor still selects columns, and autoscrolls when Preferences ▸ Code ▸ Middle button says so.'
+  progress: '12-15: a first try changed compose-native''s window (wheel injection); stopped before any publish, reverted, never on dev. Redone as a per-view modifier in the host (published in 0.26.3) and dittoCODE 50ba18d, 080ab6b.'
 ```
