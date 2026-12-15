@@ -74,7 +74,7 @@ blocks, lands and is built.
 - id: IDE-148
   title: CI builds and tests all of dittoCODE on Windows, Linux and macOS
   area: ci
-  status: in-progress
+  status: blocked
   owner: 'three systems thread (12-15)'
   priority: P1
   difficulty: 3
@@ -83,7 +83,8 @@ blocks, lands and is built.
   files: 'build.gradle.kts (ditto.system), .github/workflows/build.yml'
   spec: '"This is not a windows app. This is mac, linux, windows, etc." and "not just this fix, the whole thing" (12-15). Build ran `productFree build integrationTest` on Linux alone; Windows and macOS ran only smokeRustAnalyzer, so their native targets (mingwX64, macosArm64) were never linked or tested and the JVM tests never ran there. Each system''s job builds and tests the JVM and its own native target (-Pditto.system, as the host''s Build does, HOST-CI-TARGETS), the integration tests included, which open real windows.'
   accept: 'One Build run green on dev with full build and test jobs on Windows, Linux and macOS; each job under 10 minutes warm, none over 30; the tests-run list shows each system''s native tests ran.'
-  progress: '12-15: pushed bf9d7cb (jobs per system), 1ea088f (macOS tests carry Skia''s macOS library: every drawing test failed there). Linux green. First runs found: Windows'' native YAML test process ended (IDE-131, fix c9cdf01), IDE-155, IDE-156; macOS native job 26 min (to split as the host''s). Runs queue for macOS runners behind every dev push.'
+  progress: '12-15: pushed bf9d7cb (jobs per system), 1ea088f (the JVM tests carry Skia''s macOS library: on the first macOS run every drawing test failed). Runs found: Windows'' native YAML test process ended (IDE-131, fix c9cdf01), IDE-155, IDE-156; the macOS native job took 26 min. Reverted 30362a1 (Actions minutes); the Skia fix stays.'
+  blocked: '12-15: "you can''t use my github action minutes" (the owner): the per-system jobs (bf9d7cb) are reverted (30362a1), Build is Linux alone again. Windows and macOS checks need another machine: Windows on her PC (the install watcher''s build), macOS to be decided.'
 - id: IDE-149
   title: dittoCODE's per-system code is checked by platformCode, as the host's is
   area: ci
@@ -100,7 +101,7 @@ blocks, lands and is built.
 - id: IDE-150
   title: The native dittoCODE is packaged and starts on macOS and Linux, as on Windows
   area: packaging
-  status: open
+  status: in-progress
   owner: 'three systems thread (12-15)'
   priority: P1
   difficulty: 4
@@ -109,11 +110,11 @@ blocks, lands and is built.
   files: 'ditto-ide-app/build.gradle.kts (nativeImage, singleIdeNative), ditto-ide-program'
   spec: 'nativeImage packs the Windows library (ditto-ide.dll) or else the linuxX64 executable, so on macOS it links Linux''s and no app is made; singleIdeNative says "macOS packages a bundle, which the native program does not have yet". macOS gets the native program as a bundle (ditto-ide.app: the macosArm64 executable, the JVM part''s runtime and jars, its icon, Info.plist with the product''s identifier), and Linux''s native package is started and checked as Windows'' is.'
   accept: 'On the macOS and Linux CI runners the native package starts, shows its first frame (picture kept with the run) and quits cleanly with --timed --quit-after; its start time is in the log.'
-  progress: '12-15: row added.'
+  progress: '12-15: c65843f: on macOS nativeImage is the JVM program''s bundle with the native executable as Contents/MacOS/ditto-ide, toolkit-keeper and the icon beside it, signed again ad hoc; singleIdeNative copies it. Host c5f6bb3: JvmBeside finds Contents/app and Contents/runtime/Contents/Home. Never run on a Mac yet (IDE-148 blocked).'
 - id: IDE-151
   title: The packaged dittoCODE's smoke test runs on Windows, Linux and macOS in CI
   area: ci
-  status: open
+  status: blocked
   owner: 'three systems thread (12-15)'
   priority: P1
   difficulty: 3
@@ -123,10 +124,11 @@ blocks, lands and is built.
   spec: 'smokeIde (the packaged program opens a directory, draws, reads folds) runs on no CI runner. Run it, for the JVM and the native program, on each system: Windows'' and macOS'' runners on their own desktop, Linux on Xvfb; the pictures kept with the run and printed to the log.'
   accept: 'Each Build run on dev has three smoke pictures (one per system) and fails where a packaged program does not start or draw.'
   progress: '12-15: row added.'
+  blocked: 'Not on GitHub Actions (12-15, IDE-148). Its first run found Linux packaging broken (packageIde: two inputs named packagingTool; host fix fe41f9e, in host''s next publish) and Windows packaging needing more heap for the native link and an OpenGL for the first start.'
 - id: HOST-INTEGRATION-3OS
   title: Host - the integration tests (real windows) run on Windows and macOS too
   area: host
-  status: open
+  status: blocked
   owner: 'three systems thread (12-15)'
   priority: P1
   difficulty: 3
@@ -136,6 +138,7 @@ blocks, lands and is built.
   spec: 'The host''s Build runs integrationTest on Linux (Xvfb) only; Windows runs two classes (LauncherSplashTest, FirstFrameCloakTest), macOS none. Every integration test runs on each system''s runner; a test that cannot run on one says why in the test, not by being left out.'
   accept: 'A host Build run on dev with integrationTest in the Windows and macOS jobs, green, and the tests-run list showing each class ran on each system.'
   progress: '12-15: row added.'
+  blocked: 'Not on GitHub Actions (12-15). Tried on a branch: Windows'' integration tests need the whole Gradle run on a private desktop (toolkit-desktop gradlew.bat: OffScreenFocusTest then passes) and an OpenGL (the runner has GDI 1.1; Mesa beside the JVM was not loaded). Not on dev.'
 - id: HOST-UNTESTED-MACOS
   title: Host - every macOS seam listed untested has run on macOS
   area: host
