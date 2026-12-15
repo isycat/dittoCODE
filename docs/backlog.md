@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-158 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-159 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -35,6 +35,18 @@ blocks, lands and is built.
   spec: 'Found by CI''s first Windows JVM run (IDE-148, run 49498098787 at c65843f): IdeOpeningTest.aRecentDirectoryWithPicturesInItsReadmeOpensWithoutHoldingTheInterface, slowest frame 1122 ms (bound 1000), on the Windows runner; it passes on Linux. Cause not yet tested: the runner''s speed or Windows'' own path (picture decoding, file reads) on the interface thread.'
   accept: 'The test passes on the Windows runner in three runs in a row, with the cause found and written here.'
   progress: '12-15: row added.'
+- id: IDE-159
+  title: Opening a file in the installed native exe stays on "Opening CodeView.kt…" for up to 90 s
+  area: native
+  status: in-progress
+  owner: 'language modules thread (12-15)'
+  priority: P0
+  difficulty: 4
+  model: opus
+  deps: none
+  spec: 'Seen 12-15 by another thread on her PC in the installed native exe: "Opening CodeView.kt…" for 60 to 90 s in 2 of 3 runs, about 15 s in the third, machine at 99% CPU. Opening a file must be instant. Not reproduced in the cloud (Linux native exe under Xvfb, 4 cores with 8 busy loops: first frame 1.4 s, file shown within 3 s; a 200 000-file directory open beside it: file shown 0.3 s after the click, same as a small directory), so the host''s one-thread directory walk (NativeHost.filesOf on the shared opening thread) is NOT the cause on Linux. Open work is Disk.bytes (runBlocking over systemFiles) on that thread. Next: thread states and CPU per thread of the exe while stalled, on her PC, then a trail of timed steps in the native OpenTrail.'
+  accept: 'Her installed exe: a file opened in a directory under 99% machine CPU shows its text within 1 s, three runs in a row, with the cause found and written here.'
+  progress: '12-15: row added; cloud runs above.'
 - id: IDE-158
   title: Markdown's Live view and preview have no scrollbar on the right
   area: markdown
