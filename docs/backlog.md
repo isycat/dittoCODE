@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-146 on 12-14), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-151 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -23,6 +23,97 @@ blocks, lands and is built.
 
 ## Tasks
 ```yaml
+- id: IDE-148
+  title: CI builds and tests all of dittoCODE on Windows, Linux and macOS
+  area: ci
+  status: in-progress
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: none
+  files: 'build.gradle.kts (ditto.system), .github/workflows/build.yml'
+  spec: '"This is not a windows app. This is mac, linux, windows, etc." and "not just this fix, the whole thing" (12-15). Build ran `productFree build integrationTest` on Linux alone; Windows and macOS ran only smokeRustAnalyzer, so their native targets (mingwX64, macosArm64) were never linked or tested and the JVM tests never ran there. Each system''s job builds and tests the JVM and its own native target (-Pditto.system, as the host''s Build does, HOST-CI-TARGETS), the integration tests included, which open real windows.'
+  accept: 'One Build run green on dev with full build and test jobs on Windows, Linux and macOS; each job under 10 minutes warm, none over 30; the tests-run list shows each system''s native tests ran.'
+  progress: '12-15: row added; started.'
+- id: IDE-149
+  title: dittoCODE's per-system code is checked by platformCode, as the host's is
+  area: ci
+  status: open
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 2
+  model: sonnet
+  deps: IDE-148
+  files: 'build.gradle.kts, platform-code.txt (new)'
+  spec: 'The host fails its build on code for one system with no counterpart (ditto.gradle.PlatformCodeCheck, platform-code.txt); dittoCODE has no such check, so new single-system code comes in unseen. Run the same check here, list each seam (clipboard, keys presets, disk, the native program''s Windows library) and what has not run on a system as untested.'
+  accept: '`./gradlew platformCode` is part of check and CI, fails on a new Windows-only file, and the list names every system each seam has really run on.'
+  progress: '12-15: row added.'
+- id: IDE-150
+  title: The native dittoCODE is packaged and starts on macOS and Linux, as on Windows
+  area: packaging
+  status: open
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 4
+  model: opus
+  deps: IDE-148
+  files: 'ditto-ide-app/build.gradle.kts (nativeImage, singleIdeNative), ditto-ide-program'
+  spec: 'nativeImage packs the Windows library (ditto-ide.dll) or else the linuxX64 executable, so on macOS it links Linux''s and no app is made; singleIdeNative says "macOS packages a bundle, which the native program does not have yet". macOS gets the native program as a bundle (ditto-ide.app: the macosArm64 executable, the JVM part''s runtime and jars, its icon, Info.plist with the product''s identifier), and Linux''s native package is started and checked as Windows'' is.'
+  accept: 'On the macOS and Linux CI runners the native package starts, shows its first frame (picture kept with the run) and quits cleanly with --timed --quit-after; its start time is in the log.'
+  progress: '12-15: row added.'
+- id: IDE-151
+  title: The packaged dittoCODE's smoke test runs on Windows, Linux and macOS in CI
+  area: ci
+  status: open
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: IDE-148, IDE-150
+  files: '.github/workflows/build.yml, ditto-ide-app/build.gradle.kts (smokeIde)'
+  spec: 'smokeIde (the packaged program opens a directory, draws, reads folds) runs on no CI runner. Run it, for the JVM and the native program, on each system: Windows'' and macOS'' runners on their own desktop, Linux on Xvfb; the pictures kept with the run and printed to the log.'
+  accept: 'Each Build run on dev has three smoke pictures (one per system) and fails where a packaged program does not start or draw.'
+  progress: '12-15: row added.'
+- id: HOST-INTEGRATION-3OS
+  title: Host - the integration tests (real windows) run on Windows and macOS too
+  area: host
+  status: open
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: none
+  files: 'isycat/ditto-editor-module-host: .github/workflows/build.yml'
+  spec: 'The host''s Build runs integrationTest on Linux (Xvfb) only; Windows runs two classes (LauncherSplashTest, FirstFrameCloakTest), macOS none. Every integration test runs on each system''s runner; a test that cannot run on one says why in the test, not by being left out.'
+  accept: 'A host Build run on dev with integrationTest in the Windows and macOS jobs, green, and the tests-run list showing each class ran on each system.'
+  progress: '12-15: row added.'
+- id: HOST-UNTESTED-MACOS
+  title: Host - every macOS seam listed untested has run on macOS
+  area: host
+  status: open
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 4
+  model: opus
+  deps: HOST-INTEGRATION-3OS
+  files: 'isycat/ditto-editor-module-host: platform-code.txt and the tests of each seam'
+  spec: 'platform-code.txt lists 29 seams as untested on macOS: the interface''s GPU surface (Metal), view pictures, composition, title bars, window shapes, the opening card, off-screen windows, pointer, UI thread priority, file associations, app identity, launcher splash, system places, file manager, single-file launcher, atomic files, thread CPU, crash handler, system keys, spell check, trash, native own processes, child process, web, processes, double-click time, wheel lines, AltGr, resize pointers. Each gets a test that runs on the macOS runner (integration test where it needs a window), and its untested line comes off.'
+  accept: 'No `untested ... macos` line left in platform-code.txt; each seam''s test is in the macOS job''s tests-run list.'
+  progress: '12-15: row added.'
+- id: HOST-UNTESTED-WINDOWS-LINUX
+  title: Host - the Windows and Linux seams listed untested have run there
+  area: host
+  status: open
+  owner: 'three systems thread (12-15)'
+  priority: P1
+  difficulty: 3
+  model: sonnet
+  deps: HOST-INTEGRATION-3OS
+  files: 'isycat/ditto-editor-module-host: platform-code.txt and the tests of each seam'
+  spec: 'Untested on Windows: system keys, spell check, trash, processes, file manager (native). Untested on Linux: the native file manager; the desktop portal''s file dialogs and the desktop''s double-click time were never run on a real desktop (the cloud has no portal). Tests on the Windows runner, and on the Linux runner with a session bus, xdg-desktop-portal and GNOME''s settings; a test never opens the person''s file manager or fills their bin (a data directory of its own, as TrashLinuxTest).'
+  accept: 'No `untested ... windows` or `untested ... linux` line left in platform-code.txt; each test in its job''s tests-run list.'
+  progress: '12-15: row added.'
 - id: HOST-DOCUMENT-VIEWS
   title: Host - views of a document with Source / Split / Preview, drawn in the window or by a module's own process
   area: host
