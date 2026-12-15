@@ -192,4 +192,23 @@ val productFree by tasks.registering(ditto.gradle.ProductFree::class) {
     })
     passed.set(layout.buildDirectory.file("product-free/passed.txt"))
 }
-tasks.register("check") { dependsOn(productFree) }
+
+/**
+ * Every source file that calls one system's own APIs has a counterpart for the others, as `platform-code.txt` records,
+ * and the known gaps there only shrink (the host's ditto.gradle.PlatformCodeCheck). Part of `check`.
+ */
+val platformCode by tasks.registering(ditto.gradle.PlatformCodeCheck::class) {
+    description = "Checks that platform code has a counterpart for Windows, Linux and macOS (platform-code.txt)."
+    group = "verification"
+    root.set(layout.projectDirectory)
+    manifest.set(layout.projectDirectory.file("platform-code.txt"))
+    sources.from(
+        fileTree(layout.projectDirectory) {
+            include("**/src/main/**", "**/src/*Main/**", "**/src/native/**", "**/*.gradle.kts")
+            exclude("**/build/**", "**/.gradle/**", "**/.kotlin/**", "**/target/**", "third-party/**")
+        },
+    )
+    report.set(layout.buildDirectory.file("reports/platform-code.txt"))
+    found.set(layout.buildDirectory.file("platform-code/found.txt"))
+}
+tasks.register("check") { dependsOn(productFree, platformCode) }
