@@ -1,0 +1,95 @@
+package ditto.ide.markdown
+
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.CodeScene
+import ditto.ide.code.CodeTheme
+import ditto.ide.code.Place
+import ditto.ide.code.ScrollLane
+import ditto.ide.code.VsCodeThemes
+import org.jetbrains.skia.Image
+import org.junit.jupiter.api.Test
+import kotlin.io.path.readText
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+/** Markdown's live view and preview: the scrollbar over their right edge, drawn and worked as the code view's. */
+class MarkdownScrollbarTest {
+    private val green: CodeTheme by lazy { VsCodeThemes.fromSettings(Fixtures.editor.resolve("themes/green.vscode-settings.jsonc").readText(), "green", "test", install = null) }
+
+    // A long document of headings, paragraphs and code blocks, as a project's notes are.
+    private val text = (1..60).joinToString("\n\n") { section ->
+        "## Section $section\n\nA paragraph of plain words about section $section, long enough to wrap once or twice in a narrow view, as notes do.\n\n```kotlin\nval section = $section\nprintln(section)\n```"
+    }
+
+    private val width = 900
+    private val height = 500
+
+    /** The colour at [x], [y] of [image]. */
+    private fun Image.at(x: Int, y: Int): Int {
+        val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(this)
+        return bitmap.getColor(x, y)
+    }
+
+    /** The top of the thumb in [image], found down the lane's middle: the first pixel there not the background's. */
+    private fun thumbTop(image: Image): Int {
+        val x = width - (ScrollLane.WIDTH / 2).toInt()
+        val background = MarkdownLook.of(green).background.toArgb()
+        return (0 until height).firstOrNull { image.at(x, it) != background } ?: -1
+    }
+
+    @Test
+    fun theLiveViewShowsAThumbThatDragsToTheEndAndSelectsNothing() {
+        val editor = CodeEditor(text, MarkdownLanguage)
+        CodeScene(editor, green, width, height, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, focusRequester = focus) }).use { scene ->
+            repeat(3) { scene.render() }
+            val top = thumbTop(scene.render())
+            assertEquals(0, top, "the thumb at the top, over the view's right edge")
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("markdown-live-scrollbar.png")) }
+            val caret = editor.primary.caret
+            val x = width - ScrollLane.WIDTH / 2
+            scene.drag(Offset(x, 5f), listOf(Offset(x, height / 2f), Offset(x, height - 1f)))
+            repeat(3) { scene.render() }
+            val end = scene.render()
+            CodeScene.captures?.let { scene.save(end, it.resolve("markdown-live-scrollbar-end.png")) }
+            assertTrue(thumbTop(end) > height / 2, "the thumb at the end, at ${thumbTop(end)}")
+            assertEquals(caret, editor.primary.caret, "the caret stays")
+            assertTrue(editor.selections.all { it.empty }, "nothing selected")
+        }
+    }
+
+    @Test
+    fun thePreviewShowsAThumbAndAClickOnTheTrackScrollsThere() {
+        val read = MarkdownViewState()
+        CodeScene(CodeEditor(text, MarkdownLanguage), green, width, height, content = { _: FocusRequester -> MarkdownView(text, green, Modifier, state = read) }).use { scene ->
+            repeat(5) { scene.render() }
+            val first = scene.render()
+            assertEquals(0, thumbTop(first), "the thumb at the top")
+            CodeScene.captures?.let { scene.save(first, it.resolve("markdown-preview-scrollbar.png")) }
+            scene.click(width - ScrollLane.WIDTH / 2, height * 0.75f)
+            repeat(3) { scene.render() }
+            val after = scene.render()
+            CodeScene.captures?.let { scene.save(after, it.resolve("markdown-preview-scrollbar-clicked.png")) }
+            assertTrue(thumbTop(after) > height / 3, "the view scrolled down there, the thumb at ${thumbTop(after)}")
+            // The wheel over the lane still scrolls the preview.
+            val before = thumbTop(after)
+            scene.wheel(-3f, x = width - ScrollLane.WIDTH / 2, y = height / 2f)
+            repeat(3) { scene.render() }
+            assertNotEquals(before, thumbTop(scene.render()), "the wheel over the lane scrolls")
+        }
+    }
+
+    @Test
+    fun aShortDocumentShowsNoThumb() {
+        val short = "# One\n\nA line."
+        val editor = CodeEditor(short, MarkdownLanguage)
+        CodeScene(editor, green, width, height, content = { focus: FocusRequester -> MarkdownLive(editor, green, Modifier, focusRequester = focus) }).use { scene ->
+            repeat(3) { scene.render() }
+            assertEquals(-1, thumbTop(scene.render()), "no thumb where everything shows")
+        }
+    }
+}

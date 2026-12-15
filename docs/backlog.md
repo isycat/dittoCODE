@@ -6,7 +6,7 @@ parts of the editor module host (isycat/ditto-editor-module-host) and its native
 that dittoCODE stands on. Read [HANDOVER.md](HANDOVER.md) first: it says how the repositories fit together, how to build,
 publish and ship, and what the owner's standing rules are.
 
-Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-156 on 12-15), `IDE-NATIVE-START-<x>` for
+Ids: `IDE-<n>` (a new row takes the next number after the highest here, IDE-158 on 12-15), `IDE-NATIVE-START-<x>` for
 the native start's steps, `HOST-<name>` for host-only work. Done rows are kept as history: their `spec`, `progress` and
 `landed` say why the code is the way it is.
 
@@ -35,6 +35,19 @@ blocks, lands and is built.
   spec: 'Found by CI''s first Windows JVM run (IDE-148, run 49498098787 at c65843f): IdeOpeningTest.aRecentDirectoryWithPicturesInItsReadmeOpensWithoutHoldingTheInterface, slowest frame 1122 ms (bound 1000), on the Windows runner; it passes on Linux. Cause not yet tested: the runner''s speed or Windows'' own path (picture decoding, file reads) on the interface thread.'
   accept: 'The test passes on the Windows runner in three runs in a row, with the cause found and written here.'
   progress: '12-15: row added.'
+- id: IDE-158
+  title: Markdown's Live view and preview have no scrollbar on the right
+  area: markdown
+  status: in-progress
+  owner: 'editor scrollbar thread (12-15)'
+  priority: P1
+  difficulty: 3
+  model: opus
+  deps: none
+  files: 'ditto-ide code/ScrollLane.kt, CodeView.kt; ditto-ide-markdown MarkdownScrollbar.kt, MarkdownLive.kt, MarkdownView.kt'
+  spec: '12-15, the owner: "we''re also missing a scrollbar/indicator thing on the right". Checked in her installed native exe on a private desktop (12-15): a long .md in Live has no vertical scrollbar at all; a long .kt has the code view''s (faint thumb, error and warning ticks). Good, as VS Code and IntelliJ: every long view of a document has the same vertical scrollbar over its right edge (VS Code''s scrollbar and overview ruler, IntelliJ''s scrollbar and error stripe): a thumb the size of the view''s share, dragged to scroll, the track clicked to scroll there, a tick per marked line that a click goes to, the wheel working over it, an arrow pointer over it (a hand over a tick), nothing selected by a press on it, and no bar where everything shows. Both IDEs also tick find matches there.'
+  accept: 'Her installed exe: a long .md in Live and in Preview shows a thumb over the right edge drawn exactly as the code view''s, which drags to the end and pages on a track click without selecting text; a short one shows none; the code view''s scrollbar pixel-identical to before.'
+  progress: '12-15: one lane for every view (ScrollLane: the code view''s thumb and ticks moved there, its picture byte-identical before and after); Markdown''s Live view and preview draw it over their right edge (MarkdownScrollbar), the blocks not laid out yet taken at their lines'' share of the height laid out ones take. MarkdownScrollbarTest: thumb shown, dragged to the end in Live with the caret kept and nothing selected, a track click and the wheel over the lane in the preview, none on a short text. Looked at both pictures.'
 - id: IDE-157
   title: Text in a table cell that holds only inline code sits too low
   area: markdown

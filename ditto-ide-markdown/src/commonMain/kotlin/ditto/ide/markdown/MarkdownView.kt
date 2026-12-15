@@ -185,7 +185,19 @@ fun MarkdownView(
     // Where each block begins, at fractions of a pixel, as the blocks before it were laid out: each is drawn from the
     // whole pixel nearest, so code lines of 19.72 px do not lose a pixel every few lines as whole-pixel blocks would.
     val starts = remember(document) { BlockStarts() }
-    Box(modifier.background(look.background)) {
+    val scrollbar = remember(list) { MarkdownScrollbar(list) }
+    val lineStarts = remember(text) { lineStarts(text) }
+    val laneBlocks = remember(blocks, lineStarts) {
+        LaneBlocks.of(blocks, { blocks[it] }, { startOf(blocks[it]) }, { endOf(blocks[it]) }) { offset -> lineAt(lineStarts, offset) }
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    androidx.compose.runtime.SideEffect {
+        scrollbar.blocks = laneBlocks
+        scrollbar.foreground = theme.palette.foreground
+        scrollbar.density = density
+        scrollbar.lineHeight = look.lineHeight * density
+    }
+    Box(modifier.background(look.background).markdownScrollbar(scrollbar)) {
         SelectionContainer {
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PAGE_PADDING) {
                 itemsIndexed(blocks) { index, block ->
@@ -231,6 +243,27 @@ internal fun RenderContext.gapAbove(previous: Node?, block: Node): Float =
 
 /** Fractional pixel start of each top-level block, recorded as the blocks before it are laid out. */
 @androidx.compose.runtime.Stable
+/** Where each line of [text] begins, as offsets. */
+internal fun lineStarts(text: CharSequence): IntArray {
+    var count = 1
+    for (c in text) if (c == '\n') count++
+    val starts = IntArray(count)
+    var line = 1
+    for (i in text.indices) if (text[i] == '\n') starts[line++] = i + 1
+    return starts
+}
+
+/** The line of [starts] that [offset] is on. */
+internal fun lineAt(starts: IntArray, offset: Int): Int {
+    var low = 0
+    var high = starts.size - 1
+    while (low < high) {
+        val middle = (low + high + 1) ushr 1
+        if (starts[middle] <= offset) low = middle else high = middle - 1
+    }
+    return low
+}
+
 internal class BlockStarts {
     val at = HashMap<Int, Float>()
 }
