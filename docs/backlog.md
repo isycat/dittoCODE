@@ -306,7 +306,7 @@ blocks, lands and is built.
   deps: HOST-DOCUMENT-VIEWS
   spec: '"we don''t ship a browser, that much is for sure" (12-14). The system''s own engine, in its own process, shown through HOST-DOCUMENT-VIEWS, for every program (dittoCODE''s HTML preview IDE-145, HTML in moonshine).'
   accept: 'An HTML page with CSS, images and a script shows as the system browser shows it, in dittoCODE and moonshine''s editor, on each system.'
-  progress: '12-14: row added.'
+  progress: '12-14: row added 12-15: design pushed (host af0800c, docs/webview.md): the engine''s pictures shared with the host as process views are (way 2), not a child window over the view (it would hide the host''s in-window popups); WebView2 visual hosting + Windows.Graphics.Capture, WPE/WebKitGTK DMA-BUF, macOS CARenderer to measure else child window. Next: process views across processes (HOST-DOCUMENT-VIEWS), then the Windows helper.'
 - id: HOST-PLUGINS
   title: Host - plugins, which provide editor modules and more, load in the native exe
   area: host
