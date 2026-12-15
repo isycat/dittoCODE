@@ -99,10 +99,10 @@ The owner owns the product. She judges only what she runs: the exe installed on 
   analysed them; up-to-date cached, use `--rerun`). `smokeRustAnalyzer`, `smokeSlangd` check the bundled servers.
 - The package carries a class cache (AOT) trained on a start with `<repo dir> <Main.kt>`. A copied image loses the
   cache unless copied with `cp -a` (modified times).
-- CI: no Linux or Windows Actions jobs (the owner, 12-15: her Actions minutes are spent). Linux builds and tests run in
-  the cloud: `./gradlew productFree build integrationTest` in the "dittoCODE" environment. Windows is checked on her PC
-  (install watcher). `.github/workflows/build.yml` is macOS only (`smokeRustAnalyzer`) and runs only when dispatched: no workflow in any isycat repo runs on a push, pull request or tag (she has no Actions minutes).
-  Publish.yml has no Build-run gate: build and test the exact commit in the cloud first, then dispatch.
+- CI: GitHub Actions is off (the owner, 12-15: no minutes; "we don't run fancy tests or do development work on GitHub").
+  Every job is gated by the repository variable `ACTIONS_MINUTES` (unset: skipped; `true`: all on, should minutes ever
+  come). Linux builds and tests run in the cloud (`./gradlew productFree build integrationTest`, "dittoCODE" environment);
+  Windows is checked on her PC (install watcher). With Actions off, publish.yml is off too.
 - Kotlin/Native native test failures in CI show `AssertionError at null:-1` with no message: put a message in each
   assertion or reproduce locally.
 
@@ -142,7 +142,7 @@ to run everything but the upload.
 
 | Artifact | Dispatch | Needs |
 |---|---|---|
-| host modules + plugins (`editor-module-*`, `toolkit-*`, `com.isycat.native`, `com.isycat.packaging`) | `gh api -X POST repos/isycat/ditto-editor-module-host/actions/workflows/publish.yml/dispatches -f ref=dev -f inputs[version]=X -f inputs[commit]=<sha> -f inputs[what]=modules` | `build integrationTest` passed in the cloud on that exact commit (no Actions gate); about 14 min |
+| host modules + plugins (`editor-module-*`, `toolkit-*`, `com.isycat.native`, `com.isycat.packaging`) | `gh api -X POST repos/isycat/ditto-editor-module-host/actions/workflows/publish.yml/dispatches -f ref=dev -f inputs[version]=X -f inputs[commit]=<sha> -f inputs[what]=modules` | a green Build run on that exact commit once Actions is on again (it refuses otherwise); about 14 min |
 | `com.isycat.compose` (native Compose + skiko) | same workflow, `-f inputs[what]=compose-native` | raise `revision` in `compose-native/build.gradle.kts` and `ComposeNativeVariants.REVISION` (skiko has its own `SKIKO_REVISION`); already-published versions are skipped |
 | `ditto-ide`, `ditto-ide-native`, `ditto-ide-module` (+ `ditto-ide-services`, `-textmate`, `-oniguruma`) | `gh api -X POST repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev -f inputs[version]=X -f inputs[commit]=<sha>` | builds `ditto-ide-native` on each OS and merges them into one jar; about 20 min. Secret `ISYCAT_REPO_MASTER_TOKEN` |
 
