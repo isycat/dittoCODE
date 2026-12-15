@@ -238,13 +238,13 @@ function Install-Head([string]$head) {
     $desktop = Desktop
     if (-not $desktop) { Say "${head}: no toolkit-desktop.exe; packageIde has not run in $Checkout"; return 'failed' }
     $step = 'build'
-    $r = Step "$head build" "$($desktop.FullName) $gradle :ditto-ide-app:singleIde :ditto-ide-app:singleIdeNative --build-cache --no-configuration-cache" "$dir\build.log" 'Held' $head
+    $r = Step "$head build" "$($desktop.FullName) $gradle :ditto-ide-app:singleIde :ditto-ide-app:singleIdeNative --build-cache --no-configuration-cache" "$dir\build-$(Get-Date -Format HHmmss).log" 'Held' $head
     # Then the smoke, once no game runs; one her return or a game ends runs again.
     if ($r -eq 'ok') {
         $step = 'smoke'
         do {
             while (($why = Starts) -and -not $session.HasExited) { Share; $script:doing = "smoke of $head waits: $why"; Status $head; Start-Sleep 10 }
-            $r = Step "$head smoke" "$($desktop.FullName) $gradle :ditto-ide-app:smokeIde --no-configuration-cache" "$dir\smoke.log" 'StartHeld' $head
+            $r = Step "$head smoke" "$($desktop.FullName) $gradle :ditto-ide-app:smokeIde --no-configuration-cache" "$dir\smoke-$(Get-Date -Format HHmmss).log" 'StartHeld' $head
         } while ($r -match '^stopped .*runs' -and -not $session.HasExited)
     }
     if ($r -eq 'ok') {

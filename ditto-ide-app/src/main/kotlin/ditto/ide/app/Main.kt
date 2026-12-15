@@ -311,7 +311,7 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
                     Thread.sleep(16)
                     render()
                 }
-                check(ditto.ide.code.kotlin.KotlinColouring.givenWithBuildAsRead(kotlin)) { "${kotlin.fileName} was not analysed with its build's model in $SMOKE_ANALYSIS_SECONDS s" }
+                check(ditto.ide.code.kotlin.KotlinColouring.givenWithBuildAsRead(kotlin)) { "${kotlin.fileName} was not analysed with its build's model in $SMOKE_ANALYSIS_SECONDS s (${ditto.ide.code.kotlin.KotlinColouring.buildReadState(kotlin)})" }
             }
             repeat(10) { render() }
             Files.createDirectories(picture.toAbsolutePath().parent)
