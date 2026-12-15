@@ -50,14 +50,14 @@ blocks, lands and is built.
 - id: IDE-153
   title: Markdown tables lay their columns out too narrow
   area: markdown
-  status: todo
+  status: in-progress
   owner: unassigned
   priority: P1
   difficulty: 2
   model: sonnet
   spec: 'Found 12-15 checking the installed exe on a private desktop: in Live view a Markdown table''s columns are too narrow, so header words break inside ("Nam/e", "Coun/t") and "second row" wraps while free width remains. GitHub does not do that. The exe from 12-14 17:40 does the same, so the Markdown module split did not cause it. Cause not looked for yet; test it before reporting.'
   accept: 'Her installed exe: a table sizes its columns to their content as GitHub does, no word broken inside, compared with GitHub''s rendering of the same file; Preview and Split checked too.'
-  progress: '12-15: row added.'
+  progress: '12-15: cause found by a test, on the JVM as well as in the native exe. TableGrid gave the two sides of a cell''s padding as (2 * 13).dp rounded once, 39 px at 150%, while the cells round each side, 20 + 20 = 40 px. Each column was 1 px short of its widest text ("Name" 65 px in 64, "Count" 66 in 65, "second row" 122 in 121). 100% and 125% were not hit. Now each side is rounded on its own; TableWidthsTest checks plain cells at 100% to 300%. On a branch with a draft pull request, not on dev, not in her exe. Open: the check in her exe, Preview and Split, the comparison with GitHub.'
 - id: IDE-154
   title: The resize pointer over splitters on macOS and Linux, as on Windows
   area: host
