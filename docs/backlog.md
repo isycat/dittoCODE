@@ -340,15 +340,15 @@ blocks, lands and is built.
 - id: IDE-144
   title: Java language module
   area: ide
-  status: open
-  owner: unassigned
+  status: in-progress
+  owner: 'language modules thread (IDE-139..144)'
   priority: P1
   difficulty: 3
   model: sonnet
   deps: IDE-137
   spec: 'The project goal names Java; today a .java file opens as plain text. A language module on IDE-137''s API: .java; colours, problems and usages from the Kotlin analysis'' Java side (it reads Java already), a formatter. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a Java file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+  progress: '12-15: ditto-ide-java: .java, .jav by extension; VS Code''s Java grammar in the module''s own resources; folds by indentation and // region and // <editor-fold> markers. Tests. Problems, usages and the formatter come with the language-server-backed module kind and the Kotlin analysis'' Java side (other language modules thread), not wired here. Next: her installed exe.'
 - id: IDE-147
   title: Double-click time comes from the system, in every window of the host
   area: host
