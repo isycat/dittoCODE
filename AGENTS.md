@@ -9,13 +9,13 @@ These rules apply to every change, by people and agents alike. Read this file be
   its own program, `ditto-ide`, and as an editor module any program on the
   [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds as its module.
 - Modules: `ditto-ide` (the code editors; multiplatform: common code in `commonMain` builds for the JVM and natively,
-  the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-<language>` (a language module each, IDE-137: markdown, slang, makefile, shell, go, java, c, cpp), `ditto-ide-images` (the image viewer, an editor module of dittoCODE's program, IDE-146), `ditto-ide-testing` (the off-screen scene tests share, published as
+  the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-<language>` (a language module each, IDE-137: markdown, slang, makefile, shell, go, java, c, cpp, typescript), `ditto-ide-images` (the image viewer, an editor module of dittoCODE's program, IDE-146), `ditto-ide-testing` (the off-screen scene tests share, published as
   `com.isycat:ditto-ide-test-fixtures` for other programs' tests of their editors), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
   editor module), `ditto-ide-program` (the standalone dittoCODE's program, brand and start page in common code, and its
   native `main` on the host's native frame, linked as `ditto-ide`), `ditto-ide-program-library` (that program as the
   Windows library `ditto-ide.dll`, which the single-file launcher runs) and `ditto-ide-app` (the standalone dittoCODE on the
   JVM: its `main`, its General page and its packaging).
-  `ditto-ide`, `ditto-ide-markdown`, `ditto-ide-slang`, `ditto-ide-makefile`, `ditto-ide-shell`, `ditto-ide-go`, `ditto-ide-java`, `ditto-ide-c`, `ditto-ide-cpp`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
+  `ditto-ide`, `ditto-ide-markdown`, `ditto-ide-slang`, `ditto-ide-makefile`, `ditto-ide-shell`, `ditto-ide-go`, `ditto-ide-java`, `ditto-ide-c`, `ditto-ide-cpp`, `ditto-ide-typescript`, `ditto-ide-native` and `ditto-ide-module` publish to https://repo.isycat.com as `com.isycat:<module>`.
   The standalone app is never published: there is one IDE program, dittoCODE's `ditto-ide`, built from this repository.
 - No product's code lives here, and no product builds dittoCODE. Another program's languages plug in from outside,
   through the module API (`KotlinDialect`), never as code in this repository. `./gradlew productFree` (part of `check`)

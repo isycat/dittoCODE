@@ -50,6 +50,11 @@ ditto-ide-cpp-jvm
 ditto-ide-cpp-linuxx64
 ditto-ide-cpp-mingwx64
 ditto-ide-cpp-macosarm64
+ditto-ide-typescript
+ditto-ide-typescript-jvm
+ditto-ide-typescript-linuxx64
+ditto-ide-typescript-mingwx64
+ditto-ide-typescript-macosarm64
 ditto-ide-module
 ditto-ide-module-jvm
 ditto-ide-module-linuxx64

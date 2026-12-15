@@ -292,15 +292,15 @@ blocks, lands and is built.
 - id: IDE-140
   title: TypeScript and JavaScript language module
   area: ide
-  status: open
-  owner: unassigned
+  status: in-progress
+  owner: 'language modules thread (IDE-139..144)'
   priority: P1
   difficulty: 3
   model: sonnet
   deps: IDE-137
   spec: '"we also need module for makefiles, shell scripts, typescript & javascript, c, c++, go" (12-14). A language module on IDE-137''s API: .ts, .tsx, .js, .jsx, .mjs, .cjs; typescript-language-server, the project''s prettier where it has one. Zero false errors on her projects, as every language here.'
   accept: 'Her installed exe: a TypeScript and JavaScript file of one of her projects (or a known open project where she has none) colours, folds, shows only real problems and formats.'
-  progress: '12-14: row added; starts once IDE-137''s design is agreed.'
+  progress: '12-15: ditto-ide-typescript: .ts, .cts, .mts, .tsx, .js, .es6, .mjs, .cjs, .pac, .jsx and jakefile; VS Code''s TypeScript, TSX, JavaScript and JSX grammars with their JSDoc injections in the module''s own resources; backtick quotes; folds by indentation and // region markers. Tests. typescript-language-server and prettier come with the language-server-backed module kind (other language modules thread), not wired here. Next: her installed exe.'
 - id: IDE-141
   title: C language module
   area: ide
