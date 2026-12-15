@@ -26,8 +26,10 @@ These rules apply to every change, by people and agents alike. Read this file be
 - All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
   branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
 - The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...),
-  then `./gradlew build` before pushing. CI (`.github/workflows/build.yml`) builds and tests every push to `dev` on
-  Windows, Linux and macOS: look at its run before you end your turn, and fix or revert a red one at once.
+  then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container (never GitHub Actions
+  minutes: the owner's budget is spent). No workflow runs on a push or pull request: `build.yml` (macOS only) and `publish.yml` are dispatched by hand, and only
+  for what a Mac must check or publish. Windows is checked on the local machine through the install watcher.
+  Never add a Linux or Windows Actions job or a pull request trigger.
 - Before every push that touches Kotlin, run `./gradlew :ditto-ide:compileCommonMainKotlinMetadata` (and
   `:ditto-ide-module:compileCommonMainKotlinMetadata` where that module changed), online, not `--offline`. The JVM and
   linuxX64 compiles pass on JVM- or native-only API in `commonMain` (`MatchGroup.range`, `java.*`, a target's own
@@ -45,7 +47,7 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 ## Publishing
 
-- Actions run the Publish workflow (`.github/workflows/publish.yml`): dispatch it with a version and the FULL commit
+- Actions run the Publish workflow (manual dispatch only; its Mac and native jobs are the only Actions use) (`.github/workflows/publish.yml`): dispatch it with a version and the FULL commit
   SHA (`gh api -X POST repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev
   -f inputs[version]=<x.y.z> -f inputs[commit]=<sha>`). Tag pushes are refused from the cloud. The workflow builds
   `ditto-ide-native` on each system and merges them into one jar.

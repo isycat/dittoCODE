@@ -1,70 +1,14 @@
 name: Build
 
-# Compiles every module, builds the native IDE library and runs the unit and integration tests (the latter in windows on
-# a virtual display), against the editor-module host as published at https://repo.isycat.com.
+# macOS only, started by hand (she has no Actions minutes: nothing runs on a push). Linux builds and tests run in Claude cloud containers (docs/HANDOVER.md, "CI"), Windows on the owner's PC;
+# none of them uses GitHub Actions minutes. What only a Mac can check runs here: the shipped rust-analyzer on macOS.
 
 on:
     workflow_dispatch:
-    push:
-        branches: [ dev, main ]
-        paths-ignore:
-            - "**.md"
-            - "LICENSE"
-    pull_request:
-        paths-ignore:
-            - "**.md"
-            - "LICENSE"
-
 jobs:
-    build:
-        runs-on: ubuntu-latest
-        permissions:
-            contents: read
-        steps:
-            - uses: actions/checkout@v4
-
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-
-            # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
-            # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
-            - uses: gradle/actions/setup-gradle@v4
-              with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
-
-            - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with (runners have rustup)
-              shell: bash
-              run: rustup component add rust-analyzer rust-src
-
-            - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
-              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
-
-            - name: Build and test
-              run: ./gradlew productFree build integrationTest
-
-            - name: Failed tests' output
-              if: failure()
-              run: for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; ls -R */build/crashes 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200
-
-            - name: Test reports
-              if: failure()
-              uses: actions/upload-artifact@v4
-              with:
-                  name: test-reports
-                  path: |
-                      */build/test-results
-                      */build/crashes
-                      build/stopped-tests
-
-    # The rust-analyzer the packaged dittoCODE ships, run on each system it ships for (it is fetched per system).
+    # The rust-analyzer the packaged dittoCODE ships, run on macOS (it is fetched per system; Linux's runs in the cloud, Windows' on the owner's PC).
     shipped-rust-analyzer:
-        strategy:
-            fail-fast: false
-            matrix:
-                os: [ ubuntu-latest, windows-latest, macos-latest ]
-        runs-on: ${{ matrix.os }}
+        runs-on: macos-latest
         permissions:
             contents: read
         steps:
