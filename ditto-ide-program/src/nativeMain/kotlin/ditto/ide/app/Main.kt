@@ -25,7 +25,7 @@ fun main(args: Array<String>) {
     val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it) }, pages = generalPages(offer = null))
     // The person's keys and settings where the JVM program keeps them, and its documents: a file opened works in its directory.
     runEditor(
-        program, args, listOf(IdeModule()), icon = WindowIcon.beside(),
+        program, args, listOf(IdeModule()), icon = com.isycat.editormodule.frame.iconBeside("dittocode.png"),
         settings = ideSettings(program, toolkit.files.Preferences.shared()), makeDocuments = ::ideDocuments,
     )
 }

@@ -2317,6 +2317,15 @@ blocks, lands and is built.
   model: opus
   spec: 'Cause tested 12-10: the window manager answer to the first move arrived after the second and put the window back. Fix: wait for componentMoved before the next move.'
   done: 'host d1dfd2e; 100/100 under load; Build run 48533468972 green (12-10)'
+- id: HOST-JVM-BESIDE
+  title: 'Native dittoCODE on the host''s JvmBeside and iconBeside'
+  area: build
+  status: pushed
+  owner: 'cheap tasks thread (B1mq)'
+  priority: P2
+  model: sonnet
+  spec: 'Coordinator 12-15 03:22: JvmPart and WindowIcon move onto host 0.26.0''s JvmBeside and iconBeside; delete dittoCODE''s copies, raise the host to 0.26.0; looks and start time unchanged (first frame about 0.15 s).'
+  progress: '12-15: JvmPart is the host''s JvmBeside("ditto-ide", headless), the window icon the host''s iconBeside("dittocode.png"); dittoCODE''s copies and LaunchTest (the host''s JvmLaunchTest covers it) deleted; host 0.23.3 -> 0.26.0. Checked in the cloud, linuxX64 release program under Xvfb, README.md, interleaved 6 each: first frame median 185 ms before (dev a7f843f) and after (160-200 vs 170-260); the window''s pictures identical but the caret''s blink. Build: one JVM test, GradleBuildsTest (13 vs 14 Gradle asks), failed under the whole build''s load and passes alone twice with the change and on dev. Waits for her installed exe.'
 - id: WATCHER-AT-PC
   title: 'Install watcher gives way while she uses the PC'
   area: build

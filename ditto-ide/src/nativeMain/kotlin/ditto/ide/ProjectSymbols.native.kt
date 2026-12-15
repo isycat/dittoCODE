@@ -51,7 +51,7 @@ internal class ProjectSymbols private constructor(private val root: FilePath, pr
     }
 
     companion object {
-        private val service: KotlinSymbolsService? by lazy { JvmPart.service(KotlinSymbolsCodec, KotlinSymbolsCodec.IMPLEMENTATION) }
+        private val service: KotlinSymbolsService? by lazy { jvmPart.service(KotlinSymbolsCodec, KotlinSymbolsCodec.IMPLEMENTATION) }
         private val lock = SynchronizedObject()
         private val sources = HashMap<FilePath, ProjectSymbols>()
 

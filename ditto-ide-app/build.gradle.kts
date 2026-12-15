@@ -375,7 +375,7 @@ val nativeImage by tasks.registering(Sync::class) {
     group = "distribution"
     // Kotlin's analysis, the Gradle model and the tools on the JVM run in a JVM the program starts inside itself (the
     // module bridge): the JVM program's app directory and Java runtime as jpackage laid them out, whose launcher's .cfg
-    // names the jars and the Java options (ditto.ide.JvmPart); the single-file packaging adds the app's own options there.
+    // names the jars and the Java options (ditto.ide.jvmPart, the host's JvmBeside); the single-file packaging adds the app's own options there.
     val image = packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() }
     val appDirectory = ditto.gradle.Packaging.APP_DIRECTORY
     val runtimeDirectory = if (System.getProperty("os.name").startsWith("Windows")) "runtime" else "lib/runtime"
@@ -394,7 +394,7 @@ val nativeImage by tasks.registering(Sync::class) {
             rename("ditto_ide_native\\.dll", "ditto-ide.dll")
         }
         from(rootProject.file("ditto-ide/src/jvmMain/resources/ditto/ide")) { into("ditto/ide") }
-        // Its mark, which the window wears (ditto.ide.app.WindowIcon): the launcher's own icon's picture.
+        // Its mark, which the window wears (the host's iconBeside): the launcher's own icon's picture.
         from(dittoCodeIcons) { include("dittocode.png") }
         val archives = objects.newInstance<NativeArchives>().archives
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }

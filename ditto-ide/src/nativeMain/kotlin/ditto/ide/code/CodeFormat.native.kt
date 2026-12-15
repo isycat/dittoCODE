@@ -3,7 +3,7 @@ package ditto.ide.code
 import toolkit.files.FilePath
 
 
-private val formats: LanguageFormats? by lazy { ditto.ide.JvmPart.service(LanguageFormatsCodec, LanguageFormatsCodec.IMPLEMENTATION) }
+private val formats: LanguageFormats? by lazy { ditto.ide.jvmPart.service(LanguageFormatsCodec, LanguageFormatsCodec.IMPLEMENTATION) }
 
 private val formatters = SharedMap<Language, JvmFormatter>()
 
