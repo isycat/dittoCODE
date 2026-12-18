@@ -18,8 +18,7 @@ import ditto.ide.code.LineTokens
 object KotlinLanguage : Language("kotlin", "Kotlin", *(listOf("kt", "kts") + LanguageParsers.kotlinDialectExtensions).toTypedArray()) {
     override val folding: FoldingProvider? get() = LanguageParsers.kotlinFolding
 
-    private val JAVA_KEYWORD = HighlightKey.of("JAVA_KEYWORD", DefaultKeys.KEYWORD)
-    val KEYWORD = HighlightKey.of("KOTLIN_KEYWORD", JAVA_KEYWORD)
+    val KEYWORD = ditto.ide.code.kotlin.kotlinKeyword
     val VAL_KEYWORD = HighlightKey.of("KOTLIN_KEYWORD_VAL", KEYWORD)
     val VAR_KEYWORD = HighlightKey.of("KOTLIN_KEYWORD_VAR", KEYWORD)
     val NUMBER = HighlightKey.of("KOTLIN_NUMBER", DefaultKeys.NUMBER)

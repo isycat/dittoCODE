@@ -4,7 +4,7 @@ package ditto.ide.toml
  * Lines that can only start a statement: a table's header, or (where an array is open) a `key = value` pair. Reading
  * on after an error inside an array or inline table, or colouring past one left open while it is typed, stops there.
  */
-internal object TomlLines {
+object TomlLines {
     private const val KEY = """(?:[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*')"""
     private val HEADER = Regex("""\[\[?[ \t]*($KEY(?:[ \t]*\.[ \t]*$KEY)*)[ \t]*]]?[ \t]*(?:#.*)?""")
     private val PAIR = Regex("""$KEY(?:[ \t]*\.[ \t]*$KEY)*[ \t]*=.*""")

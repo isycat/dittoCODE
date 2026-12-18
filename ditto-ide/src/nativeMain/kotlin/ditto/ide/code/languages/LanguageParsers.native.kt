@@ -7,7 +7,7 @@ import ditto.ide.code.LanguageFolding
 import ditto.ide.code.LanguageFoldingCodec
 import kotlinx.coroutines.runBlocking
 
-internal actual object LanguageParsers {
+actual object LanguageParsers {
     // Kotlin's and Rust's parsers run in the JVM the program starts inside itself; YAML's here.
     private val folding: LanguageFolding? by lazy { jvmPart.service(LanguageFoldingCodec, LanguageFoldingCodec.IMPLEMENTATION) }
 

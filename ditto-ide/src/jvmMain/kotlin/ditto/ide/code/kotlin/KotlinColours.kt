@@ -4,7 +4,6 @@ package ditto.ide.code.kotlin
 
 import ditto.ide.code.DefaultKeys
 import ditto.ide.code.HighlightKey
-import ditto.ide.code.languages.KotlinLanguage
 import org.jetbrains.kotlin.KtFakeSourceElementKind
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiRecursiveElementWalkingVisitor
@@ -101,7 +100,7 @@ object KotlinColours {
     private val JAVA_ENUM = HighlightKey.of("ENUM_NAME_ATTRIBUTES", JAVA_CLASS_NAME)
     private val JAVA_ANNOTATION = HighlightKey.of("ANNOTATION_NAME_ATTRIBUTES", DefaultKeys.METADATA)
     private val JAVA_ANNOTATION_ATTRIBUTE = HighlightKey.of("ANNOTATION_ATTRIBUTE_NAME_ATTRIBUTES", DefaultKeys.METADATA)
-    val KEYWORD = KotlinLanguage.KEYWORD
+    val KEYWORD = kotlinKeyword
     val BUILTIN_ANNOTATION = HighlightKey.of("KOTLIN_BUILTIN_ANNOTATION", KEYWORD)
     val FUNCTION_LITERAL_BRACES_AND_ARROW = HighlightKey.of("KOTLIN_FUNCTION_LITERAL_BRACES_AND_ARROW")
     val SAFE_ACCESS = HighlightKey.of("KOTLIN_SAFE_ACCESS", DefaultKeys.DOT)

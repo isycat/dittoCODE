@@ -24,13 +24,20 @@ import toolkit.ui.Theme
  * the uses of the name at the caret, completion, actions, Rename, Introduce Variable, Extract Function and Inline, go to
  * definition, Find Usages, hover and File Structure.
  */
-internal class KotlinDocumentAnalysis(
+class KotlinDocumentAnalysis internal constructor(
     private val analyses: KotlinAnalyses,
     private val document: CodeDocument,
     private val documents: CodeDocuments,
     private val scope: CoroutineScope,
     private val marks: DocumentMarks,
 ) : DocumentAnalysis {
+    companion object {
+        fun dialectName(fileName: String): String? = LanguageServices.dialectName(fileName)
+
+        fun create(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
+            ditto.ide.code.kotlin.kotlinAnalyses?.let { KotlinDocumentAnalysis(it, document, documents, scope, marks) }
+    }
+
     private val editor: CodeEditor = document.editor
 
     /** The document's id in its analysis, which keeps its last analysis under it. */

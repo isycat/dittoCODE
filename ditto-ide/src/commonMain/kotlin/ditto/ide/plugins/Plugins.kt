@@ -18,6 +18,18 @@ class Plugin(val directory: FilePath, val manifest: JsonObject) {
     /** Its name, as its manifest gives it: `displayName`, else `name`, else its directory's. */
     val name: String = manifest.string("displayName") ?: manifest.string("name") ?: directory.name
 
+    /** Jars providing editor extensions and their dependencies, relative to this plugin. */
+    val editorJars: List<String> get() = (manifest["dittocode"] as? JsonObject)?.strings("editorJars").orEmpty()
+
+    /** File claims available to the native host without starting the JVM or inspecting jars. */
+    val editorExtensions: List<String> by lazy {
+        if (editorJars.isEmpty()) emptyList() else (manifest["dittocode"] as? JsonObject)
+            ?.strings("editorExtensions").orEmpty().map { it.removePrefix(".").lowercase() }
+            .filter { it.isNotBlank() && it.none { c -> c in "./\\*" } }.distinct()
+    }
+
+    fun edits(file: FilePath): Boolean = file.extension.lowercase() in editorExtensions
+
     /** The file at [path] in it (`./syntaxes/go.tmLanguage.json`). */
     fun file(path: String): FilePath = directory.resolve(path.removePrefix("./"))
 

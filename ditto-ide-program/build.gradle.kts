@@ -36,6 +36,7 @@ kotlin {
             api(libs.toolkit.app.shell)
         }
         nativeMain.dependencies {
+            implementation(libs.editor.module.bridge)
             implementation(libs.editor.module.frame)
             implementation(libs.toolkit.shell)
         }

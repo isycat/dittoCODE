@@ -44,7 +44,7 @@ internal actual object LanguageServices {
 
 internal actual fun openOutside(link: String): Boolean = runCatching { toolkit.shell.Outside.browse(java.net.URI(link)) }.getOrDefault(false)
 
-internal actual suspend fun <T> interruptible(block: () -> T): T = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { block() }
+actual suspend fun <T> interruptible(block: () -> T): T = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { block() }
 
 /** The Kotlin files and dialects' files of declarations open in [this], each with its text as it stands, unsaved edits included. */
 internal fun CodeDocuments.openKotlin(): Map<java.nio.file.Path, String> =

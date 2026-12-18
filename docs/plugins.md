@@ -2,9 +2,34 @@
 
 A plugin adds a language to dittoCODE's code editors, or adds to one they have, without a rebuild. It is a directory
 in `~/.dittocode/plugins` (the person's) or in `plugins` beside the program (shipped with it), read as the program
-starts. A plugin provides; it is not itself a module (docs/language-modules.md): today it provides languages, their
-grammars, language servers and formatters; editor modules, themes and the rest follow with the host's plugin layer
-(HOST-PLUGINS).
+starts. A plugin can provide languages, grammars, language servers, formatters and editor extensions.
+
+## Editor extensions on the JVM
+
+Only install plugins you trust. An editor extension runs inside the program with your permissions.
+List its jars, including dependencies, relative to the plugin's directory in `package.json`.
+
+```json
+{"dittocode":{"editorExtensions":["model"],"editorJars":["editor.jar","lib/model.jar"]}}
+```
+
+The native program registers only the file extensions in `editorExtensions`. Declare the same extensions
+as the plugin's file type. For example, `model` matches `chair.model`. Startup reads the manifest without
+starting the JVM. Opening a matching file requests the editor in the current tab. The JVM app image can
+discover the editor directly from its jars. Opening a project never loads jars from its working directory.
+
+An optional `editor.cfg` beside the manifest uses jpackage syntax. The native program reads
+`app.classpath` entries under `[Application]` for tools that require the application class path and
+`java-options=-D...` system properties under `[JavaOptions]`. Here `$APPDIR` is the plugin directory.
+The JVM is shared with language services, so these options apply to the entire process.
+
+In the jar, list the extension classes in
+`META-INF/services/com.isycat.editormodule.extension.EditorExtension`, one fully qualified class name per line.
+Each must have a public no-argument constructor, a unique module ID and a compatible host API version.
+Each plugin shares the host API and gets a separate class loader. Register a `FileDocumentType` with
+`host.files` to open a file inside the host before the text editor tries it. No language declaration is required.
+
+The native program loads the language contributions below. It cannot display a JVM extension's Compose content.
 
 ## The directory
 

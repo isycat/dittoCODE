@@ -19,13 +19,14 @@ import toolkit.files.Product
 /** dittoCODE as a native program on the host's frame ([runEditor]): `ditto-ide [--timed] [--quit-after <seconds>] [file ...]`. */
 fun main(args: Array<String>) {
     Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
+    EditorPlugins.configure()
     ditto.ide.module.DittoLanguages.install()
     // A person started this: what it opens for them outside itself, their browser for a link, it may; a test never does.
     toolkit.shell.Outside.forPerson = true
     val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it) }, pages = generalPages(offer = null))
     // The person's keys and settings where the JVM program keeps them, and its documents: a file opened works in its directory.
     runEditor(
-        program, args, listOf(IdeModule(), ditto.ide.images.ImagesModule()), icon = com.isycat.editormodule.frame.iconBeside("dittocode.png"),
+        program, args, listOf(IdeModule(), ditto.ide.images.ImagesModule(), EditorPlugins), icon = com.isycat.editormodule.frame.iconBeside("dittocode.png"),
         settings = ideSettings(program, toolkit.files.Preferences.shared()), makeDocuments = ::ideDocuments,
     )
 }

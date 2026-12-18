@@ -24,7 +24,7 @@ internal expect val KeyEvent.altGraph: Boolean
  * Where an [IntArray] sorted ascending holds [key]: its index, or `-(insertion point) - 1` where it holds none, as
  * Java's `Arrays.binarySearch` answers.
  */
-internal fun IntArray.search(key: Int): Int {
+fun IntArray.search(key: Int): Int {
     var low = 0
     var high = size - 1
     while (low <= high) {

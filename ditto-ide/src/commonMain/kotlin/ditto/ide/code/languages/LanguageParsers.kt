@@ -7,7 +7,7 @@ import ditto.ide.code.FoldingProvider
  * class path brings, rust-analyzer's parser in dittoCODE's native library and IntelliJ IDEA's YAML lexer. Natively none
  * is there yet, so those languages are coloured but not folded (IDE-NATIVE-START).
  */
-internal expect object LanguageParsers {
+expect object LanguageParsers {
     val kotlinFolding: FoldingProvider?
 
     /** The extensions of the Kotlin dialects' files ([ditto.ide.code.kotlin.KotlinDialect]). */

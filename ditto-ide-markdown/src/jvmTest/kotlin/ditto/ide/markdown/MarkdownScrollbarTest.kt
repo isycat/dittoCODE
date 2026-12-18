@@ -66,7 +66,8 @@ class MarkdownScrollbarTest {
     fun thePreviewShowsAThumbAndAClickOnTheTrackScrollsThere() {
         val read = MarkdownViewState()
         CodeScene(CodeEditor(text, MarkdownLanguage), green, width, height, content = { _: FocusRequester -> MarkdownView(text, green, Modifier, state = read) }).use { scene ->
-            repeat(5) { scene.render() }
+            scene.renderUntil("the preview parsed its document") { read.readText == text }
+            scene.render().close() // Lay out the parsed blocks before checking the scrollbar.
             val first = scene.render()
             assertEquals(0, thumbTop(first), "the thumb at the top")
             CodeScene.captures?.let { scene.save(first, it.resolve("markdown-preview-scrollbar.png")) }

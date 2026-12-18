@@ -211,4 +211,27 @@ val platformCode by tasks.registering(ditto.gradle.PlatformCodeCheck::class) {
     report.set(layout.buildDirectory.file("reports/platform-code.txt"))
     found.set(layout.buildDirectory.file("platform-code/found.txt"))
 }
-tasks.register("check") { dependsOn(productFree, platformCode) }
+val languageModules by tasks.registering {
+    group = "verification"
+    description = "Checks that concrete languages live outside the code editor."
+    val editor = fileTree("ditto-ide/src") { include("*Main/**/*.kt") }
+    val modules = fileTree(".") { include("ditto-ide-*/src/commonMain/**/*Module.kt", "ditto-ide-*/src/commonMain/**/*Language.kt") }
+    inputs.files(editor, modules)
+    doLast {
+        val declaration = Regex("""\bobject\s+(\w+)\s*:\s*(?:Language|LanguageModule)\s*\(""")
+        val names = modules.flatMap { file ->
+            val source = file.readText()
+            val pkg = source.lineSequence().firstOrNull { it.startsWith("package ") }?.removePrefix("package ")
+            declaration.findAll(source).map { "$pkg.${it.groupValues[1]}" }.toList()
+        }.toSet()
+        check(names.isNotEmpty()) { "No language modules found" }
+        val reference = Regex("""\b(?:${names.joinToString("|") { Regex.escape(it) }})\b""")
+        for (file in editor) {
+            val source = file.readText()
+            check(!declaration.containsMatchIn(source)) { "$file declares a language inside the editor" }
+            val match = reference.find(source) ?: continue
+            error("$file names ${match.value} directly. Use the language module API.")
+        }
+    }
+}
+tasks.register("check") { dependsOn(productFree, platformCode, languageModules) }

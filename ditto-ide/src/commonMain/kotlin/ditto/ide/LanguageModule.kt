@@ -7,7 +7,6 @@ import ditto.ide.code.CodeFormat
 import toolkit.text.SourceText
 import toolkit.ui.Icons
 import ditto.ide.code.Language
-import ditto.ide.modules.builtInModules
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -103,7 +102,7 @@ abstract class LanguageModule(vararg languages: Language) {
         private var read = false
 
         /**
-         * Gives the editor [modules] besides its own, as the program is built with them (Markdown, in its own build
+         * Gives the editor [modules], as the program is built with them (Markdown, in its own build
          * module): before any language is read, as the program starts. Given again, or after the editor found them of itself,
          * the same modules change nothing.
          */
@@ -118,12 +117,12 @@ abstract class LanguageModule(vararg languages: Language) {
         }
 
         /**
-         * Every module the editor has: its own, then those [install]ed, or where none were, those this process finds of
+         * Every module the editor has: those [install]ed, or where none were, those this process finds of
          * itself ([foundModules]), then those its plugins bring ([ditto.ide.plugins.Plugins]).
          */
         val all: List<LanguageModule> by lazy {
             read = true
-            val modules = builtInModules() + (given ?: foundModules())
+            val modules = given ?: foundModules()
             modules + ditto.ide.plugins.Plugins.modules(ditto.ide.plugins.Plugins.all, modules.flatMap { it.languages })
         }
 

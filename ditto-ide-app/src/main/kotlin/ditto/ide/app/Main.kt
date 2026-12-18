@@ -8,7 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import com.isycat.editormodule.Command
 import com.isycat.editormodule.Log
-import com.isycat.editormodule.extension.EditorExtension
+import ditto.ide.module.editorExtensions
 import com.isycat.editormodule.host.EditorProgram
 import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.HostExtensions
@@ -231,7 +231,7 @@ internal class IdeParts(val settings: HostSettings<Command>, val extensions: Hos
     companion object {
         fun of(program: EditorProgram, shared: Preferences? = if (OffScreen.running) null else Preferences.shared()) = IdeParts(
             ideSettings(program, shared),
-            HostExtensions.of(java.util.ServiceLoader.load(EditorExtension::class.java).toList()),
+            HostExtensions.of(editorExtensions()),
         )
     }
 }

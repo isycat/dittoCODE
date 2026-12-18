@@ -33,6 +33,18 @@ class IdeModuleTest {
     }
 
     @Test
+    fun theBridgeFindsTheSameLanguagesAsTheProgram() {
+        val discovered = ServiceLoader.load(ditto.ide.LanguageModules::class.java).flatMap { it.modules }
+        assertEquals(DittoLanguages.modules.sortedBy { it.id }, discovered.sortedBy { it.id })
+        DittoLanguages.install()
+        for ((extension, id) in mapOf("kt" to "kotlin", "rs" to "rust", "json" to "json", "yaml" to "yaml", "toml" to "toml")) {
+            val language = ditto.ide.code.Language.forFile("sample.$extension")
+            assertEquals(id, language.id)
+            assertEquals(id, ditto.ide.LanguageModule.of(language)?.id)
+        }
+    }
+
+    @Test
     fun aHostFindsTheIdeAndOpensATextFileAsCode() {
         val modules = ServiceLoader.load(EditorExtension::class.java).toList()
         assertTrue(modules.any { it is IdeModule }, "the module is found on the class path: $modules")

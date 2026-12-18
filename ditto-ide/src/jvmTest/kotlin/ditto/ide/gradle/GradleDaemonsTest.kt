@@ -21,8 +21,9 @@ class GradleDaemonsTest {
         val wrapper = java.nio.file.Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText()
         fun build(name: String, options: String): java.nio.file.Path = dir.resolve(name).also { root ->
             root.resolve("gradle/wrapper").createDirectories().resolve("gradle-wrapper.properties").writeText(wrapper)
-            // Either daemon leaves by itself soon after the test, should the test fail before it is stopped.
-            root.resolve("gradle.properties").writeText("org.gradle.daemon.idletimeout=20000\norg.gradle.jvmargs=$options\n")
+            // Idle expiry must outlast the other build and both stop assertions. Otherwise an idle exit can
+            // impersonate an IDE stop or kill the terminal daemon before we check that it survived.
+            root.resolve("gradle.properties").writeText("org.gradle.daemon.idletimeout=120000\norg.gradle.jvmargs=$options\n")
             root.resolve("settings.gradle.kts").writeText("rootProject.name = \"$name\"\njava.io.File(settingsDir, \"daemon.pid\").writeText(ProcessHandle.current().pid().toString())\n")
         }
         fun daemonOf(root: java.nio.file.Path): ProcessHandle = ProcessHandle.of(root.resolve("daemon.pid").toFile().readText().trim().toLong()).orElseThrow()

@@ -81,7 +81,11 @@ language module reads it through the extension.
    check that the editor names no language.
 3. Done (host df9a1e7, 0.23.1; 4a8fb3a): views and Source / Split / Preview (HOST-DOCUMENT-VIEWS); Markdown and CSV
    views on it, Split added; a module keeps its own data per document (`DocumentData`).
-4. Each language its own Gradle module, an editor module with the code extension; Markdown and Slang first. Markdown
+4. The program supplies Kotlin, Rust, JSON, YAML and TOML through separate Gradle modules. Their lexers and
+   registrations live in those modules. Compiler services, parsers and parts of the analysis still live in
+   `ditto-ide`. The `languageModules` check rejects references to concrete module and language classes by their
+   qualified names in the editor. The JVM service declarations and the program's list must agree.
+   Markdown
    done: `ditto-ide-markdown`; a program gives the editor its modules as it starts (`DittoLanguages`, `LanguageModule.install`).
    CSV and TSV done (IDE-162): `ditto-ide-csv` (package `ditto.ide.csv`), the table and its view with them.
    Slang done: `ditto-ide-slang` (package `ditto.ide.slang`), its index kept per set of documents (`DocumentsData`). A JVM

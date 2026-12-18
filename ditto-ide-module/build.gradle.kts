@@ -31,7 +31,12 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":ditto-ide"))
-            // The language modules dittoCODE is built with, besides the editor's own (IDE-137).
+            // Language modules shipped with the IDE (IDE-137).
+            api(project(":ditto-ide-kotlin"))
+            api(project(":ditto-ide-rust"))
+            api(project(":ditto-ide-json"))
+            api(project(":ditto-ide-yaml"))
+            api(project(":ditto-ide-toml"))
             api(project(":ditto-ide-csv"))
             api(project(":ditto-ide-markdown"))
             api(project(":ditto-ide-slang"))
@@ -69,7 +74,16 @@ kotlin {
     }
 }
 
+// A real editor jar outside the test class path, installed by a plugin in EditorPluginsTest.
+val testEditor by configurations.creating { isTransitive = false }
+dependencies {
+    testEditor(project(mapOf("path" to ":ditto-ide-images", "configuration" to "jvmRuntimeElements")))
+}
+
 tasks.withType<Test>().configureEach {
+    val editor = testEditor.elements.map { it.single().asFile }
+    inputs.file(editor)
+    doFirst { systemProperty("ditto.test.editor", editor.get().absolutePath) }
     // Preferences in a directory of the tests' own, made fresh each run: a test neither reads the person's choices nor changes them.
     val preferences = temporaryDir.resolve("preferences")
     doFirst { preferences.deleteRecursively() }

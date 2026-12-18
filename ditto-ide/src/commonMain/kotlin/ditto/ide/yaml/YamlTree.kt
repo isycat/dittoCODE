@@ -983,8 +983,8 @@ internal class YamlParser(private val builder: YamlBuilder) {
     }
 
     companion object {
-        /** Nesting no real file reaches, as JSON's checks bound theirs ([ditto.ide.code.languages.JsonChecks]). */
-        const val MAX_NESTING = 1000
+        /** The folding parser and its tree walkers share the native stack limit with the YAML composer. */
+        val MAX_NESTING = minOf(1000, nestingLimit)
         private val HASH_STOP = typesOf(YamlTokenTypes.RBRACE, YamlTokenTypes.COMMA)
         private val ARRAY_STOP = typesOf(YamlTokenTypes.RBRACKET, YamlTokenTypes.COMMA)
     }

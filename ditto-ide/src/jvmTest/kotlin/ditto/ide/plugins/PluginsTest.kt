@@ -34,6 +34,19 @@ class PluginsTest {
         root.toFile().deleteRecursively()
     }
 
+    @Test fun editorClaimsOnlyDeclaredFileTypesWithoutLoadingJars() {
+        val dir = Files.createDirectory(root.resolve("editor"))
+        val manifest = dir.resolve("package.json")
+        Files.writeString(manifest, """{"dittocode":{"editorJars":["editor.jar"],"editorExtensions":[".Model","model","*",""]}}""")
+        val plugin = Plugins.read(listOf(root.filePath)).single()
+        assertEquals(listOf("model"), plugin.editorExtensions)
+        assertTrue(plugin.edits(root.resolve("A.MODEL").filePath))
+        assertTrue(!plugin.edits(root.resolve("A.model.txt").filePath))
+        assertTrue(!plugin.edits(root.resolve("README").filePath))
+        Files.writeString(manifest, """{"dittocode":{"editorExtensions":["model"]}}""")
+        assertTrue(Plugins.read(listOf(root.filePath)).single().editorExtensions.isEmpty())
+    }
+
     private fun goPlugin(): Path {
         val dir = Files.createDirectories(root.resolve("go-1.0.0"))
         Files.writeString(

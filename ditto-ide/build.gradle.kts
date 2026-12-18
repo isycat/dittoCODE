@@ -92,10 +92,19 @@ kotlin {
             implementation(libs.ktlint.ruleset.standard)
             runtimeOnly(libs.slf4j.nop)
         }
+        nativeTest.dependencies {
+            // DeepNestingNativeTest checks folding and outlines together.
+            implementation(project(":ditto-ide-json"))
+        }
         jvmTest.dependencies {
             // The off-screen scene code views are tested in, which the IDE module and the program test with too.
             implementation(project(":ditto-ide-testing"))
-            // Markdown's, Slang's and CSV's modules, for the editor's tests of what every language gets (spelling, typing, colours).
+            // Language modules for the editor's tests of spelling, typing and colours.
+            implementation(project(":ditto-ide-kotlin"))
+            implementation(project(":ditto-ide-rust"))
+            implementation(project(":ditto-ide-json"))
+            implementation(project(":ditto-ide-yaml"))
+            implementation(project(":ditto-ide-toml"))
             implementation(project(":ditto-ide-csv"))
             implementation(project(":ditto-ide-markdown"))
             implementation(project(":ditto-ide-slang"))

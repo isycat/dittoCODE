@@ -23,3 +23,7 @@ object RustModule : LanguageModule(RustLanguage) {
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis =
         ServerDocumentAnalysis(document, documents, scope, marks, RustAnalyzer.ACCESS)
 }
+
+class RustModules : ditto.ide.LanguageModules {
+    override val modules = listOf(RustModule)
+}

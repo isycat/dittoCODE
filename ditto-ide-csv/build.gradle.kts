@@ -30,6 +30,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":ditto-ide"))
+            api(libs.editor.module.api.ui)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.atomicfu)
         }

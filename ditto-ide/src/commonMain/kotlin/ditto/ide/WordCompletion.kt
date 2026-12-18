@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -130,16 +129,5 @@ class WordCompletion(
         EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
             CompletionList(now.offers, now.chosen) { accept(now.offers[it]) }
         }
-    }
-
-    companion object {
-        /** YAML's: after `*`, the anchors before it in its document. */
-        fun yamlAliases(editor: CodeEditor): WordCompletion = WordCompletion(
-            editor, opens = { it == '*' }, part = ditto.ide.yaml.YamlAnchors::isNamePart,
-        ) { text, offset ->
-            ditto.ide.yaml.YamlAnchors.offers(text, offset)?.let { (start, names) -> start to names.map { CompletionItem(it, "a", ANCHOR, "anchor") } }
-        }
-
-        private val ANCHOR = Color(0xFF8AB4FF)
     }
 }

@@ -29,4 +29,4 @@ internal expect object LanguageServices {
 internal expect fun openOutside(link: String): Boolean
 
 /** Runs [block], which blocks, on the IO threads; on the JVM interrupted where the caller is cancelled. */
-internal expect suspend fun <T> interruptible(block: () -> T): T
+expect suspend fun <T> interruptible(block: () -> T): T

@@ -152,7 +152,7 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
             if (!key) {
                 // Only the string's own text is searched (its neighbours seen by the pattern's word edges): searching the
                 // line from its start for every string made a long line of many strings read in time in its square.
-                val string = Links.Prefix(line, minOf(i, n))
+                val string = Prefix(line, minOf(i, n))
                 var url = Links.URL.find(string, run)
                 while (url != null) {
                     out.add(run, url.range.first, plain)
@@ -170,5 +170,17 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
             if (line[at + 1] == 'u') return minOf(line.length, at + 6)
             return at + 2
         }
+    }
+
+    /**
+     * The first [length] characters of [text], not copied: a pattern searched in it sees the text before where it starts
+     * (its word edges and look-behinds) but nothing past [length].
+     */
+    private class Prefix(private val text: CharSequence, override val length: Int) : CharSequence {
+        override fun get(index: Int): Char = text[index]
+
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = text.subSequence(startIndex, endIndex)
+
+        override fun toString(): String = text.substring(0, length)
     }
 }

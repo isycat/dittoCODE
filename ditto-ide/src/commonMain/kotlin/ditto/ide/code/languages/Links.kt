@@ -12,16 +12,4 @@ object Links {
 
     /** What a web address is, as IntelliJ IDEA finds them (`URLUtil.URL_PATTERN`). */
     val URL: Regex = Regex("""\b(mailto:|(news|(ht|f)tp(s?))://|((?<![\p{L}0-9_.])(www\.)))[-A-Za-z0-9+$&@#/%?=~_|!:,.;]*[-A-Za-z0-9+$&@#/%=~_|]""")
-
-    /**
-     * The first [length] characters of [text], not copied: a pattern searched in it sees the text before where it starts
-     * (its word edges and look-behinds) but nothing past [length].
-     */
-    internal class Prefix(private val text: CharSequence, override val length: Int) : CharSequence {
-        override fun get(index: Int): Char = text[index]
-
-        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = text.subSequence(startIndex, endIndex)
-
-        override fun toString(): String = text.substring(0, length)
-    }
 }

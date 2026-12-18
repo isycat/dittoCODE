@@ -38,4 +38,4 @@ internal actual object LanguageServices {
 // The person's browser, through the host's Outside, which a test never reaches.
 internal actual fun openOutside(link: String): Boolean = toolkit.shell.Outside.browse(link)
 
-internal actual suspend fun <T> interruptible(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+actual suspend fun <T> interruptible(block: () -> T): T = withContext(Dispatchers.IO) { block() }

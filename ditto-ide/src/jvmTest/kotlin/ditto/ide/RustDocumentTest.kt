@@ -150,7 +150,10 @@ class RustDocumentTest {
             scene.renderAsWorkComes("the uses here selected", said = notes) { document.editor.selections.size > 1 || document.editor.selections.any { !it.empty } }
             scene.type(newName)
             scene.key(java.awt.event.KeyEvent.VK_ENTER)
-            scene.renderAsWorkComes("renamed", said = notes, done = done)
+            // A workspace edit can reach the other file before it reaches the open buffer.
+            scene.renderAsWorkComes("renamed", said = notes) {
+                document.editor.buffer.line(at.line).contains(newName) && done()
+            }
         }
     }
 

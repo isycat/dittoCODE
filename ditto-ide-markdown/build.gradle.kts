@@ -29,6 +29,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":ditto-ide"))
+            api(libs.editor.module.api.ui)
             // Markdown parsed as commonmark-java parses it, ported to common Kotlin (ditto-commonmark).
             implementation(project(":ditto-commonmark"))
             // Markdown parsed as IntelliJ IDEA parses it (intellij-markdown, Apache 2.0), for its colours under JetBrains schemes.

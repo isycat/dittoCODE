@@ -12,6 +12,7 @@ kotlin {
 
 dependencies {
     api(project(":ditto-ide"))
+    implementation(project(":ditto-ide-kotlin"))
     implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(kotlin("test"))
