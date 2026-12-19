@@ -25,6 +25,8 @@ class IdeProduct(
     val tagline: () -> String,
     /** Its name as its opening card draws it, on two lines; null: on one, as [name]. */
     val wordmark: toolkit.ui.OpeningCard.Wordmark? = null,
+    /** Borderless mark for the opening card splash; defaults to [logo]. */
+    val splashLogo: (Int) -> BufferedImage = logo,
 )
 
 /** The product the IDE's window is drawn as ([runIde] provides it). */

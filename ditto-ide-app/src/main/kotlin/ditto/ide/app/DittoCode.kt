@@ -15,12 +15,16 @@ object DittoCode {
     val ACCENT = Color(DittoCodeBrand.ACCENT)
 
     private const val ICON_RESOURCE = "/ditto/ide/app/dittocode.png"
+    private const val MARK_RESOURCE = "/ditto/ide/app/dittocode-mark.png"
 
-    private val sourceIcon: BufferedImage by lazy {
-        val stream = checkNotNull(DittoCode::class.java.getResourceAsStream(ICON_RESOURCE)) {
-            "Missing dittoCODE app icon resource: $ICON_RESOURCE"
+    private val sourceIcon: BufferedImage by lazy { loadResource(ICON_RESOURCE) }
+    private val sourceMark: BufferedImage by lazy { loadResource(MARK_RESOURCE) }
+
+    private fun loadResource(path: String): BufferedImage {
+        val stream = checkNotNull(DittoCode::class.java.getResourceAsStream(path)) {
+            "Missing dittoCODE app icon resource: $path"
         }
-        stream.use { checkNotNull(ImageIO.read(it)) { "Unable to decode $ICON_RESOURCE" } }
+        return stream.use { checkNotNull(ImageIO.read(it)) { "Unable to decode $path" } }
     }
 
     /** dittoCODE with [tagline] under its name on the start page, as a distribution words what it edits. */
@@ -33,11 +37,17 @@ object DittoCode {
         accent = ACCENT,
         tagline = tagline,
         wordmark = OpeningCard.Wordmark("ditto", "CODE"),
+        splashLogo = ::markOnly,
     )
 
-    /** Its mark at [size] pixels, scaled down smoothly from the bundled `dittocode.png` app icon artwork. */
-    fun logo(size: Int): BufferedImage {
-        val halved = generateSequence(drawn(sourceIcon, sourceIcon.width, RenderingHints.VALUE_INTERPOLATION_BILINEAR)) { current ->
+    /** Its rounded-tile mark at [size] pixels, scaled down smoothly from `dittocode.png`. */
+    fun logo(size: Int): BufferedImage = scaled(sourceIcon, size)
+
+    /** Its borderless transparent mark at [size] pixels, for opening-card splashes. */
+    fun markOnly(size: Int): BufferedImage = scaled(sourceMark, size)
+
+    private fun scaled(source: BufferedImage, size: Int): BufferedImage {
+        val halved = generateSequence(drawn(source, source.width, RenderingHints.VALUE_INTERPOLATION_BILINEAR)) { current ->
             current.takeIf { it.width / 2 >= size }?.let { drawn(it, it.width / 2, RenderingHints.VALUE_INTERPOLATION_BILINEAR) }
         }.last()
         return drawn(halved, size, RenderingHints.VALUE_INTERPOLATION_BICUBIC)

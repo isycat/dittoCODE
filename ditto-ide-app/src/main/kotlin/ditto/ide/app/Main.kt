@@ -79,7 +79,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     }
     if (args.firstOrNull() == "--write-splash") {
         require(args.size == 2) { "--write-splash needs the directory to write the card's pictures in" }
-        return OpeningCard.writeSplash(Path.of(args[1]), product.name, product.logo(256), STARTING, OpeningCard.mark(product.accent, product.wordmark), listOf("--smoke"), "--off-screen")
+        return OpeningCard.writeSplash(Path.of(args[1]), product.name, product.splashLogo(256), STARTING, OpeningCard.mark(product.accent, product.wordmark), listOf("--smoke"), "--off-screen")
     }
     // Off the screen on Windows, a private desktop is where it runs: started on the person's, it runs again there.
     if ("--off-screen" in args) toolkit.ui.host.PrivateDesktop.startThere(args)?.let { kotlin.system.exitProcess(it) }
@@ -124,7 +124,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     if (timed) startStep("interface set up")
     // Dark from its first moment, and the card the editor and the apps open with, at once, until its window has drawn.
     javax.swing.SwingUtilities.invokeAndWait(SwingPainting::dark)
-    val card = OpeningCard.show(product.name, { product.logo(256) }, listOf(STARTING, OPENING), Preferences.shared().directory.resolve(OPENING_TIMINGS).takeUnless { OffScreen.running }, OpeningCard.mark(product.accent, product.wordmark))
+    val card = OpeningCard.show(product.name, { product.splashLogo(256) }, listOf(STARTING, OPENING), Preferences.shared().directory.resolve(OPENING_TIMINGS).takeUnless { OffScreen.running }, OpeningCard.mark(product.accent, product.wordmark))
     if (timed) {
         println("${product.program} card asked for: ${sinceStart()} ms")
         toolkit.shell.LauncherSplash.launched?.let { launched ->
