@@ -1,4 +1,4 @@
-# Rust support (IDE-37)
+# Rust support
 
 dittoCODE reads Rust through rust-analyzer, as VS Code's rust-analyzer extension does and as RustRover reads it
 with its own engine. Nothing is configured: the workspace is the one `cargo locate-project --workspace` finds from
@@ -6,36 +6,36 @@ the file's directory, the build is the project's own Cargo.
 
 ## The bar
 
-"Full" Rust support (12-11: "we need full rust support") is everything dittoCODE gives Kotlin, for Rust, with
+Full Rust support aims to provide everything dittoCODE gives Kotlin, for Rust, with
 the errors the compiler would give and no others. Measured against VS Code with rust-analyzer and RustRover, on
 compost (isycat/compost, 1,054 Rust files, 486K lines, a proc-macro crate, `cargo check` clean) as the acceptance
-project. Rows IDE-100 to IDE-112 and HOST-CHILD-PROCESS on dittoSPACE (project `dittocode`).
+project.
 
-| Feature | VS Code + rust-analyzer | RustRover | dittoCODE now | dittoCODE goal (row) |
+| Feature | VS Code + rust-analyzer | RustRover | dittoCODE now | dittoCODE goal |
 |---|---|---|---|---|
-| Problems as you type | rust-analyzer's own, false ones included | its own engine, false ones included | rust-analyzer's own, those the compiler refutes hidden (IDE-101) | same |
+| Problems as you type | rust-analyzer's own, false ones included | its own engine, false ones included | rust-analyzer's own, those the compiler refutes hidden | same |
 | Problems of `cargo check` | on save | on save | on save | on save |
-| A build that cannot run (toolchain older than `rust-version`, a failing build script, a manifest Cargo cannot read) | a status item: "Failed to load workspaces", "refer to the logs" | Cargo's output in its build window | its one cause, once, as a terminal says it; no error follows (IDE-102) | same |
+| A build that cannot run (toolchain older than `rust-version`, a failing build script, a manifest Cargo cannot read) | a status item: "Failed to load workspaces", "refer to the logs" | Cargo's output in its build window | its one cause, once, as a terminal says it; no error follows | same |
 | Hover, go to definition, completion | yes | yes | yes | yes |
-| Find Usages | yes | yes | Alt+F7, Kotlin's list, rust-analyzer's references (IDE-104) | same |
-| Rename | yes, a dialog | yes, in place | in place, as Kotlin's Shift+F6, rust-analyzer's edits, a module's file renamed with it (IDE-105) | same |
-| Actions and quick fixes (Alt+Enter, the bulb) | yes | yes | Kotlin's list and bulb, rust-analyzer's code actions (IDE-106) | same |
-| Extract function, introduce variable, inline | yes (assists) | yes | Kotlin's keys, rust-analyzer's assists, the new name renamed in place (IDE-107) | same |
-| Parameter names before arguments | yes | yes | rust-analyzer's parameter hints, drawn as Kotlin's (IDE-108) | same |
-| Uses of the name at the caret marked | yes | yes | rust-analyzer's document highlights, in the theme's word highlight (IDE-109) | same |
-| Usage counts above declarations | code lens, off by default | yes | rust-analyzer's reference lenses, in Kotlin's row (IDE-110) | same |
-| Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | rust-analyzer's semantic tokens: under VS Code themes as VS Code styles them, under JetBrains schemes as the Rust plugin's keys (IDE-111) | the theme's semantic colours under every theme (IDE-111) |
-| The native program | n/a | n/a | none | the same, rust-analyzer run by the native program (HOST-CHILD-PROCESS, IDE-103) |
+| Find Usages | yes | yes | Alt+F7, Kotlin's list, rust-analyzer's references | same |
+| Rename | yes, a dialog | yes, in place | in place, as Kotlin's Shift+F6, rust-analyzer's edits, a module's file renamed with it | same |
+| Actions and quick fixes (Alt+Enter, the bulb) | yes | yes | Kotlin's list and bulb, rust-analyzer's code actions | same |
+| Extract function, introduce variable, inline | yes (assists) | yes | Kotlin's keys, rust-analyzer's assists, the new name renamed in place | same |
+| Parameter names before arguments | yes | yes | rust-analyzer's parameter hints, drawn as Kotlin's | same |
+| Uses of the name at the caret marked | yes | yes | rust-analyzer's document highlights, in the theme's word highlight | same |
+| Usage counts above declarations | code lens, off by default | yes | rust-analyzer's reference lenses, in Kotlin's row | same |
+| Colours from analysis (macros, mutable, unsafe) | semantic tokens | yes | rust-analyzer's semantic tokens: under VS Code themes as VS Code styles them, under JetBrains schemes as the Rust plugin's keys | the theme's semantic colours under every theme |
+| The native program | n/a | n/a | none | the same, rust-analyzer run by the native program |
 
-Measured 12-11 (cloud, 4 cores, the editor's own requests: every file opened as dittoCODE opens it). With the
+Measured 12-11 (4-core container, the editor's own requests: every file opened as dittoCODE opens it). With the
 toolchain's rust-analyzer (1.97 to 1.100.1) no type error shows until a save runs `cargo check`. With the shipped one,
 compost's workspace shows 0 errors and compost-winit (its own workspace) 112, every one false: `cargo check` gives
-none (111 a glob import's `None` read where an explicit import of `Option::None` wins, 1 a cast). IDE-101 step 2 hides
+none (111 a glob import's `None` read where an explicit import of `Option::None` wins, 1 a cast). Compiler-checked filtering hides
 errors the compiler refutes. rust-analyzer's command line (`rust-analyzer diagnostics`, every check on) gives 123 on
 compost with 1.99.1 and 17,436 with 1.97, which compost does not support (it needs 1.98). Through the editor on 1.97
-compost shows 0 errors (none can be confirmed: the build never runs) and, since IDE-102, the one cause Cargo gives.
+compost shows 0 errors (none can be confirmed: the build never runs) and the single root cause Cargo reports.
 
-Speed (IDE-112): hover, definition and completion are rust-analyzer's own requests; dittoCODE adds nothing measurable
+Speed: hover, definition and completion are rust-analyzer's own requests; dittoCODE adds nothing measurable
 (one JSON message each way) and edits go as incremental changes. Measured and written here: the workspace's load and
 first problems after opening compost, and hover, completion and definition at p50 and p95, against VS Code on the same
 rust-analyzer. The native program reaches rust-analyzer without the JVM.
@@ -60,7 +60,7 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
   a check reads it. The compiler's own errors always show. compost-winit 12-11: 112 errors to 0.
 - A file no check reads (code for another system, Android or Windows on a Linux machine, or a crate whose build
   stops before it) is in no dep-info: rust-analyzer's errors there cannot be confirmed and are not shown; its
-  warnings and the compiler's own errors are. compost 12-11 (IDE-100): 6 such errors to 0.
+  warnings and the compiler's own errors are. compost 12-11: 6 such errors to 0.
 - A build that cannot run is said once, by its cause (`BuildCause`), as a Gradle build that cannot be read is: once
   rust-analyzer, loaded, reports its health other than ok (its message names no cause: "Failed to load workspaces",
   "refer to the logs"), Cargo is run as a terminal in the workspace runs it (`cargo metadata`, then `cargo check`), and
@@ -69,7 +69,7 @@ rust-analyzer. The native program reaches rust-analyzer without the JVM.
 - Completion takes rust-analyzer's snippets with `completion.callable.snippets = add_parentheses`: the caret goes
   to the first tab stop, its text selected.
 - `RustCompletion.kt` is the completion popup, as Kotlin's.
-- Colours from analysis (IDE-111): rust-analyzer's semantic tokens (`textDocument/semanticTokens/full`, with
+- Colours from analysis: rust-analyzer's semantic tokens (`textDocument/semanticTokens/full`, with
   `augmentsSyntaxTokens` as VS Code asks, so the grammar keeps comments, strings and keywords) are asked for once the
   workspace has loaded, after each pause in typing and at its `workspace/semanticTokens/refresh`, and laid over the
   grammar's colours as marks that move with edits until the next answer. Under a VS Code theme each token's style is
