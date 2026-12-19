@@ -127,7 +127,7 @@ Page Down (46 ms on a small file too); sizes past 100 MB.
 
 ## Start on the owner's PC
 
-the local machine is what the start is judged on (IDE-23, IDE-20), measured headless by `/mnt/project-files/ide-start/measure.ps1`:
+the desktop machine is what startup is judged on, measured headless:
 the installed single program copied to a scratch directory, so its first start unpacks beside it as after an install,
 then three warm starts; each line the IDE prints is stamped from outside it with when it arrived.
 

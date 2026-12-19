@@ -64,8 +64,7 @@ What changed:
 ## Giant data files (IDE-40)
 
 12-06: "confirm support and good performance for giant yaml/json/toml/md". Measured on the 4-core cloud
-machine, on four generated files of 100 MB each (`/mnt/project-files/ide/ide-40/gen.py`, seeded, so every run reads the
-same bytes): JSON (4.0 million lines), YAML (4.9 million), TOML (6.9 million) and Markdown (3.3 million). dittoCODE runs
+machine, on four seeded generated files of 100 MB each: JSON (4.0 million lines), YAML (4.9 million), TOML (6.9 million) and Markdown (3.3 million). dittoCODE runs
 as it ships, with a 2 GB heap; keys go in through XTEST and are timed from the key to the first changed pixels of the
 editor, read from the Xvfb screen as it draws. VS Code 1.150.0 turns colouring, folding and the minimap off for any file over
 20 MB ("large file optimizations"), so its column is plain text; IntelliJ opens a file over 20 MB as plain read-only
