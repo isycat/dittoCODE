@@ -125,7 +125,7 @@ character; a check that streams would take them to every size); Markdown Live vi
 Page Down (46 ms on a small file too); sizes past 100 MB.
 
 
-## Start on the owner's PC
+## Startup on desktop
 
 the desktop machine is what startup is judged on, measured headless:
 the installed single program copied to a scratch directory, so its first start unpacks beside it as after an install,
