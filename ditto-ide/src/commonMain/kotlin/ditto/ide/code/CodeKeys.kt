@@ -65,38 +65,46 @@ object CodeKeys {
             return true
         }
         if (host(event)) return true
-        // Text typed comes as a key of its own, after the key that made it.
-        if (event.type == KeyEventType.Unknown) {
-            val code = event.utf16CodePoint
-            val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
-            if (code < 32 || code == 127 || control || editor.readOnly) return false
-            val text = codePointText(code)
-            editor.lastAction = null
-            CodeActions.type(editor, text)
-            onTyped(text)
-            return true
-        }
+        // On the JVM, text typed comes as a key of its own (KEY_TYPED -> Unknown), after the key that made it.
+        if (event.type == KeyEventType.Unknown) return typeText(editor, event, onTyped)
         if (event.type != KeyEventType.KeyDown || event.key in MODIFIERS) return false
         val ctrl = event.isCtrlPressed || event.isMetaPressed
+        val altGraph = event.altGraph
         // The chord exactly: Ctrl+Alt is AltGr on many keyboards, which types, so the defaults keep off Ctrl+Alt and a letter
         // but for Ctrl+Alt+Shift+J, as IntelliJ's.
-        val chord = KeyChord(event.key.code, control = ctrl, shift = event.isShiftPressed, alt = event.isAltPressed)
+        val chord = KeyChord(event.key.code, control = ctrl && !altGraph, shift = event.isShiftPressed, alt = event.isAltPressed && !altGraph)
         val command = CodeKeyCommands.of(chord)
         // What the host's keymap answers is its, not these keys'.
         if (command != null && command.id !in editor.keymapCommands) return run(editor, command, state)
         // Any other key puts a hint away too, and ends a run of caret actions (IntelliJ's cloning).
         editor.hint = null
         caretAction(editor) {}
-        if (command != null) return false
-        if (onGoTo == null || CodeEditor.GO_TO_DEFINITION in editor.keymapCommands) return false
-        val goes = when (event.key) {
-            Key.F12 -> !ctrl && !event.isShiftPressed && !event.isAltPressed
-            Key.B -> ctrl && !event.isShiftPressed && !event.isAltPressed
-            Key.Enter, Key.NumPadEnter -> ctrl && !event.isShiftPressed && !event.isAltPressed
-            else -> false
+        if (command == null && onGoTo != null && CodeEditor.GO_TO_DEFINITION !in editor.keymapCommands) {
+            val goes = when (event.key) {
+                Key.F12 -> !ctrl && !event.isShiftPressed && !event.isAltPressed
+                Key.B -> ctrl && !event.isShiftPressed && !event.isAltPressed
+                Key.Enter, Key.NumPadEnter -> ctrl && !event.isShiftPressed && !event.isAltPressed
+                else -> false
+            }
+            if (goes) {
+                onGoTo(editor.primary.caret)
+                return true
+            }
         }
-        if (!goes) return false
-        onGoTo(editor.primary.caret)
+        // Native windows (Win32, X11, AppKit) carry the typed character on KeyDown itself, with no separate Unknown event.
+        return typesOnKeyDown && typeText(editor, event, onTyped)
+    }
+
+    /** Inserts the character [event] types into [editor], telling [onTyped]; false where it types none or [editor] is read-only. */
+    private fun typeText(editor: CodeEditor, event: KeyEvent, onTyped: (String) -> Unit): Boolean {
+        val code = event.utf16CodePoint
+        val shortcut = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed ||
+            (!ditto.ide.Disk.mac && event.isAltPressed && !event.isCtrlPressed && !event.altGraph)
+        if (code < 32 || code in 0x7F..0x9F || code in 0xFFF0..0xFFFF || shortcut || editor.readOnly) return false
+        val text = codePointText(code)
+        editor.lastAction = null
+        CodeActions.type(editor, text)
+        onTyped(text)
         return true
     }
 

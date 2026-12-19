@@ -27,6 +27,9 @@ internal actual val KeyEvent.millis: Long
 // left Ctrl; false on macOS): AltGr+L types a character on keyboards that have one, it never reformats.
 internal actual val KeyEvent.altGraph: Boolean get() = this.isAltGraph
 
+// Compose's native windows (Win32, X11, AppKit) attach the typed character's code point to KeyDown, with no separate Unknown event.
+internal actual val typesOnKeyDown: Boolean = true
+
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 internal actual fun warn(message: String) {
     platform.posix.fprintf(platform.posix.stderr, "%s\n", "ditto.ide: $message")

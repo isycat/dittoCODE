@@ -21,6 +21,13 @@ internal expect val KeyEvent.millis: Long
 internal expect val KeyEvent.altGraph: Boolean
 
 /**
+ * Whether typed characters arrive on [androidx.compose.ui.input.key.KeyEventType.KeyDown] (the native desktop windows:
+ * Win32, X11, AppKit), rather than as a separate [androidx.compose.ui.input.key.KeyEventType.Unknown] event after it
+ * (the JVM's AWT `KEY_TYPED`).
+ */
+internal expect val typesOnKeyDown: Boolean
+
+/**
  * Where an [IntArray] sorted ascending holds [key]: its index, or `-(insertion point) - 1` where it holds none, as
  * Java's `Arrays.binarySearch` answers.
  */

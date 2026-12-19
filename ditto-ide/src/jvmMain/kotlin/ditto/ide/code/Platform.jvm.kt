@@ -25,6 +25,8 @@ internal actual val KeyEvent.millis: Long
 internal actual val KeyEvent.altGraph: Boolean
     get() = (nativeKeyEvent as? java.awt.event.KeyEvent)?.isAltGraphDown == true
 
+internal actual val typesOnKeyDown: Boolean = false
+
 internal actual fun warn(message: String) {
     java.util.logging.Logger.getLogger("ditto.ide").warning(message)
 }
