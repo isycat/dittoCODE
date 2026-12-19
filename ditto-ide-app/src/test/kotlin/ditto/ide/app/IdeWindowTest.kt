@@ -205,8 +205,8 @@ class IdeWindowTest {
     }
 
     /**
-     * The file that ended the IDE on open on 11-25 (project-tenets.md, as Isabella has it): opened from the directory as she
-     * opened it and drawn in each of its views, the caret taken through it, each view drawn in seconds.
+     * Regression test for a large markdown file (`project-tenets.md`) that previously hung the IDE on open:
+     * opened from its directory and drawn in each view with caret movement, completing in seconds.
      */
     @Test
     fun theMarkdownFileThatEndedTheIdeOnOpenOpensAndDrawsInEveryView() {
