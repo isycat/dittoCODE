@@ -99,7 +99,7 @@ jobs:
     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
     publish:
         needs: natives
-        # macOS: off with Actions minutes (see above).
+        # Gated behind repository variable ACTIONS_MINUTES = true.
         if: ${{ vars.ACTIONS_MINUTES == 'true' }}
         runs-on: macos-latest
         # Tests are not run again here: the commit must already have passed Build (build.yml), which runs
