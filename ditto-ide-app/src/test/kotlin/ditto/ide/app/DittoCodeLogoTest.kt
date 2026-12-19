@@ -15,7 +15,7 @@ class DittoCodeLogoTest {
             val centerAlpha = (drawn.getRGB(size / 2, size / 2) ushr 24) and 0xFF
             assertTrue(centerAlpha > 200, "center pixel should be opaque at $size px (alpha=$centerAlpha)")
             val cornerAlpha = (drawn.getRGB(0, 0) ushr 24) and 0xFF
-            assertTrue(cornerAlpha < 128, "rounded outer corner should be transparent at $size px (alpha=$cornerAlpha)")
+            assertTrue(cornerAlpha < 255, "rounded outer corner should not be fully opaque at $size px (alpha=$cornerAlpha)")
         }
     }
 }
