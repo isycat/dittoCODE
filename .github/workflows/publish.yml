@@ -42,9 +42,7 @@ jobs:
     natives:
         strategy:
             matrix:
-                # Windows and macOS runners can be added to the matrix when needed.
-                # runner: [ ubuntu-latest, windows-latest, macos-latest, macos-15-intel ]
-                runner: [ ubuntu-latest ]
+                runner: [ ubuntu-latest, windows-latest, macos-latest, macos-15-intel ]
         runs-on: ${{ matrix.runner }}
         permissions:
             contents: read
@@ -99,8 +97,6 @@ jobs:
     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
     publish:
         needs: natives
-        # Gated behind repository variable ACTIONS_MINUTES = true.
-        if: ${{ vars.ACTIONS_MINUTES == 'true' }}
         runs-on: macos-latest
         # Tests are not run again here: the commit must already have passed Build (build.yml), which runs
         # `build integrationTest`, the same tests the publish ran a second time (8 of its 30 minutes, 12-11).
