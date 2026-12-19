@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds dittoCODE's Windows program (ditto-ide.exe) in a Linux cloud container, as one file, and stages it for the local machine in
-# parts under 25 MB (the copy tool's limit) with a manifest of SHA-256 sums: /mnt/project-files/ditto-ide-win/<commit>/.
+# parts under 25 MB with a manifest of SHA-256 sums: ${OUT_DIR:-build/ditto-ide-win}/<commit>/.
 # The PC joins the parts (copy /b), checks the sums, trains the class cache and smoke-tests it (the JVM that does is Windows'),
 # then installs it. Nothing is built on the local machine; the class cache is the one thing made there.
 #
@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse --short=8 HEAD)
-stage=/mnt/project-files/ditto-ide-win/$commit
+stage=${OUT_DIR:-build/ditto-ide-win}/$commit
 ./gradlew --no-configuration-cache \
   -Dditto.package.os=Windows -Pditto.windowsLink=true \
   -Pkotlin.native.disableCompilerDaemon=true "-Pkotlin.native.jvmArgs=-Xmx5g -XX:MaxMetaspaceSize=1g" \

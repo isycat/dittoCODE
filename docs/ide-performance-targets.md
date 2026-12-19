@@ -21,10 +21,9 @@ The file is `CompositionStore.kt` (1,208 lines) with its module and two of the g
 3,176 lines), kept as ditto-ide's test resources (`benchmark/module`) so the numbers do not move as those modules
 change. Typing is in a comment line, so no editor offers completion as the key is typed.
 
-The machine is the 4-core cloud container, with no graphics card: every editor draws through software (dittoCODE
+The machine is a 4-core container without a graphics card: every editor draws through software (dittoCODE
 through Mesa's llvmpipe, VS Code through Chromium's own). The absolute times are slower than on a desktop with a
-graphics card, and the order between editors is what this table is for. Times on the owner's PC are measured
-headless only, never in a window.
+graphics card, and the order between editors is what this table is for.
 
 Editors: dittoCODE at dev (12-02), VS Code 1.148.0 (no Kotlin extension: plain text, the editor core alone),
 IntelliJ IDEA 2026.3.1 (bundled Kotlin plugin).
@@ -48,17 +47,14 @@ not.
 | Find Usages of a class (26 uses in 6 files), warm | 100 ms | 358 ms | none | not yet measured | no |
 
 A tenth of a second is the target for each Kotlin action: what a person reads as at once. `IdeBudgetTest` prints each
-time beside its target and fails past a ceiling of the time measured on 12-02 with half again, so what has been
-reached holds and the gap stays in sight. IntelliJ's column waits on accepting the JetBrains User Agreement for its
-copy in the cloud, which is the owner's decision. A published reference: Pavel Fatin's Typometer measurements (2015,
+time beside its target and fails past a ceiling of the baseline measured on 12-02 with half again, so what has been
+reached holds and the gap stays in sight. A published reference: Pavel Fatin's Typometer measurements (2015,
 "Typing with pleasure") give IntelliJ IDEA's zero-latency typing 1.7 ms average on Linux on a laptop with a graphics
 card, and its default mode 69 ms; the same method run here will give today's numbers.
 
-## Giant data files (IDE-40)
+## Giant data files
 
-12-06: "confirm support and good performance for giant yaml/json/toml/md". Measured on the 4-core cloud
-machine, on four generated files of 100 MB each (`/mnt/project-files/ide/ide-40/gen.py`, seeded, so every run reads the
-same bytes): JSON (4.0 million lines), YAML (4.9 million), TOML (6.9 million) and Markdown (3.3 million). dittoCODE runs
+Measured on a 4-core container on four seeded generated files of 100 MB each: JSON (4.0 million lines), YAML (4.9 million), TOML (6.9 million) and Markdown (3.3 million). dittoCODE runs
 as it ships, with a 2 GB heap; keys go in through XTEST and are timed from the key to the first changed pixels of the
 editor (`scripts/ide-bench.py`). VS Code 1.150.0 turns colouring, folding and the minimap off for any file over
 20 MB ("large file optimizations"), so its column is plain text; IntelliJ opens a file over 20 MB as plain read-only
@@ -129,9 +125,9 @@ character; a check that streams would take them to every size); Markdown Live vi
 Page Down (46 ms on a small file too); sizes past 100 MB.
 
 
-## Start on the owner's PC
+## Startup on desktop
 
-the local machine is what the start is judged on (IDE-23, IDE-20), measured headless by `/mnt/project-files/ide-start/measure.ps1`:
+the desktop machine is what startup is judged on, measured headless:
 the installed single program copied to a scratch directory, so its first start unpacks beside it as after an install,
 then three warm starts; each line the IDE prints is stamped from outside it with when it arrived.
 

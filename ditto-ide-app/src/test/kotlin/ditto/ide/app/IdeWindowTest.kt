@@ -225,8 +225,8 @@ class IdeWindowTest {
     }
 
     /**
-     * The file that ended the IDE on open on 11-25 (project-tenets.md, as the owner has it): opened from the directory as she
-     * opened it and drawn in each of its views, the caret taken through it, each view drawn in seconds.
+     * Regression test for `project-tenets.md`: opens from the directory and draws in each of its views, moving the
+     * caret through it, each view completing within seconds.
      */
     @Test
     fun theMarkdownFileThatEndedTheIdeOnOpenOpensAndDrawsInEveryView() {
@@ -251,7 +251,7 @@ class IdeWindowTest {
                 }
                 val seconds = (System.nanoTime() - started) / 1e9
                 assertTrue(seconds < 20, "$mode drawn in $seconds s")
-                // At rest it asks for no frames but its caret's blinks (her IDE froze on it, 12-08, drawing frames of nothing).
+                // At rest it asks for no frames other than caret blinks (regression guard against idle redraw loops).
                 // Settled first: what it started (colouring, pictures loading) ends, on a slow machine too; never
                 // settling is the freeze.
                 var quiet = 0
@@ -451,7 +451,7 @@ class IdeWindowTest {
 
     @Test
     fun theLeftPaneIsTheFilesAloneWithNoTitleOrTabBar() {
-        // the owner (12-07, again 12-09): no "Files" title or tab bar over the files. The host draws a dock's tab strip
+        // No "Files" title or tab bar over the files pane. The host draws a dock's tab strip
         // only for two panels or more, so the left pane holds the files alone, each of its docks one panel at most;
         // theFilePanesEyeShowsDotfilesOnlyOnceAskedTo clicks the eye at its place right under the window's bar.
         val workspace = IdeTestWindow(directory)

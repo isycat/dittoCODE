@@ -63,7 +63,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                # Windows and macOS are off while the owner has no Actions minutes: restore the commented entries (or set repository variable ACTIONS_MINUTES = true where a job is gated by it).
+                # Windows and macOS runners can be added to the matrix when needed.
                 # os: [ ubuntu-latest, windows-latest, macos-latest ]
                 os: [ ubuntu-latest ]
         runs-on: ${{ matrix.os }}
