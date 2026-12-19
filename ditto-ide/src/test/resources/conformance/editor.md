@@ -52,7 +52,7 @@ then says where. While the game plays, the inspector shows its values anew ten t
 
 The editor's tools that make whole kinds of work their own (the IDE module for shaders and game code, the plant
 module, and those like them) are Gradle modules of their own, developed apart from the editor and from each other
-(Isabella, 2026-10-26). Each depends on the editor only through a narrow extension API (the document types, panels,
+by design. Each depends on the editor only through a narrow extension API (the document types, panels,
 commands, asset kinds and inspectors it adds), and the editor never depends on any of them, so one can be built,
 tested and shipped without the others, and taken out as an app of its own. The IDE module is `moonshine-ide` (the
 shader editor: `ShaderEditing`, `SlangIndex`, `SlangSyntax` and the shader panel; the code editor in `moonshine.ide.code`; the TextMate engine in `moonshine.ide.textmate`), which the Kotlin
