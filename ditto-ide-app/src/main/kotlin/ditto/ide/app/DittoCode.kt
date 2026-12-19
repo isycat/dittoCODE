@@ -78,6 +78,7 @@ object DittoCodeIcons {
         java.nio.file.Files.write(directory.resolve("$NAME.ico"), toolkit.shell.AppIcons.ico(listOf(16, 24, 32, 48, 64, 128, 256).map(DittoCode::logo)))
         java.nio.file.Files.write(directory.resolve("$NAME.icns"), checkNotNull(toolkit.shell.AppIcons.icns(DittoCode::logo)))
         javax.imageio.ImageIO.write(DittoCode.logo(512), "png", directory.resolve("$NAME.png").toFile())
+        DocumentIconArt.writeAll(DittoCode.markOnly(1024), directory, NAME)
     }
 
     /** What the icons' files are called. */

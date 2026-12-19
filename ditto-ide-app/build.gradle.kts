@@ -285,8 +285,23 @@ val packageIde by tasks.registering(Exec::class) {
             listOf("--off-screen", "--timed", repository.asFile.absolutePath, sources.file("main/kotlin/ditto/ide/app/Main.kt").asFile.absolutePath)
         }
         // On macOS, the files it edits declared in its Info.plist, under Open With alone (IdeFiles reads the same table),
-        // and the bundle sealed again over that and the cache its first start wrote into it.
+        // with the light folded-page document icon wired into CFBundleTypeIconFile, then the bundle sealed again.
         ditto.gradle.Packaging.declareOpens(image.asFile, opens.asFile.readText())
+        if (mac) {
+            val docIcns = icons.get().file("dittocode-doc.icns").asFile
+            if (docIcns.isFile) {
+                docIcns.copyTo(image.asFile.resolve("Contents/Resources/${docIcns.name}"), overwrite = true)
+                val plist = image.asFile.resolve("Contents/Info.plist")
+                val patched = plist.readText().replace(
+                    "<key>LSHandlerRank</key>\n<string>Alternate</string>",
+                    "<key>LSHandlerRank</key>\n<string>Alternate</string>\n<key>CFBundleTypeIconFile</key>\n<string>dittocode-doc</string>",
+                ).replace(
+                    "<key>LSHandlerRank</key>\n            <string>Alternate</string>",
+                    "<key>LSHandlerRank</key>\n            <string>Alternate</string>\n            <key>CFBundleTypeIconFile</key>\n            <string>dittocode-doc</string>",
+                )
+                plist.writeText(patched)
+            }
+        }
         ditto.gradle.Packaging.resign(image.asFile)
     }
     // On Linux, the toolkit's front launcher in place of jpackage's, so dittoCODE names files in every character whatever the locale.
@@ -402,8 +417,8 @@ val nativeImage by tasks.registering(Sync::class) {
         }
         // The editor's files, its own and each language module's, as the program's link puts them beside it.
         from(rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }) { into("ditto/ide") }
-        // Its mark, which the window wears (the host's iconBeside): the launcher's own icon's picture.
-        from(dittoCodeIcons) { include("dittocode.png") }
+        // Its mark, which the window wears (the host's iconBeside), and the light folded-page document icon beside it.
+        from(dittoCodeIcons) { include("dittocode.png", "dittocode-doc.ico") }
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }
     } else {
         // The executable, with its files beside it (ditto-ide-program's link): the launcher's name is its app's
@@ -416,7 +431,7 @@ val nativeImage by tasks.registering(Sync::class) {
             if (mac) into(beside)
         }
         from(dittoCodeIcons) {
-            include("dittocode.png")
+            include("dittocode.png", "dittocode-doc.png")
             if (mac) into(beside)
         }
         // toolkit-keeper beside the program: what it starts ends once it has ended, however it ended.

@@ -155,7 +155,12 @@ fun runIde(args: Array<String>, product: IdeProduct) {
             val launcher = toolkit.shell.Launcher.path?.takeUnless { OffScreen.running }?.let { Path.of(it) }
             toolkit.appshell.FileTypesOffer(IdeFileTypesChoice, toolkit.shell.Associations.of(), launcher, IdeFiles(product))
         }
-        androidx.compose.runtime.LaunchedEffect(fileTypes) { fileTypes.look() }
+        androidx.compose.runtime.LaunchedEffect(fileTypes) {
+            fileTypes.look()
+            if (!OffScreen.running) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { IdeDocumentIcons.install(IdeFiles(product)) }
+            }
+        }
         // Its windows' title bars show the product's logo where they name no icon of their own: drawn once, for every
         // window and title bar, as each drawing holds the first window back some 60 ms.
         val icon = toolkit.ui.drawnIcon(product.logo)
