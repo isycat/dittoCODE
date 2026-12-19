@@ -1,8 +1,10 @@
 package ditto.ide.app
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -34,6 +36,11 @@ fun main(args: Array<String>) {
 /** Its mark at [size]: a bold C in the accent on its round-cornered tile. */
 @Composable
 private fun Logo(size: Dp) {
+    val icon = remember { com.isycat.editormodule.frame.iconBeside("dittocode.png") }
+    if (icon != null) {
+        Image(icon, contentDescription = DittoCodeBrand.NAME, modifier = Modifier.size(size))
+        return
+    }
     val text = rememberTextMeasurer()
     Canvas(Modifier.size(size)) {
         drawRoundRect(Color(0xFF000000 or DittoCodeBrand.TILE.toLong()), cornerRadius = CornerRadius(this.size.width * DittoCodeBrand.CORNER))
