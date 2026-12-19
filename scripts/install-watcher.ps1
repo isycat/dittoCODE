@@ -17,11 +17,11 @@ param(
     [int]$SessionPid = 0,
     [switch]$Check,
     [switch]$Start,
-    [string]$Checkout = 'D:\workspace\dittoCODE-watch',
+    [string]$Checkout = "$PSScriptRoot\..",
     # Checkouts another builder of dittoCODE builds and installs from: a head one of them works on is not built here too.
-    [string[]]$Others = @('D:\workspace\dittoCODE-package'),
-    [string]$Install = 'D:\workspace\dittoCODE-install',
-    [string]$State = 'D:\workspace\zz-scratch\installs'
+    [string[]]$Others = @(),
+    [string]$Install = "$env:LOCALAPPDATA\dittoCODE",
+    [string]$State = "$env:TEMP\dittoCODE-installs"
 )
 $ErrorActionPreference = 'Stop'
 $record = "$State\ditto-installed.txt"   # "<head> installed <time> from <checkout>", the installed commit
@@ -61,7 +61,7 @@ if (-not $SessionPid) {
 }
 $session = Get-Process -Id $SessionPid; $null = $session.Handle
 # One watcher per state directory: the real one's name is fixed, a test's (scripts/test-watcher-lifetime.ps1) has its own.
-$mutexName = if ($State -eq 'D:\workspace\zz-scratch\installs') { 'Local\ditto-install-watcher' } else { 'Local\ditto-install-watcher-' + ($State.ToLowerInvariant().GetHashCode().ToString('x')) }
+$mutexName = 'Local\ditto-install-watcher-' + ($State.ToLowerInvariant().GetHashCode().ToString('x'))
 $mutex = New-Object Threading.Mutex($false, $mutexName)
 if (-not $mutex.WaitOne(0)) { if ($Start) { 'a watcher already runs'; exit 0 }; throw 'a watcher already runs' }
 Add-Type -Path "$PSScriptRoot\install-watcher.cs"

@@ -5,7 +5,7 @@
 # is left behind. Exit 0 passes, 1 fails.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-watcher-lifetime.ps1
-param([string]$Scratch = 'D:\workspace\zz-scratch\watcher-lifetime-test')
+param([string]$Scratch = "$env:TEMP\dittoCODE-watcher-lifetime-test")
 $ErrorActionPreference = 'Stop'
 $ok = $false
 $app = $null; $watcher = $null; $kids = @()
