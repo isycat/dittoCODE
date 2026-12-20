@@ -397,6 +397,11 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
     /** Ctrl pressed twice and held, which Up, Down, Left, Right, Home and End then act on, as IntelliJ's multi-caret keys. */
     internal val doubleCtrl = DoubleModifier()
 
+    /** Clears held modifier gesture state when focus leaves the editor or window. */
+    fun clearModifiers() {
+        doubleCtrl.reset()
+    }
+
     /** What Alt+J keeps between presses: whether it began from a caret, matching whole words, and whether it last found nothing. */
     internal var wholeWords = false
     internal var notFound = false

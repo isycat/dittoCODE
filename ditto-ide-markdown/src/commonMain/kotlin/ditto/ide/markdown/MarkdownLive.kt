@@ -181,6 +181,13 @@ fun MarkdownLive(
         }
     }
     LaunchedEffect(takeKeys) { if (takeKeys > 0) focusRequester.requestFocus() }
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) {
+        if (!windowFocused) {
+            state.clearCtrl()
+            editor.clearModifiers()
+        }
+    }
     DisposableEffect(state) {
         state.open()
         onDispose {
@@ -214,6 +221,10 @@ fun MarkdownLive(
             .onFocusChanged {
                 state.focused = it.isFocused
                 if (it.isFocused) editor.keyboardIn = state
+                else {
+                    state.clearCtrl()
+                    editor.clearModifiers()
+                }
             }
             .focusable()
             .windowPlace(state.windowPlace)
@@ -1025,6 +1036,13 @@ internal class LiveState(
     private var pointerAt: Offset? = null
     private var ctrlHeld = false
 
+    /** Clears held link-modifier state when focus leaves the view or window, or after following a link. */
+    fun clearCtrl() {
+        if (!ctrlHeld && hoveredLink == null && pointerIcon == PointerIcon.Text) return
+        ctrlHeld = false
+        hovering(pointerAt)
+    }
+
     /** Hears Ctrl (or Cmd on macOS) pressed or let go, so the link under the pointer shows as one or stops. */
     fun ctrlKey(event: KeyEvent) {
         val isLinkModifier = event.key == Key.CtrlLeft || event.key == Key.CtrlRight ||
@@ -1046,6 +1064,7 @@ internal class LiveState(
 
     /** Follows [link]: a footnote's reference and its back-link put the caret at each other; any other is [onLink]'s. */
     private fun follow(link: String) {
+        clearCtrl()
         val (index, node) = footnoteTarget(items.map { it.node }, link) ?: return onLink(link)
         val offset = (startOf(node) ?: return) + items[index].shift
         editor.selectOne(editor.buffer.placeOf(offset))
@@ -1220,6 +1239,7 @@ internal class LiveState(
                 PointerEventType.Scroll -> {
                     // A code block scrolled sideways by it took it.
                     if (change.isConsumed) continue
+                    ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     // As many lines a notch as the system scrolls, a page where it turns a notch into one.
                     val page = (list.layoutInfo.viewportSize.height / lineHeight).coerceAtLeast(1f)
                     list.dispatchRawDelta(event.wheelLines(change.scrollDelta.y, page) * lineHeight)
@@ -1248,6 +1268,7 @@ internal class LiveState(
                     lastPoint = point
                     val modifiers = event.keyboardModifiers
                     val linkMod = modifiers.pointerCtrl || (ditto.ide.Disk.mac && modifiers.pointerMeta)
+                    ctrlHeld = linkMod
                     if (linkMod && clicks == 1) {
                         val link = linkAt(point)
                         if (link != null) {
@@ -1285,8 +1306,15 @@ internal class LiveState(
                     editor.select(listOf(if (a < from.first) Selection(from.second, a) else Selection(from.first, maxOf(b, from.second))))
                     change.consume()
                 }
-                PointerEventType.Release -> dragFrom = null
-                PointerEventType.Exit -> hovering(null)
+                PointerEventType.Release -> {
+                    dragFrom = null
+                    ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
+                    if (!event.buttons.isPrimaryPressed) hovering(change.position)
+                }
+                PointerEventType.Exit -> {
+                    ctrlHeld = false
+                    hovering(null)
+                }
                 else -> {}
             }
         }

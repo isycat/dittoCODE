@@ -183,7 +183,7 @@ internal class DoubleModifier(private val left: Key = Key.CtrlLeft, private val 
         return false
     }
 
-    private fun reset(): Boolean {
+    internal fun reset(): Boolean {
         firstPressed = false
         firstReleased = false
         secondPressed = false

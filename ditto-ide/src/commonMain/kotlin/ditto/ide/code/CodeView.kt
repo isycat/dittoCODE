@@ -265,6 +265,14 @@ fun CodeView(
         }
     }
 
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) {
+        if (!windowFocused) {
+            state.clearCtrl()
+            editor.clearModifiers()
+        }
+    }
+
     BoxWithConstraints(modifier) {
         state.viewWidth = constraints.maxWidth.toFloat()
         state.viewHeight = constraints.maxHeight.toFloat()
@@ -278,6 +286,10 @@ fun CodeView(
                     if (focused && !it.isFocused) onBlur()
                     focused = it.isFocused
                     if (it.isFocused) editor.keyboardIn = state
+                    else {
+                        state.clearCtrl()
+                        editor.clearModifiers()
+                    }
                 }
                 .focusable()
                 .onKeyEvent { event -> state.ctrlKey(event); CodeKeys.handle(editor, event, state, onTyped, onGoTo, host = onKey) }
@@ -563,6 +575,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         if (range == link) return
         link = range
         editor.highlighter.link(range?.first?.line ?: 0, range?.first?.column ?: 0, range?.second?.column ?: 0, if (range != null && linkStyled) ditto.ide.code.languages.Links.CTRL_CLICKABLE else null)
+        pointerAt?.let(::hovering)
+    }
+
+    /** Clears held link-modifier state when focus leaves the editor or window, or after following a link. */
+    fun clearCtrl() {
+        if (!ctrlHeld && link == null && linkWord == null) return
+        ctrlHeld = false
+        linkWord = null
+        showLink(null)
         pointerAt?.let(::hovering)
     }
 
@@ -1034,6 +1055,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             val change = event.changes.firstOrNull() ?: continue
             when (event.type) {
                 PointerEventType.Scroll -> {
+                    ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     val delta = change.scrollDelta
                     // As many lines a notch as the system scrolls, a page where it turns a notch into one.
                     val page = (viewHeight / lineHeight).coerceAtLeast(1f)
@@ -1169,8 +1191,10 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     val alt = modifiers.pointerAlt
                     val shift = modifiers.pointerShift
                     val ctrl = modifiers.pointerCtrl || (ditto.ide.Disk.mac && modifiers.pointerMeta)
+                    ctrlHeld = ctrl
                     blockOrigin = null
                     if (ctrl && !alt && !shift && onGoTo != null && clicks == 1) {
+                        clearCtrl()
                         editor.selectOne(place)
                         onGoTo(place)
                         change.consume()
@@ -1280,6 +1304,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     change.consume()
                 }
                 PointerEventType.Exit -> {
+                    ctrlHeld = false
                     gutterHover = false
                     pointerAt = null
                     linkWord = null
@@ -1292,12 +1317,16 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 PointerEventType.Release -> {
                     dragging = false
                     if (!event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) blockOrigin = null
+                    val ctrl = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
+                    val ctrlChanged = ctrl != ctrlHeld
+                    ctrlHeld = ctrl
                     if (thumbGrab >= 0f) {
                         thumbGrab = -1f
                         // Let go over the thumb, it stays lit as the pointer is on it.
                         val point = change.position
                         if (point.x >= viewWidth - SCROLLBAR * density && thumb().let { (top, height) -> point.y in top..top + height }) thumbLit = ScrollLane.HOVER
                     }
+                    if (ctrlChanged && !event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) hovering(change.position)
                 }
             }
         }

@@ -1055,7 +1055,12 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
     val takeKeys = if (document.takesKeys) reveals else 0
     // Saved by itself where it goes so: as the window loses the keyboard, and as the tab goes (another comes forward).
     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(windowFocused) { if (!windowFocused) documents.autoSaveAllSoon() }
+    LaunchedEffect(windowFocused) {
+        if (!windowFocused) {
+            document.altHeld = false
+            documents.autoSaveAllSoon()
+        }
+    }
     DisposableEffect(document) { onDispose { documents.autoSave(document, inBackground = true) } }
     Column(modifier.background(Theme.colors.panel).onFocusChanged {
         if (it.hasFocus) documents.focused(document) else {
