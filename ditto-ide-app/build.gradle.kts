@@ -417,8 +417,8 @@ val nativeImage by tasks.registering(Sync::class) {
         }
         // The editor's files, its own and each language module's, as the program's link puts them beside it.
         from(rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }) { into("ditto/ide") }
-        // Its mark, which the window wears (the host's iconBeside), and the light folded-page document icon beside it.
-        from(dittoCodeIcons) { include("dittocode.png", "dittocode-doc.ico") }
+        // Its mark, which the window wears (the host's iconBeside), the borderless title-bar mark, and the document icon beside it.
+        from(dittoCodeIcons) { include("dittocode.png", "dittocode-mark.png", "dittocode-doc.ico") }
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf") }
     } else {
         // The executable, with its files beside it (ditto-ide-program's link): the launcher's name is its app's
@@ -431,7 +431,7 @@ val nativeImage by tasks.registering(Sync::class) {
             if (mac) into(beside)
         }
         from(dittoCodeIcons) {
-            include("dittocode.png", "dittocode-doc.png")
+            include("dittocode.png", "dittocode-mark.png", "dittocode-doc.png")
             if (mac) into(beside)
         }
         // toolkit-keeper beside the program: what it starts ends once it has ended, however it ended.

@@ -57,6 +57,7 @@ fun ideProgram(
     keyPresets = ditto.ide.keys.KeyPresets.forThisSystem,
     menu = { state -> listOf(MenuItem("Find in files…".loc, state.settings.keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, ditto.ide.code.CodeEditor.FIND_IN_FILES)), Icons.Search, enabled = state.workspace != null) { IdeCode.of(state.documentContext).projectFind.open(null) }) },
     pages = pages,
+    titleBar = { state -> IdeTitleBar.titleBarText(state.workspace?.name, IdeTitleBar.showProductName, Theme.colors.textMuted) },
 ) { state -> if (state.workspace == null) StartPage(state, name, tagline, logo) else Empty() }
 
 /** A directory open with no file in front: the middle stays bare, in an empty code editor's colour, with no line saying how to open a file (F12); the files are at its left. */

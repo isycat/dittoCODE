@@ -44,6 +44,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.isCtrlPressed as pointerCtrl
+import androidx.compose.ui.input.pointer.isMetaPressed as pointerMeta
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import toolkit.ui.windowPlace
@@ -1024,9 +1025,11 @@ internal class LiveState(
     private var pointerAt: Offset? = null
     private var ctrlHeld = false
 
-    /** Hears Ctrl pressed or let go, so the link under the pointer shows as one or stops. */
+    /** Hears Ctrl (or Cmd on macOS) pressed or let go, so the link under the pointer shows as one or stops. */
     fun ctrlKey(event: KeyEvent) {
-        if (event.key != Key.CtrlLeft && event.key != Key.CtrlRight) return
+        val isLinkModifier = event.key == Key.CtrlLeft || event.key == Key.CtrlRight ||
+            (ditto.ide.Disk.mac && (event.key == Key.MetaLeft || event.key == Key.MetaRight))
+        if (!isLinkModifier) return
         val held = event.type == KeyEventType.KeyDown
         if (held == ctrlHeld) return
         ctrlHeld = held
@@ -1244,7 +1247,8 @@ internal class LiveState(
                     lastPress = now
                     lastPoint = point
                     val modifiers = event.keyboardModifiers
-                    if (modifiers.pointerCtrl && clicks == 1) {
+                    val linkMod = modifiers.pointerCtrl || (ditto.ide.Disk.mac && modifiers.pointerMeta)
+                    if (linkMod && clicks == 1) {
                         val link = linkAt(point)
                         if (link != null) {
                             follow(link)
@@ -1268,7 +1272,7 @@ internal class LiveState(
                     change.consume()
                 }
                 PointerEventType.Move, PointerEventType.Enter -> {
-                    ctrlHeld = event.keyboardModifiers.pointerCtrl
+                    ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     if (!event.buttons.isPrimaryPressed) hovering(change.position)
                     val from = dragFrom ?: continue
                     if (!event.buttons.isPrimaryPressed) continue

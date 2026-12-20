@@ -42,9 +42,15 @@ private fun GeneralPage(state: HostDocuments, offer: FileTypesChoice?, modifier:
         offer?.offerFileTypes = on
     }
     Column(modifier.fillMaxWidth()) {
+        val titleBarChanged = IdeTitleBar.showProductName != IdeTitleBar.DEFAULT_SHOW_PRODUCT_NAME
         toolkit.ui.PreferencesPageHeader(
             "Puts every preference on this page back as the IDE starts with it; the keyboard's keys stay as they are".loc,
-            enabled = interfaceSettings.changed || !offered, onReset = { interfaceSettings.reset(); chooseOffer(true) },
+            enabled = interfaceSettings.changed || !offered || titleBarChanged,
+            onReset = {
+                interfaceSettings.reset()
+                chooseOffer(true)
+                IdeTitleBar.chooseShowProductName(IdeTitleBar.DEFAULT_SHOW_PRODUCT_NAME)
+            },
         ) {
             Label("How the IDE works for you, in every directory.".loc, Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
         }
@@ -64,6 +70,16 @@ private fun GeneralPage(state: HostDocuments, offer: FileTypesChoice?, modifier:
             Label("Interface".loc, style = Theme.type.heading)
             Spacer(Modifier.height(6.dp))
             toolkit.appshell.InterfaceRows(interfaceSettings)
+            toolkit.ui.PreferenceRow(
+                "Product name in title bar".loc,
+                "Shows \"| dittoCODE\" beside the project name in the title bar".loc,
+                titleBarChanged,
+                "on".loc,
+                { IdeTitleBar.chooseShowProductName(IdeTitleBar.DEFAULT_SHOW_PRODUCT_NAME) },
+            ) {
+                toolkit.ui.Checkbox(IdeTitleBar.showProductName, IdeTitleBar::chooseShowProductName)
+                Spacer(Modifier.weight(1f))
+            }
         }
     }
 }

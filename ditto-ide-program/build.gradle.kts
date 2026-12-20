@@ -43,6 +43,9 @@ kotlin {
         jvmMain.dependencies {
             implementation(libs.compose.foundation)
         }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
     }
 }
 

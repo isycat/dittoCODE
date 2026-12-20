@@ -5,11 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
@@ -17,19 +12,21 @@ import com.isycat.editormodule.Command
 import com.isycat.editormodule.Log
 import com.isycat.editormodule.extension.DocumentContext
 import com.isycat.editormodule.extension.EditorDocument
-import com.isycat.editormodule.extension.SaveOutcome
-import com.isycat.editormodule.extension.saveToItsFile
+import com.isycat.editormodule.frame.EmbeddedKey
 import com.isycat.editormodule.frame.JvmDocumentService
+import com.isycat.editormodule.host.HOST_COMMANDS
 import kotlin.reflect.KClass
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
+import toolkit.appshell.keys.DoubleTaps
+import toolkit.appshell.keys.KeyCodes
 import toolkit.appshell.keys.KeyScope
 import toolkit.appshell.keys.chordOf
+import toolkit.appshell.keys.tapOf
 import toolkit.files.FilePath
-import toolkit.files.systemFiles
 import toolkit.ui.EditorTheme
 import toolkit.ui.InterfaceSetup
 import toolkit.ui.host.LocalSceneWindow
@@ -77,36 +74,77 @@ class JvmPluginDocuments : JvmDocumentService() {
     @Composable
     override fun Content(document: EditorDocument) {
         val view = checkNotNull(LocalSceneWindow.current)
-        val scope = rememberCoroutineScope()
-        var problem by remember(document) { mutableStateOf<String?>(null) }
-        // A focused child receives its own key events. Give the editor first refusal, then use the person's keymap.
+        // A focused child HWND receives its own key events. Intercept host-level shortcuts (Ctrl+W, Ctrl+S, Ctrl+P,
+        // Ctrl+Tab, etc.) before the embedded scene, then give the embedded editor first refusal, and forward any
+        // remaining shortcut chords back to the host window's InputRouter.
         DisposableEffect(view, document) {
-            val before = view.onKeyEvent
+            val beforePreview = view.onPreviewKeyEvent
+            val beforeKey = view.onKeyEvent
             val scopes = setOf(KeyScope.DOCUMENT, KeyScope.EVERYWHERE)
+            val taps = DoubleTaps()
+            val started = TimeSource.Monotonic.markNow()
+            view.onPreviewKeyEvent = preview@{ event ->
+                val tap = tapOf(taps, event, started.elapsedNow().inWholeMilliseconds)
+                if (tap != null && parts.settings.keymap.command(tap) != null) {
+                    forwardKey(document, EmbeddedKey(tap.key, preview = true, doubleTap = true))
+                    return@preview true
+                }
+                if (event.type == KeyEventType.KeyDown) {
+                    val chord = chordOf(event)
+                    if (chord != null) {
+                        val command = parts.settings.keymap.command(chord)
+                        if (command != null && command in HOST_COMMANDS) {
+                            forwardKey(
+                                document,
+                                EmbeddedKey(
+                                    key = chord.key,
+                                    control = chord.control,
+                                    shift = chord.shift,
+                                    alt = chord.alt,
+                                    macControl = chord.macControl,
+                                    preview = true,
+                                ),
+                            )
+                            return@preview true
+                        }
+                    }
+                }
+                beforePreview(event)
+            }
             view.onKeyEvent = key@{ event ->
-                if (document.keyLeft(event) || before(event)) return@key true
+                if (document.keyLeft(event) || beforeKey(event)) return@key true
                 if (event.type != KeyEventType.KeyDown) return@key false
                 val chord = chordOf(event) ?: return@key false
                 fun runs(command: Command) = parts.settings.keymap.runs(command, chord, scopes)
                 when {
-                    runs(Command.SAVE) -> {
-                        scope.launch {
-                            problem = (document.saveToItsFile(systemFiles) as? SaveOutcome.NotSaved)?.why
-                        }
-                        true
-                    }
                     runs(Command.UNDO) -> document.undo?.undo() != null
                     runs(Command.REDO) -> document.undo?.redo() != null
+                    chord.control || chord.alt || chord.macControl || chord.key in KeyCodes.F1..KeyCodes.F12 -> {
+                        forwardKey(
+                            document,
+                            EmbeddedKey(
+                                key = chord.key,
+                                control = chord.control,
+                                shift = chord.shift,
+                                alt = chord.alt,
+                                macControl = chord.macControl,
+                                preview = false,
+                            ),
+                        )
+                        true
+                    }
                     else -> false
                 }
             }
-            onDispose { view.onKeyEvent = before }
+            onDispose {
+                view.onPreviewKeyEvent = beforePreview
+                view.onKeyEvent = beforeKey
+            }
         }
         CompositionLocalProvider(LocalIdeProduct provides product, toolkit.ui.LocalColors provides checkNotNull(program.colors)) {
             EditorTheme {
                 Box(Modifier.fillMaxSize()) {
                     document.Content(Modifier.fillMaxSize())
-                    problem?.let { toolkit.ui.EmptyMessage(it) }
                 }
             }
         }

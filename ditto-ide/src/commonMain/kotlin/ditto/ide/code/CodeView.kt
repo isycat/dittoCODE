@@ -44,6 +44,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isAltPressed as pointerAlt
 import androidx.compose.ui.input.pointer.isCtrlPressed as pointerCtrl
+import androidx.compose.ui.input.pointer.isMetaPressed as pointerMeta
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
@@ -565,9 +566,11 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         pointerAt?.let(::hovering)
     }
 
-    /** Hears Ctrl pressed or let go, so the name under the pointer becomes a link or stops being one. */
+    /** Hears Ctrl (or Cmd on macOS) pressed or let go, so the name under the pointer becomes a link or stops being one. */
     fun ctrlKey(event: KeyEvent) {
-        if (event.key != Key.CtrlLeft && event.key != Key.CtrlRight) return
+        val isLinkModifier = event.key == Key.CtrlLeft || event.key == Key.CtrlRight ||
+            (ditto.ide.Disk.mac && (event.key == Key.MetaLeft || event.key == Key.MetaRight))
+        if (!isLinkModifier) return
         val held = event.type == KeyEventType.KeyDown
         if (held == ctrlHeld) return
         ctrlHeld = held
@@ -1165,7 +1168,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     val modifiers = event.keyboardModifiers
                     val alt = modifiers.pointerAlt
                     val shift = modifiers.pointerShift
-                    val ctrl = modifiers.pointerCtrl
+                    val ctrl = modifiers.pointerCtrl || (ditto.ide.Disk.mac && modifiers.pointerMeta)
                     blockOrigin = null
                     if (ctrl && !alt && !shift && onGoTo != null && clicks == 1) {
                         editor.selectOne(place)
@@ -1237,7 +1240,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 // Coming back into the view, a drag goes on as it moves.
                 PointerEventType.Move, PointerEventType.Enter -> {
                     gutterHover = change.position.x < gutterWidth && change.position.x >= 0f
-                    ctrlHeld = event.keyboardModifiers.pointerCtrl
+                    ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     if (!event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) hovering(change.position)
                     if (thumbGrab >= 0f && event.buttons.isPrimaryPressed) {
                         dragScroll(change.position.y)

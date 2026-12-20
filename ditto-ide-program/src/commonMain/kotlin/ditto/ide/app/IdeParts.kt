@@ -12,8 +12,10 @@ import toolkit.files.Preferences
  * The person's keys and interface settings, in the preferences every program of the product shares ([shared]), with
  * Alt+1 for the files docked at the left: the same on the JVM and natively.
  */
-fun ideSettings(program: EditorProgram, shared: Preferences?): HostSettings<Command> =
-    HostSettings(shared, Command.STANDARD + Command.LEFT_PANELS, program.keyScopes, program.mainView, program.keyPresets)
+fun ideSettings(program: EditorProgram, shared: Preferences?): HostSettings<Command> {
+    IdeTitleBar.load(shared)
+    return HostSettings(shared, Command.STANDARD + Command.LEFT_PANELS, program.keyScopes, program.mainView, program.keyPresets)
+}
 
 /**
  * What the IDE keeps of its own (the directories and files opened lately, its window, its docks): `ide` in the product's

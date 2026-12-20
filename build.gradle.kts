@@ -28,7 +28,7 @@ allprojects {
                 binaries.all {
                     @OptIn(org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeCacheApi::class)
                     disableNativeCache(
-                        org.jetbrains.kotlin.gradle.plugin.mpp.DisableCacheInKotlinVersion.`2_3_20`,
+                        org.jetbrains.kotlin.gradle.plugin.mpp.DisableCacheInKotlinVersion.`2_4_21`,
                         "skiko's linuxX64 klib embeds Skia's static archives, which its compiler cache does not link",
                     )
                 }

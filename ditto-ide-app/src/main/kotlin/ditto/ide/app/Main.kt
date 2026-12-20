@@ -161,10 +161,10 @@ fun runIde(args: Array<String>, product: IdeProduct) {
                 runCatching { IdeDocumentIcons.install(IdeFiles(product)) }
             }
         }
-        // Its windows' title bars show the product's logo where they name no icon of their own: drawn once, for every
-        // window and title bar, as each drawing holds the first window back some 60 ms.
+        // Its windows' taskbar wears the rounded-tile logo; the top-left title bar wears the borderless transparent mark.
         val icon = toolkit.ui.drawnIcon(product.logo)
-        androidx.compose.runtime.CompositionLocalProvider(toolkit.ui.LocalAppIcon provides icon, LocalIdeProduct provides product) {
+        val titleBarIcon = toolkit.ui.drawnIcon(product.splashLogo)
+        androidx.compose.runtime.CompositionLocalProvider(toolkit.ui.LocalAppIcon provides titleBarIcon, LocalIdeProduct provides product) {
             HostWindows(state, program, rememberHostWindowState(preferences), icon, fileTypes) {
                 if (timed) androidx.compose.runtime.remember { startStep("window made") }
                 EditorTheme { toolkit.ui.LastCrashNotice(product.name) }

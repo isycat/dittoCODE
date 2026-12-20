@@ -117,7 +117,7 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
                 ?: FALLBACK.firstNotNullOfOrNull { name -> system.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, system) } }
                 ?: Triple("", system.legacyMakeTypeface("", FontStyle.NORMAL) ?: Typeface.makeEmpty(), system)
             fun styled(style: FontStyle): Typeface? = manager.matchFamilyStyle(family, style)
-                ?.takeIf { it.fontStyle.weight >= style.weight - 100 && (it.fontStyle.slant != FontStyle.NORMAL.slant) == (style.slant != FontStyle.NORMAL.slant) }
+                ?.takeIf { it.fontStyle.weight.value >= style.weight.value - 100 && (it.fontStyle.slant != FontStyle.NORMAL.slant) == (style.slant != FontStyle.NORMAL.slant) }
             return Found(family, face, styled(FontStyle.BOLD), styled(FontStyle.ITALIC), styled(FontStyle.BOLD_ITALIC))
         }
 

@@ -302,7 +302,7 @@ class CodeViewTest {
             val view = layout as CodeViewState
             scene.press(java.awt.event.KeyEvent.VK_CONTROL, java.awt.event.InputEvent.CTRL_DOWN_MASK)
             // On the `[`, which is no name: the whole link, with the hand.
-            val bracket = layout.caretRect(Place(0, 5))
+            val bracket = view.caretRect(Place(0, 5))
             scene.move(bracket.left + 2f, bracket.center.y, ctrl = true)
             scene.render()
             assertEquals(Place(0, 5) to Place(0, 36), view.link)
@@ -310,7 +310,7 @@ class CodeViewTest {
             val shown = scene.render()
             CodeScene.captures?.let { scene.save(shown, it.resolve("ctrl-link-markdown-source.png")) }
             // On plain text: none.
-            val plain = layout.caretRect(Place(0, 37))
+            val plain = view.caretRect(Place(0, 37))
             scene.move(plain.left + 2f, plain.center.y, ctrl = true)
             scene.render()
             assertEquals(null, view.link)
@@ -326,8 +326,8 @@ class CodeViewTest {
             val gone = scene.render()
             val a = org.jetbrains.skia.Bitmap.makeFromImage(shown)
             val b = org.jetbrains.skia.Bitmap.makeFromImage(gone)
-            val from = layout.caretRect(Place(0, 5)).left.toInt()
-            val to = layout.caretRect(Place(0, 36)).left.toInt()
+            val from = view.caretRect(Place(0, 5)).left.toInt()
+            val to = view.caretRect(Place(0, 36)).left.toInt()
             val changed = (0 until a.width).count { x -> (0 until a.height).any { y -> a.getColor(x, y) != b.getColor(x, y) } }
             assertTrue(changed >= (to - from) / 2, "the link looks different while Ctrl is held: $changed columns changed")
         }
@@ -344,7 +344,7 @@ class CodeViewTest {
         }).use { scene ->
             scene.render()
             val view = layout as CodeViewState
-            val name = layout.caretRect(Place(0, 6))
+            val name = view.caretRect(Place(0, 6))
             // No Ctrl: the I-beam, no link.
             scene.move(name.left, name.center.y)
             scene.render()
@@ -361,7 +361,7 @@ class CodeViewTest {
             }
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ctrl-link.png")) }
             // Onto a name that goes nowhere, Ctrl held: no link, the I-beam.
-            val other = layout.caretRect(Place(0, 14))
+            val other = view.caretRect(Place(0, 14))
             scene.move(other.left, other.center.y, ctrl = true)
             scene.render()
             assertEquals(null, view.link)

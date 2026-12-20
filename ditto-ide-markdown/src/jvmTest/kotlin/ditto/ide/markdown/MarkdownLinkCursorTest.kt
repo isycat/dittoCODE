@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.platform.FrameRecomposer
 import androidx.compose.ui.platform.PlatformContext
 import androidx.compose.ui.scene.CanvasLayersComposeScene
@@ -95,6 +96,14 @@ class MarkdownLinkCursorTest {
             onUi { scene.sendPointerEvent(PointerEventType.Release, lower, button = PointerButton.Primary) }
             render()
             assertEquals(listOf("docs/implementation-plan.md"), clicked)
+
+            // Ctrl+clicking a link in Markdown Preview must also activate the link.
+            val ctrl = PointerKeyboardModifiers(isCtrlPressed = true)
+            onUi { scene.sendPointerEvent(PointerEventType.Press, lower, button = PointerButton.Primary, keyboardModifiers = ctrl) }
+            render()
+            onUi { scene.sendPointerEvent(PointerEventType.Release, lower, button = PointerButton.Primary, keyboardModifiers = ctrl) }
+            render()
+            assertEquals(listOf("docs/implementation-plan.md", "docs/implementation-plan.md"), clicked)
         } finally {
             onUi {
                 scene.close()

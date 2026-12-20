@@ -18,7 +18,7 @@ class BundledFontsTest {
                     val style = font.typeface!!.fontStyle
                     // Its own face: not a regular one made heavier or slanted.
                     assertTrue(!font.isEmboldened && font.skewX == 0f, "$family bold=$bold italic=$italic has its own face")
-                    assertEquals(bold, style.weight >= 600, "$family bold=$bold weight ${style.weight}")
+                    assertEquals(bold, style.weight.value >= 600, "$family bold=$bold weight ${style.weight.value}")
                     assertEquals(italic, style.slant != org.jetbrains.skia.FontSlant.UPRIGHT, "$family italic=$italic")
                 }
             }
