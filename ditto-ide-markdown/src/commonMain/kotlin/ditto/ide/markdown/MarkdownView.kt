@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.foundation.text.selection.SelectionContainer
+import ditto.ide.code.SelectableText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -199,7 +199,7 @@ fun MarkdownView(
         scrollbar.lineHeight = look.lineHeight * density
     }
     Box(modifier.background(look.background).markdownScrollbar(scrollbar)) {
-        SelectionContainer {
+        SelectableText {
             LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list, contentPadding = PAGE_PADDING) {
                 itemsIndexed(blocks) { index, block ->
                     TopBlock(index, starts, context.gapAbove(blocks.getOrNull(index - 1), block), 0f) { exact -> Block(block, context, Nest(), exact) }
@@ -1232,9 +1232,9 @@ private val BLANK_INLINE = setOf(PAD, HEADING_PAD, KEY_PAD)
  * sets it; a key by [KEY_PADDING].
  */
 private fun paddingPlaceholder(item: String, density: Density): Placeholder? = when (item) {
-    PAD -> Placeholder((CodeSet.TEXT.side * CodeSet.TEXT.scale).em, 1.sp, PlaceholderVerticalAlign.TextCenter)
-    HEADING_PAD -> Placeholder((CodeSet.HEADING.side * CodeSet.HEADING.scale).em, 1.sp, PlaceholderVerticalAlign.TextCenter)
-    KEY_PAD -> Placeholder(with(density) { KEY_PADDING.dp.toSp() }, 1.sp, PlaceholderVerticalAlign.TextCenter)
+    PAD -> Placeholder((CodeSet.TEXT.side * CodeSet.TEXT.scale).em, 1.sp, PlaceholderVerticalAlign.TextTop)
+    HEADING_PAD -> Placeholder((CodeSet.HEADING.side * CodeSet.HEADING.scale).em, 1.sp, PlaceholderVerticalAlign.TextTop)
+    KEY_PAD -> Placeholder(with(density) { KEY_PADDING.dp.toSp() }, 1.sp, PlaceholderVerticalAlign.TextTop)
     else -> null
 }
 
