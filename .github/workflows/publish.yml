@@ -42,7 +42,11 @@ jobs:
     natives:
         strategy:
             matrix:
-                runner: [ ubuntu-latest, windows-latest, macos-latest, macos-15-intel ]
+                runner:
+                    - ubuntu-slim
+                    # - windows-latest
+                    # - macos-latest
+                    # - macos-15-intel
         runs-on: ${{ matrix.runner }}
         permissions:
             contents: read
@@ -84,6 +88,9 @@ jobs:
                   path: ditto-ide-native/build/cargo
                   key: ditto-ide-native-cargo-${{ matrix.runner }}-${{ hashFiles('ditto-ide-native/src/native/Cargo.lock', 'ditto-ide-native/src/native/rust-toolchain.toml') }}
 
+            - uses: ./.github/actions/setup-linux
+              if: runner.os == 'Linux' && steps.native.outputs.cache-hit != 'true'
+
             - name: Native IDE library
               if: steps.native.outputs.cache-hit != 'true'
               run: ./gradlew :ditto-ide-native:nativeLibrary
@@ -93,108 +100,109 @@ jobs:
                   name: natives-${{ matrix.runner }}
                   path: ditto-ide-native/build/native
 
-    # On macOS: ditto-ide, ditto-ide-textmate and ditto-ide-oniguruma have a macosArm64 target (Kotlin/Native cinterop) that only a Mac
-    # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
-    publish:
-        needs: natives
-        runs-on: macos-latest
-        # Tests are not run again here: the commit must already have passed Build (build.yml), which runs
-        # `build integrationTest`, the same tests the publish ran a second time (8 of its 30 minutes, 12-11).
-        permissions:
-            contents: read
-            actions: read
-        steps:
-            - uses: actions/checkout@v4
-              with:
-                  ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.commit || github.ref_name) || github.ref_name }}
+    # Keep publishing disabled until all native artifacts can be built together.
+#     # On macOS: ditto-ide, ditto-ide-textmate and ditto-ide-oniguruma have a macosArm64 target (Kotlin/Native cinterop) that only a Mac
+#     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
+#     publish:
+#         needs: natives
+#         runs-on: macos-latest
+#         # Tests are not run again here: the commit must already have passed Build (build.yml), which runs
+#         # `build integrationTest`, the same tests the publish ran a second time (8 of its 30 minutes, 12-11).
+#         permissions:
+#             contents: read
+#             actions: read
+#         steps:
+#             - uses: actions/checkout@v4
+#               with:
+#                   ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.commit || github.ref_name) || github.ref_name }}
 
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
+#             - uses: actions/setup-java@v4
+#               with:
+#                   java-version: '21'
+#                   distribution: 'temurin'
 
-            # The last publish's Gradle home and build cache: a module unchanged since is not built again (the Mac builds
-            # every target cold otherwise, 8 of a publish's 21 minutes, 12-11). The action writes it only on the default
-            # branch unless told, and publishes run from dev.
-            - uses: gradle/actions/setup-gradle@v4
-              with:
-                  cache-read-only: false
+#             # The last publish's Gradle home and build cache: a module unchanged since is not built again (the Mac builds
+#             # every target cold otherwise, 8 of a publish's 21 minutes, 12-11). The action writes it only on the default
+#             # branch unless told, and publishes run from dev.
+#             - uses: gradle/actions/setup-gradle@v4
+#               with:
+#                   cache-read-only: false
 
-            # Kotlin/Native's compilers and the other systems' sysroots (download.jetbrains.com), the same for one Kotlin.
-            - uses: actions/cache@v4
-              with:
-                  path: ~/.konan
-                  key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
+#             # Kotlin/Native's compilers and the other systems' sysroots (download.jetbrains.com), the same for one Kotlin.
+#             - uses: actions/cache@v4
+#               with:
+#                   path: ~/.konan
+#                   key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
 
-            - uses: actions/download-artifact@v4
-              with:
-                  pattern: natives-*
-                  path: natives
-                  merge-multiple: true
+#             - uses: actions/download-artifact@v4
+#               with:
+#                   pattern: natives-*
+#                   path: natives
+#                   merge-multiple: true
 
-            - name: Build passed on this commit
-              env:
-                  GH_TOKEN: ${{ github.token }}
-              run: |
-                  SHA=$(git rev-parse HEAD)
-                  # By each run's conclusion: the API's status=success filter missed a passed run (dittoCODE 7533e07, 12-11).
-                  PASSED=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$SHA&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
-                  if [ "$PASSED" = "0" ]; then
-                    echo "::error::Build (build.yml) has not passed on $SHA; publish only a commit it passed on"
-                    exit 1
-                  fi
-                  echo "Build passed on $SHA"
+#             - name: Build passed on this commit
+#               env:
+#                   GH_TOKEN: ${{ github.token }}
+#               run: |
+#                   SHA=$(git rev-parse HEAD)
+#                   # By each run's conclusion: the API's status=success filter missed a passed run (dittoCODE 7533e07, 12-11).
+#                   PASSED=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$SHA&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
+#                   if [ "$PASSED" = "0" ]; then
+#                     echo "::error::Build (build.yml) has not passed on $SHA; publish only a commit it passed on"
+#                     exit 1
+#                   fi
+#                   echo "Build passed on $SHA"
 
-            # All or nothing: every artifact of every target is built and checked in a local stage before the first byte is
-            # uploaded, and the repository is checked after it. A version the repository has half of cannot be published
-            # again (it refuses a second upload), so nothing may reach it that is not whole.
-            - name: Version and visibility
-              env:
-                  RAW_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
-                  VISIBILITY: ${{ github.event_name == 'workflow_dispatch' && inputs.visibility || 'public' }}
-              run: |
-                  # Strip 'release-' prefix if present
-                  echo "VERSION=${RAW_VERSION#release-}" >> "$GITHUB_ENV"
-                  if [ "$VISIBILITY" = "private" ]; then
-                    echo "REPO=IsycatPrivate" >> "$GITHUB_ENV"
-                    echo "REPO_URL=https://repo.isycat.com/private" >> "$GITHUB_ENV"
-                  else
-                    echo "REPO=Isycat" >> "$GITHUB_ENV"
-                    echo "REPO_URL=https://repo.isycat.com" >> "$GITHUB_ENV"
-                  fi
+#             # All or nothing: every artifact of every target is built and checked in a local stage before the first byte is
+#             # uploaded, and the repository is checked after it. A version the repository has half of cannot be published
+#             # again (it refuses a second upload), so nothing may reach it that is not whole.
+#             - name: Version and visibility
+#               env:
+#                   RAW_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+#                   VISIBILITY: ${{ github.event_name == 'workflow_dispatch' && inputs.visibility || 'public' }}
+#               run: |
+#                   # Strip 'release-' prefix if present
+#                   echo "VERSION=${RAW_VERSION#release-}" >> "$GITHUB_ENV"
+#                   if [ "$VISIBILITY" = "private" ]; then
+#                     echo "REPO=IsycatPrivate" >> "$GITHUB_ENV"
+#                     echo "REPO_URL=https://repo.isycat.com/private" >> "$GITHUB_ENV"
+#                   else
+#                     echo "REPO=Isycat" >> "$GITHUB_ENV"
+#                     echo "REPO_URL=https://repo.isycat.com" >> "$GITHUB_ENV"
+#                   fi
 
-            - name: Build every artifact into the stage, nothing uploaded
-              run: |
-                  ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$VERSION" publicationManifest publishAllPublicationsToStageRepository
+#             - name: Build every artifact into the stage, nothing uploaded
+#               run: |
+#                   ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$VERSION" publicationManifest publishAllPublicationsToStageRepository
 
-            - name: Check the promised artifacts are the ones built, whole, and not yet published
-              env:
-                  ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
-              run: |
-                  if [ -z "$ISYCAT_REPO_MASTER_TOKEN" ]; then
-                    echo "::error::The ISYCAT_REPO_MASTER_TOKEN secret is not set for this repository"
-                    exit 1
-                  fi
-                  python3 scripts/publication-check.py expected scripts/published-artifacts.txt build/publication-manifest.txt
-                  python3 scripts/publication-check.py stage build/publication-manifest.txt build/stage
-                  python3 scripts/publication-check.py absent build/publication-manifest.txt "$REPO_URL"
-                  python3 scripts/publication-check.py keeps build/publication-manifest.txt build/stage "$REPO_URL" scripts/allowed-losses.txt
+#             - name: Check the promised artifacts are the ones built, whole, and not yet published
+#               env:
+#                   ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
+#               run: |
+#                   if [ -z "$ISYCAT_REPO_MASTER_TOKEN" ]; then
+#                     echo "::error::The ISYCAT_REPO_MASTER_TOKEN secret is not set for this repository"
+#                     exit 1
+#                   fi
+#                   python3 scripts/publication-check.py expected scripts/published-artifacts.txt build/publication-manifest.txt
+#                   python3 scripts/publication-check.py stage build/publication-manifest.txt build/stage
+#                   python3 scripts/publication-check.py absent build/publication-manifest.txt "$REPO_URL"
+#                   python3 scripts/publication-check.py keeps build/publication-manifest.txt build/stage "$REPO_URL" scripts/allowed-losses.txt
 
-            - name: A program taking the staged modules, their test fixtures, sources and JDK parameter names, compiles against them
-              run: ./gradlew -p consumer-check "-Pstage=$GITHUB_WORKSPACE/build/stage" "-Pversion=$VERSION" consumerCheck
+#             - name: A program taking the staged modules, their test fixtures, sources and JDK parameter names, compiles against them
+#               run: ./gradlew -p consumer-check "-Pstage=$GITHUB_WORKSPACE/build/stage" "-Pversion=$VERSION" consumerCheck
 
-            # The stage itself goes up, the bytes the checks passed, 32 files at a time: Gradle's own upload built the
-            # publications again and sent them one request after another (3 to 4 minutes, 12-11).
-            - name: Upload the checked stage
-              if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
-              env:
-                  ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
-              run: |
-                  echo "Publishing $VERSION to $REPO_URL"
-                  python3 scripts/publication-check.py upload build/publication-manifest.txt build/stage "$REPO_URL"
+#             # The stage itself goes up, the bytes the checks passed, 32 files at a time: Gradle's own upload built the
+#             # publications again and sent them one request after another (3 to 4 minutes, 12-11).
+#             - name: Upload the checked stage
+#               if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+#               env:
+#                   ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
+#               run: |
+#                   echo "Publishing $VERSION to $REPO_URL"
+#                   python3 scripts/publication-check.py upload build/publication-manifest.txt build/stage "$REPO_URL"
 
-            - name: Check the repository serves every artifact at the version, as staged
-              if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
-              env:
-                  ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
-              run: python3 scripts/publication-check.py remote build/publication-manifest.txt build/stage "$REPO_URL"
+#             - name: Check the repository serves every artifact at the version, as staged
+#               if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+#               env:
+#                   ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
+#               run: python3 scripts/publication-check.py remote build/publication-manifest.txt build/stage "$REPO_URL"
