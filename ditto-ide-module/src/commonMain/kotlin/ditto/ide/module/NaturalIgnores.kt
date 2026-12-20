@@ -57,13 +57,14 @@ internal class NaturalIgnores(private val root: FilePath) {
         val elixirDir: Boolean,
         val dotnetDir: Boolean,
         val hasSrcChild: Boolean,
+        val inGradle: Boolean,
+        val inNode: Boolean,
+        val inPython: Boolean,
+        val underSrc: Boolean,
     )
 
     private val markerCache = HashMap<FilePath, DirMarkers>()
     private val withinIgnoredCache = HashMap<FilePath, Boolean>()
-    private val gradleRoot: Boolean by lazy { hasGradleAncestor(root) }
-    private val nodeRoot: Boolean by lazy { hasAnyAncestor(root, NODE_MARKERS) }
-    private val pythonRoot: Boolean by lazy { hasAnyAncestor(root, PYTHON_MARKERS) }
 
     /**
      * Whether [dir] is itself (or inside) a naturally ignored directory below [root].
@@ -86,22 +87,18 @@ internal class NaturalIgnores(private val root: FilePath) {
         if (name == ".$productId") return true
 
         val markers = markersOf(within)
-        val inGradle = markers.gradleDir || gradleRoot || hasGradleAncestor(within)
-        val underSrc = isUnderSrc(within)
 
         // Gradle: root/subproject build, out, .gradle, .kotlin, .cxx (never a package inside src/).
-        if (inGradle && !underSrc && (markers.gradleDir || markers.hasSrcChild)) {
+        if (markers.inGradle && !markers.underSrc && (markers.gradleDir || markers.hasSrcChild)) {
             if (name in GRADLE_DIRS) return true
         }
         // Rust / Cargo and Maven: target/ beside Cargo.toml or pom.xml.
         if ((markers.cargoDir || markers.mavenDir) && name == "target") return true
         // Node / JS / TS: node_modules anywhere in a JS/TS workspace, plus framework build outputs beside package.json/tsconfig.json.
-        val inNode = markers.nodeDir || nodeRoot || hasAnyAncestor(within, NODE_MARKERS)
-        if (inNode && name == "node_modules") return true
+        if (markers.inNode && name == "node_modules") return true
         if (markers.nodeDir && name in NODE_BUILD_DIRS) return true
         // Python: virtualenv and build/dist outputs in a Python project, or any dir containing pyvenv.cfg.
-        val inPython = markers.pythonDir || pythonRoot || hasAnyAncestor(within, PYTHON_MARKERS)
-        if (inPython && (name in PYTHON_DIRS || (markers.pythonDir && name in PYTHON_BUILD_DIRS))) return true
+        if (markers.inPython && (name in PYTHON_DIRS || (markers.pythonDir && name in PYTHON_BUILD_DIRS))) return true
         if (name in VENV_NAMES && Disk.exists(within.resolve(name).resolve("pyvenv.cfg"))) return true
         // CMake / Meson / Bazel
         if (markers.cmakeDir && (name == "build" || name == "CMakeFiles" || name.startsWith("cmake-build-"))) return true
@@ -116,14 +113,21 @@ internal class NaturalIgnores(private val root: FilePath) {
         return false
     }
 
-    private fun markersOf(dir: FilePath): DirMarkers = markerCache.getOrPut(dir) {
+    private fun markersOf(dir: FilePath): DirMarkers {
+        markerCache[dir]?.let { return it }
         val entries = Disk.list(dir).map { it.name }.toSet()
-        DirMarkers(
-            gradleDir = entries.any { it in GRADLE_MARKERS },
+        val parent = if (dir != root && dir.startsWith(root)) dir.parent?.takeIf { it.startsWith(root) }?.let(::markersOf) else null
+        val gradleDir = entries.any { it in GRADLE_MARKERS }
+        val nodeDir = entries.any { it in NODE_PROJECT_MARKERS }
+        val nodeWorkspaceDir = nodeDir || entries.any { it in NODE_MARKERS }
+        val pythonDir = entries.any { it in PYTHON_PROJECT_MARKERS }
+        val pythonWorkspaceDir = pythonDir || entries.any { it in PYTHON_MARKERS }
+        val markers = DirMarkers(
+            gradleDir = gradleDir,
             cargoDir = "Cargo.toml" in entries,
             mavenDir = "pom.xml" in entries,
-            nodeDir = entries.any { it in NODE_PROJECT_MARKERS },
-            pythonDir = entries.any { it in PYTHON_PROJECT_MARKERS },
+            nodeDir = nodeDir,
+            pythonDir = pythonDir,
             cmakeDir = "CMakeLists.txt" in entries || "CMakePresets.json" in entries,
             mesonDir = "meson.build" in entries,
             bazelDir = "WORKSPACE" in entries || "WORKSPACE.bazel" in entries || "MODULE.bazel" in entries,
@@ -132,40 +136,20 @@ internal class NaturalIgnores(private val root: FilePath) {
             elixirDir = "mix.exs" in entries,
             dotnetDir = entries.any { it.endsWith(".csproj") || it.endsWith(".fsproj") || it.endsWith(".vbproj") || it.endsWith(".sln") },
             hasSrcChild = "src" in entries && Disk.isDirectory(dir.resolve("src")),
+            inGradle = gradleDir || (parent?.inGradle ?: hasMarkerAbove(dir, GRADLE_MARKERS)),
+            inNode = nodeWorkspaceDir || (parent?.inNode ?: hasMarkerAbove(dir, NODE_MARKERS)),
+            inPython = pythonWorkspaceDir || (parent?.inPython ?: hasMarkerAbove(dir, PYTHON_MARKERS)),
+            underSrc = (dir != root && dir.name == "src") || parent?.underSrc == true,
         )
+        markerCache[dir] = markers
+        return markers
     }
 
-    private fun isUnderSrc(dir: FilePath): Boolean {
-        var current: FilePath? = dir
-        while (current != null && current != root && current.startsWith(root)) {
-            if (current.name == "src") return true
-            current = current.parent
-        }
-        return false
-    }
-
-    private fun hasGradleAncestor(from: FilePath): Boolean {
-        var current: FilePath? = from
-        while (current != null) {
-            if (GRADLE_SETTINGS.any { Disk.exists(current.resolve(it)) } ||
-                GRADLE_BUILD_SCRIPTS.any { Disk.exists(current.resolve(it)) }
-            ) return true
-            if (current == root) break
-            val next = current.parent
-            if (next == null || !next.startsWith(root)) break
-            current = next
-        }
-        return false
-    }
-
-    private fun hasAnyAncestor(from: FilePath, names: Set<String>): Boolean {
-        var current: FilePath? = from
+    private fun hasMarkerAbove(dir: FilePath, names: Set<String>): Boolean {
+        var current = dir.parent
         while (current != null) {
             if (names.any { Disk.exists(current.resolve(it)) }) return true
-            if (current == root) break
-            val next = current.parent
-            if (next == null || !next.startsWith(root)) break
-            current = next
+            current = current.parent
         }
         return false
     }
