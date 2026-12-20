@@ -1,9 +1,19 @@
 package ditto.ide.module
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEvent
 import toolkit.files.FilePath
+import toolkit.text.loc
+import toolkit.ui.IconButton
+import toolkit.ui.Icons
+import toolkit.ui.MenuItem
+import toolkit.ui.PopupMenu
 
 /** The person's documents directory, else their home directory: where a file never saved is offered to go. */
 internal expect fun documentsDirectory(): FilePath
@@ -15,24 +25,60 @@ internal expect fun systemTrash(path: FilePath): Boolean
 internal expect val productId: String
 
 /**
- * What the file tree shows of the directory [dir]: dotfiles and what git ignores hidden, each until the person shows it
- * from the eye's menu ([Menu]), one choice for every file panel of every program, kept for the next start.
+ * What the file tree shows of the directory [dir]: dotfiles, git-ignored files, and naturally ignored build/framework
+ * directories hidden, each until the person shows it from the eye's menu ([Menu]), one choice for every file panel,
+ * kept for the next start.
  */
-internal class TreeVisibility(dir: FilePath) {
-    private val visibility = toolkit.ui.FileVisibility.shared
+internal class TreeVisibility(
+    dir: FilePath,
+    private val visibility: toolkit.ui.FileVisibility = toolkit.ui.FileVisibility.shared,
+    private val naturalVisibility: NaturalVisibility = NaturalVisibility.shared,
+) {
+    private val natural = NaturalIgnores(dir)
 
     // git's rules for the work tree holding the directory, read once as the tree opens it (the rows are made as it draws).
     private val ignore = kotlinx.coroutines.runBlocking { toolkit.files.GitIgnore.of(dir) }
 
     /** The choice as it stands, read as state: what the rows are remembered by. */
-    val choice: Any get() = visibility.dotfiles to visibility.ignored
+    val choice: Any get() = Triple(visibility.dotfiles, visibility.ignored, naturalVisibility.shown)
+
+    /** Whether [name] inside [within] is a naturally ignored build/framework directory (used for dimmed styling when shown). */
+    fun isNaturallyIgnored(within: FilePath, name: String, directory: Boolean): Boolean =
+        natural.isIgnored(within, name, directory)
 
     /** Whether an entry of the directory [within] shows, by its name and whether it is a directory, as now chosen. */
-    fun within(within: FilePath): (name: String, directory: Boolean) -> Boolean = kotlinx.coroutines.runBlocking { visibility.filter(ignore).within(within) }
+    fun within(within: FilePath): (name: String, directory: Boolean) -> Boolean {
+        val showDotfiles = visibility.dotfiles
+        val showNatural = naturalVisibility.shown
+        val insideNatural = natural.isWithinIgnored(within)
+        val gitFilter = kotlinx.coroutines.runBlocking { visibility.filter(ignore).within(within) }
+        return { name, directory ->
+            if (name.startsWith(".") && !showDotfiles) {
+                false
+            } else if (natural.isIgnored(within, name, directory) || insideNatural) {
+                showNatural
+            } else {
+                gitFilter(name, directory)
+            }
+        }
+    }
 
     /** The eye at the panel's top right, with what it shows. */
     @Composable
-    fun Menu(modifier: Modifier) = toolkit.ui.FileVisibilityMenu(visibility, modifier)
+    fun Menu(modifier: Modifier) {
+        var open by remember { mutableStateOf(false) }
+        Box(modifier) {
+            IconButton(Icons.Eye, "What the files show".loc, selected = open) { open = true }
+            if (open) PopupMenu(
+                listOf(
+                    MenuItem("Dotfiles".loc, checked = visibility.dotfiles) { visibility.showDotfiles(!visibility.dotfiles) },
+                    MenuItem("Git-ignored files".loc, checked = visibility.ignored) { visibility.showIgnored(!visibility.ignored) },
+                    MenuItem("Build & generated directories".loc, checked = naturalVisibility.shown) { naturalVisibility.show(!naturalVisibility.shown) },
+                ),
+                onDismiss = { open = false }, below = true,
+            )
+        }
+    }
 }
 
 /** [content] as a dialog [title]d over the program's window, closed by [onClose]; [onPreviewKey] sees its keys first. */

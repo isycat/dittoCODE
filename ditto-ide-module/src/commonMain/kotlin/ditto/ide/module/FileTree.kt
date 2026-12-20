@@ -102,9 +102,17 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
     }
     // Read again as the build's model comes, which says where its source roots are.
     val build = ditto.ide.gradle.ProjectBuilds.revision
-    // What shows: dotfiles and what git ignores hidden, each until the eye's menu shows it (TreeVisibility).
+    // What shows: dotfiles, git-ignored files, and naturally ignored build directories hidden until the eye's menu shows them.
     val visibility = remember(dir) { TreeVisibility(dir) }
-    val rows = remember(dir, open.toList(), refresh, build, visibility.choice) { rows(dir, open, visibility::within, workspace::sourceRootOf) }
+    val rows = remember(dir, open.toList(), refresh, build, visibility.choice) {
+        rows(
+            dir,
+            open,
+            visibility::within,
+            isIgnoredDir = visibility::isNaturallyIgnored,
+            sourceRoot = workspace::sourceRootOf,
+        )
+    }
     val list = rememberLazyListState()
     fun startNaming(into: FilePath, directory: Boolean) {
         if (into != dir && into !in open) open.add(into)
@@ -275,6 +283,7 @@ fun rows(
     dir: FilePath,
     open: List<FilePath>,
     filter: (FilePath) -> (name: String, directory: Boolean) -> Boolean = { { _, _ -> true } },
+    isIgnoredDir: (FilePath, String, Boolean) -> Boolean = { _, _, _ -> false },
     sourceRoot: (FilePath) -> CodeRoot? = { null },
 ): List<TreeRow> {
     val out = ArrayList<TreeRow>()
@@ -290,7 +299,7 @@ fun rows(
             .sortedWith(compareBy<Entry>({ !it.directory }, { it.path.name.lowercase() }))
         for (entry in children) {
             val child = entry.path
-            val dim = tooling || child.name in TOOLING
+            val dim = tooling || child.name in TOOLING || isIgnoredDir(dir, child.name, entry.directory)
             if (!entry.directory) {
                 out += TreeRow(child, depth, false, dim)
                 continue
