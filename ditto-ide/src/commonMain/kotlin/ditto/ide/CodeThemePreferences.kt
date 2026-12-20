@@ -157,9 +157,7 @@ fun CodeThemePage(modifier: Modifier) {
 /** Where the code editors' settings and keys are kept: the program's own, or dittoCODE's, shared with it both ways. */
 @Composable
 private fun SettingsSource() {
-    val ownHome = (programHome() ?: Disk.home).shown.let { home ->
-        Disk.home.shown.takeIf { home.startsWith(it) }?.let { "~" + home.removePrefix(it) } ?: home
-    }
+    val ownHome = displayPath(programHome() ?: Disk.home)
     val choices = listOf(false, true)
     fun name(ditto: Boolean) = if (ditto) "dittoCODE's, in ~/.dittocode".loc else "This program's, in {home}".loc("home" to ownHome)
     Label("Settings and keys".loc, style = Theme.type.heading)

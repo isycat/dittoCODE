@@ -87,3 +87,19 @@ expect object Disk {
 
 /** A file that could not be read or written, as the system said. */
 class DiskFailure(message: String?, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * [path] as shown to the person: full, with [home] (their home directory) redacted to `~` on every platform
+ * (`~/OneDrive/Desktop/project`, `~/.dittospace`, `~`).
+ */
+fun displayPath(path: FilePath, home: FilePath = Disk.home, ignoreCase: Boolean = Disk.windows): String {
+    val homeText = home.text
+    if (homeText.isEmpty() || homeText == home.root) return path.text
+    val prefix = if (homeText.endsWith('/')) homeText else "$homeText/"
+    val text = path.text
+    return when {
+        text.equals(homeText, ignoreCase = ignoreCase) -> "~"
+        text.startsWith(prefix, ignoreCase = ignoreCase) -> "~/" + text.substring(prefix.length)
+        else -> text
+    }
+}

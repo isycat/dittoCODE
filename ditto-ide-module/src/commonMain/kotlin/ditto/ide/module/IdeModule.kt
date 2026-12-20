@@ -52,7 +52,10 @@ class IdeModule : EditorExtension {
         override val icon = Icons.Code
         override val extensions: List<String> = emptyList()
 
-        override suspend fun open(context: DocumentContext, file: toolkit.files.FilePath): EditorDocument? = IdeCode.of(context).open(file)
+        override suspend fun open(context: DocumentContext, file: toolkit.files.FilePath): EditorDocument? {
+            if (!ditto.ide.Disk.exists(file)) throw IllegalArgumentException("file not found")
+            return IdeCode.of(context).open(file)
+        }
 
         /** An empty text file, never saved, as a text editor's New makes. */
         override fun new(context: DocumentContext): EditorDocument = IdeCode.of(context).untitled()

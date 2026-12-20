@@ -519,7 +519,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     /** [file] as a document shows it: from the project's root where it is in it. */
-    private fun shownPath(file: FilePath): String = if (file.startsWith(host.root)) file.relativeTo(host.root) else file.shown
+    private fun shownPath(file: FilePath): String = if (file.startsWith(host.root)) file.relativeTo(host.root) else displayPath(file)
 
     /**
      * [document]'s file was renamed [file] (a refactoring renamed it, [MovedFile]): the document is [file]'s from now on,
@@ -583,7 +583,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             val read = decode(Disk.bytes(wanted) ?: return null) ?: return null
             OpenTrail.step("read and decoded (${read.text.length} characters)", wanted.name)
             val root = host.root
-            val path = if (wanted.startsWith(root)) wanted.relativeTo(root) else wanted.shown
+            val path = if (wanted.startsWith(root)) wanted.relativeTo(root) else displayPath(wanted)
             // Its text as read is what is saved: the lines of one are those of the other, `\r\n` or not.
             CodeDocument(this, path, read.text, read.text, wanted, read.encoding, readOnly = readOnly).also {
                 it.prepare()

@@ -23,8 +23,9 @@ fun ideSettings(program: EditorProgram, shared: Preferences?): HostSettings<Comm
  */
 fun idePreferences(program: EditorProgram): Preferences = Preferences.ofProgram(program.id)
 
-/** The directory a file opened on its own is worked in: its project's root, else its own directory. */
-fun ideDirectoryOf(file: FilePath): FilePath? = ditto.ide.module.ProjectRoot.of(file) ?: file.parent
+/** The directory a file opened on its own is worked in: its project's root, else its own directory, only if that directory exists. */
+fun ideDirectoryOf(file: FilePath): FilePath? =
+    (ditto.ide.module.ProjectRoot.of(file) ?: file.parent)?.takeIf { ditto.ide.Disk.isDirectory(it) }
 
 /**
  * The IDE's documents of [session]: New makes a document, and a file opened works in its directory ([ideDirectoryOf]),

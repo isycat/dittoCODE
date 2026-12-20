@@ -328,7 +328,7 @@ internal fun HitPreview(hit: ProjectFind.Hit, text: String, hits: List<ProjectFi
 
 /** [file] from [root], `/` between names and `..` for each name it lies outside [root]; where they share no root, [file] whole. */
 internal fun relativePath(file: FilePath, root: FilePath): String {
-    if (file.root != root.root) return file.shown
+    if (file.root != root.root) return displayPath(file)
     val from = root.names
     val to = file.names
     var common = 0

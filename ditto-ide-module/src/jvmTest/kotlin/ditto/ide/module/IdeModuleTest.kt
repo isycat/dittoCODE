@@ -64,4 +64,21 @@ class IdeModuleTest {
         host.close(tab)
         assertTrue(host.front == null, "closed")
     }
+
+    @Test
+    fun openingMissingFileReportsFileNotFoundInsteadOfUnsupportedKind() {
+        val extensions = HostExtensions.of(listOf(IdeModule()))
+        val host = HostDocuments(
+            "dittoCODE",
+            extensions,
+            Log(),
+            dialogs,
+            CoroutineScope(Dispatchers.Unconfined),
+            platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined),
+        )
+        val missing = scratch.resolve("no-such-dir/missing.kt")
+        host.open(missing.filePath)
+        assertEquals(null, host.front)
+        assertEquals("missing.kt does not open: file not found", host.problem)
+    }
 }

@@ -71,7 +71,7 @@ private fun Empty() {
 private fun StartPage(state: HostDocuments, name: String, tagline: () -> String, logo: @Composable (Dp) -> Unit) {
     val recent = state.recentDirectories
     Box(Modifier.fillMaxSize().background(CodeThemes.current.palette.background), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 520.dp).padding(24.dp)) {
+        Column(Modifier.widthIn(max = 600.dp).padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 logo(40.dp)
                 Spacer(Modifier.width(14.dp))
@@ -99,9 +99,10 @@ private fun StartPage(state: HostDocuments, name: String, tagline: () -> String,
                     ) {
                         Icon(Icons.Directory, size = 14.dp, tint = Theme.colors.textSecondary)
                         Spacer(Modifier.width(8.dp))
-                        Label(directory.name, style = Theme.type.body)
+                        val shown = ditto.ide.displayPath(directory)
+                        Label(if (shown == "~") "~" else directory.name.ifEmpty { shown }, style = Theme.type.body)
                         Spacer(Modifier.width(10.dp))
-                        Label(directory.parent?.toString().orEmpty(), Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted)
+                        Label(shown, Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 1)
                     }
                 }
             }
