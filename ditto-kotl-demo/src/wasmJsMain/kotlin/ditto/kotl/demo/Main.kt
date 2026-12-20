@@ -64,10 +64,10 @@ import toolkit.ui.LocalColors
 import toolkit.ui.Theme
 
 private val DEMO_COLORS = EditorColors(
-    accent = Color(0xFF9085E9),
-    accentStrong = Color(0xFF7C6FE2),
-    selection = Color(0xFF312B5E),
-    focus = Color(0xFF9085E9),
+    accent = Color(0xFFBCB1F1),
+    accentStrong = Color(0xFFD3CAF5),
+    selection = Color(0xFF322E63),
+    focus = Color(0xFFBCB1F1),
 )
 
 private val FONT_FILES = listOf(

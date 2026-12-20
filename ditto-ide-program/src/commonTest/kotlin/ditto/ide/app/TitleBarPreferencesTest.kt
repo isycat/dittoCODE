@@ -18,6 +18,7 @@ class TitleBarPreferencesTest {
     fun defaultsToProjectPipeDittoCodeWithCanonicalLavenderCode() {
         IdeTitleBar.load(null)
         assertTrue(IdeTitleBar.showProductName)
+        assertEquals(0xBCB1F1, DittoCodeBrand.ACCENT)
         val separator = Color(0xFF777777)
         val accent = Color(0xFF000000 or DittoCodeBrand.ACCENT.toLong())
         val text = IdeTitleBar.titleBarText("witchy-showcase", separatorColor = separator)

@@ -17,8 +17,8 @@ object DittoCodeBrand {
     /** Its program's file name, without an extension. */
     const val PROGRAM = "ditto-ide"
 
-    /** The colour its name's "CODE" and its mark draw in, as 0xRRGGBB. */
-    const val ACCENT = 0x9085E9
+    /** The colour its name's "CODE" and its mark draw in, as 0xRRGGBB (canonical ditto lavender). */
+    const val ACCENT = 0xBCB1F1
 
     /** Its mark's round-cornered tile, as 0xRRGGBB. */
     const val TILE = 0x22212B
@@ -31,14 +31,13 @@ object DittoCodeBrand {
 
     /**
      * Its interface's own colours, over the host's base ([toolkit.ui.EditorColors]) in every window, menu, popup and
-     * dialog: its accent family in its mark's purple ([ACCENT]), each at the saturation and lightness of the base's
-     * blue it replaces, its strong accent as light as a primary button's dark label needs (4.6:1); the base's greys,
-     * text and signal colours kept.
+     * dialog: its accent family in canonical ditto lavender ([ACCENT]), with a bright lavender strong accent for
+     * primary buttons' dark labels (>9:1 contrast); the base's greys, text and signal colours kept.
      */
     val colors: toolkit.ui.EditorColors = toolkit.ui.EditorColors(
         accent = Color(0xFF000000 or ACCENT.toLong()),
-        accentStrong = Color(0xFF7C6FE2),
-        selection = Color(0xFF312B5E),
+        accentStrong = Color(0xFFD3CAF5),
+        selection = Color(0xFF322E63),
         focus = Color(0xFF000000 or ACCENT.toLong()),
     )
 
