@@ -8,6 +8,9 @@ internal class Tokenizer(private val grammar: Grammar) {
 
     private class Match(val captures: Array<Capture>, val ruleId: Int, val priorityMatch: Boolean = false)
 
+    // One-time lazy rule/regex compilation (e.g. first embedded CSS/JS grammar load) is excluded from per-line time limits.
+    private var compileNanos = 0L
+
     fun tokenize(line: OnigString, firstLine: Boolean, startPos: Int, startStack: StateStack, tokens: LineTokens, checkWhileConditions: Boolean, timeLimitMillis: Long): Result {
         val lineLength = line.content.length
         var stack = startStack
@@ -22,8 +25,10 @@ internal class Tokenizer(private val grammar: Grammar) {
             anchorPosition = checked.anchorPosition
         }
         val started = kotlin.time.TimeSource.Monotonic.markNow()
+        val compileBase = compileNanos
+        val timeLimitNanos = timeLimitMillis * 1_000_000L
         while (true) {
-            if (timeLimitMillis != 0L && started.elapsedNow().inWholeMilliseconds > timeLimitMillis) return Result(stack, true)
+            if (timeLimitMillis != 0L && (started.elapsedNow().inWholeNanoseconds - (compileNanos - compileBase)) > timeLimitNanos) return Result(stack, true)
             val r = matchRuleOrInjections(line, isFirstLine, linePos, stack, anchorPosition)
             if (r == null) {
                 tokens.produce(stack, lineLength)
@@ -155,7 +160,9 @@ internal class Tokenizer(private val grammar: Grammar) {
 
     private fun matchRule(line: OnigString, isFirstLine: Boolean, linePos: Int, stack: StateStack, anchorPosition: Int): Match? {
         val rule = stack.getRule(grammar)
+        val compileStart = kotlin.time.TimeSource.Monotonic.markNow()
         val scanner = rule.compileAG(grammar, stack.endRule, isFirstLine, linePos == anchorPosition)
+        compileNanos += compileStart.elapsedNow().inWholeNanoseconds
         val r = scanner.findNextMatch(line, linePos) ?: return null
         return Match(r.second, r.first)
     }
@@ -169,7 +176,9 @@ internal class Tokenizer(private val grammar: Grammar) {
         for (injection in injections) {
             if (!injection.matcher(scopes)) continue
             val rule = grammar.getRule(injection.ruleId)
+            val compileStart = kotlin.time.TimeSource.Monotonic.markNow()
             val scanner = rule.compileAG(grammar, null, isFirstLine, linePos == anchorPosition)
+            compileNanos += compileStart.elapsedNow().inWholeNanoseconds
             val r = scanner.findNextMatch(line, linePos) ?: continue
             val start = r.second[0].start
             if (start >= bestRating) continue
