@@ -189,7 +189,7 @@ val productFree by tasks.registering(ditto.gradle.ProductFree::class) {
     names.set(layout.projectDirectory.file("product-free.txt"))
     root.set(layout.projectDirectory)
     files.from(fileTree(layout.projectDirectory) {
-        exclude("product-free.txt", "docs/backlog.md", ".git/**", ".gradle/**", ".kotlin/**", "**/build/**", ".dittocode/**", "**/target/**", "**/.idea/**")
+        exclude("product-free.txt", "docs/backlog.md", ".git/**", ".gradle/**", ".kotlin/**", "kotlin-js-store/**", "**/build/**", ".dittocode/**", "**/target/**", "**/.idea/**")
     })
     passed.set(layout.buildDirectory.file("product-free/passed.txt"))
 }
