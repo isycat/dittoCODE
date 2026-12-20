@@ -780,6 +780,80 @@ class MarkdownLiveTest {
         val long = drawn("alt text")
         assertEquals(0, short.indices.count { short[it] != long[it] }, "pixels that differ with the alt text's length")
     }
+
+    @Test
+    fun aCodeBlockWithBlankLinesPlacesAndMovesTheCaretAfterThem() {
+        val text = buildString {
+            appendLine("Intro.")
+            appendLine()
+            appendLine("```kotlin")
+            appendLine("import a")
+            appendLine("import b")
+            appendLine()
+            appendLine("fun main(args: Array<String>) {")
+            appendLine("    println(\"hi\")")
+            appendLine()
+            appendLine()
+            appendLine("    println(\"bye\")")
+            appendLine("}")
+            appendLine("```")
+            appendLine()
+            appendLine("After.")
+        }
+        val (editor, scene) = live(text, 0, width = 900, height = 700)
+        scene.use {
+            val look = MarkdownLook.of(green)
+            val codeLineHeight = look.codeLineHeight
+            // Block starts below "Intro." (32 px top padding + 24 px body line + 16 px paragraph gap) + 16 px code block padding.
+            val firstCodeY = 32f + look.lineHeight + 16f + 16f + codeLineHeight / 2f
+            val codeX = 32f + 16f + 40f
+            // Click directly on "fun main" (index 3 in code: import a, import b, blank, fun main) from outside the block.
+            scene.click(codeX, firstCodeY + 3f * codeLineHeight)
+            scene.frames(3)
+            val mainLine = editor.buffer.placeOf(text.indexOf("fun main")).line
+            assertEquals(mainLine, editor.primary.caret.line, "clicking fun main from outside places caret on fun main")
+            // With fences now revealed, the opening fence adds one row above the content lines; click "println(\"bye\")"
+            // after two consecutive blank lines (row 1 opening fence + 7 content lines = row 8).
+            scene.click(codeX, firstCodeY + 8f * codeLineHeight)
+            scene.frames(3)
+            val byeLine = editor.buffer.placeOf(text.indexOf("println(\"bye\")")).line
+            assertEquals(byeLine, editor.primary.caret.line, "clicking after two blank lines places caret on println(\"bye\")")
+            // Arrow down from "import b" across the blank line into "fun main", then "println(\"hi\")".
+            editor.selectOne(editor.buffer.placeOf(text.indexOf("import b") + 2))
+            scene.frames(2)
+            scene.key(VK_DOWN)
+            scene.render()
+            assertEquals(mainLine - 1, editor.primary.caret.line, "Down from import b lands on the blank line")
+            scene.key(VK_DOWN)
+            scene.render()
+            assertEquals(mainLine, editor.primary.caret.line, "Down from blank line lands on fun main")
+            scene.key(VK_DOWN)
+            scene.render()
+            assertEquals(mainLine + 1, editor.primary.caret.line, "Down from fun main lands on println(\"hi\")")
+        }
+    }
+
+    @Test
+    fun aCodeBlockWithLeadingAndTrailingBlankLinesMapsEveryLine() {
+        val text = "```kotlin\n\nval x = 1\n\n```\n"
+        val (editor, scene) = live(text, text.indexOf("val x = 1"), width = 900, height = 400)
+        scene.use {
+            val valLine = editor.buffer.placeOf(text.indexOf("val x = 1")).line
+            assertEquals(valLine, editor.primary.caret.line)
+            scene.key(VK_UP)
+            scene.render()
+            assertEquals(valLine - 1, editor.primary.caret.line, "Up lands on leading blank line inside fence")
+            scene.key(VK_DOWN)
+            scene.render()
+            assertEquals(valLine, editor.primary.caret.line, "Down returns to val x = 1")
+            scene.key(VK_DOWN)
+            scene.render()
+            assertEquals(valLine + 1, editor.primary.caret.line, "Down lands on trailing blank line inside fence")
+            scene.key(VK_DOWN)
+            scene.render()
+            assertEquals(valLine + 2, editor.primary.caret.line, "Down lands on closing fence")
+        }
+    }
 }
 
 /** The colour the test picture is cleared to, which no text or background here draws. */

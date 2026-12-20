@@ -759,28 +759,61 @@ private fun codeText(node: Node, literal: String, language: Language?, context: 
     val muted = SpanStyle(color = live.state.markupColour)
     val text = buildAnnotatedString {
         fun spanText(span: ditto.commonmark.node.SourceSpan) = source.subSequence(span.inputIndex, span.inputIndex + span.length)
+        // Index just past the next line break in [source] from [offset], capped at [limit].
+        fun afterBreak(offset: Int, limit: Int): Int {
+            var i = offset.coerceAtMost(limit)
+            while (i < limit && source[i] != '\n') i++
+            return if (i < limit) i + 1 else limit
+        }
+        val sourceLimit = closing?.inputIndex ?: source.length
+        val firstLine = opening?.let { it.lineIndex + 1 } ?: content.firstOrNull()?.lineIndex ?: 0
+        val byLine = HashMap<Int, ditto.commonmark.node.SourceSpan>(content.size * 2)
+        for (span in content) byLine[span.lineIndex] = span
+        val contentStart = if (opening != null) afterBreak(opening.inputIndex + opening.length, sourceLimit) else content.firstOrNull()?.inputIndex ?: 0
         if (fences && opening != null) {
             map.add(length, opening.length, opening.inputIndex, opening.length)
             withStyle(muted) { append(spanText(opening)) }
-            val next = content.firstOrNull() ?: closing
-            map.add(length, 1, opening.inputIndex + opening.length, (next?.inputIndex ?: (opening.inputIndex + opening.length + 1)) - opening.inputIndex - opening.length)
+            val next = byLine[firstLine]?.inputIndex ?: contentStart
+            map.add(length, 1, opening.inputIndex + opening.length, (next - opening.inputIndex - opening.length).coerceAtLeast(0))
             append('\n')
         }
         val start = length
         append(coloured)
         var at = start
-        for ((index, line) in lines.withIndex()) {
-            val span = content.getOrNull(index) ?: break
-            map.addText(at, line, source, span.inputIndex, span.inputIndex + span.length, entities = false)
-            at += line.length
-            val next = content.getOrNull(index + 1)
-            if (index + 1 < lines.size && next != null) map.add(at, 1, span.inputIndex + span.length, next.inputIndex - span.inputIndex - span.length)
-            at++
+        var cursor = contentStart
+        // CommonMark omits source spans for blank lines; align each content line by its document line index so blank
+        // lines do not shift or drop the source map for the lines after them.
+        if (literal.isNotEmpty() || content.isNotEmpty()) {
+            for ((index, line) in lines.withIndex()) {
+                val docLine = firstLine + index
+                val span = byLine[docLine]
+                val lineEnd = if (span != null) {
+                    val spanEnd = span.inputIndex + span.length
+                    map.addText(at, line, source, span.inputIndex, spanEnd, entities = false)
+                    spanEnd
+                } else if (line.isEmpty()) {
+                    cursor.coerceAtMost(sourceLimit)
+                } else {
+                    var end = cursor.coerceAtMost(sourceLimit)
+                    while (end < sourceLimit && source[end] != '\n' && source[end] != '\r') end++
+                    map.addText(at, line, source, cursor.coerceAtMost(end), end, entities = false)
+                    end
+                }
+                at += line.length
+                cursor = lineEnd
+                if (index + 1 < lines.size) {
+                    val nextBreak = afterBreak(cursor, sourceLimit)
+                    val nextSpan = byLine[docLine + 1]
+                    val breakEnd = if (nextSpan != null && nextSpan.inputIndex >= nextBreak) nextSpan.inputIndex else nextBreak
+                    map.add(at, 1, cursor, (breakEnd - cursor).coerceAtLeast(0))
+                    cursor = breakEnd
+                    at++
+                }
+            }
         }
         if (fences && closing != null) {
-            val last = content.lastOrNull() ?: opening
-            val from = last?.let { it.inputIndex + it.length } ?: closing.inputIndex
-            map.add(length, 1, from, closing.inputIndex - from)
+            val from = cursor.coerceAtMost(closing.inputIndex)
+            map.add(length, 1, from, (closing.inputIndex - from).coerceAtLeast(0))
             append('\n')
             map.add(length, closing.length, closing.inputIndex, closing.length)
             withStyle(muted) { append(spanText(closing)) }
