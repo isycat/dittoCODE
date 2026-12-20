@@ -17,7 +17,7 @@ kotlin {
             api(project(":ditto-ide"))
             implementation(libs.kotlinx.coroutines.core)
         }
-        jvmTest.dependencies {
+        commonTest.dependencies {
             implementation(kotlin("test"))
         }
     }
