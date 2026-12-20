@@ -57,7 +57,6 @@ import ditto.ide.code.Language
 import ditto.ide.code.CodeFormat
 import toolkit.files.FilePath
 import toolkit.files.shown
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.isActive
 
 /**
@@ -758,7 +757,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             }
         }
         // Waited for here, behind any write begun before it, so the file ends with the newest text.
-        if (!inBackground) return written(kotlinx.coroutines.runBlocking(writeThread) { writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved) }).let { null }
+        if (!inBackground) return written(ditto.ide.runBlockingDesktop(writeThread) { writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved) }).let { null }
         return writes.async {
             val result = writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved)
             kotlinx.coroutines.withContext(interfaceThread) { written(result) }
@@ -823,7 +822,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     // What each document's file holds after the writes of it ended on the write thread, while more are still to end
     // ([writing]): what the next is checked against. Written on the write thread; let go on the interface's once none is left.
     private val onDisk = Shared<CodeDocument, SavedText>()
-    private val writeThread = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+    private val writeThread = ioDispatcher.limitedParallelism(1)
     private val writes = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + writeThread)
 
     /** Formats [document] with its language's formatter (Reformat Code), off the interface's thread; text typed meanwhile wins. */
@@ -891,7 +890,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** The files open that are none of the project's assets, which the project does not watch, each as last seen. */
     private val watched = Shared<CodeDocument, Stamp>()
 
-    private val poller = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)).also {
+    private val poller = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + ioDispatcher.limitedParallelism(1)).also {
         it.launch {
             while (isActive) {
                 delay(POLL_MILLIS)
@@ -1125,7 +1124,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         LaunchedEffect(spelling) { spelling.follow() }
         // The project's own words (its names, and its libraries' classes) are right in its prose: read once per project, away from the interface's thread.
         LaunchedEffect(documents.host.root, toolkit.ui.spell.SpellChecking.enabled) {
-            if (toolkit.ui.spell.SpellChecking.enabled) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (toolkit.ui.spell.SpellChecking.enabled) kotlinx.coroutines.withContext(ioDispatcher) {
                 LanguageServices.learnProjectWords(documents.host.root)
             }
         }

@@ -27,12 +27,3 @@ class IdeFiles(product: IdeProduct) : FileOpener {
         }
     }
 }
-
-/** Whether the IDE may offer to be listed under Open with ([toolkit.appshell.FileTypesOffer]), kept in its preferences. */
-object IdeFileTypesChoice : toolkit.appshell.FileTypesChoice {
-    private const val KEY = "ide-app-offer-file-types"
-
-    override var offerFileTypes: Boolean
-        get() = toolkit.files.Preferences.shared().read(KEY)?.trim() != "false"
-        set(value) = toolkit.files.Preferences.shared().write(KEY, value.toString())
-}

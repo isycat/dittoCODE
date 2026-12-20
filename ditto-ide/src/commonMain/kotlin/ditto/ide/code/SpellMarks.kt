@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
@@ -42,7 +41,7 @@ class SpellMarks(private val editor: CodeEditor) {
     /** Keeps [words] current until cancelled: the editor's text, the session and a word ignored or added, each read again after [restMillis]. */
     suspend fun follow(restMillis: Long = 400) {
         // The system's checker, found once, away from the interface's thread.
-        withContext(Dispatchers.IO) { installSystemSpelling() }
+        withContext(ditto.ide.ioDispatcher) { installSystemSpelling() }
         snapshotFlow { Triple(editor.revision, SpellChecking.active, SpellChecking.active?.revision) to editor.inSight }.collectLatest { (state, _) ->
             val (revision, session, _) = state
             if (session == null) {

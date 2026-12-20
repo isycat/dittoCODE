@@ -3,6 +3,7 @@
 # IDE names the type to the system itself (yes only where no system knows it).
 kt	Kotlin source	text/x-kotlin	org.kotlinlang.kotlin	no
 kts	Kotlin script	text/x-kotlin	org.kotlinlang.kotlin-script	no
+kotl	kotl script	text/x-kotl	com.isycat.kotl.script	yes
 slang	Slang shader	text/x-slang	com.isycat.ditto-ide.slang	yes
 rs	Rust source	text/rust	org.rust-lang.rust	no
 md	Markdown document	text/markdown	net.daringfireball.markdown	no

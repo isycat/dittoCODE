@@ -7,7 +7,6 @@ import ditto.ide.code.EditKind
 import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinEdit
 import toolkit.ui.model.SharedStep
-import kotlinx.coroutines.IO
 import toolkit.files.FilePath
 import toolkit.files.FileProblem
 import toolkit.files.systemFiles
@@ -46,7 +45,7 @@ internal object ModuleChange {
             val made = editor.change(EditKind.INTENTION, replacements, if (open === here) selection(editor) else editor.selections, title = title)
             if (made) histories += SharedStep.History(open.name, editor.undo)
         }
-        val written = withContext(Dispatchers.IO) { onDisk.mapNotNull { (path, change) -> write(documents, path, change.first, change.second, title, skipped) } }
+        val written = withContext(ditto.ide.ioDispatcher) { onDisk.mapNotNull { (path, change) -> write(documents, path, change.first, change.second, title, skipped) } }
         SharedStep.tie(title, histories, written.map { it.file.name to it }, documents.log::info)
         return skipped
     }

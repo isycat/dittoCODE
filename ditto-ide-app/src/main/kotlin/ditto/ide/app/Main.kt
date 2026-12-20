@@ -150,15 +150,25 @@ fun runIde(args: Array<String>, product: IdeProduct) {
                 if (timed) startStep("directory opened")
             }
         }
-        // Started from its own launcher, as it ships, it offers to be listed under Open with; off the screen, nothing.
+        // Started from its own launcher, as it ships, it offers to open .kotl files and be listed under Open with for code; off the screen, nothing.
         val fileTypes = androidx.compose.runtime.remember {
             val launcher = toolkit.shell.Launcher.path?.takeUnless { OffScreen.running }?.let { Path.of(it) }
-            toolkit.appshell.FileTypesOffer(IdeFileTypesChoice, toolkit.shell.Associations.of(), launcher, IdeFiles(product))
+            val system = toolkit.shell.Associations.of()?.let { associations ->
+                object : toolkit.appshell.FileTypesSystem {
+                    override fun associated(app: toolkit.shell.FileOpener, launcher: toolkit.files.FilePath) = associations.associated(app, launcher.path)
+                    override fun associate(app: toolkit.shell.FileOpener, launcher: toolkit.files.FilePath) = associations.associate(app, launcher.path)
+                }
+            }
+            val openWith = IdeCodeFiles(product.name, IdeFiles.TYPES.filterNot { it.extension.equals("kotl", ignoreCase = true) })
+            ideFileTypesOffer(system, launcher?.filePath, product.name, openWith)
         }
         androidx.compose.runtime.LaunchedEffect(fileTypes) {
             fileTypes.look()
             if (!OffScreen.running) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { IdeDocumentIcons.install(IdeFiles(product)) }
+                runCatching {
+                    IdeDocumentIcons.install(KotlFiles(product.name))
+                    IdeDocumentIcons.install(IdeFiles(product))
+                }
             }
         }
         // Its windows' taskbar wears the rounded-tile logo; the top-left title bar wears the borderless transparent mark.

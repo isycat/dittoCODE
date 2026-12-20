@@ -32,6 +32,8 @@ val konanDistribution: Provider<String> = providers.provider {
 kotlin {
     jvmToolchain(21)
     jvm()
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs { browser { testTask { enabled = false } } }
     listOf(linuxX64(), mingwX64(), macosArm64()).forEach { target -> oniguruma(target) }
     sourceSets {
         jvmMain.dependencies { implementation(libs.chicory.runtime) }

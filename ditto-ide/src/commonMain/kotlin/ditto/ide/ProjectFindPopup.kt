@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
@@ -133,7 +132,7 @@ class ProjectFindState(
         texts = open
         searching = true
         try {
-            val found = withContext(Dispatchers.IO) { ProjectFind.search(root, query, mask, open) { CodeDocuments.decode(it)?.text } }
+            val found = withContext(ditto.ide.ioDispatcher) { ProjectFind.search(root, query, mask, open) { CodeDocuments.decode(it)?.text } }
             if (query == this.query && mask == this.mask) {
                 result = found
                 chosen = 0

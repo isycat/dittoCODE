@@ -1,6 +1,7 @@
 import ditto.gradle.opensWindows
 
 plugins {
+    base
     // The host's build logic on the root's class path: the display integration tests open windows on (HeadlessDisplay)
     // and file names in every character (Utf8Locale).
     id("com.isycat.native") apply false
@@ -56,7 +57,7 @@ allprojects {
 }
 
 /** The standalone program (its common code and native main, its JVM app), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */
-val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app")
+val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app", "ditto-kotl-demo")
 
 /** Every publication of every module, as group:artifact:version: what a publish promises to upload, each or none. */
 val publicationCoordinates: ListProperty<String> = objects.listProperty<String>()
@@ -234,4 +235,4 @@ val languageModules by tasks.registering {
         }
     }
 }
-tasks.register("check") { dependsOn(productFree, platformCode, languageModules) }
+tasks.named("check") { dependsOn(productFree, platformCode, languageModules) }

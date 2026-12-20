@@ -12,8 +12,8 @@ class IdeFilesTest {
     fun theIdeIsOfferedForCodeAndTakesNoFilesDefault() {
         assertFalse(IdeFiles(TestIde).takesDefault)
         val extensions = IdeFiles(TestIde).fileTypes.map { it.extension }
-        assertTrue(listOf("kt", "kts", "slang", "md", "rs").all { it in extensions }, extensions.toString())
-        assertEquals(listOf("slang"), IdeFiles(TestIde).fileTypes.filter { it.declares }.map { it.extension }, "Slang alone has no type a system knows")
+        assertTrue(listOf("kt", "kts", "kotl", "slang", "md", "rs").all { it in extensions }, extensions.toString())
+        assertEquals(listOf("kotl", "slang"), IdeFiles(TestIde).fileTypes.filter { it.declares }.map { it.extension }, "kotl and Slang have no type a system knows")
         assertEquals(extensions.distinct(), extensions)
     }
 

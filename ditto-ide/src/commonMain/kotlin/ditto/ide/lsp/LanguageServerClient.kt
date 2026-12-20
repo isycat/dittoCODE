@@ -14,7 +14,6 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -236,7 +235,7 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
 
     // The ask under way for each file, replaced by the next as the text changes.
     private val asking = LockedMap<FilePath, Job>()
-    protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    protected val scope = CoroutineScope(SupervisorJob() + ditto.ide.ioDispatcher)
 
     // What passed between it and the editor lately, each with its time from the start: said where a test of it fails.
     private val notes = ArrayDeque<String>()

@@ -15,7 +15,7 @@ import ditto.ide.code.LineTokens
  * analysis of the code, not its lexer. Languages written in Kotlin's grammar under extensions of their own
  * ([ditto.ide.code.kotlin.KotlinDialect]) are read as it is.
  */
-object KotlinLanguage : Language("kotlin", "Kotlin", *(listOf("kt", "kts") + LanguageParsers.kotlinDialectExtensions).toTypedArray()) {
+object KotlinLanguage : Language("kotlin", "Kotlin", *(listOf("kt", "kts", "kotl") + LanguageParsers.kotlinDialectExtensions).distinct().toTypedArray()) {
     override val folding: FoldingProvider? get() = LanguageParsers.kotlinFolding
 
     val KEYWORD = ditto.ide.code.kotlin.kotlinKeyword

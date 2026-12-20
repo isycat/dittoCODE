@@ -22,7 +22,9 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
     override fun formatter(language: Language): CodeFormat.Formatter? = jvmFormatter(language, FormatterNames.KTLINT)
 
     // A dialect's file (an embedding program's Kotlin) is named by its own language, and read as Kotlin.
-    override fun nameIn(language: Language, fileName: String): String = KotlinDocumentAnalysis.dialectName(fileName) ?: language.displayName
+    override fun nameIn(language: Language, fileName: String): String =
+        KotlinDocumentAnalysis.dialectName(fileName)
+            ?: if (fileName.substringAfterLast('.', "").equals("kotl", ignoreCase = true)) "kotl" else language.displayName
 
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
         KotlinDocumentAnalysis.create(document, documents, scope, marks)

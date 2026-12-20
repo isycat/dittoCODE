@@ -1,6 +1,5 @@
 package ditto.ide
 
-import kotlinx.coroutines.IO
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
@@ -80,13 +79,13 @@ class ServerRename(private val editor: CodeEditor, private val document: CodeDoc
                         depths.getOrPut(open) { open.editor.undo.history.size }
                         if (!edit(open.editor, part.edits)) failed += open.name
                     } else {
-                        val written = withContext(Dispatchers.IO) { editOnDisk(part.file, part.edits, rename) }
+                        val written = withContext(ditto.ide.ioDispatcher) { editOnDisk(part.file, part.edits, rename) }
                         if (written != null) loose += written.file.name to written else failed += part.file.name.toString()
                     }
                 }
                 is ditto.ide.lsp.Change.Moved -> {
                     val moved = MovedFile(documents, part.from, part.to, rename.step)
-                    val done = withContext(Dispatchers.IO) { runCatching { moved.apply() } }
+                    val done = withContext(ditto.ide.ioDispatcher) { runCatching { moved.apply() } }
                     if (done.isSuccess) loose += part.to.name.toString() to moved else failed += "${part.from.name} (${done.exceptionOrNull()?.message})"
                 }
             }

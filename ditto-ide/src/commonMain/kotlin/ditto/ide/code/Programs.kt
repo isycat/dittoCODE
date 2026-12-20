@@ -2,10 +2,8 @@ package ditto.ide.code
 
 import ditto.ide.Disk
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import toolkit.files.FilePath
 import toolkit.shell.ChildProcess
@@ -26,13 +24,13 @@ internal object Programs {
     fun run(command: List<String>, directory: FilePath?, environment: Map<String, String> = emptyMap(), input: ByteArray? = null, timeoutMillis: Long = 30_000): Ran? {
         val process = ChildProcess.start(command, directory, environment) ?: return null
         try {
-            return runBlocking {
+            return ditto.ide.runBlockingDesktop {
                 coroutineScope {
                     // Each pipe read on its own thread, and the input written on another, so none waits on another's full pipe.
-                    val written = async(Dispatchers.IO) { if (input != null) process.write(input); process.closeInput() }
-                    val out = async(Dispatchers.IO) { readAll(process::read) }
-                    val err = async(Dispatchers.IO) { readAll(process::readErrors) }
-                    val exit = withTimeoutOrNull(timeoutMillis) { async(Dispatchers.IO) { process.waitFor() }.await() }
+                    val written = async(ditto.ide.ioDispatcher) { if (input != null) process.write(input); process.closeInput() }
+                    val out = async(ditto.ide.ioDispatcher) { readAll(process::read) }
+                    val err = async(ditto.ide.ioDispatcher) { readAll(process::readErrors) }
+                    val exit = withTimeoutOrNull(timeoutMillis) { async(ditto.ide.ioDispatcher) { process.waitFor() }.await() }
                     if (exit == null) {
                         // Ending it closes its pipes, which ends the reads.
                         process.end()

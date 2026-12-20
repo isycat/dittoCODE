@@ -6,7 +6,6 @@ import ditto.ide.schema.wallClockMillis
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import toolkit.files.FilePath
 
@@ -39,7 +38,7 @@ class LanguageServers(val kind: ServerKind, override val analysisName: String = 
     }
 
     /** The server for the project at [root], started where none runs; null where none can be (not installed, failed lately). */
-    suspend fun startIn(root: FilePath): LanguageServerClient? = withContext(Dispatchers.IO) {
+    suspend fun startIn(root: FilePath): LanguageServerClient? = withContext(ditto.ide.ioDispatcher) {
         synchronized(starting) {
             val old = servers[root]
             if (old != null && (old.alive || wallClockMillis() - old.startedAt < RETRY_MILLIS)) return@withContext old

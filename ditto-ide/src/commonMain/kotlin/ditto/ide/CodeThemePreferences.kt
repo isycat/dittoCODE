@@ -95,11 +95,11 @@ fun CodeThemePage(modifier: Modifier) {
                 Checkbox(CodeThemes.themeBackground, CodeThemes::chooseThemeBackground)
                 Spacer(Modifier.weight(1f))
             }
-            val files = toolkit.ui.LocalFileDialogs.current
+            val openThemeFile = rememberThemeFileOpener()
             PreferenceRow("Import".loc, "A JetBrains scheme (.icls), a VS Code theme (.json), or VS Code settings (.json, .jsonc)".loc, false, "", {}) {
                 Button("Import a theme…".loc, icon = Icons.File) {
                     scope.launch {
-                        val file = files.openFile("Import a code theme".loc, null, listOf("*.icls", "*.json", "*.jsonc"), "JetBrains schemes, VS Code themes or settings".loc) ?: return@launch
+                        val file = openThemeFile("Import a code theme".loc, listOf("*.icls", "*.json", "*.jsonc"), "JetBrains schemes, VS Code themes or settings".loc) ?: return@launch
                         status = null
                         CodeThemes.import(file) { result ->
                             status = result.fold({ "Imported {theme} from {file}.".loc("theme" to it.name, "file" to file.name) }, { "Could not import {file}: {why}".loc("file" to file.name, "why" to it.message) })

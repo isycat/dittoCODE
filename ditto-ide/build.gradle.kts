@@ -20,6 +20,8 @@ plugins {
 kotlin {
     jvmToolchain(21)
     jvm()
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs { browser { testTask { enabled = false } } }
     linuxX64()
     mingwX64()
     macosArm64()
@@ -29,10 +31,14 @@ kotlin {
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
         common {
-            group("native") {
-                group("composeNative") {
-                    withLinuxX64()
-                    withMingwX64()
+            group("desktop") {
+                withJvm()
+                group("native") {
+                    group("composeNative") {
+                        withLinuxX64()
+                        withMingwX64()
+                    }
+                    withMacosArm64()
                 }
             }
         }
@@ -46,8 +52,6 @@ kotlin {
             api(libs.toolkit.app.shell)
             // The widgets and theme the code views draw with.
             api(libs.toolkit.widgets)
-            // The system's file dialogs, on every target (a theme imported from a file).
-            implementation(libs.toolkit.dialogs)
             // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
             api(project(":ditto-ide-textmate"))
             // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
@@ -63,6 +67,10 @@ kotlin {
             // The language servers and tools it starts and talks to (ChildProcess); what a native program opens for the
             // person outside itself (a document's links).
             implementation(libs.toolkit.shell)
+        }
+        getByName("desktopMain").dependencies {
+            // The system's file dialogs, on desktop targets (a theme imported from a file).
+            implementation(libs.toolkit.dialogs)
         }
         nativeMain.dependencies {
             // Kotlin's analysis in the JVM the program starts inside itself (KotlinAnalyses).

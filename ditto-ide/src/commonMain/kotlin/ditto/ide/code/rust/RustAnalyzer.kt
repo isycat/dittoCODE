@@ -52,7 +52,6 @@ import kotlin.concurrent.Volatile
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
-import kotlinx.coroutines.IO
 import toolkit.files.FilePath
 import toolkit.shell.ChildProcess
 
@@ -140,7 +139,7 @@ object RustAnalyzer {
      * Cargo package (rust-analyzer then reads the file alone, as VS Code's "detached file") and for a library source
      * no server led to. One that failed is started again only [RETRY_MILLIS] after it was started.
      */
-    suspend fun start(file: FilePath): Server? = withContext(Dispatchers.IO) {
+    suspend fun start(file: FilePath): Server? = withContext(ditto.ide.ioDispatcher) {
         val at = file
         lent[at]?.let { return@withContext it.takeIf { it.alive } }
         if (isLibrary(at)) return@withContext null

@@ -1,7 +1,6 @@
 package ditto.ide.code
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import toolkit.files.FilePath
 
@@ -33,7 +32,7 @@ class ProgramFormatter(
         return Result.success(ran.out.replace("\r\n", "\n"))
     }
 
-    override suspend fun formatOffThread(text: String, path: FilePath?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(Dispatchers.IO) {
+    override suspend fun formatOffThread(text: String, path: FilePath?, indent: String): Result<Pair<String, List<CodeFormat.Edit>>> = withContext(ditto.ide.ioDispatcher) {
         format(text, path, indent).map { it to CodeFormat.edits(text, it) }
     }
 

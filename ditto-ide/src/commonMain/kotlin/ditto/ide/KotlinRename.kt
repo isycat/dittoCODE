@@ -16,7 +16,6 @@ import toolkit.ui.model.Edit
 import toolkit.ui.model.SharedStep
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
-import kotlinx.coroutines.IO
 import toolkit.files.FilePath
 import toolkit.files.FileProblem
 import toolkit.files.systemFiles
@@ -57,7 +56,7 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
         val parts = onDisk.keys.map { OnDisk(documents, it, renameTitle(oldName, newName)) }
         SharedStep.tie(step, histories, parts.map { it.file.name to it }, documents.log::info)
         return scope.launch {
-            val written = withContext(Dispatchers.IO) { parts.mapNotNull { it.land(renameOnDisk(it.file, onDisk.getValue(it.file), oldName, newName, skipped)) } }
+            val written = withContext(ditto.ide.ioDispatcher) { parts.mapNotNull { it.land(renameOnDisk(it.file, onDisk.getValue(it.file), oldName, newName, skipped)) } }
             val changed = open.size + written.size
             documents.log.info("Renamed $oldName to $newName here and in $changed other file${if (changed == 1) "" else "s"}")
             if (skipped.isNotEmpty()) documents.log.warning("Some uses of $oldName were not renamed, as their files changed since: ${skipped.distinct().joinToString()}")
@@ -114,7 +113,7 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
             // files not open are written, as [apply] ties it.
             val parts = onDisk.keys.map { OnDisk(documents, it, renameTitle(uses.name, newName)) }
             SharedStep.tie("Rename ${uses.name} to $newName", histories, parts.map { it.file.name to it }, documents.log::info)
-            val written = withContext(Dispatchers.IO) { parts.mapNotNull { it.land(renameOnDisk(it.file, onDisk.getValue(it.file), uses.name, newName, skipped)) } }
+            val written = withContext(ditto.ide.ioDispatcher) { parts.mapNotNull { it.land(renameOnDisk(it.file, onDisk.getValue(it.file), uses.name, newName, skipped)) } }
             documents.log.info("Renamed ${uses.name} to $newName in ${changed.size + written.size} file${if (changed.size + written.size == 1) "" else "s"}")
             if (skipped.isNotEmpty()) documents.log.warning("Some uses of ${uses.name} were not renamed, as their files changed since: ${skipped.distinct().joinToString()}")
             return Renamed(null, uses.name, at, changed)

@@ -7,7 +7,6 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -57,7 +56,7 @@ class LanguageServer(
     private val outbox = Channel<ByteArray>(Channel.UNLIMITED)
 
     // Its three pipes, each read or written on a thread of the IO dispatcher's, as their reads and writes block.
-    private val pipes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pipes = CoroutineScope(SupervisorJob() + ditto.ide.ioDispatcher)
 
     init {
         pipes.launch { read() }
