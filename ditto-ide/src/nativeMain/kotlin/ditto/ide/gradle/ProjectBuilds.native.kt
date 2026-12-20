@@ -39,9 +39,10 @@ actual object ProjectBuilds {
     actual fun codeRootOf(dir: FilePath): CodeRoot? = roots[dir]
 
     actual fun opened(dir: FilePath) {
-        val service = models ?: return
+        if (!jvmPart.carried) return
         if (!synchronized(lock) { opened.add(dir) }) return
         scope.launch {
+            val service = models ?: return@launch
             service.open(dir.text)
             var revision = 0L
             while (true) {
@@ -69,12 +70,12 @@ actual object ProjectBuilds {
             // Asked for the first time: answered as the model is read, from now on.
             failures[dir] = null
         }
-        models?.let { service ->
-            scope.launch {
-                val failure = service.failureOf(dir.text)
-                synchronized(lock) { failures[dir] = failure }
-                read++
-            }
+        if (!jvmPart.carried) return null
+        scope.launch {
+            val service = models ?: return@launch
+            val failure = service.failureOf(dir.text)
+            synchronized(lock) { failures[dir] = failure }
+            read++
         }
         return null
     }

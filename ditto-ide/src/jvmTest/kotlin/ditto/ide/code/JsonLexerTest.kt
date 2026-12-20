@@ -33,4 +33,15 @@ class JsonLexerTest {
         assertTrue("www.example.org" in spans, "and the one by www: $spans")
         assertTrue("\"https://key.example\"" in spans, "a property's name stays whole: $spans")
     }
+
+    @Test
+    fun a100kDeepNestedLineReadsInLinearTime() {
+        val depth = 100_000
+        val line = "[".repeat(depth) + "]".repeat(depth)
+        val started = System.nanoTime()
+        val tokens = lex(line)
+        val seconds = (System.nanoTime() - started) / 1e9
+        assertTrue(seconds < 1.0, "$depth-deep JSON line lexed in $seconds s")
+        assertTrue(tokens.size >= 3 && tokens[0] == 0 && tokens[tokens.size - 2] == depth * 2, "spans cover the full line: ${tokens.size / 3}")
+    }
 }

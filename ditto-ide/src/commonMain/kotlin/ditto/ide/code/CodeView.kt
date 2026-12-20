@@ -1734,7 +1734,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val buffer = editor.buffer
         val pairs = editor.language.brackets
         val line = buffer.line(caret.line)
-        val candidates = listOf(caret.column, caret.column - 1).filter { it in line.indices && line[it] in pairs && inCode(caret.line, it) }
+        val caretTokens = editor.highlighter.tokens(caret.line, budgetNanos = 0)
+        val candidates = listOf(caret.column, caret.column - 1).filter { it in line.indices && line[it] in pairs && inCode(caretTokens, it) }
         val at = candidates.firstOrNull() ?: return null
         val c = line[at]
         val index = pairs.indexOf(c)
@@ -1745,15 +1746,18 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         var l = caret.line
         var col = at
         var scanned = 0
-        while (l in 0 until buffer.lineCount && scanned < BRACKET_LINES) {
+        var charsScanned = 0
+        while (l in 0 until buffer.lineCount && scanned < BRACKET_LINES && charsScanned < BRACKET_CHARS) {
             val text = buffer.line(l)
-            while (col in text.indices) {
+            val tokens = if (l == caret.line) caretTokens else editor.highlighter.tokens(l, budgetNanos = 0)
+            while (col in text.indices && charsScanned < BRACKET_CHARS) {
                 val ch = text[col]
-                if ((ch == open || ch == close) && inCode(l, col)) {
+                if ((ch == open || ch == close) && inCode(tokens, col)) {
                     depth += if (ch == (if (forward) open else close)) 1 else -1
                     if (depth == 0) return listOf(Place(caret.line, at), Place(l, col))
                 }
                 col += if (forward) 1 else -1
+                charsScanned++
             }
             l += if (forward) 1 else -1
             scanned++
@@ -1762,14 +1766,21 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         return null
     }
 
-    /** Whether column [column] of [line] is code, not a string's or a comment's, as far as colouring has read. */
-    private fun inCode(line: Int, column: Int): Boolean {
-        val tokens = editor.highlighter.tokens(line, budgetNanos = 0)
-        var i = 0
-        while (i < tokens.size) {
-            if (column >= tokens[i] && column < tokens[i + 1]) return !quiet(tokens[i + 2])
-            if (tokens[i] > column) break
-            i += 3
+    /** Whether column [column] is code, not a string's or a comment's, binary-searched in a line's sorted [tokens]. */
+    private fun inCode(tokens: IntArray, column: Int): Boolean {
+        var lo = 0
+        var hi = tokens.size / 3 - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val i = mid * 3
+            val start = tokens[i]
+            if (column < start) {
+                hi = mid - 1
+            } else if (column >= tokens[i + 1]) {
+                lo = mid + 1
+            } else {
+                return !quiet(tokens[i + 2])
+            }
         }
         return true
     }
@@ -1977,6 +1988,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
 
         /** How many lines a bracket's pair is looked for across, each way. */
         const val BRACKET_LINES = 2_000
+
+        /** How many characters a bracket's pair is looked for across on ultra-long lines. */
+        const val BRACKET_CHARS = 500_000
 
         /** The lane left of the line numbers where marks show, the gap after them, and the space before the code, in dp. */
         /** Room before the line numbers, as IntelliJ leaves at the gutter's left. */

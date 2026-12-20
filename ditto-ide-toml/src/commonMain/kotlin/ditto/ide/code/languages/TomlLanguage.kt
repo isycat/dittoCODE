@@ -48,7 +48,10 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
         override val concurrent: Boolean get() = true
 
         override fun line(line: String, state: Any, out: LineTokens): Any {
-            var (string, nesting, expectsKey) = state as State
+            val prev = state as State
+            var string = prev.string
+            val nesting = StringBuilder(prev.nesting)
+            var expectsKey = prev.expectsKey
             var i = 0
             val n = line.length
             if (string != null) {
@@ -61,7 +64,7 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
                 // A line that can only start a statement is outside any array or inline table left open as it is typed.
                 val first = line.indexOfFirst { it != ' ' && it != '\t' }
                 if (first >= 0 && (TomlLines.isHeader(line.substring(first)) || nesting.last() == '[' && TomlLines.isPair(line.substring(first)))) {
-                    nesting = ""
+                    nesting.setLength(0)
                     expectsKey = true
                 }
             }
@@ -80,7 +83,7 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
                         if (!expectsKey && line.startsWith(if (c == '"') "\"\"\"" else "'''", i)) {
                             val quotes = if (c == '"') "\"\"\"" else "'''"
                             val end = multiline(line, i + 3, quotes, out, from = i)
-                            if (end < 0) return State(quotes, nesting, false)
+                            if (end < 0) return State(quotes, if (nesting.isEmpty()) "" else nesting.toString(), false)
                             i = end
                         } else i = quoted(line, i, c, out)
                     }
@@ -90,9 +93,9 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
                         out.add(i, j, KEY)
                         i = j
                     }
-                    c == '[' -> { nesting += "["; expectsKey = false; i++ }
-                    c == '{' -> { nesting += "{"; expectsKey = true; i++ }
-                    c == ']' || c == '}' -> { nesting = nesting.dropLast(1); expectsKey = false; i++ }
+                    c == '[' -> { nesting.append('['); expectsKey = false; i++ }
+                    c == '{' -> { nesting.append('{'); expectsKey = true; i++ }
+                    c == ']' || c == '}' -> { if (nesting.isNotEmpty()) nesting.deleteAt(nesting.length - 1); expectsKey = false; i++ }
                     c == ',' -> { expectsKey = nesting.lastOrNull() == '{'; i++ }
                     isScalar(c) -> {
                         var j = i + 1
@@ -108,7 +111,12 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
                     else -> { out.add(i, i + 1, DefaultKeys.BAD_CHARACTER); i++ }
                 }
             }
-            return State(null, nesting, expectsKey)
+            val nextNesting = if (nesting.isEmpty()) "" else nesting.toString()
+            return if (prev.string == null && nextNesting == prev.nesting && expectsKey == prev.expectsKey) {
+                prev
+            } else {
+                State(null, nextNesting, expectsKey)
+            }
         }
 
         private fun scalar(token: String): HighlightKey = when {

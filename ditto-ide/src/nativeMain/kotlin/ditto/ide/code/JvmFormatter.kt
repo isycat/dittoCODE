@@ -7,7 +7,12 @@ import kotlinx.coroutines.withContext
 import toolkit.files.FilePath
 
 /** [language]'s formatter named [name], run on the JVM the program starts inside itself ([LanguageFormats]). */
-internal class JvmFormatter(private val language: Language, override val name: String, private val formats: LanguageFormats) : CodeFormat.Formatter {
+internal class JvmFormatter(
+    private val language: Language,
+    override val name: String,
+    private val onFormatted: () -> Unit = {},
+    private val formats: () -> LanguageFormats?,
+) : CodeFormat.Formatter {
     // Saving waits for its format, as the JVM program's does.
     override fun format(text: String, path: FilePath?, indent: String): Result<String> = runBlocking { formatted(text, path, indent) }
 
@@ -17,8 +22,11 @@ internal class JvmFormatter(private val language: Language, override val name: S
     }
 
     private suspend fun formatted(text: String, path: FilePath?, indent: String): Result<String> {
+        val service = withContext(Dispatchers.Default) { formats() }
+            ?: return Result.failure(Unformatted("This installation has no JVM runtime"))
+        onFormatted()
         val answer = try {
-            formats.format(language.id, text, path?.text, indent)
+            service.format(language.id, text, path?.text, indent)
         } catch (failure: Exception) {
             if (failure is kotlinx.coroutines.CancellationException) throw failure
             return Result.failure(Unformatted("the JVM ${language.displayName} is formatted in failed (${failure.message})"))
@@ -29,7 +37,7 @@ internal class JvmFormatter(private val language: Language, override val name: S
     override fun reason(failure: Throwable): String = (failure as? Unformatted)?.message ?: "$name failed (${failure.message})"
 
     override fun warm() {
-        warming.launch { runCatching { formats.warm(language.id) } }
+        warming.launch { runCatching { formats()?.warm(language.id) } }
     }
 
     private class Unformatted(message: String) : Exception(message)

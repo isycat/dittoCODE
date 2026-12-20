@@ -49,7 +49,10 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
         override val concurrent: Boolean get() = true
 
         override fun line(line: String, state: Any, out: LineTokens): Any {
-            var (nesting, expectsKey, inComment) = state as State
+            val prev = state as State
+            val nesting = StringBuilder(prev.nesting)
+            var expectsKey = prev.expectsKey
+            var inComment = prev.inComment
             var i = 0
             val n = line.length
             while (i < n) {
@@ -75,19 +78,19 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
                     }
                     c == '{' -> {
                         out.add(i, i + 1, BRACES)
-                        nesting += "{"
+                        nesting.append('{')
                         expectsKey = true
                         i++
                     }
                     c == '[' -> {
                         out.add(i, i + 1, BRACKETS)
-                        nesting += "["
+                        nesting.append('[')
                         expectsKey = false
                         i++
                     }
                     c == '}' || c == ']' -> {
                         out.add(i, i + 1, if (c == '}') BRACES else BRACKETS)
-                        nesting = nesting.dropLast(1)
+                        if (nesting.isNotEmpty()) nesting.deleteAt(nesting.length - 1)
                         expectsKey = false
                         i++
                     }
@@ -126,7 +129,12 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
                     }
                 }
             }
-            return State(nesting, expectsKey, inComment)
+            val nextNesting = if (nesting.isEmpty()) "" else nesting.toString()
+            return if (nextNesting == prev.nesting && expectsKey == prev.expectsKey && inComment == prev.inComment) {
+                prev
+            } else {
+                State(nextNesting, expectsKey, inComment)
+            }
         }
 
         /** A string from its opening [quote], its escapes coloured as theirs; a property's name over all of it. */

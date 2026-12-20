@@ -26,9 +26,9 @@ fun main(args: Array<String>) {
     ditto.ide.module.DittoLanguages.install()
     // A person started this: what it opens for them outside itself, their browser for a link, it may; a test never does.
     toolkit.shell.Outside.forPerson = true
-    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it) }, pages = generalPages(offer = IdeFileTypesChoice))
     val windowIcon = com.isycat.editormodule.frame.iconBeside("dittocode.png")
     val titleBarMark = com.isycat.editormodule.frame.iconBeside("dittocode-mark.png")
+    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it, windowIcon) }, pages = generalPages(offer = IdeFileTypesChoice))
     val fileTypes = ideFileTypesOffer(
         toolkit.appshell.nativeFileTypesSystem(),
         toolkit.appshell.nativeLauncherFile(),
@@ -46,8 +46,8 @@ fun main(args: Array<String>) {
 
 /** Its mark at [size]: a bold C in the accent on its round-cornered tile. */
 @Composable
-private fun Logo(size: Dp) {
-    val icon = remember { com.isycat.editormodule.frame.iconBeside("dittocode.png") }
+private fun Logo(size: Dp, preloaded: androidx.compose.ui.graphics.painter.Painter? = null) {
+    val icon = preloaded ?: remember { com.isycat.editormodule.frame.iconBeside("dittocode.png") }
     if (icon != null) {
         Image(icon, contentDescription = DittoCodeBrand.NAME, modifier = Modifier.size(size))
         return

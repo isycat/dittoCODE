@@ -21,17 +21,18 @@ import toolkit.files.FilePath
  * itself reads it ([KotlinSymbolsService]), as the JVM program's ProjectSymbols reads it there; its Rust as
  * rust-analyzer finds it ([RustSymbols]).
  */
-internal class ProjectSymbols private constructor(private val root: FilePath, private val kotlin: KotlinSymbolsService) : SymbolSource {
+internal class ProjectSymbols private constructor(private val root: FilePath, private val kotlinService: () -> KotlinSymbolsService?) : SymbolSource {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val counted = MutableStateFlow(0)
     override val changes: StateFlow<Int> = counted
     private var following: Job? = null
 
     override fun refresh() {
-        scope.launch { kotlin.read(root.text) }
+        scope.launch { kotlinService()?.read(root.text) }
         scope.launch { RustSymbols.start(root) { counted.value++ } }
         if (following?.isActive == true) return
         following = scope.launch {
+            val kotlin = kotlinService() ?: return@launch
             var seen = 0L
             while (true) {
                 seen = kotlin.next(root.text, seen)
@@ -41,10 +42,10 @@ internal class ProjectSymbols private constructor(private val root: FilePath, pr
     }
 
     override fun find(pattern: String): Flow<List<CodeSymbol>> = flow {
-        val kotlin = kotlin.find(root.text, pattern).map { declared ->
+        val kotlin = kotlinService()?.find(root.text, pattern)?.map { declared ->
             val (mark, tint) = KotlinCompletion.mark(declared.kind)
             CodeSymbol(declared.name, mark, tint, declared.container, FilePath.of(declared.file), Place(declared.line, declared.column))
-        }
+        }.orEmpty()
         emit(kotlin)
         val rust = RustSymbols.find(root, pattern)
         if (rust.isNotEmpty()) emit(kotlin + rust)
@@ -57,8 +58,8 @@ internal class ProjectSymbols private constructor(private val root: FilePath, pr
 
         /** The one for [root]'s project, which every window of it shares; null where the program carries no JVM. */
         fun of(root: FilePath): ProjectSymbols? {
-            val kotlin = service ?: return null
-            return synchronized(lock) { sources.getOrPut(root) { ProjectSymbols(root, kotlin) } }
+            if (!jvmPart.carried) return null
+            return synchronized(lock) { sources.getOrPut(root) { ProjectSymbols(root) { service } } }
         }
     }
 }
