@@ -57,6 +57,7 @@ import ditto.ide.modules.KotlinModule
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.await
+import kotlin.js.js
 import org.khronos.webgl.ArrayBuffer
 import org.khronos.webgl.Int8Array
 import org.khronos.webgl.get
@@ -101,7 +102,22 @@ private suspend fun fetchBytes(url: String): ByteArray? = runCatching {
     ByteArray(view.length) { i -> view[i] }
 }.getOrNull()
 
+private fun holdBrowserPage(): Unit = js(
+    """{
+        if (typeof window !== 'undefined') {
+            window.addEventListener('wheel', function(event) {
+                event.deltaMode;
+                if (event.ctrlKey && event.cancelable) event.preventDefault();
+            }, { capture: true, passive: false });
+            window.addEventListener('mousedown', function(event) {
+                if (event.button === 1) event.preventDefault();
+            }, { capture: true });
+        }
+    }""",
+)
+
 fun main() {
+    holdBrowserPage()
     LanguageModule.install(listOf(KotlinModule))
     val body = checkNotNull(document.body) { "No document body" }
     ComposeViewport(body) {
@@ -163,12 +179,6 @@ private fun KotlPlayground(theme: CodeTheme) {
         runCount++
     }
 
-    // Run once on initial load or after reset so visitors immediately see live WebAssembly execution output.
-    LaunchedEffect(editor) {
-        result = KotlRunner.run(editor.text)
-        runCount++
-    }
-
     val codeBg = theme.palette.background
     val colors = Theme.colors
     val editorFont = remember { CodeFont(listOf("Source Code Pro"), size = 13.5f, lineSpacing = 1.48f) }
@@ -211,6 +221,8 @@ private fun KotlPlayground(theme: CodeTheme) {
                 }
                 Button("Reset") {
                     focusManager.clearFocus()
+                    result = null
+                    runCount = 0
                     resetKey++
                 }
                 Spacer(Modifier.width(6.dp))

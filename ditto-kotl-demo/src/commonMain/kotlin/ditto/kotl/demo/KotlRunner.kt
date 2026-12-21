@@ -23,7 +23,8 @@ for (i in 0..<names.size) {
     println(greet(names[i], i + 1))
 }
 val squares = (1..5).map { it * it }
-println("Squares: ${'$'}{squares.joinToString(", ")}")"""
+println("Squares: ${'$'}{squares.joinToString(", ")}")
+"""
 
     private const val MAX_OUTPUT_CHARS = 65_536
     private val LIMITS = ExecutionLimits(steps = 200_000L, callDepth = 64)
