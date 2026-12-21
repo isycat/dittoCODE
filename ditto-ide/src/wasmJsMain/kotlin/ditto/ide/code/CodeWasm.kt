@@ -29,6 +29,7 @@ internal actual val KeyEvent.altGraph: Boolean get() = false
 internal actual val typesOnKeyDown: Boolean = true
 internal actual fun warn(message: String) = println("ditto.ide: $message")
 internal actual fun installSystemSpelling() = Unit
+internal actual val shaperUsesUtf8: Boolean = true
 actual val MatchGroup.span: IntRange get() = range
 
 internal actual fun maxHeapBytes(): Long = Long.MAX_VALUE

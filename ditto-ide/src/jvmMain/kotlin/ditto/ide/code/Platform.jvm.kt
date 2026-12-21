@@ -34,4 +34,5 @@ internal actual fun warn(message: String) {
 internal actual fun installSystemSpelling() {
     toolkit.ui.spell.SpellChecking.installSystem()
 }
+internal actual val shaperUsesUtf8: Boolean = false
 actual val MatchGroup.span: IntRange get() = range
