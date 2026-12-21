@@ -91,6 +91,7 @@ import ditto.commonmark.node.Node
 import ditto.commonmark.node.Paragraph
 import ditto.commonmark.node.SoftLineBreak
 import ditto.commonmark.node.SourceSpan
+import ditto.commonmark.node.Text as TextNode
 import toolkit.files.FilePath
 import kotlin.math.abs
 import kotlin.math.max
@@ -817,6 +818,7 @@ internal class LiveState(
             val from = (startOf(entry.node) ?: continue) + entry.shift
             val to = (endOf(entry.node) ?: continue) + entry.shift
             if (offset in from..to) return null
+            if (offset == to + 1 && trailingParagraph(entry.node)?.let { pendingHardBreak(it, entry.shift) } == true) return null
             if (to < offset) index++
         }
         val start = buffer.offsetOf(Place(caret.line, 0))
@@ -853,7 +855,12 @@ internal class LiveState(
         val out = HashSet<Node>()
         fun visit(n: Node) {
             val s = if (n is HardLineBreak || n is SoftLineBreak) endOf(n.previous) else startOf(n)
-            val e = if (n is HardLineBreak || n is SoftLineBreak) startOf(n.next) else endOf(n)
+            val rawE = if (n is HardLineBreak || n is SoftLineBreak) startOf(n.next) else endOf(n)
+            // A hard break's `\` or trailing spaces live on the previous line; stop at `\n` so a caret on the next
+            // line does not uncover markup on the line above.
+            val e = if (n is HardLineBreak && s != null && rawE != null) {
+                (s until rawE).firstOrNull { text.getOrNull(it + shift) == '\n' } ?: s
+            } else rawE
             if (s != null && e != null && carets.any { it in s..e }) out += n
             val paired = if (n is HtmlInline) listOf("kbd", "u").firstOrNull { n.literal.lowercase().let { tag -> tag == "<$it>" || tag.startsWith("<$it ") } } else null
             if (n is HtmlInline && paired != null) {
@@ -873,6 +880,37 @@ internal class LiveState(
         }
         visit(node)
         return out
+    }
+
+    /** Deepest trailing [Paragraph] inside [node], or null if [node] ends in another block. */
+    private fun trailingParagraph(node: Node): Paragraph? {
+        var cur: Node? = node
+        while (cur != null && cur !is Paragraph) cur = cur.lastChild
+        return cur
+    }
+
+    /**
+     * Whether [node] is a paragraph ending with an unescaped `\` followed by `\n` with a caret on that empty next line
+     * (e.g. just after Shift+Enter). CommonMark parses a trailing `\` before a blank line as literal text until the next
+     * line has content; rendering it as an in-progress hard break avoids flashing a literal `\` and a paragraph gap.
+     */
+    fun pendingHardBreak(node: Node, shift: Int): Boolean {
+        if (node !is Paragraph) return false
+        val last = node.lastChild as? TextNode ?: return false
+        if (!last.literal.endsWith('\\')) return false
+        val to = endOf(node) ?: return false
+        val rawTo = to + shift
+        if (rawTo <= 0 || rawTo >= text.length || text[rawTo] != '\n') return false
+        var slashes = 0
+        var k = rawTo - 1
+        while (k >= 0 && text[k] == '\\') {
+            slashes++
+            k--
+        }
+        if (slashes % 2 == 0) return false
+        val afterNl = rawTo + 1
+        if (afterNl < text.length && text[afterNl] != '\n') return false
+        return caretsAt(shift).any { it == to + 1 }
     }
 
     /** The furthest caret raw offset inside [from]..[limit], or [from] if none lies past [from]. */

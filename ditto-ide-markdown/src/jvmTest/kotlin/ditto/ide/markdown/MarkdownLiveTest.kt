@@ -959,6 +959,44 @@ class MarkdownLiveTest {
             assertEquals(false, view.showsSource(view.entries.first().node, 0))
         }
     }
+
+    @Test
+    fun hardLineBreakDoesNotUncoverBackslashWhenCaretIsOnTheNextLine() {
+        val text = "First line\\\nSecond line\n"
+        val (editor, scene) = live(text, text.indexOf("Second"), width = 600, height = 300)
+        scene.use {
+            val view = editor.rows as LiveState
+            val para = view.entries.first().node
+            val revealedAtNextLine = view.revealedIn(para, 0)
+            assertTrue(
+                revealedAtNextLine.none { it is ditto.commonmark.node.HardLineBreak },
+                "Caret at start of next line must not uncover HardLineBreak backslash: $revealedAtNextLine",
+            )
+            // Moving back onto the backslash's own line does reveal it so it can be edited.
+            editor.selectOne(Place(0, 10))
+            scene.frames(2)
+            assertTrue(
+                view.revealedIn(para, 0).any { it is ditto.commonmark.node.HardLineBreak },
+                "Caret touching backslash on its own line should reveal HardLineBreak",
+            )
+        }
+        // Pressing Shift+Enter at the end of a paragraph keeps the caret inside the paragraph without flashing `\` or a gap.
+        val (editor2, scene2) = live("Data is private.\n", "Data is private.".length, width = 600, height = 300)
+        scene2.use {
+            scene2.key(VK_ENTER, SHIFT_DOWN_MASK, char = '\n')
+            scene2.frames(2)
+            assertEquals("Data is private.\\\n\n", editor2.text)
+            assertEquals(Place(1, 0), editor2.primary.caret)
+            val view = editor2.rows as LiveState
+            val para = view.entries.first().node
+            assertTrue(view.pendingHardBreak(para, 0), "Trailing backslash + newline with caret on next line is a pending hard break")
+            assertEquals(null, view.gapAt(), "Pending hard break must not open a separate paragraph gap")
+            scene2.type("Next")
+            scene2.frames(2)
+            assertEquals("Data is private.\\\nNext\n", editor2.text)
+            assertTrue(view.revealedIn(view.entries.first().node, 0).none { it is ditto.commonmark.node.HardLineBreak })
+        }
+    }
 }
 
 /** The colour the test picture is cleared to, which no text or background here draws. */

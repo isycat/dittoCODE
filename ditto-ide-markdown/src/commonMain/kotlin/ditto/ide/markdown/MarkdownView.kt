@@ -1227,7 +1227,8 @@ private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: 
     val look = context.look
     val live = context.live
     val revealed by if (live == null) remember { mutableStateOf(emptySet<Node>()) } else remember(node, live.entry) { derivedStateOf { live.state.revealedIn(node, live.entry.shift) } }
-    val built = remember(node, look, revealed, marker, style.fontSize) { InlineBuilder(context, revealed, style.fontSize.value, marker).build(node) }
+    val pendingBreak by if (live == null) remember { mutableStateOf(false) } else remember(node, live.entry) { derivedStateOf { live.state.pendingHardBreak(node, live.entry.shift) } }
+    val built = remember(node, look, revealed, pendingBreak, marker, style.fontSize) { InlineBuilder(context, revealed, style.fontSize.value, marker, pendingBreak).build(node) }
     val leaf = live?.let { remember(node) { Leaf(it, node) } }
     if (leaf != null) {
         leaf.map = built.map
@@ -1595,7 +1596,13 @@ internal fun endOf(node: Node?): Int? = node?.sourceSpans?.lastOrNull()?.let { i
  * click handlers.
  */
 /** Builds a block's inline text, set at [size] pixels (a heading's own). */
-private class InlineBuilder(val context: RenderContext, private val revealed: Set<Node> = emptySet(), private val size: Float = context.look.fontSize, private val marker: Pair<Int, Int>? = null) {
+private class InlineBuilder(
+    val context: RenderContext,
+    private val revealed: Set<Node> = emptySet(),
+    private val size: Float = context.look.fontSize,
+    private val marker: Pair<Int, Int>? = null,
+    private val pendingBreak: Boolean = false,
+) {
     private val boxes = ArrayList<Triple<Int, Int, BoxKind>>()
     private val images = LinkedHashMap<String, ImageRef>()
     private val look = context.look
@@ -1732,17 +1739,27 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
                 val live = live
                 val from = startOf(node)
                 val to = endOf(node)
-                var trimmed = to ?: 0
-                if (live != null && node.next == null && from != null && to != null && shows(node) && !node.literal.endsWith(' ')) {
-                    while (trimmed > from && (live.source[trimmed - 1] == ' ' || live.source[trimmed - 1] == '\t')) trimmed--
-                }
-                if (live == null || from == null || to == null || trimmed == to) text(node.literal, node)
-                else {
+                if (live != null && pendingBreak && node.next == null && node.parent is Paragraph && from != null && to != null && to > from && node.literal.endsWith('\\')) {
+                    val body = node.literal.dropLast(1)
                     val start = length
-                    append(node.literal)
-                    map.addText(start, node.literal, live.source, from, trimmed, true)
-                    map.add(length, to - trimmed, trimmed, to - trimmed)
-                    append(live.source.subSequence(trimmed, to))
+                    append(body)
+                    map.addText(start, body, live.source, from, to - 1, true)
+                    val nlStart = length
+                    append('\n')
+                    stands(nlStart, 1, to, to + 1)
+                } else {
+                    var trimmed = to ?: 0
+                    if (live != null && node.next == null && from != null && to != null && shows(node) && !node.literal.endsWith(' ')) {
+                        while (trimmed > from && (live.source[trimmed - 1] == ' ' || live.source[trimmed - 1] == '\t')) trimmed--
+                    }
+                    if (live == null || from == null || to == null || trimmed == to) text(node.literal, node)
+                    else {
+                        val start = length
+                        append(node.literal)
+                        map.addText(start, node.literal, live.source, from, trimmed, true)
+                        map.add(length, to - trimmed, trimmed, to - trimmed)
+                        append(live.source.subSequence(trimmed, to))
+                    }
                 }
             }
             is SoftLineBreak -> {
