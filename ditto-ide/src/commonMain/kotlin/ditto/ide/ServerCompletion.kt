@@ -36,7 +36,7 @@ import toolkit.ui.EditorPopup
  */
 class ServerCompletion(private val editor: CodeEditor, private val document: CodeDocument, private val scope: CoroutineScope, private val server: () -> LanguageServerClient?) {
     /** Completion open at the caret: the offers that match the word, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<ditto.ide.lsp.Completion>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    class Open(val offers: List<ditto.ide.lsp.Completion>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val asked: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -64,7 +64,7 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
             val offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
             if (editor.revision != revision || editor.primary.caret != caret) return@launch
             val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
-            open = if (offers.isEmpty()) null else Open(offers, Place(caret.line, start), revision, caret, chosen)
+            open = if (offers.isEmpty()) null else Open(offers, Place(caret.line, start), revision, caret, chosen, asked)
         }.also { asking = it }
     }
 
@@ -131,7 +131,10 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
             val now = open ?: return@collect
             if (now.revision == revision && now.caret == primary.caret && primary.empty) return@collect
             val caret = primary.caret
-            if (primary.empty && editor.selections.size == 1 && caret.line == now.starts.line && caret.column >= now.starts.column && revision != now.revision) offer(asked = true) else close()
+            if (primary.empty && editor.selections.size == 1 && caret.line == now.starts.line && caret.column >= now.starts.column && revision != now.revision) {
+                val shrankToStart = caret.column == now.starts.column && now.caret.column > now.starts.column
+                if (shrankToStart) offer(asked = false) else offer(asked = now.asked)
+            } else close()
         }
     }
 
@@ -150,15 +153,15 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
         val now = open
         if (now != null) {
-            val step = when (event.key) {
-                Key.DirectionDown -> 1
-                Key.DirectionUp -> -1
-                Key.PageDown -> COMPLETION_ROWS
-                Key.PageUp -> -COMPLETION_ROWS
-                else -> 0
+            val nextChosen = when (event.key) {
+                Key.DirectionDown -> (now.chosen + 1) % now.offers.size
+                Key.DirectionUp -> (now.chosen - 1 + now.offers.size) % now.offers.size
+                Key.PageDown -> (now.chosen + COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                Key.PageUp -> (now.chosen - COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                else -> -1
             }
-            if (step != 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
+            if (nextChosen >= 0) {
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked)
                 return true
             }
             when (event.key) {

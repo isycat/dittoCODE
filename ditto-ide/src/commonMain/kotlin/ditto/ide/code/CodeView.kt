@@ -4,6 +4,7 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.atomicfu.locks.SynchronizedObject
 import ditto.ide.Bundled
 import toolkit.ui.wheelLines
+import toolkit.ui.wheelNotches
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1415,7 +1416,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 PointerEventType.Scroll -> {
                     dismissTouchUi()
                     ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
-                    val delta = change.scrollDelta
+                    val delta = event.wheelNotches()
                     // As many lines a notch as the system scrolls, a page where it turns a notch into one.
                     val page = (viewHeight / lineHeight).coerceAtLeast(1f)
                     val down = event.wheelLines(delta.y, page) * lineHeight

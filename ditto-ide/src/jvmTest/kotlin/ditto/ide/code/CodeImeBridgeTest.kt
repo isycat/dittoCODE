@@ -99,4 +99,51 @@ class CodeImeBridgeTest {
         bridge.applyCommands(listOf(DeleteSurroundingTextCommand(2, 1)))
         assertEquals("abcef", editor.text)
     }
+
+    @Test
+    fun finalBlankLineTypingDoesNotJumpToPreviousLine() {
+        val editor = CodeEditor("println(1)\n", KotlinLanguage)
+        editor.selectOne(Place(1, 0))
+        val bridge = CodeImeBridge(editor) {}
+
+        // Trailing newline exposes a space sentinel strictly after the selection so contenteditable keeps line 2.
+        val tfv = bridge.textFieldValue()
+        assertEquals("println(1)\n ", tfv.text)
+        assertEquals(11, tfv.selection.start)
+        assertEquals(11, tfv.selection.end)
+
+        // Even if the browser reports a collapsed offset clamped onto line 0 (10, 10), typing stays on line 1.
+        bridge.applyCommands(listOf(SetSelectionCommand(10, 10), CommitTextCommand("x", 1)))
+        assertEquals("println(1)\nx", editor.text)
+        assertEquals(Place(1, 1), editor.primary.caret)
+    }
+
+    @Test
+    fun chromeSingleCharBackspaceDeletesPairedBrackets() {
+        val editor = CodeEditor("println()", KotlinLanguage)
+        editor.selectOne(Place(0, 8))
+        val bridge = CodeImeBridge(editor) {}
+
+        bridge.textFieldValue()
+        bridge.applyCommands(listOf(SetSelectionCommand(7, 8), BackspaceCommand()))
+        assertEquals("println", editor.text)
+        assertEquals(Place(0, 7), editor.primary.caret)
+    }
+
+    @Test
+    fun singleCharTypingOverSelectionWrapsWithBracketsOrQuotes() {
+        val editor = CodeEditor("hello", KotlinLanguage)
+        editor.selectOne(Place(0, 0), Place(0, 5))
+        val bridge = CodeImeBridge(editor) {}
+
+        bridge.textFieldValue()
+        bridge.applyCommands(listOf(SetSelectionCommand(0, 5), CommitTextCommand("(", 1)))
+        assertEquals("(hello)", editor.text)
+        assertEquals(Place(0, 1), editor.primary.anchor)
+        assertEquals(Place(0, 6), editor.primary.caret)
+
+        bridge.textFieldValue()
+        bridge.applyCommands(listOf(SetSelectionCommand(1, 6), CommitTextCommand("\"", 1)))
+        assertEquals("(\"hello\")", editor.text)
+    }
 }

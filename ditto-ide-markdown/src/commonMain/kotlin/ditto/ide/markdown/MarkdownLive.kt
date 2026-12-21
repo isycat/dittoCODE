@@ -3,6 +3,7 @@ package ditto.ide.markdown
 import toolkit.ui.middleButtonAutoScroll
 import toolkit.text.loc
 import toolkit.ui.wheelLines
+import toolkit.ui.wheelNotches
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -1282,7 +1283,7 @@ internal class LiveState(
                     ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     // As many lines a notch as the system scrolls, a page where it turns a notch into one.
                     val page = (list.layoutInfo.viewportSize.height / lineHeight).coerceAtLeast(1f)
-                    list.dispatchRawDelta(event.wheelLines(change.scrollDelta.y, page) * lineHeight)
+                    list.dispatchRawDelta(event.wheelLines(event.wheelNotches().y, page) * lineHeight)
                     change.consume()
                     // The text moved under a pointer that did not: what it is on now, after the layout.
                     this@LiveState.scope.launch { withFrameNanos { }; hovering(pointerAt) }

@@ -26,7 +26,7 @@ object CodeActions {
         return editor.replaceEach(EditKind.TYPING) { selection ->
             val opening = single?.let { opens(pairs, it) }
             when {
-                single != null && !selection.empty && single in language.surrounds -> {
+                single != null && !selection.empty && (single in language.surrounds || single in language.quotes) -> {
                     val inner = editor.selected(selection)
                     Replacement(selection.start, selection.end, single + inner + single, caretAt = 1 + inner.length, selectFrom = 1)
                 }
@@ -595,6 +595,19 @@ object CodeActions {
         return next.isWhitespace() || closes(pairs, next) || next == ',' || next == ';'
     }
 
+    /** Whether a span's code is a comment's or a string's, where quotes do not auto-pair. */
+    private fun isQuiet(editor: CodeEditor, code: Int): Boolean {
+        (editor.highlighter.lexer as? StyledLexer)?.let { return it.quiet(code) }
+        fun quietKey(key: HighlightKey): Boolean =
+            key === DefaultKeys.STRING || key === DefaultKeys.LINE_COMMENT || key === DefaultKeys.BLOCK_COMMENT || key === DefaultKeys.DOC_COMMENT
+        var key: HighlightKey? = HighlightKey.byId(code)
+        while (key != null) {
+            if (quietKey(key) || key.layers?.any { layer -> generateSequence(layer) { it.fallback }.any(::quietKey) } == true) return true
+            key = key.fallback
+        }
+        return false
+    }
+
     /** Whether a quote typed at [place] gets its closing one: not after a name, nor inside a string or a comment. */
     private fun quotePairs(editor: CodeEditor, place: Place, quote: Char): Boolean {
         val buffer = editor.buffer
@@ -605,7 +618,7 @@ object CodeActions {
         val tokens = editor.highlighter.tokens(place.line)
         var i = 0
         while (i < tokens.size) {
-            if (place.column > tokens[i] && place.column < tokens[i + 1]) return false
+            if (place.column > tokens[i] && place.column < tokens[i + 1] && isQuiet(editor, tokens[i + 2])) return false
             i += 3
         }
         return true

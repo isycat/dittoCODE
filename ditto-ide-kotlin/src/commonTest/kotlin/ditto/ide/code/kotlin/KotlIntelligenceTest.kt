@@ -38,6 +38,14 @@ class KotlIntelligenceTest {
     }
 
     @Test
+    fun missingClosingParenWithTrailingBlankLinesMarksCodeLineNotBlankLine() {
+        val code = "val squares = (1..5).map { it * it }\nprintln(\"Squares: \${squares.joinToString(\", \")}\"\n\n"
+        val errs = intel.diagnose(code)
+        assertTrue(errs.isNotEmpty(), "Expected syntax diagnostic for missing ')'")
+        assertEquals(1, errs.first().start.line, "Diagnostic should land on the println line, not the trailing blank line: $errs")
+    }
+
+    @Test
     fun topLevelCompletionOffersStdlibAndBufferSymbols() {
         val code = """
             fun greet(name: String): String = "Hi ${'$'}name"

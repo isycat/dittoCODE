@@ -75,12 +75,15 @@ internal class CodeImeBridge(
         windowBase = base
         windowEnd = end
 
-        val windowText = if (base == 0 && end == total) editor.text else buffer.text(buffer.placeOf(base), buffer.placeOf(end))
-        val selStart = (anchorOff - base).coerceIn(0, windowText.length)
-        val selEnd = (caretOff - base).coerceIn(0, windowText.length)
+        val rawWindowText = if (base == 0 && end == total) editor.text else buffer.text(buffer.placeOf(base), buffer.placeOf(end))
+        // HTML contenteditable collapses a trailing newline at the end of a text node, pulling the caret onto the
+        // previous line. Keep a trailing space strictly after the exposed selection so the final empty line survives.
+        val windowText = if (rawWindowText.endsWith('\n')) "$rawWindowText " else rawWindowText
+        val selStart = (anchorOff - base).coerceIn(0, rawWindowText.length)
+        val selEnd = (caretOff - base).coerceIn(0, rawWindowText.length)
         val comp = composingRange?.let { (cStart, cEnd) ->
-            val a = (buffer.offsetOf(cStart) - base).coerceIn(0, windowText.length)
-            val b = (buffer.offsetOf(cEnd) - base).coerceIn(0, windowText.length)
+            val a = (buffer.offsetOf(cStart) - base).coerceIn(0, rawWindowText.length)
+            val b = (buffer.offsetOf(cEnd) - base).coerceIn(0, rawWindowText.length)
             if (b > a) TextRange(a, b) else null
         }
         return TextFieldValue(text = windowText, selection = TextRange(selStart, selEnd), composition = comp)
@@ -204,6 +207,18 @@ internal class CodeImeBridge(
         val activeComp = composingRange
         composingRange = null
 
+        // Single non-newline character typed directly (outside IME composition and not replacing a different browser range):
+        // route through CodeActions.type so bracket/quote auto-pairing, step-over, and selection wrapping all work.
+        val isDirectSingleChar = activeComp == null && text.length == 1 && text[0] != '\n' &&
+            (targetRange == null || targetRange.first == targetRange.second ||
+                (!editor.primary.empty && targetRange.first == editor.primary.start && targetRange.second == editor.primary.end))
+        if (isDirectSingleChar) {
+            editor.lastAction = null
+            CodeActions.type(editor, text)
+            onTyped(text)
+            return
+        }
+
         // If replacing an active composition or a non-empty browser target/selection range (e.g. mobile autocomplete
         // replacing "pri" -> "println"), replace directly without bracket/quote auto-pairing.
         val replacingRange: Pair<Place, Place>? = when {
@@ -228,20 +243,9 @@ internal class CodeImeBridge(
             return
         }
 
-        // No active composition and no range replacement: pin caret to browser's authoritative collapsed target if given.
-        if (targetRange != null) {
-            editor.selectOne(targetRange.first)
-        }
-
+        // Do not overwrite editor.primary with a collapsed browser targetRange: contenteditable can report stale or
+        // trailing-newline-clamped offsets, whereas CodeEditor.primary is authoritative.
         if (text.isEmpty()) return
-
-        // Single non-newline character typed directly: use CodeActions.type for auto-pairing and closing-pair step-over.
-        if (text.length == 1 && text[0] != '\n') {
-            editor.lastAction = null
-            CodeActions.type(editor, text)
-            onTyped(text)
-            return
-        }
 
         // Multi-character commit (paste, voice input, swipe-typed word, or newline): insert directly without mangling pairs.
         commitLines(text, allowAutoPair = false)
@@ -289,14 +293,18 @@ internal class CodeImeBridge(
             composingRange = null
         }
 
-        if (targetRange != null) {
-            if (targetRange.first != targetRange.second) {
-                // Browser gave the exact range to delete (e.g. deleteWordBackward or non-empty selection).
+        if (targetRange != null && targetRange.first != targetRange.second) {
+            val fromOff = editor.buffer.offsetOf(targetRange.first)
+            val toOff = editor.buffer.offsetOf(targetRange.second)
+            val span = toOff - fromOff
+            val singleCharAtCaret = editor.primary.empty && targetRange.second == editor.primary.caret && span in 1..2
+            // Browser deleteContentBackward sends a 1-char targetRange [caret-1, caret] for plain Backspace:
+            // let CodeActions.backspace handle paired bracket/quote deletion and indent stops.
+            // Only bypass CodeActions.backspace for wider ranges (e.g. mobile deleteWordBackward).
+            if (!singleCharAtCaret && editor.primary.empty) {
                 editor.replaceDirect(targetRange.first, targetRange.second, "", 1)
                 return
             }
-            // Collapsed range pins caret position before backspace.
-            editor.selectOne(targetRange.first)
         }
         CodeActions.backspace(editor, word = false)
     }

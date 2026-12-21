@@ -649,9 +649,21 @@ class KotlIntelligence(
 
     private fun markFromPosition(text: String, pos: SourcePosition, message: String): CodeMark {
         val lines = text.split('\n')
-        val lineIdx = (pos.lineNum - 1).coerceIn(0, maxOf(0, lines.lastIndex))
-        val lineText = lines.getOrElse(lineIdx) { "" }
-        val col = (pos.col - 1).coerceIn(0, lineText.length)
+        var lineIdx = (pos.lineNum - 1).coerceIn(0, maxOf(0, lines.lastIndex))
+        var lineText = lines.getOrElse(lineIdx) { "" }
+        var col = (pos.col - 1).coerceIn(0, lineText.length)
+        val trimmed = message.trim()
+        // When the parser skips trailing blank lines or starts the next line before noticing a missing delimiter
+        // (e.g. `Expected ',' or ')'` at EOF after blank lines), anchor the mark at the end of the preceding code line.
+        if (lineIdx > 0 && (lineText.isBlank() || (trimmed.startsWith("Expected ") && lineText.substring(0, col).isBlank()))) {
+            var prev = lineIdx - 1
+            while (prev > 0 && lines[prev].isBlank()) prev--
+            if (lines[prev].isNotBlank()) {
+                lineIdx = prev
+                lineText = lines[prev]
+                col = lineText.length
+            }
+        }
         var endCol = col
         if (endCol < lineText.length) {
             if (isWordChar(lineText[endCol])) {
@@ -665,7 +677,7 @@ class KotlIntelligence(
             start = Place(lineIdx, startCol),
             end = Place(lineIdx, maxOf(startCol + 1, endCol).coerceAtMost(lineText.length)),
             error = true,
-            message = message.trim(),
+            message = trimmed,
         )
     }
 

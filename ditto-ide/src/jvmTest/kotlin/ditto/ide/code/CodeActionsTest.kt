@@ -117,6 +117,19 @@ class CodeActionsTest {
     }
 
     @Test
+    fun quotesAutoPairInsideEmptyBracketsButNotInsideStringsOrComments() {
+        val quote: (CodeEditor) -> Unit = { CodeActions.type(it, "\"") }
+        check("println(|)", "println(\"|\")", KotlinLanguage, quote)
+        val indexed = CodeEditor("list[]", KotlinLanguage).apply { selectOne(Place(0, 5)) }
+        CodeActions.type(indexed, "\"")
+        assertEquals("list[\"\"]", indexed.text)
+        assertEquals(Place(0, 6), indexed.primary.caret)
+        check("run {|}", "run {\"|\"}", KotlinLanguage, quote)
+        check("val s = \"hello (|)\"", "val s = \"hello (\"|)\"", KotlinLanguage, quote)
+        check("// comment (|)", "// comment (\"|)", KotlinLanguage, quote)
+    }
+
+    @Test
     fun lineCommandsDoEachLineOnceHoweverManyCaretsStandOnIt() {
         check("a|b|\nc", "c\na|b|") { CodeActions.moveLines(it, down = true) }
         check("a\nb|c|", "b|c|\na") { CodeActions.moveLines(it, down = false) }

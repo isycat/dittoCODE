@@ -96,15 +96,15 @@ class WordCompletion(
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
         val now = open
         if (now != null) {
-            val step = when (event.key) {
-                Key.DirectionDown -> 1
-                Key.DirectionUp -> -1
-                Key.PageDown -> COMPLETION_ROWS
-                Key.PageUp -> -COMPLETION_ROWS
-                else -> 0
+            val nextChosen = when (event.key) {
+                Key.DirectionDown -> (now.chosen + 1) % now.offers.size
+                Key.DirectionUp -> (now.chosen - 1 + now.offers.size) % now.offers.size
+                Key.PageDown -> (now.chosen + COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                Key.PageUp -> (now.chosen - COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                else -> -1
             }
-            if (step != 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
+            if (nextChosen >= 0) {
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen)
                 return true
             }
             when (event.key) {

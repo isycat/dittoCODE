@@ -38,7 +38,7 @@ import ditto.ide.code.kotlin.KotlinAnalyses
  */
 class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope) {
     /** Completion open at the caret: its offers, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<KotlinOffer>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    class Open(val offers: List<KotlinOffer>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val asked: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -79,7 +79,7 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
             if (editor.revision != revision || editor.primary.caret != caret) return@launch
             // The chosen offer stays chosen where it is still offered.
             val chosen = open?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 } ?: 0
-            open = if (offers.isEmpty()) null else Open(offers, editor.buffer.placeOf(start), revision, caret, chosen)
+            open = if (offers.isEmpty()) null else Open(offers, editor.buffer.placeOf(start), revision, caret, chosen, asked)
         }.also { asking = it }
     }
 
@@ -113,7 +113,10 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
             if (now.revision == revision && now.caret == primary.caret && primary.empty) return@collect
             val caret = primary.caret
             // The list stays while the word is typed, until offers for it come; it closes once the caret leaves the word.
-            if (primary.empty && editor.selections.size == 1 && caret.line == now.starts.line && caret.column >= now.starts.column && revision != now.revision) offer(asked = true) else close()
+            if (primary.empty && editor.selections.size == 1 && caret.line == now.starts.line && caret.column >= now.starts.column && revision != now.revision) {
+                val shrankToStart = caret.column == now.starts.column && now.caret.column > now.starts.column
+                if (shrankToStart) offer(asked = false) else offer(asked = now.asked)
+            } else close()
         }
     }
 
@@ -132,15 +135,15 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
         val now = open
         if (now != null) {
-            val step = when (event.key) {
-                Key.DirectionDown -> 1
-                Key.DirectionUp -> -1
-                Key.PageDown -> COMPLETION_ROWS
-                Key.PageUp -> -COMPLETION_ROWS
-                else -> 0
+            val nextChosen = when (event.key) {
+                Key.DirectionDown -> (now.chosen + 1) % now.offers.size
+                Key.DirectionUp -> (now.chosen - 1 + now.offers.size) % now.offers.size
+                Key.PageDown -> (now.chosen + COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                Key.PageUp -> (now.chosen - COMPLETION_ROWS).coerceIn(0, now.offers.lastIndex)
+                else -> -1
             }
-            if (step != 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, (now.chosen + step).coerceIn(0, now.offers.lastIndex))
+            if (nextChosen >= 0) {
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked)
                 return true
             }
             when (event.key) {

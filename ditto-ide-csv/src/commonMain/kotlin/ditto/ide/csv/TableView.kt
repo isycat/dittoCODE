@@ -85,6 +85,7 @@ import toolkit.ui.WindowPlace
 import toolkit.ui.widgetPlatform
 import toolkit.ui.windowPlace
 import toolkit.ui.wheelLines
+import toolkit.ui.wheelNotches
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -304,7 +305,7 @@ fun TableView(
                             val shown = currentLayout(state, faces, pad, density)
                             when (event.type) {
                                 PointerEventType.Scroll -> {
-                                    val delta = change.scrollDelta
+                                    val delta = event.wheelNotches()
                                     val page = (bodyHeight / shown.rowHeight).coerceAtLeast(1f)
                                     val down = event.wheelLines(delta.y, page) * shown.rowHeight
                                     val across = event.wheelLines(delta.x, page) * shown.rowHeight

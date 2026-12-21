@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.TextEditorState
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.js.JsAny
 import kotlin.js.JsString
 import kotlin.js.Promise
 import kotlin.js.js
@@ -78,12 +79,16 @@ private class CodeTextInputNode(
     private var fieldRectInRoot: () -> Rect?,
 ) : Modifier.Node(), PlatformTextInputModifierNode {
     private var sessionJob: Job? = null
+    private var domGuards: JsAny? = null
 
     override fun onAttach() {
+        domGuards = installEditorDomGuards { focused }
         syncSession(restart = false)
     }
 
     override fun onDetach() {
+        domGuards?.let(::removeEditorDomGuards)
+        domGuards = null
         stopSession()
     }
 
@@ -170,6 +175,47 @@ private class CodeTextInputNode(
         }
     }
 }
+
+private fun installEditorDomGuards(isFocused: () -> Boolean): JsAny? = js(
+    """(function(isFocused) {
+        if (typeof window === 'undefined') return null;
+        var onMouseDown = function(e) {
+            if (e.button === 1) {
+                e.preventDefault();
+            }
+        };
+        var onKeyDown = function(e) {
+            if (!isFocused() || e.isComposing) return;
+            var k = e.key;
+            var mod = e.ctrlKey || e.metaKey;
+            var nav = k === 'Home' || k === 'End' || k === 'PageUp' || k === 'PageDown' ||
+                k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight' ||
+                k === 'Escape' || k === 'Tab' || k === 'Delete' || k === 'Insert';
+            var lower = typeof k === 'string' ? k.toLowerCase() : '';
+            var shortcut = mod && !e.altKey && (
+                lower === 'z' || lower === 'y' || lower === 'a' || lower === 'd' ||
+                lower === 'f' || lower === 'h' || lower === 's' || lower === '/' ||
+                k === ' ' || k === 'Enter' || k === 'Backspace' || k === 'Delete' ||
+                k === '[' || k === ']'
+            );
+            if (nav || shortcut) {
+                e.preventDefault();
+            }
+        };
+        window.addEventListener('mousedown', onMouseDown, { capture: true });
+        window.addEventListener('keydown', onKeyDown, { capture: true });
+        return { onMouseDown: onMouseDown, onKeyDown: onKeyDown };
+    })(isFocused)""",
+)
+
+private fun removeEditorDomGuards(handle: JsAny): Unit = js(
+    """{
+        if (typeof window !== 'undefined' && handle) {
+            window.removeEventListener('mousedown', handle.onMouseDown, { capture: true });
+            window.removeEventListener('keydown', handle.onKeyDown, { capture: true });
+        }
+    }""",
+)
 
 private fun browserWriteClipboard(text: String): Unit = js(
     """{
