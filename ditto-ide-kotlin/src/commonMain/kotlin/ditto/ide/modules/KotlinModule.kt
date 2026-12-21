@@ -1,6 +1,8 @@
 package ditto.ide.modules
 
 import toolkit.text.SourceText
+import ditto.ide.CodeIntelligence
+import ditto.ide.CodeIntelligenceAnalysis
 import ditto.ide.LanguageSetting
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
@@ -12,11 +14,15 @@ import ditto.ide.code.CodeFormat
 import ditto.ide.code.FormatterNames
 import ditto.ide.code.Language
 import ditto.ide.code.jvmFormatter
+import ditto.ide.code.kotlin.KotlIntelligence
 import ditto.ide.code.languages.KotlinLanguage
 import kotlinx.coroutines.CoroutineScope
 
-/** Kotlin: analysed by Kotlin's compiler, formatted by ktlint, both in the JVM part. */
+/** Kotlin: analysed by Kotlin's compiler, formatted by ktlint, both in the JVM part; kotl analysed in-process everywhere. */
 object KotlinModule : LanguageModule(KotlinLanguage) {
+    /** Multiplatform in-process intelligence for `.kotl` / Kotlin-subset scripts (runs on Wasm, Native, and JVM). */
+    val kotlIntelligence: CodeIntelligence by lazy { KotlIntelligence() }
+
     override val formatting: SourceText get() = "Formatted with ktlint, the Kotlin standard formatter: its own style unless an .editorconfig above the file says otherwise"
     override val settings: List<LanguageSetting<*>> get() = listOf(ditto.ide.IntroduceVariableChoices.WITH_VAR, ditto.ide.IntroduceVariableChoices.WITH_TYPE)
     override fun formatter(language: Language): CodeFormat.Formatter? = jvmFormatter(language, FormatterNames.KTLINT)
@@ -28,6 +34,7 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
 
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
         KotlinDocumentAnalysis.create(document, documents, scope, marks)
+            ?: CodeIntelligenceAnalysis(KotlIntelligence(document.name), document.editor, marks)
 }
 
 class KotlinModules : ditto.ide.LanguageModules {
