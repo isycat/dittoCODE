@@ -26,6 +26,12 @@ internal actual fun systemTrash(path: FilePath): Boolean = toolkit.shell.moveToT
 
 internal actual val productId: String get() = toolkit.files.Product.id
 
+internal actual fun gitIgnoreOf(dir: FilePath): toolkit.files.GitIgnore? =
+    kotlinx.coroutines.runBlocking { toolkit.files.GitIgnore.of(dir) }
+
+internal actual fun gitFilterWithin(visibility: toolkit.ui.FileVisibility, ignore: toolkit.files.GitIgnore?, within: FilePath): (name: String, directory: Boolean) -> Boolean =
+    kotlinx.coroutines.runBlocking { visibility.filter(ignore).within(within) }
+
 // A native program has one window: the dialog is a layer of it, as the host frame's own (LayerWindows).
 @Composable
 internal actual fun ModuleDialog(title: String, onClose: () -> Unit, onPreviewKey: (KeyEvent) -> Boolean, content: @Composable (Modifier) -> Unit) {

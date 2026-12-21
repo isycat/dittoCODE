@@ -89,7 +89,6 @@ import ditto.ide.Disk
 import ditto.ide.WebFetch
 import ditto.ide.WeakKeyMap
 import ditto.ide.getOrPut
-import kotlinx.coroutines.IO
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import org.jetbrains.skia.AnimationDisposalMode
@@ -1513,7 +1512,7 @@ internal object Pictures {
     suspend fun read(ref: ImageRef): Picture? {
         val key: Any = ref.path ?: ref.url ?: return null
         lookup(key)?.let { return it }
-        val picture = withContext(Dispatchers.IO) {
+        val picture = withContext(ditto.ide.ioDispatcher) {
             runCatching {
                 val bytes = (if (ref.path != null) Disk.bytes(ref.path) else WebFetch.bytes(ref.url!!)) ?: return@runCatching null
                 Picture.decode(bytes)

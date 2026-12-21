@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlin.coroutines.CoroutineContext
 
-internal actual val ioDispatcher: CoroutineDispatcher get() = Dispatchers.IO
+actual val ioDispatcher: CoroutineDispatcher get() = Dispatchers.IO
 
 internal actual fun <T> runBlockingDesktop(
     context: CoroutineContext,

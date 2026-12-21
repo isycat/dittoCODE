@@ -24,6 +24,12 @@ internal expect fun systemTrash(path: FilePath): Boolean
 /** The id of the program the module runs in (`dittocode`), whose directory in a project is its own: dimmed in the files. */
 internal expect val productId: String
 
+/** Reads git's ignore rules for [dir] on desktop runtimes; null in single-threaded browsers. */
+internal expect fun gitIgnoreOf(dir: FilePath): toolkit.files.GitIgnore?
+
+/** Returns the per-entry git-ignore predicate for [within] under [visibility] and [ignore]. */
+internal expect fun gitFilterWithin(visibility: toolkit.ui.FileVisibility, ignore: toolkit.files.GitIgnore?, within: FilePath): (name: String, directory: Boolean) -> Boolean
+
 /**
  * What the file tree shows of the directory [dir]: dotfiles, git-ignored files, and naturally ignored build/framework
  * directories hidden, each until the person shows it from the eye's menu ([Menu]), one choice for every file panel,
@@ -37,7 +43,7 @@ internal class TreeVisibility(
     private val natural = NaturalIgnores(dir)
 
     // git's rules for the work tree holding the directory, read once as the tree opens it (the rows are made as it draws).
-    private val ignore = kotlinx.coroutines.runBlocking { toolkit.files.GitIgnore.of(dir) }
+    private val ignore = gitIgnoreOf(dir)
 
     /** The choice as it stands, read as state: what the rows are remembered by. */
     val choice: Any get() = Triple(visibility.dotfiles, visibility.ignored, naturalVisibility.shown)
@@ -51,7 +57,7 @@ internal class TreeVisibility(
         val showDotfiles = visibility.dotfiles
         val showNatural = naturalVisibility.shown
         val insideNatural = natural.isWithinIgnored(within)
-        val gitFilter = kotlinx.coroutines.runBlocking { visibility.filter(ignore).within(within) }
+        val gitFilter = gitFilterWithin(visibility, ignore, within)
         return { name, directory ->
             if (name.startsWith(".") && !showDotfiles) {
                 false

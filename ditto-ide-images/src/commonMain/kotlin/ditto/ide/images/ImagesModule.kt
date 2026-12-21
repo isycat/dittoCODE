@@ -28,7 +28,6 @@ import ditto.ide.code.CodeThemes
 import ditto.ide.pictures.Picture
 import ditto.ide.pictures.playing
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import toolkit.files.FilePath
 import toolkit.text.SourceText
@@ -75,7 +74,7 @@ class ImageDocument(override val file: FilePath, val picture: Picture) : EditorD
     companion object {
         /** The picture in [file], read off the interface's thread; throws IllegalArgumentException, saying why, where it is none. */
         suspend fun read(file: FilePath): ImageDocument {
-            val bytes = withContext(Dispatchers.IO) { Disk.bytes(file) } ?: throw IllegalArgumentException("{file} does not read".loc("file" to file.name))
+            val bytes = withContext(ditto.ide.ioDispatcher) { Disk.bytes(file) } ?: throw IllegalArgumentException("{file} does not read".loc("file" to file.name))
             val picture = withContext(Dispatchers.Default) { runCatching { Picture.decode(bytes) }.getOrNull() }
                 ?: throw IllegalArgumentException("{file} is not a picture this program reads".loc("file" to file.name))
             return ImageDocument(file, picture)
