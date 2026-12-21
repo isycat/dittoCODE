@@ -47,7 +47,9 @@ import ditto.ide.LanguageModule
 import ditto.ide.WasmBundled
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeFont
+import ditto.ide.code.CodeTheme
 import ditto.ide.code.CodeThemes
+import ditto.ide.code.JetBrainsSchemes
 import ditto.ide.code.Themes
 import ditto.ide.code.kotlin.KotlIntelligence
 import ditto.ide.code.languages.KotlinLanguage
@@ -80,6 +82,17 @@ private val FONT_FILES = listOf(
     "SourceCodePro-BoldIt.ttf",
 )
 
+private val THEME_FILES = listOf(
+    "themes/isycat.icls",
+    "schemes/Darcula.xml",
+    "schemes/Darcula_Kotlin.xml",
+    "schemes/IntelliJComposeColorSchemeDarcula.xml",
+    "schemes/YAMLDarcula.xml",
+    "schemes/MarkdownDarcula.xml",
+    "schemes/MarkdownDefault.xml",
+    "schemes/RustDarcula.xml",
+)
+
 private suspend fun fetchBytes(url: String): ByteArray? = runCatching {
     val response: Response = window.fetch(url).await()
     if (!response.ok) return null
@@ -93,12 +106,26 @@ fun main() {
     val body = checkNotNull(document.body) { "No document body" }
     ComposeViewport(body) {
         var ready by remember { mutableStateOf(false) }
+        var isycatTheme by remember { mutableStateOf(Themes.DITTO_DARK) }
 
         LaunchedEffect(Unit) {
             for (file in FONT_FILES) {
                 fetchBytes("fonts/$file")?.let { WasmBundled.put("fonts/$file", it) }
             }
+            for (file in THEME_FILES) {
+                fetchBytes(file)?.let { WasmBundled.put(file, it) }
+            }
             CodeThemes.chooseFont("Source Code Pro")
+            runCatching {
+                val icls = WasmBundled.get("themes/isycat.icls")?.decodeToString()
+                if (icls != null) {
+                    JetBrainsSchemes.load(
+                        icls,
+                        "isycat.icls",
+                        CodeFont(listOf("Source Code Pro"), size = 13.5f, lineSpacing = 1.48f),
+                    )
+                } else null
+            }.getOrNull()?.let { isycatTheme = it }
             ready = true
             document.getElementById("loading")?.classList?.add("done")
         }
@@ -106,7 +133,7 @@ fun main() {
         CompositionLocalProvider(LocalColors provides DEMO_COLORS) {
             EditorTheme {
                 if (ready) {
-                    KotlPlayground()
+                    KotlPlayground(isycatTheme)
                 } else {
                     Box(Modifier.fillMaxSize().background(Color(0xFF14131A)))
                 }
@@ -116,7 +143,7 @@ fun main() {
 }
 
 @Composable
-private fun KotlPlayground() {
+private fun KotlPlayground(theme: CodeTheme) {
     var resetKey by remember { mutableStateOf(0) }
     val editor = remember(resetKey) {
         CodeEditor(KotlRunner.DEFAULT_CODE, KotlinLanguage)
@@ -142,7 +169,6 @@ private fun KotlPlayground() {
         runCount++
     }
 
-    val theme = Themes.DITTO_DARK
     val codeBg = theme.palette.background
     val colors = Theme.colors
     val editorFont = remember { CodeFont(listOf("Source Code Pro"), size = 13.5f, lineSpacing = 1.48f) }

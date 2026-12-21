@@ -46,7 +46,7 @@ abstract class DemoArchives @Inject constructor(val operations: ArchiveOperation
 
 // Unpack Skiko's wasm runtime + Toolkit Symbols font via a static helper so configuration cache does not capture the script.
 object DemoBundles {
-    fun configure(project: Project, skikoVersion: String, hostVersion: String, ideFontsDir: java.io.File) = with(project) {
+    fun configure(project: Project, skikoVersion: String, hostVersion: String, ideResourcesDir: java.io.File) = with(project) {
         val wasmSkiko = configurations.create("wasmSkiko") {
             isCanBeConsumed = false
             isTransitive = false
@@ -67,9 +67,25 @@ object DemoBundles {
 
         val symbolsFontTree = files(symbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile).matching { include("fonts/toolkit-symbols.ttf") } } })
         tasks.named<ProcessResources>("wasmJsProcessResources") {
-            from(ideFontsDir) {
+            from(ideResourcesDir.resolve("fonts")) {
                 include("SourceCodePro-Regular.ttf", "SourceCodePro-Bold.ttf", "SourceCodePro-It.ttf", "SourceCodePro-BoldIt.ttf")
                 into("fonts")
+            }
+            from(ideResourcesDir.resolve("themes")) {
+                include("isycat.icls")
+                into("themes")
+            }
+            from(ideResourcesDir.resolve("schemes")) {
+                include(
+                    "Darcula.xml",
+                    "Darcula_Kotlin.xml",
+                    "IntelliJComposeColorSchemeDarcula.xml",
+                    "YAMLDarcula.xml",
+                    "MarkdownDarcula.xml",
+                    "MarkdownDefault.xml",
+                    "RustDarcula.xml",
+                )
+                into("schemes")
             }
             from(symbolsFontTree)
         }
@@ -80,5 +96,5 @@ DemoBundles.configure(
     project,
     skikoVersion = libs.versions.skiko.get(),
     hostVersion = libs.versions.editor.module.host.get(),
-    ideFontsDir = project(":ditto-ide").file("src/jvmMain/resources/ditto/ide/fonts"),
+    ideResourcesDir = project(":ditto-ide").file("src/jvmMain/resources/ditto/ide"),
 )
