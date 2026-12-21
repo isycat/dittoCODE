@@ -19,8 +19,8 @@ object MarkdownTables {
 
     private val DELIMITER = Regex("""^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$""")
 
-    /** The cells of [line] as the ranges of their text, white space left out. */
-    internal fun cells(line: String): List<IntRange> {
+    /** The pipe-bounded interior of each cell on [line] (`a + 1 until b`). */
+    private fun cellSpans(line: String): List<IntRange> {
         val pipes = ArrayList<Int>()
         var i = 0
         while (i < line.length) {
@@ -35,11 +35,21 @@ object MarkdownTables {
         if (pipes.isEmpty() || pipes.first() != lead) bounds += lead.coerceAtLeast(0) - 1
         bounds += pipes
         if (line.trimEnd().lastOrNull() != '|' || pipes.isEmpty()) bounds += line.trimEnd().length
-        return bounds.zipWithNext { a, b ->
-            var from = a + 1
-            var to = b
-            while (from < to && line[from].isWhitespace()) from++
-            while (to > from && line[to - 1].isWhitespace()) to--
+        return bounds.zipWithNext { a, b -> (a + 1) until b }
+    }
+
+    /** The cells of [line] as the ranges of their text, white space left out (an empty cell sits one space after its opening pipe). */
+    internal fun cells(line: String): List<IntRange> = cellSpans(line).map { span ->
+        val a = span.first
+        val b = span.last + 1
+        var from = a
+        var to = b
+        while (from < to && line[from].isWhitespace()) from++
+        while (to > from && line[to - 1].isWhitespace()) to--
+        if (from == to) {
+            val inside = (a + 1).coerceAtMost(b)
+            inside until inside
+        } else {
             from until to
         }
     }
@@ -64,8 +74,8 @@ object MarkdownTables {
         val caret = editor.primary.caret
         val table = tableAround(buffer, caret.line) ?: return false
         if (caret.line == table.first + 1) return false
-        val here = cells(buffer.line(caret.line))
-        var column = here.indexOfLast { it.first <= caret.column }.coerceAtLeast(0)
+        val spans = cellSpans(buffer.line(caret.line))
+        var column = spans.indexOfLast { it.first <= caret.column }.coerceAtLeast(0)
         val count = cells(buffer.line(table.first)).size
         var row = caret.line - table.first
         val lines = (table.first..table.last).map { buffer.line(it) }.toMutableList()

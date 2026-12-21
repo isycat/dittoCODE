@@ -414,18 +414,19 @@ private fun Column(gaps: FloatArray, exact: Exact, modifier: Modifier = Modifier
 
 /** Blocks one after another, the margins between them collapsed, those at the ends left to the box that holds them. */
 @Composable
-private fun Blocks(nodes: List<Node>, context: RenderContext, nest: Nest, exact: Exact, firstLine: Float = 0f) {
+private fun Blocks(nodes: List<Node>, context: RenderContext, nest: Nest, exact: Exact, firstLine: Float = 0f, firstMarker: Pair<Int, Int>? = null) {
     val gaps = FloatArray(nodes.size) { index -> if (index == 0) 0f else collapse(context.margins(nodes[index - 1], nest).bottom, context.margins(nodes[index], nest).top) }
     Column(gaps, exact, Modifier.fillMaxWidth()) {
         for (node in nodes) {
             val inner = remember(node) { Exact() }
-            Box(Modifier.fillMaxWidth().then(ExactData(inner))) { Block(node, context, nest, inner, if (node === nodes.first()) firstLine else 0f) }
+            val isFirst = node === nodes.first()
+            Box(Modifier.fillMaxWidth().then(ExactData(inner))) { Block(node, context, nest, inner, if (isFirst) firstLine else 0f, if (isFirst) firstMarker else null) }
         }
     }
 }
 
 @Composable
-internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact, firstLine: Float = 0f) {
+internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact, firstLine: Float = 0f, marker: Pair<Int, Int>? = null) {
     val look = context.look
     // Live view: rules, tables, link definitions and HTML blocks show their source while a caret is in them. Table
     // cells are edited in place.
@@ -441,8 +442,8 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
         is Gap -> Inline(node, context, bodyStyle(look), exact)
         // A part not read yet stands as tall as its lines would as text.
         is Pending -> androidx.compose.foundation.layout.Spacer(Modifier.fillMaxWidth().height((node.lines * look.lineHeight).dp))
-        is Heading -> Heading(node, context, exact)
-        is Paragraph -> Inline(node, context, bodyStyle(look), exact, firstLine = firstLine)
+        is Heading -> Heading(node, context, exact, marker)
+        is Paragraph -> Inline(node, context, bodyStyle(look), exact, firstLine = firstLine, marker = marker)
         is BulletList, is OrderedList -> ListBlock(node as ListBlock, context, nest, exact)
         // GitHub's: a line a quarter em wide down its left, its text 1em inside that and 1em from the right.
         is BlockQuote -> Box(
@@ -484,7 +485,7 @@ private fun codeStyle(look: MarkdownLook) = TextStyle(
 )
 
 @Composable
-private fun Heading(node: Heading, context: RenderContext, exact: Exact) {
+private fun Heading(node: Heading, context: RenderContext, exact: Exact, marker: Pair<Int, Int>? = null) {
     val look = context.look
     val scale = floatArrayOf(2f, 1.5f, 1.25f, 1f, 0.875f, 0.85f)[node.level - 1]
     val size = look.fontSize * scale
@@ -498,11 +499,22 @@ private fun Heading(node: Heading, context: RenderContext, exact: Exact) {
         // Under the first two, a line, 0.3em below the text.
         val below = CssText.unit(0.3f * size)
         Box(Modifier.fillMaxWidth().drawBehind { drawRect(look.rule, Offset(0f, this.size.height - 1.dp.toPx()), Size(this.size.width, 1.dp.toPx())) }.padding(bottom = (below + 1f).dp)) {
-            Inline(node, context, style, exact, lineHeight = CssText.unit(1.25f * size), extra = below + 1f)
+            Inline(node, context, style, exact, lineHeight = CssText.unit(1.25f * size), extra = below + 1f, marker = marker)
         }
     } else {
-        Inline(node, context, style, exact, lineHeight = CssText.unit(1.25f * size))
+        Inline(node, context, style, exact, lineHeight = CssText.unit(1.25f * size), marker = marker)
     }
+}
+
+/** Source offset range of [item]'s list marker (`- `, `1. `, `- [ ] `) before [first], or the whole empty item. */
+private fun listMarkerRange(item: ListItem, first: Node?): Pair<Int, Int>? {
+    val from = startOf(item) ?: return null
+    val to = if (first == null) {
+        endOf(item) ?: from
+    } else {
+        (if (first is Paragraph) startOf(first.firstChild) else null) ?: startOf(first) ?: return null
+    }
+    return if (to > from) from to to else null
 }
 
 @Composable
@@ -512,26 +524,69 @@ private fun ListBlock(list: ListBlock, context: RenderContext, nest: Nest, exact
     val inner = Nest(bullets, list.isTight, true, nest.lists + 1)
     val start = (list as? OrderedList)?.markerStartNumber ?: 1
     val look = context.look
+    val live = context.live
     // GitHub's: items 2em in, their markers outside.
     val indent = 2f * look.fontSize
     val gaps = FloatArray(items.size) { index -> if (index == 0) 0f else collapse(context.margins(items[index - 1], inner).bottom, context.margins(items[index], inner).top) }
     Column(gaps, exact, Modifier.fillMaxWidth()) {
         for ((index, item) in items.withIndex()) {
+            val listItem = item as? ListItem
             // A task's box stands where the bullet would, as GitHub draws it.
             val task = item.firstChild as? TaskListItemMarker
             val content = children(item).filter { it !is TaskListItemMarker }
+            val firstBlock = content.firstOrNull()
+            val showMarker by if (live == null || listItem == null) {
+                remember { mutableStateOf(false) }
+            } else {
+                remember(listItem, live.entry) { derivedStateOf { live.state.markerRevealed(listItem, live.entry.shift) } }
+            }
+            val inlineMarker = showMarker && (firstBlock == null || firstBlock is Paragraph || firstBlock is Heading)
+            val markerRange = if (inlineMarker && listItem != null) listMarkerRange(listItem, firstBlock) else null
             val itemExact = remember(item) { Exact() }
+            val clickMarker = if (live == null || listItem == null) {
+                Modifier
+            } else {
+                Modifier
+                    .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Text)
+                    .pointerInput(listItem, live.entry) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
+                                    event.changes.forEach { it.consume() }
+                                    val at = (startOf(listItem) ?: continue) + live.entry.shift
+                                    live.state.editor.selectOne(live.state.editor.buffer.placeOf(at.coerceIn(0, live.state.text.length)))
+                                    live.state.requestFocus?.invoke()
+                                }
+                            }
+                        }
+                    }
+            }
             Box(Modifier.fillMaxWidth().then(ExactData(itemExact))) {
                 // The marker stands outside the item's box, ending a space before it, as a browser draws it.
-                when {
-                    task != null -> TaskBox(task.isChecked, look, indent, context.live?.let { live -> { live.state.toggleTask(item, live.entry.shift) } })
-                    list is OrderedList -> Number(ordinal(start + index, inner.lists) + ".", look, indent, itemExact)
-                    else -> Box(Modifier.width(indent.dp).height(look.lineHeight.dp), contentAlignment = Alignment.CenterEnd) { Bullet(bullets, look.foreground) }
+                // When the caret is inside the marker in live mode, it is revealed inline as editable text instead.
+                if (!inlineMarker) {
+                    when {
+                        task != null -> TaskBox(task.isChecked, look, indent, live?.let { l -> { l.state.toggleTask(item, l.entry.shift) } })
+                        list is OrderedList -> Number(ordinal(start + index, inner.lists) + ".", look, indent, itemExact, clickMarker)
+                        else -> Box(Modifier.width(indent.dp).height(look.lineHeight.dp).then(clickMarker), contentAlignment = Alignment.CenterEnd) { Bullet(bullets, look.foreground) }
+                    }
                 }
                 // A task's first line follows its box as GitHub's inline checkbox has it: 1.4em back, the box's 13 px,
                 // 0.2em, then a space; the lines after it stand at the item's indent.
-                val firstLine = if (task == null) 0f else -1.4f * look.fontSize + 13f + 0.2f * look.fontSize + CssText.metrics(look.bodyFamilyName, look.fontSize).space
-                Box(Modifier.padding(start = indent.dp)) { Blocks(content, context, inner, itemExact, firstLine) }
+                val firstLine = if (task == null || inlineMarker) 0f else -1.4f * look.fontSize + 13f + 0.2f * look.fontSize + CssText.metrics(look.bodyFamilyName, look.fontSize).space
+                Box(Modifier.padding(start = indent.dp)) {
+                    if (content.isEmpty()) {
+                        if (live != null) {
+                            Inline(item, context, bodyStyle(look), itemExact, marker = markerRange)
+                        } else {
+                            itemExact.height = look.lineHeight
+                            androidx.compose.foundation.layout.Spacer(Modifier.fillMaxWidth().height(look.lineHeight.dp))
+                        }
+                    } else {
+                        Blocks(content, context, inner, itemExact, firstLine, firstMarker = markerRange)
+                    }
+                }
             }
         }
     }
@@ -575,8 +630,8 @@ private fun alphabetic(number: Int): String {
 
 /** An ordered item's number in a column [indent] wide, ending a space before its text, on its first line as the item's text is set. */
 @Composable
-private fun Number(number: String, look: MarkdownLook, indent: Float, item: Exact) {
-    Box(Modifier.width(indent.dp).padding(end = CssText.metrics(look.bodyFamilyName, look.fontSize).space.dp)) {
+private fun Number(number: String, look: MarkdownLook, indent: Float, item: Exact, modifier: Modifier = Modifier) {
+    Box(Modifier.width(indent.dp).padding(end = CssText.metrics(look.bodyFamilyName, look.fontSize).space.dp).then(modifier)) {
         TextLines(
             // Figures of one width, as the browser's own markers have them (`::marker { font-variant-numeric: tabular-nums }`).
             AnnotatedString(number), bodyStyle(look).copy(textAlign = TextAlign.End, fontFeatureSettings = "tnum"), look.lineHeight,
@@ -873,7 +928,9 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
     ) {
         for ((cell, style) in cells) {
             val cellExact = remember(cell) { Exact() }
-            Box(Modifier.then(ExactData(cellExact)).padding(horizontal = CELL_X.dp, vertical = CELL_Y.dp)) { Inline(cell, context, style, cellExact, extra = 2 * CELL_Y, inset = CELL_Y) }
+            // Synthetic cells padded by CommonMark for short rows have no source span: render without a live leaf.
+            val cellContext = if (cell.sourceSpans.isEmpty()) context.withoutLive() else context
+            Box(Modifier.then(ExactData(cellExact)).padding(horizontal = CELL_X.dp, vertical = CELL_Y.dp)) { Inline(cell, cellContext, style, cellExact, extra = 2 * CELL_Y, inset = CELL_Y) }
         }
     }
 }
@@ -1166,11 +1223,11 @@ private const val FOOTNOTE_INDENT = 16f
  * selections are drawn.
  */
 @Composable
-private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: Exact, lineHeight: Float = context.look.lineHeight, extra: Float = 0f, inset: Float = 0f, firstLine: Float = 0f) {
+private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: Exact, lineHeight: Float = context.look.lineHeight, extra: Float = 0f, inset: Float = 0f, firstLine: Float = 0f, marker: Pair<Int, Int>? = null) {
     val look = context.look
     val live = context.live
     val revealed by if (live == null) remember { mutableStateOf(emptySet<Node>()) } else remember(node, live.entry) { derivedStateOf { live.state.revealedIn(node, live.entry.shift) } }
-    val built = remember(node, look, revealed, style.fontSize) { InlineBuilder(context, revealed, style.fontSize.value).build(node) }
+    val built = remember(node, look, revealed, marker, style.fontSize) { InlineBuilder(context, revealed, style.fontSize.value, marker).build(node) }
     val leaf = live?.let { remember(node) { Leaf(it, node) } }
     if (leaf != null) {
         leaf.map = built.map
@@ -1538,7 +1595,7 @@ internal fun endOf(node: Node?): Int? = node?.sourceSpans?.lastOrNull()?.let { i
  * click handlers.
  */
 /** Builds a block's inline text, set at [size] pixels (a heading's own). */
-private class InlineBuilder(val context: RenderContext, private val revealed: Set<Node> = emptySet(), private val size: Float = context.look.fontSize) {
+private class InlineBuilder(val context: RenderContext, private val revealed: Set<Node> = emptySet(), private val size: Float = context.look.fontSize, private val marker: Pair<Int, Int>? = null) {
     private val boxes = ArrayList<Triple<Int, Int, BoxKind>>()
     private val images = LinkedHashMap<String, ImageRef>()
     private val look = context.look
@@ -1577,6 +1634,7 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
     fun build(node: Node): BuiltInline {
         codeSet = CodeSet.of(node)
         val text = buildAnnotatedString {
+            if (live != null && marker != null) markup(marker.first, marker.second)
             val heading = node as? Heading
             val show = live != null && node in revealed
             // Heading markup: leading `#`s, closing `#`s, or a setext underline.
@@ -1585,6 +1643,22 @@ private class InlineBuilder(val context: RenderContext, private val revealed: Se
             if (show && heading != null && from != null && to != null) markup(from, startOf(node.firstChild) ?: to)
             for (child in children(node)) inline(child)
             if (show && heading != null && from != null && to != null && node.firstChild != null) markup(endOf(node.lastChild) ?: to, to)
+            // Table cells in live view: map an empty cell to one space inside its pipes, and keep trailing spaces
+            // typed by the caret visible instead of letting CommonMark's cell trim swallow them.
+            if (live != null && node is TableCell && from != null && to != null) {
+                if (node.firstChild == null) {
+                    val inside = (from + 1).coerceAtMost(to)
+                    map.add(0, 0, inside, 0)
+                } else if (show) {
+                    val lastEnd = endOf(node.lastChild) ?: to
+                    val maxKeep = if (to > lastEnd && live.source[to - 1] == ' ') to - 1 else to
+                    val keepTo = live.state.caretLimitIn(lastEnd, maxKeep, live.entry.shift)
+                    if (keepTo > lastEnd) {
+                        map.add(length, keepTo - lastEnd, lastEnd, keepTo - lastEnd)
+                        append(live.source.subSequence(lastEnd, keepTo))
+                    }
+                }
+            }
             // A footnote ends with a link back to its reference, as GitHub's does: a space, then ↩.
             val definition = node.parent as? FootnoteDefinition
             if (definition != null && node is Paragraph && node.next == null && !show) {

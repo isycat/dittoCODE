@@ -453,12 +453,18 @@ class MarkdownLiveTest {
             scene.key(VK_DOWN)
             scene.render()
             assertTrue(editor.buffer.offsetOf(editor.primary.caret) >= text.indexOf("a task"), "then in the task's text, past its box: ${editor.primary.caret}")
-            // Where down lands in the task's text follows the font's widths; left starts from the text's first letter.
+            // Where down lands in the task's text follows the font's widths; left from the text's first letter
+            // steps into the `- [ ] ` marker so it reveals as editable text, then past the marker to the paragraph's end.
             editor.selectOne(editor.buffer.placeOf(text.indexOf("a task")))
             scene.render()
             scene.key(VK_LEFT)
             scene.render()
-            assertEquals(Place(2, 20), editor.primary.caret, "left from the task's start goes to the paragraph's end, past the marker and the empty line")
+            assertEquals(Place(4, 5), editor.primary.caret, "left from task text enters its marker so it becomes editable")
+            repeat(6) {
+                scene.key(VK_LEFT)
+                scene.render()
+            }
+            assertEquals(Place(2, 20), editor.primary.caret, "continuing left past the marker goes to the paragraph's end")
         }
     }
 
@@ -852,6 +858,105 @@ class MarkdownLiveTest {
             scene.key(VK_DOWN)
             scene.render()
             assertEquals(valLine + 2, editor.primary.caret.line, "Down lands on closing fence")
+        }
+    }
+
+    @Test
+    fun emptyListItemKeepsFullLineHeightAndDoesNotStackBullets() {
+        val text = "-\n- **Optional:** Custom columns\n\nAfter.\n"
+        val (editor, scene) = live(text, text.indexOf("After"), width = 900, height = 400)
+        scene.use {
+            val view = editor.rows as LiveState
+            val look = MarkdownLook.of(green)
+            val first = view.caretRect(Place(0, 0))
+            val second = view.caretRect(Place(1, 2))
+            assertTrue(
+                second.top - first.top >= look.lineHeight - 1f,
+                "empty bullet item must occupy a full line height (${first.top} -> ${second.top}, lineHeight=${look.lineHeight})",
+            )
+            // Moving caret onto the empty bullet reveals '-' as editable text and lets Backspace delete it.
+            editor.selectOne(Place(0, 1))
+            scene.frames(3)
+            val leaf = view.ownerOf(1)
+            assertEquals(1, leaf?.toDisplay(1), "empty item '-' is mapped when caret is on it")
+            scene.key(VK_BACK_SPACE)
+            scene.frames(2)
+            assertEquals("\n- **Optional:** Custom columns\n\nAfter.\n", editor.buffer.text)
+        }
+    }
+
+    @Test
+    fun listMarkersRevealAsEditableTextWhenCursorEntersThem() {
+        val text = "- Alpha\n1. Beta\n"
+        val (editor, scene) = live(text, text.indexOf("Alpha"), width = 900, height = 400)
+        scene.use {
+            val view = editor.rows as LiveState
+            val firstLeaf = view.ownerOf(text.indexOf("Alpha"))!!
+            // Caret at start of content: marker stays hidden (display offset 0).
+            assertEquals(0, firstLeaf.toDisplay(text.indexOf("Alpha")))
+            // Press Left into the bullet marker '- ': marker reveals as editable text.
+            scene.key(VK_LEFT)
+            scene.frames(2)
+            assertEquals(Place(0, 1), editor.primary.caret)
+            assertEquals(1, view.ownerOf(1)!!.toDisplay(1), "bullet marker '- ' is revealed in display text")
+            // Backspace deletes '-' and typing '*' changes the marker directly.
+            scene.key(VK_BACK_SPACE)
+            scene.frames(2)
+            scene.type("*")
+            scene.frames(2)
+            assertTrue(editor.buffer.text.startsWith("* Alpha\n"), "edited bullet marker: ${editor.buffer.text}")
+            // Move into ordered list marker '1. ' and change '1' to '5'.
+            val betaAt = editor.buffer.text.indexOf("Beta")
+            editor.selectOne(editor.buffer.placeOf(betaAt))
+            scene.frames(2)
+            scene.key(VK_LEFT)
+            scene.frames(2)
+            scene.key(VK_LEFT)
+            scene.frames(2)
+            assertEquals(Place(1, 1), editor.primary.caret)
+            assertEquals(1, view.ownerOf(editor.buffer.offsetOf(Place(1, 1)))!!.toDisplay(editor.buffer.offsetOf(Place(1, 1))))
+            scene.key(VK_BACK_SPACE)
+            scene.frames(2)
+            scene.type("5")
+            scene.frames(2)
+            assertTrue(editor.buffer.text.contains("\n5. Beta\n"), "edited ordered marker: ${editor.buffer.text}")
+        }
+    }
+
+    @Test
+    fun tableEditingInLiveStaysInGridAcrossEmptyCellsTabEnterAndBackspace() {
+        val text = "| Col A | Col B |\n| ----- | ----- |\n| one   |       |\n"
+        val (editor, scene) = live(text, text.indexOf("one"), width = 900, height = 400)
+        scene.use {
+            val view = editor.rows as LiveState
+            val tableNode = view.entries.first().node
+            // Caret at start of 'one': table stays rendered (not raw source), Backspace does not eat '|'.
+            assertEquals(false, view.showsSource(tableNode, 0))
+            scene.key(VK_BACK_SPACE)
+            scene.frames(2)
+            assertEquals(text, editor.buffer.text, "Backspace at cell start must not delete opening pipe")
+            assertEquals(false, view.showsSource(view.entries.first().node, 0))
+            // Tab moves to the empty cell in Col B and keeps the table rendered.
+            scene.key(java.awt.event.KeyEvent.VK_TAB)
+            scene.frames(2)
+            assertEquals(false, view.showsSource(view.entries.first().node, 0), "Tab into empty cell must keep rendered table")
+            // Typing into the empty cell writes inside the cell cleanly, and Tab from an empty/new cell advances to a new row.
+            scene.type("two")
+            scene.frames(2)
+            assertTrue(editor.buffer.text.contains("two"), "typed into empty cell: ${editor.buffer.text}")
+            assertEquals(false, view.showsSource(view.entries.first().node, 0))
+            // Tab from last cell adds a new empty row and puts caret in Col A of the new row without exploding to raw source.
+            scene.key(java.awt.event.KeyEvent.VK_TAB)
+            scene.frames(2)
+            assertEquals(3, editor.primary.caret.line, "Tab after last cell creates and enters row 3")
+            assertEquals(false, view.showsSource(view.entries.first().node, 0), "new empty row stays in rendered table")
+            // Tab from empty Col A on row 3 must advance to Col B (not loop back to Col A).
+            val colA = editor.primary.caret.column
+            scene.key(java.awt.event.KeyEvent.VK_TAB)
+            scene.frames(2)
+            assertEquals(3, editor.primary.caret.line)
+            assertTrue(editor.primary.caret.column > colA, "Tab from empty cell advances to next column ($colA -> ${editor.primary.caret.column})")
+            assertEquals(false, view.showsSource(view.entries.first().node, 0))
         }
     }
 }

@@ -136,6 +136,7 @@ fun MarkdownLive(
     state.onLink = onLink
     state.spelling = spelling
     state.onContextMenu = onContextMenu
+    state.requestFocus = { focusRequester.requestFocus() }
     state.scope = rememberCoroutineScope()
     editor.rows = state
     // Parse after each change; unchanged blocks are reused.
@@ -397,6 +398,7 @@ internal class LiveState(
     var onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null
     val windowPlace = toolkit.ui.WindowPlace()
     var onLink: (String) -> Unit = {}
+    var requestFocus: (() -> Unit)? = null
     lateinit var scope: CoroutineScope
 
     /** The editor's text, read where it lies: no copy of it is made or kept up to date. */
@@ -872,6 +874,29 @@ internal class LiveState(
         return out
     }
 
+    /** The furthest caret raw offset inside [from]..[limit], or [from] if none lies past [from]. */
+    fun caretLimitIn(from: Int, limit: Int, shift: Int): Int {
+        if (limit <= from) return from
+        val carets = caretsAt(shift)
+        var maxAt = from
+        for (c in carets) if (c in (from + 1)..limit && c > maxAt) maxAt = c
+        return maxAt
+    }
+
+    /** Whether [item]'s list marker (`- `, `1. `, `- [ ] `) is shown as editable text: a caret is in it (or on an empty item). */
+    fun markerRevealed(item: ListItem, shift: Int): Boolean {
+        val carets = caretsAt(shift)
+        if (carets.isEmpty()) return false
+        val from = startOf(item) ?: return false
+        val first = generateSequence(item.firstChild) { it.next }.firstOrNull { it !is ditto.commonmark.ext.task.list.items.TaskListItemMarker }
+        if (first == null) {
+            val to = endOf(item) ?: from
+            return carets.any { it in from..to }
+        }
+        val contentStart = (if (first is Paragraph) startOf(first.firstChild) else null) ?: startOf(first) ?: return false
+        return carets.any { it in from until contentStart }
+    }
+
     /** Whether a non-text block shows its source: a caret is in it (for a table: outside every cell). */
     fun showsSource(node: Node, shift: Int): Boolean {
         val carets = caretsAt(shift)
@@ -895,7 +920,15 @@ internal class LiveState(
             }
         }
         collect(node)
-        return inside.any { caret -> cells.none { cell -> caret in (startOf(cell) ?: -1)..(endOf(cell) ?: -2) } }
+        // A caret inside any cell (including padding spaces of empty or trimmed cells) stays in the rendered grid;
+        // only the delimiter row or offsets outside every cell show raw table source.
+        return inside.any { caret ->
+            cells.none { cell ->
+                val s = startOf(cell) ?: return@none false
+                val e = endOf(cell) ?: return@none false
+                caret in s..e
+            }
+        }
     }
 
     /** Toggles [item]'s task box between `[ ]` and `[x]`. */
@@ -1204,6 +1237,13 @@ internal class LiveState(
                 val source = leaf.toSource(next, after = true)
                 if (source < offset && leaf.toDisplay(source) < display) return buffer.placeOf(source)
                 next--
+            }
+            // At the start of a list item whose marker is hidden, step into the marker so it reveals as editable text.
+            val parent = leaf.node.parent as? ListItem
+            if (parent != null) {
+                val first = generateSequence(parent.firstChild) { it.next }.firstOrNull { it !is ditto.commonmark.ext.task.list.items.TaskListItemMarker }
+                val itemStart = (startOf(parent) ?: offset) + leaf.block.entry.shift
+                if (first === leaf.node && offset > itemStart) return buffer.placeOf(offset - 1)
             }
             val before = leaves.getOrNull(leaves.indexOf(leaf) - 1) ?: return null
             return buffer.placeOf(before.toSource(before.length))
@@ -1523,13 +1563,29 @@ internal object LiveKeys {
             return true
         }
         val (block, shift) = inside ?: return false
+        if (block is TableBlock && !state.showsSource(block, shift)) {
+            val cell = tableCellAt(block, offset - shift) ?: return false
+            val cellStart = (startOf(cell) ?: return false) + shift
+            val cellEnd = (endOf(cell) ?: return false) + shift
+            // Never eat the opening pipe or previous row when backspacing inside a rendered table cell.
+            if (offset <= cellStart) return true
+            val firstContent = (startOf(cell.firstChild) ?: cellEnd) + shift
+            if (offset <= firstContent) {
+                // In leading padding before cell text (or an empty cell): keep one space after '|' and stop.
+                val floor = (cellStart + 1).coerceAtMost(cellEnd)
+                if (offset <= floor) return true
+            }
+            return false
+        }
         // Only at the paragraph's first visible character (after a hidden task box).
         val leaf = state.ownerOf(offset)
         if (block !is Paragraph || leaf?.node !== block || leaf.toDisplay(offset) != 0) return false
         val parent = block.parent
         if (parent is ListItem && parent.firstChild?.let { if (it is ditto.commonmark.ext.task.list.items.TaskListItemMarker) it.next else it } === block) {
-            // At an item start: remove the marker.
-            val from = buffer.placeOf((startOf(parent) ?: return false) + shift)
+            // At an item's content start (marker hidden): remove the marker; at the marker's own start, let normal backspace join lines.
+            val itemStart = (startOf(parent) ?: return false) + shift
+            if (offset <= itemStart) return false
+            val from = buffer.placeOf(itemStart)
             return editor.grouped(EditKind.DELETE.title.loc) {
                 val made = editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(from, caret, "")), listOf(Selection(from)))
                 if (made) ditto.ide.markdown.MarkdownLists.renumber(editor, from.line)
@@ -1574,11 +1630,44 @@ internal object LiveKeys {
             return true
         }
         val (block, shift) = inside ?: return false
+        if (block is TableBlock && !state.showsSource(block, shift)) {
+            val cell = tableCellAt(block, offset - shift) ?: return false
+            val cellEnd = (endOf(cell) ?: return false) + shift
+            // Never eat the closing pipe or line break when forward-deleting inside a rendered table cell.
+            if (offset >= cellEnd) return true
+            if (offset < state.text.length && (state.text[offset] == '|' || state.text[offset] == '\n')) return true
+            val lastContent = (endOf(cell.lastChild) ?: ((startOf(cell) ?: 0) + 1)) + shift
+            if (offset >= lastContent && offset + 1 >= cellEnd) return true
+            return false
+        }
         if ((block !is Paragraph && block !is Heading) || block.parent !is Document) return false
         if (offset != (endOf(block) ?: return false) + shift) return false
         val after = state.entryAfter(offset) ?: return false
         if (after.node !is Paragraph) return false
         val start = buffer.placeOf((startOf(after.node) ?: return false) + after.shift)
         return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(caret, start, "")), listOf(Selection(caret)))
+    }
+
+    /** The [TableCell] of [table] containing raw offset [raw], or null. */
+    private fun tableCellAt(table: TableBlock, raw: Int): ditto.commonmark.ext.gfm.tables.TableCell? {
+        var found: ditto.commonmark.ext.gfm.tables.TableCell? = null
+        fun walk(node: Node) {
+            if (found != null) return
+            if (node is ditto.commonmark.ext.gfm.tables.TableCell) {
+                val s = startOf(node)
+                val e = endOf(node)
+                if (s != null && e != null && raw in s..e) {
+                    found = node
+                    return
+                }
+            }
+            var child = node.firstChild
+            while (child != null) {
+                walk(child)
+                child = child.next
+            }
+        }
+        walk(table)
+        return found
     }
 }
