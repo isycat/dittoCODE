@@ -30,6 +30,6 @@ class FileUriTest {
             val uri = Path.of(path).toUri().toString()
             assertEquals(Path.of(java.net.URI(uri)).filePath, fileOfUri(uri), uri)
         }
-        if (windows) assertEquals(FilePath.of("D:/workspace/a b/c.rs"), fileOfUri("file:///d%3A/workspace/a%20b/c.rs"))
+        if (windows) assertEquals(FilePath.of("D:/workspace/a b/c.rs"), fileOfUri("file:///d%3A/w/a%20b/c.rs"))
     }
 }

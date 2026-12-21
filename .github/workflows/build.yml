@@ -17,7 +17,7 @@ on:
 
 jobs:
     build:
-        runs-on: ubuntu-slim
+        runs-on: ubuntu-latest
         permissions:
             contents: read
         steps:
@@ -34,15 +34,12 @@ jobs:
               with:
                   cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
 
-            - uses: ./.github/actions/setup-linux
-              if: runner.os == 'Linux'
-
-            - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with
+            - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with (runners have rustup)
               shell: bash
               run: rustup component add rust-analyzer rust-src
 
             - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
-              run: sudo apt-get install -y xvfb libegl1 libegl-mesa0 libgl1-mesa-dri fonts-dejavu-core
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
 
             - name: Build and test
               run: ./gradlew productFree build integrationTest
@@ -66,10 +63,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                os:
-                    - ubuntu-slim
-                    # - windows-latest
-                    # - macos-latest
+                os: [ ubuntu-latest, windows-latest, macos-latest ]
         runs-on: ${{ matrix.os }}
         permissions:
             contents: read
@@ -86,9 +80,6 @@ jobs:
             - uses: gradle/actions/setup-gradle@v4
               with:
                   cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
-
-            - uses: ./.github/actions/setup-linux
-              if: runner.os == 'Linux'
 
             - name: The shipped rust-analyzer over a Cargo fixture
               run: ./gradlew :ditto-ide-app:smokeRustAnalyzer
