@@ -410,6 +410,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     val documents = mutableStateListOf<CodeDocument>()
 
+    /** Standalone Kotlin buffers in this host share one compiler snapshot. */
+    val standaloneK2 by lazy { ditto.ide.code.kotlin.standaloneK2() }
+
     /** The document last brought to the front or given the keyboard, where a jump starts from. */
     var front: CodeDocument? = null
         private set

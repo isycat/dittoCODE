@@ -98,6 +98,23 @@ interface CodeIntelligence {
     fun documentation(text: String, offset: Int): String? = null
 }
 
+/** Providers that await a compiler without blocking completion or the UI. */
+interface AsyncDiagnostics {
+    /** Read in snapshotFlow when diagnostics also depend on other open buffers. */
+    fun dependencies(): Any? = null
+    suspend fun diagnostics(text: String): List<CodeMark>
+}
+
+private suspend fun CodeIntelligence.checkText(text: String): List<CodeMark> = try {
+    if (this is AsyncDiagnostics) diagnostics(text) else diagnose(text)
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    // Keep compiler failures distinct from source errors.
+    if (this is AsyncDiagnostics) println("Kotlin diagnostics unavailable: ${failure.message?.lineSequence()?.firstOrNull()}")
+    emptyList()
+}
+
 /**
  * Completion controller backed by [CodeIntelligence] for standalone embedded editors and lightweight language modules.
  * Opens after a dot or two identifier characters (or Ctrl+Space), supports keyboard navigation and touch tap-to-accept,
@@ -358,7 +375,7 @@ fun EmbeddedCodeView(
                 if (!first) delay(DIAGNOSTIC_DEBOUNCE_MILLIS)
                 first = false
                 val text = editor.text
-                val diagnosed = runCatching { intelligence.diagnose(text) }.getOrDefault(emptyList())
+                val diagnosed = intelligence.checkText(text)
                 if (editor.revision == revision) {
                     marks = anchoredMarks(diagnosed)
                 }
@@ -409,12 +426,13 @@ class CodeIntelligenceAnalysis(
         LaunchedEffect(completion) { completion.follow() }
         LaunchedEffect(editor, intelligence) {
             var first = true
-            snapshotFlow { editor.revision }.collectLatest { revision ->
+            val compiler = intelligence as? AsyncDiagnostics
+            snapshotFlow { editor.revision to compiler?.dependencies() }.collectLatest { (revision, dependencies) ->
                 if (!first) delay(DIAGNOSTIC_DEBOUNCE_MILLIS)
                 first = false
                 val text = editor.text
-                val diagnosed = runCatching { intelligence.diagnose(text) }.getOrDefault(emptyList())
-                if (editor.revision == revision) {
+                val diagnosed = intelligence.checkText(text)
+                if (editor.revision == revision && dependencies == compiler?.dependencies()) {
                     marks.problems = anchoredMarks(diagnosed)
                 }
             }

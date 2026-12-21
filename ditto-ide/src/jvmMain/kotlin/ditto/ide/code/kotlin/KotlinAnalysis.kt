@@ -755,8 +755,10 @@ class KotlinAnalysis(
      * every body resolved, the common and the JVM's checks run over all of them. Each source's diagnostics, in [sources]'
      * order; empty for a dependency's. What a check of a whole project counts ([KotlinColouring.problemsOf]).
      */
+    fun checkModule(sources: List<Source>): List<List<Diagnostic>> = checkModule(sources, includeSyntax = false)
+
     @Synchronized
-    fun checkModule(sources: List<Source>): List<List<Diagnostic>> {
+    internal fun checkModule(sources: List<Source>, includeSyntax: Boolean): List<List<Diagnostic>> {
         val files = parsedAll(sources)
         val session = moduleSessions(sources, files, bodies = { false }).session
         val own = files.filterIndexed { i, _ -> !sources[i].dependency }
@@ -766,6 +768,14 @@ class KotlinAnalysis(
         // Each file checked on its own, as the editor checks it: one the compiler fails on is that file's failure.
         for (fir in firFiles) {
             val psi = (fir.source as? KtPsiSourceElement)?.psi as? KtFile ?: continue
+            if (includeSyntax) {
+                val errors = org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(
+                    psi, org.jetbrains.kotlin.com.intellij.psi.PsiErrorElement::class.java,
+                )
+                for (error in errors) byFile.getOrPut(psi) { ArrayList() } += Diagnostic(
+                    "SYNTAX", org.jetbrains.kotlin.diagnostics.Severity.ERROR, listOf(error.textRange), error.errorDescription,
+                )
+            }
             val reporter = DiagnosticReporterFactory.createPendingReporter()
             try {
                 session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)

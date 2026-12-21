@@ -32,9 +32,12 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
         KotlinDocumentAnalysis.dialectName(fileName)
             ?: if (fileName.substringAfterLast('.', "").equals("kotl", ignoreCase = true)) "kotl" else language.displayName
 
-    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
-        KotlinDocumentAnalysis.create(document, documents, scope, marks)
-            ?: CodeIntelligenceAnalysis(KotlIntelligence(document.name), document.editor, marks)
+    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis {
+        KotlinDocumentAnalysis.create(document, documents, scope, marks)?.let { return it }
+        val local = KotlIntelligence(document.name)
+        val compiler = if (document.name.endsWith(".kt")) documents.standaloneK2 else null
+        return CodeIntelligenceAnalysis(compiler?.forDocument(document, documents, local) ?: local, document.editor, marks)
+    }
 }
 
 class KotlinModules : ditto.ide.LanguageModules {

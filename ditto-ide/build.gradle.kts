@@ -100,6 +100,9 @@ kotlin {
             implementation(libs.ktlint.ruleset.standard)
             runtimeOnly(libs.slf4j.nop)
         }
+        getByName("desktopTest").dependencies {
+            implementation(kotlin("test"))
+        }
         nativeTest.dependencies {
             // DeepNestingNativeTest checks folding and outlines together.
             implementation(project(":ditto-ide-json"))
@@ -215,6 +218,24 @@ val rustAnalyzerAssets = mapOf(
     "aarch64-apple-darwin.gz" to "47d30cff7d3437433e55f182fa60f44a5a71ae7133c177617140a59202adf2ae",
 )
 val rustAnalyzerProgram = if (System.getProperty("os.name").startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
+
+// Optional browser-local K2. Only the analysis jars, never the desktop rendering or native libraries.
+val browserStdlib = configurations.create("browserStdlib") { isCanBeConsumed = false }
+dependencies {
+    browserStdlib("org.jetbrains.kotlin:kotlin-stdlib-wasm-js:${libs.versions.embedded.kotlin.get()}@klib")
+}
+tasks.register<Sync>("browserK2") {
+    val main = kotlin.jvm().compilations.getByName("main")
+    from(tasks.named("jvmJar"))
+    from(main.runtimeDependencyFiles) {
+        include("kotlin-compiler-embeddable-*.jar", "kotlin-stdlib-*.jar", "kotlin-reflect-*.jar",
+            "kotlin-script-runtime-*.jar", "kotlin-scripting-*.jar", "kotlin-assignment-*.jar",
+            "kotlin-sam-with-*.jar", "kotlinx-coroutines-core-jvm-*.jar", "annotations-*.jar",
+            "kotlinx-serialization-core-jvm-*.jar", "kotlinx-serialization-json-jvm-*.jar")
+    }
+    from(browserStdlib) { rename { "stdlib.klib" } }
+    into(layout.buildDirectory.dir("browser-k2-libs"))
+}
 
 val rustAnalyzer by tasks.registering {
     description = "Fetches the rust-analyzer release dittoCODE ships, for this platform, into build/rust-analyzer."

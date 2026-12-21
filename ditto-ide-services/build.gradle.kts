@@ -14,11 +14,22 @@ kotlin {
     linuxX64()
     mingwX64()
 
+    // The bridge tests start a local JVM and read the host's environment. Browser K2 runs inside Wasm.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("desktop") {
+                withJvm()
+                group("native") { withNative() }
+            }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             api(libs.editor.module.api)
         }
-        commonTest.dependencies {
+        getByName("desktopTest").dependencies {
             implementation(kotlin("test"))
             implementation(libs.editor.module.bridge)
             implementation(libs.kotlinx.coroutines.core)

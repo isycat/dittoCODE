@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.time.measureTime
 
 /**
- * Kotlin checked through the module bridge, the same in every runtime: in the JVM the part is made beside the test and
+ * Kotlin checked through the module bridge on desktop: in the JVM the part is made beside the test and
  * called directly; in a native program it runs in a JVM the program starts inside itself (the build gives ditto-ide's
  * classes). Both runs check the same files and must find the same problems.
  */
