@@ -42,6 +42,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isAltPressed as pointerAlt
 import androidx.compose.ui.input.pointer.isCtrlPressed as pointerCtrl
 import androidx.compose.ui.input.pointer.isMetaPressed as pointerMeta
@@ -1068,8 +1069,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     change.consume()
                 }
                 PointerEventType.Press -> {
-                    val middle = event.buttons.isTertiaryPressed && !event.buttons.isPrimaryPressed
-                    if (event.buttons.isSecondaryPressed && !event.buttons.isPrimaryPressed && !middle) {
+                    val primary = event.buttons.isPrimaryPressed || (change.type == PointerType.Touch && change.pressed)
+                    val middle = event.buttons.isTertiaryPressed && !primary
+                    if (event.buttons.isSecondaryPressed && !primary && !middle) {
                         val menu = onContextMenu
                         if (menu != null && change.position.x >= gutterWidth) {
                             focus.requestFocus()
@@ -1078,7 +1080,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         }
                         continue
                     }
-                    if (!event.buttons.isPrimaryPressed && !middle) continue
+                    if (!primary && !middle) continue
                     // A press puts a name's documentation away, as IntelliJ's does, until the pointer rests again.
                     resting = null
                     editor.hint = null
@@ -1263,15 +1265,16 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 }
                 // Coming back into the view, a drag goes on as it moves.
                 PointerEventType.Move, PointerEventType.Enter -> {
+                    val primary = event.buttons.isPrimaryPressed || (change.type == PointerType.Touch && change.pressed)
                     gutterHover = change.position.x < gutterWidth && change.position.x >= 0f
                     ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
-                    if (!event.buttons.isPrimaryPressed && !event.buttons.isTertiaryPressed) hovering(change.position)
-                    if (thumbGrab >= 0f && event.buttons.isPrimaryPressed) {
+                    if (!primary && !event.buttons.isTertiaryPressed) hovering(change.position)
+                    if (thumbGrab >= 0f && primary) {
                         dragScroll(change.position.y)
                         change.consume()
                         continue
                     }
-                    if (blockOrigin != null && (event.buttons.isPrimaryPressed || event.buttons.isTertiaryPressed)) {
+                    if (blockOrigin != null && (primary || event.buttons.isTertiaryPressed)) {
                         val point = change.position
                         // Dragging past the edges scrolls.
                         if (point.y < 0) scrollBy(0f, point.y / 2)
@@ -1280,7 +1283,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         change.consume()
                         continue
                     }
-                    if (!dragging || !event.buttons.isPrimaryPressed) continue
+                    if (!dragging || !primary) continue
                     val (from, to) = dragFrom ?: continue
                     val point = change.position
                     // Dragging past the edges scrolls.
