@@ -1572,7 +1572,11 @@ internal object Pictures {
         lookup(key)?.let { return it }
         val picture = withContext(ditto.ide.ioDispatcher) {
             runCatching {
-                val bytes = (if (ref.path != null) Disk.bytes(ref.path) else WebFetch.bytes(ref.url!!)) ?: return@runCatching null
+                val bytes = when {
+                    ref.path != null -> Disk.bytes(ref.path)
+                    ref.url != null && DATA_IMAGE.matches(ref.url) -> decodeDataImage(ref.url)
+                    else -> WebFetch.bytes(ref.url!!)
+                } ?: return@runCatching null
                 Picture.decode(bytes)
             }.getOrNull()
         }
@@ -1818,8 +1822,23 @@ private class InlineBuilder(
                 val from = startOf(node)
                 val to = endOf(node)
                 if (shows(node) && from != null && to != null) {
-                    // Revealed: source text, then the image.
-                    markup(from, to)
+                    // Revealed: source text, then the image. For inline base64 data URIs, collapse the payload to `…`
+                    // so pasting or editing alt text never floods Live view with tens of kilobytes of base64 text.
+                    val live = live
+                    val raw = live?.source?.subSequence(from, to)?.toString()
+                    val marker = ";base64,"
+                    val markerAt = if (raw != null && DATA_IMAGE.matches(node.destination)) raw.indexOf(marker, ignoreCase = true) else -1
+                    val payloadStart = if (markerAt >= 0) from + markerAt + marker.length else -1
+                    val payloadEnd = if (payloadStart >= 0 && raw != null && raw.endsWith(')')) to - 1 else -1
+                    if (live != null && payloadStart >= 0 && payloadEnd - payloadStart > 16) {
+                        markup(from, payloadStart)
+                        val ellipsisAt = length
+                        withStyle(SpanStyle(color = live.state.markupColour)) { append('…') }
+                        stands(ellipsisAt, 1, payloadStart, payloadEnd)
+                        markup(payloadEnd, to)
+                    } else {
+                        markup(from, to)
+                    }
                     val start = length
                     appendInlineContent(id, OBJECT)
                     stands(start, OBJECT.length, to, to)
@@ -1895,9 +1914,9 @@ private class InlineBuilder(
         boxes += Triple(start, length, kind)
     }
 
-    /** The image [destination] names: a web address, or a file beside the document where there is one. */
+    /** The image [destination] names: a web address, a base64 data URI, or a file beside the document where there is one. */
     private fun imageOf(destination: String, alt: String): ImageRef {
-        if (WEB_ADDRESS.matches(destination)) return ImageRef(null, destination, alt)
+        if (WEB_ADDRESS.matches(destination) || DATA_IMAGE.matches(destination)) return ImageRef(null, destination, alt)
         val name = percentDecoded(destination.substringBefore('#').substringBefore('?').replace("+", "%2B")) ?: destination
         val file = context.base?.resolve(name)?.takeIf { Disk.isFile(it) }
         return ImageRef(file, null, alt)
@@ -1908,6 +1927,17 @@ private class InlineBuilder(
 
 /** A web address as an image names one: http or https, and no space or control character. */
 private val WEB_ADDRESS = Regex("^https?://[^\\s\\p{Cntrl}]+$", RegexOption.IGNORE_CASE)
+
+/** An inline base64 data URI for an image (`data:image/png;base64,...`). */
+private val DATA_IMAGE = Regex("^data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\\s]+$", RegexOption.IGNORE_CASE)
+
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+private fun decodeDataImage(uri: String): ByteArray? {
+    val comma = uri.indexOf(',')
+    if (comma < 0 || comma + 1 >= uri.length) return null
+    val payload = uri.substring(comma + 1).filter { !it.isWhitespace() }
+    return runCatching { kotlin.io.encoding.Base64.decode(payload) }.getOrNull()
+}
 
 /** [text] with its `%xx` escapes read as UTF-8 bytes, as Java's URLDecoder reads them; null where an escape is not two hex digits or the bytes are not UTF-8. */
 private fun percentDecoded(text: String): String? {

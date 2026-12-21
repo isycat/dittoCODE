@@ -26,6 +26,8 @@ untested interface-thread macos
 seam text-clipboard = ditto-ide/src/composeNativeMain/kotlin/ditto/ide/code/Clipboard.composeNative.kt ditto-ide/src/macosMain/kotlin/ditto/ide/code/Clipboard.macos.kt
 covers text-clipboard linux windows
 untested text-clipboard macos
+seam image-clipboard = ditto-ide/src/mingwX64Main/kotlin/ditto/ide/code/ClipboardImage.mingw.kt ditto-ide/src/linuxX64Main/kotlin/ditto/ide/code/ClipboardImage.linux.kt ditto-ide/src/macosMain/kotlin/ditto/ide/code/ClipboardImage.macos.kt
+untested image-clipboard linux macos
 seam file-clipboard = ditto-ide-module/src/composeNativeMain/kotlin/ditto/ide/module/FileClipboard.composeNative.kt ditto-ide-module/src/macosMain/kotlin/ditto/ide/module/FileClipboard.macos.kt
 covers file-clipboard linux windows
 untested file-clipboard macos

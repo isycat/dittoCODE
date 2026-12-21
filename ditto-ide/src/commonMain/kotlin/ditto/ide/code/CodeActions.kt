@@ -340,12 +340,24 @@ object CodeActions {
      * a whole line copied with nothing selected goes in above the caret's line.
      */
     fun paste(editor: CodeEditor): Boolean {
-        val text = editor.clipboard.text?.replace("\r\n", "\n")?.replace('\r', '\n') ?: return false
+        val editing = editor.language.editing
+        val text = editor.clipboard.text?.replace("\r\n", "\n")?.replace('\r', '\n')
+        if (text.isNullOrEmpty()) {
+            if (editing != null) {
+                val image = editor.clipboard.image()
+                if (image != null) {
+                    return editor.replaceEach(EditKind.PASTE) { selection ->
+                        val selected = editor.buffer.text(selection.start, selection.end)
+                        editing.pastedImage(selected, image)?.let { Replacement(selection.start, selection.end, it) }
+                    }
+                }
+            }
+            if (text == null) return false
+        }
         val selections = editor.selections
         val parts = text.removeSuffix("\n").split('\n')
         val spread = selections.size > 1 && parts.size == selections.size
         val wholeLine = text.endsWith('\n') && lastCopyWasLines && text == lastCopied
-        val editing = editor.language.editing
         return editor.replaceEach(EditKind.PASTE) { selection ->
             val index = selections.indexOf(selection)
             val piece = if (spread) parts[index] else text

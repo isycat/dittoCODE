@@ -49,9 +49,18 @@ enum class EditKind(val title: SourceText) {
     OTHER("Edit"),
 }
 
-/** The text a clipboard holds; the system's own unless a test gives another. */
+/** Encoded image bytes read from the clipboard, with its MIME type (e.g. `"image/png"`). */
+class ClipboardImage(val mimeType: String, val bytes: ByteArray)
+
+/** The text (and optionally an encoded image) a clipboard holds; the system's own unless a test gives another. */
 interface CodeClipboard {
     var text: String?
+
+    /** Whether the clipboard holds an image that [image] can read, checked cheaply before reading or encoding bytes. */
+    fun hasImage(): Boolean = image() != null
+
+    /** Encoded image bytes on the clipboard (e.g. PNG), or null where none is held. */
+    fun image(): ClipboardImage? = null
 
     companion object {
         /** The system's clipboard, or nothing where there is none, as on a machine without a display. */

@@ -135,7 +135,8 @@ class EditorMenuState(
         val write = !editor.readOnly
         add(MenuItem("Cut".loc, keys("cut"), enabled = write) { CodeActions.cut(editor) })
         add(MenuItem("Copy".loc, keys("copy")) { CodeActions.copy(editor) })
-        add(MenuItem("Paste".loc, keys("paste"), enabled = write && editor.clipboard.text != null) { CodeActions.paste(editor) })
+        val canPaste = editor.clipboard.text != null || (editor.language.editing != null && editor.clipboard.hasImage())
+        add(MenuItem("Paste".loc, keys("paste"), enabled = write && canPaste) { CodeActions.paste(editor) })
         add(MenuItem("Select All".loc, keys("select-all")) { CodeActions.selectAll(editor) })
         val here = commands()
         val definition = here.goToDefinition

@@ -997,6 +997,42 @@ class MarkdownLiveTest {
             assertTrue(view.revealedIn(view.entries.first().node, 0).none { it is ditto.commonmark.node.HardLineBreak })
         }
     }
+
+    @Test
+    fun pastingClipboardImageEmbedsBase64DataUriAndRendersInLiveView() {
+        val img = java.awt.image.BufferedImage(4, 3, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val out = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(img, "png", out)
+        val pngBytes = out.toByteArray()
+
+        val imageClipboard = object : ditto.ide.code.CodeClipboard {
+            override var text: String? = null
+            override fun hasImage(): Boolean = true
+            override fun image(): ditto.ide.code.ClipboardImage = ditto.ide.code.ClipboardImage("image/png", pngBytes)
+        }
+
+        // Empty selection pastes `![](data:image/png;base64,...)` and decodes via Pictures.read.
+        val (editor, scene) = live("", 0, width = 600, height = 300)
+        scene.use {
+            editor.clipboard = imageClipboard
+            assertTrue(ditto.ide.code.CodeActions.paste(editor))
+            scene.frames(2)
+            assertTrue(editor.text.startsWith("![](data:image/png;base64,"), editor.text)
+            assertTrue(editor.text.endsWith(")"), editor.text)
+            val dataUri = editor.text.removePrefix("![](").removeSuffix(")")
+            val decoded = kotlinx.coroutines.runBlocking { Pictures.read(ImageRef(null, dataUri, "")) }
+            assertEquals(4, decoded?.first?.width)
+            assertEquals(3, decoded?.first?.height)
+        }
+
+        // Selected single-line text becomes the alt text.
+        val selEditor = CodeEditor("diagram", MarkdownLanguage).apply {
+            clipboard = imageClipboard
+            selectOne(Place(0, 0), Place(0, 7))
+        }
+        assertTrue(ditto.ide.code.CodeActions.paste(selEditor))
+        assertTrue(selEditor.text.startsWith("![diagram](data:image/png;base64,"), selEditor.text)
+    }
 }
 
 /** The colour the test picture is cleared to, which no text or background here draws. */
