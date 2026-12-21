@@ -18,6 +18,10 @@ actual fun isIdentifierPart(c: Char): Boolean = when (c.category) {
 
 internal actual val systemClipboard: CodeClipboard = object : CodeClipboard {
     override var text: String? = null
+        set(value) {
+            field = value
+            if (value != null) writeBrowserClipboard(value)
+        }
 }
 
 internal actual val KeyEvent.millis: Long get() = started.elapsedNow().inWholeMilliseconds

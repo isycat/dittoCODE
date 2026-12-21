@@ -23,6 +23,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
@@ -66,9 +69,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.PathEffect
@@ -207,6 +213,9 @@ fun CodeView(
     DisposableEffect(faces) { onDispose { layouts.clear(); faces.close() } }
     DisposableEffect(theme) { onDispose { layouts.clear() } }
     val state = remember(editor) { CodeViewState(editor) }
+    val imeBridge = remember(editor) { CodeImeBridge(editor, onTyped) }
+    imeBridge.onTyped = onTyped
+    state.imeBridge = imeBridge
     // Commands run from the keymap scroll and page this view that had the keyboard last.
     DisposableEffect(editor, state) {
         onDispose {
@@ -240,7 +249,22 @@ fun CodeView(
     state.density = density
 
     var focused by remember { mutableStateOf(false) }
+    var viewOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var blink by remember { mutableIntStateOf(0) }
+    // Typing hides touch handles and action menu so the editor stays unobstructed.
+    LaunchedEffect(editor) {
+        var first = true
+        snapshotFlow { editor.revision }.collect {
+            if (first) {
+                first = false
+            } else {
+                state.showTouchMenu = false
+                if (state.activeHandle == null && state.loupePoint == null) {
+                    state.showSelectionHandles = false
+                }
+            }
+        }
+    }
     // The caret blinks while the view has the keyboard, shown again at once by anything done. What is watched is read
     // inside the effect, so typing never composes the view anew: a key costs only the frame that draws it.
     LaunchedEffect(editor, focused) {
@@ -271,6 +295,8 @@ fun CodeView(
         if (!windowFocused) {
             state.clearCtrl()
             editor.clearModifiers()
+            imeBridge.clearComposition()
+            state.dismissTouchUi()
         }
     }
 
@@ -282,6 +308,7 @@ fun CodeView(
         LaunchedEffect(takeKeys) { if (takeKeys > 0) focusRequester.requestFocus() }
         Box(
             Modifier.fillMaxSize()
+                .onGloballyPositioned { coords -> viewOriginInRoot = coords.positionInRoot() }
                 .focusRequester(focusRequester)
                 .onFocusChanged {
                     if (focused && !it.isFocused) onBlur()
@@ -290,9 +317,25 @@ fun CodeView(
                     else {
                         state.clearCtrl()
                         editor.clearModifiers()
+                        imeBridge.clearComposition()
+                        state.dismissTouchUi()
                     }
                 }
                 .focusable()
+                .codeTextInput(
+                    bridge = imeBridge,
+                    focused = focused,
+                    readOnly = editor.readOnly,
+                    keyboardRequests = state.keyboardRequests,
+                    focusedRectInRoot = {
+                        if (state.viewWidth <= 0f || state.viewHeight <= 0f) null
+                        else state.caretRect(editor.primary.caret).translate(viewOriginInRoot)
+                    },
+                    fieldRectInRoot = {
+                        if (state.viewWidth <= 0f || state.viewHeight <= 0f) null
+                        else Rect(viewOriginInRoot, Size(state.viewWidth, state.viewHeight))
+                    },
+                )
                 .onKeyEvent { event -> state.ctrlKey(event); CodeKeys.handle(editor, event, state, onTyped, onGoTo, host = onKey) }
                 .pointerHoverIcon(state.pointerIcon)
                 .windowPlace(state.windowPlace)
@@ -313,6 +356,10 @@ fun CodeView(
                     state.link
                     state.readings
                     state.longLinesDone
+                    state.showSelectionHandles
+                    state.activeHandle
+                    state.loupePoint
+                    imeBridge.composingRange
                     state.draw(this, caretShown = focused && blink % 2 == 0, focused = focused)
                 },
         )
@@ -346,6 +393,7 @@ fun CodeView(
         CodeSemantics(editor, focusRequester, onTyped)
         // What the problem the pointer rests on says, as IntelliJ shows it.
         ProblemTipView(state)
+        TouchActionBar(state)
         overlay(state)
     }
 }
@@ -497,6 +545,29 @@ val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 12f, 16f, lineHeightPixe
 internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Counts the slices of reading done since the last change, so each redraws what it coloured. */
     var readings by mutableIntStateOf(0)
+
+    /** Platform IME bridge connected by [CodeView], used to render active composition underlines. */
+    var imeBridge: CodeImeBridge? = null
+
+    /** Incremented on touch tap to ask the platform to open/re-open the soft keyboard. */
+    var keyboardRequests by mutableIntStateOf(0)
+
+    /** Mobile touch interaction UI state: teardrop handles, active dragged handle, loupe focus point, action bar. */
+    var showSelectionHandles by mutableStateOf(false)
+    var activeHandle by mutableStateOf<TouchHandle?>(null)
+    var loupePoint by mutableStateOf<Offset?>(null)
+    var showTouchMenu by mutableStateOf(false)
+
+    fun dismissTouchMenu() {
+        showTouchMenu = false
+    }
+
+    fun dismissTouchUi() {
+        showTouchMenu = false
+        showSelectionHandles = false
+        activeHandle = null
+        loupePoint = null
+    }
 
     lateinit var faces: CodeFaces
     lateinit var theme: CodeTheme
@@ -1026,7 +1097,41 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
 
     // Pointing.
 
-    suspend fun pointer(scope: androidx.compose.ui.input.pointer.PointerInputScope, focus: FocusRequester, onGoTo: ((Place) -> Unit)?) = scope.awaitPointerEventScope {
+    suspend fun pointer(scope: androidx.compose.ui.input.pointer.PointerInputScope, focus: FocusRequester, onGoTo: ((Place) -> Unit)?) = coroutineScope {
+        val touchScope = this
+        var longPressJob: Job? = null
+        var flingJob: Job? = null
+        var touchDownPoint = Offset.Zero
+        var touchLastPoint = Offset.Zero
+        var touchLastTime = 0L
+        var touchScrolling = false
+        var touchVx = 0f
+        var touchVy = 0f
+        // 0 = none, 1 = long-press word select, 2 = long-press hold-drag caret
+        var touchLongPressMode = 0
+        var touchLongPressAnchor: Pair<Place, Place>? = null
+        var touchHandleAnchor: Place? = null
+        var touchHandleMoved = false
+        var lastTouchTapTime = 0L
+        var lastTouchTapPoint = Offset.Zero
+        var touchInGutterOrBar = false
+
+        fun updateLoupeAt(place: Place) {
+            val rect = caretRect(place)
+            loupePoint = Offset(rect.left, rect.top + lineHeight * 0.5f)
+        }
+
+        fun autoScrollForDrag(point: Offset) {
+            val edge = 28f * density
+            if (point.y < edge) scrollBy(0f, (point.y - edge) * 0.35f)
+            else if (point.y > viewHeight - edge) scrollBy(0f, (point.y - (viewHeight - edge)) * 0.35f)
+            if (!editor.wrap) {
+                if (point.x < gutterWidth + edge) scrollBy((point.x - (gutterWidth + edge)) * 0.35f, 0f)
+                else if (point.x > viewWidth - edge) scrollBy((point.x - (viewWidth - edge)) * 0.35f, 0f)
+            }
+        }
+
+        scope.awaitPointerEventScope {
         var lastPress = 0L
         var clicks = 0
         var lastPoint = Offset.Zero
@@ -1054,8 +1159,261 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         while (true) {
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull() ?: continue
+            if (change.type == PointerType.Touch) {
+                val point = change.position
+                val now = change.uptimeMillis
+                val slop = 10f * density
+                when (event.type) {
+                    PointerEventType.Press -> {
+                        flingJob?.cancel()
+                        flingJob = null
+                        longPressJob?.cancel()
+                        longPressJob = null
+                        resting = null
+                        editor.hint = null
+                        editor.lastAction = null
+                        touchDownPoint = point
+                        touchLastPoint = point
+                        touchLastTime = now
+                        touchScrolling = false
+                        touchVx = 0f
+                        touchVy = 0f
+                        touchLongPressMode = 0
+                        touchLongPressAnchor = null
+                        touchHandleAnchor = null
+                        touchHandleMoved = false
+                        touchInGutterOrBar = false
+
+                        // Hit-test active teardrop handles first so dragging them never scrolls.
+                        val hit = if (showSelectionHandles) CodeTouchUi.hitHandle(point, editor.primary, ::caretRect, density) else null
+                        if (hit != null) {
+                            focus.requestFocus()
+                            activeHandle = hit
+                            showTouchMenu = false
+                            touchHandleAnchor = when (hit) {
+                                TouchHandle.CARET -> editor.primary.caret
+                                TouchHandle.START -> editor.primary.end
+                                TouchHandle.END -> editor.primary.start
+                            }
+                            updateLoupeAt(
+                                when (hit) {
+                                    TouchHandle.CARET -> editor.primary.caret
+                                    TouchHandle.START -> editor.primary.start
+                                    TouchHandle.END -> editor.primary.end
+                                },
+                            )
+                            change.consume()
+                            continue
+                        }
+
+                        // Gutter fold chevron or bulb on touch.
+                        if (point.x >= gutterWidth - GUTTER_GAP * density && point.x < gutterWidth) {
+                            markerAt(point.y)?.let { fold ->
+                                if (fold.collapsed) editor.folds.expand(fold) else {
+                                    editor.folds.collapse(fold)
+                                    CodeFolding.settle(editor)
+                                }
+                                touchInGutterOrBar = true
+                                change.consume()
+                                continue
+                            }
+                        }
+                        if (point.x < gutterWidth) {
+                            val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
+                            val row = floor((point.y + editor.scrollY) / lineHeight).toInt()
+                            val bulbRow = bulb?.let { rows().rowOf(it.line) }
+                            if (bulbRow == row && point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density) {
+                                onBulb()
+                                touchInGutterOrBar = true
+                                change.consume()
+                                continue
+                            }
+                        }
+
+                        // Arm long-press: selects word (with handles + loupe) or enters hold-drag caret mode on whitespace.
+                        val downAt = point
+                        longPressJob = touchScope.launch {
+                            delay(420L)
+                            if (touchScrolling || activeHandle != null) return@launch
+                            focus.requestFocus()
+                            val place = placeAt(downAt)
+                            val word = wordAt(downAt)
+                            if (word != null) {
+                                val (wStart, wEnd) = CodeActions.wordAt(editor.buffer, place)
+                                editor.selectOne(wStart, wEnd)
+                                touchLongPressMode = 1
+                                touchLongPressAnchor = wStart to wEnd
+                                showSelectionHandles = true
+                                showTouchMenu = false
+                                updateLoupeAt(wEnd)
+                            } else {
+                                editor.selectOne(place)
+                                touchLongPressMode = 2
+                                showSelectionHandles = true
+                                showTouchMenu = false
+                                updateLoupeAt(place)
+                            }
+                        }
+                        change.consume()
+                    }
+                    PointerEventType.Move -> {
+                        if (!change.pressed || touchInGutterOrBar) continue
+                        val handle = activeHandle
+                        if (handle != null) {
+                            if ((point - touchDownPoint).getDistance() > 4f * density) touchHandleMoved = true
+                            // Sample slightly above the finger so the teardrop doesn't obscure the targeted line.
+                            val sample = Offset(point.x, point.y - CodeTouchUi.HANDLE_RADIUS_DP * 1.4f * density)
+                            autoScrollForDrag(sample)
+                            val place = placeAt(sample)
+                            when (handle) {
+                                TouchHandle.CARET -> {
+                                    editor.selectOne(place)
+                                    updateLoupeAt(place)
+                                }
+                                TouchHandle.START, TouchHandle.END -> {
+                                    val fixed = touchHandleAnchor ?: editor.primary.anchor
+                                    if (place != fixed) {
+                                        editor.selectOne(fixed, place)
+                                    } else {
+                                        editor.selectOne(place)
+                                    }
+                                    updateLoupeAt(place)
+                                }
+                            }
+                            change.consume()
+                            continue
+                        }
+
+                        if (touchLongPressMode == 2) {
+                            autoScrollForDrag(point)
+                            val place = placeAt(point)
+                            editor.selectOne(place)
+                            updateLoupeAt(place)
+                            change.consume()
+                            continue
+                        }
+
+                        if (touchLongPressMode == 1) {
+                            autoScrollForDrag(point)
+                            val place = placeAt(point)
+                            val (wStart, wEnd) = CodeActions.wordAt(editor.buffer, place)
+                            val (aStart, aEnd) = touchLongPressAnchor ?: (wStart to wEnd)
+                            val selection = if (wStart < aStart) Selection(aEnd, wStart) else Selection(aStart, maxOf(wEnd, aEnd))
+                            editor.select(listOf(selection))
+                            updateLoupeAt(selection.caret)
+                            change.consume()
+                            continue
+                        }
+
+                        if (!touchScrolling && (point - touchDownPoint).getDistance() > slop) {
+                            longPressJob?.cancel()
+                            longPressJob = null
+                            touchScrolling = true
+                            showTouchMenu = false
+                        }
+                        if (touchScrolling) {
+                            val dx = point.x - touchLastPoint.x
+                            val dy = point.y - touchLastPoint.y
+                            val dt = max(1L, now - touchLastTime).toFloat()
+                            scrollBy(-dx, -dy)
+                            // Exponentially smoothed velocity (px / 16ms frame) for smooth release fling.
+                            val fx = (-dx / dt) * 16f
+                            val fy = (-dy / dt) * 16f
+                            touchVx = touchVx * 0.55f + fx * 0.45f
+                            touchVy = touchVy * 0.55f + fy * 0.45f
+                            touchLastPoint = point
+                            touchLastTime = now
+                            change.consume()
+                        }
+                    }
+                    PointerEventType.Release -> {
+                        longPressJob?.cancel()
+                        longPressJob = null
+                        if (touchInGutterOrBar) {
+                            touchInGutterOrBar = false
+                            continue
+                        }
+                        val handle = activeHandle
+                        if (handle != null) {
+                            activeHandle = null
+                            loupePoint = null
+                            showSelectionHandles = true
+                            showTouchMenu = if (handle == TouchHandle.CARET && !touchHandleMoved) !showTouchMenu else !editor.primary.empty
+                            change.consume()
+                            continue
+                        }
+                        if (touchLongPressMode != 0) {
+                            touchLongPressMode = 0
+                            touchLongPressAnchor = null
+                            loupePoint = null
+                            showSelectionHandles = true
+                            showTouchMenu = true
+                            change.consume()
+                            continue
+                        }
+                        if (touchScrolling) {
+                            touchScrolling = false
+                            var vx = touchVx
+                            var vy = touchVy
+                            if (kotlin.math.abs(vx) > 1.2f || kotlin.math.abs(vy) > 1.2f) {
+                                flingJob = touchScope.launch {
+                                    while (isActive && (kotlin.math.abs(vx) > 0.5f || kotlin.math.abs(vy) > 0.5f)) {
+                                        withFrameNanos { }
+                                        val beforeX = editor.scrollX
+                                        val beforeY = editor.scrollY
+                                        scrollBy(vx, vy)
+                                        if (editor.scrollX == beforeX) vx = 0f
+                                        if (editor.scrollY == beforeY) vy = 0f
+                                        vx *= 0.92f
+                                        vy *= 0.92f
+                                    }
+                                }
+                            }
+                            change.consume()
+                            continue
+                        }
+
+                        // Quick tap: focus editor, open soft keyboard, place caret (or double-tap to select word).
+                        focus.requestFocus()
+                        val tapPlace = placeAt(point)
+                        val isDoubleTap = (now - lastTouchTapTime) < 360L && (point - lastTouchTapPoint).getDistance() < 24f * density
+                        lastTouchTapTime = now
+                        lastTouchTapPoint = point
+                        if (isDoubleTap && point.x >= gutterWidth) {
+                            val (wStart, wEnd) = CodeActions.wordAt(editor.buffer, tapPlace)
+                            editor.selectOne(wStart, wEnd)
+                            showSelectionHandles = true
+                            showTouchMenu = true
+                            keyboardRequests++
+                        } else if (point.x >= gutterWidth) {
+                            // Tapping fold placeholder expands it cleanly.
+                            val folded = placeholderAt(point)
+                            if (folded != null) {
+                                editor.folds.expand(folded)
+                                editor.selectOne(folded.start)
+                                showSelectionHandles = false
+                                showTouchMenu = false
+                            } else {
+                                val prevCaret = editor.primary
+                                val sameCaret = prevCaret.empty && prevCaret.caret == tapPlace && showSelectionHandles
+                                editor.selectOne(tapPlace)
+                                showSelectionHandles = true
+                                showTouchMenu = if (sameCaret) !showTouchMenu else false
+                                keyboardRequests++
+                            }
+                        }
+                        change.consume()
+                    }
+                    PointerEventType.Exit -> {
+                        longPressJob?.cancel()
+                        longPressJob = null
+                    }
+                }
+                continue
+            }
             when (event.type) {
                 PointerEventType.Scroll -> {
+                    dismissTouchUi()
                     ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     val delta = change.scrollDelta
                     // As many lines a notch as the system scrolls, a page where it turns a notch into one.
@@ -1069,7 +1427,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     change.consume()
                 }
                 PointerEventType.Press -> {
-                    val primary = event.buttons.isPrimaryPressed || (change.type == PointerType.Touch && change.pressed)
+                    dismissTouchUi()
+                    val primary = event.buttons.isPrimaryPressed
                     val middle = event.buttons.isTertiaryPressed && !primary
                     if (event.buttons.isSecondaryPressed && !primary && !middle) {
                         val menu = onContextMenu
@@ -1333,6 +1692,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 }
             }
         }
+        }
     }
 
     /** The row of the view [point] is on, and the cell across it, counted past the row's text where it is beyond it. */
@@ -1470,6 +1830,25 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(x, y, endX, y + max(1f, floor(density))), paint)
                 }
             }
+            // Active IME composing underline (mobile soft keyboard / CJK composition).
+            val composing = imeBridge?.composingRange
+            if (composing != null && composing.first < composing.second) {
+                paint.color = (plain.foreground ?: palette.foreground).copy(alpha = 0.72f).toArgb()
+                val startLine = max(first, composing.first.line)
+                val endLine = min(last, composing.second.line)
+                for (cLine in startLine..endLine) {
+                    if (rows.hidden(cLine)) continue
+                    val colA = if (cLine == composing.first.line) composing.first.column else 0
+                    val colB = if (cLine == composing.second.line) composing.second.column else buffer.lineLength(cLine)
+                    if (colB <= colA) continue
+                    val (rowA, xA) = locate(rows, Place(cLine, colA))
+                    val (rowB, xB) = locate(rows, Place(cLine, colB))
+                    if (rowA == rowB && rowA in firstRow..lastRow) {
+                        val y = rowA * lh - scrollY + faces.baseline + 1.5f * density
+                        skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(xA, y, xB, y + max(1f, 1.5f * density)), paint)
+                    }
+                }
+            }
             // Carets, over everything.
             if (caretShown) {
                 paint.color = palette.caret.toArgb()
@@ -1485,6 +1864,68 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             skia.restore()
             drawGutter(skia, rows, firstRow, lastRow, scrollY, caretLines, marksByLine, palette, focused)
             drawScrollbar(skia, rows, palette)
+            // Mobile touch teardrop handles (drawn unclipped over code/gutter edge for clear grabbing).
+            if (showSelectionHandles && focused) {
+                val primary = editor.primary
+                val handleColour = palette.caret
+                if (primary.empty) {
+                    val rect = caretRect(primary.caret)
+                    if (rect.bottom >= 0f && rect.top <= size.height) {
+                        CodeTouchUi.drawHandle(skia, paint, strokePaint, TouchHandle.CARET, rect.left + density, rect.bottom, density, handleColour)
+                    }
+                } else {
+                    val sRect = caretRect(primary.start)
+                    if (sRect.bottom >= 0f && sRect.top <= size.height) {
+                        CodeTouchUi.drawHandle(skia, paint, strokePaint, TouchHandle.START, sRect.left, sRect.bottom, density, handleColour)
+                    }
+                    val eRect = caretRect(primary.end)
+                    if (eRect.bottom >= 0f && eRect.top <= size.height) {
+                        CodeTouchUi.drawHandle(skia, paint, strokePaint, TouchHandle.END, eRect.left, eRect.bottom, density, handleColour)
+                    }
+                }
+            }
+            // Android-style magnifying-glass loupe while dragging a handle or long-press-dragging the cursor.
+            val loupe = loupePoint
+            if (loupe != null) {
+                CodeTouchUi.drawLoupe(
+                    skia = skia,
+                    paint = paint,
+                    strokePaint = strokePaint,
+                    focusPoint = loupe,
+                    viewWidth = size.width,
+                    viewHeight = size.height,
+                    density = density,
+                    background = background,
+                    border = palette.caret,
+                ) {
+                    val focusRow = floor((loupe.y + scrollY) / lh).toInt().coerceIn(0, rows.total - 1)
+                    val lFirstRow = max(firstRow, focusRow - 2)
+                    val lLastRow = min(lastRow, focusRow + 2)
+                    val lFirst = rows.lineAt(lFirstRow)
+                    val lLast = rows.lineAt(lLastRow)
+                    for (line in lFirst..lLast) {
+                        if (rows.hidden(line)) continue
+                        if (folding.folded(line) != null) continue
+                        val laid = laid(line)
+                        val length = buffer.lineLength(line)
+                        val segments = rows.breaks(line).size + 1
+                        val lineRow = rows.rowOf(line)
+                        for (segment in max(0, lFirstRow - lineRow)..min(segments - 1, lLastRow - lineRow)) {
+                            val row = lineRow + segment
+                            val top = row * lh - scrollY
+                            val from = rows.segmentStart(line, segment)
+                            val to = rows.segmentEnd(line, segment, length)
+                            val shift = rowShift(rows, line, segment, laid)
+                            drawRow(skia, line, segment, segment == segments - 1, laid, top, shift, from, to, selections, caretLines, bracket, marksByLine, found, plain, palette, size.width, guides = false)
+                        }
+                    }
+                    paint.color = palette.caret.toArgb()
+                    val caret = editor.primary.caret
+                    val (cRow, cX) = locate(rows, caret)
+                    val cTop = cRow * lh - scrollY
+                    skia.drawRect(org.jetbrains.skia.Rect.makeLTRB(floor(cX), cTop, floor(cX) + max(1f, floor(2f * density)), cTop + lh), paint)
+                }
+            }
         }
     }
 

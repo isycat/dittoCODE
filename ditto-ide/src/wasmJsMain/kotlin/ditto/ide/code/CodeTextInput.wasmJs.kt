@@ -1,0 +1,220 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, kotlin.js.ExperimentalWasmJsInterop::class)
+
+package ditto.ide.code
+
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.PlatformTextInputModifierNode
+import androidx.compose.ui.platform.establishTextInputSession
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.EditCommand
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.ImeOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextEditingScope
+import androidx.compose.ui.text.input.TextEditorState
+import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.js.JsString
+import kotlin.js.Promise
+import kotlin.js.js
+
+internal actual fun Modifier.codeTextInput(
+    bridge: CodeImeBridge,
+    focused: Boolean,
+    readOnly: Boolean,
+    keyboardRequests: Int,
+    focusedRectInRoot: () -> Rect?,
+    fieldRectInRoot: () -> Rect?,
+): Modifier = this then CodeTextInputElement(bridge, focused, readOnly, keyboardRequests, focusedRectInRoot, fieldRectInRoot)
+
+private class CodeTextInputElement(
+    val bridge: CodeImeBridge,
+    val focused: Boolean,
+    val readOnly: Boolean,
+    val keyboardRequests: Int,
+    val focusedRectInRoot: () -> Rect?,
+    val fieldRectInRoot: () -> Rect?,
+) : ModifierNodeElement<CodeTextInputNode>() {
+    override fun create(): CodeTextInputNode =
+        CodeTextInputNode(bridge, focused, readOnly, keyboardRequests, focusedRectInRoot, fieldRectInRoot)
+
+    override fun update(node: CodeTextInputNode) {
+        node.update(bridge, focused, readOnly, keyboardRequests, focusedRectInRoot, fieldRectInRoot)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "codeTextInput"
+    }
+
+    override fun equals(other: Any?): Boolean = other is CodeTextInputElement &&
+        bridge === other.bridge &&
+        focused == other.focused &&
+        readOnly == other.readOnly &&
+        keyboardRequests == other.keyboardRequests
+
+    override fun hashCode(): Int {
+        var r = bridge.hashCode()
+        r = 31 * r + focused.hashCode()
+        r = 31 * r + readOnly.hashCode()
+        r = 31 * r + keyboardRequests
+        return r
+    }
+}
+
+private class CodeTextInputNode(
+    private var bridge: CodeImeBridge,
+    private var focused: Boolean,
+    private var readOnly: Boolean,
+    private var keyboardRequests: Int,
+    private var focusedRectInRoot: () -> Rect?,
+    private var fieldRectInRoot: () -> Rect?,
+) : Modifier.Node(), PlatformTextInputModifierNode {
+    private var sessionJob: Job? = null
+
+    override fun onAttach() {
+        syncSession(restart = false)
+    }
+
+    override fun onDetach() {
+        stopSession()
+    }
+
+    fun update(
+        bridge: CodeImeBridge,
+        focused: Boolean,
+        readOnly: Boolean,
+        keyboardRequests: Int,
+        focusedRectInRoot: () -> Rect?,
+        fieldRectInRoot: () -> Rect?,
+    ) {
+        val bridgeChanged = this.bridge !== bridge
+        val keyboardRequested = keyboardRequests != this.keyboardRequests && keyboardRequests > 0
+        this.bridge = bridge
+        this.focused = focused
+        this.readOnly = readOnly
+        this.keyboardRequests = keyboardRequests
+        this.focusedRectInRoot = focusedRectInRoot
+        this.fieldRectInRoot = fieldRectInRoot
+        syncSession(restart = bridgeChanged || keyboardRequested)
+    }
+
+    private fun stopSession() {
+        sessionJob?.cancel()
+        sessionJob = null
+        bridge.clearComposition()
+    }
+
+    private fun syncSession(restart: Boolean) {
+        if (!isAttached || !focused || readOnly) {
+            stopSession()
+            return
+        }
+        if (sessionJob?.isActive == true && !restart) return
+        stopSession()
+        val currentBridge = bridge
+        sessionJob = coroutineScope.launch {
+            establishTextInputSession {
+                val request = object : PlatformTextInputMethodRequest {
+                    override val value: () -> TextFieldValue = { currentBridge.textFieldValue() }
+
+                    override val state: TextEditorState = object : TextEditorState {
+                        override val text: String get() = currentBridge.textFieldValue().text
+                        override val selection: TextRange get() = currentBridge.textFieldValue().selection
+                        override val composition: TextRange? get() = currentBridge.textFieldValue().composition
+                        override val length: Int get() = text.length
+                        override fun get(index: Int): Char = text[index]
+                        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+                            text.subSequence(startIndex, endIndex)
+                    }
+
+                    override val imeOptions: ImeOptions = ImeOptions(
+                        singleLine = false,
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrect = false,
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Default,
+                    )
+
+                    override val onEditCommand: (List<EditCommand>) -> Unit = { commands ->
+                        currentBridge.applyCommands(commands)
+                    }
+
+                    override val onImeAction: ((ImeAction) -> Unit)? = null
+
+                    override val textLayoutResult: () -> TextLayoutResult? = { null }
+
+                    override val focusedRectInRoot: () -> Rect? = { this@CodeTextInputNode.focusedRectInRoot() }
+
+                    override val textFieldRectInRoot: () -> Rect? = { this@CodeTextInputNode.fieldRectInRoot() }
+
+                    override val textClippingRectInRoot: () -> Rect? = { this@CodeTextInputNode.fieldRectInRoot() }
+
+                    override val unclippedTextOffsetInRoot: () -> Offset? = {
+                        this@CodeTextInputNode.fieldRectInRoot()?.topLeft
+                    }
+
+                    override val editText: (block: TextEditingScope.() -> Unit) -> Unit = {}
+
+                    override val editorToken: Any = currentBridge.editor
+                }
+                startInputMethod(request)
+            }
+        }
+    }
+}
+
+private fun browserWriteClipboard(text: String): Unit = js(
+    """{
+        try {
+            if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).catch(function() {});
+            }
+        } catch (e) {}
+    }""",
+)
+
+private fun browserReadClipboardPromise(): Promise<JsString>? = js(
+    """(function() {
+        try {
+            if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
+                return navigator.clipboard.readText();
+            }
+        } catch (e) {}
+        return null;
+    })()""",
+)
+
+internal fun writeBrowserClipboard(text: String) = browserWriteClipboard(text)
+
+internal actual fun pasteFromPlatformClipboard(editor: CodeEditor, onDone: () -> Unit) {
+    val promise = browserReadClipboardPromise()
+    if (promise == null) {
+        CodeActions.paste(editor)
+        onDone()
+        return
+    }
+    promise.then(
+        onFulfilled = { jsStr ->
+            val str = jsStr.toString()
+            if (str.isNotEmpty()) {
+                editor.clipboard.text = str
+            }
+            CodeActions.paste(editor)
+            onDone()
+            null
+        },
+        onRejected = {
+            CodeActions.paste(editor)
+            onDone()
+            null
+        },
+    )
+}
