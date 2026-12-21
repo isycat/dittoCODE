@@ -82,7 +82,12 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
                     into(directory.resolve("ditto/ide"))
                 }
                 operations.files.copy {
-                    font.get().forEach { from(operations.archives.zipTree(it)) { include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**") } }
+                    font.get().forEach {
+                        from(operations.archives.zipTree(it)) {
+                            include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**")
+                            exclude("toolkit/ui/spell/**/*.class")
+                        }
+                    }
                     into(directory)
                 }
             }

@@ -419,7 +419,10 @@ val nativeImage by tasks.registering(Sync::class) {
         from(rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }) { into("ditto/ide") }
         // Its mark, which the window wears (the host's iconBeside), the borderless title-bar mark, and the document icon beside it.
         from(dittoCodeIcons) { include("dittocode.png", "dittocode-mark.png", "dittocode-doc.ico") }
-        from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**") }
+        from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
+            include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**")
+            exclude("toolkit/ui/spell/**/*.class")
+        }
     } else {
         // The executable, with its files beside it (ditto-ide-program's link): the launcher's name is its app's
         // name, the program's own. In a bundle beside it is Contents/MacOS.
