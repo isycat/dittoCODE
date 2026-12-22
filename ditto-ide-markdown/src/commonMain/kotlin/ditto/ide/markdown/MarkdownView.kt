@@ -2017,8 +2017,7 @@ private class InlineBuilder(
             // typed by the caret visible instead of letting CommonMark's cell trim swallow them.
             if (live != null && node is TableCell && from != null && to != null) {
                 if (node.firstChild == null) {
-                    val inside = (from + 1).coerceAtMost(to)
-                    map.add(0, 0, inside, 0)
+                    map.stand((from + 1).coerceAtMost(to))
                 } else if (show) {
                     val lastEnd = endOf(node.lastChild) ?: to
                     val maxKeep = if (to > lastEnd && live.source[to - 1] == ' ') to - 1 else to

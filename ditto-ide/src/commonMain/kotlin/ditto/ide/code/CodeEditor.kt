@@ -502,7 +502,10 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
     fun replaceEach(kind: EditKind, title: String? = null, replace: (Selection) -> Replacement?): Boolean {
         if (readOnly) return false
         val before = selections
-        val replacements = before.map(replace)
+        val replacements = before.map { selection ->
+            val asked = replace(selection)
+            if (asked == null || kind !in FITTED) asked else rows.fitted(buffer, selection, asked, deletes = kind == EditKind.DELETE || kind == EditKind.CUT)
+        }
         if (replacements.all { it == null }) return false
         val changes = ArrayList<TextChange>()
         val carets = arrayOfNulls<Selection>(before.size)
@@ -646,6 +649,9 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
     companion object {
         /** The kinds of change a run of keys folds into one undo step. */
         private val FOLDING = setOf(EditKind.TYPING, EditKind.DELETE)
+
+        /** The kinds of change a view fits to what it draws ([RowMoves.fitted]). */
+        private val FITTED = setOf(EditKind.TYPING, EditKind.PASTE, EditKind.CUT, EditKind.DELETE)
 
         /** How many lines the view moves before [inSight] follows: a fraction of what reads around it ([SpellMarks.AROUND]). */
         const val SIGHT_STEP = 200

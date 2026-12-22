@@ -26,6 +26,12 @@ interface RowMoves {
 
     /** Left/Right target from [place] by character or word; null to use the plain text step. */
     fun horizontal(buffer: TextBuffer, place: Place, right: Boolean, word: Boolean): Place? = null
+
+    /**
+     * What [asked], which typing, a paste, a cut or a delete (it [deletes]) would change at [selection], changes in this
+     * view; null for nothing. A view that draws text in cells keeps what stands between them.
+     */
+    fun fitted(buffer: TextBuffer, selection: Selection, asked: CodeEditor.Replacement, deletes: Boolean): CodeEditor.Replacement? = asked
 }
 
 /**

@@ -1,5 +1,10 @@
 package ditto.ide.markdown
 
+import ditto.commonmark.ext.gfm.tables.TableBlock
+import ditto.commonmark.ext.gfm.tables.TableCell
+import ditto.commonmark.ext.gfm.tables.TableRow
+import ditto.commonmark.node.Node
+import ditto.commonmark.node.SourceSpan
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
@@ -19,17 +24,19 @@ object MarkdownTables {
 
     private val DELIMITER = Regex("""^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$""")
 
+    // What holds a table in a quote or a list item, before the row itself: quote marks, and the item's marker before its header.
+    private val QUOTES = Regex("""^[ \t]*(?:>[ \t]*)*""")
+    private val MARKERS = Regex("""^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))[ \t]*)*""")
+
+    /** How much of [line] comes before its row; a table's [header] may stand after a list item's marker. */
+    private fun outside(line: String, header: Boolean = false): Int = (if (header) MARKERS else QUOTES).find(line)?.value?.length ?: 0
+
+    /** Whether [line] has a pipe between two cells at [at]: one after a backslash is a cell's text. */
+    private fun wall(line: String, at: Int): Boolean = line[at] == '|' && (at == 0 || line[at - 1] != '\\')
+
     /** The pipe-bounded interior of each cell on [line] (`a + 1 until b`). */
     private fun cellSpans(line: String): List<IntRange> {
-        val pipes = ArrayList<Int>()
-        var i = 0
-        while (i < line.length) {
-            when (line[i]) {
-                '\\' -> i++
-                '|' -> pipes += i
-            }
-            i++
-        }
+        val pipes = line.indices.filter { wall(line, it) }
         val lead = line.indexOfFirst { it != ' ' && it != '\t' }
         val bounds = ArrayList<Int>()
         if (pipes.isEmpty() || pipes.first() != lead) bounds += lead.coerceAtLeast(0) - 1
@@ -56,17 +63,19 @@ object MarkdownTables {
 
     /** Where the table around [line] runs (first row..last row), or null where it is in none. */
     private fun tableAround(buffer: TextBuffer, line: Int): IntRange? {
-        fun row(i: Int) = i in 0 until buffer.lineCount && buffer.line(i).isNotBlank() && buffer.line(i).contains('|')
+        fun row(i: Int) = i in 0 until buffer.lineCount && buffer.line(i).contains('|')
         if (!row(line)) return null
         var first = line
         while (row(first - 1)) first--
         var last = line
         while (row(last + 1)) last++
         // A header, then the delimiter row.
-        val header = (first..last).firstOrNull { it + 1 <= last && DELIMITER.matches(buffer.line(it + 1)) && buffer.line(it + 1).contains('-') } ?: return null
-        if (line < header) return null
+        val header = (first..last).firstOrNull { it + 1 <= last && delimits(buffer.line(it + 1)) } ?: return null
+        if (line < header || MarkdownFences.inside(buffer, line)) return null
         return header..last
     }
+
+    private fun delimits(line: String): Boolean = line.substring(outside(line)).let { it.contains('-') && DELIMITER.matches(it) }
 
     fun key(editor: CodeEditor, key: Key): Boolean {
         if (editor.selections.size != 1) return false
@@ -74,11 +83,13 @@ object MarkdownTables {
         val caret = editor.primary.caret
         val table = tableAround(buffer, caret.line) ?: return false
         if (caret.line == table.first + 1) return false
-        val spans = cellSpans(buffer.line(caret.line))
-        var column = spans.indexOfLast { it.first <= caret.column }.coerceAtLeast(0)
-        val count = cells(buffer.line(table.first)).size
+        // The rows alone, and what stands before each in a quote or a list item, which stays as it is.
+        val before = table.map { buffer.line(it).substring(0, outside(buffer.line(it), header = it == table.first)) }.toMutableList()
+        val lines = table.mapIndexed { index, line -> buffer.line(line).substring(before[index].length) }.toMutableList()
         var row = caret.line - table.first
-        val lines = (table.first..table.last).map { buffer.line(it) }.toMutableList()
+        val spans = cellSpans(lines[row])
+        var column = spans.indexOfLast { it.first <= caret.column - before[row].length }.coerceAtLeast(0)
+        val count = cells(lines.first()).size
         when (key) {
             Key.NEXT -> if (column + 1 < count) column++ else { column = 0; row++ }
             Key.PREVIOUS -> if (column > 0) column-- else if (row > 0) { column = count - 1; row-- } else return true
@@ -87,17 +98,119 @@ object MarkdownTables {
         // The delimiter row has no cells to stop in.
         if (row == 1) row = if (key == Key.PREVIOUS) 0 else 2
         if (row >= lines.size) {
-            val indent = lines.first().takeWhile { it == ' ' || it == '\t' }
-            lines += indent + "|" + "  |".repeat(count)
+            lines += "|" + "  |".repeat(count)
+            before += before.last()
         }
-        val before = lines.joinToString("\n")
-        val formatted = MarkdownTableFormat.format(before).getOrNull() ?: before
-        val target = formatted.split('\n')
+        // A row may have fewer cells than the header: it gets those up to the one the caret goes to.
+        val missing = column + 1 - cells(lines[row]).size
+        if (missing > 0) lines[row] = lines[row].trimEnd().let { if (wall(it, it.lastIndex)) it else "$it |" } + "  |".repeat(missing)
+        val rows = lines.joinToString("\n")
+        val target = (MarkdownTableFormat.format(rows).getOrNull() ?: rows).split('\n')
         val range = cells(target[row]).getOrNull(column) ?: return false
         val from = Place(table.first, 0)
         val to = Place(table.last, buffer.line(table.last).length)
-        val select = Selection(Place(table.first + row, range.first), Place(table.first + row, range.last + 1))
-        val at = if (range.isEmpty()) Selection(Place(table.first + row, range.first)) else select
-        return editor.change(EditKind.OTHER, listOf(CodeEditor.Replacement(from, to, formatted)), listOf(at), title = "Table cell".loc)
+        val line = table.first + row
+        val start = Place(line, before[row].length + range.first)
+        val at = if (range.isEmpty()) Selection(start) else Selection(start, Place(line, before[row].length + range.last + 1))
+        val text = target.withIndex().joinToString("\n") { (index, made) -> before[index] + made }
+        return editor.change(EditKind.OTHER, listOf(CodeEditor.Replacement(from, to, text)), listOf(at), title = "Table cell".loc)
+    }
+
+    /** Gives each cell written with nothing between its pipes (`||`) its place in [text]: the parser gives it none, and the live view puts a caret there. */
+    internal fun place(document: Node, text: String) {
+        var node: Node? = document.firstChild
+        while (node != null) {
+            if (node is TableRow) placeCells(node, text)
+            else if (node is TableBlock || node.parent is TableBlock || node.firstChild is ditto.commonmark.node.Block) place(node, text)
+            node = node.next
+        }
+    }
+
+    private fun placeCells(row: TableRow, text: String) {
+        val cells = generateSequence(row.firstChild) { it.next }.filterIsInstance<TableCell>().toList()
+        if (cells.none { it.sourceSpans.isEmpty() }) return
+        val at = row.sourceSpans.firstOrNull() ?: return
+        val spans = cellSpans(text.substring(at.inputIndex, at.inputIndex + at.length))
+        for ((index, cell) in cells.withIndex()) {
+            if (cell.sourceSpans.isNotEmpty()) continue
+            val span = spans.getOrNull(index) ?: break
+            cell.addSourceSpan(SourceSpan.of(at.lineIndex, at.columnIndex + span.first, at.inputIndex + span.first, 0))
+        }
+    }
+
+    /**
+     * What [asked], typed, pasted, cut or deleted at [selection], changes in the drawn table whose header is line
+     * [header]: a cell's text, never the pipes between cells. A pipe put in is written `\|` and a line break `<br>`; what
+     * is taken out over several cells empties them; with nothing selected, only the caret's own cell is [deleted][deletes]
+     * from. Null where nothing changes; [asked] itself where [selection] does not begin and end in cells.
+     */
+    internal fun fitted(buffer: TextBuffer, header: Int, selection: Selection, asked: CodeEditor.Replacement, deletes: Boolean): CodeEditor.Replacement? {
+        val columns = buffer.line(header).let { cellSpans(it.substring(outside(it, header = true))).size }
+        fun cellAt(place: Place): IntRange? {
+            if (place.line == header + 1) return null
+            val line = buffer.line(place.line)
+            val before = outside(line, header = place.line == header)
+            return cellSpans(line.substring(before)).take(columns).map { it.first + before..it.last + before }.firstOrNull { place.column in it.first..it.last + 1 }
+        }
+        val cell = cellAt(selection.start) ?: return asked
+        cellAt(selection.end) ?: return asked
+        var from = asked.from
+        var to = asked.to
+        if (selection.empty && deletes) {
+            // The space after the opening pipe and before the closing one stay.
+            val caret = selection.caret
+            val line = buffer.line(caret.line)
+            val low = if (!cell.isEmpty() && line[cell.first] == ' ') cell.first + 1 else cell.first
+            val high = if (!cell.isEmpty() && line[cell.last] == ' ') cell.last else cell.last + 1
+            from = Place(caret.line, minOf(caret.column, if (from.line < caret.line) low else maxOf(from.column, low)))
+            to = Place(caret.line, maxOf(caret.column, if (to.line > caret.line) high else minOf(to.column, high)))
+            if (from == to) return null
+        } else if (from != selection.start || to != selection.end) return asked
+        if (from < to) {
+            // An escaped pipe is one character of the text.
+            fun escaped(place: Place) = place.column > 0 && buffer.line(place.line).let { it.getOrNull(place.column) == '|' && !wall(it, place.column) }
+            if (escaped(from)) from = Place(from.line, from.column - 1)
+            if (escaped(to)) to = Place(to.line, to.column + 1)
+        }
+        val walls = walls(buffer, header, from, to)
+        // Marks put round a selection of several cells leave them as they are.
+        if (asked.selectFrom != null && walls.isNotEmpty()) return asked
+        val before = buffer.line(from.line).substring(0, from.column)
+        fun written(text: String): String {
+            val out = StringBuilder()
+            for (c in text) when {
+                c == '\n' -> out.append("<br>")
+                c == '|' && (if (out.isEmpty()) before.lastOrNull() else out.last()) != '\\' -> out.append("\\|")
+                else -> out.append(c)
+            }
+            return out.toString()
+        }
+        val text = asked.text.trimEnd('\n')
+        val put = written(text)
+        // A backslash at the cell's end would escape the pipe that closes it.
+        val apart = if (walls.isEmpty() && put.endsWith('\\') && buffer.line(to.line).getOrNull(to.column) == '|') " " else ""
+        fun inPut(at: Int) = written(text.take(at)).length
+        return CodeEditor.Replacement(from, to, put + apart + walls, asked.caretAt?.let(::inPut) ?: put.length, asked.selectFrom?.let(::inPut))
+    }
+
+    /** The rows from [from] to [to] with their cells empty: the pipes, the line breaks and the delimiter row alone; empty within one cell. */
+    private fun walls(buffer: TextBuffer, header: Int, from: Place, to: Place): String {
+        val out = StringBuilder()
+        for (number in from.line..to.line) {
+            val line = buffer.line(number)
+            if (number > from.line) out.append('\n')
+            if (number == header + 1) {
+                out.append(line)
+                continue
+            }
+            val row = outside(line, header = number == header)
+            if (number > from.line) out.append(line, 0, row)
+            val start = if (number == from.line) from.column else row
+            val end = if (number == to.line) to.column else line.length
+            for (at in start until end) if (wall(line, at)) out.append(if (at == row) "| " else " | ")
+            if (number < to.line) while (out.endsWith(' ')) out.setLength(out.length - 1)
+        }
+        if (out.endsWith(' ') && buffer.line(to.line).getOrNull(to.column) == ' ') out.setLength(out.length - 1)
+        return out.toString()
     }
 }

@@ -38,6 +38,7 @@ object Markdown {
         // Sections first: a quote in one is no alert.
         DetailsReader.group(it, text)
         Alerts.split(it)
+        MarkdownTables.place(it, text)
         Emojis.split(it, text)
     }
 
