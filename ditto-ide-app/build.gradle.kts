@@ -103,11 +103,11 @@ val slangAssets = mapOf(
     "macos-x86_64.zip" to "c5e18233c0b90cc651c792ec4c4e4a467a9a101ffb6301643aab89c016b48e42",
     "macos-aarch64.zip" to "f77d89b91ec63698a7a8e5aa4316ce08b70d3211a236640ee4551f55be85d9ed",
 )
-val slangdProgram = if (System.getProperty("os.name").startsWith("Windows")) "slang/bin/slangd.exe" else "slang/bin/slangd"
+val slangdProgram = if (ditto.gradle.Packaging.TARGET_OS.startsWith("Windows")) "slang/bin/slangd.exe" else "slang/bin/slangd"
 
 val slangd by tasks.registering {
     description = "Fetches the slangd dittoCODE ships, for this platform, into build/slangd."
-    val os = System.getProperty("os.name")
+    val os = ditto.gradle.Packaging.TARGET_OS
     val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "aarch64" else "x86_64"
     val asset = when {
         os.startsWith("Windows") -> "windows-$arch.zip"
@@ -156,7 +156,7 @@ tasks.named<JavaExec>("run") {
     systemProperty("ditto.ide.slangd", layout.buildDirectory.file("slangd/$slangdProgram").get().asFile.absolutePath)
 }
 
-val rustAnalyzerProgram = if (System.getProperty("os.name").startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
+val rustAnalyzerProgram = if (ditto.gradle.Packaging.TARGET_OS.startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
 
 /**
  * The rust-analyzer dittoCODE ships, as packaging takes it (build/package-jars, which jpackage puts in the app
@@ -385,15 +385,78 @@ dependencies {
     nativeKeeper("com.isycat:toolkit-single-native:${libs.versions.editor.module.host.get()}")
 }
 
+/**
+ * The Windows app directory and Java runtime made on any system, for the native program's package built across systems
+ * (-Dditto.package.os=Windows, from `packageJars` for Windows): the runtime by jlink from this system's pinned Java against
+ * the pinned Windows Java's modules (jmods), the app directory as jpackage lays it out on Windows (the jars, their natives, the
+ * launcher's .cfg, which the native program's JVM reads). No jpackage and no launcher: the native program is the launcher.
+ * The class cache is made on Windows, where it starts. Nothing on Windows itself, where packageIde does this.
+ */
+val windowsImage by tasks.registering {
+    description = "Makes the Windows app directory and runtime, with jlink, on any system (build/image-windows)."
+    group = "distribution"
+    onlyIf("a package for Windows made on another system") { ditto.gradle.Packaging.TARGET_OS.startsWith("Windows") && !System.getProperty("os.name").startsWith("Windows") }
+    dependsOn("packageJars")
+    val lib = layout.buildDirectory.dir("package-jars")
+    val output = layout.buildDirectory.dir("image-windows")
+    val gradleHome = gradle.gradleUserHomeDir
+    val modules = javaModules
+    val javaOptions = ideJavaOptions
+    val mainJar = "ditto-ide-app-${project.version}.jar"
+    val analyzer = rustAnalyzerProgram
+    val shippedSlangd = slangdProgram
+    inputs.dir(lib).withPropertyName("jars")
+    inputs.property("modules", modules)
+    inputs.property("options", javaOptions)
+    outputs.dir(output)
+    val files = fileServices
+    doLast {
+        val image = output.get().asFile
+        files.delete(output)
+        val app = image.resolve(ditto.gradle.Packaging.APP_DIRECTORY).apply { mkdirs() }
+        lib.get().asFile.copyRecursively(app)
+        ditto.gradle.Packaging.unpackJna(app)
+        // The runtime: this system's jlink over the Windows Java's modules.
+        val modulesDirectory = ditto.gradle.PinnedJava.jmodsHome(gradleHome, "windows-x86_64")
+        val jlink = ditto.gradle.PinnedJava.command(gradleHome, "jlink")
+        val process = ProcessBuilder(
+            jlink.absolutePath, "--module-path", modulesDirectory.absolutePath, "--add-modules", modules.joinToString(","),
+            "--strip-debug", "--no-man-pages", "--no-header-files", "--compress=zip-9", "--output", image.resolve("runtime").absolutePath,
+        ).redirectErrorStream(true).start()
+        val said = process.inputStream.bufferedReader().readText()
+        check(process.waitFor() == 0) { "jlink could not make the Windows runtime:\n$said" }
+        check(image.resolve("runtime/bin/java.exe").isFile) { "jlink made a runtime without bin/java.exe: not a Windows runtime" }
+        // As packageIde has it: no Windows 7 and 8 runtime files, no Java command but java.
+        files.delete(files.tree(output.get().dir("runtime"), ditto.gradle.Packaging.WINDOWS_UCRT))
+        files.fs.delete { delete(files.objects.fileTree().from(image.resolve("runtime/bin")).matching { include("*.exe"); exclude("java.exe") }) }
+        // The launcher's options file, as jpackage writes it: the jars (the main one first), the main class and the Java options.
+        val jars = app.listFiles { file -> file.name.endsWith(".jar") }!!.map { it.name }.sorted()
+        val classpath = listOf(mainJar) + jars.filter { it != mainJar }
+        val options = javaOptions + listOf(
+            "-Djpackage.app-version=1.0",
+            "-Dsun.awt.noerasebackground=true",
+            "-Dsun.java2d.d3d=false",
+            "-Dditto.ide.rustAnalyzer=\$APPDIR/$analyzer",
+            "-Dditto.ide.slangd=\$APPDIR/$shippedSlangd",
+        ) + ditto.gradle.Packaging.NATIVE_OPTIONS
+        app.resolve("ditto-ide.cfg").writeText(
+            "[Application]\n" + classpath.joinToString("") { "app.classpath=\$APPDIR\\$it\n" } + "app.mainclass=ditto.ide.app.DittoCodeKt\n\n" +
+                "[JavaOptions]\n" + options.joinToString("") { "java-options=$it\n" },
+        )
+    }
+}
+
 val nativeImage by tasks.registering(Sync::class) {
     description = "Gathers the native dittoCODE's app directory (on macOS its bundle, ditto-ide.app)."
     group = "distribution"
     // Kotlin's analysis, the Gradle model and the tools on the JVM run in a JVM the program starts inside itself (the
     // module bridge): the JVM program's app directory and Java runtime as jpackage laid them out, whose launcher's .cfg
     // names the jars and the Java options (ditto.ide.jvmPart, the host's JvmBeside); the single-file packaging adds the app's own options there.
-    val image = packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() }
+    // Made across systems (a Windows package on Linux, -Dditto.package.os=Windows), its image is windowsImage's, not jpackage's.
+    val across = ditto.gradle.Packaging.TARGET_OS != System.getProperty("os.name")
+    val image = if (across) windowsImage.map { layout.buildDirectory.dir("image-windows").get() } else packageIde.map { layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}").get() }
     val appDirectory = ditto.gradle.Packaging.APP_DIRECTORY
-    val os = System.getProperty("os.name")
+    val os = ditto.gradle.Packaging.TARGET_OS
     val windows = os.startsWith("Windows")
     val mac = os.startsWith("Mac")
     // On macOS the program is the JVM program's bundle (its Info.plist, icon and identifier) with the native executable
@@ -490,7 +553,7 @@ val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
     singleFileTask(
         "singleIdeNative",
         nativeImage.map { layout.buildDirectory.dir("native-image").get() },
-        if (System.getProperty("os.name").startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
+        if (ditto.gradle.Packaging.TARGET_OS.startsWith("Windows")) "ditto-ide.dll" else "ditto-ide",
         layout.buildDirectory.dir("package-native").map { it.file(ditto.gradle.Packaging.program("ditto-ide")) },
         "dittocode",
         ideSplash.map { layout.buildDirectory.dir("splash").get() },

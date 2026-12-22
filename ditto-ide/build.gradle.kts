@@ -217,7 +217,7 @@ val rustAnalyzerAssets = mapOf(
     "x86_64-apple-darwin.gz" to "18a5a622ff6f14b01660d82636b5ea8fd65347099c0dddd10cf6876589c043da",
     "aarch64-apple-darwin.gz" to "47d30cff7d3437433e55f182fa60f44a5a71ae7133c177617140a59202adf2ae",
 )
-val rustAnalyzerProgram = if (System.getProperty("os.name").startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
+val rustAnalyzerProgram = if (ditto.gradle.Packaging.TARGET_OS.startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
 
 // Optional browser-local K2. Only the analysis jars, never the desktop rendering or native libraries.
 val browserStdlib = configurations.create("browserStdlib") { isCanBeConsumed = false }
@@ -239,7 +239,7 @@ tasks.register<Sync>("browserK2") {
 
 val rustAnalyzer by tasks.registering {
     description = "Fetches the rust-analyzer release dittoCODE ships, for this platform, into build/rust-analyzer."
-    val os = System.getProperty("os.name")
+    val os = ditto.gradle.Packaging.TARGET_OS
     val arch = if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) "aarch64" else "x86_64"
     val asset = arch + when {
         os.startsWith("Windows") -> "-pc-windows-msvc.zip"
