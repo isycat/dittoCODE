@@ -416,6 +416,10 @@ val windowsImage by tasks.registering {
         val app = image.resolve(ditto.gradle.Packaging.APP_DIRECTORY).apply { mkdirs() }
         lib.get().asFile.copyRecursively(app)
         ditto.gradle.Packaging.unpackJna(app)
+        // Each jar with the time it was packaged at, so the image made again takes the class cache made from the first.
+        for (jar in app.listFiles { file -> file.name.endsWith(".jar") }!!) {
+            Files.setLastModifiedTime(jar.toPath(), Files.getLastModifiedTime(lib.get().file(jar.name).asFile.toPath()))
+        }
         // The runtime: this system's jlink over the Windows Java's modules.
         val modulesDirectory = ditto.gradle.PinnedJava.jmodsHome(gradleHome, "windows-x86_64")
         val jlink = ditto.gradle.PinnedJava.command(gradleHome, "jlink")
@@ -516,6 +520,10 @@ val nativeImage by tasks.registering(Sync::class) {
             }
         }
     }
+    // Made across systems, the class cache comes from Windows, made there from this image's own jars and runtime, as another's
+    // is refused: -Pditto.classCache=<ditto-ide.aot>.
+    val classCache = if (across) providers.gradleProperty("ditto.classCache").orNull?.let { rootProject.file(it) } else null
+    if (classCache != null) from(classCache) { into(appDirectory); rename { "ditto-ide.aot" } }
     into(layout.buildDirectory.dir("native-image"))
     // The JVM's class cache (ditto-ide.aot, ClassArchive) is refused where a jar's modified time differs from the one it
     // was made with, and a copy is written with the time it was copied at: the image's times are kept, to the nanosecond.
@@ -526,6 +534,10 @@ val nativeImage by tasks.registering(Sync::class) {
                 val copy = destinationDir.resolve(bundle + source.relativeTo(from).path).toPath()
                 Files.setLastModifiedTime(copy, Files.getLastModifiedTime(source.toPath()))
             }
+        }
+        if (classCache != null) {
+            check(classCache.length() > 0) { "no class cache: $classCache" }
+            destinationDir.resolve("$appDirectory/ditto-ide.cfg").appendText("java-options=-XX:AOTCache=\$APPDIR/ditto-ide.aot\n")
         }
         // A bundle changed after jpackage signed it is signed again, ad hoc, or macOS will not start it.
         if (mac) {
