@@ -62,7 +62,11 @@ jobs:
 
             - name: Build and test
               shell: bash
-              run: ./gradlew ${{ matrix.tasks }} -Pditto.system=${{ matrix.system }}
+              # A runner out of memory only says it was shut down: its last lines tell how much there was, and who had it.
+              run: |
+                  trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+                  while sleep 15; do free -m | awk 'NR == 2 && $7 < 4000 { print "memory left: " $7 " MB"; system("ps -eo rss,comm,args --sort=-rss | head -7 | cut -c1-150") }'; done &
+                  ./gradlew ${{ matrix.tasks }} -Pditto.system=${{ matrix.system }}
 
             - name: Failed tests' output
               if: failure()

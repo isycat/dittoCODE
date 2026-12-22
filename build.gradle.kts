@@ -76,7 +76,16 @@ tasks.register("publicationManifest") {
     doLast { manifest.get().asFile.writeText(coordinates.get().distinct().sorted().joinToString("\n", postfix = "\n")) }
 }
 
+/**
+ * Test runs that may be under way at once, of every module and target: each is a process of up to 3 GB (a JVM, a browser,
+ * a native program), beside Gradle's and the Kotlin compiler's. One for each processor ran a machine of 16 GB out of memory.
+ */
+abstract class TestRuns : BuildService<BuildServiceParameters.None>
+val testRuns = gradle.sharedServices.registerIfAbsent("testRuns", TestRuns::class) { maxParallelUsages = 2 }
+
 subprojects {
+    tasks.withType<AbstractTestTask>().configureEach { usesService(testRuns) }
+
     // Every library module publishes to https://repo.isycat.com (or /private) from the publish workflow: a program embeds
     // the IDE by taking com.isycat:ditto-ide-module.
     if (name !in programs) apply(plugin = "maven-publish")
