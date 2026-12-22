@@ -340,6 +340,7 @@ class KotlinUsageCountsTest {
         private fun kept() = made()
         val first = kept()
         fun unused() = 0
+        class Made private constructor(val given: Int) { companion object { val one = Made(1) } }
     """.trimIndent() + "\n"
 
     // Each names what it uses in another way.
@@ -351,6 +352,7 @@ class KotlinUsageCountsTest {
         "Written.kt" to "package game.written\n\nfun written() = game.shapes.made().shown()\n",
         "Alias.kt" to "package game.alias\n\ntypealias Place = game.shapes.Dot\n\nfun place(of: Place) = of.shown()\n",
         "Aliased.kt" to "package game.aliased\n\nimport game.alias.Place\n\nfun placed(all: List<Place>) = all.map { it.shown() }\n",
+        "Given.kt" to "package game.given\n\nimport game.shapes.Made\n\nfun given() = Made.one.given\n",
         // Names of its own, the same.
         "Other.kt" to "package game.other\n\nfun made() = 1\nval first = made()\nprivate fun kept() = made() == first\nfun unused() = kept()\n",
     )
@@ -370,6 +372,9 @@ class KotlinUsageCountsTest {
             assertEquals(all, counted, "the counts are those of every body read")
             val byName = counted.associate { (name, count) -> Regex("""\w+""").find(seen, name)!!.value to count }
             assertEquals(mapOf("shown" to 8, "kept" to 1, "hidden" to 1, "unused" to 0), byName.filterKeys { it in setOf("shown", "kept", "hidden", "unused") })
+            // A property isn't private because the constructor that declares it is.
+            val given = runBlocking { KotlinColouring.uses(file, seen, seen.indexOf("given"), directory, emptyMap()) }!!
+            assertEquals(1, given.byFile.entries.single { it.key.fileName.toString() == "Given.kt" }.value.size)
         } finally {
             directory.toFile().deleteRecursively()
         }

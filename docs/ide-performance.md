@@ -129,6 +129,37 @@ Causes found and fixed:
   Identical regions on the YAML test suite, 466 generated edge cases and the 100 MB file (274e397). 4 vCPU: 5.3 to
   about 2 s; more cores, less.
 
+### The native program (12-22)
+
+The same four 100 MB files in the Linux native release program (dittoCODE dev 6262bbc), on the same kind of 4-core cloud
+machine, drawn in software. Key to the first changed pixels, medians. "Before" is dev 4df4749, measured while a build ran
+beside it, so its times are rough. Windows and macOS are not measured.
+
+| What | JSON | YAML | TOML | Markdown Live |
+|---|---|---|---|---|
+| Typing near the start, before | 22 ms | 20 ms | 30 ms | 95 ms |
+| Typing near the start, now (p99) | 13 (20) ms | 11 (23) ms | 15 (38) ms | 25 (66) ms |
+| The same file cut to 200 lines | 11 ms | 9 ms | 12 ms | 17 ms |
+| Page Down, before / now | 27 / 19 ms | not timed / 14 ms | not timed / 15 ms | 246 / 31 ms |
+| Ctrl+End, now | 23 ms | 19 ms (was 9 s) | 50 ms | 19 ms |
+| Typing just after Ctrl+End, now (p99) | 34 (391) ms | 31 (45) ms | 31 (42) ms | 33 (47) ms |
+| Memory 20 s after the last key | 2,183 MB | 1,595 MB | 1,494 MB | 885 MB |
+
+Causes found and fixed:
+
+- A place was found from an offset by walking up to 1,024 lines, several times for each block on each key: 68% of Markdown
+  Live's typing. Each block now keeps its lines' starts. Live's scrollbar then took 39%: it counted every block's lines anew.
+- The native program gave the problem checks no memory limit, so YAML's took 11 GB. It counts 2 GB now, as the JVM is given.
+- Pressing Ctrl over YAML read the whole file for an alias under the pointer, 3 s after each edit, on the interface's thread.
+  The line now tells first. On an alias itself the whole file is still read.
+- TOML's folds kept the whole syntax tree, 4 GB for 15 s after each edit; they are now found as the text is read.
+- While colours catch up, each line drawn read up to eight more, and YAML's end patterns were compiled again for each
+  indentation.
+
+What remains there: after a jump to the end, colours are read on the interface's thread a slice a frame, and YAML had not
+caught up after 8 minutes; typing takes about 30 ms until it has. JSON's problem check, run after each edit, makes single keys
+take up to 0.4 s near the end. Memory after an edit is above the target.
+
 What remains, to reach the targets missed: typing against VS Code's 8 ms (the whole window is drawn each frame: IDE-77);
 YAML's first, cold fold pass (4.1 s beside the start's own work) and memory (YAML keeps 530 MB live against JSON's 360); problem checks past 11 MB of YAML and 18 MB of TOML (their trees take 40 and 25 bytes a
 character; a check that streams would take them to every size); Markdown Live view's

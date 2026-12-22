@@ -52,6 +52,28 @@ reached holds and the gap stays in sight. A published reference: Pavel Fatin's T
 "Typing with pleasure") give IntelliJ IDEA's zero-latency typing 1.7 ms average on Linux on a laptop with a graphics
 card, and its default mode 69 ms; the same method run here will give today's numbers.
 
+## Scrolling
+
+Measured 12-22 as above: the native program beside VS Code 1.151.1, compost's `md3/chip.rs` (1,018 lines, coloured by
+rust-analyzer) and compost's file tree. Milliseconds from the wheel or the key to the first changed pixels, p50 / p95 of
+50; a steady wheel of 60 notches a second for 4 s, in frames a second.
+
+| | dittoCODE | VS Code |
+|---|---|---|
+| A wheel notch in the file | 12 / 13 | 20 / 26 |
+| Page Down and Page Up | 14 / 24 | 31 / 43 |
+| A wheel notch in the file tree | 12 / 17 | 15 / 24 |
+| A steady wheel in the file | 57 | 60 |
+| A steady wheel in the file tree | 58 | 60 |
+
+- The 57 and 58 are the scheduler's timer, which waits whole milliseconds, where a screen tells no refresh. The host's
+  `FrameScheduler` no longer adds them up (host dev 12-22, after 0.34.0); not yet measured in dittoCODE.
+- A steady wheel cannot be measured on Xvfb as it stands: it rounds its made-up refresh count to the nearest, so the
+  next refresh it tells is up to one and a half away, and dittoCODE, paced by it, drew 41 frames a second. The numbers
+  above had that clock taken away (`xcb_register_for_special_xge` preloaded to answer none), so both editors ran on
+  timers of their own. A picture is copied to the screen from the top down: count frames in a narrow band.
+- Not measured on Windows or macOS, or with a graphics card.
+
 ## Giant data files
 
 Measured on a 4-core container on four seeded generated files of 100 MB each: JSON (4.0 million lines), YAML (4.9 million), TOML (6.9 million) and Markdown (3.3 million). dittoCODE runs
@@ -167,17 +189,23 @@ from the archive and 12,690 from jars.
   | What | Before | After |
   |---|---|---|
   | Hints, first analysis | 15.4 s | 12.5 s |
-  | Usage counts, first analysis | 51 to 55 s, every source set that can use the file | 30 s; after the hints, 11 s for the visible declarations and 11 s more for the rest |
+  | Usage counts, first analysis | 51 to 55 s, every source set that can use the file | 23 s; after the hints, 9 s for the visible declarations and 3 s more for the rest |
   | Usage counts, warm | 6 to 8 s, the file's own source set only | 1.9 to 2.6 s; 9 to 11 s after an edit of what the file declares, before 29 to 30 s |
   | Hints and counts of a file unchanged since last opened | as the first | 0.5 s after the JVM starts |
   | Hints once the project is ready | 12.6 s | 3.5 s (a 321-line file: 8.4 s, now 0.5 to 0.9 s) |
 - 12-22 (IDE-164): usage counts come for the visible declarations first. A file is analysed for a count only where it
   names a declaration it can see (its package, its imports, a private one in its own file), and another platform's
   compiler starts only where such a file is: 121 files for CodeView.kt's counts, before 340. MarkdownView.kt's first
-  count takes 27 s, before 39 to 41 s; after the hints, 8 s for the visible declarations and 9 s more for the rest. The
+  count takes 21 s, before 39 to 41 s; after the hints, 7 s for the visible declarations and 2 s more for the rest. The
   counts and Find Usages of 28 files of this repository are the same as before, all 874 of them.
 - 12-22: the package index of a classpath is read once, not again for each session and kept: after counting 7 files, 1.0 GB
   held, before 2.2 GB.
+- 12-22 (IDE-164): only modules that use the file's own are searched for its declarations, for an `internal` one only its
+  own module and tests, and another platform's compiler, once started, counts all the file's declarations at once. A
+  count stops within 0.2 to 0.3 s for completion or any other question, and goes on after it. Counting 30 files in a row
+  stays within the 2 GB the IDE's JVM may use, where it ran out at the tenth. Their counts are the same as before; Find
+  Usages and rename now also find what overrides the same declaration in modules that don't use the asked one, and the
+  uses of a property that a private constructor declares.
 
 ## Open
 
@@ -187,8 +215,9 @@ from the archive and 12,690 from jars.
   needs analysis that keeps what has not changed and resolves only what is asked (the Kotlin Analysis API, which
   IntelliJ's K2 mode and JetBrains' Kotlin language server are built on), a change of the IDE's analysis to decide.
 - Usage counts take in the tests, the projects and the other platforms' code that can use a file (before 12-22 evening,
-  only its own source set, so they were too low). The first count of a file many projects use is slow for it, 8 to 11 s
-  after the hints against a target of 1 s: the code that can use the file is resolved for the first time then. The counts
+  only its own source set, so they were too low). The first count of a file many projects use is slow for it, 7 to 9 s
+  after the hints against a target of 1 s: the code that can use the file is resolved for the first time then. For
+  CodeEditor.kt, which nearly every part of the editor uses, it is about 40 s. The counts
   kept with an unchanged file show at once meanwhile.
 - Start to analysed is mostly the JVM compiling the Kotlin compiler as it runs: 28 to 50 s of processor time in a first
   analysis of 7 to 14 s. On 4 cores in the cloud (12-22), a file never opened, the JVM part alone: a small module's

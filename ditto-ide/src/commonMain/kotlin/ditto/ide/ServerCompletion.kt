@@ -14,7 +14,6 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
@@ -25,7 +24,6 @@ import ditto.ide.lsp.LanguageServerClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import toolkit.ui.EditorPopup
 
 /**
  * Completion from a document's language server, working as Kotlin's does ([KotlinCompletion]): it opens as a name is
@@ -42,6 +40,7 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
         private set
 
     private var asking: Job? = null
+    private val awaited = OffersAwaited()
 
     /** Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Space. */
     fun offer(asked: Boolean): Job? {
@@ -61,10 +60,13 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
         asking?.cancel()
         return scope.launch {
             val server = server() ?: return@launch
-            val offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
-            if (editor.revision != revision || editor.primary.caret != caret) return@launch
-            val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
-            open = if (offers.isEmpty()) null else Open(offers, Place(caret.line, start), revision, caret, chosen, asked)
+            val starts = Place(caret.line, start)
+            awaited.during(starts) {
+                val offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
+                if (editor.revision != revision || editor.primary.caret != caret) return@during
+                val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
+                open = if (offers.isEmpty()) null else Open(offers, starts, revision, caret, chosen, asked)
+            }
         }.also { asking = it }
     }
 
@@ -190,11 +192,12 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
     /** The list under the word it completes. */
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
-        val now = open ?: return
-        val under = layout.caretRect(now.starts)
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            CompletionList(now.offers.map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.label, letter, tint, offer.detail) } }, now.chosen) { accept(now.offers[it]) }
-        }
+        val now = open
+        CompletionPopup(layout, now?.starts ?: awaited.starts ?: return, now?.let {
+            {
+                CompletionList(now.offers.map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.label, letter, tint, offer.detail) } }, now.chosen) { accept(now.offers[it]) }
+            }
+        })
     }
 
     companion object {

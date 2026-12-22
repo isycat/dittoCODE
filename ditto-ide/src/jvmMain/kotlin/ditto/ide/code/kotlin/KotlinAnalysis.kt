@@ -101,6 +101,7 @@ import ditto.ide.gradle.GradleModel
 import org.jetbrains.kotlin.fir.session.AbstractFirKlibSessionFactory
 import org.jetbrains.kotlin.fir.session.FirNativeSessionFactory
 import org.jetbrains.kotlin.fir.session.FirWasmSessionFactory
+import org.jetbrains.kotlin.io.ZipFileSystemCacheableAccessor
 import org.jetbrains.kotlin.library.KotlinAbiVersion
 import org.jetbrains.kotlin.library.loader.KlibLoader
 import org.jetbrains.kotlin.library.loader.KlibPlatformChecker
@@ -376,12 +377,16 @@ class KotlinAnalysis(
         return Libraries(list, roots, session)
     }
 
+    // Klibs stay open once read, as the compiler keeps them, until the environment is freed: opening one reads its whole index.
+    private val klibFiles = ZipFileSystemCacheableAccessor(KLIBS_OPEN).also { Disposer.register(disposable, it::reset) }
+
     /** Klib libraries: [files], with the distribution's, those of the platform's loaded as its compiler loads them. */
     private fun klibLibraries(files: List<File>, factory: AbstractFirKlibSessionFactory<*>): Libraries {
         val klibs = KlibLoader {
             libraryPaths((distribution + files).map { it.absolutePath }.distinct())
             platformChecker(if (platform.kind == GradleModel.Platform.NATIVE) KlibPlatformChecker.Native(platform.target) else KlibPlatformChecker.Wasm(configuration.wasmTarget.alias))
             maxPermittedAbiVersion(KotlinAbiVersion.CURRENT)
+            zipFileSystemAccessor(klibFiles)
         }.load().librariesStdlibFirst
         val list = DependencyListForCliModule.build(Name.identifier(MODULE)) { dependencies(klibs.map { it.path.toString() }) }
         librarySessions++
@@ -962,9 +967,9 @@ class KotlinAnalysis(
 
     /**
      * Resolves [sources] as [analyseModule], but only the bodies that may use what [mentions] says, of the sources
-     * [within] says (by their index); of the first, all where [at] is null, else the one that offset is in besides. A
-     * source left out, or that mentions none, is null; the first never is. [next] says the sources whose bodies the
-     * analysis after this one asks for, so the modules of those are made once for both.
+     * [within] says (by their index); of the first, all where [at] is null (none where it is not [within]), else the one
+     * that offset is in besides. A source left out, or that mentions none, is null; the first never is. [next] says the
+     * sources whose bodies the analysis after this one asks for, so the modules of those are made once for both.
      */
     @Synchronized
     internal fun analyseMentions(
@@ -975,12 +980,12 @@ class KotlinAnalysis(
         val before = moduleSessions(sources, files, whole, stop)
         val own = ownModule(sources, files, before, keep = true, stop)
         for (file in own.files) before.ofFile[file] = own
-        val using = mentions?.within(files, others = hasJava)
-        // Of the modules that can use this one, those that may.
+        val using = mentions?.let { namesRead(files); if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped"); it.within(files, others = hasJava) }
+        // Of the modules that can use this one, those whose code asked for may: no other gives a use, but as what those are over.
         val may = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
-        if (using != null) for (i in sources.indices) sources[i].module?.takeIf { it.use == Module.Use.DEPENDENT && it !in may }?.let { module ->
+        if (using != null) for (i in sources.indices) sources[i].module?.takeIf { it.use == Module.Use.DEPENDENT && within(i) && it !in may }?.let { module ->
             if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
-            if (using.inFile(files[i])) may += module
+            if (using.inFile(files[i], seesInternals(module))) may += module
         }
         val sessions = if (may.isEmpty()) before else moduleSessions(sources, files, whole, stop, before to own.session, may::contains)
         files.mapIndexed { i, file ->
@@ -989,24 +994,39 @@ class KotlinAnalysis(
             val made = sessions.ofFile[file] ?: return@mapIndexed null
             val fir = made.firOf(file)
             if (i == 0 && at == null) {
-                made.resolution.resolveBodies(fir)
+                if (within(0)) made.resolution.resolveBodies(fir)
             } else {
-                val any = made.resolution.resolveBodiesOf(fir) { member ->
+                val internals = seesInternals(sources[i].module)
+                val any = made.resolution.resolveBodiesOf(fir, stop) { member ->
                     val range = member.source?.let { org.jetbrains.kotlin.com.intellij.openapi.util.TextRange(it.startOffset, it.endOffset) }
-                    range != null && (i == 0 && at!! in range.startOffset..range.endOffset || using?.inMember(file, range) == true)
+                    range != null && (i == 0 && at!! in range.startOffset..range.endOffset || using?.inMember(file, range, internals) == true)
                 }
-                if (!any && i != 0 && !using!!.betweenMembers(file)) return@mapIndexed null
+                if (!any && i != 0 && !using!!.betweenMembers(file, internals)) return@mapIndexed null
             }
             Resolved(file, made.session, fir, files - file, made.scope, classpath).also { index(it, made.resolution) }
         }
+    }
+
+    /** Whether the code of [module] (null, the analysed one) sees the analysed module's `internal` declarations: one compiled over it, or its friend, as its tests are. */
+    private fun seesInternals(module: Module?): Boolean {
+        fun over(of: Module): Boolean = of === Module.OWN || of.dependsOn.any(::over)
+        return module == null || over(module) || module.friends.any(::over) || module.dependsOn.any(::seesInternals)
+    }
+
+    /** Reads the names in [files] side by side ([treeBuilders]), before they are looked through. */
+    private fun namesRead(files: List<KtFile>) {
+        val reading = files.map { file -> java.util.concurrent.CompletableFuture.runAsync({ KotlinMentions.read(file) }, treeBuilders) }
+        // None is left reading the trees, whose environment may be freed once this returns.
+        for (each in reading) runCatching { each.join() }
     }
 
     /** Whether one of [sources] that [within] says may use what [mentions] says, by their text: nothing is resolved, and their trees are not kept. */
     @Synchronized
     internal fun mayMention(sources: List<Source>, mentions: KotlinMentions, within: (Int) -> Boolean): Boolean {
         val files = parsedAll(sources, wholeModules(sources, within), keep = false)
+        namesRead(files)
         val using = mentions.within(files, others = hasJava)
-        return files.indices.any { within(it) && using.inFile(files[it]) }
+        return files.indices.any { within(it) && using.inFile(files[it], seesInternals(sources[it].module)) }
     }
 
     /** Whether Java code is read with the module's, whose values can be of any of its types. */
@@ -1247,6 +1267,9 @@ class KotlinAnalysis(
         const val FAILED = "ANALYSIS_FAILED"
 
         private const val MODULE = "ditto-editor"
+
+        /** How many klibs are kept open at most, those last read. */
+        private const val KLIBS_OPEN = 64
 
         /** The threads a module's trees are built on ([buildFir]): a core is left for the interface. Ended once idle. */
         private val treeBuilders = Runtime.getRuntime().availableProcessors().let { cores ->

@@ -27,11 +27,15 @@ import org.jetbrains.kotlin.psi.psiUtil.containingClassOrObject
  * from: it names the class, or a declaration whose type leads to it ([reach]), or it stands inside such a class.
  *
  * A file's own declaration is named only where it can be seen: in its package, where it is imported by itself or with its
- * package, or where the package is written out ([Names.seen]); a private one, in its file.
+ * package, or where the package is written out ([Names.seen]); a private one, in its file. An `internal` one, or a member of
+ * one, is used only by code that sees its module's (`internals`, asked of each file).
  */
 internal class KotlinMentions private constructor(private val groups: List<Group>) {
-    /** Declarations of one owner: their [names], with the signs of their conventions, and those of the [owner] they are members of, if any: a companion's are its class's too. */
-    private class Group(val names: Names, val owner: Names?)
+    /**
+     * Declarations of one owner, [internal] ones or not: their [names], with the signs of their conventions, and those of the
+     * [owner] they are members of, if any: a companion's are its class's too.
+     */
+    private class Group(val names: Names, val owner: Names?, val internal: Boolean)
 
     /** A declaration by its [name] that not all code can name: a file's own, in the package [pack], or a private one, in its file [within] alone. */
     private data class Own(val pack: String, val name: String, val within: KtFile? = null)
@@ -78,6 +82,7 @@ internal class KotlinMentions private constructor(private val groups: List<Group
     /** What the names in [file] can stand for: its package and its imports. */
     private class FileNames(val file: KtFile) {
         val words = Words(file.text)
+        val seesAnyway = "INVISIBLE_" in file.text
         private val pack = file.packageFqName.asString()
         // What is not Kotlin's own file (a script, a dialect's file) may be given imports it does not write.
         private val all = !file.name.endsWith(".kt")
@@ -107,18 +112,22 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
     /** Where code may use the declarations. */
     interface Found {
-        /** Whether [file] may use one of them. */
-        fun inFile(file: KtFile): Boolean = inMember(file, TextRange(0, file.textLength)) || betweenMembers(file)
+        /** Whether [file] may use one of them, an internal one only where it sees [internals]. */
+        fun inFile(file: KtFile, internals: Boolean): Boolean = inMember(file, TextRange(0, file.textLength), internals) || betweenMembers(file, internals)
 
         /** Whether the member of [file] at [range] may use one of them. */
-        fun inMember(file: KtFile, range: TextRange): Boolean
+        fun inMember(file: KtFile, range: TextRange, internals: Boolean): Boolean
 
         /** Whether [file] names one of them outside its members: in an import, a class's header, a type alias. */
-        fun betweenMembers(file: KtFile): Boolean
+        fun betweenMembers(file: KtFile, internals: Boolean): Boolean
     }
 
-    /** Whether the file [name] holding [text] may use one of the declarations: false where it holds none of their names or signs, or cannot see them. */
-    fun mayBeIn(name: String, text: String): Boolean = groups.any { it.names.mayBeIn(text, all = !name.endsWith(".kt")) }
+    /** Whether the file [name] holding [text] may use one of the declarations: false where it holds none of their names or signs, or cannot see them (the internal ones without [internals]). */
+    fun mayBeIn(name: String, text: String, internals: Boolean): Boolean =
+        groups.any { (internals || !it.internal || seesAnyway(text)) && it.names.mayBeIn(text, all = !name.endsWith(".kt")) }
+
+    /** Whether a file holding [text] uses what it does not see all the same, the compiler's error for it left out. */
+    private fun seesAnyway(text: String): Boolean = "INVISIBLE_" in text
 
     /**
      * Where the [files] of a module and those using it may use the declarations. With [others] (a Java class of the
@@ -130,15 +139,15 @@ internal class KotlinMentions private constructor(private val groups: List<Group
             Searched(all.named(group.names), group, group.owner?.takeIf { !others }?.let(all::reach))
         }
         return object : Found {
-            override fun inMember(file: KtFile, range: TextRange): Boolean {
+            override fun inMember(file: KtFile, range: TextRange, internals: Boolean): Boolean {
                 val here = namesOf(file)
                 return searched.any { one ->
-                    one.names.writtenIn(here, range) &&
+                    (internals || !one.group.internal || here.seesAnyway) && one.names.writtenIn(here, range) &&
                         (one.reach == null || one.reach.writtenIn(here, range) || inside(here, range, one.reach) || imports(file, one.group))
                 }
             }
 
-            override fun betweenMembers(file: KtFile): Boolean = namesOf(file).let { here -> between(file).let { ranges -> searched.any { one -> ranges.any { one.names.wordsIn(here, it) } } } }
+            override fun betweenMembers(file: KtFile, internals: Boolean): Boolean = namesOf(file).let { here -> between(file).let { ranges -> searched.any { one -> (internals || !one.group.internal || here.seesAnyway) && ranges.any { one.names.wordsIn(here, it) } } } }
         }
     }
 
@@ -241,11 +250,12 @@ internal class KotlinMentions private constructor(private val groups: List<Group
     companion object {
         /**
          * Mentions of [declarations]; of those in [operators], by the conventions that call them too. With [anyOwner], the
-         * members of other classes that override them, or that they override, as well.
+         * members of other classes that override them, or that they override, as well: one of those may be seen where they are not.
          */
         fun of(declarations: List<KtNamedDeclaration>, operators: Set<KtNamedDeclaration>, anyOwner: Boolean = false): KotlinMentions =
-            KotlinMentions(declarations.groupBy { declaration -> declaration.containingClassOrObject?.takeIf { !anyOwner } }.map { (owner, members) ->
-                Group(Names().apply { for (one in members) for (word in listOf(one.name!!) + if (one in operators) signsOf(one.name!!) else emptyList()) add(word, ownOf(one)) }, owner?.let(::ownerNames))
+            KotlinMentions(declarations.groupBy { declaration -> declaration.containingClassOrObject?.takeIf { !anyOwner } to (!anyOwner && KotlinUsages.isWithin(declaration, KtTokens.INTERNAL_KEYWORD)) }.map { (group, members) ->
+                val (owner, internal) = group
+                Group(Names().apply { for (one in members) for (word in listOf(one.name!!) + if (one in operators) signsOf(one.name!!) else emptyList()) add(word, ownOf(one)) }, owner?.let(::ownerNames), internal)
             })
 
         /** [declaration] as a file's own; null where it is in a class. */
@@ -333,6 +343,11 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
         /** [file]'s words, what they can stand for and what it declares, read once: a tree's text never changes. */
         private fun namesOf(file: KtFile): FileNames = file.getUserData(NAMES) ?: FileNames(file).also { file.putUserData(NAMES, it) }
+
+        /** Reads what is looked for in [file] once, whichever declarations are looked for: files can be read side by side. */
+        fun read(file: KtFile) { namesOf(file).run { declared; functions } }
+
+        /** The functions of `Any`: an override of one gives what that does. */
         private val ANYS = setOf("equals", "hashCode", "toString")
 
         private val COMPONENT = Regex("""component\d+""")
