@@ -126,6 +126,14 @@ class KotlinColouringTest {
         }
     }
 
+    /** An analysis first asked for by a thread with no class loader, as the native program's are, has one to load by. */
+    @Test
+    fun theAnalysisThreadHasAClassLoaderWhoeverStartsIt() {
+        var made: Thread? = null
+        Thread { made = ditto.ide.code.kotlin.analysisThreads.newThread {} }.apply { contextClassLoader = null; start(); join() }
+        assertEquals(KotlinColouring::class.java.classLoader, made!!.contextClassLoader)
+    }
+
     /** A call an anonymous object makes on itself is coloured, as any other: its class has no name to look it up by. */
     @Test
     fun aCallAnAnonymousObjectMakesOnItselfIsColoured() {

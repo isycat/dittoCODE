@@ -19,12 +19,14 @@ import toolkit.text.loc
 /**
  * Makes the analysis' thread, at normal priority, as every Java thread must be: a safepoint or handshake waits for each
  * thread, and one at the lowest priority, passed over while the machine was busy as it started, held the interface
- * for 2.5 s as a code view opened. Set, not taken from the thread that starts it.
+ * for 2.5 s as a code view opened. Set, not taken from the thread that starts it; and so is its class loader, which the
+ * compiler loads its scripts' definitions by: a thread of the native program has none, and every analysis failed.
  */
 internal val analysisThreads = java.util.concurrent.ThreadFactory { task ->
     Thread(task, "ditto Kotlin analysis").apply {
         isDaemon = true
         priority = Thread.NORM_PRIORITY
+        contextClassLoader = KotlinColouring::class.java.classLoader
     }
 }
 
