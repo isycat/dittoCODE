@@ -97,6 +97,8 @@ object GradleBuilds {
             internal set
         // The build files' stamp when last fingerprinted (BuildFiles.stamp); touched on the builds' thread only.
         internal var stamp = 0L
+        // When Gradle's run for it was first put off for an analysis ([putOff]), in nanoseconds; null where none is.
+        @Volatile internal var putOffAt: Long? = null
         // Open once the kept model has been read (or found missing): milliseconds after the build is first asked for.
         internal val kept = java.util.concurrent.CountDownLatch(1)
     }
@@ -276,6 +278,8 @@ object GradleBuilds {
      * published, a repository then out of reach) may be there now, as no build file says.
      */
     private fun check(build: Build, force: Boolean) {
+        // One put off is looked at again as it was first asked for.
+        val force = force || build.putOffAt != null
         // A build whose directory is gone (deleted, or moved) is forgotten, never read: a Gradle run of nothing.
         if (!Files.isDirectory(build.root)) {
             builds.remove(build.root, build)
@@ -289,11 +293,32 @@ object GradleBuilds {
         if (model != null && BuildFiles.fingerprint(model.buildFiles, model.buildCode) == model.fingerprint && !(force && model.failures.isNotEmpty())) {
             // A build first asked for whose model is current: what its tasks make, where any of it is missing (a checkout
             // not built yet, a build directory cleaned).
-            if (force && model.made.any { !Files.exists(Path.of(it.file)) }) make(build, model)
+            if (force && model.made.any { !Files.exists(Path.of(it.file)) }) {
+                if (putOff(build)) return
+                make(build, model)
+            }
+            build.putOffAt = null
             return
         }
+        if (model != null && putOff(build)) return
+        build.putOffAt = null
         sync(build)
     }
+
+    /**
+     * Whether Gradle's run for [build], whose kept model the code is analysed with meanwhile, waits for the analysis at
+     * work now: the first one after the start takes every core for seconds, and Gradle beside it held its colours and
+     * hints back by 5 s on 4 cores. Asked again at each check, for [PUT_OFF_SECONDS] at most, so typing never holds it up for good.
+     */
+    private fun putOff(build: Build): Boolean {
+        if (!analysing()) return false
+        val since = build.putOffAt ?: System.nanoTime().also { build.putOffAt = it }
+        return System.nanoTime() - since < TimeUnit.SECONDS.toNanos(PUT_OFF_SECONDS)
+    }
+
+    /** Whether an open file's analysis is at work or waits to be. */
+    @Volatile
+    internal var analysing: () -> Boolean = { false }
 
     /** How many times Gradle was asked for a model, for measures. */
     val syncs = java.util.concurrent.atomic.AtomicInteger()
@@ -435,13 +460,16 @@ object GradleBuilds {
             val done = java.util.concurrent.CompletableFuture<Unit>()
             executor.execute { done.complete(Unit) }
             runCatching { done.get(until - System.currentTimeMillis(), TimeUnit.MILLISECONDS) }
-            if (done.isDone && builds.values.none { it.syncing || it.making }) return true
+            if (done.isDone && builds.values.none { it.syncing || it.making || it.putOffAt != null }) return true
         }
         return false
     }
 
     /** The longest an analysis waits for a build's kept model to be read, in milliseconds. */
     private const val KEPT_MILLIS = 2_000L
+
+    /** The longest Gradle's run for a build waits for the analyses at work, in seconds. */
+    private const val PUT_OFF_SECONDS = 30L
 
     /** The longest a Gradle read may take before it is stopped, in minutes. */
     private const val SYNC_MINUTES = 15L
