@@ -19,10 +19,11 @@ import ditto.ide.typescript.TypeScriptModule
 import ditto.ide.html.HtmlModule
 import ditto.ide.css.CssModule
 import ditto.ide.mermaid.MermaidModule
+import ditto.ide.svg.SvgModule
 
 /** The language modules dittoCODE is built with (IDE-137), given to it as a program starts. */
 object DittoLanguages {
-    val modules: List<LanguageModule> = listOf(KotlinModule, RustModule, JsonModule, YamlModule, TomlModule, CsvModule, SlangModule, MarkdownModule, MakefileModule, ShellModule, GoModule, JavaModule, CModule, CppModule, TypeScriptModule, HtmlModule, CssModule, MermaidModule)
+    val modules: List<LanguageModule> = listOf(KotlinModule, RustModule, JsonModule, YamlModule, TomlModule, CsvModule, SlangModule, MarkdownModule, MakefileModule, ShellModule, GoModule, JavaModule, CModule, CppModule, TypeScriptModule, HtmlModule, CssModule, MermaidModule, SvgModule)
 
     /** Gives the editor [modules]: first thing as a program starts, before any language is read. */
     fun install() = LanguageModule.install(modules)

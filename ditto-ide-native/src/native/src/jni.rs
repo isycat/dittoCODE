@@ -1,6 +1,6 @@
 //! The library's calls on the JVM (`ditto.ide.library.Jni`).
 
-use jni_sys::{JNIEnv, jbyte, jbyteArray, jclass, jintArray, jsize};
+use jni_sys::{JNIEnv, jbyte, jbyteArray, jclass, jfloat, jintArray, jsize};
 
 /// `Jni.lineFolds`: [crate::folds_answer], null where there is none.
 #[unsafe(no_mangle)]
@@ -33,6 +33,17 @@ pub extern "system" fn Java_ditto_ide_library_Jni_tomlSchema(env: *mut JNIEnv, _
     unsafe {
         let (Some(path), Some(config), Some(dir)) = (bytes(env, path), bytes(env, config), bytes(env, config_dir)) else { return std::ptr::null_mut() };
         array(env, crate::schema_answer(path, config, dir))
+    }
+}
+
+/// `Jni.drawSvg`: [crate::svg_answer], null where there is none.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_ditto_ide_library_Jni_drawSvg(
+    env: *mut JNIEnv, _class: jclass, data: jbyteArray, directory: jbyteArray, width: jfloat, height: jfloat, density: jfloat,
+) -> jbyteArray {
+    unsafe {
+        let Some(data) = bytes(env, data) else { return std::ptr::null_mut() };
+        array(env, crate::svg_answer(data, bytes(env, directory), width, height, density))
     }
 }
 

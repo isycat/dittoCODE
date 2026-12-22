@@ -8,6 +8,8 @@ actual object ParserLibrary {
     actual fun formatToml(text: ByteArray, path: ByteArray?, indent: ByteArray, config: ByteArray?, configDir: ByteArray?): ByteArray? =
         Jni.formatToml(text, path, indent, config, configDir)
     actual fun tomlSchema(path: ByteArray, config: ByteArray, configDir: ByteArray): ByteArray? = Jni.tomlSchema(path, config, configDir)
+    actual fun drawSvg(data: ByteArray, directory: ByteArray?, width: Float, height: Float, density: Float): ByteArray? =
+        Jni.drawSvg(data, directory, width, height, density)
 }
 
 /** The library's calls (jni.rs), from where the toolkit's native libraries load ([NativeLibraries]). */
@@ -26,4 +28,7 @@ internal object Jni {
 
     @JvmStatic
     external fun tomlSchema(path: ByteArray, config: ByteArray, configDir: ByteArray): ByteArray?
+
+    @JvmStatic
+    external fun drawSvg(data: ByteArray, directory: ByteArray?, width: Float, height: Float, density: Float): ByteArray?
 }

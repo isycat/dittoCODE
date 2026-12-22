@@ -59,6 +59,7 @@ include(":ditto-ide")
 include(":ditto-ide-markdown")
 include(":ditto-ide-slang")
 include(":ditto-ide-mermaid")
+include(":ditto-ide-svg")
 // The JavaScript engine Mermaid runs in, for the JVM and native.
 include(":ditto-ide-quickjs")
 include(":ditto-ide-makefile")

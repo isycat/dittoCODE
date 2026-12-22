@@ -1,5 +1,6 @@
 package ditto.ide.library
 
+import kotlin.test.assertTrue
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -44,4 +45,16 @@ class ParserLibraryTest {
         assertEquals("ps.json", schema("[schema]\npath = \"s.json\"\n"))
         assertEquals('e', schema("[schema\n")?.first())
     }
+
+    @Test
+    fun anSvgIsDrawnAndItsTextInTheSystemsFonts() {
+        if (!ParserLibrary.available) return
+        val svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><text x='2' y='16' font-size='16'>Ab</text></svg>"
+        val answer = ParserLibrary.drawSvg(svg.encodeToByteArray(), null, 0f, 0f, 1f)!!
+        assertEquals('0'.code.toByte(), answer[0])
+        assertEquals(17 + 40 * 20 * 4, answer.size)
+        assertTrue((17 until answer.size).any { answer[it] != 0.toByte() }, "the text is drawn")
+        assertEquals('1'.code.toByte(), ParserLibrary.drawSvg("<svg".encodeToByteArray(), null, 0f, 0f, 1f)!![0])
+    }
 }
+

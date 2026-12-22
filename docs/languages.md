@@ -19,6 +19,7 @@ language from a sample written as its files are.
 | TOML (`.toml`) | IntelliJ's TOML keys | `#` | `[] {}`, `" '` | `[ {` | IntelliJ's regions |
 | Markdown (`.md`) | IntelliJ's Markdown | `<!-- -->` round the line, as VS Code | `() [] {}`, `" '` | lists go on | IntelliJ's regions |
 | Mermaid (`.mmd`, `.mermaid`) | VS Code's TextMate grammar | `%%` | `() [] {}`, `" '` | no | indentation |
+| SVG (`.svg`) | VS Code's XML grammar | `<!-- -->` | `() [] {}`, `" '` | no | indentation, `#region` |
 | CSV, TSV | each column its colour | none (the format has no comments) | none | no | none |
 | Plain text | none | none | none | no | none |
 

@@ -1,7 +1,7 @@
 package ditto.ide.library
 
 /**
- * dittoCODE's native IDE library: rust-analyzer's own parser and folding, and Taplo, TOML's formatter (the crate in
+ * dittoCODE's native IDE library: rust-analyzer's own parser and folding, Taplo, TOML's formatter, and resvg, which draws SVG (the crate in
  * src/native). Texts go in and come out as UTF-8. On the JVM it loads at its first call; natively it is linked in.
  */
 expect object ParserLibrary {
@@ -26,4 +26,12 @@ expect object ParserLibrary {
      * URL, `p` and a path, `e` and why not; null where a text is not UTF-8.
      */
     fun tomlSchema(path: ByteArray, config: ByteArray, configDir: ByteArray): ByteArray?
+
+    /**
+     * The SVG [data] drawn by resvg to fit [width] by [height] (0: as it is) and never larger than it is, [density] device
+     * pixels to each of its own, the files it names read from [directory] (null for none): `0`, its width and height
+     * (floats), the picture's width and height in pixels (ints), all little-endian, and its pixels, premultiplied RGBA; or
+     * `1` and why it could not be drawn. Null where the drawing failed.
+     */
+    fun drawSvg(data: ByteArray, directory: ByteArray?, width: Float, height: Float, density: Float): ByteArray?
 }

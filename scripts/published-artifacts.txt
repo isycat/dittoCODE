@@ -120,6 +120,12 @@ ditto-ide-mermaid-linuxx64
 ditto-ide-mermaid-mingwx64
 ditto-ide-mermaid-macosarm64
 ditto-ide-mermaid-wasm-js
+ditto-ide-svg
+ditto-ide-svg-jvm
+ditto-ide-svg-linuxx64
+ditto-ide-svg-mingwx64
+ditto-ide-svg-macosarm64
+ditto-ide-svg-wasm-js
 ditto-ide-quickjs
 ditto-ide-quickjs-jvm
 ditto-ide-quickjs-linuxx64

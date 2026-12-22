@@ -31,6 +31,14 @@ pub unsafe extern "C" fn ditto_ide_toml_schema(
     }
 }
 
+/// [crate::svg_answer].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ditto_ide_draw_svg(
+    data: *const u8, data_size: usize, directory: *const u8, directory_size: usize, width: f32, height: f32, density: f32, size: *mut usize,
+) -> *mut u8 {
+    unsafe { given(crate::svg_answer(taken(data, data_size).unwrap_or_default(), taken(directory, directory_size), width, height, density), size) }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ditto_ide_free_lines(lines: *mut i32, count: usize) {
     unsafe { freed(lines, count) }

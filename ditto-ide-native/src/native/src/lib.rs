@@ -5,7 +5,8 @@
 //! lines folds, as rust-analyzer's language server gives them to VS Code (`to_proto::folding_range` with
 //! `line_folding_only`, and no collapsed text, which VS Code does not ask for).
 //!
-//! TOML is formatted by Taplo's formatter, as VS Code's Even Better TOML formats it ([toml_format]).
+//! TOML is formatted by Taplo's formatter, as VS Code's Even Better TOML formats it ([toml_format]). SVG is drawn by
+//! resvg ([svg]).
 
 // rust-analyzer's as it is: the kinds of fold it names (comment, imports, region) serve VS Code's commands that fold
 // one kind at once, which the IDE does not have.
@@ -18,6 +19,7 @@ mod jni;
 mod node_ext;
 #[cfg(feature = "jvm")]
 mod script;
+pub mod svg;
 pub mod toml_format;
 
 use std::path::Path;
@@ -92,6 +94,17 @@ fn schema_answer(path: Vec<u8>, config: Vec<u8>, config_dir: Vec<u8>) -> Option<
         Ok(toml_format::ConfigSchema::Url(url)) => tagged(b'u', &url),
         Ok(toml_format::ConfigSchema::Path(path)) => tagged(b'p', &path),
         Err(why) => tagged(b'e', &why),
+    })
+}
+
+/// [svg::draw] of the SVG, the files it names read beside it in [directory] (UTF-8): `0`, the picture's size and its
+/// pixels, or `1` and why it could not be drawn; none where the directory is not UTF-8 or the drawing failed.
+fn svg_answer(data: Vec<u8>, directory: Option<Vec<u8>>, width: f32, height: f32, density: f32) -> Option<Vec<u8>> {
+    let directory = directory.map(String::from_utf8).transpose().ok()?;
+    let drawn = parsed(move || svg::draw(&data, directory.as_deref().map(Path::new), width, height, density))?;
+    Some(match drawn {
+        Ok(picture) => picture.answer(),
+        Err(why) => tagged(b'1', &why),
     })
 }
 

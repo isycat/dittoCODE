@@ -26,6 +26,15 @@ uint8_t *ditto_ide_format_toml(
 uint8_t *ditto_ide_toml_schema(
     const uint8_t *path, size_t path_size, const uint8_t *config, size_t config_size, const uint8_t *config_dir, size_t config_dir_size, size_t *size);
 
+/*
+ * The SVG drawn by resvg, to fit width by height (0: as wide or tall as it is) and never larger than it is, density device
+ * pixels to each of its own: '0', its width and height (floats), the picture's width and height in pixels (uint32), all
+ * little-endian, and its pixels, premultiplied RGBA; or '1' and why it could not be drawn. NULL where the drawing failed.
+ * directory, where the files it names are read, may be NULL. Given back to ditto_ide_free_text.
+ */
+uint8_t *ditto_ide_draw_svg(
+    const uint8_t *data, size_t data_size, const uint8_t *directory, size_t directory_size, float width, float height, float density, size_t *size);
+
 void ditto_ide_free_lines(int32_t *lines, size_t count);
 void ditto_ide_free_text(uint8_t *text, size_t size);
 

@@ -29,6 +29,9 @@ jni-sys = { version = "=0.4.1", optional = true }
 taplo = { git = "https://github.com/tamasfe/taplo", rev = "08f343be02ce1b20296470396a42f0fa47820449" }
 globset = "0.4.8"
 serde_json = "1.0.78"
+# SVG drawn as its standard says (CSS, text with the system's fonts, markers, masks, filters): Skia's own SVG reader,
+# which Skiko carries, draws no text and reads no style sheet.
+resvg = "0.51.0"
 
 [build-dependencies]
 # QuickJS, compiled with the library (build.rs).

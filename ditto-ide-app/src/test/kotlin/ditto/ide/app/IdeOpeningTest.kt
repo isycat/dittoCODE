@@ -114,6 +114,37 @@ class IdeOpeningTest {
     }
 
     @Test
+    fun anSvgOpensAsTextWithItsPictureBeside() {
+        val file = directory.resolve("logo.svg")
+        file.writeText(
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
+              <!-- A badge -->
+              <style>.label { font-family: sans-serif; font-size: 28px; fill: #ffffff }</style>
+              <rect width="240" height="160" rx="16" fill="#3d8bd6"/>
+              <circle cx="60" cy="80" r="36" fill="#e5b567"/>
+              <text x="112" y="90" class="label">ditto</text>
+            </svg>
+            """.trimIndent() + "\n",
+        )
+        val window = IdeTestWindow(directory)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { window.Content() }).use { scene ->
+            scene.frames(5)
+            ditto.ide.code.onUi { window.open(file) }
+            scene.renderUntil("the SVG in front") { window.front?.file == file.filePath }
+            assertEquals("svg", window.front?.editor?.language?.id, "edited as text")
+            // Its picture, the badge's blue, in the right half.
+            scene.renderUntil("its picture", limitSeconds = 20) {
+                val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(scene.render())
+                (bitmap.width / 2 until bitmap.width).any { x -> bitmap.getColor(x, bitmap.height / 2) == 0xff3d8bd6.toInt() }
+            }
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("svg-split.png")) }
+        }
+        window.close()
+    }
+
+    @Test
     fun aMakefileOpensAsAMakefileByItsName() {
         val file = directory.resolve("Makefile")
         file.writeText("# Build the tool.\nCC := gcc\n\n.PHONY: all\nall: tool\n\ntool: main.o\n\t$(CC) -o $@ $^\n")

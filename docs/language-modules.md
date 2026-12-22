@@ -23,7 +23,7 @@ dittoCODE only as a plugin, never as a build dependency.
 |---|---|---|
 | Editor module API | host (`editor-module-api`) | a module claims kinds of file (`FileDocumentType`), panels, preferences, keys; views of a document with Source / Split / Preview / Live, views-only documents; views drawn by the module's Compose code or by its own process (shared GPU picture, raw input, full frame rate); the system's web view; plugins, which provide modules and more |
 | Code extension | dittoCODE, published as its own artifact | everything in the table below; a module that implements it gets dittoCODE's code editor round its files wherever dittoCODE's editor module runs |
-| Language modules | one per language, here or anyone's plugin | Kotlin, Java, Rust, Slang, JSON, YAML, TOML, CSV/TSV, Markdown, Mermaid, HTML, images, Makefile, shell, TS/JS, C, C++, Go |
+| Language modules | one per language, here or anyone's plugin | Kotlin, Java, Rust, Slang, JSON, YAML, TOML, CSV/TSV, Markdown, Mermaid, HTML, SVG, images, Makefile, shell, TS/JS, C, C++, Go |
 
 Nothing is special-cased: Kotlin and Rust use only the interfaces below, and dittoCODE's editor names no language
 (checked in the build). A plugin implements them in Kotlin (in the JVM part, through the module bridge) or by a
@@ -64,7 +64,7 @@ it from a language server with no Kotlin.
 | Project words for spelling | project words | Kotlin | none |
 | Smart typing and paste (lists, tables, pasted links) | editing actions, keys | Markdown | none |
 | A bar over the selection, the document's toolbar | document toolbar | Markdown, CSV | none |
-| Views: preview, live, table, render | host views | Markdown, CSV, Mermaid; Slang render, HTML, images to come | view process |
+| Views: preview, live, table, render | host views | Markdown, CSV, Mermaid, SVG; Slang render, HTML to come | view process |
 | A block of its code in Markdown shown as something else (a diagram) | `LanguageModule.block` (`CodeBlockView`) | Mermaid | none |
 | Settings: a page under Preferences ▸ Code, Format on save, its own choices (IDE-152) | `LanguageModule.formatting`, `settings` (`LanguageSetting.Toggle`, `Choice`) | all: Format on save where a formatter, Kotlin's Introduce Variable choices, Markdown's first view, CSV's table | `contributes.configuration` |
 | Library sources opened read-only | library sources | Kotlin | none |
@@ -110,6 +110,13 @@ language module reads it through the extension.
    Language plugins (docs/plugins.md): a VS Code language extension's directory with a `dittocode` section naming its
    servers and formatters, in `~/.dittocode/plugins` or beside the program, read as it starts (`ditto.ide.plugins`);
    each a `PluginModule`, which may also serve a language another module brings (`LanguageModule.serves`).
+
+## SVG
+
+`ditto-ide-svg` (IDE-146): an SVG is text, in Source, Split or Preview. Its picture is drawn by resvg, in the native IDE
+library (`ditto-ide-native`, `svg.rs`), at the size it is shown and the screen's own pixels, with style sheets, text in the
+system's fonts, markers, masks and filters. Skia's own SVG reader, which Skiko carries, draws no text and reads no style
+sheet. The browser build has no such library, so it shows the source alone.
 
 ## Mermaid
 

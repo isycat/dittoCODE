@@ -2,6 +2,7 @@
 
 package ditto.ide.library
 
+import ditto.ide.library.c.ditto_ide_draw_svg
 import ditto.ide.library.c.ditto_ide_format_toml
 import ditto.ide.library.c.ditto_ide_free_lines
 import ditto.ide.library.c.ditto_ide_free_text
@@ -48,6 +49,11 @@ actual object ParserLibrary {
     actual fun tomlSchema(path: ByteArray, config: ByteArray, configDir: ByteArray): ByteArray? = memScoped {
         val size = alloc<size_tVar>()
         taken(ditto_ide_toml_schema(bytes(path), path.size.convert(), bytes(config), config.size.convert(), bytes(configDir), configDir.size.convert(), size.ptr), size)
+    }
+
+    actual fun drawSvg(data: ByteArray, directory: ByteArray?, width: Float, height: Float, density: Float): ByteArray? = memScoped {
+        val size = alloc<size_tVar>()
+        taken(ditto_ide_draw_svg(bytes(data), data.size.convert(), bytes(directory), size(directory), width, height, density, size.ptr), size)
     }
 
     /** [array] where C reads it, an empty one with an address too; null for none. */
