@@ -11,6 +11,16 @@ object YamlAnchors {
     /** One anchor: its [name], and where the name (after its `&`) starts and ends in the text. */
     class Anchor(val name: String, val start: Int, val end: Int)
 
+    /**
+     * Whether an alias may stand at [column] of [line]: a `*` before it with no space, comma or bracket between. Told from
+     * the line alone, so a place that is on none costs nothing in a huge text, whose every token the others here read.
+     */
+    fun mayBeAt(line: String, column: Int): Boolean {
+        var i = minOf(column, line.length) - 1
+        while (i >= 0 && !line[i].isWhitespace() && line[i] !in ",[]{}") if (line[i--] == '*') return true
+        return false
+    }
+
     /** Where the alias at [offset] in [text] points: the anchor it names; null where the offset is on no alias or none is found. */
     fun definitionAt(text: CharSequence, offset: Int): Anchor? {
         val tokens = tokens(text)
