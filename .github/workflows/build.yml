@@ -6,6 +6,13 @@ name: Build
 
 on:
     workflow_dispatch:
+        inputs:
+            only:
+                description: 'One part alone, such as "windows jvm"; empty for all'
+                default: ''
+            tasks:
+                description: 'What that part runs instead, such as ":ditto-ide:jvmTest --tests *GradleBuildsTest*"'
+                default: ''
     push:
         branches: [ dev, main ]
         paths-ignore:
@@ -18,7 +25,7 @@ on:
 
 # A run is never cut short; while one runs on a branch, only its newest push waits (a Mac runner is one of five).
 concurrency:
-    group: build-${{ github.ref }}
+    group: build-${{ github.ref }}-${{ inputs.only }}-${{ inputs.tasks }}
     cancel-in-progress: false
 
 jobs:
@@ -32,6 +39,7 @@ jobs:
                 include:
                     # The JVM's unit and integration tests and every module's checks; on Linux, every target's compile too.
                     - { os: ubuntu-latest, system: linux, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    - { os: windows-latest, system: windows, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
                     # The native target's tests; its program is linked where it is packaged. Each native compile and link is a process
                     # that ends: in Gradle's they grew it to 7.8 GB, and the machine was shut down.
                     - { os: ubuntu-latest, system: linux, part: native, tasks: 'build -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2 -x :ditto-ide-program:linkReleaseExecutableLinuxX64' }
@@ -49,7 +57,8 @@ jobs:
             os: ${{ matrix.os }}
             system: ${{ matrix.system }}
             part: ${{ matrix.part }}
-            tasks: ${{ matrix.tasks }}
+            tasks: ${{ inputs.tasks || matrix.tasks }}
+            only: ${{ inputs.only || '' }}
 
     # On macOS, once the others have passed: GitHub gives five Macs at once, for every repository and every publish,
     # and a run that had failed already waited for one, holding back the newer push behind it.
@@ -71,4 +80,5 @@ jobs:
             os: ${{ matrix.os }}
             system: ${{ matrix.system }}
             part: ${{ matrix.part }}
-            tasks: ${{ matrix.tasks }}
+            tasks: ${{ inputs.tasks || matrix.tasks }}
+            only: ${{ inputs.only || '' }}

@@ -25,12 +25,12 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 - All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
   branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
-- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...),
-  then `./gradlew productFree build integrationTest` before pushing, in a Claude cloud container. Never use GitHub Actions
-  runs for development work: no dispatching, re-running or waiting on a run; build and test yourself in the cloud (Windows
-  on the local machine). Actions is for publishing. The workflows keep their triggers, and the Linux jobs run on pushes as they
-  always did, but the owner has no minutes (12-15), so they starve. Their Windows and macOS parts are off (commented out
-  or gated by the repository variable `ACTIONS_MINUTES`, which turns them on again with `true`).
+- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...) before
+  pushing, then Build (`.github/workflows/build.yml`) on the pushed commit: every test, and the packaged program started,
+  on Linux and Windows (on macOS only its rust-analyzer so far). Look at your commit's run, and fix or revert at once what it breaks. The repository is
+  public, so GitHub's standard runners are free: use those only, never larger ones. Its jobs are
+  `./gradlew <tasks> -Pditto.system=<system> -Pditto.part=<jvm|native>`, to run one of them yourself. The Windows job keeps
+  its `ditto-ide.exe`, with its commit and SHA-256, as the run's artifact `ditto-ide-windows`.
 - Before every push that touches Kotlin, run `./gradlew :ditto-ide:compileCommonMainKotlinMetadata` (and
   `:ditto-ide-module:compileCommonMainKotlinMetadata` where that module changed), online, not `--offline`. The JVM and
   linuxX64 compiles pass on JVM- or native-only API in `commonMain` (`MatchGroup.range`, `java.*`, a target's own
