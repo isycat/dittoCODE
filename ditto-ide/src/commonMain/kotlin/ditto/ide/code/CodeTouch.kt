@@ -67,10 +67,12 @@ internal object CodeTouchUi {
         selection: Selection,
         caretAt: (Place) -> androidx.compose.ui.geometry.Rect,
         density: Float,
+        shown: (androidx.compose.ui.geometry.Rect) -> Boolean,
     ): TouchHandle? {
         val hit = HANDLE_HIT_DP * density
         if (selection.empty) {
             val rect = caretAt(selection.caret)
+            if (!shown(rect)) return null
             val center = handleCenter(TouchHandle.CARET, rect.left + density, rect.bottom, density)
             if (hypot(point.x - center.x, point.y - center.y) <= hit) return TouchHandle.CARET
             return null
@@ -79,8 +81,8 @@ internal object CodeTouchUi {
         val endRect = caretAt(selection.end)
         val startCenter = handleCenter(TouchHandle.START, startRect.left, startRect.bottom, density)
         val endCenter = handleCenter(TouchHandle.END, endRect.left, endRect.bottom, density)
-        val dStart = hypot(point.x - startCenter.x, point.y - startCenter.y)
-        val dEnd = hypot(point.x - endCenter.x, point.y - endCenter.y)
+        val dStart = if (shown(startRect)) hypot(point.x - startCenter.x, point.y - startCenter.y) else Float.MAX_VALUE
+        val dEnd = if (shown(endRect)) hypot(point.x - endCenter.x, point.y - endCenter.y) else Float.MAX_VALUE
         return when {
             dStart <= hit && dEnd <= hit -> if (dStart <= dEnd) TouchHandle.START else TouchHandle.END
             dStart <= hit -> TouchHandle.START
