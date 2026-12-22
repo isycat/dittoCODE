@@ -114,7 +114,7 @@ class CodeContextMenuUiTest {
         for (row in listOf("Cut", "Copy", "Paste", "Select All", "Go to Definition", "Rename\u2026")) {
             assertTrue(onAllNodesWithText(row).fetchSemanticsNodes().isNotEmpty(), "$row is in the menu")
         }
-        for (keys in listOf("F12", "Shift+F6")) assertTrue(onAllNodesWithText(keys).fetchSemanticsNodes().isNotEmpty(), "$keys is shown, as the keymap has it")
+        for (keys in listOf("F12", "F2")) assertTrue(onAllNodesWithText(keys).fetchSemanticsNodes().isNotEmpty(), "$keys is shown, as the keymap has it")
         System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->
             java.io.File(directory).mkdirs()
             javax.imageio.ImageIO.write(onAllNodes(isRoot()).onLast().captureToImage().toAwtImage(), "png", java.io.File(directory, "code-context-menu-kotlin.png"))

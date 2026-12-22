@@ -15,6 +15,11 @@ on:
             - "**.md"
             - "LICENSE"
 
+# A run is never cut short; while one runs on a branch, only its newest push waits: 20 jobs run at once, five of them on a Mac.
+concurrency:
+    group: build-${{ github.ref }}
+    cancel-in-progress: false
+
 jobs:
     # In parts, each on a machine of its own, side by side: one job held the native links, the JVM's test processes and the
     # compilers at once, more than its 16 GB, and took their time one after another.
