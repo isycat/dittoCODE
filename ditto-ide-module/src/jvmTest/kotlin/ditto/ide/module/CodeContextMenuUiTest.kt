@@ -22,7 +22,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.v2.runComposeUiTest
 import toolkit.ui.EditorTheme
@@ -147,7 +146,7 @@ class CodeContextMenuUiTest {
         onNodeWithText("Find Usages").performMouseInput { click() }
         // The uses are found off the interface's thread, where a machine's first Kotlin analysis takes its time.
         val listed = runCatching { waitUntil(timeoutMillis = 120_000) { onAllNodesWithText("Usages of use").fetchSemanticsNodes().isNotEmpty() } }
-        assertTrue(listed.isSuccess, "the uses are listed; shown instead: ${onAllNodes(isRoot()).printToString()}")
+        assertTrue(listed.isSuccess, "the uses are listed; the caret at ${editor.primary.caret}, the hint '${editor.hint}', the log '${host.said}'")
         assertTrue(onAllNodesWithText("2 usages in 1 file").fetchSemanticsNodes().isNotEmpty(), "both calls, the declaration left out")
         System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->
             java.io.File(directory).mkdirs()

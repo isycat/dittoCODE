@@ -10,6 +10,9 @@ on:
             only:
                 description: 'One part alone, such as "windows jvm"; empty for all'
                 default: ''
+            tasks:
+                description: 'What that part runs instead, such as ":ditto-ide:jvmTest --tests *GradleBuildsTest*"'
+                default: ''
     push:
         branches: [ dev, main ]
         paths-ignore:
@@ -22,7 +25,7 @@ on:
 
 # A run is never cut short; while one runs on a branch, only its newest push waits (a Mac runner is one of five).
 concurrency:
-    group: build-${{ github.ref }}-${{ inputs.only }}
+    group: build-${{ github.ref }}-${{ inputs.only }}-${{ inputs.tasks }}
     cancel-in-progress: false
 
 jobs:
@@ -53,7 +56,7 @@ jobs:
             os: ${{ matrix.os }}
             system: ${{ matrix.system }}
             part: ${{ matrix.part }}
-            tasks: ${{ matrix.tasks }}
+            tasks: ${{ inputs.tasks || matrix.tasks }}
             only: ${{ inputs.only || '' }}
 
     # The same on macOS once the others have passed: GitHub gives five Macs at once, for every repository and every publish,
@@ -81,5 +84,5 @@ jobs:
             os: ${{ matrix.os }}
             system: ${{ matrix.system }}
             part: ${{ matrix.part }}
-            tasks: ${{ matrix.tasks }}
+            tasks: ${{ inputs.tasks || matrix.tasks }}
             only: ${{ inputs.only || '' }}
