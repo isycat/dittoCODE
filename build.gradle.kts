@@ -43,15 +43,19 @@ allprojects {
         val own = targets[system] ?: throw GradleException("ditto.system is linux, windows or macos, not $system")
         val others = targets.values - own
         // A system's job in two parts (-Pditto.part): `jvm` leaves out this system's native tests and links, `native`
-        // the JVM's test runs (their classes are built still).
+        // the JVM's test runs (their classes are built still) but the program's, whose pictures the native ones are compared
+        // with (:ditto-ide-program:nativePictures).
         val part = providers.gradleProperty("ditto.part").orNull
         tasks.configureEach {
             // A target's tasks are named for it either way: `mingwX64Test`, `linkDebugTestMingwX64`.
             fun of(target: String) = name.startsWith(target) || name.endsWith(target.replaceFirstChar(Char::uppercase))
             val testOrLink = name.contains("Test") || name.startsWith("link")
             val ofOther = others.any(::of) && (system != "linux" || testOrLink)
-            val apart = (part == "jvm" && of(own) && testOrLink) || (part == "native" && (name == "test" || name == "jvmTest" || name == "integrationTest"))
-            if (ofOther || apart) onlyIf("another job checks this") { false }
+            val apart = (part == "jvm" && of(own) && testOrLink) || (part == "native" && (name == "test" || name == "jvmTest" || name == "integrationTest") && path != ":ditto-ide-program:jvmTest")
+            // The browser's tests, and the bundles only they run, have a job of their own (wasmJsBrowserTest): a compiler,
+            // Chrome and the JVM's tests at once are more than a machine's 16 GB.
+            val ofBrowser = part != null && name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || part == "native")
+            if (ofOther || apart || ofBrowser) onlyIf("another job checks this") { false }
         }
     }
 }

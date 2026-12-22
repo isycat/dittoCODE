@@ -89,10 +89,10 @@ internal class CodeShaper : AutoCloseable {
         val levels = bidiLevels(text)
         val utf8 = if (shaperUsesUtf8 && hasNonAscii(text)) Utf8Map(text) else null
         val handler = Collector(text, fonts, cuts, utf8)
-        val fontRuns = fonts.map { FontRun(utf8?.toByte(it.first) ?: it.first, it.second) }
-        val bidiRuns = bidiRuns(text, levels, utf8)
-        val scriptRuns = scriptRuns(text, utf8)
-        val languageRuns = listOf(LanguageRun(utf8?.byteLength ?: text.length, language))
+        val fontRuns = fonts.map { FontRun(it.first, it.second) }
+        val bidiRuns = bidiRuns(text, levels)
+        val scriptRuns = scriptRuns(text)
+        val languageRuns = listOf(LanguageRun(text.length, language))
         shaper.shape(text, fontRuns.iterator(), bidiRuns.iterator(), scriptRuns.iterator(), languageRuns.iterator(), options, Float.POSITIVE_INFINITY, handler)
         return handler.finish(levels)
     }
@@ -135,15 +135,15 @@ internal class CodeShaper : AutoCloseable {
     /** Each character's embedding level, left to right at heart, as code reads; null where all of it runs left to right. */
     private fun bidiLevels(text: String): ByteArray? = Unicode.bidiLevels(text)
 
-    private fun bidiRuns(text: String, levels: ByteArray?, utf8: Utf8Map?): List<BidiRun> {
-        if (levels == null) return listOf(BidiRun(utf8?.byteLength ?: text.length, 0))
+    private fun bidiRuns(text: String, levels: ByteArray?): List<BidiRun> {
+        if (levels == null) return listOf(BidiRun(text.length, 0))
         val runs = ArrayList<BidiRun>()
-        for (i in 1..text.length) if (i == text.length || levels[i] != levels[i - 1]) runs += BidiRun(utf8?.toByte(i) ?: i, levels[i - 1].toInt())
+        for (i in 1..text.length) if (i == text.length || levels[i] != levels[i - 1]) runs += BidiRun(i, levels[i - 1].toInt())
         return runs
     }
 
     /** Spans of [text] by script, the characters every script shares (spaces, digits, punctuation) taken with their neighbours. */
-    private fun scriptRuns(text: String, utf8: Utf8Map?): List<ScriptRun> {
+    private fun scriptRuns(text: String): List<ScriptRun> {
         val runs = ArrayList<ScriptRun>(1)
         var current: String? = null
         var i = 0
@@ -151,12 +151,12 @@ internal class CodeShaper : AutoCloseable {
             val cp = codePointAt(text, i)
             val script = Unicode.script(cp)
             if (script != null && script != current) {
-                if (current != null) runs += ScriptRun(utf8?.toByte(i) ?: i, tag(current))
+                if (current != null) runs += ScriptRun(i, tag(current))
                 current = script
             }
             i += (if (cp >= 0x10000) 2 else 1)
         }
-        runs += ScriptRun(utf8?.byteLength ?: text.length, tag(current ?: "LATIN"))
+        runs += ScriptRun(text.length, tag(current ?: "LATIN"))
         return runs
     }
 
@@ -317,8 +317,8 @@ internal class CodeShaper : AutoCloseable {
 private const val FIXED_ONE = 65536f
 
 /**
- * Whether Skiko's [Shaper] run iterators and [RunHandler] offsets use UTF-8 byte indices (true on Kotlin/Native and
- * Wasm, where `Shaper.nativejs.kt` passes/receives raw `SkShaper` byte offsets) instead of UTF-16 char indices (JVM).
+ * Whether what Skiko's [Shaper] gives a [RunHandler], a run's range and its glyphs' clusters, counts UTF-8 bytes (natively
+ * and in a browser) instead of UTF-16 characters (the JVM). The runs it is given end at UTF-16 characters everywhere.
  */
 internal expect val shaperUsesUtf8: Boolean
 
@@ -327,59 +327,22 @@ private fun hasNonAscii(text: String): Boolean {
     return false
 }
 
-/** Exact UTF-16 <-> UTF-8 byte index tables for a non-ASCII line shaped through Skiko's native/Wasm [Shaper]. */
+/** The UTF-16 character each UTF-8 byte of a line belongs to, for a line that is not ASCII alone. */
 private class Utf8Map(text: String) {
-    val toUtf8 = IntArray(text.length + 1)
-    val toUtf16: IntArray
-    val byteLength: Int
+    private val toUtf16: IntArray
 
     init {
-        var bytes = 0
+        val bytes = IntArray(text.length * 3 + 1)
+        var b = 0
         var i = 0
         while (i < text.length) {
-            toUtf8[i] = bytes
-            val c = text[i]
-            if (c.code < 0x80) {
-                bytes += 1
-                i += 1
-            } else if (c.code < 0x800) {
-                bytes += 2
-                i += 1
-            } else if (c.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
-                toUtf8[i + 1] = bytes
-                bytes += 4
-                i += 2
-            } else {
-                bytes += 3
-                i += 1
-            }
+            val cp = codePointAt(text, i)
+            repeat(if (cp < 0x80) 1 else if (cp < 0x800) 2 else if (cp < 0x10000) 3 else 4) { bytes[b++] = i }
+            i += if (cp >= 0x10000) 2 else 1
         }
-        toUtf8[text.length] = bytes
-        byteLength = bytes
-
-        toUtf16 = IntArray(bytes + 1)
-        var b = 0
-        i = 0
-        while (i < text.length) {
-            val c = text[i]
-            val stepBytes: Int
-            val stepChars: Int
-            if (c.code < 0x80) {
-                stepBytes = 1; stepChars = 1
-            } else if (c.code < 0x800) {
-                stepBytes = 2; stepChars = 1
-            } else if (c.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
-                stepBytes = 4; stepChars = 2
-            } else {
-                stepBytes = 3; stepChars = 1
-            }
-            for (k in 0 until stepBytes) toUtf16[b + k] = i
-            b += stepBytes
-            i += stepChars
-        }
-        toUtf16[bytes] = text.length
+        bytes[b] = text.length
+        toUtf16 = bytes.copyOf(b + 1)
     }
 
-    fun toByte(charIndex: Int): Int = toUtf8[charIndex.coerceIn(0, toUtf8.size - 1)]
     fun toChar(byteIndex: Int): Int = toUtf16[byteIndex.coerceIn(0, toUtf16.size - 1)]
 }

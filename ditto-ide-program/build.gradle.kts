@@ -27,6 +27,19 @@ kotlin {
         }
     }
 
+    // Linux and Windows on compose-native's window, macOS on Compose's own: the pictures' test runs the thread of each.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("native") {
+                group("composeNative") {
+                    withLinuxX64()
+                    withMingwX64()
+                }
+            }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             api(project(":ditto-ide-module"))
@@ -45,6 +58,11 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.core)
+        }
+        jvmTest.dependencies {
+            implementation(libs.kotlinx.coroutines.swing)
+            for (skiko in listOf(libs.skiko.windows, libs.skiko.linux, libs.skiko.macos.x64, libs.skiko.macos.arm64)) runtimeOnly(skiko)
         }
     }
 }
@@ -67,7 +85,8 @@ interface BesideOperations {
 // The editor's files beside the program (ditto/ide: grammars, themes, notices), its own and each language module's.
 val ideFiles = rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
-    binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.Executable>().configureEach {
+    // The program, and its tests, which draw its views (ViewPicturesTest).
+    binaries.matching { it is org.jetbrains.kotlin.gradle.plugin.mpp.AbstractExecutable }.configureEach {
         val executable = this
         linkTaskProvider.configure {
             val directory = executable.outputDirectory
@@ -94,3 +113,57 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
         }
     }
 }
+
+// ViewPicturesTest draws the program's views on each target into the build's pictures; nativePictures checks that the
+// native program's are the JVM's pixel for pixel, on the system the build runs on, as the host does its window's.
+val pictures = layout.buildDirectory.dir("pictures").get().asFile
+tasks.withType<Test>().configureEach {
+    environment("DITTO_IDE_PICTURES", pictures.path)
+    val preferences = temporaryDir.resolve("preferences")
+    doFirst { preferences.deleteRecursively() }
+    systemProperty("dittocode.preferences.home", preferences.absolutePath)
+    systemProperty("ditto.ide.gradle.read", "false")
+    systemProperty("toolkit.offScreen", "true")
+    outputs.dir(pictures.resolve("jvm"))
+}
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+    environment("DITTO_IDE_PICTURES", pictures.path)
+    // The native tests' preferences and the files kept in the person's own directory: in one of the tests' own.
+    val home = temporaryDir.resolve("home")
+    doFirst {
+        home.deleteRecursively()
+        home.mkdirs()
+    }
+    for (name in listOf("HOME", "USERPROFILE")) environment(name, home.absolutePath)
+    outputs.dir(pictures.resolve("native"))
+}
+val nativePictures by tasks.registering {
+    description = "Checks that the native program draws each of its views as the JVM's does, pixel for pixel."
+    group = "verification"
+    val os = System.getProperty("os.name")
+    dependsOn("jvmTest", if (os.startsWith("Mac")) "macosArm64Test" else if (os.startsWith("Windows")) "mingwX64Test" else "linuxX64Test")
+    // The job of a system's JVM part alone (the root's ditto.part) draws no native ones.
+    val part = providers.gradleProperty("ditto.part").orNull
+    onlyIf("both programs' views are drawn") { part != "jvm" }
+    val jvm = pictures.resolve("jvm")
+    val native = pictures.resolve("native")
+    doLast {
+        val names = (jvm.list().orEmpty().toSet() + native.list().orEmpty()).filter { it.endsWith(".png") }.sorted()
+        check(names.isNotEmpty()) { "no pictures in $jvm" }
+        val differing = names.mapNotNull { name ->
+            val (a, b) = listOf(jvm, native).map { it.resolve(name).takeIf(File::isFile)?.let(javax.imageio.ImageIO::read) }
+            when {
+                a == null || b == null -> "$name: drawn by one alone"
+                a.width != b.width || a.height != b.height -> "$name: ${a.width}x${a.height} and ${b.width}x${b.height}"
+                else -> {
+                    val (pa, pb) = listOf(a, b).map { it.getRGB(0, 0, it.width, it.height, null, 0, it.width) }
+                    val count = pa.indices.count { pa[it] != pb[it] }
+                    if (count == 0) null else "$name: $count of ${pa.size} pixels"
+                }
+            }
+        }
+        if (differing.isNotEmpty()) throw GradleException("The native program's views differ from the JVM's (build/pictures):\n" + differing.joinToString("\n"))
+        logger.lifecycle("The native program draws ${names.size} views as the JVM's, pixel for pixel")
+    }
+}
+tasks.named("check") { dependsOn(nativePictures) }
