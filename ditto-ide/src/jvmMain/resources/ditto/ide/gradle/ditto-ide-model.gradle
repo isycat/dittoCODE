@@ -117,7 +117,7 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                 if (!(platform in ['jvm', 'androidJvm', 'native', 'wasm'])) return
                 def task = compileTask(project, compilation)
                 // Kotlin/Native's compiler adds its distribution's standard library and the target's platform libraries.
-                if (platform == 'native') line('target', project.path, id, 'native', target.konanTarget.name, task?.hasProperty('konanHome') ? task.konanHome.get() : '')
+                if (platform == 'native') line('target', project.path, id, 'native', target.konanTarget.name, konanHome(project, kotlin, task))
                 if (platform == 'wasm') line('target', project.path, id, 'wasm', target.hasProperty('wasmTargetType') ? target.wasmTargetType.name().toLowerCase() : 'js', '')
                 def read = resolve(project, compilation.compileDependencyConfigurationName, id, line)
                 compiledWith(project, id, read, line) { platform == 'native' ? cinterops(project, compilation) : [compileTask(project, compilation)?.libraries] }
@@ -133,6 +133,18 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                 arguments(project, compilation, id, line)
                 compilation.allKotlinSourceSets.each { generated(project, id, it.kotlin.srcDirs, [it.kotlin], line) }
             }
+        }
+    }
+
+    // The Kotlin/Native distribution [task] compiles with: the task's own, or, from Kotlin 2.5 on, whose tasks don't say,
+    // where the plugin [kotlin] is the extension of keeps its version's (`kotlin.native.home`, or in Kotlin/Native's directory).
+    private static String konanHome(Project project, Object kotlin, Object task) {
+        if (task?.hasProperty('konanHome')) return task.konanHome.get()
+        try {
+            def downloader = kotlin.class.classLoader.loadClass('org.jetbrains.kotlin.gradle.utils.NativeCompilerDownloader')
+            return downloader.getConstructor(Project).newInstance(project).compilerDirectory.absolutePath
+        } catch (Exception none) {
+            return ''
         }
     }
 
