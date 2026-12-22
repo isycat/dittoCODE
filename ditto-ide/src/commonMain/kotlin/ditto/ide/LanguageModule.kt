@@ -69,6 +69,9 @@ abstract class LanguageModule(vararg languages: Language) {
     /** How [document] can show besides its source, and what it shows first; null where it shows only its source. */
     open fun modes(document: CodeDocument): com.isycat.editormodule.ui.DocumentModes? = null
 
+    /** How a block of [language] shows in another document (Markdown's fences); null, as by default, where as code. */
+    open fun block(language: Language): CodeBlockView? = null
+
     /** Its languages' own keys, for the keys page: declared there before any of its documents opens. */
     open val keys: List<toolkit.appshell.keys.KeyDeclaration> get() = emptyList()
 

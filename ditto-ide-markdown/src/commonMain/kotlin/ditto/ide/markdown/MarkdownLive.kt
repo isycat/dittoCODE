@@ -332,6 +332,9 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
 
     fun toDisplay(offset: Int): Int = if (map.isEmpty) 0 else map.toDisplay(offset - shift)
 
+    /** Whether some selection holds text of it. */
+    val selected: Boolean get() = state.editor.let { editor -> editor.selections.any { !it.empty && editor.buffer.offsetOf(it.start) < end && editor.buffer.offsetOf(it.end) > start } }
+
     fun drawSelections(scope: DrawScope) = with(scope) {
         val editor = state.editor
         val buffer = editor.buffer

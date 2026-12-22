@@ -24,6 +24,10 @@ taplo = { git = "https://github.com/tamasfe/taplo", rev = "08f343be02ce1b2029647
 globset = "0.4.8"
 serde_json = "1.0.78"
 
+[build-dependencies]
+# QuickJS, compiled with the library (build.rs).
+cc = "1.2"
+
 [dev-dependencies]
 # rust-analyzer's fixtures, as its own folding tests read them: 0.0.358, the last release of ra_ap_test_utils.
 test_utils = { package = "ra_ap_test_utils", version = "=0.0.358" }

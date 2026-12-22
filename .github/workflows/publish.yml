@@ -63,7 +63,7 @@ jobs:
               id: native
               with:
                   path: ditto-ide-native/build/native
-                  key: ditto-ide-native-${{ matrix.runner }}-${{ steps.host.outputs.version }}-${{ hashFiles('ditto-ide-native/**', 'settings.gradle.kts') }}
+                  key: ditto-ide-native-${{ matrix.runner }}-${{ steps.host.outputs.version }}-${{ hashFiles('ditto-ide-native/**', 'ditto-ide-quickjs/src/nativeInterop/quickjs/**', 'settings.gradle.kts') }}
 
             - uses: actions/setup-java@v4
               if: steps.native.outputs.cache-hit != 'true'

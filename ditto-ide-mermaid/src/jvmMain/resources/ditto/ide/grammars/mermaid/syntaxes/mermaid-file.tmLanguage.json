@@ -1,0 +1,13 @@
+{
+  "name": "mermaid",
+  "scopeName": "source.mermaid",
+  "patterns": [
+    {
+      "match": "%%.*",
+      "name": "comment"
+    },
+    {
+      "include": "markdown.mermaid.codeblock#mermaid"
+    }
+  ]
+}

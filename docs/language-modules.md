@@ -23,7 +23,7 @@ dittoCODE only as a plugin, never as a build dependency.
 |---|---|---|
 | Editor module API | host (`editor-module-api`) | a module claims kinds of file (`FileDocumentType`), panels, preferences, keys; views of a document with Source / Split / Preview / Live, views-only documents; views drawn by the module's Compose code or by its own process (shared GPU picture, raw input, full frame rate); the system's web view; plugins, which provide modules and more |
 | Code extension | dittoCODE, published as its own artifact | everything in the table below; a module that implements it gets dittoCODE's code editor round its files wherever dittoCODE's editor module runs |
-| Language modules | one per language, here or anyone's plugin | Kotlin, Java, Rust, Slang, JSON, YAML, TOML, CSV/TSV, Markdown, HTML, images, Makefile, shell, TS/JS, C, C++, Go |
+| Language modules | one per language, here or anyone's plugin | Kotlin, Java, Rust, Slang, JSON, YAML, TOML, CSV/TSV, Markdown, Mermaid, HTML, images, Makefile, shell, TS/JS, C, C++, Go |
 
 Nothing is special-cased: Kotlin and Rust use only the interfaces below, and dittoCODE's editor names no language
 (checked in the build). A plugin implements them in Kotlin (in the JVM part, through the module bridge) or by a
@@ -64,7 +64,8 @@ it from a language server with no Kotlin.
 | Project words for spelling | project words | Kotlin | none |
 | Smart typing and paste (lists, tables, pasted links) | editing actions, keys | Markdown | none |
 | A bar over the selection, the document's toolbar | document toolbar | Markdown, CSV | none |
-| Views: preview, live, table, render | host views | Markdown, CSV; Slang render, HTML, images to come | view process |
+| Views: preview, live, table, render | host views | Markdown, CSV, Mermaid; Slang render, HTML, images to come | view process |
+| A block of its code in Markdown shown as something else (a diagram) | `LanguageModule.block` (`CodeBlockView`) | Mermaid | none |
 | Settings: a page under Preferences ▸ Code, Format on save, its own choices (IDE-152) | `LanguageModule.formatting`, `settings` (`LanguageSetting.Toggle`, `Choice`) | all: Format on save where a formatter, Kotlin's Introduce Variable choices, Markdown's first view, CSV's table | `contributes.configuration` |
 | Library sources opened read-only | library sources | Kotlin | none |
 | Dialects (an embedding program's Kotlin) | `KotlinDialect` (module API) | Kotlin | none |
@@ -109,3 +110,16 @@ language module reads it through the extension.
    Language plugins (docs/plugins.md): a VS Code language extension's directory with a `dittocode` section naming its
    servers and formatters, in `~/.dittocode/plugins` or beside the program, read as it starts (`ditto.ide.plugins`);
    each a `PluginModule`, which may also serve a language another module brings (`LanguageModule.serves`).
+
+## Mermaid
+
+`ditto-ide-mermaid` draws diagrams with Mermaid 13.0.0 itself: its script (`mermaid.pack`) runs in QuickJS
+(`ditto-ide-quickjs`), which has no files, no network and a limit on its time and memory, and the SVG it gives is drawn by
+`SvgPainter`. There is no browser. The engine opens when the first diagram is asked for, never as the program starts.
+
+- The settings and sizes are GitHub's own (`draw.mjs`, `DiagramView.kt`), read from its page on 2026-12-22, when it ran
+  Mermaid 12.3.0. That version needs a browser and holds elkjs (EPL), so it is not what ships.
+- To raise Mermaid: change its version in `ditto-ide-mermaid/src/bundle/package.json`, then in that directory
+  run `npm install --ignore-scripts`, `npm rebuild esbuild` and `node bundle.mjs`. It writes the pack and its notices, and stops at a package that is not MIT.
+- QuickJS is compiled twice from the same C sources: by Kotlin/Native's clang for the native program, and into
+  `ditto-ide-native` (its `build.rs`) for the JVM.
