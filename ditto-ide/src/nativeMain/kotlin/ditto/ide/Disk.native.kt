@@ -83,13 +83,15 @@ actual object Disk {
         // The host's write is whole or not at all, through to the file a link names.
         runBlocking {
             try {
-                val target = runCatching { systemFiles.realPath(file) }.getOrDefault(file)
+                val target = realPath(file)
                 systemFiles.write(target, whole)
             } catch (failure: Exception) {
                 throw DiskFailure(failure.message, failure)
             }
         }
     }
+
+    actual fun realPath(path: FilePath): FilePath = runBlocking { runCatching { systemFiles.realPath(path) }.getOrDefault(path) }
 
     actual fun createFile(file: FilePath) = disk {
         if (systemFiles.kind(file) != null) throw DiskFailure("$file is there already")

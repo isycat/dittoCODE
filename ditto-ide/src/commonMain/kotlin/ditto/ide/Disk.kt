@@ -69,6 +69,9 @@ expect object Disk {
      */
     fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit)
 
+    /** [path] with every link on its way followed; [path] itself where nothing is there. */
+    fun realPath(path: FilePath): FilePath
+
     /** Makes the empty file [file], whose directory is there. A [DiskFailure] where it can't, or something is there already. */
     fun createFile(file: FilePath)
 
