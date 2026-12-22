@@ -6,6 +6,10 @@ name: Build
 
 on:
     workflow_dispatch:
+        inputs:
+            only:
+                description: 'One part alone, such as "windows jvm"; empty for all'
+                default: ''
     push:
         branches: [ dev, main ]
         paths-ignore:
@@ -18,7 +22,7 @@ on:
 
 # A run is never cut short; while one runs on a branch, only its newest push waits (a Mac runner is one of five).
 concurrency:
-    group: build-${{ github.ref }}
+    group: build-${{ github.ref }}-${{ inputs.only }}
     cancel-in-progress: false
 
 jobs:
@@ -48,6 +52,7 @@ jobs:
             system: ${{ matrix.system }}
             part: ${{ matrix.part }}
             tasks: ${{ matrix.tasks }}
+            only: ${{ inputs.only || '' }}
 
     # The same on macOS once the others have passed: GitHub gives five Macs at once, for every repository and every publish,
     # and a run that had failed already waited for one, holding back the newer push behind it.
@@ -75,3 +80,4 @@ jobs:
             system: ${{ matrix.system }}
             part: ${{ matrix.part }}
             tasks: ${{ matrix.tasks }}
+            only: ${{ inputs.only || '' }}

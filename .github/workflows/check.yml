@@ -9,9 +9,12 @@ on:
             system: { required: true, type: string }
             part: { required: true, type: string }
             tasks: { required: true, type: string }
+            # Where a run asked for by hand names one part, the others are skipped.
+            only: { required: false, type: string, default: '' }
 
 jobs:
     check:
+        if: ${{ inputs.only == '' || inputs.only == format('{0} {1}', inputs.system, inputs.part) }}
         runs-on: ${{ inputs.os }}
         timeout-minutes: 60
         permissions:
