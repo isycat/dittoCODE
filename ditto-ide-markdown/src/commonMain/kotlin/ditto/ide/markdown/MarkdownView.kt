@@ -1116,6 +1116,13 @@ private fun FencedBlock(node: FencedCodeBlock, context: RenderContext, exact: Ex
         }
     }
     if (leaf != null) LiveLeafEffect(leaf)
+    val edit: (() -> Unit)? = leaf?.let {
+        {
+            val state = it.block.state
+            state.editor.selectOne(state.editor.buffer.placeOf(it.start.coerceIn(0, state.text.length)))
+            state.requestFocus?.invoke()
+        }
+    }
     Box(
         Modifier.fillMaxWidth()
             .layout { measurable, constraints ->
@@ -1131,7 +1138,7 @@ private fun FencedBlock(node: FencedCodeBlock, context: RenderContext, exact: Ex
             },
     ) {
         view.Content(
-            node.literal, context.theme, editing = live != null, context.onLink, Modifier,
+            node.literal, context.theme, edit, context.onLink, Modifier,
             corner = { CopyButton(node.literal.removeSuffix("\n"), context.look, live?.state?.editor?.clipboard ?: ditto.ide.code.CodeClipboard.SYSTEM, it) },
         ) {
             val code = remember(node) { Exact() }

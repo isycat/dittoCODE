@@ -52,9 +52,9 @@ object MermaidModule : LanguageModule(MermaidLanguage) {
 
         @Composable
         override fun Content(
-            code: String, theme: CodeTheme, editing: Boolean, onLink: (String) -> Unit, modifier: Modifier,
+            code: String, theme: CodeTheme, onEdit: (() -> Unit)?, onLink: (String) -> Unit, modifier: Modifier,
             corner: @Composable (Modifier) -> Unit, source: @Composable () -> Unit,
-        ) = DiagramBlock(code, theme, editing, onLink, modifier, corner, source)
+        ) = DiagramBlock(code, theme, onEdit, onLink, modifier, corner, source)
     }
 }
 

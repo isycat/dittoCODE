@@ -10,13 +10,15 @@ interface CodeBlockView {
     fun prepare(codes: List<String>, theme: CodeTheme) {}
 
     /**
-     * What [code] shows, as wide as it is given and as tall as it needs. A link in it goes to [onLink], by Ctrl+click
-     * where the document is [editing] text. [corner] goes over its top right corner (a button that copies the code), and
-     * [source] is the code as code, with that button of its own, for where it cannot show otherwise.
+     * What [code] shows, as wide as it is given and as tall as it needs. A link in it goes to [onLink]. Where
+     * the document is text being edited, that is by Ctrl+click, and [onEdit] puts the caret into the code: a press left
+     * unconsumed does so by itself, one the view takes and then finds to be a click calls it. [corner] goes over its top
+     * right corner (a button that copies the code), and [source] is the code as code, with that button of its own, for
+     * where it cannot show otherwise.
      */
     @Composable
     fun Content(
-        code: String, theme: CodeTheme, editing: Boolean, onLink: (String) -> Unit, modifier: Modifier,
+        code: String, theme: CodeTheme, onEdit: (() -> Unit)?, onLink: (String) -> Unit, modifier: Modifier,
         corner: @Composable (Modifier) -> Unit, source: @Composable () -> Unit,
     )
 }

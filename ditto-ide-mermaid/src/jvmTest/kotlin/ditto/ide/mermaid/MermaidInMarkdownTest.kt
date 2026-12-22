@@ -1,6 +1,7 @@
 package ditto.ide.mermaid
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Themes
@@ -41,7 +42,7 @@ class MermaidInMarkdownTest {
         return Array(bitmap.height) { y -> IntArray(bitmap.width) { x -> bitmap.getColor(x, y) } }
     }
 
-    /** The rows with anything drawn in the columns [across], the buttons' left out by the caller. */
+    /** The rows with anything drawn in the columns [across]. */
     private fun inked(pixels: Array<IntArray>, across: IntRange): IntRange {
         val page = pixels[2][2]
         val rows = pixels.indices.filter { y -> across.any { pixels[y][it] != page } }
@@ -127,25 +128,70 @@ class MermaidInMarkdownTest {
         }
     }
 
+    /** The middle of a button of a diagram in the page: 0 zoom out, 1 reset, 2 zoom in, 16 px from its corner. */
+    private fun button(index: Int): Offset {
+        val picture = (Diagrams.ready(diagram, theme.dark) as Diagram.Drawn).picture
+        val bottom = 72 + picture.height * 836f / picture.width
+        return Offset(868f - 16 - 16 - (2 - index) * (32 + 3.2f), bottom - 16 - 14)
+    }
+
+    private fun CodeScene.press(button: Offset) {
+        move(button.x, button.y)
+        frames(2)
+        click(button.x, button.y)
+        frames(2)
+    }
+
+    /** What stands below the first line, where the caret blinks. */
+    private fun below(image: Image): Array<IntArray> = pixels(image).let { it.copyOfRange(72, it.size) }
+
     @Test
-    fun theButtonsZoomAndMoveIt() {
-        val (_, scene) = live(text, 0)
+    fun theButtonsShowOnlyUnderThePointerAndZoomIt() {
+        val (editor, scene) = live(text, 0)
         scene.use {
-            val before = pixels(scene.render())
-            val picture = (Diagrams.ready(diagram, theme.dark) as Diagram.Drawn).picture
-            val bottom = 72 + picture.height * 836f / picture.width
-            // GitHub's: three by three, 16 px from the corner; zoom in top right, reset in the middle.
-            scene.click(868f - 16 - 16, bottom - 16 - 3 * 28 - 2 * 3.2f + 14)
+            val before = below(scene.render())
+            scene.move(300f, 150f)
+            scene.frames(2)
+            val pointed = scene.render()
+            save(scene, pointed, "markdown-buttons")
+            assertTrue(!before.contentDeepEquals(below(pointed)), "the buttons show")
+            scene.move(5f, 5f)
+            scene.frames(2)
+            assertTrue(before.contentDeepEquals(below(scene.render())), "and go with the pointer")
+            repeat(3) { scene.press(button(2)) }
+            scene.move(5f, 5f)
             scene.frames(2)
             val zoomed = scene.render()
             save(scene, zoomed, "markdown-zoomed")
-            assertTrue(!before.contentDeepEquals(pixels(zoomed)), "zoomed in")
+            assertTrue(!before.contentDeepEquals(below(zoomed)), "zoomed in")
             // Their presses are theirs: the caret has not moved into the diagram's text, which would show.
-            scene.click(868f - 16 - 32 - 3.2f - 16, bottom - 16 - 28 - 3.2f - 14)
+            assertEquals(0, editor.buffer.offsetOf(editor.primary.caret))
+            scene.press(button(1))
             scene.move(5f, 5f)
             scene.frames(3)
-            assertTrue(before.contentDeepEquals(pixels(scene.render())), "back as it was")
+            assertTrue(before.contentDeepEquals(below(scene.render())), "back as it was")
         }
     }
 
+    @Test
+    fun aDragMovesAZoomedOneAndAClickStillPutsACaretInIt() {
+        val (editor, scene) = live(text, 0)
+        scene.use {
+            repeat(3) { scene.press(button(2)) }
+            scene.move(300f, 150f)
+            scene.frames(2)
+            val zoomed = pixels(scene.render())
+            scene.drag(Offset(300f, 150f), listOf(Offset(320f, 155f), Offset(360f, 170f), Offset(360f, 150f)))
+            scene.frames(2)
+            val moved = pixels(scene.render())
+            assertTrue(!zoomed.contentDeepEquals(moved), "a drag moves it")
+            // 60 px to the right, clear of the buttons and the page's edges.
+            for (y in 90..140) for (x in 200..500) assertEquals(zoomed[y][x], moved[y][x + 60], "at $x, $y")
+            assertEquals(0, editor.buffer.offsetOf(editor.primary.caret), "and leaves the caret")
+            assertTrue(editor.primary.empty, "and selects nothing")
+            scene.click(300f, 150f)
+            scene.frames(2)
+            assertEquals(text.indexOf("flowchart"), editor.buffer.offsetOf(editor.primary.caret), "a click edits its text")
+        }
+    }
 }
