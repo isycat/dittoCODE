@@ -202,8 +202,13 @@ fun MarkdownLive(
     val scrollbar = remember(state) { MarkdownScrollbar(state.list) }
     val laneBlocks = remember(items, revision) {
         val buffer = editor.buffer
-        LaneBlocks.of(items.map { it.node }, { items[it].id }, { i -> startOf(items[i].node)?.let { it + items[i].shift } }, { i -> endOf(items[i].node)?.let { it + items[i].shift } }) { offset ->
-            buffer.placeOf(offset.coerceIn(0, buffer.length)).line
+        LaneBlocks(items.map { it.id }, IntArray(items.size) { items[it].lines(buffer) }) {
+            var line = 0
+            IntArray(items.size) { i ->
+                val first = items[i].from?.let { buffer.placeOf(it + items[i].shift).line } ?: line
+                line = first + items[i].lines(buffer)
+                first
+            }
         }
     }
     val density = LocalDensity.current.density
@@ -285,6 +290,23 @@ internal class Pending(val line: Int, val lines: Int, offset: Int, length: Int) 
 internal class TopEntry(val node: Node, val id: Long, val key: String?) {
     /** Added to the node offsets to get offsets in the current text. */
     var shift = 0
+
+    /** Where [node] starts and ends ([startOf], [endOf]), found once: every key asks it of every block. */
+    val from: Int? = startOf(node)
+    val to: Int? = endOf(node)
+
+    private var lines = 0
+
+    /** How many lines of [buffer] it stands on, found once: an edit in it makes another entry. */
+    fun lines(buffer: TextBuffer): Int {
+        if (lines == 0) {
+            val from = from
+            val to = to
+            lines = if (from == null || to == null) 1
+            else (buffer.placeOf(maxOf(0, to + shift - 1)).line - buffer.placeOf(from + shift).line + 1).coerceAtLeast(1)
+        }
+        return lines
+    }
 }
 
 /** Rendering context for one top-level block of the live view. */
@@ -599,7 +621,7 @@ internal class LiveState(
         val buffer = editor.buffer
         for (selection in editor.selections) {
             val offset = buffer.offsetOf(selection.caret)
-            val index = entries.indexOfFirst { (endOf(it.node) ?: -1) + it.shift >= offset }
+            val index = entries.indexOfFirst { (it.to ?: -1) + it.shift >= offset }
             if (index >= 0 && entries[index].node is Pending) expand(index)
         }
     }
@@ -641,21 +663,21 @@ internal class LiveState(
         val a = shown[first.coerceIn(0, shown.lastIndex)]
         val b = shown[last.coerceIn(0, shown.lastIndex)]
         val buffer = editor.buffer
-        val from = ((startOf(a.node) ?: 0) + a.shift).coerceIn(0, buffer.length)
-        val to = ((endOf(b.node) ?: 0) + b.shift).coerceIn(0, buffer.length)
+        val from = ((a.from ?: 0) + a.shift).coerceIn(0, buffer.length)
+        val to = ((b.to ?: 0) + b.shift).coerceIn(0, buffer.length)
         editor.shown(buffer.placeOf(from).line, buffer.placeOf(to).line)
     }
 
     /** Reads part [index] ([Pending]) with the text's definitions, its first block keeping its key so the view stays put. */
     private fun expand(index: Int) {
         val entry = entries[index]
-        val from = (startOf(entry.node) ?: return) + entry.shift
+        val from = (entry.from ?: return) + entry.shift
         val links = definitions.orEmpty().let { if (it.isEmpty()) it else it + "\n" }
         val shift = from - links.length
         // A fence left open at the part's end goes on into what follows, as the whole would read it: read with it.
         var last = index
         while (true) {
-            val to = (endOf(entries[last].node) ?: return) + entries[last].shift
+            val to = (entries[last].to ?: return) + entries[last].shift
             val region = text.subSequence(from, to).toString()
             val blocks = topBlocks(Markdown.parse(links + region)).filter { block -> (startOf(block) ?: 0) >= links.length && block !is Footnotes }
             val end = blocks.lastOrNull()
@@ -680,7 +702,7 @@ internal class LiveState(
         if (index == 0) return true
         val previous = entries[index - 1].node
         if (previous is ditto.commonmark.node.ListBlock) return false
-        var i = (startOf(entries[index].node) ?: return false) + entries[index].shift - 1
+        var i = (entries[index].from ?: return false) + entries[index].shift - 1
         if (i < 0 || text[i] != '\n') return false
         i--
         while (i >= 0 && (text[i] == ' ' || text[i] == '\t')) i--
@@ -696,8 +718,8 @@ internal class LiveState(
         val buffer = editor.buffer
         val carets = editor.selections.map { buffer.offsetOf(it.caret) }
         val n = entries.size
-        fun start(k: Int) = (startOf(entries[k].node) ?: 0) + entries[k].shift
-        fun end(k: Int) = (endOf(entries[k].node) ?: 0) + entries[k].shift
+        fun start(k: Int) = (entries[k].from ?: 0) + entries[k].shift
+        fun end(k: Int) = (entries[k].to ?: 0) + entries[k].shift
         // A caret on the block, or on the blank lines after it, keeps it read.
         fun holdsCaret(k: Int): Boolean {
             val until = if (k + 1 < n) start(k + 1) else buffer.length + 1
@@ -748,8 +770,8 @@ internal class LiveState(
         val changeFrom = dirtyFrom
         val oldEnd = dirtyTo - delta
         // Entry ranges, in offsets before the change.
-        fun from(index: Int) = (startOf(entries[index].node) ?: 0) + entries[index].shift
-        fun to(index: Int) = (endOf(entries[index].node) ?: 0) + entries[index].shift
+        fun from(index: Int) = (entries[index].from ?: 0) + entries[index].shift
+        fun to(index: Int) = (entries[index].to ?: 0) + entries[index].shift
         // Blank line before [at] (old offset, at or before the change), or the text start.
         fun blankBefore(at: Int): Boolean {
             var i = at - 1
@@ -826,7 +848,7 @@ internal class LiveState(
             val to = endOf(block)
             val key = if (block is Footnotes || from == null || to == null) null else text.substring(from, to)
             val kept = key?.let { pool[it]?.removeFirstOrNull() }
-            if (kept != null) kept.also { it.shift = from!! - startOf(it.node)!! } else TopEntry(block, nextId++, key)
+            if (kept != null) kept.also { it.shift = from!! - it.from!! } else TopEntry(block, nextId++, key)
         }
         entries = next
         definitions = defined
@@ -871,8 +893,8 @@ internal class LiveState(
         var index = 0
         for (entry in entries) {
             if (entry.node is Footnotes) break
-            val from = (startOf(entry.node) ?: continue) + entry.shift
-            val to = (endOf(entry.node) ?: continue) + entry.shift
+            val from = (entry.from ?: continue) + entry.shift
+            val to = (entry.to ?: continue) + entry.shift
             if (offset in from..to) return null
             if (offset == to + 1 && trailingParagraph(entry.node)?.let { pendingHardBreak(it, entry.shift) } == true) return null
             if (to < offset) index++
@@ -1217,7 +1239,7 @@ internal class LiveState(
     private fun itemIndexOf(offset: Int): Int {
         for ((index, entry) in items.withIndex()) {
             if (entry.node is Footnotes) return index
-            val to = (endOf(entry.node) ?: continue) + entry.shift
+            val to = (entry.to ?: continue) + entry.shift
             if (offset <= to) return index
         }
         return items.lastIndex
@@ -1560,10 +1582,10 @@ internal class LiveState(
         else entryAfter(offset)?.let { it.node to it.shift }
 
     /** The last top-level entry ending before [offset]. */
-    fun entryBefore(offset: Int): TopEntry? = entries.lastOrNull { entry -> entry.node !is Footnotes && ((endOf(entry.node) ?: Int.MAX_VALUE) + entry.shift) < offset }
+    fun entryBefore(offset: Int): TopEntry? = entries.lastOrNull { entry -> entry.node !is Footnotes && ((entry.to ?: Int.MAX_VALUE) + entry.shift) < offset }
 
     /** The first top-level entry starting after [offset]. */
-    fun entryAfter(offset: Int): TopEntry? = entries.firstOrNull { entry -> entry.node !is Footnotes && ((startOf(entry.node) ?: -1) + entry.shift) > offset }
+    fun entryAfter(offset: Int): TopEntry? = entries.firstOrNull { entry -> entry.node !is Footnotes && ((entry.from ?: -1) + entry.shift) > offset }
 
     internal companion object {
         const val GAP_ID = Long.MIN_VALUE

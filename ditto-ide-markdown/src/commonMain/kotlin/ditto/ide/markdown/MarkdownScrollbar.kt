@@ -21,26 +21,36 @@ import ditto.commonmark.node.Node
 import ditto.ide.code.ScrollLane
 import org.jetbrains.skia.Paint
 
-/** The blocks a Markdown view lists, by what keeps each ([keys]) and the source lines each stands for, first to last. */
-internal class LaneBlocks(val keys: List<Any>, val first: IntArray, val last: IntArray) {
+/**
+ * The blocks a Markdown view lists, by what keeps each ([keys]), the source lines each stands for ([spans]) and the line
+ * each starts on, which only a tick asks for ([firsts]).
+ */
+internal class LaneBlocks(val keys: List<Any>, private val spans: IntArray, firsts: () -> IntArray) {
+    private val first by lazy(LazyThreadSafetyMode.NONE, firsts)
+
     val count: Int get() = keys.size
 
-    fun lines(index: Int): Int = last[index] - first[index] + 1
+    fun lines(index: Int): Int = spans[index]
+
+    fun first(index: Int): Int = first[index]
+
+    fun last(index: Int): Int = first[index] + spans[index] - 1
 
     companion object {
-        val NONE = LaneBlocks(emptyList(), IntArray(0), IntArray(0))
+        val NONE = LaneBlocks(emptyList(), IntArray(0)) { IntArray(0) }
 
         /** [nodes], kept by [key], their source from [start] to [end] (offsets), on the lines [lineOf] gives. */
         fun of(nodes: List<Node>, key: (Int) -> Any, start: (Int) -> Int?, end: (Int) -> Int?, lineOf: (Int) -> Int): LaneBlocks {
             val first = IntArray(nodes.size)
-            val last = IntArray(nodes.size)
+            val spans = IntArray(nodes.size)
             var line = 0
             for (i in nodes.indices) {
                 first[i] = start(i)?.let(lineOf) ?: line
-                last[i] = maxOf(first[i], end(i)?.let { lineOf(maxOf(0, it - 1)) } ?: first[i])
-                line = last[i] + 1
+                val last = maxOf(first[i], end(i)?.let { lineOf(maxOf(0, it - 1)) } ?: first[i])
+                spans[i] = last - first[i] + 1
+                line = last + 1
             }
-            return LaneBlocks(List(nodes.size, key), first, last)
+            return LaneBlocks(List(nodes.size, key), spans) { first }
         }
     }
 }
@@ -60,11 +70,15 @@ internal class MarkdownScrollbar(val list: LazyListState) {
         set(value) {
             if (field === value) return
             // What was laid out of the blocks kept stays known.
-            val kept = HashSet<Any>(value.keys)
-            heights.keys.retainAll(kept)
+            val kept = HashMap<Any, Float>()
             measuredHeight = 0f
             measuredLines = 0
-            for (i in 0 until value.count) heights[value.keys[i]]?.let { measuredHeight += it; measuredLines += value.lines(i) }
+            for (i in 0 until value.count) heights[value.keys[i]]?.let {
+                kept[value.keys[i]] = it
+                measuredHeight += it
+                measuredLines += value.lines(i)
+            }
+            heights = kept
             field = value
         }
     var ticks: List<LaneTick> = emptyList()
@@ -75,7 +89,7 @@ internal class MarkdownScrollbar(val list: LazyListState) {
     var lineHeight = 20f
     var density = 1f
 
-    private val heights = HashMap<Any, Float>()
+    private var heights = HashMap<Any, Float>()
     private var measuredHeight = 0f
     private var measuredLines = 0
     private var measuredWidth = -1
@@ -144,7 +158,7 @@ internal class MarkdownScrollbar(val list: LazyListState) {
         var y = list.layoutInfo.beforeContentPadding.toFloat()
         for (i in 0 until blocks.count) {
             val height = heightOf(i, perLine)
-            if (line <= blocks.last[i]) return y + height * ((line - blocks.first[i]).coerceAtLeast(0).toFloat() / blocks.lines(i))
+            if (line <= blocks.last(i)) return y + height * ((line - blocks.first(i)).coerceAtLeast(0).toFloat() / blocks.lines(i))
             y += height
         }
         return y
