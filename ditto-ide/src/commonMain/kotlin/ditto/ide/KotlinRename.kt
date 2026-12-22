@@ -21,7 +21,7 @@ import toolkit.files.FileProblem
 import toolkit.files.systemFiles
 
 /**
- * Kotlin's part in the in-place rename ([InPlaceRename]): the uses of a declaration in the game's sources, as the Kotlin
+ * Kotlin's part in the in-place rename ([InPlaceRename]): the uses of a declaration in the project's sources, as the Kotlin
  * compiler finds them, renamed in the module's other files as the name typed here (open ones in their editors, the rest
  * on disk, off the UI thread), one step to undo in every file.
  */
@@ -34,7 +34,7 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
     override suspend fun find(text: String, offset: Int): Uses? {
         val uses = analyses.uses(document.file.text, text, offset, documents.sourceDirectory?.text, documents.openKotlinTexts(), exact = false, conventions = false)?.files()
         if (uses == null) {
-            documents.log.info("Nothing to rename at the caret: it names nothing declared in the game's sources")
+            documents.log.info("Nothing to rename at the caret: it names nothing declared in the project's sources")
             return null
         }
         val here = document.file
@@ -80,7 +80,7 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
             val text = editor.text
             val revision = editor.revision
             val uses = analyses.uses(document.file.text, text, offset, documents.sourceDirectory?.text, documents.openKotlinTexts(), exact = false, conventions = false)?.files()
-                ?: return not("it names nothing the game's code declares")
+                ?: return not("it names nothing the project's code declares")
             if (editor.revision != revision) return not("the code changed meanwhile")
             if (uses.name == newName) return Renamed(null, uses.name, offset, emptyList())
             val here = document.file

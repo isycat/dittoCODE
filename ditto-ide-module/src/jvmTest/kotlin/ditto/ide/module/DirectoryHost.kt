@@ -16,7 +16,7 @@ import java.util.ServiceLoader
  * A host working in [directory] with the IDE on it, as the standalone IDE is: its documents opened at once, no dialog
  * asked, and deleting outright, never into the recycle bin of whoever runs the tests.
  */
-internal class DirectoryHost(directory: Path) : AutoCloseable {
+internal class DirectoryHost(private val directory: Path) : AutoCloseable {
     val documents = HostDocuments(
         "Test IDE", HostExtensions.of(ServiceLoader.load(EditorExtension::class.java).toList()), Log(), NO_DIALOGS,
         CoroutineScope(Dispatchers.Unconfined), platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined),
@@ -39,6 +39,13 @@ internal class DirectoryHost(directory: Path) : AutoCloseable {
     val said: String? get() = documents.log.entries.lastOrNull { it.level != Log.Level.INFO }?.message
 
     fun open(file: Path) = documents.open(file.filePath)
+
+    /** The tab [name], a file of the directory, opens in. */
+    fun opened(name: String): IdeTab {
+        val file = directory.resolve(name)
+        open(file)
+        return documents.documents.filterIsInstance<IdeTab>().first { it.file == file.filePath }
+    }
 
     override fun close() = documents.documentContext.close()
 
