@@ -7,13 +7,14 @@
 #
 # Needs, once per container: the K/N setup (scripts in the engine repository's cloud-native-setup.sh), the cloud environment's
 # network allowing download-cdn.jetbrains.com (the mingw toolchain). The Windows DLL's link takes a 5 GB compiler heap, in
-# a process of its own that ends with it (ditto-ide-program-library/gradle.properties).
+# a process of its own that ends with it (ditto-ide-program-library/gradle.properties); beside it the 15 GB hold Gradle alone,
+# with no Kotlin daemon (2 GB), so the JVM compiles run in Gradle too.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse --short=8 HEAD)
 stage=${OUT_DIR:-build/ditto-ide-win}/$commit
 ./gradlew --no-configuration-cache \
-  -Dditto.package.os=Windows -Pditto.windowsLink=true \
+  -Dditto.package.os=Windows -Pditto.windowsLink=true -Pkotlin.compiler.execution.strategy=in-process \
   :ditto-ide-app:singleIdeNative "$@"
 exe=ditto-ide-app/build/package-native/ditto-ide.exe
 file "$exe" | grep -q "PE32+" || { echo "not a Windows program: $exe"; exit 1; }
