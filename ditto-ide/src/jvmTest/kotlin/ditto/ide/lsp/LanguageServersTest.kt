@@ -31,6 +31,43 @@ class LanguageServersTest {
         override fun command(root: FilePath) = RustAnalyzer.command(root)?.let { listOf(it) }
     }
 
+    /** A project's server runs while a window that started it is open: one left running kept Windows from deleting the directory. */
+    @Test
+    fun aProjectsServerEndsWithTheLastWindowThatHasIt() = runBlocking {
+        Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".").filePath) != null, "a rust-analyzer")
+        val dir = Files.createTempDirectory("lsp-windows")
+        val servers = LanguageServers(kind)
+        fun window() = ditto.ide.CodeDocuments(object : ditto.ide.CodeHost {
+            override val root = dir.filePath
+            override val sourceDirectory = null
+            override val log = object : ditto.ide.CodeLog {
+                override fun info(message: String) = Unit
+                override fun warning(message: String) = Unit
+                override fun error(message: String, failure: Throwable?) = Unit
+            }
+            override fun show(document: ditto.ide.CodeDocument) = Unit
+            override val projectFind = ditto.ide.ProjectFindState({ dir.filePath }, { emptyMap() }, { null })
+        })
+        try {
+            val file = Files.createFile(dir.resolve("main.rs")).filePath
+            val first = window()
+            val second = window()
+            val server = assertNotNull(servers.start(file, first))
+            assertEquals(server, servers.start(file, second))
+            first.close()
+            assertEquals(server, servers.runningIn(dir.filePath), "the other window has it")
+            second.close()
+            assertEquals(null, servers.runningIn(dir.filePath))
+            assertTrue(!server.alive, "ended")
+            val third = window()
+            assertTrue(assertNotNull(servers.start(file, third)).alive, "opened again, it is started again at once")
+            third.close()
+        } finally {
+            servers.closeAll()
+            dir.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun aServerNamedByItsKindAloneAnswersEveryFeature() = runBlocking {
         Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".").filePath) != null, "a rust-analyzer")

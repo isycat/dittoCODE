@@ -649,12 +649,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** Find in Files over the host's directory. */
     val projectFind: ProjectFindState get() = host.projectFind
 
-    /** What [key]'s module keeps for these documents (a project's index), made the first time it is asked for. */
+    /** What [key]'s module keeps for these documents (a project's index), made the first time it is asked for; closed with them where it is [AutoCloseable]. */
     fun <T : Any> data(key: DocumentsData<T>): T {
         @Suppress("UNCHECKED_CAST")
         return kept.getOrPut(key) { key.make(this) } as T
     }
-    private val kept = ditto.ide.code.SharedMap<DocumentsData<*>, Any>()
+    private val kept = ditto.ide.code.LockedMap<DocumentsData<*>, Any>()
 
     /** The text of the document open on [file], as it stands here; null where none is open. */
     fun openText(file: FilePath): String? = documents.firstOrNull { it.file == file }?.editor?.text
@@ -949,6 +949,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     override fun close() {
         work.cancel()
         poller.cancel()
+        for (each in kept.values) (each as? AutoCloseable)?.close()
     }
 
     companion object {
