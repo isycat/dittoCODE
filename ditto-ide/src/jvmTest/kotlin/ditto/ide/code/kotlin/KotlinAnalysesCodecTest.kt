@@ -33,8 +33,8 @@ class KotlinAnalysesCodecTest {
             return analysed
         }
 
-        override suspend fun storedLines(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
-            if (file == "none.kt") null else analysed.lines
+        override suspend fun stored(file: String, text: String) =
+            if (file == "none.kt") null else KotlinStored(analysed.lines, analysed.hints, if (text == "counted") listOf(KotlinUsageCount(0, 6, 3)) else null)
 
         override suspend fun buildChanged(document: Long) = document == 7L
 
@@ -135,8 +135,12 @@ class KotlinAnalysesCodecTest {
     @Test
     fun theOtherCallsCrossToo() = runBlocking {
         client.prepare("/p/A.kt", "/p")
-        assertEquals(analysed.lines.lines.map { it?.toList() }, client.storedLines("/p/A.kt", "", null, emptyList())?.lines?.map { it?.toList() })
-        assertNull(client.storedLines("none.kt", "", null, emptyList()))
+        val stored = client.stored("/p/A.kt", "counted")!!
+        assertEquals(analysed.lines.lines.map { it?.toList() }, stored.lines.lines.map { it?.toList() })
+        assertEquals(listOf(12 to "name:"), stored.hints.map { it.offset to it.text })
+        assertEquals(listOf(Triple(0, 6, 3)), stored.counts?.map { Triple(it.start, it.name, it.count) })
+        assertNull(client.stored("/p/A.kt", "")!!.counts)
+        assertNull(client.stored("none.kt", ""))
         assertEquals(true, client.buildChanged(7))
         assertEquals(false, client.buildChanged(8))
         assertEquals(42L, client.buildRead(41))

@@ -10,19 +10,18 @@ import java.security.MessageDigest
 import ditto.ide.code.HighlightKey
 
 /**
- * The last analysis' marks of a Kotlin file, kept beside its project in the running product's directory
- * (`.dittocode/cache/kotlin-marks`; one small file for each source file), so a file opened again shows its colours at once, before its analysis, which a start with a
- * cold compiler takes seconds over (docs/ide-performance.md). Each is kept under a key of everything its marks are
- * made of: the file's text, its module's other sources, what it is analysed against (each library's and class directory's
- * files and the Java in its Java directories, by path, size and modified time, as its analysis read them) and the IDE's
- * own code and Java. A key that does not match gives nothing, so what shows is what an analysis of the same inputs
- * gives; the analysis that follows replaces it either way. One file for each source file, replaced whole each time.
+ * What a Kotlin file's last analysis gave ([KotlinStored]), kept beside its project in the running product's directory
+ * (`.dittocode/cache/kotlin-marks`), so a file opened again shows its colours, hints and usage counts at once, before its
+ * analysis, which a start with a cold compiler takes seconds over (docs/ide-performance.md). It is kept under a key of the
+ * file's text and of the IDE's own code and Java, and shown for the same text whatever else of the module changed
+ * meanwhile, as IntelliJ shows what it kept of a file's last highlighting: the analysis that follows replaces it. No
+ * error is kept, which another file's change may have put right. One file for each source file, replaced whole each time.
  *
  * A mark's kind is kept by what its [HighlightKey] is (its name and fallback, or the keys it layers), never by its id:
  * ids are given in the order a process first asks for each key, so another process's ids name other keys or none.
  */
 internal object StoredMarks {
-    private const val FORMAT = 2
+    private const val FORMAT = 3
 
     // How a kept key is made again: by name and fallback, or from the keys it layers.
     private const val PLAIN = 0
@@ -33,48 +32,21 @@ internal object StoredMarks {
     fun fileOf(root: Path, target: Path): Path =
         root.resolve(".${toolkit.files.Product.id}").resolve("cache").resolve("kotlin-marks").resolve(hex(digest(target.toAbsolutePath().normalize().toString().toByteArray())).take(32))
 
-    /**
-     * The key of [target]'s marks as [text], analysed with [sources] (described each with its module by
-     * [moduleOf]) against what [environment] describes, whose files have [stamped] ([stamps]).
-     */
-    fun key(target: Path, text: String, sources: List<KotlinAnalysis.Source>, moduleOf: (KotlinAnalysis.Module?) -> String, environment: String, stamped: ByteArray): ByteArray {
+    /** The key of what is kept of [target] as [text]. */
+    fun key(target: Path, text: String): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
-        fun add(value: String) {
-            val bytes = value.toByteArray()
-            digest.update(java.nio.ByteBuffer.allocate(Int.SIZE_BYTES).putInt(bytes.size).array())
-            digest.update(bytes)
-        }
-        add("format $FORMAT")
+        digest.update("format $FORMAT".toByteArray())
         digest.update(code)
-        add(target.toAbsolutePath().normalize().toString())
-        add(text)
-        for (source in sources) {
-            add(source.name)
-            add(source.text)
-            add(moduleOf(source.module))
-        }
-        add(environment)
-        digest.update(stamped)
+        digest.update(digest(target.toAbsolutePath().normalize().toString().toByteArray()))
+        digest.update(digest(text.toByteArray()))
         return digest.digest()
     }
 
     /**
-     * The stamps of what an analysis reads beyond its sources: [classpath]'s files (each of a class directory's), and the
-     * `.java` files in [javaDirectories] (their Kotlin is among the sources, by text).
+     * What is kept at [file] under [key], each mark's kind as this process's [HighlightKey] id; null where nothing is,
+     * or it is of another text.
      */
-    fun stamps(classpath: List<File>, javaDirectories: List<File>): ByteArray {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val add = { value: String -> digest.update(value.toByteArray()); digest.update(0) }
-        for (file in classpath) stamp(file, add) { true }
-        for (directory in javaDirectories) stamp(directory, add) { it.fileName.toString().endsWith(".java") }
-        return digest.digest()
-    }
-
-    /**
-     * The marks kept at [file] under [key], each mark's kind as this process's [HighlightKey] id; null where none are,
-     * or they are of other inputs.
-     */
-    fun read(file: Path, key: ByteArray): List<IntArray?>? = runCatching {
+    fun read(file: Path, key: ByteArray): KotlinStored? = runCatching {
         DataInputStream(Files.newInputStream(file).buffered()).use { input ->
             if (input.readInt() != FORMAT) return null
             val kept = ByteArray(key.size).also(input::readFully)
@@ -94,27 +66,23 @@ internal object StoredMarks {
                     else -> return null
                 }
             }
-            List(input.readInt()) {
+            val lines = List(input.readInt()) {
                 val size = input.readInt()
                 if (size < 0) null else IntArray(size) { input.readInt() }.also { line ->
                     for (i in 2 until line.size step 3) line[i] = keys[line[i]].id
                 }
             }
+            val hints = List(input.readInt()) { KotlinHint(input.readInt(), input.readUTF()) }
+            val counts = input.readInt().takeIf { it >= 0 }?.let { size -> List(size) { KotlinUsageCount(input.readInt(), input.readInt(), input.readInt()) } }
+            KotlinStored(KotlinLines(lines), hints, counts)
         }
     }.getOrNull()
 
-    /** Whether [file] holds marks kept under [key]. */
-    fun holds(file: Path, key: ByteArray): Boolean = runCatching {
-        DataInputStream(Files.newInputStream(file).buffered()).use { input ->
-            input.readInt() == FORMAT && ByteArray(key.size).also(input::readFully).contentEquals(key)
-        }
-    }.getOrDefault(false)
-
     /**
-     * Keeps [lines] (`[start, end, key id]` triples, each id naming a key by [keyOf]) at [file] under [key], replacing
-     * what was there whole: a reader sees the old marks or the new.
+     * Keeps [stored] (its lines' `[start, end, key id]` triples, each id naming a key by [keyOf]) at [file] under [key],
+     * replacing what was there whole: a reader sees the old or the new.
      */
-    fun write(file: Path, key: ByteArray, lines: List<IntArray?>, keyOf: (Int) -> HighlightKey = HighlightKey::byId) {
+    fun write(file: Path, key: ByteArray, stored: KotlinStored, keyOf: (Int) -> HighlightKey = HighlightKey::byId) {
         Files.createDirectories(file.parent)
         // Under one name for each, which a write cut short leaves for the next to replace: two IDEs writing one key
         // write the same bytes.
@@ -131,7 +99,7 @@ internal object StoredMarks {
                     key.layers?.forEach { place(it) }
                     keys.size.also { places[key] = it; keys += key }
                 }
-                val placed = lines.map { line -> line?.copyOf()?.also { for (i in 2 until it.size step 3) it[i] = place(keyOf(it[i])) } }
+                val placed = stored.lines.lines.map { line -> line?.copyOf()?.also { for (i in 2 until it.size step 3) it[i] = place(keyOf(it[i])) } }
                 output.writeInt(keys.size)
                 for (each in keys) {
                     val layers = each.layers
@@ -150,6 +118,10 @@ internal object StoredMarks {
                     output.writeInt(line?.size ?: -1)
                     line?.forEach(output::writeInt)
                 }
+                output.writeInt(stored.hints.size)
+                for (hint in stored.hints) { output.writeInt(hint.offset); output.writeUTF(hint.text) }
+                output.writeInt(stored.counts?.size ?: -1)
+                stored.counts?.forEach { output.writeInt(it.start); output.writeInt(it.name); output.writeInt(it.count) }
             }
             Files.move(written, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally {
@@ -166,16 +138,16 @@ internal object StoredMarks {
         val files = System.getProperty("java.class.path").split(File.pathSeparator).filter(String::isNotEmpty).map(::File) +
             File(System.getProperty("java.home"), "lib/modules")
         digest.update(System.getProperty("java.runtime.version").orEmpty().toByteArray())
-        for (file in files) stamp(file, { digest.update(it.toByteArray()); digest.update(0) }) { true }
+        for (file in files) stamp(file) { digest.update(it.toByteArray()); digest.update(0) }
         digest.digest()
     }
 
-    /** Gives [add] [file]'s path, size and modified time; for a directory, each of the files in it [taken], in order. */
-    private fun stamp(file: File, add: (String) -> Unit, taken: (Path) -> Boolean) {
+    /** Gives [add] [file]'s path, size and modified time; for a directory, each of the files in it, in order. */
+    private fun stamp(file: File, add: (String) -> Unit) {
         if (file.isDirectory) {
             add("directory ${file.path}")
             Files.walk(file.toPath()).use { paths ->
-                paths.filter { Files.isRegularFile(it) && taken(it) }.sorted().forEach { add("$it ${Files.size(it)} ${Files.getLastModifiedTime(it).toMillis()}") }
+                paths.filter { Files.isRegularFile(it) }.sorted().forEach { add("$it ${Files.size(it)} ${Files.getLastModifiedTime(it).toMillis()}") }
             }
         } else add("${file.path} ${if (file.isFile) "${file.length()} ${file.lastModified()}" else "none"}")
     }

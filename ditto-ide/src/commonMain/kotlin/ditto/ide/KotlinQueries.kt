@@ -6,9 +6,7 @@ import androidx.compose.runtime.snapshotFlow
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeStripe
 import ditto.ide.code.CodeThemes
-import ditto.ide.code.CodeVision
 import ditto.ide.code.Place
-import ditto.ide.code.anchoredVisions
 import ditto.ide.code.kotlin.KotlinAnalyses
 import ditto.ide.code.kotlin.KotlinFollow
 import ditto.ide.code.kotlin.KotlinOccurrenceMarks
@@ -59,13 +57,7 @@ internal class KotlinQueries(
                     null
                 } ?: return@collectLatest
                 if (editor.revision != revision) return@collectLatest
-                val length = editor.buffer.offsetOf(editor.buffer.end)
-                marks.visions = anchoredVisions(counted.map { declaration ->
-                    CodeVision(
-                        editor.buffer.placeOf(declaration.start.coerceIn(0, length)), usagesText(declaration.count),
-                        editor.buffer.placeOf(declaration.name.coerceIn(0, length)),
-                    )
-                })
+                marks.visions = kotlinVisions(editor, counted)
             }
         }
         // The uses of the name at the caret, read and written, from the last analysis of the text as it is, with a tick

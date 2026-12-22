@@ -11,8 +11,7 @@ class JvmKotlinAnalyses : KotlinAnalyses {
     override suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
         KotlinColouring.colour(document, Path.of(file), text, sourceDirectory?.let(Path::of), open.paths())
 
-    override suspend fun storedLines(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
-        KotlinColouring.storedLines(Path.of(file), text, sourceDirectory?.let(Path::of), open.paths())?.let(::KotlinLines)
+    override suspend fun stored(file: String, text: String) = KotlinColouring.stored(Path.of(file), text)
 
     override suspend fun buildChanged(document: Long) = KotlinColouring.buildChanged(document)
 

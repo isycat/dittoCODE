@@ -87,11 +87,13 @@ object KotlinFollow {
     /**
      * Colours [editor]'s text, document [document] (from [newDocument]), the file [file] among the Kotlin sources under
      * [sourceDirectory], until cancelled. [open] gives the texts of the module's files open in editors. [failed] is
-     * told of an analysis that failed, which leaves the colours as they were; [problems] and [hints] of each analysis'.
+     * told of an analysis that failed, which leaves the colours as they were; [problems] and [hints] of each analysis',
+     * and before the first [hints] and usage [counts] of what was kept of the same text.
      */
     suspend fun follow(
         editor: CodeEditor, document: Long, file: FilePath, sourceDirectory: FilePath?, open: suspend () -> List<OpenText>,
         failed: (Throwable) -> Unit, problems: (List<KotlinProblem>) -> Unit = {}, hints: (List<KotlinHint>) -> Unit = {},
+        counts: (List<KotlinUsageCount>) -> Unit = {},
     ) {
         val analyses = kotlinAnalyses ?: return
         var seenRevision = editor.revision
@@ -101,14 +103,16 @@ object KotlinFollow {
         var givenRevision = -1L
         try {
             coroutineScope {
-                // The marks kept of this text with these inputs, shown until the analysis below gives its own.
+                // What was kept of this text's last analysis, shown until the analysis below gives its own.
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     val revision = editor.revision
-                    val stored = runCatching { analyses.storedLines(file.text, editor.text, sourceDirectory?.text, open()) }.getOrNull()
+                    val stored = runCatching { analyses.stored(file.text, editor.text) }.getOrNull()
                     if (stored != null && givenLines == null && editor.revision == revision) {
-                        givenLines = stored.lines
+                        givenLines = stored.lines.lines
                         givenRevision = revision
-                        editor.mark(stored.lines)
+                        editor.mark(stored.lines.lines)
+                        hints(stored.hints)
+                        stored.counts?.let(counts)
                         storedGiven++
                     }
                 }

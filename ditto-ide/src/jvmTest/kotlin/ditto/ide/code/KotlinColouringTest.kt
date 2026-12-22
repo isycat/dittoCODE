@@ -178,57 +178,59 @@ class KotlinColouringTest {
     }
 
     /**
-     * An analysed file's marks are kept beside its project (ditto.ide.code.kotlin.StoredMarks), and given for the
-     * same text with the same module and libraries only: what is kept is what a fresh analysis of those inputs gives.
+     * What a file's analysis and count gave is kept beside its project (ditto.ide.code.kotlin.StoredMarks), and given for
+     * the same text: its colours without its errors, its hints and its usage counts, before its next analysis.
      */
     @Test
-    fun keptMarksAreAFreshAnalysisMarksAndOnlyForTheSameInputs() = runBlocking {
+    fun whatAnAnalysisGaveIsKeptForTheSameText() = runBlocking {
         val sources = Files.createTempDirectory("ditto-kept-marks")
-        // A class directory among the libraries, which a build may write while the IDE runs.
-        val classes = Files.createTempDirectory("ditto-kept-classes").also { it.resolve("Built.class").toFile().writeBytes(byteArrayOf(1)) }
         val keptIn = KotlinColouring.keptIn
-        val classpath = KotlinColouring.classpath
         KotlinColouring.keptIn = { if (it.startsWith(sources)) sources else null }
-        KotlinColouring.classpath = { classpath() + listOf(classes.toAbsolutePath()) }
         try {
             val declared = "package game\n\nclass Bag(val items: List<String>) {\n    val first get() = items.firstOrNull()?.length\n}\n"
             sources.resolve("Bag.kt").toFile().writeText(declared)
-            val text = "package game\n\nfun use(bag: Bag?): Int = bag?.first ?: bag!!.items.size\n"
+            val text = "package game\n\nfun use(bag: Bag?): Int = bag?.first ?: bag!!.items.size\n\nval used = use(null)\nval wrong = missing\n"
             val file = sources.resolve("Use.kt")
             file.toFile().writeText(text)
-            val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
             val document = KotlinFollow.newDocument()
-            editor.colourFor(JetBrainsSchemes.load(themes.resolve("isycat.icls")))
-            var analyses = 0
-            val following = launch { KotlinFollow.follow(editor, document, file.filePath, sources.filePath, { emptyList() }, failed = { throw it }, problems = { analyses++ }) }
+            val analysed = KotlinColouring.colour(document, file, text, sources, emptyMap())
+            assertTrue(analysed.hints.isNotEmpty() && analysed.problems.any { it.error }, "there are hints and an error")
+            var counts: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+            // Another test's editor may stop a count, as any colouring does.
+            while (counts == null) counts = KotlinColouring.usageCounts(file, text, sources, emptyMap())
+            val kept = KotlinColouring.stored(file, text)!!
+            assertTrue(Files.list(sources.resolve(".${toolkit.files.Product.id}/cache/kotlin-marks")).use { it.count() } == 1L, "beside the project, one file")
+            val fresh = KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
+                val resolved = analysis.analyse(KotlinAnalysis.Source("Use.kt", text), listOf(KotlinAnalysis.Source("Bag.kt", declared)))!!
+                KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
+            }
+            assertEquals(fresh.map { it?.toList() }, kept.lines.lines.map { it?.toList() }, "the kept colours are a fresh analysis', its errors left out")
+            assertEquals(analysed.hints.map { it.offset to it.text }, kept.hints.map { it.offset to it.text })
+            assertEquals(counts.map { it.name to it.count }, kept.counts?.map { it.name to it.count })
+            // An editor that opens it shows them first.
+            val editor = CodeEditor(text, ditto.ide.code.languages.KotlinLanguage)
+            val given = ArrayList<String>()
+            val again = KotlinFollow.newDocument()
+            val following = launch {
+                KotlinFollow.follow(
+                    editor, again, file.filePath, sources.filePath, { emptyList() }, failed = { throw it },
+                    problems = { given += "problems" }, hints = { given += "hints ${it.size}" }, counts = { given += "counts ${it.size}" },
+                )
+            }
             try {
-                awaitThat("the analysis", step = { Snapshot.sendApplyNotifications() }) { analyses > 0 }
+                awaitThat("the analysis", step = { Snapshot.sendApplyNotifications() }) { "problems" in given }
             } finally {
                 following.cancel()
             }
-            // Kept once they are given, on the analysis' thread.
-            var found: List<IntArray?>? = null
-            awaitThat("the marks kept", step = {}) { KotlinColouring.storedMarks(file, text, sources, emptyMap()).also { found = it } != null }
-            val kept = found!!
-            assertTrue(Files.list(sources.resolve(".${toolkit.files.Product.id}/cache/kotlin-marks")).use { it.count() } == 1L, "beside the project, one file")
-            val fresh = KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
-                KotlinColours.byLine(text, KotlinColours.marks(analysis.analyse(KotlinAnalysis.Source("Use.kt", text), listOf(KotlinAnalysis.Source("Bag.kt", declared)))!!))
-            }
-            assertEquals(fresh.map { it?.toList() }, kept.map { it?.toList() }, "the kept marks are a fresh analysis' marks")
-            assertTrue(fresh.any { it != null && it.isNotEmpty() }, "there are marks to compare")
-            // Other text, or another file of the module changed, has none kept.
-            assertEquals(null, KotlinColouring.storedMarks(file, text.replace("size", "size + 1"), sources, emptyMap()), "other text")
-            assertEquals(null, KotlinColouring.storedMarks(file, text, sources, mapOf(sources.resolve("Bag.kt").toAbsolutePath().normalize() to declared + "\n")), "an open file's other text")
-            // A library written since its analysis was made: what that analysis read is not what is there.
-            classes.resolve("Built.class").toFile().writeBytes(byteArrayOf(1, 2))
-            assertEquals(null, KotlinColouring.storedMarks(file, text, sources, emptyMap()), "a library changed")
+            assertEquals(listOf("hints ${analysed.hints.size}", "counts ${counts.size}", "problems"), given.take(3))
+            // The text is what counts: another has none kept, another file's change leaves it.
+            assertEquals(null, KotlinColouring.stored(file, text.replace("size", "size + 1")), "another text")
             sources.resolve("Bag.kt").toFile().writeText(declared.replace("items", "things"))
-            assertEquals(null, KotlinColouring.storedMarks(file, text, sources, emptyMap()), "another file of the module changed")
+            assertTrue(KotlinColouring.stored(file, text) != null, "another file of the module changed")
+            KotlinColouring.forget(document)
         } finally {
             KotlinColouring.keptIn = keptIn
-            KotlinColouring.classpath = classpath
             sources.toFile().deleteRecursively()
-            classes.toFile().deleteRecursively()
         }
     }
 

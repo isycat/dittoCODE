@@ -35,8 +35,7 @@ private object LazyKotlinAnalyses : KotlinAnalyses {
     override suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>): KotlinAnalysed =
         resolve().colour(document, file, text, sourceDirectory, open)
 
-    override suspend fun storedLines(file: String, text: String, sourceDirectory: String?, open: List<OpenText>): KotlinLines? =
-        resolve().storedLines(file, text, sourceDirectory, open)
+    override suspend fun stored(file: String, text: String): KotlinStored? = resolve().stored(file, text)
 
     override suspend fun buildChanged(document: Long): Boolean =
         resolve().buildChanged(document)

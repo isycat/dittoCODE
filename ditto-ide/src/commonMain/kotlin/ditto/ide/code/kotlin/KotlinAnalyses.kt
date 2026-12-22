@@ -25,8 +25,8 @@ interface KotlinAnalyses {
      */
     suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>): KotlinAnalysed
 
-    /** The colours kept on disk of [file] as [text] with these inputs (StoredMarks); null where none are. */
-    suspend fun storedLines(file: String, text: String, sourceDirectory: String?, open: List<OpenText>): KotlinLines?
+    /** What the last analysis of [file] as [text] gave, kept on disk (StoredMarks); null where none is kept of that text. */
+    suspend fun stored(file: String, text: String): KotlinStored?
 
     /** Whether what is read of document [document]'s build now differs from what its last analysis was made with. */
     suspend fun buildChanged(document: Long): Boolean
@@ -122,6 +122,12 @@ class KotlinLines(val lines: List<IntArray?>)
 /** What an analysis gives an editor: its colours, its problems, and the parameters' names and types to draw. */
 class KotlinAnalysed(val lines: KotlinLines, val problems: List<KotlinProblem>, val hints: List<KotlinHint>)
 
+/**
+ * What is kept of a file's last analysis: its colours without its errors, its hints, and its declarations' usages where
+ * they were counted. What the rest of its module changed since is not in it.
+ */
+class KotlinStored(val lines: KotlinLines, val hints: List<KotlinHint>, val counts: List<KotlinUsageCount>?)
+
 /** A compiler's error or warning: from [start] to [end] of the text analysed, painted with [key] where coloured by keys. */
 class KotlinProblem(val start: Int, val end: Int, val error: Boolean, val message: String, val key: HighlightKey?)
 
@@ -134,7 +140,7 @@ class KotlinHint(val offset: Int, val text: String)
  */
 object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     override val id = "ditto.ide.code.kotlin.KotlinAnalyses"
-    override val version = 5
+    override val version = 6
 
     /** The JVM's implementation, with [classPath] (ditto-ide's jars and theirs). */
     const val IMPLEMENTATION = "ditto.ide.code.kotlin.JvmKotlinAnalyses"
@@ -173,8 +179,9 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         override suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
             calls.call(COLOUR, { long(document); string(file); string(text); optional(sourceDirectory); open(open) }) { colours() }
 
-        override suspend fun storedLines(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
-            calls.call(STORED, { string(file); string(text); optional(sourceDirectory); open(open) }) { if (boolean()) Keys.read(this).let { lines(it) } else null }
+        override suspend fun stored(file: String, text: String) = calls.call(STORED, { string(file); string(text) }) {
+            if (boolean()) KotlinStored(lines(Keys.read(this)), hints(), if (boolean()) counts() else null) else null
+        }
 
         override suspend fun buildChanged(document: Long) = calls.call(BUILD_CHANGED, { long(document) }) { boolean() }
 
@@ -200,7 +207,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
 
         override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
             calls.call(USAGE_COUNTS, { string(file); string(text); optional(sourceDirectory); open(open) }) {
-                if (boolean()) list { KotlinUsageCount(int(), int(), int()) } else null
+                if (boolean()) counts() else null
             }
 
         override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
@@ -275,13 +282,17 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         PREPARE -> service.prepare(request.string(), request.optional())
         COLOUR -> reply.colours(service.colour(request.long(), request.string(), request.string(), request.optional(), request.open()))
         STORED -> {
-            val stored = service.storedLines(request.string(), request.string(), request.optional(), request.open())
+            val stored = service.stored(request.string(), request.string())
             reply.boolean(stored != null)
             if (stored != null) {
                 val keys = Keys()
-                stored.lines.forEach { keys.addLine(it) }
+                stored.lines.lines.forEach { keys.addLine(it) }
                 keys.write(reply)
-                reply.lines(stored, keys)
+                reply.lines(stored.lines, keys)
+                reply.hints(stored.hints)
+                val counts = stored.counts
+                reply.boolean(counts != null)
+                if (counts != null) reply.counts(counts)
             }
             Unit
         }
@@ -306,7 +317,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         USAGE_COUNTS -> {
             val counted = service.usageCounts(request.string(), request.string(), request.optional(), request.open())
             reply.boolean(counted != null)
-            if (counted != null) reply.list(counted) { int(it.start); int(it.name); int(it.count) }
+            if (counted != null) reply.counts(counted)
             Unit
         }
         USES -> reply.uses(service.uses(request.string(), request.string(), request.int(), request.optional(), request.open(), request.boolean(), request.boolean()))
@@ -561,15 +572,22 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             string(problem.message)
             int(problem.key?.let(keys::indexOf) ?: -1)
         }
-        list(colours.hints) { int(it.offset); string(it.text) }
+        hints(colours.hints)
     }
+
+    private fun MessageWriter.hints(hints: List<KotlinHint>) = list(hints) { int(it.offset); string(it.text) }
+
+    private fun MessageReader.hints(): List<KotlinHint> = list { KotlinHint(int(), string()) }
+
+    private fun MessageWriter.counts(counts: List<KotlinUsageCount>) = list(counts) { int(it.start); int(it.name); int(it.count) }
+
+    private fun MessageReader.counts(): List<KotlinUsageCount> = list { KotlinUsageCount(int(), int(), int()) }
 
     private fun MessageReader.colours(): KotlinAnalysed {
         val keys = Keys.read(this)
         val lines = lines(keys)
         val problems = list { KotlinProblem(int(), int(), boolean(), string(), int().let { if (it < 0) null else keys[it] }) }
-        val hints = list { KotlinHint(int(), string()) }
-        return KotlinAnalysed(lines, problems, hints)
+        return KotlinAnalysed(lines, problems, hints())
     }
 
     /** Lines whose key ids are written as indices in [keys]. */

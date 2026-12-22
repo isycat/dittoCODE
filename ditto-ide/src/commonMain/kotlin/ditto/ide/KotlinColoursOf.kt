@@ -2,11 +2,16 @@ package ditto.ide
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import ditto.ide.code.Anchored
+import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeHint
 import ditto.ide.code.CodeMark
+import ditto.ide.code.CodeVision
 import ditto.ide.code.anchoredHints
 import ditto.ide.code.anchoredMarks
+import ditto.ide.code.anchoredVisions
 import ditto.ide.code.kotlin.KotlinFollow
+import ditto.ide.code.kotlin.KotlinUsageCount
 import ditto.ide.code.kotlin.OpenText
 
 /**
@@ -30,6 +35,8 @@ internal fun KotlinColoursOf(document: CodeDocument, documents: CodeDocuments, m
             if (document.readOnly) return@follow
             val length = editor.buffer.offsetOf(editor.buffer.end)
             marks.hints = anchoredHints(found.map { CodeHint(editor.buffer.placeOf(it.offset.coerceIn(0, length)), it.text) })
+        }, counts = { found ->
+            if (!document.readOnly) marks.visions = kotlinVisions(editor, found)
         }, failed = { failure ->
             // Logged once per distinct failure message, not at each pause in typing.
             val said = "${failure::class.simpleName}: ${failure.message}"
@@ -37,6 +44,17 @@ internal fun KotlinColoursOf(document: CodeDocument, documents: CodeDocuments, m
             reported = said
         })
     }
+}
+
+/** The usages [counted] of [editor]'s text, each above its declaration. */
+internal fun kotlinVisions(editor: CodeEditor, counted: List<KotlinUsageCount>): Anchored<CodeVision> {
+    val length = editor.buffer.offsetOf(editor.buffer.end)
+    return anchoredVisions(counted.map { declaration ->
+        CodeVision(
+            editor.buffer.placeOf(declaration.start.coerceIn(0, length)), usagesText(declaration.count),
+            editor.buffer.placeOf(declaration.name.coerceIn(0, length)),
+        )
+    })
 }
 
 /**

@@ -120,7 +120,7 @@ object KotlinColouring {
         // Its kept marks, looked up beside the compiler's making, so its editor has them for its first frame.
         val prepared = file.toAbsolutePath().normalize()
         early = prepared to java.util.concurrent.CompletableFuture.supplyAsync({
-            runCatching { fromDisk(prepared)?.let { text -> Early(text, sourceDirectory, storedMarks(prepared, text, sourceDirectory, emptyMap())) } }.getOrNull()
+            runCatching { fromDisk(prepared)?.let { text -> text to storedNow(prepared, text) } }.getOrNull()
         }, kotlinx.coroutines.Dispatchers.IO.asExecutor())
         executor.execute {
             val target = file.toAbsolutePath().normalize()
@@ -139,7 +139,6 @@ object KotlinColouring {
         KotlinOccurrences.forget()
         analyses.values.forEach(KotlinAnalysis::close)
         analyses.clear()
-        stamps.clear()
         read.clear()
     }
 
@@ -149,8 +148,6 @@ object KotlinColouring {
     /** The analysis over [environment], made the first time one is needed. */
     private fun analysisFor(environment: Environment): KotlinAnalysis = environment.let { environment ->
         analyses.getOrPut(environment) {
-            // What it reads its libraries and Java from as it is made, which its marks are kept under ([StoredMarks]).
-            stamps[environment] = stampsOf(environment)
             // A multiplatform source set's code is compiled as part of a multiplatform project: `expect` and `actual` are its.
             val features = if (environment.multiplatform) setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects) else emptySet()
             KotlinAnalysis(environment.classpath, features, environment.gradleScripts, environment.javaSources, environment.compilerPlugins, environment.moduleClasspath, environment.platform, environment.optIns, environment.scripts)
@@ -173,7 +170,6 @@ object KotlinColouring {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Environment, KotlinAnalysis>): Boolean {
             if (size <= MOST_ENVIRONMENTS) return false
             val freed = eldest.value
-            stamps.remove(eldest.key)
             kept.values.removeIf { it.analysis === freed }
             KotlinOccurrences.forget()
                 freed.close()
@@ -193,23 +189,13 @@ object KotlinColouring {
     private var release: ScheduledFuture<*>? = null
 
     // The module's files read from disk, by path, with when they were read, so unchanged files are not read again.
-    // Read off the analysis thread too, by the stored marks' look-up ([storedMarks]).
+    // Read off the analysis thread too, as what is kept of a file is looked up ([prepare]).
     private val read = java.util.concurrent.ConcurrentHashMap<Path, Pair<Long, String>>()
 
-    /** A file's kept marks ([StoredMarks]) looked up as it is made ready ([prepare]), for [text] as its file held it. */
-    private class Early(val text: String, val sourceDirectory: Path?, val lines: List<IntArray?>?)
-
-    // The file made ready last and its kept marks' look-up, taken by the first editor to follow it with nothing else open.
+    // The file made ready last ([prepare]) and what is kept of it ([StoredMarks]) for the text it held, taken by the
+    // first editor to follow it.
     @Volatile
-    private var early: Pair<Path, java.util.concurrent.CompletableFuture<Early?>>? = null
-
-    // The stamps of what each analysis in [analyses] read its libraries and Java from as it was made ([StoredMarks.stamps]).
-    // On the analysis thread.
-    private val stamps = HashMap<Environment, ByteArray>()
-
-    // The key each file's marks were last kept under ([StoredMarks]), so marks kept already are not written again.
-    // On the analysis thread.
-    private val keptKeys = HashMap<Path, ByteArray>()
+    private var early: Pair<Path, java.util.concurrent.CompletableFuture<Pair<String, KotlinStored?>?>>? = null
 
     /** Each followed document's last analysis: the text it read, the analysis, and the path of each other source's tree. */
     private class Kept(val text: String, val resolved: KotlinAnalysis.Resolved, val paths: Map<org.jetbrains.kotlin.psi.KtFile, Path>, val analysis: KotlinAnalysis)
@@ -303,15 +289,15 @@ object KotlinColouring {
     }
 
     /**
-     * The marks kept ([StoredMarks]) of [file] as [text], with these inputs, where they are: those [prepare] looked up
-     * as the program opened with the file, else read now, off the analysis' thread.
+     * What is kept ([StoredMarks]) of [file] as [text], where it is: what [prepare] looked up as the program opened with
+     * the file, else read now, off the analysis' thread.
      */
-    suspend fun storedLines(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<IntArray?>? {
+    suspend fun stored(file: Path, text: String): KotlinStored? {
         val target = file.toAbsolutePath().normalize()
-        val prepared = early?.takeIf { (path, _) -> path == target && open.keys.all { it.toAbsolutePath().normalize() == target } }?.second
+        val prepared = early?.takeIf { (path, _) -> path == target }?.second
         if (prepared != null) early = null
-        val looked = prepared?.await()?.takeIf { it.text == text && it.sourceDirectory == sourceDirectory }
-        return looked?.lines ?: withContext(kotlinx.coroutines.Dispatchers.IO) { storedMarks(file, text, sourceDirectory, open) }
+        prepared?.await()?.let { (held, stored) -> if (held == text) return stored }
+        return withContext(kotlinx.coroutines.Dispatchers.IO) { storedNow(target, text) }
     }
 
     /** Whether what is read of document [document]'s build now differs from what its last analysis was made with. */
@@ -825,7 +811,9 @@ object KotlinColouring {
                     sources, mentions, whole = 0, within = { mayUse(sources[it]) },
                     stop = { job?.isActive == false || colouringWaits.get() > 0 },
                 )
-                KotlinUsages.counts(module, 0)
+                KotlinUsages.counts(module, 0).also { counts ->
+                    if (!awaitsModel(target)) runCatching { keep(target, text) { kept -> kept?.let { KotlinStored(it.lines, it.hints, counts) } } }
+                }
             } catch (stopped: java.util.concurrent.CancellationException) {
                 if (job?.isActive == false) throw stopped
                 null
@@ -1109,10 +1097,7 @@ object KotlinColouring {
         val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), stop = stop)
             ?: error("the compiler gave no tree for ${target.fileName}")
         val waits = awaitsModel(target)
-        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = !waits))
-        // In the analysis, which a closing IDE may not wait past; its libraries' and Java's stamps were taken as it was made.
-        // Not kept while its build's model is awaited: what is kept is an analysis with the build's libraries.
-        if (!waits) runCatching { keep(target, text, sources, environment, lines) }
+        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { !waits }))
         val problems = if (waits) emptyList() else resolved.diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
             diagnostic.ranges.map { Problem(it.startOffset, it.endOffset, diagnostic.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR, diagnostic.message, KotlinColours.diagnosticKey(diagnostic)) }
         }
@@ -1120,52 +1105,47 @@ object KotlinColouring {
         lastMillis = (System.nanoTime() - started) / 1_000_000
         // Read here, off the interface's thread, with the rest of the analysis, so drawing only draws.
         val hints = (runCatching { KotlinParameterHints.of(resolved) }.getOrDefault(emptyList()) + runCatching { KotlinParameterHints.types(resolved) }.getOrDefault(emptyList())).sortedBy { it.offset }
+        // In the analysis, which a closing IDE may not wait past. Not while its build's model is awaited: what is kept is an
+        // analysis with the build's libraries.
+        if (!waits) runCatching {
+            val errors = resolved.diagnostics.any { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }
+            val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
+            keep(target, text) { kept -> KotlinStored(KotlinLines(calm), hints.map { KotlinHint(it.offset, it.text) }, kept?.counts) }
+        }
         return Colouring(lines, problems, hints, read)
     }
 
-    /**
-     * The marks kept ([StoredMarks]) of [file] as [text], with the module's sources under [sourceDirectory] ([open]
-     * standing for the files open in editors); null where none are kept of these inputs. On any thread.
-     */
-    internal fun storedMarks(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<IntArray?>? {
-        val target = file.toAbsolutePath().normalize()
-        val sources = moduleSources(target, sourceDirectory, open).first
-        val environment = libraries(target, sources)
-        val (at, key) = storeOf(target, text, sources, environment, stampsOf(environment)) ?: return null
-        return StoredMarks.read(at, key)
-    }
+    /** What is kept of [target] as [text]; null where nothing is of that text. On any thread. */
+    internal fun storedNow(target: Path, text: String): KotlinStored? = storeOf(target, text)?.let { (at, key) -> StoredMarks.read(at, key) }
 
     /**
-     * Keeps [lines], the marks of [target]'s [text] analysed with [sources] over [environment], beside its project
-     * ([StoredMarks]): only where the text is what its file holds, as a file opened again is read from it. Under the
-     * stamps its analysis took as it was made, as it reads its libraries then: a library changed since gives other stamps
-     * at the next look-up, which finds nothing.
+     * Keeps what [target]'s [text] was analysed as beside its project ([StoredMarks]), as [change] makes it of what is kept
+     * of the same text already: only where the text is what its file holds, as a file opened again is read from it.
      */
-    private fun keep(target: Path, text: String, sources: List<KotlinAnalysis.Source>, environment: Environment, lines: List<IntArray?>) {
+    private fun keep(target: Path, text: String, change: (KotlinStored?) -> KotlinStored?) {
         if (fromDisk(target) != text) return
-        val (at, key) = storeOf(target, text, sources, environment, stamps[environment] ?: return) ?: return
-        if (keptKeys[at]?.contentEquals(key) == true) return
-        if (!StoredMarks.holds(at, key)) StoredMarks.write(at, key, lines)
-        keptKeys[at] = key
+        val (at, key) = storeOf(target, text) ?: return
+        val kept = StoredMarks.read(at, key)
+        val now = change(kept) ?: return
+        if (kept == null || !same(kept, now)) StoredMarks.write(at, key, now)
+    }
+
+    private fun same(a: KotlinStored, b: KotlinStored): Boolean {
+        fun lines(of: KotlinStored) = of.lines.lines.map { it?.asList() }
+        fun hints(of: KotlinStored) = of.hints.map { it.offset to it.text }
+        fun counts(of: KotlinStored) = of.counts?.map { Triple(it.start, it.name, it.count) }
+        return counts(a) == counts(b) && hints(a) == hints(b) && lines(a) == lines(b)
     }
 
     /**
-     * Where [target]'s marks are kept, in its project ([keptIn]), and their key for [text] with [sources] over
-     * [environment], whose libraries and Java have [stamped]; null for a file of no project, which gets no directory
-     * made beside it, or a carried library's source.
+     * Where what is kept of [target] is, in its project ([keptIn]), and its key for [text]; null for a file of no project,
+     * which gets no directory made beside it, or a carried library's source.
      */
-    private fun storeOf(target: Path, text: String, sources: List<KotlinAnalysis.Source>, environment: Environment, stamped: ByteArray): Pair<Path, ByteArray>? {
+    private fun storeOf(target: Path, text: String): Pair<Path, ByteArray>? {
         if (LibrarySources.isLibrarySource(target)) return null
         val root = keptIn(target) ?: return null
-        val described = java.util.IdentityHashMap<KotlinAnalysis.Module, String>()
-        fun describe(module: KotlinAnalysis.Module?): String = if (module == null) "own" else described.getOrPut(module) {
-            "${module.name} ${module.use} ${module.dependsOn.map(::describe)} ${module.dependencies.map(::describe)} ${module.friends.map(::describe)} ${module.classpath}"
-        }
-        return StoredMarks.fileOf(root, target) to StoredMarks.key(target, text, sources, ::describe, environment.toString(), stamped)
+        return StoredMarks.fileOf(root, target) to StoredMarks.key(target, text)
     }
-
-    /** The stamps of what an analysis over [environment] reads: its libraries, and the Java in its Java directories. */
-    private fun stampsOf(environment: Environment): ByteArray = StoredMarks.stamps(environment.classpath, environment.javaSources)
 
     /**
      * The directory of the project a file is in, beside which its marks are kept ([StoredMarks]): its Gradle build's root.
