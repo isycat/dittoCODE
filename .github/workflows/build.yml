@@ -1,7 +1,8 @@
 name: Build
 
 # Compiles every module, builds the native IDE library and runs the unit and integration tests (the latter in windows on
-# a virtual display), against the editor-module host as published at https://repo.isycat.com.
+# a virtual display on Linux) on Linux, Windows and macOS, and packages and starts the program on each, against the
+# editor-module host as published at https://repo.isycat.com.
 
 on:
     workflow_dispatch:
@@ -24,14 +25,20 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    # The JVM's unit and integration tests, every module's checks, and every target's compile.
-                    - { os: ubuntu-latest, system: linux, part: jvm, tasks: 'productFree build integrationTest -Pditto.part=jvm' }
+                    # The JVM's unit and integration tests and every module's checks; on Linux, every target's compile too.
+                    - { os: ubuntu-latest, system: linux, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    - { os: windows-latest, system: windows, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    - { os: macos-latest, system: macos, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
                     # The native target's tests; its program is linked where it is packaged.
                     - { os: ubuntu-latest, system: linux, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableLinuxX64' }
-                    # The program as it ships, one file, with its JVM part's first start (its class cache).
-                    - { os: ubuntu-latest, system: linux, part: package, tasks: ':ditto-ide-app:singleIdeNative' }
+                    - { os: windows-latest, system: windows, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableMingwX64 -x :ditto-ide-program-library:linkReleaseSharedMingwX64' }
+                    - { os: macos-latest, system: macos, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableMacosArm64' }
+                    # The program as it ships, one file, with its JVM part's class cache made by a first start here, then started.
+                    - { os: ubuntu-latest, system: linux, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative' }
+                    - { os: windows-latest, system: windows, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative' }
+                    - { os: macos-latest, system: macos, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative' }
         runs-on: ${{ matrix.os }}
-        timeout-minutes: 40
+        timeout-minutes: 60
         permissions:
             contents: read
         steps:
@@ -53,11 +60,34 @@ jobs:
               run: rustup component add rust-analyzer rust-src
 
             - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
+              if: runner.os == 'Linux'
               run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
 
             - name: Build and test
               shell: bash
               run: ./gradlew ${{ matrix.tasks }} -Pditto.system=${{ matrix.system }}
+
+            # What a person installs: this commit's program for Windows, to take once the whole run has passed.
+            - name: The Windows program's commit and SHA-256
+              if: matrix.system == 'windows' && matrix.part == 'package'
+              shell: bash
+              run: |
+                  cd ditto-ide-app/build/package-native
+                  sha256sum ditto-ide.exe | tee ditto-ide.exe.sha256
+                  echo "$GITHUB_SHA" > commit.txt
+
+            - uses: actions/upload-artifact@v4
+              if: matrix.system == 'windows' && matrix.part == 'package'
+              with:
+                  name: ditto-ide-windows
+                  path: |
+                      ditto-ide-app/build/package-native/ditto-ide.exe
+                      ditto-ide-app/build/package-native/ditto-ide.exe.sha256
+                      ditto-ide-app/build/package-native/commit.txt
+                  if-no-files-found: error
+                  retention-days: 14
+                  # The program is compressed already.
+                  compression-level: 0
 
             - name: Failed tests' output
               if: failure()
