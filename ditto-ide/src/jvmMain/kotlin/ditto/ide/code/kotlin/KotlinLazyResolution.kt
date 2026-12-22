@@ -2,6 +2,7 @@
 
 package ditto.ide.code.kotlin
 
+import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.FirElementWithResolveState
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.SessionConfiguration
@@ -36,6 +37,7 @@ import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
 import org.jetbrains.kotlin.fir.types.FirImplicitTypeRef
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.coneType
+import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.fir.withFileAnalysisExceptionWrapping
 
 /**
@@ -115,6 +117,18 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         if (file in resolved) return
         resolveBodies(file, null)
     }
+
+    /**
+     * Works out the types left out by what [file]'s classes, local ones and objects too, take from theirs above: the
+     * compiler's checks compare an override with what it overrides, whose type they take as it stands. [file]'s bodies
+     * are resolved.
+     */
+    fun inherited(file: FirFile) = file.accept(object : FirVisitorVoid() {
+        override fun visitElement(element: FirElement) {
+            if (element is FirClass) lazyResolveToPhaseWithCallableMembersInSupertypes(element, session, FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE)
+            element.acceptChildren(this)
+        }
+    })
 
     /**
      * Resolves the bodies of [file]'s members (functions, properties, constructors, initializers, of the file and its

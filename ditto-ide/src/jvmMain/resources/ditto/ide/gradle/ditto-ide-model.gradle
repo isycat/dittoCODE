@@ -15,7 +15,7 @@
 //   tests <project> <compilation>   (a test compilation: a Test task runs its classes, or it is associated with another)
 //   target <project> <compilation> <native|wasm> <its target: Kotlin/Native's (linux_x64), wasm's (js, wasi)> <the Kotlin/Native distribution>
 //   classpath <project> <compilation> <file>   (a library's, or one a plugin adds to its compile task: generated classes)
-//   built <project> <compilation> <a file on its classpath from no repository: on it unless a project of the build makes it of its sources>
+//   built <project> <compilation> <a file on its classpath from no repository: on it unless a project of the build makes it of its sources> <the root of the included build it is of> <its project there>
 //   uses <project> <compilation> <project used> <the used project's file it is compiled against>
 //   makes <project> <compilation> <file it makes: its classes' directories, its jar>
 //   sees <project> <compilation> <compilation whose internals it sees>
@@ -225,6 +225,13 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
         build.hasProperty('buildPath') ? build.buildPath == ':' : build.isCurrentBuild()
     }
 
+    // The root of the build this one includes that [id]'s project is of, which may make its files elsewhere where it is
+    // included than where it is built by itself; empty where it is included by another.
+    private static String included(Project project, ProjectComponentIdentifier id) {
+        if (!id.build.hasProperty('buildPath')) return ''
+        project.gradle.includedBuilds.find { ':' + it.name == id.build.buildPath }?.projectDir?.absolutePath ?: ''
+    }
+
     // The compilation's classpath, resolved leniently: libraries' files, the projects it uses by name with the file of
     // theirs it is compiled against, the other files it holds (`files(...)`, generated classes among them), and what
     // failed with why. Which of those other files a project of the build makes of its sources is told by the projects'
@@ -245,6 +252,8 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                     line('uses', project.path, compilation, id.projectPath, artifact.file.absolutePath)
                 } else if (id instanceof ModuleComponentIdentifier) {
                     line('classpath', project.path, compilation, artifact.file.absolutePath)
+                } else if (id instanceof ProjectComponentIdentifier) {
+                    line('built', project.path, compilation, artifact.file.absolutePath, included(project, id), id.projectPath)
                 } else {
                     line('built', project.path, compilation, artifact.file.absolutePath)
                 }

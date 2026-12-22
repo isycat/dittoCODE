@@ -378,19 +378,24 @@ object GradleBuilds {
 
     /**
      * The source set of a build read, and its model, whose compilation makes [file] (its classes' directory, its jar),
-     * where [file] is on another build's classpath as built: an included build's code, which that build's compilations
-     * take as files Gradle builds first, is read from its sources, as a project of the same build is. Null where no
-     * build read makes it.
+     * where [file] is on another build's classpath as built, compiled for [platform]: an included build's code, which
+     * that build's compilations take as files Gradle builds first, is read from its sources, as a project of the same
+     * build is. A build may make its files elsewhere where another includes it than by itself (a build directory for each
+     * build including it): then by the project the including build's model, [from], says makes it. Null where no build
+     * read makes it.
      */
-    fun producerOf(file: String): Pair<GradleModel, GradleModel.SourceSet>? {
+    fun producerOf(file: String, from: GradleModel?, platform: GradleModel.Platform): Pair<GradleModel, GradleModel.SourceSet>? {
+        // Of the sets a compilation is made of (jvmMain and the commonMain it depends on), the one no other depends
+        // on: its module is read over those it depends on.
+        fun last(makers: List<GradleModel.SourceSet>) = makers.firstOrNull { set -> makers.none { set.id in it.dependsOn } }
         for (build in builds.values) {
             val model = build.model ?: continue
-            // Of the sets a compilation is made of (jvmMain and the commonMain it depends on), the one no other depends
-            // on: its module is read over those it depends on.
-            val makers = model.sourceSets.filter { file in it.makes }
-            makers.firstOrNull { set -> makers.none { set.id in it.dependsOn } }?.let { return model to it }
+            last(model.makers[file].orEmpty().filter { it.platform.compilesAs(platform) })?.let { return model to it }
         }
-        return null
+        val included = from?.included?.firstOrNull { it.file == file } ?: return null
+        val model = builds.values.firstNotNullOfOrNull { build -> build.model?.takeIf { it.root == included.root } } ?: return null
+        val main = model.sourceSets.filter { it.module == included.project && it.platform.compilesAs(platform) && it.id.substringAfterLast(':').endsWith("main", ignoreCase = true) }
+        return last(main)?.let { model to it }
     }
 
     /** The files a build without a model is watched by: its settings and root build scripts. */

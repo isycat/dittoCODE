@@ -45,11 +45,12 @@ internal object IdeModelText {
     }
 
     /** The source sets [text] names, the build scripts of its projects, and the configurations that failed with why. */
-    class Read(val sourceSets: List<GradleModel.SourceSet>, val scripts: List<String>, val failures: List<String>, val made: List<GradleModel.Made> = emptyList())
+    class Read(val sourceSets: List<GradleModel.SourceSet>, val scripts: List<String>, val failures: List<String>, val made: List<GradleModel.Made> = emptyList(), val included: List<GradleModel.Included> = emptyList())
 
     fun read(text: String): Read {
         val projects = LinkedHashMap<String, Project>()
         val failures = ArrayList<String>()
+        val included = LinkedHashMap<String, GradleModel.Included>()
         fun directories(field: String) = field.split(File.pathSeparator).filter { it.isNotEmpty() }
         for (line in text.lineSequence()) {
             val fields = line.split('\t')
@@ -67,7 +68,10 @@ internal object IdeModelText {
                 )
                 "compilation" -> project.compilations[fields[2]] = Compilation(fields[2], fields[3], fields[4].split(',').filter { it.isNotEmpty() })
                 "classpath" -> compilation()?.read?.add(fields[3] to false)
-                "built" -> compilation()?.read?.add(fields[3] to true)
+                "built" -> {
+                    compilation()?.read?.add(fields[3] to true)
+                    if (fields.size > 5 && fields[4].isNotEmpty()) included[fields[3]] = GradleModel.Included(fields[3], fields[4], fields[5])
+                }
                 "uses" -> compilation()?.uses?.add(fields[3] to fields.getOrElse(4) { "" })
                 "makes" -> compilation()?.makes?.add(fields[3])
                 "sees" -> compilation()?.sees?.add(fields[3])
@@ -129,7 +133,7 @@ internal object IdeModelText {
                 arguments = compilation.arguments,
             )
         }
-        return Read(sets, projects.values.flatMap { it.scripts }, failures, byTasks.values.toList())
+        return Read(sets, projects.values.flatMap { it.scripts }, failures, byTasks.values.toList(), included.values.toList())
     }
 
     /** Which compilation a source set is analysed as, the lowest first: JVM, Android's JVM, the host's Kotlin/Native target, another's, wasm. */

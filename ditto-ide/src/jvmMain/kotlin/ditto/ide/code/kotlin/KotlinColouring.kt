@@ -945,6 +945,8 @@ object KotlinColouring {
                         val all = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + sources
                         val wanted = members.toHashSet()
                         analysis.checkModule(all).zip(listOf(target) + paths).forEach { (diagnostics, path) -> if (path in wanted) result[path] = problems(diagnostics) }
+                        // Each module is checked once: its trees would be held beside the next one's.
+                        analysis.releaseModules(own = true)
                     }
                 } catch (failure: Exception) {
                     // With where it failed, as a check's report is read to find why.
@@ -970,20 +972,35 @@ object KotlinColouring {
      * module of its own over those it depends on, their libraries on the analysis' classpath.
      */
     private fun gradleModules(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<Triple<Path, ditto.ide.gradle.GradleModel.SourceSet, KotlinAnalysis.Module?>> {
-        // Sets by id: the build's own by their ids, those of the builds whose code it compiles against ([builtElsewhere])
+        // Sets by id: the build's own by their ids, those of the builds whose code it compiles against ([producedElsewhere])
         // by their build's root and id, so an included build's `:core:jvmMain` is none of this build's.
-        val elsewhere = builtElsewhere(set, model)
-        val byId = model?.sourceSets?.associateBy { it.id }.orEmpty() + elsewhere.flatMap { (other, _) -> other.sourceSets.map { "${other.root}|${it.id}" to it.inBuild(other.root) } }
+        val byId = model?.sourceSets?.associateByTo(HashMap()) { it.id } ?: HashMap()
+        val modelOf = model?.sourceSets?.associateTo(HashMap<String, ditto.ide.gradle.GradleModel>()) { it.id to model } ?: HashMap()
+        // The sets of other builds that make files [of] is compiled against, whose code it is read with in place of them.
+        fun elsewhere(of: ditto.ide.gradle.GradleModel.SourceSet): List<String> = producedElsewhere(of, modelOf[of.id] ?: model).values.distinctBy { it.second }.map { (other, produced) ->
+            if (other === model) return@map produced.id
+            val id = "${other.root}|${produced.id}"
+            if (id !in byId) for (each in other.sourceSets) {
+                byId["${other.root}|${each.id}"] = each.inBuild(other.root)
+                modelOf["${other.root}|${each.id}"] = other
+            }
+            id
+        }
         val modules = LinkedHashMap<String, KotlinAnalysis.Module>()
+        // What the set's own code sees: the sets of its classpath, and those they are compiled with.
+        val seen = HashSet<String>()
+        fun see(id: String) { if (seen.add(id)) byId[id]?.dependsOn?.forEach(::see) }
+        (set.sees + (listOf(set) + set.friends.mapNotNull(byId::get)).flatMap(::elsewhere)).forEach(::see)
         // A source set's own libraries where it is read for the platform it is analysed for itself; else, as a set of
         // several targets (`commonMain`) read for [set]'s, the libraries [set] is compiled with, which are that platform's.
-        fun classpathOf(of: ditto.ide.gradle.GradleModel.SourceSet) = of.classpath.takeIf { of.platform == set.platform }
+        // Without the files other builds make, which are read from their sources.
+        fun classpathOf(of: ditto.ide.gradle.GradleModel.SourceSet) = of.classpath.takeIf { of.platform.compilesAs(set.platform) }?.let { it - producedElsewhere(of, modelOf[of.id] ?: model).keys }
         // The sets of other projects a source set sees: where it is read for another platform than its own, the sets of
         // the same projects that [set] sees, which are that platform's (a JVM `commonMain`'s `jvmMain`s are not).
         fun seesOf(of: ditto.ide.gradle.GradleModel.SourceSet): List<String> {
-            if (of.platform == set.platform) return of.sees
+            if (of.platform.compilesAs(set.platform)) return of.sees + elsewhere(of)
             val projects = of.sees.mapNotNullTo(HashSet()) { byId[it]?.module }
-            return set.sees.filter { byId[it]?.module in projects }
+            return set.sees.filter { byId[it]?.module in projects } + elsewhere(set)
         }
         // A source set's module, over those of the sets it depends on, the projects it uses and its friends, its own
         // libraries on the analysis' classpath. One of [set]'s friends is its friend however it is first met: through a
@@ -998,6 +1015,7 @@ object KotlinColouring {
             KotlinAnalysis.Module(
                 id, use, modules(of?.dependsOn, use), modules(compiledWith?.let(::seesOf), KotlinAnalysis.Module.Use.DEPENDENCY),
                 modules(compiledWith?.friends, KotlinAnalysis.Module.Use.FRIEND), of?.let(::classpathOf)?.map(::File),
+                seen = use != KotlinAnalysis.Module.Use.DEPENDENCY || id in seen,
             ).also { modules[id] = it }
         }
         val roots = ArrayList<Triple<Path, ditto.ide.gradle.GradleModel.SourceSet, KotlinAnalysis.Module?>>()
@@ -1012,30 +1030,25 @@ object KotlinColouring {
             // Together, their libraries on the analysis' classpath, which the set's own code does not see.
             val used = KotlinAnalysis.Module(
                 "dependencies", KotlinAnalysis.Module.Use.DEPENDENCY,
+                dependencies = sees.flatMap(::elsewhere).distinct().map { module(it, KotlinAnalysis.Module.Use.DEPENDENCY) },
                 classpath = sees.map(::classpathOf).takeIf { all -> all.none { it == null } }?.flatMap { it.orEmpty() }?.distinct()?.map(::File),
             )
             sees.forEach { add(it, used) }
         } else sees.forEach { module(it.id, KotlinAnalysis.Module.Use.DEPENDENCY) }
-        for ((id, module) in modules) byId[id]?.let { add(it, module) }
         // Another build's code it compiles against as built (an included build's classes), read from that build's
-        // sources, each set a module of its own over those it depends on and sees, its libraries on the analysis' classpath ([builtElsewhere]).
-        val before = modules.keys.toSet()
-        for ((other, produced) in elsewhere) module("${other.root}|${produced.id}", KotlinAnalysis.Module.Use.DEPENDENCY)
-        for ((id, module) in modules) if (id !in before) byId[id]?.let { add(it, module) }
+        // sources, each set a module of its own over those it depends on and sees, its libraries on the analysis' classpath.
+        for (of in listOf(set) + friends) for (id in elsewhere(of)) module(id, KotlinAnalysis.Module.Use.DEPENDENCY)
+        for ((id, module) in modules) byId[id]?.let { add(it, module) }
         return roots
     }
 
     /**
-     * The source sets of other builds that make files on [set]'s classpath ([ditto.ide.gradle.GradleBuilds.producerOf]),
-     * of [set]'s platform: an included build's code, read from its sources in place of those files, which may not be
-     * built yet.
+     * [set]'s classpath files another build makes, of [set]'s platform ([ditto.ide.gradle.GradleBuilds.producerOf]),
+     * each with the set that makes it and its build's model: an included build's code, read from its sources in place of
+     * those files, which may not be built yet.
      */
-    private fun builtElsewhere(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<Pair<ditto.ide.gradle.GradleModel, ditto.ide.gradle.GradleModel.SourceSet>> =
-        producedElsewhere(set, model).values.distinctBy { it.second }
-
-    /** [set]'s classpath files another build makes, of [set]'s platform, each with the set that makes it and its build's model. */
     private fun producedElsewhere(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): Map<String, Pair<ditto.ide.gradle.GradleModel, ditto.ide.gradle.GradleModel.SourceSet>> =
-        set.classpath.mapNotNull { file -> ditto.ide.gradle.GradleBuilds.producerOf(file)?.takeIf { it.first !== model && it.second.platform == set.platform }?.let { file to it } }.toMap()
+        set.classpath.mapNotNull { file -> ditto.ide.gradle.GradleBuilds.producerOf(file, model, set.platform)?.takeIf { it.first !== model }?.let { file to it } }.toMap()
 
     /**
      * The directories whose code [target]'s is analysed with where no source set says. Outside a Gradle build, [sourceDirectory],

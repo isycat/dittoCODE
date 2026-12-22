@@ -35,4 +35,52 @@ class KotlinModuleLibrariesTest {
             assertEquals(2, analysis.librarySessions)
         }
     }
+
+    private fun errors(vararg sources: KotlinAnalysis.Source, analyse: KotlinAnalysis.(List<KotlinAnalysis.Source>) -> List<KotlinAnalysis.Diagnostic>) =
+        KotlinAnalysis(listOf(stdlib)).use { it.analyse(sources.toList()) }
+            .filter { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }.map { "${it.name}: ${it.message}" }
+
+    /** A module that uses a project sees what the project's platform code depends on (its `commonMain`), in its own declarations' types. */
+    @Test
+    fun aUsedModuleSeesTheCommonCodeOfWhatItUses() {
+        val common = KotlinAnalysis.Module("kool:commonMain", KotlinAnalysis.Module.Use.DEPENDENCY)
+        val jvm = KotlinAnalysis.Module("kool:jvmMain", KotlinAnalysis.Module.Use.DEPENDENCY, dependsOn = listOf(common))
+        val view = KotlinAnalysis.Module("render:commonMain", KotlinAnalysis.Module.Use.DEPENDS_ON, dependencies = listOf(jvm))
+        val sources = arrayOf(
+            KotlinAnalysis.Source("Held.kt", "package render\n\nfun names(view: View) = view.roots.map { it.name.length }\n"),
+            KotlinAnalysis.Source("View.kt", "package render\n\nclass View {\n    val roots: List<kool.Node> = emptyList()\n}\n", view),
+            KotlinAnalysis.Source("Node.kt", "package kool\n\nclass Node(val name: String)\n", common),
+            KotlinAnalysis.Source("Desktop.kt", "package kool\n\nfun desktop(): Node? = null\n", jvm),
+        )
+        assertEquals(emptyList(), errors(*sources) { checkModule(it).first() })
+    }
+
+    /** A project only a used one uses is not seen: a name of a library's it has too is the library's, for the code that does not use it. */
+    @Test
+    fun aModuleOnlyAnotherUsesIsNotSeen() {
+        val copy = KotlinAnalysis.Module("copy", KotlinAnalysis.Module.Use.DEPENDENCY, seen = false)
+        val runtime = KotlinAnalysis.Module("runtime", KotlinAnalysis.Module.Use.DEPENDENCY, dependencies = listOf(copy))
+        val sources = arrayOf(
+            KotlinAnalysis.Source("App.kt", "package app\n\nval words = kotlin.text.Regex(\" \").split(runtime.said())\n"),
+            KotlinAnalysis.Source("Runtime.kt", "package runtime\n\nfun said() = kotlin.text.Regex(\"a\").own()\n", runtime),
+            KotlinAnalysis.Source("Regex.kt", "package kotlin.text\n\nclass Regex(val pattern: String) {\n    fun own() = pattern\n}\n", copy),
+        )
+        assertEquals(emptyList(), errors(*sources) { checkModule(it).first() })
+    }
+
+    /** An override is checked against the type its overridden member's code leaves out, of another module or file, in an object's code too. */
+    @Test
+    fun anOverridesTypeIsCheckedAgainstOneLeftOut() {
+        val common = KotlinAnalysis.Module("commonMain", KotlinAnalysis.Module.Use.DEPENDS_ON)
+        val sources = { module: KotlinAnalysis.Module? ->
+            arrayOf(
+                KotlinAnalysis.Source("Desktop.kt", "class Desktop : Placed {\n    override fun act() = println()\n}\n\nfun made() = object : Placed {\n    override fun act() = Unit\n}\n"),
+                KotlinAnalysis.Source("Files.kt", "interface Files {\n    fun act() = Unit\n}\n\ninterface Placed : Files\n", module),
+            )
+        }
+        for (module in listOf(common, null)) {
+            assertEquals(emptyList(), errors(*sources(module)) { checkModule(it).first() })
+            assertEquals(emptyList(), errors(*sources(module)) { analyse(it.first(), it.drop(1))!!.diagnostics })
+        }
+    }
 }

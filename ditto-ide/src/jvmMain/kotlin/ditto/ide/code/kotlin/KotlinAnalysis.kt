@@ -397,6 +397,11 @@ class KotlinAnalysis(
          * with all of that classpath, as every module's is (one library session for all).
          */
         val classpath: List<File>? = null,
+        /**
+         * Whether the analysed module's code sees it; else only those it is a dependency of do, as a project's own that
+         * its build keeps from its users: declarations there, of a name a library has too, are not what the code names.
+         */
+        val seen: Boolean = true,
     ) {
         /** How the analysed module uses a module. */
         enum class Use {
@@ -569,6 +574,7 @@ class KotlinAnalysis(
         val resolvedAt = System.nanoTime()
         if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
         if (checks) {
+            own.resolution.inherited(fir)
             session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
             // The JVM's own checks, which the compiler runs after the common ones.
             listOf(SingleModuleFrontendOutput(session, scopeSession, listOf(fir))).runPlatformCheckers(reporter)
@@ -620,13 +626,13 @@ class KotlinAnalysis(
     /**
      * Frees the modules kept ([lastMade], [lastOwn]) and the used ones' trees last parsed ([parsedLast]), hundreds of
      * megabytes for a source set using many projects: the next analysis makes those it uses again. The analysed module's
-     * own trees are kept.
+     * own trees are kept, but where [own], for a module that is not analysed again.
      */
     @Synchronized
-    fun releaseModules() {
+    fun releaseModules(own: Boolean = false) {
         lastOwn = null
         lastMade.clear()
-        parsedLast.keys.removeIf { it.first != null }
+        parsedLast.keys.removeIf { own || it.first != null }
     }
 
     /** The modules the analysed one compiles against, as made: those it uses as each [Module.Use] says, each file's by its tree. */
@@ -652,9 +658,11 @@ class KotlinAnalysis(
                 of in byModule -> listOf(of)
                 else -> (of.dependsOn + of.dependencies).flatMap { present(it, seen) }
             }
+            fun withDependsOn(of: Module): List<Module> = listOf(of) + of.dependsOn.flatMap(::withDependsOn)
             fun sessions(of: List<Module>) = of.flatMap { present(it, java.util.Collections.newSetFromMap(java.util.IdentityHashMap())) }.distinct().map(::make)
-            val dependencies = sessions(module.dependencies)
-            val friends = sessions(module.friends)
+            // With the source sets those depend on, whose code is part of what they give their users.
+            val dependencies = sessions(module.dependencies.flatMap(::withDependsOn))
+            val friends = sessions(module.friends.flatMap(::withDependsOn))
             val dependsOn = sessions(module.dependsOn)
             val own = byModule.getValue(module)
             val texts = own.map { sources[it].name to sources[it].text }
@@ -685,7 +693,7 @@ class KotlinAnalysis(
         val depth = java.util.IdentityHashMap<Module, Int>()
         fun below(module: Module, at: Int) { for (it in module.dependsOn) if ((depth[it] ?: 0) < at) { depth[it] = at; below(it, at + 1) } }
         byModule.keys.forEach { below(it, 1) }
-        fun used(use: Module.Use) = byModule.keys.filter { it.use == use }.sortedWith(compareBy({ depth[it] ?: 0 }, { byModule.getValue(it).first() })).map(made::getValue)
+        fun used(use: Module.Use) = byModule.keys.filter { it.use == use && it.seen }.sortedWith(compareBy({ depth[it] ?: 0 }, { byModule.getValue(it).first() })).map(made::getValue)
         return Sessions(Module.Use.entries.associateWith(::used), ofFile)
     }
 
@@ -869,6 +877,7 @@ class KotlinAnalysis(
             }
             val reporter = DiagnosticsCollectorImpl()
             try {
+                module.resolution.inherited(fir)
                 session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
                 listOf(SingleModuleFrontendOutput(session, scopeSession, listOf(fir))).runPlatformCheckers(reporter)
             } catch (failure: Exception) {

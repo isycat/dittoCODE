@@ -244,7 +244,7 @@ internal object GradleSync {
                 ide.scripts + scriptModels.map { it.file }
             ).distinct().sorted()
         val buildCode = (included + listOfNotNull(root.resolve("buildSrc").takeIf { it.isDirectory() }?.toString())).distinct().sorted()
-        return GradleModel(root.toString(), BuildFiles.fingerprint(buildFiles, buildCode), buildFiles, buildCode, ide.sourceSets, scriptModels, ide.failures, ide.made)
+        return GradleModel(root.toString(), BuildFiles.fingerprint(buildFiles, buildCode), buildFiles, buildCode, ide.sourceSets, scriptModels, ide.failures, ide.made, ide.included)
     }
 
     /**
