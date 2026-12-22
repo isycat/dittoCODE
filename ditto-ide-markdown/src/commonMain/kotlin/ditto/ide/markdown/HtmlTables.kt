@@ -147,6 +147,7 @@ internal object HtmlTables {
             at = tag.range.last + 1
         }
         text(collapsed.length)
+        Emojis.split(paragraph, null)
         return paragraph
     }
 }

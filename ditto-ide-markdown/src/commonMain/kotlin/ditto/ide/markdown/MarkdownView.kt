@@ -1955,6 +1955,16 @@ private class InlineBuilder(
                     stands(start, node.label.length + 2, from, to)
                 }
             }
+            is Emoji -> {
+                val from = startOf(node)
+                val to = endOf(node)
+                if (shows(node) && from != null && to != null) markup(from, to)
+                else {
+                    val start = length
+                    append(node.characters)
+                    stands(start, node.characters.length, from, to)
+                }
+            }
             is HtmlInline -> if (shows(node)) markup(startOf(node) ?: 0, endOf(node) ?: 0) else html(node)
             else -> children(node).forEach { inline(it) }
         }
