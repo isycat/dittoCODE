@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream
 import ditto.gradle.fileServices
 import java.nio.file.Files
 import java.net.URI
@@ -593,6 +594,14 @@ val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
         group = "distribution"
         from(nativeImage)
         into(layout.buildDirectory.dir("package-native"))
+        // The class cache is refused over a jar's modified time here too (nativeImage).
+        val image = nativeImage.map { it.destinationDir }
+        doLast {
+            val from = image.get()
+            from.walkTopDown().filter { it.isFile }.forEach { source ->
+                Files.setLastModifiedTime(destinationDir.resolve(source.relativeTo(from).path).toPath(), Files.getLastModifiedTime(source.toPath()))
+            }
+        }
     }
 } else {
     singleFileTask(
@@ -604,4 +613,63 @@ val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
         ideSplash.map { layout.buildDirectory.dir("splash").get() },
         icon = dittoCodeIcons.map { layout.buildDirectory.file("icons/dittocode.ico").get() },
     )
+}
+
+/** Runs the program the smoke test starts, kept with the task for the configuration cache. */
+interface SmokeExec {
+    @get:javax.inject.Inject val operations: ExecOperations
+}
+
+/**
+ * The shipped program's smoke test: build/package-native's one file, as the person starts it, opens a Kotlin and a
+ * Markdown file of a scratch project, with a home of its own, off the screen. It must draw, open each file and end by
+ * itself, leave no crash report, and its JVM part must analyse the Kotlin (the marks it keeps in the project).
+ */
+val smokeIdeNative by tasks.registering {
+    description = "Runs the program that ships: it opens a Kotlin and a Markdown file, off the screen."
+    group = "verification"
+    dependsOn(singleIdeNative)
+    val os = System.getProperty("os.name")
+    onlyIf("a package for another system does not run here") { ditto.gradle.Packaging.TARGET_OS == os }
+    val windows = os.startsWith("Windows")
+    val mac = os.startsWith("Mac")
+    val program = layout.buildDirectory.file("package-native/" + if (mac) "ditto-ide.app/Contents/MacOS/ditto-ide" else ditto.gradle.Packaging.program("ditto-ide"))
+    val scratch = temporaryDir
+    val display = ditto.gradle.HeadlessDisplay.of(gradle)
+    usesService(display)
+    val tool = files(configurations.named("packagingTool"))
+    val execs = objects.newInstance<SmokeExec>().operations
+    doLast {
+        val desktop = ditto.gradle.ClassArchive.desktopProgram(tool.files, scratch.resolve("desktop"))
+        for ((name, text) in listOf("Main.kt" to "fun twice(x: Int) = x * 2\n\nfun main() = println(twice(21))\n", "Notes.md" to "# Notes\n\nSome **bold** text.\n")) {
+            val root = scratch.resolve(name.substringBefore('.')).apply { deleteRecursively(); mkdirs() }
+            val home = root.resolve("home").apply { mkdirs() }
+            val file = root.resolve("project/src/$name").apply { parentFile.mkdirs(); writeText(text) }
+            // A project of its own, not this repository's build, which its marks are kept beside. Its JVM asks Gradle for
+            // nothing (GradleBuilds.reads), which would leave a Gradle process and its downloads behind.
+            root.resolve("project/settings.gradle.kts").writeText("rootProject.name = \"smoke\"\n")
+            val said = ByteArrayOutputStream()
+            val started = System.nanoTime()
+            val ended = execs.exec {
+                commandLine(listOfNotNull(desktop?.absolutePath, program.get().asFile.absolutePath, "--timed", "--quit-after", if (name.endsWith(".kt")) "45" else "10", file.absolutePath))
+                environment("HOME", home.absolutePath)
+                environment("USERPROFILE", home.absolutePath)
+                environment("JAVA_TOOL_OPTIONS", "-Dditto.ide.gradle.read=false")
+                display.get().display()?.let { environment("DISPLAY", it) }
+                standardOutput = said
+                errorOutput = said
+                isIgnoreExitValue = true
+            }
+            val log = said.toString().trim()
+            println("$name: ended with ${ended.exitValue} after ${(System.nanoTime() - started) / 1_000_000_000} s\n$log")
+            val kept = home.walkTopDown().filter { it.isFile }.toList()
+            check(ended.exitValue == 0) { "the program ended with ${ended.exitValue}" }
+            check("AOT cache" !in log) { "its JVM refused the class cache it ships with" }
+            check("first frame composed" in log) { "the program drew no frame" }
+            check(kept.any { it.name.startsWith("recent-files") && name in it.readText() }) { "$name did not open; it kept ${kept.map { it.relativeTo(home) }}" }
+            val crashes = root.walkTopDown().filter { it.isFile && (it.extension == "dmp" || it.name.startsWith("hs_err") || "crash" in it.parentFile.name) }.toList()
+            check(crashes.isEmpty()) { "it left crash reports: $crashes" }
+            if (name.endsWith(".kt")) check(root.resolve("project").walkTopDown().any { it.isFile && "kotlin-marks" in it.path }) { "its JVM part did not analyse $name; the project holds ${root.resolve("project").walkTopDown().filter { it.isFile }.toList()}" }
+        }
+    }
 }

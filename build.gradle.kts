@@ -85,6 +85,11 @@ val testRuns = gradle.sharedServices.registerIfAbsent("testRuns", TestRuns::clas
 
 subprojects {
     tasks.withType<AbstractTestTask>().configureEach { usesService(testRuns) }
+    // The browser's tests, where a module says nothing of its own (its karma.config.d), wait as long as a busy machine takes.
+    val karma = rootDir.resolve("karma.config.d")
+    if (!file("karma.config.d").isDirectory) tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
+        onTestFrameworkSet { (this as? org.jetbrains.kotlin.gradle.targets.js.testing.karma.KotlinKarma)?.useConfigDirectory(karma) }
+    }
 
     // Every library module publishes to https://repo.isycat.com (or /private) from the publish workflow: a program embeds
     // the IDE by taking com.isycat:ditto-ide-module.
