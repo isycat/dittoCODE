@@ -14,6 +14,8 @@ actual object ProjectBuilds {
 
     actual val revision: Long get() = GradleBuilds.revision
 
+    actual suspend fun javaContext(file: FilePath): String? = JavaContexts.of(file.path)
+
     // Else what the build could not resolve, read with the rest of it: its code is analysed without it.
     actual fun failureOf(dir: FilePath): String? = failureOf(dir.path)
 
@@ -37,4 +39,6 @@ class JvmBuildModels : BuildModels {
     override suspend fun codeRoots(): Map<String, Boolean> = GradleBuilds.codeRoots().mapKeys { it.key.toString() }
 
     override suspend fun failureOf(dir: String): String? = ProjectBuilds.failureOf(java.nio.file.Path.of(dir))
+
+    override suspend fun javaContext(file: String): String = JavaContexts.of(java.nio.file.Path.of(file))
 }

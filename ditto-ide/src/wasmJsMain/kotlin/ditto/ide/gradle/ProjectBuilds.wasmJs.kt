@@ -7,5 +7,6 @@ actual object ProjectBuilds {
     actual fun codeRootOf(dir: FilePath): CodeRoot? = null
     actual fun opened(dir: FilePath) = Unit
     actual val revision: Long = 0L
+    actual suspend fun javaContext(file: FilePath): String? = null
     actual fun failureOf(dir: FilePath): String? = null
 }

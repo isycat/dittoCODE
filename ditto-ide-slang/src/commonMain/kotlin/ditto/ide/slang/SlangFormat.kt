@@ -3,6 +3,7 @@
 // (Apache License 2.0 WITH LLVM-exception, by the Slang authors). Notices: ditto/ide/licenses/THIRD-PARTY.txt.
 package ditto.ide.slang
 
+import ditto.ide.code.findClangFormat
 import ditto.ide.Disk
 import ditto.ide.code.CodeFormat
 import ditto.ide.code.FormatterNames
@@ -83,16 +84,7 @@ object SlangFormat : CodeFormat.Formatter {
      * carries, `ditto.ide.slangc`); else, as the Slang extension's slangd finds it from VS Code's extensions directory, the
      * clang-format of VS Code's C/C++ extension (the last `ms-vscode.cpptools-*` directory by name). Null where none is.
      */
-    fun tool(): String? {
-        val name = if (Disk.windows) "clang-format.exe" else "clang-format"
-        val onPath = Disk.environment("PATH").orEmpty().split(Disk.pathSeparator).asSequence().filter { it.isNotEmpty() }.map { FilePath.of(it).resolve(name) }
-        val besideSlang = sequenceOf(Disk.property("ditto.ide.slangc")).filterNotNull().mapNotNull { FilePath.of(it).parent?.resolve(name) }
-        val extensions = Disk.environment("VSCODE_EXTENSIONS")?.let(FilePath::of) ?: Disk.home.resolve(".vscode/extensions")
-        val inExtensions = sequence {
-            yieldAll(Disk.list(extensions).filter { "ms-vscode.cpptools-" in it.name }.sortedByDescending { it.name.lowercase() }.map { it.resolve("LLVM/bin/$name") })
-        }
-        return (onPath + besideSlang + inExtensions).firstOrNull { Disk.isFile(it) }?.let(Programs::systemPath)
-    }
+    fun tool(): String? = findClangFormat(Disk.property("ditto.ide.slangc")?.let(FilePath::of)?.parent)
 
     /** Whether no `.clang-format` (or `_clang_format`) is in the directory of [file] or any above it (`shouldUseFallbackStyle`). */
     private fun useFallbackStyle(file: FilePath): Boolean =

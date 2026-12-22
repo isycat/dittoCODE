@@ -81,7 +81,8 @@ class GradleBuildsTest {
         // A library with its sources beside it, as Maven publishes one (her BaseNPC, from mavenLocal).
         val npc = libraryWithSources("libs/npc-1.jar", "acme.npc", "BaseNpc")
         write("app/build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies {\n    implementation(project(\":lib\"))\n" +
-            "    implementation(files(\"${jar("kotlin-stdlib-")}\", \"${jar("annotations-")}\", \"${npc.toString().replace('\\', '/')}\"))\n}\n")
+            "    implementation(files(\"${jar("kotlin-stdlib-")}\", \"${jar("annotations-")}\", \"${npc.toString().replace('\\', '/')}\"))\n}\n" +
+            "tasks.compileJava { options.release = 21; options.compilerArgs.add(\"--add-exports=java.base/sun.nio.ch=ALL-UNNAMED\") }\n")
         write("lib/src/acme/lib/Rules.kt", "package acme.lib\n\nobject Rules {\n    const val NAME = \"rules\"\n}\n\ninternal object Hidden\n")
         val code = write("app/src/acme/app/Use.kt", "package acme.app\n\nimport acme.lib.Rules\nimport acme.npc.BaseNpc\nimport org.jetbrains.annotations.NotNull\n\n@NotNull\nfun name(): String = Rules.NAME\n\nfun npc(): BaseNpc = BaseNpc()\n")
         val root = build.toRealPath()
@@ -100,6 +101,13 @@ class GradleBuildsTest {
         assertEquals(CodeRoot.SOURCE, GradleBuilds.codeRootOf(root.resolve("app/src")), "main's directory holds its code")
         assertEquals(CodeRoot.TEST, GradleBuilds.codeRootOf(root.resolve("app/src/test/java")), "test's, which its Test task runs, holds tests")
 
+        // What Java's analysis compiles the app's Java with (IDE-144): its class path, the Java of the project it uses, the
+        // release and arguments its compile task has.
+        assertEquals(21 to listOf("--add-exports=java.base/sun.nio.ch=ALL-UNNAMED"), set.javaRelease to set.javaArgs)
+        val compiled = JavaContexts.of(root.resolve("app/src/acme/app/Tool.java"))
+        assertTrue("\"full\":true" in compiled && "\"release\":21" in compiled && "lib/src" in compiled.replace("\\\\", "/"), compiled)
+        // A Java file the build names nowhere is not known: only its syntax is checked.
+        assertTrue("\"full\":false" in JavaContexts.of(root.resolve("app/scratch/Tool.java")))
         // The app's code resolves the library's annotation and the other project's object, with no directory named for it.
         assertEquals(emptyList(), errorsIn(app, code.toFile().readText()))
         // Going to a definition (Ctrl+click, Ctrl+Enter) from the import and from code reaches the other project's object.

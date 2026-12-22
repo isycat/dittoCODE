@@ -36,6 +36,9 @@ internal object IdeModelText {
         val made = ArrayList<GradleModel.Made>()
         /** Whether it compiles tests (a `tests` line). */
         var tests = false
+        /** The Java version and arguments its Java is compiled with (a `javac` line). */
+        var javaRelease = 0
+        var javaArgs = emptyList<String>()
         /** Its Kotlin/Native or wasm target, as the `target` line gives it. */
         var target: GradleModel.Platform? = null
         val jvm: Boolean get() = platform == "jvm" || platform == "androidJvm"
@@ -79,6 +82,10 @@ internal object IdeModelText {
                 "argument" -> compilation()?.arguments?.add(fields[3])
                 "make" -> compilation()?.made?.add(GradleModel.Made(fields[3], fields.getOrElse(4) { "" }))
                 "tests" -> compilation()?.tests = true
+                "javac" -> compilation()?.let {
+                    it.javaRelease = fields.getOrElse(3) { "" }.toIntOrNull() ?: 0
+                    it.javaArgs = fields.getOrElse(4) { "" }.split('\u001F').filter(String::isNotEmpty)
+                }
                 "target" -> compilation()?.target = GradleModel.Platform(fields[3], fields.getOrElse(4) { "" }, fields.getOrElse(5) { "" })
                 "failure" -> failures += "${fields[1]} ${fields[2]}: ${fields.getOrElse(3) { "" }}"
             }
@@ -131,6 +138,8 @@ internal object IdeModelText {
                 test = project.compilations.values.filter { set.name in it.sets }.all { it.tests },
                 makes = compilation.makes.distinct(),
                 arguments = compilation.arguments,
+                javaRelease = compilation.javaRelease,
+                javaArgs = compilation.javaArgs,
             )
         }
         return Read(sets, projects.values.flatMap { it.scripts }, failures, byTasks.values.toList(), included.values.toList())
