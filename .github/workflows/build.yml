@@ -16,8 +16,22 @@ on:
             - "LICENSE"
 
 jobs:
+    # In parts, each on a machine of its own, side by side: one job held the native links, the JVM's test processes and the
+    # compilers at once, more than its 16 GB, and took their time one after another.
     build:
-        runs-on: ubuntu-latest
+        name: ${{ matrix.system }} ${{ matrix.part }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    # The JVM's unit and integration tests, every module's checks, and every target's compile.
+                    - { os: ubuntu-latest, system: linux, part: jvm, tasks: 'productFree build integrationTest -Pditto.part=jvm' }
+                    # The native target's tests; its program is linked where it is packaged.
+                    - { os: ubuntu-latest, system: linux, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableLinuxX64' }
+                    # The program as it ships, one file, with its JVM part's first start (its class cache).
+                    - { os: ubuntu-latest, system: linux, part: package, tasks: ':ditto-ide-app:singleIdeNative' }
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 40
         permissions:
             contents: read
         steps:
@@ -42,17 +56,19 @@ jobs:
               run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
 
             - name: Build and test
-              run: ./gradlew productFree build integrationTest
+              shell: bash
+              run: ./gradlew ${{ matrix.tasks }} -Pditto.system=${{ matrix.system }}
 
             - name: Failed tests' output
               if: failure()
-              run: for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; ls -R */build/crashes 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200
+              shell: bash
+              run: shopt -s nullglob; for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; ls -R */build/crashes 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200 || true
 
             - name: Test reports
               if: failure()
               uses: actions/upload-artifact@v4
               with:
-                  name: test-reports
+                  name: test-reports-${{ matrix.system }}-${{ matrix.part }}
                   path: |
                       */build/test-results
                       */build/crashes
