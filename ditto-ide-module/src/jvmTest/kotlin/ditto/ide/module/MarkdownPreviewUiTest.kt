@@ -302,7 +302,7 @@ class MarkdownPreviewUiTest {
 
     @Test
     fun aRightClickOnAMisspelledWordOffersItsSuggestionsAndAddAndIgnoreInLiveAndSource() = runComposeUiTest {
-        scratch.resolve("menu.md").writeText("A teh wrnog line of prose.\n")
+        scratch.resolve("menu.md").writeText("teh wrnog line of prose.\n")
         val tab = host.opened("menu.md")
         val editor = tab.document.editor
         toolkit.ui.spell.SpellChecking.use(object : toolkit.ui.spell.SpellChecker {
@@ -314,8 +314,8 @@ class MarkdownPreviewUiTest {
         try {
             setContent { EditorTheme { tab.Content(Modifier) } }
             waitForIdle()
-            // Where the word lies, as the pictures show: Live's text starts at x 52 and Source's at 62, the first line.
-            for ((mode, x, y) in listOf(Triple(MarkdownMode.LIVE, 72f, 61f), Triple(MarkdownMode.SOURCE, 86f, 44f))) {
+            // On the first word, as the pictures show: Live's text starts at x 32 and Source's at 62, whatever the system's fonts are wide.
+            for ((mode, x, y) in listOf(Triple(MarkdownMode.LIVE, 42f, 61f), Triple(MarkdownMode.SOURCE, 72f, 44f))) {
                 tab.document.markdownMode = mode
                 waitForIdle()
                 // Right-clicked until the checker has read the text (it does so once typing rests), when the menu opens.
@@ -340,10 +340,10 @@ class MarkdownPreviewUiTest {
                 }
                 onNodeWithText("the").performMouseInput { click() }
                 waitForIdle()
-                assertEquals("A the wrnog line of prose.\n", editor.text, "$mode: the suggestion replaced the word")
+                assertEquals("the wrnog line of prose.\n", editor.text, "$mode: the suggestion replaced the word")
                 editor.undo.undo()
                 waitForIdle()
-                assertEquals("A teh wrnog line of prose.\n", editor.text, "$mode: one undo")
+                assertEquals("teh wrnog line of prose.\n", editor.text, "$mode: one undo")
             }
         } finally {
             toolkit.ui.spell.SpellChecking.use(null)
