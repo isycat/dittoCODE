@@ -56,6 +56,11 @@ allprojects {
     }
 }
 
+// Kotlin's two yarn installs, the build's own (kotlinWasmNpmInstall) and its tools' (kotlinWasmToolingSetup), share yarn's
+// one-per-machine lock (--mutex network). Yarn 1.22's install that waits on it can stop, exit 0, without installing, and
+// kotlinWasmStoreYarnLock then finds no yarn.lock, as on Windows' runner. So the two never run at once, as in the host's build.
+tasks.matching { it.name == "kotlinWasmToolingSetup" }.configureEach { mustRunAfter("kotlinWasmNpmInstall") }
+
 /** The standalone program (its common code and native main, its JVM app), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */
 val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app", "ditto-kotl-demo")
 
