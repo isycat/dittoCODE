@@ -28,13 +28,13 @@ class KotlinUsesTest {
     """.trimIndent() + "\n"
 
     /** Where each use of the name at [at] (a text of Use.kt) lies, as "File.kt:text@offset". */
-    private fun uses(at: String, bag: String = this.bag, use: String = this.use): List<String>? = runBlocking {
+    private fun uses(at: String, bag: String = this.bag, use: String = this.use, past: Int = 0): List<String>? = runBlocking {
         val sources = Files.createTempDirectory("ditto-uses")
         try {
             sources.resolve("Bag.kt").toFile().writeText(bag)
             val file = sources.resolve("Use.kt")
             file.toFile().writeText(use)
-            val found = KotlinColouring.uses(file, use, use.indexOf(at), sources, emptyMap()) ?: return@runBlocking null
+            val found = KotlinColouring.uses(file, use, use.indexOf(at) + past, sources, emptyMap()) ?: return@runBlocking null
             found.byFile.entries.sortedBy { it.key.fileName.toString() }.flatMap { (path, ranges) ->
                 val text = if (path.fileName.toString() == "Bag.kt") bag else use
                 ranges.map { "${path.fileName}:${text.substring(it.first, it.last + 1)}@${it.first}" }
@@ -63,6 +63,8 @@ class KotlinUsesTest {
         val total = Regex("""\btotal\b""").findAll(use).map { "Use.kt:total@${it.range.first}" }.toList()
         assertEquals(3, total.size)
         assertEquals(total, uses("total"))
+        assertEquals(total, uses("total +", past = "total".length), "the caret just after the name is on it")
+        assertNull(uses("total +", past = "total ".length), "on the sign it is on no name of the module's")
         assertNull(uses("size"), "a library's declaration is not the module's to rename")
     }
 

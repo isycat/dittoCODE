@@ -295,6 +295,8 @@ class KotlinColouringTest {
                 assertEquals(sources.resolve("Bag.kt").toAbsolutePath().normalize() to declared.indexOf("Bag("), toBag.file to toBag.offset)
                 val toItems = KotlinColouring.definition(document, file, text, text.indexOf("items") + 1, sources, emptyMap())!!
                 assertEquals(declared.indexOf("items"), toItems.offset)
+                val afterItems = KotlinColouring.definition(document, file, text, text.indexOf("items") + "items".length, sources, emptyMap())!!
+                assertEquals(declared.indexOf("items"), afterItems.offset, "the caret just after the name is on it")
                 val toParameter = KotlinColouring.definition(document, file, text, text.indexOf("bag.items"), sources, emptyMap())!!
                 assertEquals(file.toAbsolutePath().normalize() to text.indexOf("bag:"), toParameter.file to toParameter.offset)
             } finally {

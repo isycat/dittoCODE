@@ -29,8 +29,8 @@ class GoToImplementationTest {
         sources.toFile().deleteRecursively()
     }
 
-    private fun listed(at: String): List<String>? = runBlocking {
-        ditto.ide.code.kotlin.JvmKotlinAnalyses().implementations(sources.resolve("Shape.kt").toString(), shape, shape.indexOf(at), sources.toString(), emptyList())?.listed()?.let { found ->
+    private fun listed(at: String, past: Int = 0): List<String>? = runBlocking {
+        ditto.ide.code.kotlin.JvmKotlinAnalyses().implementations(sources.resolve("Shape.kt").toString(), shape, shape.indexOf(at) + past, sources.toString(), emptyList())?.listed()?.let { found ->
             val state = FindUsagesState({ sources.filePath }, { null })
             assertTrue(state.showImplementations(found))
             assertTrue(state.implementations)
@@ -52,6 +52,7 @@ class GoToImplementationTest {
             listOf("Shapes.kt 4: override fun area(): Double = side * side", "Shapes.kt 8: override fun area(): Double = 3.14 * r * r"),
             listed("area"),
         )
+        assertEquals(listed("area"), listed("area", past = "area".length), "the caret just after the name is on it")
     }
 
     @Test
