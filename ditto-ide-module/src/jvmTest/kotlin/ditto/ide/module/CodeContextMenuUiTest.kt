@@ -2,6 +2,8 @@ package ditto.ide.module
 
 import ditto.ide.CODE_KEYS
 import ditto.ide.CODE_COMMANDS
+import ditto.ide.code.COMMAND_KEY
+import ditto.ide.code.keysHere
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
@@ -73,7 +75,7 @@ class CodeContextMenuUiTest {
             waitForIdle()
             for (row in listOf("Cut", "Copy", "Paste", "Select All")) assertTrue(onAllNodesWithText(row).fetchSemanticsNodes().isNotEmpty(), "$mode: $row is in the menu")
             // The keys come from the keymap.
-            for (keys in listOf("Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A")) assertTrue(onAllNodesWithText(keys).fetchSemanticsNodes().isNotEmpty(), "$mode: $keys is shown")
+            for (keys in listOf("Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A")) assertTrue(onAllNodesWithText(keysHere(keys)).fetchSemanticsNodes().isNotEmpty(), "$mode: $keys is shown")
             assertTrue(onAllNodesWithText("Go to Definition").fetchSemanticsNodes().isEmpty(), "$mode: nothing to go to in prose")
             System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->
                 java.io.File(directory).mkdirs()
@@ -142,7 +144,7 @@ class CodeContextMenuUiTest {
         waitForIdle()
         assertEquals(2, editor.primary.caret.line, "the click is on the declaration's line: ${editor.primary.caret}")
         assertTrue(editor.primary.caret.column in 4..7, "and on its name: ${editor.primary.caret}")
-        assertTrue(onAllNodesWithText("Alt+F7").fetchSemanticsNodes().isNotEmpty(), "Find Usages shows its keys, as the keymap has them")
+        assertTrue(onAllNodesWithText(keysHere("Alt+F7")).fetchSemanticsNodes().isNotEmpty(), "Find Usages shows its keys, as the keymap has them")
         onNodeWithText("Find Usages").performMouseInput { click() }
         // The uses are found off the interface's thread, where a machine's first Kotlin analysis takes its time.
         val listed = runCatching { waitUntil(timeoutMillis = 120_000) { onAllNodesWithText("Usages of use").fetchSemanticsNodes().isNotEmpty() } }
@@ -180,27 +182,27 @@ class CodeContextMenuUiTest {
         }
         fun selectWord() = editor.selectOne(ditto.ide.code.Place(0, 0), ditto.ide.code.Place(0, 4))
         // The defaults: Ctrl+A, Ctrl+C, Ctrl+Insert, Ctrl+X.
-        press(Key.CtrlLeft, Key.A)
+        press(COMMAND_KEY, Key.A)
         assertEquals(editor.buffer.end, editor.primary.end, "Ctrl+A selects all")
         selectWord()
-        press(Key.CtrlLeft, Key.C)
+        press(COMMAND_KEY, Key.C)
         assertEquals("some", editor.clipboard.text, "Ctrl+C copies")
         editor.clipboard.text = null
-        press(Key.CtrlLeft, Key.Insert)
+        press(COMMAND_KEY, Key.Insert)
         assertEquals("some", editor.clipboard.text, "Ctrl+Insert copies, as IntelliJ's")
         // Copy given Ctrl+J: Ctrl+C and Ctrl+Insert no longer copy, Ctrl+J does.
         val copy = tab.keyActions.first { it.id == ditto.ide.code.CodeEditor.COPY && it.context == CODE_KEYS }
         host.documents.settings.keymap.assign(copy, toolkit.appshell.keys.KeyChord(java.awt.event.KeyEvent.VK_J, control = true), tab.keyActions)
         editor.clipboard.text = null
-        press(Key.CtrlLeft, Key.C)
-        press(Key.CtrlLeft, Key.Insert)
+        press(COMMAND_KEY, Key.C)
+        press(COMMAND_KEY, Key.Insert)
         assertEquals(null, editor.clipboard.text, "the keys taken from Copy no longer copy")
-        press(Key.CtrlLeft, Key.J)
+        press(COMMAND_KEY, Key.J)
         assertEquals("some", editor.clipboard.text, "Ctrl+J copies")
         // Cut left with no key: Ctrl+X neither cuts nor types.
         host.documents.settings.keymap.clear(tab.keyActions.first { it.id == ditto.ide.code.CodeEditor.CUT && it.context == CODE_KEYS })
         val before = editor.text
-        press(Key.CtrlLeft, Key.X)
+        press(COMMAND_KEY, Key.X)
         press(Key.ShiftLeft, Key.Delete)
         assertEquals(before, editor.text, "a cut with no key is not run")
         assertEquals(ditto.ide.code.Place(0, 4), editor.primary.end)

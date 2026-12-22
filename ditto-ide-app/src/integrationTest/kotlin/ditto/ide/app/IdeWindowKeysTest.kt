@@ -115,7 +115,7 @@ class IdeWindowKeysTest {
     fun ctrlNOnAFreshLaunchMakesANewFile() {
         withIde(null) { state, canvas ->
             assertEquals(null, state.front, "the start shows")
-            onAwt { canvas.press(KeyEvent.VK_N, InputEvent.CTRL_DOWN_MASK) }
+            onAwt { canvas.press(KeyEvent.VK_N, ditto.ide.code.COMMAND_MASK) }
             waitFor("a new file in front") { state.front?.untitled == true }
             assertEquals("Untitled-1", state.front?.title)
         }
@@ -164,14 +164,14 @@ class IdeWindowKeysTest {
             onAwt { canvas.click(700, 300) }
             Thread.sleep(300)
             onAwt { document.editor.selectOne(ditto.ide.code.Place(1, 0)) }
-            onAwt { canvas.press(KeyEvent.VK_1, InputEvent.CTRL_DOWN_MASK) }
+            onAwt { canvas.press(KeyEvent.VK_1, ditto.ide.code.COMMAND_MASK) }
             waitFor("Ctrl+1 heard by the text") { document.editor.text == "A game\n# Snow\n" }
             // Quick search open, a word typed into its field, then Ctrl+1 there: the field's key, never the text's.
             onAwt { canvas.press(KeyEvent.VK_SPACE, InputEvent.ALT_DOWN_MASK, ' ') }
             Thread.sleep(300)
             onAwt { "snow".forEach { canvas.press(KeyEvent.getExtendedKeyCodeForChar(it.code), 0, it) } }
             Thread.sleep(300)
-            onAwt { canvas.press(KeyEvent.VK_1, InputEvent.CTRL_DOWN_MASK) }
+            onAwt { canvas.press(KeyEvent.VK_1, ditto.ide.code.COMMAND_MASK) }
             Thread.sleep(300)
             assertEquals("A game\n# Snow\n", onAwt { document.editor.text }, "Ctrl+1 typed in quick search changed the text behind it")
         }

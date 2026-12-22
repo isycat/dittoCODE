@@ -83,7 +83,7 @@ class MarkdownPreviewUiTest {
         val ids = tab.keyActions.map { it.id }
         assertTrue(listOf("bold", "italic", "link", "heading-1", "task", "strikethrough", "code", "paragraph").all { it in ids }, "the formatting actions: $ids")
         val bold = tab.keyActions.first { it.id == "bold" && it.context == MARKDOWN_KEYS }
-        val ctrlB = java.awt.event.KeyEvent(object : java.awt.Component() {}, java.awt.event.KeyEvent.KEY_PRESSED, 0L, java.awt.event.InputEvent.CTRL_DOWN_MASK, java.awt.event.KeyEvent.VK_B, 'b')
+        val ctrlB = java.awt.event.KeyEvent(object : java.awt.Component() {}, java.awt.event.KeyEvent.KEY_PRESSED, 0L, ditto.ide.code.COMMAND_MASK, java.awt.event.KeyEvent.VK_B, 'b')
         assertTrue(host.documents.documentContext.runs(bold, toolkit.appshell.keys.KeyChord.of(ctrlB)!!), "Ctrl+B is bold until the person chooses another key")
         // On the selection, as one undo step.
         val editor = tab.document.editor
@@ -121,19 +121,19 @@ class MarkdownPreviewUiTest {
                 javax.imageio.ImageIO.write(onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureToImage().toAwtImage(), "png", java.io.File(directory, "markdown-selection-bar-$mode.png"))
             }
             // Each button runs its action, its tooltip naming its keys.
-            onNodeWithContentDescription("Bold (Ctrl+B)").performClick()
+            onNodeWithContentDescription("Bold (${ditto.ide.code.keysHere("Ctrl+B")})").performClick()
             waitForIdle()
             assertTrue("**Some**" in editor.text, "$mode: ${editor.text}")
-            onNodeWithContentDescription("Bold (Ctrl+B)").performClick()
+            onNodeWithContentDescription("Bold (${ditto.ide.code.keysHere("Ctrl+B")})").performClick()
             waitForIdle()
             assertTrue("**Some**" !in editor.text, "$mode: the second press takes it off")
             // Underline, and the two menus: text size and list.
             editor.selectOne(editor.buffer.placeOf(at), editor.buffer.placeOf(at + 4))
             waitForIdle()
-            onNodeWithContentDescription("Underline (Ctrl+U)").performClick()
+            onNodeWithContentDescription("Underline (${ditto.ide.code.keysHere("Ctrl+U")})").performClick()
             waitForIdle()
             assertTrue("<u>Some</u>" in editor.text, "$mode: ${editor.text}")
-            onNodeWithContentDescription("Underline (Ctrl+U)").performClick()
+            onNodeWithContentDescription("Underline (${ditto.ide.code.keysHere("Ctrl+U")})").performClick()
             waitForIdle()
             editor.selectOne(editor.buffer.placeOf(at), editor.buffer.placeOf(at + 4))
             waitForIdle()
@@ -180,8 +180,8 @@ class MarkdownPreviewUiTest {
         waitForIdle()
         waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Some bold text.").fetchSemanticsNodes().isNotEmpty() }
         val original = editor.text
-        val ctrl = listOf(Key.CtrlLeft)
-        val ctrlShift = listOf(Key.CtrlLeft, Key.ShiftLeft)
+        val ctrl = listOf(ditto.ide.code.COMMAND_KEY)
+        val ctrlShift = listOf(ditto.ide.code.COMMAND_KEY, Key.ShiftLeft)
         val alt = listOf(Key.AltLeft)
         // Held modifiers, the key, and what "Some" comes to.
         val cases = listOf(
