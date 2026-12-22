@@ -182,8 +182,12 @@ from the archive and 12,690 from jars.
 - Usage counts take in the tests, the projects and the other platforms' code that can use a file (before 12-22 evening,
   only its own source set, so they were too low). The first count of a file many projects use is slow for it; the counts
   kept with an unchanged file show at once meanwhile.
-- Start to analysed: Java 25's AOT cache, which keeps the JVM's profiles of a training run (JEP 515), measured 8.9 s
-  against 11.3 s on the same build in a trial; the IDE runs on Java 21 today.
+- Start to analysed is mostly the JVM compiling the Kotlin compiler as it runs: 28 to 50 s of processor time in a first
+  analysis of 7 to 14 s. On 4 cores in the cloud (12-22), a file never opened, the JVM part alone: a small module's
+  file 9.6 s to 7.6 s with its module's files read side by side and the class cache trained on a large file (both with
+  the cache and the 1 GB starting heap); a large file of a large module about 13.5 s to 12.6 s. The whole native
+  program with a plugin installed: 22 s to 16 s with the class cache in use. Gradle waiting for the first analysis takes
+  about 5 s more off (measured without the cache: 17 to 20 s to 13 to 15 s). Not yet timed on Windows or macOS.
 - Typing before the JVM has compiled the editor's code: p99 46 ms over the first keys, against VS Code's 32 ms. The
   same AOT cache would start it compiled; the frame drawing the whole window is the other part.
 - IntelliJ's column, once its agreement is accepted.
