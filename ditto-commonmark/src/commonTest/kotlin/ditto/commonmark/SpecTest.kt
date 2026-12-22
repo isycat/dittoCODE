@@ -10,6 +10,7 @@ import ditto.commonmark.parser.IncludeSourceSpans
 import ditto.commonmark.parser.Parser
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
@@ -69,6 +70,7 @@ fun expectedDumps(dumpFile: String): Map<Int, String> {
 
 fun checkAgainst(specFile: String, dumpFile: String, parse: (String) -> String) {
     val examples = specExamples(testResource(specFile))
+    assertTrue(examples.isNotEmpty(), "examples in $specFile")
     val expected = expectedDumps(dumpFile)
     assertEquals(examples.size, expected.size, "examples in $specFile and trees in $dumpFile")
     val failed = examples.filter { parse(it.markdown) != expected[it.number] }

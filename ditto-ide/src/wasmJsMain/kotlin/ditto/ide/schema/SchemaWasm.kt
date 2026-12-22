@@ -1,6 +1,6 @@
-package ditto.ide.schema
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 
-private var nextId = 1
+package ditto.ide.schema
 
 private class WasmIdentityMap<K : Any, V : Any> : IdentityMap<K, V> {
     private val entries = ArrayList<Pair<K, V>>()
@@ -23,7 +23,11 @@ private class WasmIdentitySet<T : Any> : IdentitySet<T> {
     override fun clear() = items.clear()
 }
 
-internal actual fun identityHashOf(value: Any): Int = nextId++
+// An id for each object, the same each time it is asked for, kept by JavaScript as long as the object lives.
+@JsFun("(() => { const ids = new WeakMap(); let next = 1; return (value) => { let id = ids.get(value); if (id === undefined) ids.set(value, id = next++); return id; }; })()")
+private external fun identityOf(value: JsReference<Any>): Int
+
+internal actual fun identityHashOf(value: Any): Int = identityOf(value.toJsReference())
 internal actual fun <K : Any, V : Any> identityMap(): IdentityMap<K, V> = WasmIdentityMap()
 internal actual fun <T : Any> identitySet(): IdentitySet<T> = WasmIdentitySet()
 internal actual fun isStackOverflow(failure: Throwable): Boolean = false

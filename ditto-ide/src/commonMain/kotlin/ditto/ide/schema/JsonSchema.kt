@@ -277,7 +277,17 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
 
         private val checking = HashSet<Visit>()
 
-        fun check(schema: JsonElement, place: Place, instance: JsonElement, path: List<Any>, scope: List<JsonElement>): Result {
+        /** A schema to check an instance by, at the instance's [path], within the resources of [scope]. */
+        private inner class Step(val schema: JsonElement, val place: Place, val instance: JsonElement, val path: List<Any>, val scope: List<JsonElement>)
+
+        // Schemas within schemas, each step kept on the heap and not on the stack: natively a value nested about 250 deep
+        // took more than a thread's 8 MB (a debug build, 12-22), which ends the program.
+        private val steps = DeepRecursiveFunction<Step, Result> { next -> checkStep(next.schema, next.place, next.instance, next.path, next.scope) }
+
+        fun check(schema: JsonElement, place: Place, instance: JsonElement, path: List<Any>, scope: List<JsonElement>): Result =
+            steps(Step(schema, place, instance, path, scope))
+
+        private suspend fun DeepRecursiveScope<Step, Result>.checkStep(schema: JsonElement, place: Place, instance: JsonElement, path: List<Any>, scope: List<JsonElement>): Result {
             if (schema is JsonPrimitive && schema.booleanOrNull() != null) {
                 // `true` evaluates nothing: only keywords give annotations.
                 return if (schema.booleanOrNull() == true) Result(emptyList())
@@ -301,7 +311,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
             }
         }
 
-        private fun checkObject(s: JsonObject, place: Place, instance: JsonElement, path: List<Any>, scope: List<JsonElement>): Result {
+        private suspend fun DeepRecursiveScope<Step, Result>.checkObject(s: JsonObject, place: Place, instance: JsonElement, path: List<Any>, scope: List<JsonElement>): Result {
             val d = place.dialect.release
             val validates = place.resource !in withoutValidation
             val errors = ArrayList<SchemaError>()
@@ -319,13 +329,14 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                 errors += result.errors
                 if (result.valid) absorb(result)
             }
-            fun sub(key: String, at: JsonElement, value: JsonElement, where: List<Any>) = check(at, places[at] ?: place, value, where, scope)
+            suspend fun DeepRecursiveScope<Step, Result>.sub(at: JsonElement, value: JsonElement, where: List<Any>): Result =
+                callRecursive(Step(at, places[at] ?: place, value, where, scope))
 
             // References.
             s.string("\$ref")?.let { ref ->
                 val resolved = resolve(place.base, ref.ifEmpty { "#" }) ?: return@let errors.add(unreadable(path, "\$ref", ref))
                 val (target, targetPlace) = target(resolved) ?: return@let errors.add(SchemaError(path, "\$ref", "The schema $resolved cannot be found."))
-                take(check(target, targetPlace, instance, path, scope))
+                take(callRecursive(Step(target, targetPlace, instance, path, scope)))
                 if (d <= 7) return Result(errors, properties, items, allItems, contained)
             }
             if (d == 2019) s.string("\$recursiveRef")?.let { ref ->
@@ -338,7 +349,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                         targetPlace = places[outer] ?: targetPlace
                     }
                 }
-                take(check(target, targetPlace, instance, path, scope))
+                take(callRecursive(Step(target, targetPlace, instance, path, scope)))
             }
             if (d >= 2020) s.string("\$dynamicRef")?.let { ref ->
                 val resolved = resolve(place.base, ref) ?: return@let errors.add(unreadable(path, "\$dynamicRef", ref))
@@ -353,7 +364,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                         break
                     }
                 }
-                take(check(target, targetPlace, instance, path, scope))
+                take(callRecursive(Step(target, targetPlace, instance, path, scope)))
             }
 
             // Any instance.
@@ -365,15 +376,15 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                 if (values.none { same(it, instance) }) errors += SchemaError(path, "enum", "Value is not accepted. Valid values: ${values.joinToString(", ") { it.toString() }}.")
             }
             if (validates && d >= 6) s["const"]?.let { value -> if (!same(value, instance)) errors += SchemaError(path, "const", "Value must be $value.") }
-            (s["allOf"] as? JsonArray)?.forEach { take(sub("allOf", it, instance, path)) }
+            (s["allOf"] as? JsonArray)?.forEach { take(sub(it, instance, path)) }
             (s["anyOf"] as? JsonArray)?.let { branches ->
-                val results = branches.map { sub("anyOf", it, instance, path) }
+                val results = branches.map { sub(it, instance, path) }
                 val valid = results.filter { it.valid }
                 if (valid.isEmpty()) errors += best(results, path, "anyOf", "Matches none of the allowed schemas.")
                 valid.forEach(::absorb)
             }
             (s["oneOf"] as? JsonArray)?.let { branches ->
-                val results = branches.map { sub("oneOf", it, instance, path) }
+                val results = branches.map { sub(it, instance, path) }
                 val valid = results.filter { it.valid }
                 when {
                     valid.isEmpty() -> errors += best(results, path, "oneOf", "Matches none of the allowed schemas.")
@@ -381,13 +392,13 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                     else -> absorb(valid.single())
                 }
             }
-            s["not"]?.let { if (sub("not", it, instance, path).valid) errors += SchemaError(path, "not", "Matches a schema that is not allowed.") }
+            s["not"]?.let { if (sub(it, instance, path).valid) errors += SchemaError(path, "not", "Matches a schema that is not allowed.") }
             if (d >= 7) s["if"]?.let { condition ->
-                val tested = sub("if", condition, instance, path)
+                val tested = sub(condition, instance, path)
                 if (tested.valid) {
                     absorb(tested)
-                    s["then"]?.let { take(sub("then", it, instance, path)) }
-                } else s["else"]?.let { take(sub("else", it, instance, path)) }
+                    s["then"]?.let { take(sub(it, instance, path)) }
+                } else s["else"]?.let { take(sub(it, instance, path)) }
             }
 
             when (instance) {
@@ -399,35 +410,35 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                     val patterns = s["patternProperties"] as? JsonObject
                     for ((key, value) in instance) {
                         var matched = false
-                        props?.get(key)?.let { matched = true; properties += key; errors += sub("properties", it, value, path + key).errors }
+                        props?.get(key)?.let { matched = true; properties += key; errors += sub(it, value, path + key).errors }
                         patterns?.forEach { (pattern, schema) ->
                             val found = Patterns.find(pattern, key)
                             if (found == Found.UNREADABLE || found == Found.ENDLESS) errors += patternError(path + key, "patternProperties", pattern, found)
-                            if (found == Found.YES) { matched = true; properties += key; errors += sub("patternProperties", schema, value, path + key).errors }
+                            if (found == Found.YES) { matched = true; properties += key; errors += sub(schema, value, path + key).errors }
                         }
                         if (!matched) s["additionalProperties"]?.let { extra ->
                             properties += key
                             if (extra is JsonPrimitive && extra.booleanOrNull() == false) errors += SchemaError(path + key, "additionalProperties", "Property $key is not allowed.")
-                            else errors += sub("additionalProperties", extra, value, path + key).errors
+                            else errors += sub(extra, value, path + key).errors
                         }
                     }
                     if (d >= 6) s["propertyNames"]?.let { names ->
-                        for (key in instance.keys) sub("propertyNames", names, JsonPrimitive(key), path + key).errors.firstOrNull()?.let { errors += SchemaError(path + key, "propertyNames", "Property name $key is not allowed: ${it.message}") }
+                        for (key in instance.keys) sub(names, JsonPrimitive(key), path + key).errors.firstOrNull()?.let { errors += SchemaError(path + key, "propertyNames", "Property name $key is not allowed: ${it.message}") }
                     }
                     (s["dependencies"] as? JsonObject)?.takeIf { d <= 7 }?.forEach { (key, dependency) ->
                         if (key !in instance) return@forEach
                         if (dependency is JsonArray) dependency.forEach { needed -> (needed as? JsonPrimitive)?.content?.let { if (it !in instance) errors += SchemaError(path, "dependencies", "Object is missing property $it required by property $key.") } }
-                        else take(sub("dependencies", dependency, instance, path))
+                        else take(sub(dependency, instance, path))
                     }
                     if (d >= 2019) {
                         if (validates) (s["dependentRequired"] as? JsonObject)?.forEach { (key, needed) ->
                             if (key in instance) (needed as? JsonArray)?.forEach { n -> (n as? JsonPrimitive)?.content?.let { if (it !in instance) errors += SchemaError(path, "dependentRequired", "Object is missing property $it required by property $key.") } }
                         }
-                        (s["dependentSchemas"] as? JsonObject)?.forEach { (key, dependency) -> if (key in instance) take(sub("dependentSchemas", dependency, instance, path)) }
+                        (s["dependentSchemas"] as? JsonObject)?.forEach { (key, dependency) -> if (key in instance) take(sub(dependency, instance, path)) }
                         s["unevaluatedProperties"]?.let { rest ->
                             for ((key, value) in instance) {
                                 if (key in properties) continue
-                                val result = sub("unevaluatedProperties", rest, value, path + key)
+                                val result = sub(rest, value, path + key)
                                 if (result.valid) properties += key
                                 else if (rest is JsonPrimitive && rest.booleanOrNull() == false) errors += SchemaError(path + key, "unevaluatedProperties", "Property $key is not allowed.")
                                 else errors += result.errors
@@ -445,7 +456,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                     }
                     val prefix = if (d >= 2020) s["prefixItems"] as? JsonArray else s["items"] as? JsonArray
                     prefix?.let {
-                        for (i in 0 until minOf(it.size, instance.size)) errors += sub("items", it[i], instance[i], path + i).errors
+                        for (i in 0 until minOf(it.size, instance.size)) errors += sub(it[i], instance[i], path + i).errors
                         items = maxOf(items, minOf(it.size, instance.size))
                     }
                     val rest = if (d >= 2020) s["items"] else if (s["items"] is JsonArray) s["additionalItems"] else s["items"]
@@ -453,12 +464,12 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                         val from = prefix?.size ?: 0
                         for (i in from until instance.size) {
                             if (schema is JsonPrimitive && schema.booleanOrNull() == false) errors += SchemaError(path + i, "items", "Array has too many items. Expected ${from} or fewer.")
-                            else errors += sub("items", schema, instance[i], path + i).errors
+                            else errors += sub(schema, instance[i], path + i).errors
                         }
                         if (from < instance.size || prefix == null) allItems = true
                     }
                     if (d >= 6) s["contains"]?.let { schema ->
-                        val matching = instance.indices.filter { sub("contains", schema, instance[it], path + it).valid }
+                        val matching = instance.indices.filter { sub(schema, instance[it], path + it).valid }
                         val min = if (d >= 2019) (s["minContains"] as? JsonPrimitive)?.long() ?: 1 else 1
                         val max = if (d >= 2019) (s["maxContains"] as? JsonPrimitive)?.long() else null
                         if (matching.size < min) errors += SchemaError(path, "contains", if (min == 1L) "Array does not contain a required item." else "Array has fewer than $min of the required items.")
@@ -469,7 +480,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                         if (!allItems) for (i in items until instance.size) {
                             if (i in contained) continue
                             if (schema is JsonPrimitive && schema.booleanOrNull() == false) errors += SchemaError(path + i, "unevaluatedItems", "Item $i is not allowed.")
-                            else errors += sub("unevaluatedItems", schema, instance[i], path + i).errors
+                            else errors += sub(schema, instance[i], path + i).errors
                         }
                         allItems = true
                     }
@@ -481,7 +492,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
                     if (validates) (s["minLength"] as? JsonPrimitive)?.long()?.let { if (length < it) errors += SchemaError(path, "minLength", "String is shorter than the minimum length of $it.") }
                     if (validates) (s["pattern"] as? JsonPrimitive)?.content?.let {
                         when (val found = Patterns.find(it, text)) {
-                            Found.YES -> {}
+                            Found.YES, Found.UNKNOWN -> {}
                             Found.NO -> errors += SchemaError(path, "pattern", "String does not match the pattern of \"$it\".")
                             else -> errors += patternError(path, "pattern", it, found)
                         }
@@ -533,7 +544,7 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
     private fun unreadable(path: List<Any>, keyword: String, ref: String) = SchemaError(path, keyword, "The reference \"$ref\" is no URI.")
 
     companion object {
-        /** Checks nested deeper than this (an instance this deep, or references taking no step into it) stop: the thread's stack bounds them. */
+        /** Checks nested deeper than this (an instance this deep, or references taking no step into it) stop. */
         private const val MAX_DEPTH = 300
 
         private const val URI_CHARS = "-._~:/?#[]@!$&'()*+,;="
@@ -614,8 +625,11 @@ internal fun same(a: JsonElement, b: JsonElement): Boolean = when {
     else -> false
 }
 
-/** What a pattern made of a string: matched, not matched, or no answer (a pattern Java's engine cannot read, or one that took too many steps). */
-internal enum class Found { YES, NO, UNREADABLE, ENDLESS }
+/**
+ * What a pattern made of a string: matched, not matched, or no answer: a pattern the engine cannot read, one that took too
+ * many steps, or one naming a Unicode script where the platform knows none.
+ */
+internal enum class Found { YES, NO, UNREADABLE, ENDLESS, UNKNOWN }
 
 /**
  * ECMA-262 patterns, as JSON Schema's are, translated to Java's regular expressions where the two differ, each
@@ -640,7 +654,7 @@ internal object Patterns {
 
     /** Whether [pattern] matches somewhere in [text]. */
     fun find(pattern: String, text: String): Found {
-        val regex = compiled(pattern).getOrNull() ?: return Found.UNREADABLE
+        val regex = compiled(pattern).getOrElse { return if (it is ScriptsUnknown) Found.UNKNOWN else Found.UNREADABLE }
         return try {
             if (regex.containsMatchIn(Counted(text, STEPS * (text.length + 1)))) Found.YES else Found.NO
         } catch (_: TooManySteps) {
@@ -653,6 +667,12 @@ internal object Patterns {
     }
 
     private class TooManySteps : RuntimeException()
+
+    /** A pattern naming a Unicode script, where the platform's engine has none ([readsScripts]). */
+    private class ScriptsUnknown : IllegalArgumentException()
+
+    /** Whether this platform's engine reads Unicode's scripts: Java's does, Kotlin's own (native, a browser) does not. */
+    private val readsScripts = runCatching { Regex("\\p{sc=Latin}") }.isSuccess
 
     /** [text], counting the engine's reads of it. */
     private class Counted(private val text: String, private var left: Long) : CharSequence {
@@ -687,10 +707,17 @@ internal object Patterns {
         val (key, value) = name.indexOf('=').let { if (it < 0) null to name else name.substring(0, it) to name.substring(it + 1) }
         return when (key) {
             null -> CATEGORIES[value] ?: value.takeIf { it in SHORT } ?: "Is$value"
-            "General_Category", "gc" -> (CATEGORIES[value] ?: value.takeIf { it in SHORT })?.let { "gc=$it" }
-            "Script", "sc" -> "sc=$value"
+            "General_Category", "gc" -> (CATEGORIES[value] ?: value.takeIf { it in SHORT })
+            "Script", "sc" -> if (readsScripts) "sc=$value" else throw ScriptsUnknown()
             else -> null
         }
+    }
+
+    /** The character of code point [hex], `\u{...}`'s, as `\uXXXX` or beyond those as itself: every platform's engine reads both. */
+    private fun character(hex: String): String {
+        val cp = hex.toIntOrNull(16)?.takeIf { it in 0..0x10FFFF } ?: throw IllegalArgumentException("\\u{$hex}")
+        if (cp <= 0xFFFF) return "\\u" + cp.toString(16).padStart(4, '0')
+        return charArrayOf((0xD800 + ((cp - 0x10000) shr 10)).toChar(), (0xDC00 + ((cp - 0x10000) and 0x3FF)).toChar()).concatToString()
     }
 
     /**
@@ -719,7 +746,7 @@ internal object Patterns {
                         'u' -> if (i < pattern.length && pattern[i] == '{') {
                             val end = pattern.indexOf('}', i)
                             if (end < 0) throw IllegalArgumentException("\\u{ without its end")
-                            out.append("\\x{").append(pattern, i + 1, end).append('}')
+                            out.append(character(pattern.substring(i + 1, end)))
                             i = end + 1
                         } else out.append("\\u")
                         else -> out.append('\\').append(e)

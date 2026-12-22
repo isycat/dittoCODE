@@ -7,7 +7,7 @@ kotlin {
     jvmToolchain(21)
     jvm()
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs { browser { testTask { enabled = false } } }
+    wasmJs { browser() }
     linuxX64()
     mingwX64()
     macosArm64()
@@ -24,6 +24,9 @@ kotlin {
         }
     }
 }
+
+// Skia's wasm runtime beside the browser tests' bundle, which Compose's code imports there.
+ditto.gradle.WasmSkiko.add(project, libs.versions.skiko.get())
 
 tasks.withType<Test>().configureEach {
     systemProperty("ditto.ide.vscode.read", "false")

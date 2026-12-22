@@ -9,7 +9,7 @@ kotlin {
     jvmToolchain(21)
     jvm()
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs { browser { testTask { enabled = false } } }
+    wasmJs { browser() }
     macosArm64()
     linuxX64()
     mingwX64()

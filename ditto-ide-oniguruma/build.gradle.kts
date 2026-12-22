@@ -33,11 +33,23 @@ kotlin {
     jvmToolchain(21)
     jvm()
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs { browser { testTask { enabled = false } } }
+    wasmJs { browser() }
     listOf(linuxX64(), mingwX64(), macosArm64()).forEach { target -> oniguruma(target) }
+
+    // The browser has no Oniguruma: its tests run on the desktop's targets.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("desktop") {
+                withJvm()
+                group("native") { withNative() }
+            }
+        }
+    }
+
     sourceSets {
         jvmMain.dependencies { implementation(libs.chicory.runtime) }
-        commonTest.dependencies { implementation(kotlin("test")) }
+        getByName("desktopTest").dependencies { implementation(kotlin("test")) }
     }
 }
 

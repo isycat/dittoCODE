@@ -14,7 +14,6 @@ kotlin {
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
     wasmJs {
         browser {
-            testTask { enabled = false }
             commonWebpackConfig {
                 outputFileName = "kotl-demo.js"
             }

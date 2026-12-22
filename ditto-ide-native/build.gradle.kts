@@ -70,17 +70,29 @@ kotlin {
     jvmToolchain(21)
     jvm()
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs { browser { testTask { enabled = false } } }
+    wasmJs { browser() }
     linked(linuxX64(), "x86_64-unknown-linux-gnu")
     linked(mingwX64(), "x86_64-pc-windows-gnu")
     linked(macosArm64(), "aarch64-apple-darwin")
+
+    // The browser has no Rust library: its tests run on the desktop's targets.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("desktop") {
+                withJvm()
+                group("native") { withNative() }
+            }
+        }
+    }
+
     sourceSets {
         jvmMain {
             resources.srcDir(if (prebuilt != null) files(prebuilt) else files(nativeLibrary))
             // Where the library loads from.
             dependencies { implementation(libs.toolkit.libraries) }
         }
-        commonTest.dependencies { implementation(kotlin("test")) }
+        getByName("desktopTest").dependencies { implementation(kotlin("test")) }
     }
 }
 

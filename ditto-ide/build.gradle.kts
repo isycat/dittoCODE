@@ -21,7 +21,7 @@ kotlin {
     jvmToolchain(21)
     jvm()
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs { browser { testTask { enabled = false } } }
+    wasmJs { browser() }
     linuxX64()
     mingwX64()
     macosArm64()
@@ -102,17 +102,10 @@ kotlin {
             implementation(libs.ktlint.ruleset.standard)
             runtimeOnly(libs.slf4j.nop)
         }
-        getByName("desktopTest").dependencies {
+        commonTest.dependencies {
             implementation(kotlin("test"))
-        }
-        nativeTest.dependencies {
-            // DeepNestingNativeTest checks folding and outlines together.
-            implementation(project(":ditto-ide-json"))
-        }
-        jvmTest.dependencies {
-            // The off-screen scene code views are tested in, which the IDE module and the program test with too.
-            implementation(project(":ditto-ide-testing"))
-            // Language modules for the editor's tests of spelling, typing and colours.
+            implementation(libs.kotlinx.coroutines.test)
+            // Language modules for the editor's tests of spelling, typing, folding and colours.
             implementation(project(":ditto-ide-kotlin"))
             implementation(project(":ditto-ide-rust"))
             implementation(project(":ditto-ide-json"))
@@ -121,9 +114,12 @@ kotlin {
             implementation(project(":ditto-ide-csv"))
             implementation(project(":ditto-ide-markdown"))
             implementation(project(":ditto-ide-slang"))
+        }
+        jvmTest.dependencies {
+            // The off-screen scene code views are tested in, which the IDE module and the program test with too.
+            implementation(project(":ditto-ide-testing"))
             // The bridge's JVM end, which the native tests' JVM runs Kotlin's analysis behind.
             implementation(libs.editor.module.bridge)
-            implementation(kotlin("test"))
             implementation(libs.compose.ui.test)
             runtimeOnly(libs.skiko.windows)
             runtimeOnly(libs.skiko.linux)
@@ -132,6 +128,9 @@ kotlin {
         }
     }
 }
+
+// Skia's wasm runtime beside the browser tests' bundle, which Compose's code imports there.
+ditto.gradle.WasmSkiko.add(project, libs.versions.skiko.get())
 
 /** Gradle's service for running programs, for a task that runs one only where what it makes is not kept already. */
 interface JdkNamesExec {

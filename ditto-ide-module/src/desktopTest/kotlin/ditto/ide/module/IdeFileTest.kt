@@ -1,0 +1,43 @@
+package ditto.ide.module
+
+import com.isycat.editormodule.extension.SaveOutcome
+import ditto.ide.Disk
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** A text file opened in a host on the editor-module API as a code document, typed in, saved and closed, on the JVM and natively. */
+class IdeFileTest {
+    private val scratch = Scratch("ide-module")
+    private val host = DirectoryHost(scratch.dir)
+
+    @AfterTest
+    fun cleanUp() {
+        host.close()
+        scratch.delete()
+    }
+
+    @Test
+    fun aTextFileOpensAsCodeAndSaves() {
+        val file = scratch.file("Bag.kt", "class Bag\n")
+        host.open(file)
+        val tab = host.documents.front as IdeTab
+        assertEquals("Bag.kt", tab.title)
+        assertEquals("class Bag\n", tab.text)
+        assertTrue(tab.type(tab.text.length, 0, "val x = 1\n"), "typed as a person types")
+        assertTrue(tab.dirty)
+        assertEquals(SaveOutcome.Saved, awaited { tab.saveAndWait() })
+        assertEquals("class Bag\nval x = 1\n", Disk.text(file))
+        host.documents.close(tab)
+        assertNull(host.documents.front, "closed")
+    }
+
+    @Test
+    fun openingMissingFileReportsFileNotFoundInsteadOfUnsupportedKind() {
+        host.open(scratch.dir.resolve("no-such-dir/missing.kt"))
+        assertNull(host.documents.front)
+        assertEquals("missing.kt does not open: file not found", host.documents.problem)
+    }
+}
