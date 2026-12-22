@@ -71,6 +71,8 @@ kotlin {
         getByName("desktopMain").dependencies {
             // The system's file dialogs, on desktop targets (a theme imported from a file).
             implementation(libs.toolkit.dialogs)
+            // The breadcrumbs a crash report shows (OpenTrail).
+            implementation(libs.toolkit.crash)
         }
         nativeMain.dependencies {
             // Kotlin's analysis in the JVM the program starts inside itself (KotlinAnalyses).
