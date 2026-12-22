@@ -49,7 +49,7 @@ object InterfaceInline {
         val callee = call.calleeExpression as? KtNameReferenceExpression ?: return no("no call of a function is written there")
         val name = callee.getReferencedName()
         val function = ((resolved.references[callee] as? FirNamedFunctionSymbol)?.source as? KtPsiSourceElement)?.psi as? KtNamedFunction
-            ?: return no("$name is not written in the game's code")
+            ?: return no("$name is not written in the project's code")
         if (call.parent !is KtBlockExpression) return no("the call is not on a line of its own inside braces")
         val body = function.bodyExpression ?: return no("$name does nothing")
         val statements = if (body is KtBlockExpression) body.statements else listOf(body)
