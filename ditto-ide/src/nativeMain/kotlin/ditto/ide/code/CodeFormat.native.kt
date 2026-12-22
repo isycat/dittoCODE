@@ -10,7 +10,7 @@ private val formatters = SharedMap<Language, JvmFormatter>()
 // The names of the formatters that have actually run, so a JVM part that has formatted nothing is not told of `.editorconfig`.
 private val formatted = SharedSet<String>()
 
-// ktlint, rustfmt, clang-format and Taplo run in the JVM the program starts inside itself, as the JVM program runs them.
+// ktlint runs in the JVM the program starts inside itself, as the JVM program runs it.
 // The JVM is never booted just to look up or register a formatter: only when formatting or warming runs.
 actual fun jvmFormatter(language: Language, name: String): CodeFormat.Formatter? {
     if (!ditto.ide.jvmPart.carried) return null

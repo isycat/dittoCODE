@@ -24,7 +24,7 @@ class RustAnalyzerFormatConformanceTest {
     fun rustFormatsAsRustAnalyzerFormatsIt() {
         val kept = Path.of(System.getProperty("user.dir")).resolve("src/jvmTest/resources/conformance/rust-analyzer/format.json.gz")
         val dump = Json.parseToJsonElement(GZIPInputStream(Files.newInputStream(kept)).use { it.readAllBytes().decodeToString() }).jsonObject
-        val rustfmt = RustFormat.tool("rustfmt")
+        val rustfmt = Programs.tool("rustfmt")
         val version = runCatching { ProcessBuilder(rustfmt, "--version").start().inputStream.readAllBytes().decodeToString().trim() }.getOrNull()
         Assumptions.assumeTrue(version == dump.getValue("rustfmt").jsonPrimitive.content, "needs ${dump.getValue("rustfmt").jsonPrimitive.content}, found $version")
         val root = Files.createTempDirectory("ra-format")

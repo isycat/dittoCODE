@@ -12,17 +12,28 @@ import toolkit.shell.ChildProcess
  * The tools a language's analysis runs as a terminal in its directory would run them (Cargo, rust-analyzer, rustfmt),
  * found as rust-analyzer finds them ([tool]), run to their end ([run]).
  */
-internal object Programs {
+object Programs {
     /** What a run gave: its exit code and what it wrote to its output and its errors. */
     class Ran(val exit: Int, val out: String, val err: String)
 
+    /** Why a program gave nothing: it could not start, or it was ended for taking too long. */
+    class Failed(message: String, val timedOut: Boolean) : Exception(message)
+
+    /** [ran], null where the program gave nothing. */
+    fun run(command: List<String>, directory: FilePath?, environment: Map<String, String> = emptyMap(), input: ByteArray? = null, timeoutMillis: Long = 30_000): Ran? =
+        try {
+            ran(command, directory, environment, input, timeoutMillis)
+        } catch (_: Failed) {
+            null
+        }
+
     /**
      * Runs [command] in [directory] with [environment] over the program's own, [input] on its standard input, and waits
-     * for it to end, at most [timeoutMillis]; null where it could not start or did not end in time (it is then ended).
+     * for it to end, at most [timeoutMillis]; [Failed] where it could not start or did not end in time (it is then ended).
      * Blocks: off the interface's thread.
      */
-    fun run(command: List<String>, directory: FilePath?, environment: Map<String, String> = emptyMap(), input: ByteArray? = null, timeoutMillis: Long = 30_000): Ran? {
-        val process = ChildProcess.start(command, directory, environment) ?: return null
+    fun ran(command: List<String>, directory: FilePath?, environment: Map<String, String> = emptyMap(), input: ByteArray? = null, timeoutMillis: Long = 30_000): Ran {
+        val process = ChildProcess.start(command, directory, environment) ?: throw Failed("${command.firstOrNull()} could not be started", timedOut = false)
         try {
             return ditto.ide.runBlockingDesktop {
                 coroutineScope {
@@ -30,15 +41,18 @@ internal object Programs {
                     val written = async(ditto.ide.ioDispatcher) { if (input != null) process.write(input); process.closeInput() }
                     val out = async(ditto.ide.ioDispatcher) { readAll(process::read) }
                     val err = async(ditto.ide.ioDispatcher) { readAll(process::readErrors) }
-                    val exit = withTimeoutOrNull(timeoutMillis) { async(ditto.ide.ioDispatcher) { process.waitFor() }.await() }
+                    // Waited for outside the timeout, which would otherwise wait for the wait itself.
+                    val ended = async(ditto.ide.ioDispatcher) { process.waitFor() }
+                    val exit = withTimeoutOrNull(timeoutMillis) { ended.await() }
                     if (exit == null) {
                         // Ending it closes its pipes, which ends the reads.
                         process.end()
-                        process.waitFor()
+                        ended.await()
                     }
                     written.await()
                     val ran = Ran(exit ?: -1, out.await(), err.await())
-                    ran.takeIf { exit != null }
+                    if (exit == null) throw Failed("${command.first()} took over ${timeoutMillis / 1000} seconds", timedOut = true)
+                    ran
                 }
             }
         } catch (stopped: Throwable) {
@@ -90,9 +104,15 @@ internal object Programs {
     /** [file], or it with the system's executable extension, where either is a file; as the system writes paths. */
     private fun probe(file: FilePath): String? {
         val found = sequenceOf(file).plus(if (Disk.windows) sequenceOf(FilePath.of(file.text + ".exe"), FilePath.of(file.text + ".cmd")) else emptySequence()).firstOrNull { Disk.isFile(it) }
-        return found?.let { if (Disk.windows) it.text.replace('/', '\\') else it.text }
+        return found?.let(::systemPath)
     }
+
+    /** [file] as the system writes paths, for a program's arguments: with `\\` on Windows. */
+    fun systemPath(file: FilePath): String = if (Disk.windows) file.text.replace('/', '\\') else file.text
 }
+
+/** Whether this system's build starts programs ([Programs]): every one but the browser's. */
+expect val startsPrograms: Boolean
 
 /**
  * [file] as a `file:` URI in ASCII, as Java's URI.toASCIIString writes it (`file:///D:/a%20b/%C3%BCn.rs`): every byte of

@@ -143,7 +143,7 @@ object RustResolutionCheck {
         val errorLog = Files.createTempFile("cargo-check", ".err")
         try {
             out.println("cargo check --workspace --all-targets")
-            val process = ProcessBuilder(RustFormat.tool("cargo"), "check", "--workspace", "--all-targets", "--message-format", "json")
+            val process = ProcessBuilder(ditto.ide.code.Programs.tool("cargo"), "check", "--workspace", "--all-targets", "--message-format", "json")
                 .directory(workspace.toFile()).redirectOutput(log.toFile()).redirectError(errorLog.toFile())
                 .apply { environment()["RUSTUP_AUTO_INSTALL"] = "0"; environment() += variables }.start()
             if (!process.waitFor(minutes, TimeUnit.MINUTES)) {

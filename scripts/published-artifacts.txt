@@ -157,4 +157,9 @@ ditto-commonmark-mingwx64
 ditto-commonmark-macosarm64
 ditto-commonmark-wasm-js
 ditto-ide-native
+ditto-ide-native-jvm
+ditto-ide-native-linuxx64
+ditto-ide-native-mingwx64
+ditto-ide-native-macosarm64
+ditto-ide-native-wasm-js
 ditto-ide-test-fixtures

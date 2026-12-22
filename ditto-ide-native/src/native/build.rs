@@ -1,5 +1,9 @@
-//! Compiles QuickJS (ditto-ide-quickjs's sources, as the native targets compile them) into the library, for script.rs.
+//! Compiles QuickJS (ditto-ide-quickjs's sources, as the native targets compile them) into the JVM's library, for script.rs.
 
+#[cfg(not(feature = "jvm"))]
+fn main() {}
+
+#[cfg(feature = "jvm")]
 fn main() {
     let sources = "../../../ditto-ide-quickjs/src/nativeInterop/quickjs";
     println!("cargo::rerun-if-changed={sources}");

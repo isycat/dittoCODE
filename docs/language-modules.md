@@ -90,7 +90,7 @@ language module reads it through the extension.
    done: `ditto-ide-markdown`; a program gives the editor its modules as it starts (`DittoLanguages`, `LanguageModule.install`).
    CSV and TSV done (IDE-162): `ditto-ide-csv` (package `ditto.ide.csv`), the table and its view with them.
    Slang done: `ditto-ide-slang` (package `ditto.ide.slang`), its index kept per set of documents (`DocumentsData`). A JVM
-   given no modules (the native program's JVM part, which formats Slang; a test) finds them on its class path
+   given no modules (the native program's JVM part; a test) finds them on its class path
    (`LanguageModules` in `META-INF/services`). Their TextMate grammars still sit with the editor's (`ditto/ide/grammars`):
    they move into their modules with the plugin layer (step 6), which gives a module's grammars to the registry.
 5. Images (IDE-146): `ditto-ide-images`, an editor module dittoCODE's program lists (a host embedding the code

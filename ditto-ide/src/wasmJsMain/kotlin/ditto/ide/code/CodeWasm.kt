@@ -33,6 +33,7 @@ internal actual val shaperUsesUtf8: Boolean = true
 actual val MatchGroup.span: IntRange get() = range
 
 internal actual fun maxHeapBytes(): Long = Long.MAX_VALUE
+actual val startsPrograms: Boolean get() = false
 actual fun jvmFormatter(language: Language, name: String): CodeFormat.Formatter? = null
 
 internal actual class WorkThread actual constructor(name: String) {

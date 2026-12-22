@@ -30,7 +30,7 @@ place in a Gradle build.
   reserved prefixes and names, two spellings of one alias), notations, a library's and plugin's keys, `version.ref`
   and bundle references, unknown sections, the format version. Ctrl+click and Go to Definition from a reference to its
   alias, Find Usages of an alias, completion of references, keys and sections.
-- Done: formatting by Taplo's own formatter (the taplo crate at its 2026-07-28 head, in ditto-ide-native), with the
+- Done: formatting by Taplo's own formatter (the taplo crate at its 2026-07-28 head, in ditto-ide-native, natively and on the JVM), with the
   editor's indent, then the nearest `.taplo.toml` / `taplo.toml` from the file's directory up: its `[formatting]` and
   each `[[rule]]` whose `include` and not `exclude` match, a rule with `keys` laid over the rest for those keys alone;
   a file its own `include` / `exclude` leaves out is not formatted. Results equal `taplo fmt`'s (`TomlFormatTest`).

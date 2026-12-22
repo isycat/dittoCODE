@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 class CompilerCheckedTest {
     @Test
     fun aCrateIsCleanOnlyWhileItCompiles() {
-        val cargo = RustFormat.tool("cargo")
+        val cargo = ditto.ide.code.Programs.tool("cargo")
         Assumptions.assumeTrue(runCatching { ProcessBuilder(cargo, "--version").start().waitFor() == 0 }.getOrDefault(false), "cargo")
         val dir = Files.createTempDirectory("rust-compiled")
         try {
@@ -60,7 +60,7 @@ class CompilerCheckedTest {
 
     @Test
     fun aCrateACheckNeverReachesIsNotReached() {
-        val cargo = RustFormat.tool("cargo")
+        val cargo = ditto.ide.code.Programs.tool("cargo")
         Assumptions.assumeTrue(runCatching { ProcessBuilder(cargo, "--version").start().waitFor() == 0 }.getOrDefault(false), "cargo")
         val dir = Files.createTempDirectory("rust-unreached")
         try {

@@ -71,11 +71,9 @@ class KotlinAnalysesBridgeTest {
     }
 
     @Test
-    fun kotlinAndRustFoldAsTheJvmFindsThem() = runBlocking {
+    fun kotlinFoldsAsTheJvmFindsIt() = runBlocking {
         val kotlin = "import a.B\nimport a.C\n\nfun f() {\n    g()\n}\n"
         assertTrue(folding.regions("kotlin", kotlin).any { kotlin.substring(it.start, it.end).startsWith("{") }, "the body folds")
-        val rust = "fn f() {\n    g();\n}\n"
-        assertEquals(1, folding.regions("rust", rust).size)
         assertEquals(emptyList(), folding.regions("plaintext", "a\nb"))
     }
 

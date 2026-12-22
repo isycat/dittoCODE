@@ -1,7 +1,7 @@
 //! `ScriptEngine` on the JVM: QuickJS through dittoCODE's few calls over it (ditto_script.h, ditto-ide-quickjs), compiled into
 //! this library by build.rs.
 
-use crate::bytes;
+use crate::jni::bytes;
 use jni_sys::{JNIEnv, jbyte, jbyteArray, jclass, jint, jintArray, jlong, jsize};
 use std::ffi::{CString, c_char, c_int};
 

@@ -1,4 +1,5 @@
-//! The IDE's native library: Rust read as rust-analyzer reads it, for the JVM's code editors.
+//! The IDE's native library: Rust read as rust-analyzer reads it, for the code editors: called through JNI on the JVM
+//! ([jni]), through C on Kotlin/Native ([c]).
 //!
 //! Folding is rust-analyzer's own (`folding_ranges`, over its own parser), given as the lines a client that folds whole
 //! lines folds, as rust-analyzer's language server gives them to VS Code (`to_proto::folding_range` with
@@ -10,11 +11,15 @@
 // one kind at once, which the IDE does not have.
 #[allow(dead_code)]
 mod folding_ranges;
+#[cfg(not(feature = "jvm"))]
+mod c;
+#[cfg(feature = "jvm")]
+mod jni;
 mod node_ext;
+#[cfg(feature = "jvm")]
 mod script;
 pub mod toml_format;
 
-use jni_sys::{JNIEnv, jbyte, jbyteArray, jclass, jint, jintArray, jsize};
 use std::path::Path;
 use syntax::{Edition, SourceFile, TextRange, TextSize};
 
@@ -42,97 +47,54 @@ pub fn line_folds(text: &str) -> Vec<(u32, u32)> {
 /// The parse's stack: rust-analyzer's own threads' size.
 const PARSE_STACK: usize = 8 * 1024 * 1024;
 
-/// `RustSyntax.lineFolds`: [line_folds] of the UTF-8 text given, as first and last lines one after another; null where
-/// the text is not UTF-8 or the folding failed.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_ditto_ide_code_rust_RustSyntax_lineFolds(env: *mut JNIEnv, _class: jclass, utf8: jbyteArray) -> jintArray {
-    unsafe {
-        let jni = &**env;
-        let length = (jni.v1_1.GetArrayLength)(env, utf8);
-        let mut bytes = vec![0u8; length as usize];
-        (jni.v1_1.GetByteArrayRegion)(env, utf8, 0, length, bytes.as_mut_ptr() as *mut jbyte);
-        let Ok(text) = String::from_utf8(bytes) else { return std::ptr::null_mut() };
-        // On a thread of its own with a large stack, as rust-analyzer parses: deeply nested code recurses deep, and a
-        // stack overflow would end the JVM, where a panic only fails this folding.
-        let folding = std::thread::Builder::new().stack_size(PARSE_STACK).spawn(move || line_folds(&text));
-        let Ok(Ok(folds)) = folding.map(|thread| thread.join()) else { return std::ptr::null_mut() };
-        let lines: Vec<jint> = folds.into_iter().flat_map(|(start, end)| [start as jint, end as jint]).collect();
-        let out = (jni.v1_1.NewIntArray)(env, lines.len() as jsize);
-        if !out.is_null() {
-            (jni.v1_1.SetIntArrayRegion)(env, out, 0, lines.len() as jsize, lines.as_ptr());
-        }
-        out
-    }
+/// [work] on a thread of its own with a large stack, as rust-analyzer parses: deeply nested code recurses deep, and a
+/// stack overflow would end the program, where a panic only fails this work (none).
+fn parsed<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    std::thread::Builder::new().stack_size(PARSE_STACK).spawn(work).ok()?.join().ok()
 }
 
-/// The bytes of [array]; none for a null one.
-unsafe fn bytes(env: *mut JNIEnv, array: jbyteArray) -> Option<Vec<u8>> {
-    unsafe {
-        if array.is_null() {
-            return None;
-        }
-        let jni = &**env;
-        let length = (jni.v1_1.GetArrayLength)(env, array);
-        let mut bytes = vec![0u8; length as usize];
-        (jni.v1_1.GetByteArrayRegion)(env, array, 0, length, bytes.as_mut_ptr() as *mut jbyte);
-        Some(bytes)
-    }
+/// [line_folds] of the UTF-8 [text], as first and last lines one after another; none where it is not UTF-8 or the
+/// folding failed.
+fn folds_answer(text: Vec<u8>) -> Option<Vec<i32>> {
+    let text = String::from_utf8(text).ok()?;
+    parsed(move || line_folds(&text).into_iter().flat_map(|(start, end)| [start as i32, end as i32]).collect())
 }
 
-/// `TomlFormat.taplo`: the UTF-8 text formatted by [toml_format::format], with the file's path, the indent, and the
-/// configuration's text and directory where there is one (null where not); the answer is `0` and the text formatted, or
-/// `1` and why it could not be; null where a text is not UTF-8 or the formatter failed.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_ditto_ide_toml_TomlFormat_taplo(
-    env: *mut JNIEnv, _class: jclass, text: jbyteArray, path: jbyteArray, indent: jbyteArray, config: jbyteArray, config_dir: jbyteArray,
-) -> jbyteArray {
-    unsafe {
-        let string = |array: jbyteArray| bytes(env, array).map(String::from_utf8);
-        let (Some(Ok(text)), Some(Ok(indent))) = (string(text), string(indent)) else { return std::ptr::null_mut() };
-        let path = match string(path) { Some(Ok(p)) => Some(p), None => None, Some(Err(_)) => return std::ptr::null_mut() };
-        let config = match (string(config), string(config_dir)) {
-            (Some(Ok(c)), Some(Ok(d))) => Some((c, d)),
-            (None, _) => None,
-            _ => return std::ptr::null_mut(),
-        };
-        let formatting = std::thread::Builder::new().stack_size(PARSE_STACK).spawn(move || {
-            toml_format::format(&text, path.as_deref().map(Path::new), &indent, config.as_ref().map(|(c, d)| (c.as_str(), Path::new(d.as_str()))))
-        });
-        let Ok(Ok(result)) = formatting.map(|thread| thread.join()) else { return std::ptr::null_mut() };
-        let answer = match result {
-            Ok(formatted) => [b"0".as_slice(), formatted.as_bytes()].concat(),
-            Err(why) => [b"1".as_slice(), why.as_bytes()].concat(),
-        };
-        let jni = &**env;
-        let out = (jni.v1_1.NewByteArray)(env, answer.len() as jsize);
-        if !out.is_null() {
-            (jni.v1_1.SetByteArrayRegion)(env, out, 0, answer.len() as jsize, answer.as_ptr() as *const jbyte);
-        }
-        out
-    }
+/// The UTF-8 text formatted by [toml_format::format], with the file's path, the indent, and the configuration's text and
+/// directory where there is one; the answer is `0` and the text formatted, or `1` and why it could not be; none where a
+/// text is not UTF-8 or the formatter failed.
+fn format_answer(text: Vec<u8>, path: Option<Vec<u8>>, indent: Vec<u8>, config: Option<(Vec<u8>, Vec<u8>)>) -> Option<Vec<u8>> {
+    let text = String::from_utf8(text).ok()?;
+    let indent = String::from_utf8(indent).ok()?;
+    let path = path.map(String::from_utf8).transpose().ok()?;
+    let config = match config {
+        Some((config, dir)) => Some((String::from_utf8(config).ok()?, String::from_utf8(dir).ok()?)),
+        None => None,
+    };
+    let result = parsed(move || {
+        toml_format::format(&text, path.as_deref().map(Path::new), &indent, config.as_ref().map(|(c, d)| (c.as_str(), Path::new(d.as_str()))))
+    })?;
+    Some(match result {
+        Ok(formatted) => tagged(b'0', &formatted),
+        Err(why) => tagged(b'1', &why),
+    })
 }
 
 /// The schema a Taplo configuration (its text and directory) gives the file at [path], all UTF-8 (`toml_format::config_schema`):
-/// `n` none, `o` schemas off, `u` and a URL, `p` and a path, `e` and why the configuration could not be read; null where a text is not UTF-8.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_ditto_ide_toml_TomlFormat_schema(env: *mut JNIEnv, _class: jclass, path: jbyteArray, config: jbyteArray, config_dir: jbyteArray) -> jbyteArray {
-    unsafe {
-        let string = |array: jbyteArray| bytes(env, array).map(String::from_utf8);
-        let (Some(Ok(path)), Some(Ok(config)), Some(Ok(dir))) = (string(path), string(config), string(config_dir)) else { return std::ptr::null_mut() };
-        let reading = std::thread::Builder::new().stack_size(PARSE_STACK).spawn(move || toml_format::config_schema(Path::new(&path), &config, Path::new(&dir)));
-        let Ok(Ok(result)) = reading.map(|thread| thread.join()) else { return std::ptr::null_mut() };
-        let answer = match result {
-            Ok(toml_format::ConfigSchema::None) => b"n".to_vec(),
-            Ok(toml_format::ConfigSchema::Off) => b"o".to_vec(),
-            Ok(toml_format::ConfigSchema::Url(u)) => [b"u".as_slice(), u.as_bytes()].concat(),
-            Ok(toml_format::ConfigSchema::Path(p)) => [b"p".as_slice(), p.as_bytes()].concat(),
-            Err(why) => [b"e".as_slice(), why.as_bytes()].concat(),
-        };
-        let jni = &**env;
-        let out = (jni.v1_1.NewByteArray)(env, answer.len() as jsize);
-        if !out.is_null() {
-            (jni.v1_1.SetByteArrayRegion)(env, out, 0, answer.len() as jsize, answer.as_ptr() as *const jbyte);
-        }
-        out
-    }
+/// `n` none, `o` schemas off, `u` and a URL, `p` and a path, `e` and why the configuration could not be read; none where a text is not UTF-8.
+fn schema_answer(path: Vec<u8>, config: Vec<u8>, config_dir: Vec<u8>) -> Option<Vec<u8>> {
+    let path = String::from_utf8(path).ok()?;
+    let config = String::from_utf8(config).ok()?;
+    let dir = String::from_utf8(config_dir).ok()?;
+    Some(match parsed(move || toml_format::config_schema(Path::new(&path), &config, Path::new(&dir)))? {
+        Ok(toml_format::ConfigSchema::None) => b"n".to_vec(),
+        Ok(toml_format::ConfigSchema::Off) => b"o".to_vec(),
+        Ok(toml_format::ConfigSchema::Url(url)) => tagged(b'u', &url),
+        Ok(toml_format::ConfigSchema::Path(path)) => tagged(b'p', &path),
+        Err(why) => tagged(b'e', &why),
+    })
+}
+
+fn tagged(tag: u8, text: &str) -> Vec<u8> {
+    [&[tag], text.as_bytes()].concat()
 }

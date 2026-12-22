@@ -10,7 +10,7 @@ These rules apply to every change, by people and agents alike. Read this file be
   [editor module host](https://github.com/isycat/ditto-editor-module-host) embeds as its module.
 - Modules: `ditto-ide` (the code editors; multiplatform: common code in `commonMain` builds for the JVM and natively,
   the JVM-only parts in `jvmMain`, its tests in `jvmTest`), `ditto-ide-<language>` (a language module each, IDE-137: csv, markdown, slang, makefile, shell, go, java, c, cpp, typescript, html, css, mermaid), `ditto-ide-quickjs` (the JavaScript engine Mermaid runs in), `ditto-ide-images` (the image viewer, an editor module of dittoCODE's program, IDE-146), `ditto-ide-testing` (the off-screen scene tests share, published as
-  `com.isycat:ditto-ide-test-fixtures` for other programs' tests of their editors), `ditto-ide-native` (Rust's parser, built with Cargo), `ditto-ide-module` (the
+  `com.isycat:ditto-ide-test-fixtures` for other programs' tests of their editors), `ditto-ide-native` (Rust's parser and TOML's formatter, a crate built with Cargo: called through JNI on the JVM, linked into the native program), `ditto-ide-module` (the
   editor module), `ditto-ide-program` (the standalone dittoCODE's program, brand and start page in common code, and its
   native `main` on the host's native frame, linked as `ditto-ide`), `ditto-ide-program-library` (that program as the
   Windows library `ditto-ide.dll`, which the single-file launcher runs) and `ditto-ide-app` (the standalone dittoCODE on the
@@ -51,7 +51,7 @@ These rules apply to every change, by people and agents alike. Read this file be
 - Actions runs the Publish workflow (`.github/workflows/publish.yml`; its macOS and Windows parts are off until minutes exist, so it cannot complete now; publishing from the cloud is being set up). When it can run,: dispatch it with a version and the FULL commit
   SHA (`gh api -X POST repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev
   -f inputs[version]=<x.y.z> -f inputs[commit]=<sha>`). Tag pushes are refused from the cloud. The workflow builds
-  `ditto-ide-native` on each system and merges them into one jar.
+  `ditto-ide-native`'s JVM library on each system and merges them into one jar; its native targets build on the Mac with the rest.
 - Host programs embedding the IDE module raise their catalog to the new version once it is served
   (`https://repo.isycat.com/com/isycat/ditto-ide-module/maven-metadata.xml`).
 

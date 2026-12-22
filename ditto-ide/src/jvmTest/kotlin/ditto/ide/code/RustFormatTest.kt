@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
  * edition of the crate the file is in. Needs rustfmt (`rustup component add rustfmt`).
  */
 class RustFormatTest {
-    private fun assumeRustfmt() = Assumptions.assumeTrue(File(RustFormat.tool("rustfmt")).isFile, "needs rustfmt")
+    private fun assumeRustfmt() = Assumptions.assumeTrue(File(Programs.tool("rustfmt")).isFile, "needs rustfmt")
 
     private fun withDirectory(block: (Path) -> Unit) {
         val directory = Files.createTempDirectory("rustfmt")
@@ -42,13 +42,13 @@ class RustFormatTest {
             Files.writeString(directory.resolve("app/Cargo.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition.workspace = true\n")
             Files.writeString(app.resolve("main.rs"), "fn main() {}\n")
             val file = app.resolve("main.rs")
-            assertEquals("2021", RustFormat.edition(file))
+            assertEquals("2021", RustFormat.edition(file.filePath))
             // async fn reads in 2021, not in rustfmt's own 2015, which a file outside any crate is formatted as.
             val text = "async  fn go( ) {}\n"
             assertEquals("async fn go() {}\n", RustFormat.format(text, file.filePath, "    ").getOrThrow())
             val loose = Files.createDirectories(directory.resolve("../${directory.fileName}-loose")).resolve("go.rs")
             try {
-                assertEquals(null, RustFormat.edition(loose))
+                assertEquals(null, RustFormat.edition(loose.filePath))
                 val failure = RustFormat.format(text, loose.filePath, "    ").exceptionOrNull()
                 assertTrue(failure != null && RustFormat.reason(failure).startsWith("rustfmt could not read it"), failure?.let(RustFormat::reason))
             } finally {
@@ -57,7 +57,7 @@ class RustFormatTest {
             // A change to the manifest is read again.
             Files.writeString(directory.resolve("Cargo.toml"), "[workspace]\nmembers = [\"app\"]\nresolver = \"2\"\n[workspace.package]\nedition = \"2024\"\n")
             directory.resolve("Cargo.toml").toFile().setLastModified(System.currentTimeMillis() + 5_000)
-            assertEquals("2024", RustFormat.edition(file))
+            assertEquals("2024", RustFormat.edition(file.filePath))
         }
     }
 

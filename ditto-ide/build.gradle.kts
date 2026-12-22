@@ -56,6 +56,8 @@ kotlin {
             api(project(":ditto-ide-textmate"))
             // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
             implementation(libs.kotlinx.serialization.json)
+            // Rust read as rust-analyzer reads it (its parser and folding, MIT or Apache 2.0) and TOML formatted by Taplo (MIT).
+            implementation(project(":ditto-ide-native"))
             // Markdown parsed as commonmark-java parses it, ported to common Kotlin (ditto-commonmark).
             implementation(project(":ditto-commonmark"))
             implementation(libs.kotlinx.coroutines.core)
@@ -93,10 +95,6 @@ kotlin {
             implementation(libs.gradle.tooling.api)
             implementation(libs.kotlin.sam.with.receiver.compiler)
             implementation(libs.kotlin.assignment.compiler)
-            // Rust read as rust-analyzer reads it (its parser and folding, MIT or Apache 2.0), in dittoCODE's native IDE library.
-            runtimeOnly(project(":ditto-ide-native"))
-            // Where it loads from.
-            implementation(libs.toolkit.libraries)
             // Kotlin formatted by ktlint (MIT), the Kotlin standard formatter: Reformat Code, and on save where chosen.
             implementation(libs.ktlint.rule.engine)
             implementation(libs.ktlint.ruleset.standard)

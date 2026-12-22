@@ -2,3 +2,5 @@
 [toolchain]
 channel = "1.99.1"
 profile = "minimal"
+# What Kotlin/Native links it into (its Windows is MinGW's, on Windows itself too); macOS' is a Mac's own.
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu"]

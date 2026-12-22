@@ -1,0 +1,29 @@
+package ditto.ide.library
+
+/**
+ * dittoCODE's native IDE library: rust-analyzer's own parser and folding, and Taplo, TOML's formatter (the crate in
+ * src/native). Texts go in and come out as UTF-8. On the JVM it loads at its first call; natively it is linked in.
+ */
+expect object ParserLibrary {
+    /** Whether this system's build has the library: every one but the browser's. Its calls give null there. */
+    val available: Boolean
+
+    /**
+     * The first and last line (counted from 0) of each fold rust-analyzer's language server gives VS Code for the Rust
+     * [text], one after another; null where the text is not UTF-8 or the folding failed.
+     */
+    fun rustLineFolds(text: ByteArray): IntArray?
+
+    /**
+     * [text] formatted by Taplo, with the file's [path], the editor's [indent] and the configuration's text and directory
+     * (null where there is none): `0` and the formatted text, or `1` and why the configuration could not be read; null
+     * where a text is not UTF-8 or the formatter failed.
+     */
+    fun formatToml(text: ByteArray, path: ByteArray?, indent: ByteArray, config: ByteArray?, configDir: ByteArray?): ByteArray?
+
+    /**
+     * The schema of the file at [path] by its Taplo configuration (text and directory): `n` none, `o` schemas off, `u` and a
+     * URL, `p` and a path, `e` and why not; null where a text is not UTF-8.
+     */
+    fun tomlSchema(path: ByteArray, config: ByteArray, configDir: ByteArray): ByteArray?
+}

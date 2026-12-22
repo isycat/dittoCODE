@@ -7,7 +7,7 @@ on the [editor-module host](https://github.com/isycat/ditto-editor-module-host) 
 | Module             | Artifact                         | What it is                                                                  |
 |--------------------|----------------------------------|-----------------------------------------------------------------------------|
 | `ditto-ide`        | `com.isycat:ditto-ide`           | The code editors: text, colouring, Kotlin analysis, Markdown, Gradle model. |
-| `ditto-ide-native` | `com.isycat:ditto-ide-native`    | The native IDE library (Rust's parser and folding) for every desktop.       |
+| `ditto-ide-native` | `com.isycat:ditto-ide-native`    | The native IDE library (Rust's folding, TOML's formatter), JVM and native.  |
 | `ditto-ide-module` | `com.isycat:ditto-ide-module`    | The IDE as an editor module: code tabs, the Files panel, Find in Files.     |
 | `ditto-ide-app`    | (never published)                | dittoCODE, the one IDE program (`ditto-ide`): brand, start page, packaging. |
 
