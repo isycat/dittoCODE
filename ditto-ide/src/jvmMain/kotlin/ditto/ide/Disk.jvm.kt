@@ -106,6 +106,12 @@ actual object Disk {
         }
     }
 
+    actual fun realPath(path: FilePath): FilePath = try {
+        path.path.toRealPath().filePath
+    } catch (_: java.io.IOException) {
+        path
+    }
+
     actual fun createFile(file: FilePath) = disk { Files.createFile(file.path) }
 
     actual fun createDirectories(directory: FilePath) = disk { Files.createDirectories(directory.path) }

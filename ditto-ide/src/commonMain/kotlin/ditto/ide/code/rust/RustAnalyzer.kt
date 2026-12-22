@@ -200,7 +200,9 @@ object RustAnalyzer {
         return workspaces[manifest] ?: run {
             val ran = Programs.run(listOf(Programs.tool("cargo"), "locate-project", "--workspace", "--message-format", "plain"), directory, NO_INSTALL, timeoutMillis = 20_000)
             val out = ran?.out?.trim().orEmpty()
-            if (ran == null || ran.exit != 0 || out.isEmpty()) directory else FilePath.of(out).parent ?: directory
+            if (ran == null || ran.exit != 0 || out.isEmpty()) directory
+            // Cargo says it with every link followed: as the file's own path has it, where that comes through one.
+            else FilePath.of(out).parent?.let { found -> generateSequence(directory) { it.parent }.firstOrNull { Disk.realPath(it) == found } ?: found } ?: directory
         }.also { workspaces[manifest] = it }
     }
 

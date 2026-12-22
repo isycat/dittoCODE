@@ -55,6 +55,7 @@ actual object Disk {
     actual fun size(file: FilePath): Long = 0L
     actual fun holds(file: FilePath, lines: List<String>, separator: String, encoding: TextEncoding): Boolean = false
     actual fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit) = Unit
+    actual fun realPath(path: FilePath): FilePath = path
     actual fun createFile(file: FilePath) = Unit
     actual fun createDirectories(directory: FilePath) = Unit
     actual fun move(from: FilePath, to: FilePath) = Unit

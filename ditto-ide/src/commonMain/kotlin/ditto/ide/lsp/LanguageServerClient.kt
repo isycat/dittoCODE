@@ -1,5 +1,6 @@
 package ditto.ide.lsp
 
+import ditto.ide.Disk
 import ditto.ide.code.LanguageServer
 import ditto.ide.code.LockedMap
 import ditto.ide.code.Place
@@ -227,6 +228,13 @@ interface ServerKind {
  * hover, definition, references, completion and the rest asked of it as they are wanted.
  */
 open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : AutoCloseable {
+    /**
+     * Where [root] is with every link followed. A server follows them itself (cargo and slangd do), and takes a file told
+     * to it through a link for another than the one it read: it hears of the files here by their real paths, and what it
+     * says of them is said of [root]'s.
+     */
+    private val realRoot = Disk.realPath(root)
+
     private val diagnostics = LockedMap<FilePath, MutableStateFlow<List<Problem>>>()
 
     /** The version of each open file's text, as last told to it. */
@@ -265,14 +273,14 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
 
     /** The server itself; null where it could not be started. */
     protected val server: LanguageServer? = run {
-        val command = kind.command(root)
+        val command = kind.command(realRoot)
         if (command == null) {
             failure = kind.notInstalled
             null
         } else {
             // A bare name is found as a terminal finds it, on the PATH.
             val program = command.first().let { if ('/' in it || '\\' in it) it else ditto.ide.code.Programs.tool(it) }
-            val process = ChildProcess.start(listOf(program) + command.drop(1), root, kind.environment(root))
+            val process = ChildProcess.start(listOf(program) + command.drop(1), realRoot, kind.environment(realRoot))
             if (process == null) {
                 failure = "${kind.name} could not be started (${command.joinToString(" ")})"
                 null
@@ -949,8 +957,17 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
         /** The kinds of code action the editor takes, as the protocol names them. */
         private val CODE_ACTION_KINDS = listOf("", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports")
 
-        fun uriOf(file: FilePath): String = fileUri(file)
-
-        fun fileOf(uri: String): FilePath? = fileOfUri(uri)
+        /** [file], under [from], as it lies under [to]; itself where it is not under [from]. */
+        private fun moved(file: FilePath, from: FilePath, to: FilePath): FilePath = when {
+            from == to || !file.startsWith(from) -> file
+            file == from -> to
+            else -> to.resolve(file.text.substring(from.text.length).trimStart('/'))
+        }
     }
+
+    /** [file] as the server is told of it. */
+    protected fun uriOf(file: FilePath): String = fileUri(moved(file, root, realRoot))
+
+    /** The file the server says by [uri]. */
+    protected fun fileOf(uri: String): FilePath? = fileOfUri(uri)?.let { moved(it, realRoot, root) }
 }
