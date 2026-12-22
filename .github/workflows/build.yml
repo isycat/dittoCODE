@@ -75,7 +75,12 @@ jobs:
 
             - name: Build and test
               shell: bash
-              run: ./gradlew ${{ matrix.tasks }} -Pditto.system=${{ matrix.system }}
+              # Every failure of a run told at once. A temporary directory with its whole name: Windows' runner names its own
+              # in the short form (RUNNER~1), which a language server reports each place in twice.
+              env:
+                  TEMP: ${{ runner.temp }}
+                  TMP: ${{ runner.temp }}
+              run: ./gradlew ${{ matrix.tasks }} -Pditto.system=${{ matrix.system }} --continue
 
             # What a person installs: this commit's program for Windows, to take once the whole run has passed.
             - name: The Windows program's commit and SHA-256
