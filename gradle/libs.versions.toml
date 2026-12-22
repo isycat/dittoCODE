@@ -17,7 +17,7 @@ ktlint = "1.8.0"
 skiko = "0.156.1"
 slf4j = "2.0.17"
 # The editor module host and its toolkit (https://github.com/isycat/ditto-editor-module-host).
-editor-module-host = "0.33.0"
+editor-module-host = "0.34.0"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
@@ -62,6 +62,7 @@ toolkit-dialogs = { module = "com.isycat:toolkit-dialogs", version.ref = "editor
 toolkit-shell = { module = "com.isycat:toolkit-shell", version.ref = "editor-module-host" }
 toolkit-app-shell = { module = "com.isycat:toolkit-app-shell", version.ref = "editor-module-host" }
 toolkit-crash = { module = "com.isycat:toolkit-crash", version.ref = "editor-module-host" }
+toolkit-webview = { module = "com.isycat:toolkit-webview", version.ref = "editor-module-host" }
 toolkit-libraries = { module = "com.isycat:toolkit-libraries", version.ref = "editor-module-host" }
 kotl-interpreter = { module = "com.isycat.kotl:interpreter", version.ref = "kotl" }
 kotl-stdlib = { module = "com.isycat.kotl:stdlib", version.ref = "kotl" }
