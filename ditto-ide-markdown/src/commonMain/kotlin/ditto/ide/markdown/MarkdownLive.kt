@@ -971,16 +971,16 @@ internal class LiveState(
     }
 
     /**
-     * Where a caret is on an empty line of [quote] (its `>` and no more), after its first line and in none of its
-     * blocks, as an offset of the node's; null where none is.
+     * Where a caret is on an empty line of [quote] (its `>` and no more), in none of its blocks and after an alert's
+     * marker, as an offset of the node's; null where none is.
      */
     fun emptyLineIn(quote: BlockQuote, shift: Int): Int? {
-        val from = endOf(quote.firstChild) ?: return null
+        val from = (quote.firstChild as? AlertTitle)?.let { endOf(it) } ?: startOf(quote) ?: return null
         val to = endOf(quote) ?: return null
         return caretsAt(shift).firstOrNull { caret ->
-            if (caret !in from + 1..to || generateSequence(quote.firstChild) { it.next }.any { caret in (startOf(it) ?: -1)..(endOf(it) ?: -2) }) return@firstOrNull false
+            if (caret !in from..to || generateSequence(quote.firstChild) { it.next }.any { caret in (startOf(it) ?: -1)..(endOf(it) ?: -2) }) return@firstOrNull false
             val line = editor.buffer.line(editor.buffer.placeOf(caret + shift).line)
-            line.trim() == ">"
+            line.all { it == '>' || it == ' ' || it == '\t' }
         }
     }
 

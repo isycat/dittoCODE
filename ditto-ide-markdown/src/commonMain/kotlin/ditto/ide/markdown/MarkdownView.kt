@@ -465,28 +465,28 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
 /**
  * A quote as GitHub sets it, a line a quarter em wide down its left, its text 1em inside that and 1em from the right; or
  * the alert it is, where its first line marks one ([AlertTitle]) and something follows. In the live view the empty line
- * a caret is on in an alert follows too, drawn as an empty paragraph.
+ * a caret is on is drawn as an empty paragraph, which follows too.
  */
 @Composable
 private fun Quote(node: BlockQuote, context: RenderContext, exact: Exact) {
     val look = context.look
     val live = context.live
     val title = node.firstChild as? AlertTitle
-    val empty by if (live == null || title == null) remember { mutableStateOf(null) } else remember(node, live.entry) { derivedStateOf { live.state.emptyLineIn(node, live.entry.shift) } }
-    if (title != null && (title.next != null || empty != null)) {
-        val body = remember(node, empty) {
-            val blocks = children(node).drop(1)
-            val at = empty
-            if (at == null) blocks else blocks.toMutableList().apply { add(blocks.count { (startOf(it) ?: 0) < at }, Gap(0, at, 0)) }
-        }
-        Alert(title, body, context, exact)
+    val empty by if (live == null) remember { mutableStateOf(null) } else remember(node, live.entry) { derivedStateOf { live.state.emptyLineIn(node, live.entry.shift) } }
+    val blocks = remember(node, empty) {
+        val blocks = children(node)
+        val at = empty
+        if (at == null) blocks else blocks.toMutableList().apply { add(blocks.count { (startOf(it) ?: 0) < at }, Gap(0, at, 0)) }
+    }
+    if (title != null && blocks.size > 1) {
+        Alert(title, blocks.drop(1), context, exact)
         return
     }
     Box(
         Modifier.fillMaxWidth()
             .drawBehind { drawRect(look.quoteBorder, size = Size((0.25f * look.fontSize).dp.toPx(), size.height)) }
             .padding(start = (1.25f * look.fontSize).dp, end = look.fontSize.dp),
-    ) { Blocks(children(node), context, Nest(), exact) }
+    ) { Blocks(blocks, context, Nest(), exact) }
 }
 
 /**

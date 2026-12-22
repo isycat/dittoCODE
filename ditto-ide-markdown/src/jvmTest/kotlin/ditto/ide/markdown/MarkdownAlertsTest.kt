@@ -146,6 +146,44 @@ class MarkdownAlertsTest {
         }
     }
 
+    /** The rows the caret's bar takes in [colour] (the theme's caret, no text's). */
+    private fun caretRows(scene: CodeScene): IntRange? {
+        val caret = theme.palette.caret.value.shr(32).toInt()
+        val shown = pixels(scene.render())
+        val rows = shown.indices.filter { shown[it] == caret }.map { it / WIDTH }
+        return if (rows.isEmpty()) null else rows.min()..rows.max()
+    }
+
+    @Test
+    fun theCaretStandsOnAQuotesEmptyLine() {
+        // One line each 24 px, 16 px between the paragraphs.
+        val cases = listOf(
+            "> " to (32 until 56),
+            "> body\n>\n> " to (72 until 96),
+            "> > body\n> >\n> > " to (72 until 96),
+            "- > body\n  >\n  > " to (72 until 96),
+        )
+        for ((text, rows) in cases) {
+            val (editor, scene) = live(text, text.length)
+            scene.use {
+                assertEquals(rows, caretRows(scene), text)
+                scene.type("x")
+                scene.render()
+                assertEquals(text + "x", editor.text)
+                editor.selectOne(editor.buffer.placeOf(text.length))
+                scene.frames(2)
+                assertEquals(rows, caretRows(scene), "the letter takes the caret's line: $text")
+            }
+        }
+        val (editor, scene) = live("> body", 6)
+        scene.use {
+            scene.key(VK_ENTER, char = '\n')
+            scene.render()
+            assertEquals("> body\n>\n> ", editor.text)
+            assertEquals(72 until 96, caretRows(scene), "after Enter")
+        }
+    }
+
     private companion object {
         const val WIDTH = 900
     }
