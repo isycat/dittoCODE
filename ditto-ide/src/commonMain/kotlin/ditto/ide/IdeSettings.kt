@@ -108,3 +108,9 @@ internal expect fun runningProduct(): String?
 
 /** Where the program running keeps the person's own small files; null where it names none. */
 internal expect fun programHome(): FilePath?
+
+/**
+ * The directories the program is installed in, for what ships beside it (its plugins): the one that holds its own files,
+ * and the one that holds the file the person starts, where a single-file program unpacks those elsewhere. None in a browser.
+ */
+internal expect fun installDirectories(): List<FilePath>
