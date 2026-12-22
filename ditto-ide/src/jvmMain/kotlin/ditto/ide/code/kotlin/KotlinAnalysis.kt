@@ -84,8 +84,14 @@ import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.psi.KtAnonymousInitializer
+import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtClassOrObject
+import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtDeclarationWithBody
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiFactory
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtTypeReference
@@ -222,33 +228,82 @@ class KotlinAnalysis(
         return (PsiFileFactory.getInstance(environment.project) as PsiFileFactoryImpl).trySetupPsiForFile(source, KotlinLanguage.INSTANCE, true, false) as KtFile
     }
 
+    /**
+     * [text] of the file [name] parsed ([parse]) without the code of its functions, constructors, accessors and initializers
+     * in braces, blanked so every declaration stays at its offset and line. Whoever uses a module sees none of that code,
+     * and a module's trees with it take most of what the module holds. Kept is what gives a declaration its type (an
+     * expression body, an initializer) and code that may say a contract.
+     */
+    private fun parseDeclarations(name: String, text: String): KtFile {
+        val whole = parse(name, text)
+        if (!name.endsWith(".kt")) return whole
+        val blank = StringBuilder(text)
+        fun blank(body: KtBlockExpression?) {
+            val range = body?.textRange ?: return
+            if ("contract" in range.substring(text)) return
+            for (i in range.startOffset + 1 until range.endOffset - 1) if (blank[i] != '\n') blank[i] = ' '
+        }
+        fun visit(declaration: KtDeclaration) {
+            when (declaration) {
+                is KtClassOrObject -> declaration.declarations.forEach(::visit)
+                is KtProperty -> declaration.accessors.forEach { blank(it.bodyBlockExpression) }
+                is KtDeclarationWithBody -> blank(declaration.bodyBlockExpression)
+                is KtAnonymousInitializer -> blank(declaration.body as? KtBlockExpression)
+            }
+        }
+        whole.declarations.forEach(::visit)
+        return parse(name, blank.toString())
+    }
+
+    /** What a tree was parsed from: [whole], or its declarations alone ([parseDeclarations]). */
+    private data class Parsed(val module: String?, val name: String, val text: String, val whole: Boolean)
+
+    /**
+     * The modules of [sources] parsed with all their code: those the analysed one gives the `actual`s of and those that
+     * use it, whose code may use its declarations, and those with a source whose bodies are asked for ([bodies], by its
+     * index). Of the others, which it only uses, the declarations are.
+     */
+    private fun wholeModules(sources: List<Source>, bodies: (Int) -> Boolean): Set<Module> {
+        val whole = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
+        for ((i, source) in sources.withIndex()) source.module?.let { if (it.use == Module.Use.DEPENDS_ON || it.use == Module.Use.DEPENDENT || it !in whole && bodies(i)) whole += it }
+        return whole
+    }
+
     // The trees the last analysis parsed, by module, name and text: a file not changed since is not parsed again (with its
     // bodies, which a tree parses as it is first read, a module's files take half a second to a second). A tree holds
     // no analysis: each session builds its own FIR from it.
-    private var parsedLast = HashMap<Triple<String?, String, String>, KtFile>()
+    private var parsedLast = HashMap<Parsed, KtFile>()
 
     /** [source]'s own text without its functions' bodies ([KotlinUsages.declaredText]), from its tree as last parsed. */
     @Synchronized
     internal fun declaredText(source: Source): String =
-        KotlinUsages.declaredText(parsedLast[Triple(source.module?.name, source.name, source.text)] ?: parse(source.name, source.text))
+        KotlinUsages.declaredText(parsedLast[Parsed(source.module?.name, source.name, source.text, whole = true)] ?: parse(source.name, source.text))
 
     /** The names of the last [Module.Use.DEPENDENT] modules read. */
     private var dependents: Set<String> = emptySet()
 
-    /** [sources] parsed ([parse]), each tree of a module, name and text the last analysis had given again; kept for the next where [keep]. */
-    private fun parsedAll(sources: List<Source>, keep: Boolean = true): ArrayList<KtFile> {
-        val now = HashMap<Triple<String?, String, String>, KtFile>(sources.size * 2)
-        val files = sources.mapTo(ArrayList(sources.size)) { source ->
-            // By module too: a module depended on keeps its own trees ([lastMade]), never one of the analysed module.
-            val key = Triple(source.module?.name, source.name, source.text)
+    /**
+     * [sources] parsed ([parse]; of a module not in [whole], its declarations: [parseDeclarations], side by side), each tree
+     * of a module, name and text the last analysis had given again; kept for the next where [keep].
+     */
+    private fun parsedAll(sources: List<Source>, whole: Set<Module>, keep: Boolean = true): ArrayList<KtFile> {
+        val now = HashMap<Parsed, KtFile>(sources.size * 2)
+        // By module too: a module depended on keeps its own trees ([lastMade]), never one of the analysed module.
+        val keys = sources.map { Parsed(it.module?.name, it.name, it.text, it.module == null || it.module in whole) }
+        val declarations = keys.filterTo(LinkedHashSet()) { !it.whole && it !in parsedLast }.associateWith { key ->
+            java.util.concurrent.CompletableFuture.supplyAsync({ parseDeclarations(key.name, key.text) }, treeBuilders)
+        }
+        // None is left parsing where one fails: the environment may be freed once this returns.
+        for (each in declarations.values) runCatching { each.join() }
+        val files = keys.mapTo(ArrayList(sources.size)) { key ->
             // Two sources of one name and text are two files: each its own tree.
-            if (key in now) parse(source.name, source.text)
-            else (parsedLast[key] ?: parse(source.name, source.text)).also { now[key] = it }
+            if (key in now) { if (key.whole) parse(key.name, key.text) else parseDeclarations(key.name, key.text) }
+            else (parsedLast[key] ?: declarations[key]?.join() ?: parse(key.name, key.text)).also { now[key] = it }
         }
         if (keep) {
             // The trees of the modules that use the analysed one stay for the next count of its uses.
             if (sources.any { it.module?.use == Module.Use.DEPENDENT }) dependents = sources.mapNotNullTo(HashSet()) { source -> source.module?.takeIf { it.use == Module.Use.DEPENDENT }?.name }
-            else for ((key, tree) in parsedLast) if (key.first in dependents) now.putIfAbsent(key, tree)
+            else for ((key, tree) in parsedLast) if (key.module in dependents) now.putIfAbsent(key, tree)
             parsedLast = now
         }
         return files
@@ -565,9 +620,10 @@ class KotlinAnalysis(
     fun analyse(target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true, passing: Boolean = false, at: Int? = null, stop: () -> Boolean = { false }): Resolved? {
         val started = System.nanoTime()
         val sources = listOf(target) + others
-        val all = parsedAll(sources, keep = !passing)
+        val whole = wholeModules(sources) { false }
+        val all = parsedAll(sources, whole, keep = !passing)
         val file = all[0]
-        val sessions = moduleSessions(sources, all, stop)
+        val sessions = moduleSessions(sources, all, whole, stop)
         val sessionsMade = System.nanoTime()
         val reporter = DiagnosticsCollectorImpl()
         // Every file's declarations are resolved, so the target's references to them resolve, but only the target's
@@ -619,14 +675,14 @@ class KotlinAnalysis(
     }
 
     /**
-     * A module as it was made: of [texts] (each source's name and text), parsed as [files] and built as [fir], over the
+     * A module as it was made: of [texts] (each source's name and text), parsed as [files] ([whole], or its declarations) and built as [fir], over the
      * sessions [over] (its dependencies', friends' and the modules' it depends on), its declarations resolved, and its
      * bodies as they are asked for ([resolution]). Made again only where one of those changes, so what an analysis
      * resolved is there for the next: the modules the analysed one uses are not made on every keystroke, nor is its own
      * for another of its files, or to count the uses of what one declares.
      */
     private class Made(
-        val use: Module.Use?, val texts: List<Pair<String, String>>, val over: List<FirSession>,
+        val use: Module.Use?, val whole: Boolean, val texts: List<Pair<String, String>>, val over: List<FirSession>,
         val files: List<KtFile>, val fir: List<FirFile>, val session: FirSession, val scope: ScopeSession, val resolution: KotlinLazyResolution,
     ) {
         fun firOf(file: KtFile): FirFile = fir[files.indexOfFirst { it === file }]
@@ -653,14 +709,14 @@ class KotlinAnalysis(
     fun releaseModules(own: Boolean = false) {
         lastOwn = null
         lastMade.clear()
-        parsedLast.keys.removeIf { own || it.first != null }
+        parsedLast.keys.removeIf { own || it.module != null }
     }
 
     /** Frees the modules made to find the analysed one's uses ([Module.Use.DEPENDENT]) and their trees: as many as use it, so often most of a project. */
     @Synchronized
     fun releaseDependents() {
         lastMade.values.removeIf { it.use == Module.Use.DEPENDENT }
-        parsedLast.keys.removeIf { it.first in dependents }
+        parsedLast.keys.removeIf { it.module in dependents }
         dependents = emptySet()
     }
 
@@ -680,11 +736,12 @@ class KotlinAnalysis(
     /**
      * The other modules [sources] (parsed as [parsed]) are code of, made, a module after those it depends on, as their
      * classes are before the module that compiles against them is: their declarations resolved. A module made as before,
-     * of the same sources over the same sessions, is the one kept ([lastMade]), its files in [parsed]. Those that use the
-     * analysed module ([Module.Use.DEPENDENT]) are left out, and made after it: given [over], the sessions made before and
+     * of the same sources over the same sessions, is the one kept ([lastMade]), its files in [parsed]; one of [whole]
+     * is made with all its code, and serves the analyses that need its declarations alone too. Those that use the analysed
+     * module ([Module.Use.DEPENDENT]) are left out, and made after it: given [over], the sessions made before and
      * the analysed module's, those [asked] for, with what they are compiled against.
      */
-    private fun moduleSessions(sources: List<Source>, parsed: MutableList<KtFile>, stop: () -> Boolean = { false }, over: Pair<Sessions, FirSession>? = null, asked: (Module) -> Boolean = { true }): Sessions {
+    private fun moduleSessions(sources: List<Source>, parsed: MutableList<KtFile>, whole: Set<Module>, stop: () -> Boolean = { false }, over: Pair<Sessions, FirSession>? = null, asked: (Module) -> Boolean = { true }): Sessions {
         val byModule = java.util.IdentityHashMap<Module, MutableList<Int>>()
         for (i in sources.indices) sources[i].module?.let { byModule.getOrPut(it) { ArrayList() } += i }
         val made = java.util.IdentityHashMap<Module, FirSession>()
@@ -716,13 +773,13 @@ class KotlinAnalysis(
             val texts = own.map { sources[it].name to sources[it].text }
             val over = dependencies + friends + dependsOn
             val built = lastMade[module.name]?.takeIf { kept ->
-                kept.use == module.use && kept.texts == texts && kept.over.size == over.size &&
+                kept.use == module.use && (kept.whole || module !in whole) && kept.texts == texts && kept.over.size == over.size &&
                     kept.over.indices.all { kept.over[it] === over[it] }
             } ?: run {
                 lastMade.remove(module.name)
                 val session = sourceSession(dependencies, Name.special("<${module.name} of $MODULE>"), friends, dependsOn)
                 val files = own.map(parsed::get)
-                made(module.use, texts, over, files, session, stop).also { lastMade[module.name] = it }
+                made(module.use, module in whole, texts, over, files, session, stop).also { lastMade[module.name] = it }
             }
             for ((j, i) in own.withIndex()) {
                 parsed[i] = built.files[j]
@@ -770,7 +827,7 @@ class KotlinAnalysis(
         val session = sourceSession(
             used.getValue(Module.Use.DEPENDENCY), rootName, used.getValue(Module.Use.FRIEND), used.getValue(Module.Use.DEPENDS_ON), moduleLibraries,
         )
-        return made(null, emptyList(), over, files, session, stop).also { if (keep) lastOwn = it }
+        return made(null, true, emptyList(), over, files, session, stop).also { if (keep) lastOwn = it }
     }
 
     /** Whether another of [files] declares what [file] does at its top level: a class of the same name, or a function or property that would be called the same. */
@@ -790,11 +847,11 @@ class KotlinAnalysis(
     }
 
     /** The module of [files] in [session], over the sessions [over]: its trees built, its declarations resolved. */
-    private fun made(use: Module.Use?, texts: List<Pair<String, String>>, over: List<FirSession>, files: List<KtFile>, session: FirSession, stop: () -> Boolean): Made {
+    private fun made(use: Module.Use?, whole: Boolean, texts: List<Pair<String, String>>, over: List<FirSession>, files: List<KtFile>, session: FirSession, stop: () -> Boolean): Made {
         KotlinFailures.of(session)
         val fir = buildFir(session, files, stop)
         val (scope, resolution) = resolveDeclarations(session, fir, stop)
-        return Made(use, texts, over, files, fir, session, scope, resolution)
+        return Made(use, whole, texts, over, files, fir, session, scope, resolution)
     }
 
     /**
@@ -866,8 +923,9 @@ class KotlinAnalysis(
      */
     @Synchronized
     fun analyseModule(sources: List<Source>, bodies: (Int) -> Boolean = { true }, stop: () -> Boolean = { false }): List<Resolved> {
-        val files = parsedAll(sources)
-        val sessions = moduleSessions(sources, files, stop)
+        val whole = wholeModules(sources, bodies)
+        val files = parsedAll(sources, whole)
+        val sessions = moduleSessions(sources, files, whole, stop)
         val own = ownModule(sources, files, sessions, keep = true, stop)
         for (file in own.files) sessions.ofFile[file] = own
         return files.mapIndexed { i, file ->
@@ -884,21 +942,24 @@ class KotlinAnalysis(
     /** Makes ready the module of [sources], its declarations resolved, for the analyses of its files that follow. */
     @Synchronized
     internal fun declare(sources: List<Source>, stop: () -> Boolean = { false }) {
-        val files = parsedAll(sources)
-        ownModule(sources, files, moduleSessions(sources, files, stop), keep = true, stop)
+        val whole = wholeModules(sources) { false }
+        val files = parsedAll(sources, whole)
+        ownModule(sources, files, moduleSessions(sources, files, whole, stop), keep = true, stop)
     }
 
     /**
      * Resolves [sources] as [analyseModule], but only the bodies that may use what [mentions] says, of the sources
      * [within] says (by their index); of the first, all where [at] is null, else the one that offset is in besides. A
-     * source left out, or that mentions none, is null; the first never is.
+     * source left out, or that mentions none, is null; the first never is. [next] says the sources whose bodies the
+     * analysis after this one asks for, so the modules of those are made once for both.
      */
     @Synchronized
     internal fun analyseMentions(
-        sources: List<Source>, mentions: KotlinMentions?, at: Int? = null, within: (Int) -> Boolean, stop: () -> Boolean = { false },
+        sources: List<Source>, mentions: KotlinMentions?, at: Int? = null, within: (Int) -> Boolean, next: (Int) -> Boolean = within, stop: () -> Boolean = { false },
     ): List<Resolved?> = releasedOnFailure {
-        val files = parsedAll(sources)
-        val before = moduleSessions(sources, files, stop)
+        val whole = wholeModules(sources, next)
+        val files = parsedAll(sources, whole)
+        val before = moduleSessions(sources, files, whole, stop)
         val own = ownModule(sources, files, before, keep = true, stop)
         for (file in own.files) before.ofFile[file] = own
         val using = mentions?.within(files, others = javaDirectories.any { directory -> directory.walk().any { it.extension == "java" } })
@@ -908,7 +969,7 @@ class KotlinAnalysis(
             if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
             if (using.inFile(files[i])) may += module
         }
-        val sessions = if (may.isEmpty()) before else moduleSessions(sources, files, stop, before to own.session, may::contains)
+        val sessions = if (may.isEmpty()) before else moduleSessions(sources, files, whole, stop, before to own.session, may::contains)
         files.mapIndexed { i, file ->
             if (i != 0 && (using == null || !within(i))) return@mapIndexed null
             if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
@@ -936,9 +997,10 @@ class KotlinAnalysis(
 
     @Synchronized
     internal fun checkModule(sources: List<Source>, includeSyntax: Boolean): List<List<Diagnostic>> {
-        val files = parsedAll(sources)
+        val whole = wholeModules(sources) { false }
+        val files = parsedAll(sources, whole)
         if (lastOwn?.isInParts() == true) lastOwn = null
-        val module = ownModule(sources, files, moduleSessions(sources, files), keep = true, stop = { false })
+        val module = ownModule(sources, files, moduleSessions(sources, files, whole), keep = true, stop = { false })
         val session = module.session
         val scopeSession = module.scope
         val firFiles = module.fir

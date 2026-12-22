@@ -68,6 +68,47 @@ class KotlinModuleLibrariesTest {
         assertEquals(emptyList(), errors(*sources) { checkModule(it).first() })
     }
 
+    /** Of a module only used, the code in braces is not held, and its declarations stay where they are; asked for its bodies, it is whole. */
+    @Test
+    fun aUsedModulesBodiesAreHeldWhereAskedFor() {
+        val used = KotlinAnalysis.Module("used", KotlinAnalysis.Module.Use.DEPENDENCY)
+        val text = """
+            package used
+
+            import kotlin.contracts.*
+
+            class Held(val count: Int) {
+                init { println("made") }
+                constructor() : this(1) { println("one") }
+                val half: Int get() { return count / 2 }
+                fun twice(): Int {
+                    return count + count
+                }
+                fun thrice() = count * 3
+            }
+
+            @OptIn(ExperimentalContracts::class)
+            fun present(value: Any?): Boolean {
+                contract { returns(true) implies (value != null) }
+                return value != null
+            }
+
+            val last = Held().thrice()
+        """.trimIndent()
+        val sources = listOf(
+            KotlinAnalysis.Source("App.kt", "package app\n\nfun sum(word: String?): Int = if (used.present(word)) word.length + used.last + used.Held().twice() else used.Held(2).half\n"),
+            KotlinAnalysis.Source("Held.kt", text, used),
+        )
+        KotlinAnalysis(listOf(stdlib)).use { analysis ->
+            assertEquals(emptyList(), analysis.checkModule(sources).first().map { "${it.name}: ${it.message}" })
+            val held = analysis.analyse(sources[0], sources.drop(1))!!.others.single().text
+            assertEquals(listOf("made", "one", "count / 2", "count + count").associateWith { false }, listOf("made", "one", "count / 2", "count + count").associateWith { it in held })
+            assertEquals(text.lines().map { it.length }, held.lines().map { it.length })
+            assertEquals(text.indexOf("val last"), held.indexOf("val last"))
+            assertEquals(text, analysis.analyseModule(sources)[1].file.text)
+        }
+    }
+
     /** An override is checked against the type its overridden member's code leaves out, of another module or file, in an object's code too. */
     @Test
     fun anOverridesTypeIsCheckedAgainstOneLeftOut() {
