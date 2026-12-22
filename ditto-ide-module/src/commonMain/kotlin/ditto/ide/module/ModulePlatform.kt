@@ -42,8 +42,8 @@ internal class TreeVisibility(
 ) {
     private val natural = NaturalIgnores(dir)
 
-    // git's rules for the work tree holding the directory, read once as the tree opens it (the rows are made as it draws).
-    private val ignore = gitIgnoreOf(dir)
+    // git's rules for the work tree holding the directory, read once, as the rows are first read (off the interface's thread).
+    private val ignore by lazy { gitIgnoreOf(dir) }
 
     /** The choice as it stands, read as state: what the rows are remembered by. */
     val choice: Any get() = Triple(visibility.dotfiles, visibility.ignored, naturalVisibility.shown)

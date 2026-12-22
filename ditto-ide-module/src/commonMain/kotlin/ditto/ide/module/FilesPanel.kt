@@ -28,6 +28,7 @@ import toolkit.ui.Button
 import toolkit.ui.Icons
 import toolkit.ui.Label
 import toolkit.ui.Theme
+import kotlinx.coroutines.withContext
 
 /**
  * The IDE's file tree as a panel of any host that works in a directory ([IdeDirectory]): docked at the left, its files and
@@ -105,12 +106,14 @@ internal fun IdeLayer(place: PanelPlace) {
     val code = androidx.compose.runtime.produceState<IdeCode?>(null, place.documents) { value = IdeCode.of(place.documents) }.value
     if (code != null) ditto.ide.ProjectFindPopup(code.projectFind)
     val directory = IdeDirectory.of(place.documents) ?: return
+    LaunchedEffect(directory) { directory.opened() }
     LaunchedEffect(directory) {
         var told: String? = null
         // The builds made before the flow's first snapshot, which cannot read state another thread makes after it (TEST-27).
         val builds = ditto.ide.gradle.ProjectBuilds
         androidx.compose.runtime.snapshotFlow { builds.revision }.collect {
-            val failure = builds.failureOf(directory.dir)
+            // Its build is found on the disk: off the interface's thread.
+            val failure = withContext(ditto.ide.ioDispatcher) { builds.failureOf(directory.dir) }
             if (failure != null && failure != told) place.documents.log.warning(failure)
             told = failure
         }

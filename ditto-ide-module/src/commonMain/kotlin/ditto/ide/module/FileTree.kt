@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -59,6 +60,8 @@ import toolkit.ui.awaitPress
 import toolkit.ui.rememberHover
 import toolkit.ui.windowPlace
 import kotlin.time.TimeSource
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
 
 /**
  * A directory's files as a tree, as IDEs show a project's: directories first, each opening and closing with a click, a file
@@ -100,19 +103,26 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
             at = at.parent
         }
     }
-    // Read again as the build's model comes, which says where its source roots are.
-    val build = ditto.ide.gradle.ProjectBuilds.revision
     // What shows: dotfiles, git-ignored files, and naturally ignored build directories hidden until the eye's menu shows them.
     val visibility = remember(dir) { TreeVisibility(dir) }
-    val rows = remember(dir, open.toList(), refresh, build, visibility.choice) {
-        rows(
-            dir,
-            open,
-            visibility::within,
-            isIgnoredDir = visibility::isNaturallyIgnored,
-            sourceRoot = workspace::sourceRootOf,
-        )
+    val tree = remember(dir) {
+        TreeRows { shown -> rows(dir, shown, visibility::within, isIgnoredDir = visibility::isNaturallyIgnored, sourceRoot = workspace::sourceRootOf) }
     }
+    // A name typed that is made or left: its row goes with the rows read after it, so what it made takes its place at once.
+    var named by remember { mutableStateOf<Naming?>(null) }
+    LaunchedEffect(tree) {
+        // The builds made before the flow's first snapshot, which cannot read state another thread makes after it (TEST-27).
+        val builds = ditto.ide.gradle.ProjectBuilds.also { it.revision }
+        // Read again as the build's model comes, which says where its source roots are.
+        tree.follow({ TreeRows.Ask(open.toList(), listOf(refresh, builds.revision, visibility.choice, named)) }) {
+            if (named != null && naming === named) naming = null
+        }
+    }
+    fun done(typed: Naming) {
+        named = typed
+        refresh++
+    }
+    val rows = tree.shown
     val list = rememberLazyListState()
     fun startNaming(into: FilePath, directory: Boolean) {
         if (into != dir && into !in open) open.add(into)
@@ -167,10 +177,10 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
         LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list) {
             val pending = naming
             // A new name's row goes first in its directory, as IntelliJ's and VS Code's do.
-            if (pending != null && pending.renaming == null && pending.dir == dir) item(key = "naming") { NameRow(pending, 0, workspace) { naming = null; refresh++ } }
+            if (pending != null && pending.renaming == null && pending.dir == dir) item(key = "naming") { NameRow(pending, 0, workspace) { done(pending) } }
             items(rows, key = { it.path.text }) { row ->
                 if (pending?.renaming == row.path) {
-                    NameRow(pending, row.depth, workspace) { naming = null; refresh++ }
+                    NameRow(pending, row.depth, workspace) { done(pending) }
                 } else {
                     TreeRow(row, row.path == selected, open.contains(row.path), onSecondary = { at -> selected = row.path; menu = TreeMenu(row, at) }) {
                         selected = row.path
@@ -186,7 +196,7 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
                         }
                     }
                 }
-                if (pending != null && pending.renaming == null && row.directory && pending.dir == row.path) NameRow(pending, row.depth + 1, workspace) { naming = null; refresh++ }
+                if (pending != null && pending.renaming == null && row.directory && pending.dir == row.path) NameRow(pending, row.depth + 1, workspace) { done(pending) }
             }
         }
         // Over the rows' top right, as VS Code's explorer has its actions.
@@ -270,7 +280,30 @@ private fun NameRow(naming: Naming, depth: Int, workspace: IdeDirectory, onDone:
  * but one package, the names down to the last such, joined by dots, [path] being that last directory. A source root's row
  * says which it is ([root]): its icon is a source or a test directory's.
  */
-class TreeRow(val path: FilePath, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name, val root: CodeRoot? = null)
+data class TreeRow(val path: FilePath, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name, val root: CodeRoot? = null)
+
+/**
+ * The rows a file tree shows, read by [read] off the interface's thread: a disk that is slow to answer (a network drive, a
+ * virus scanner, a disk asleep) never holds a frame. The rows read last stay until the next are there.
+ */
+internal class TreeRows(private val read: (open: List<FilePath>) -> List<TreeRow>) {
+    var shown: List<TreeRow> by mutableStateOf(emptyList())
+        private set
+
+    /** What a read is asked for: the directories [open], and what else ([since]) has it read again as it changes. */
+    data class Ask(val open: List<FilePath>, val since: List<Any?>)
+
+    /**
+     * Reads the rows [ask] asks for, and again each time that changes, one read at a time: what changes during a read makes
+     * one more after it. [onRead] runs with each read's rows in place. Rows read as they were change nothing that shows.
+     */
+    suspend fun follow(ask: () -> Ask, onRead: () -> Unit) = snapshotFlow(ask).conflate().collect { asked ->
+        val rows = withContext(ditto.ide.ioDispatcher) { read(asked.open) }
+        // Newer asks (a directory opened meanwhile) are read next; these rows are right for what was asked before.
+        shown = rows
+        onRead()
+    }
+}
 
 private val TOOLING by lazy { setOf(".git", ".gradle", ".idea", ".kotlin", ".$productId", "build", "out", "node_modules") }
 

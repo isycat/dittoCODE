@@ -14,6 +14,7 @@ import toolkit.appshell.keys.KeyContext
 import toolkit.appshell.keys.KeyDeclaration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.withContext
 
 /**
  * The directory a host works in, as the IDE's file tree shows it ([FileTree]): its files made, renamed, copied and deleted,
@@ -24,10 +25,11 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     /** The directory, as the host works in it. */
     val dir: FilePath = checkNotNull(context.workspace) { "the host works in no directory" }
 
-    init {
-        // A Gradle build's code is Kotlin: its parser made ready before the person opens a file of it.
-        if (ProjectBuilds.inBuild(dir)) ProjectBuilds.opened(dir)
-    }
+    /**
+     * The directory opened: a Gradle build's code is Kotlin, so its parser is made ready before the person opens a file of
+     * it. Whether it is one is read off the interface's thread.
+     */
+    internal suspend fun opened() = withContext(ditto.ide.ioDispatcher) { if (ProjectBuilds.inBuild(dir)) ProjectBuilds.opened(dir) }
 
     /** The file of the document in front, read as state. */
     val front: FilePath? get() = context.documentInFront?.file
@@ -64,12 +66,17 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
 
     /**
      * Opens the README.md at the directory's root as a preview, where it has one and nothing is open or opening, as VS Code
-     * and IntelliJ IDEA do: rendered whole, to be read.
+     * and IntelliJ IDEA do: rendered whole, to be read. Looked for off the interface's thread.
      */
-    fun previewReadme() {
-        if (context.documentInFront != null || code.tabs.isNotEmpty() || code.opening != null) return
-        readmeOf(dir)?.let { code.preview(it, read = true) }
+    suspend fun previewReadme() {
+        if (shows()) return
+        val readme = withContext(ditto.ide.ioDispatcher) { readmeOf(dir) } ?: return
+        // A file the person opened meanwhile keeps it away.
+        if (!shows()) code.preview(readme, read = true)
     }
+
+    /** Whether anything is open or opening. */
+    private fun shows(): Boolean = context.documentInFront != null || code.tabs.isNotEmpty() || code.opening != null
 
     /**
      * Makes [name] in [dir]: a file, opened in a tab, or a directory where [directory]; a name with `/` in it (`a/b.kt`)

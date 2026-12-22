@@ -32,7 +32,7 @@ class ReadmePreviewTest {
     /** The directory opened in a host, its files panel shown, which previews the README. */
     private fun opened(): DirectoryHost {
         host?.close()
-        return DirectoryHost(directory).also { host = it; it.files.previewReadme() }
+        return DirectoryHost(directory).also { host = it; kotlinx.coroutines.runBlocking { it.files.previewReadme() } }
     }
 
     @Test
@@ -65,7 +65,7 @@ class ReadmePreviewTest {
         // The files panel shows while the program's file is still being read, off the interface's thread.
         lateinit var files: IdeDirectory
         val meanwhile = object : IdeCodeHost {
-            override fun opening(file: FilePath) = files.previewReadme()
+            override fun opening(file: FilePath) = kotlinx.coroutines.runBlocking { files.previewReadme() }
         }
         val context = object : DocumentContext by workspace.documents.documentContext {
             private var made: Any? = null
@@ -134,7 +134,7 @@ class ReadmePreviewTest {
         val game = write("src/Game.kt", "val a = 1\n")
         val workspace = DirectoryHost(directory).also { host = it }
         workspace.open(game)
-        workspace.files.previewReadme()
+        kotlinx.coroutines.runBlocking { workspace.files.previewReadme() }
         assertEquals(listOf("Game.kt"), workspace.tabs.map { it.name })
     }
 }
