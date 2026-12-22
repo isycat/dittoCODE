@@ -8,9 +8,11 @@ import org.jetbrains.kotlin.psi.KtCallableDeclaration
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtEnumEntry
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtTypeAlias
 import org.jetbrains.kotlin.psi.KtUserType
@@ -25,8 +27,8 @@ import org.jetbrains.kotlin.psi.psiUtil.containingClassOrObject
  * from: it names the class, or a declaration whose type leads to it ([reach]), or it stands inside such a class.
  */
 internal class KotlinMentions private constructor(private val groups: List<Group>) {
-    /** Declarations of one owner: their [names], their conventions' [signs], and the [owner] they are members of, if any. */
-    private class Group(val names: Set<String>, val signs: Set<String>, val owner: String?)
+    /** Declarations of one owner: their [names], their conventions' [signs], and the names of the [owner] they are members of, if any: a companion's are its class's too. */
+    private class Group(val names: Set<String>, val signs: Set<String>, val owner: Set<String>?)
 
     /** Where code may use the declarations. */
     interface Found {
@@ -54,7 +56,7 @@ internal class KotlinMentions private constructor(private val groups: List<Group
                 val before = names.size
                 names = names + declared.mapNotNull { one -> one.name.takeIf { one.alias && one.leadsTo(names) } }
             } while (names.size != before)
-            Group(names, group.signs, group.owner) to group.owner?.takeIf { !others }?.let { reach(aliased(setOf(it)), declared, ::aliased) }
+            Group(names, group.signs, group.owner) to group.owner?.takeIf { !others }?.let { reach(aliased(it), declared, ::aliased) }
         }
         return object : Found {
             override fun inMember(file: KtFile, range: TextRange): Boolean {
@@ -92,23 +94,29 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
     /** Whether [file] imports a member of [group] by itself, as an object's can be. */
     private fun imports(file: KtFile, group: Group): Boolean = file.importDirectives.any { import ->
-        import.importedFqName?.let { if (import.isAllUnder) it.shortNameOrSpecial().asString() == group.owner else it.shortNameOrSpecial().asString() in group.names } == true
+        import.importedFqName?.let { if (import.isAllUnder) group.owner != null && it.shortNameOrSpecial().asString() in group.owner else it.shortNameOrSpecial().asString() in group.names } == true
     }
 
     /** A declaration other files can name: its [name], and the code that says what its [type] is. */
-    private class Declared(val name: String, val signs: Set<String>, val alias: Boolean, private val words: Words, private val type: List<TextRange>) {
-        /** Whether that code names one of [names]. */
-        fun leadsTo(names: Set<String>): Boolean = type.any { words.any(names, it) }
+    private class Declared(val name: String, val signs: Set<String>, val alias: Boolean, private val words: Words, private val type: List<TextRange>, private val of: String?) {
+        /** Whether that code names one of [names], or it is an entry [of] an enum that is one. */
+        fun leadsTo(names: Set<String>): Boolean = of != null && of in names || type.any { words.any(names, it) }
     }
 
     companion object {
-        /** Mentions of [declarations]; of those in [operators], by the conventions that call them too. */
-        fun of(declarations: List<KtNamedDeclaration>, operators: Set<KtNamedDeclaration>): KotlinMentions =
-            KotlinMentions(declarations.groupBy { it.containingClassOrObject?.name }.map { (owner, members) ->
+        /**
+         * Mentions of [declarations]; of those in [operators], by the conventions that call them too. With [anyOwner], the
+         * members of other classes that override them, or that they override, as well.
+         */
+        fun of(declarations: List<KtNamedDeclaration>, operators: Set<KtNamedDeclaration>, anyOwner: Boolean = false): KotlinMentions =
+            KotlinMentions(declarations.groupBy { declaration -> declaration.containingClassOrObject?.takeIf { !anyOwner }?.let(::ownerNames) }.map { (owner, members) ->
                 val signs = members.filter { it in operators }.flatMapTo(HashSet()) { signsOf(it.name!!) }
                 val (words, others) = signs.partition { it[0].isLetter() }
                 Group(members.mapTo(HashSet()) { it.name!! } + words, others.toSet(), owner)
             })
+
+        private fun ownerNames(owner: KtClassOrObject): Set<String> =
+            setOfNotNull(owner.name, if (owner is KtObjectDeclaration && owner.isCompanion() || owner is KtEnumEntry) owner.containingClassOrObject?.name else null)
 
         /** Whether a function named [name] can be called by a convention, not its name. */
         fun isConvention(name: String): Boolean = name in SIGNS || COMPONENT.matches(name)
@@ -134,8 +142,8 @@ internal class KotlinMentions private constructor(private val groups: List<Group
         private fun declared(file: KtFile, functions: Set<String>): List<Declared> {
             val words = wordsOf(file)
             val out = ArrayList<Declared>()
-            fun add(name: String?, vararg type: PsiElement?, signs: Set<String> = emptySet(), alias: Boolean = false) {
-                if (name != null) out += Declared(name, signs, alias, words, type.mapNotNull { it?.textRange })
+            fun add(name: String?, vararg type: PsiElement?, signs: Set<String> = emptySet(), alias: Boolean = false, of: String? = null) {
+                if (name != null) out += Declared(name, signs, alias, words, type.mapNotNull { it?.textRange }, of)
             }
             fun of(declarations: List<KtDeclaration>) {
                 for (declaration in declarations) when (declaration) {
@@ -162,7 +170,12 @@ internal class KotlinMentions private constructor(private val groups: List<Group
                         // and an interface's may be a function given what its method takes.
                         val members = if (declaration is KtClass && declaration.isInterface()) declaration.declarations.filterIsInstance<KtCallableDeclaration>() else emptyList()
                         val parts = declaration.primaryConstructor.takeIf { (declaration as? KtClass)?.isData() == true }
-                        add(declaration.name, declaration.getSuperTypeList(), declaration.typeParameterList, parts, *members.flatMap { it.valueParameters }.toTypedArray())
+                        // A class's name is its companion as a value.
+                        val companions = declaration.declarations.filterIsInstance<KtObjectDeclaration>().filter { it.isCompanion() }.map { it.getSuperTypeList() }
+                        add(
+                            declaration.name, declaration.getSuperTypeList(), declaration.typeParameterList, parts, *companions.toTypedArray(),
+                            *members.flatMap { it.valueParameters }.toTypedArray(), of = if (declaration is KtEnumEntry) declaration.containingClassOrObject?.name else null,
+                        )
                         of(declaration.declarations)
                     }
                     else -> {}

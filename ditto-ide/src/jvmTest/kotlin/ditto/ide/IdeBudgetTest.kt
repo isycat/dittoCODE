@@ -40,12 +40,15 @@ class IdeBudgetTest {
         files.filter { it.extension == "kt" && it != store }.sorted().map { KotlinAnalysis.Source(it.fileName.toString(), it.readText()) }.toList()
     }
 
-    /** The middle and the 90th percentile of [runs] timings of [block], in milliseconds, after [warm] untimed. */
-    private fun timed(warm: Int, runs: Int, block: () -> Unit): Pair<Double, Double> {
-        repeat(warm) { block() }
+    /**
+     * The middle and the 90th percentile of [runs] timings of [block], in milliseconds, after [warm] untimed. Each run is
+     * given a line of its own to add to the text, as an edit before each does: of a text analysed already the analysis is kept.
+     */
+    private fun timed(warm: Int, runs: Int, block: (String) -> Unit): Pair<Double, Double> {
+        repeat(warm) { block("\n// warm $it\n") }
         val times = (1..runs).map {
             val started = System.nanoTime()
-            block()
+            block("\n// edit $it\n")
             (System.nanoTime() - started) / 1e6
         }.sorted()
         return times[runs / 2] to times[(runs * 9) / 10 - 1]
@@ -60,7 +63,7 @@ class IdeBudgetTest {
         KotlinAnalysis(stdlib).use { analysis ->
             assertNotNull(analysis.analyse(KotlinAnalysis.Source(store.fileName.toString(), text), others))
             val firstMs = (System.nanoTime() - first) / 1e6
-            val (median, p90) = timed(WARM, RUNS) { analysis.analyse(KotlinAnalysis.Source(store.fileName.toString(), text), others) }
+            val (median, p90) = timed(WARM, RUNS) { edit -> analysis.analyse(KotlinAnalysis.Source(store.fileName.toString(), text + edit), others) }
             println("ide budget: analysing CompositionStore.kt (1,208 lines) with its module: first in this JVM %.0f ms, warm median %.0f ms, p90 %.0f ms (target %d ms, ceiling %d ms); last: %s".format(firstMs, median, p90, ANALYSIS_TARGET_MS, ANALYSIS_CEILING_MS, analysis.timings))
             assertTrue(median <= ANALYSIS_CEILING_MS, "a warm analysis of the file takes $median ms, over its ceiling of $ANALYSIS_CEILING_MS ms")
         }
@@ -72,7 +75,7 @@ class IdeBudgetTest {
         val typed = text.substring(0, at) + "        grid.\n" + text.substring(at)
         val offset = at + "        grid.".length
         var offered = 0
-        val (median, p90) = timed(WARM, RUNS) { runBlocking { offered = KotlinColouring.complete(store, typed, offset, offset, module, emptyMap()).size } }
+        val (median, p90) = timed(WARM, RUNS) { edit -> runBlocking { offered = KotlinColouring.complete(store, typed + edit, offset, offset, module, emptyMap()).size } }
         println("ide budget: completion after `grid.` in CompositionStore.kt: $offered offers, warm median %.0f ms, p90 %.0f ms (target %d ms, ceiling %d ms)".format(median, p90, COMPLETION_TARGET_MS, COMPLETION_CEILING_MS))
         assertTrue(offered > 0, "completion offered nothing")
         assertTrue(median <= COMPLETION_CEILING_MS, "completion after a dot takes $median ms, over its ceiling of $COMPLETION_CEILING_MS ms")
@@ -83,7 +86,7 @@ class IdeBudgetTest {
         // The store's class, which the module's other files use.
         val offset = text.indexOf("class CompositionStore(") + "class ".length
         var found = 0
-        val (median, p90) = timed(WARM, RUNS) { runBlocking { found = KotlinColouring.uses(store, text, offset, module, emptyMap(), exact = true)!!.byFile.values.sumOf { it.size } } }
+        val (median, p90) = timed(WARM, RUNS) { edit -> runBlocking { found = KotlinColouring.uses(store, text + edit, offset, module, emptyMap(), exact = true)!!.byFile.values.sumOf { it.size } } }
         println("ide budget: Find Usages of `CompositionStore` across the module: $found found, warm median %.0f ms, p90 %.0f ms (target %d ms, ceiling %d ms)".format(median, p90, USAGES_TARGET_MS, USAGES_CEILING_MS))
         assertTrue(found > 1, "Find Usages found $found")
         assertTrue(median <= USAGES_CEILING_MS, "Find Usages takes $median ms, over its ceiling of $USAGES_CEILING_MS ms")
@@ -94,12 +97,13 @@ class IdeBudgetTest {
         const val RUNS = 20
 
         // Targets (docs/ide-performance.md): a tenth of a second for each, what a person reads as at once. Ceilings:
-        // the 4-core cloud machine's medians on 12-02 (260 to 303, 335 to 478 and 358 ms), with half again.
+        // the 4-core cloud machine's medians on 12-22, each run after an edit (451 to 531, 181 and 110 ms), with half
+        // again for the analysis, whose times vary most from run to run, and twice for the others.
         const val ANALYSIS_TARGET_MS = 100
-        const val ANALYSIS_CEILING_MS = 450
+        const val ANALYSIS_CEILING_MS = 800
         const val COMPLETION_TARGET_MS = 100
-        const val COMPLETION_CEILING_MS = 700
+        const val COMPLETION_CEILING_MS = 360
         const val USAGES_TARGET_MS = 100
-        const val USAGES_CEILING_MS = 550
+        const val USAGES_CEILING_MS = 220
     }
 }

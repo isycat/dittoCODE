@@ -425,7 +425,7 @@ object KotlinColouring {
             val target = file.toAbsolutePath().normalize()
             val sources = moduleSources(target, sourceDirectory, open).first
             // Resolved only: what is offered comes from the resolution, and no diagnostic of the placeholder's text shows.
-            val resolved = analysisFor(target, sources).analyse(KotlinAnalysis.Source(target.fileName.toString(), placed), sources, checks = false)
+            val resolved = analysisFor(target, sources).analyse(KotlinAnalysis.Source(target.fileName.toString(), placed), sources, checks = false, passing = true, at = wordStart)
                 ?: return@withContext emptyList()
             KotlinCompletions.at(resolved, wordStart, text.substring(wordStart, offset))
         }
@@ -770,7 +770,11 @@ object KotlinColouring {
             // A dialect file's uses include the Kotlin's, which builds against it.
             val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
             val analysis = analysisFor(target, others)
-            val module = analysis.analyseModule(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others)
+            val sources = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others
+            // What the name stands for says which bodies may use it: those of the rest of the module are not resolved.
+            val here = analysis.analyseMentions(sources, null, at = offset, within = { false })
+            val mentions = KotlinUsages.mentionsOf(KotlinUsages.symbolsAt(here, 0, offset, ownOnly = true).ifEmpty { return@withContext null }, overrides = !exact)
+            val module = if (mentions == null) analysis.analyseModule(sources) else analysis.analyseMentions(sources, mentions, at = offset, within = { true })
             // Exactly what is declared there, as its usages are counted ([usageCounts]); else with its overrides, as renamed.
             val targets = (if (exact) KotlinUsages.symbolsAt(module, 0, offset, ownOnly = true) else KotlinUsages.targets(module, 0, offset)).ifEmpty { return@withContext null }
             val allPaths = listOf(target) + paths
@@ -779,7 +783,7 @@ object KotlinColouring {
             // The name, from a use by it: an operator's sign is not.
             val named = found.filter { !it.convention }.ifEmpty { return@withContext null }
             val at = named.firstOrNull { it.file == 0 && offset in it.start..it.end } ?: named.first()
-            val name = module[at.file].file.text.substring(at.start, at.end)
+            val name = module[at.file]!!.file.text.substring(at.start, at.end)
             val declared = HashMap<Path, MutableSet<Int>>()
             for (own in KotlinUsages.declared(module, targets)) declared.getOrPut(allPaths[own.file]) { HashSet() } += own.start
             val texts = HashMap<Path, String>()
@@ -843,7 +847,7 @@ object KotlinColouring {
                 // the projects it uses and its friends cannot, so their bodies are not resolved.
                 fun mayUse(source: KotlinAnalysis.Source) = source.module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON }
                 val module = analysis.analyseMentions(
-                    sources, mentions, whole = 0, within = { mayUse(sources[it]) },
+                    sources, mentions, within = { mayUse(sources[it]) },
                     stop = { job?.isActive == false || colouringWaits.get() > 0 },
                 )
                 KotlinUsages.counts(module, 0).also { counts ->

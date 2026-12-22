@@ -42,9 +42,9 @@ not.
 | Start to the file shown, coloured by its grammar | below both | 1.85 s | 4.5 to 5.3 s (plain text) | not yet measured | VS Code: yes |
 | Start to the file analysed (semantic colours, usages) | below IntelliJ | 9.6 to 10.3 s (11.4 to 11.8 s before 12-02) | no Kotlin analysis | not yet measured | open |
 | Memory once settled | below both | 747 MB | 921 MB | not yet measured | VS Code: yes |
-| Kotlin analysis of the file, warm | 100 ms | 260 to 303 ms | none | not yet measured | no |
-| Completion after a dot, warm | 100 ms | 335 to 478 ms | none | not yet measured | no |
-| Find Usages of a class (26 uses in 6 files), warm | 100 ms | 358 ms | none | not yet measured | no |
+| Kotlin analysis of the file, warm, after an edit (12-22) | 100 ms | 451 to 531 ms | none | not yet measured | no |
+| Completion after a dot, warm, after an edit (12-22) | 100 ms | 181 ms (378 ms before) | none | not yet measured | no |
+| Find Usages of a class, warm, after an edit (12-22) | 100 ms | 110 ms (431 ms before) | none | not yet measured | nearly |
 
 A tenth of a second is the target for each Kotlin action: what a person reads as at once. `IdeBudgetTest` prints each
 time beside its target and fails past a ceiling of the baseline measured on 12-02 with half again, so what has been
@@ -147,8 +147,9 @@ from the archive and 12,690 from jars.
 - **The first analysis**, cold: the compiler's environment 1.3 s, its libraries' sessions 0.9 s, the first analysis of
   the module 5.1 s, mostly the JVM compiling the Kotlin compiler's code as it runs (its C2 compiler threads used most
   of the processor in the first seconds). A second analysis takes 1.75 s and a warm one 0.26 s.
-- **A warm analysis**: resolving 178 to 214 ms (every file's declarations, and every body of the open file) and
-  checking 71 to 92 ms. Completion resolves without the checks. Find Usages resolves every file's bodies.
+- **A warm analysis** after an edit: resolving 250 to 280 ms (every file's declarations, and every body of the open
+  file) and checking about 100 ms. Completion resolves the body the caret is in, without the checks. Find Usages
+  resolves only the bodies whose words may name what is looked for (`KotlinMentions`).
 
 ## Done
 
@@ -157,10 +158,24 @@ from the archive and 12,690 from jars.
   first start analyses a Kotlin file, so its class archive holds the compiler's classes. Start to analysed: 11.4 to
   11.8 s, now 9.6 to 10.3 s.
 - 12-02: completion runs no checks.
+- 12-22 (IDE-164, IDE-11): a module as analysed is kept until a text of it changes, for all its files and their usage
+  counts; a type left out is worked out when something asks for it; completion, Find Usages and usage counts resolve
+  only the bodies they need. Hints and counts are kept with a file's text and shown at once when it opens unchanged,
+  and the Kotlin of the file last opened is made ready as its directory opens. In a new JVM on the cloud machine,
+  CodeView.kt (2,514 lines, in a module of 190 files):
+
+  | What | Before | After |
+  |---|---|---|
+  | Hints, first analysis | 15.4 s | 12.5 s |
+  | Usage counts, first analysis | 30 s | 16 s |
+  | Usage counts, warm | 6 to 8 s | 1.3 to 1.8 s |
+  | Hints and counts of a file unchanged since last opened | as above | 0.5 s after the JVM starts |
+  | Hints once the project is ready | 12.6 s | 3.5 s (a 321-line file: 8.4 s, now 0.5 to 0.9 s) |
 
 ## Open
 
-- The Kotlin actions are 3 to 5 times their targets. Each analysis resolves the whole open file's bodies and every
+- A whole file's analysis after an edit is 4 to 5 times its target, no faster than before 12-22 (the same machine that
+  day gave the older code 457 to 541 ms). It resolves the whole open file's bodies and every
   other file's declarations again; IntelliJ resolves one declaration at a time and keeps the rest. Reaching 100 ms
   needs analysis that keeps what has not changed and resolves only what is asked (the Kotlin Analysis API, which
   IntelliJ's K2 mode and JetBrains' Kotlin language server are built on), a change of the IDE's analysis to decide.

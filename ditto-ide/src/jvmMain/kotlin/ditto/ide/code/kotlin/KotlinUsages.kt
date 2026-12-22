@@ -73,14 +73,14 @@ object KotlinUsages {
      * The declarations the name at [offset] of the module's file [file] stands for: the one declared there, or the one it
      * refers to; empty where it is no such name or refers to nothing in the module's sources.
      */
-    fun targets(module: List<KotlinAnalysis.Resolved>, file: Int, offset: Int): Set<FirBasedSymbol<*>> = withOverrides(module, symbolsAt(module, file, offset, ownOnly = true))
+    fun targets(module: List<KotlinAnalysis.Resolved?>, file: Int, offset: Int): Set<FirBasedSymbol<*>> = withOverrides(module, symbolsAt(module, file, offset, ownOnly = true))
 
     /**
      * What the name at [offset] stands for, original declarations only: with [ownOnly], those the module's sources
      * declare; else a library's too, and a lambda's implicit `it`.
      */
-    internal fun symbolsAt(module: List<KotlinAnalysis.Resolved>, file: Int, offset: Int, ownOnly: Boolean): Set<FirBasedSymbol<*>> {
-        val resolved = module[file]
+    internal fun symbolsAt(module: List<KotlinAnalysis.Resolved?>, file: Int, offset: Int, ownOnly: Boolean): Set<FirBasedSymbol<*>> {
+        val resolved = module[file] ?: return emptySet()
         val leaf = resolved.file.findElementAt(offset) ?: return emptySet()
         val declared = generateSequence<PsiElement>(leaf) { it.parent }.take(3).filterIsInstance<KtNamedDeclaration>().firstOrNull { it.nameIdentifier === leaf }
         val symbols = if (declared != null) {
@@ -97,7 +97,7 @@ object KotlinUsages {
             if (source == null && ownOnly) continue
             out += own
             // A constructor's `val` parameter is the parameter and the property both.
-            if (source != null) for (other in module) out += other.declarations[source].orEmpty()
+            if (source != null) for (other in module) out += other?.declarations?.get(source).orEmpty()
         }
         return out
     }
@@ -113,10 +113,10 @@ object KotlinUsages {
      * [targets] with the members of the module's classes that override one of them or that one of them overrides,
      * transitively, as IntelliJ renames a member together with its overrides.
      */
-    private fun withOverrides(module: List<KotlinAnalysis.Resolved>, targets: Set<FirBasedSymbol<*>>): Set<FirBasedSymbol<*>> {
-        if (module.isEmpty() || targets.none { it is FirCallableSymbol<*> }) return targets
-        val first = module.first()
-        val members = module.flatMap { it.declarations.values.flatten() }.filterIsInstance<FirCallableSymbol<*>>()
+    private fun withOverrides(module: List<KotlinAnalysis.Resolved?>, targets: Set<FirBasedSymbol<*>>): Set<FirBasedSymbol<*>> {
+        val first = module.firstNotNullOfOrNull { it } ?: return targets
+        if (targets.none { it is FirCallableSymbol<*> }) return targets
+        val members = module.filterNotNull().flatMap { it.declarations.values.flatten() }.filterIsInstance<FirCallableSymbol<*>>()
             .filter { it.callableId?.classId != null && (it is FirNamedFunctionSymbol || it is FirPropertySymbol) }.distinct()
         val overridden = members.associateWith { member -> overriddenOf(first, member) }
         val out = LinkedHashSet(targets)
@@ -180,19 +180,20 @@ object KotlinUsages {
     }
 
     /** The own names of [targets]' declarations in [module]'s files: those of [usages] that are not uses. */
-    fun declared(module: List<KotlinAnalysis.Resolved>, targets: Set<FirBasedSymbol<*>>): List<Usage> = targets.mapNotNull { symbol ->
+    fun declared(module: List<KotlinAnalysis.Resolved?>, targets: Set<FirBasedSymbol<*>>): List<Usage> = targets.mapNotNull { symbol ->
         val name = ((symbol.source as? KtPsiSourceElement)?.psi as? KtNamedDeclaration)?.nameIdentifier ?: return@mapNotNull null
-        val file = module.indexOfFirst { it.file === name.containingFile }
+        val file = module.indexOfFirst { it?.file === name.containingFile }
         if (file < 0) null else Usage(file, name.textRange.startOffset, name.textRange.endOffset)
     }
 
     /**
-     * Every use of [targets] in [module]'s files, the declarations' own names included, in order; with [conventions],
+     * Every use of [targets] in [module]'s files (null: one that uses none of them), the declarations' own names included, in order; with [conventions],
      * the operators' uses by their conventions too, as Find Usages lists them (a rename leaves them as they are).
      */
-    fun usages(module: List<KotlinAnalysis.Resolved>, targets: Set<FirBasedSymbol<*>>, conventions: Boolean = false): List<Usage> {
+    fun usages(module: List<KotlinAnalysis.Resolved?>, targets: Set<FirBasedSymbol<*>>, conventions: Boolean = false): List<Usage> {
         val out = ArrayList<Usage>()
         for ((index, resolved) in module.withIndex()) {
+            if (resolved == null) continue
             val found = sortedSetOf<Pair<Int, Int>>(compareBy({ it.first }, { it.second }))
             resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
                 override fun visitElement(element: PsiElement) {
@@ -262,12 +263,23 @@ object KotlinUsages {
             generateSequence<PsiElement>(declaration) { it.parent }.filterIsInstance<KtNamedDeclaration>().none { it.hasModifier(KtTokens.PRIVATE_KEYWORD) }
         }
         if (seen.isEmpty()) return null
-        // An override may be an operator too, as what it overrides is.
-        val operators = seen.filterTo(HashSet()) {
-            it is KtNamedFunction && (it.hasModifier(KtTokens.OPERATOR_KEYWORD) || it.hasModifier(KtTokens.OVERRIDE_KEYWORD)) && KotlinMentions.isConvention(it.name.orEmpty())
-        }
-        return KotlinMentions.of(seen, operators)
+        return KotlinMentions.of(seen, seen.filterTo(HashSet(), ::isOperator))
     }
+
+    /**
+     * What code that uses one of [targets] mentions; with [overrides], or a member overriding or overridden by one of them,
+     * which a value of any class of theirs gives. Null where one has no name of its own to look for.
+     */
+    internal fun mentionsOf(targets: Set<FirBasedSymbol<*>>, overrides: Boolean): KotlinMentions? {
+        val declarations = targets.map { symbol ->
+            generateSequence((symbol.source as? KtPsiSourceElement)?.psi) { it.parent }.filterIsInstance<KtNamedDeclaration>().firstOrNull()?.takeIf { it.name != null } ?: return null
+        }
+        return KotlinMentions.of(declarations, declarations.filterTo(HashSet(), ::isOperator), anyOwner = overrides)
+    }
+
+    // An override may be an operator too, as what it overrides is.
+    private fun isOperator(declaration: KtNamedDeclaration): Boolean = declaration is KtNamedFunction && KotlinMentions.isConvention(declaration.name.orEmpty()) &&
+        (declaration.hasModifier(KtTokens.OPERATOR_KEYWORD) || declaration.hasModifier(KtTokens.OVERRIDE_KEYWORD))
 
     /**
      * Each of [counted]'s declarations in the module's file [file], with its uses across [module]: one walk over every
@@ -301,10 +313,12 @@ object KotlinUsages {
     /**
      * Whether [element] is a name that refers to a declaration by its name: not a label, nor a named argument's (its
      * parameter's, counted apart), nor an operator's sign (counted by its convention, [KotlinAnalysis.Resolved.operatorUses]),
-     * but an infix call's name (`a plus b`).
+     * but an infix call's name (`a plus b`); nor an enum entry's call of its enum (`LEFT(1)`), which names it nowhere; nor
+     * `this`, whose class it is.
      */
     private fun named(element: PsiElement): Boolean = element is KtSimpleNameExpression && element !is KtLabelReferenceExpression &&
-        element.parent !is KtValueArgumentName &&
+        element !is org.jetbrains.kotlin.psi.KtEnumEntrySuperclassReferenceExpression &&
+        element.parent !is KtValueArgumentName && element.parent !is org.jetbrains.kotlin.psi.KtInstanceExpressionWithLabel &&
         (element !is KtOperationReferenceExpression || element.getReferencedNameElementType() == KtTokens.IDENTIFIER)
 
     /** What [name] refers to, as its original declaration; a constructor as the class it makes. */

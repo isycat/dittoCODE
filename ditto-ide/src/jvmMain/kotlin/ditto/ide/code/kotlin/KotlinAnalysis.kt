@@ -528,10 +528,11 @@ class KotlinAnalysis(
      * does without diagnostics too: the checks are a quarter of a warm analysis. [stop], asked before each file of each
      * phase, ends it with a [java.util.concurrent.CancellationException], as when the text or its build changed.
      * The module is kept as resolved ([ownModule]) for the next analysis over the same sources, of any of its files; but
-     * for [passing] text, not a file's as it stands (completion's placeholder in it), what was kept stays.
+     * for [passing] text, not a file's as it stands (completion's placeholder in it), what was kept stays. With [at],
+     * only the function, property or initializer that offset is in has its body resolved; where it is in none, all have.
      */
     @Synchronized
-    fun analyse(target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true, passing: Boolean = false, stop: () -> Boolean = { false }): Resolved? {
+    fun analyse(target: Source, others: List<Source> = emptyList(), checkDialects: Boolean = true, checks: Boolean = true, passing: Boolean = false, at: Int? = null, stop: () -> Boolean = { false }): Resolved? {
         val started = System.nanoTime()
         val sources = listOf(target) + others
         val all = parsedAll(sources, keep = !passing)
@@ -541,18 +542,25 @@ class KotlinAnalysis(
         val reporter = DiagnosticReporterFactory.createPendingReporter()
         // Every file's declarations are resolved, so the target's references to them resolve, but only the target's
         // bodies; only the target is checked, as only its diagnostics show.
-        val own = ownModule(sources, all, sessions, keep = !passing, stop)
-        val session = own.session
-        val scopeSession = own.scope
-        val fir = own.fir[own.files.indexOfFirst { it === file }]
+        var own = ownModule(sources, all, sessions, keep = !passing, stop)
         // Code of a dialect with a compiler of its own is checked by that compiler too, over the module's IR, as
         // compiling it would: every file's body is resolved with the target's (its code may use other files'
         // declarations, and abstract classes give theirs to the objects deriving them).
-        val dialects = if (checks && checkDialects && platform.jvm) KotlinDialects.all.filter { it.declares(session, fir) } else emptyList()
+        fun dialects() = if (checks && checkDialects && platform.jvm) KotlinDialects.all.filter { it.declares(own.session, own.firOf(file)) } else emptyList()
+        // A file resolved in parts, to find what it uses, is not checked: its module is made again.
+        if (checks && own.isInParts() && (own.resolution.isInParts(own.firOf(file)) || dialects().isNotEmpty())) {
+            lastOwn = null
+            own = ownModule(sources, all, sessions, keep = !passing, stop)
+        }
+        val session = own.session
+        val scopeSession = own.scope
+        val fir = own.firOf(file)
+        val dialects = dialects()
         val checked = if (dialects.isEmpty()) emptyList() else listOf(fir) + own.fir.filter { it !== fir }
         for (each in checked.ifEmpty { listOf(fir) }) {
             if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
-            own.resolution.resolveBodies(each)
+            val there = at != null && own.resolution.resolveBodiesOf(each) { member -> member.source?.let { at in it.startOffset..it.endOffset } == true }
+            if (!there) own.resolution.resolveBodies(each)
         }
         val resolvedAt = System.nanoTime()
         if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
@@ -563,7 +571,7 @@ class KotlinAnalysis(
         }
         val checkedAt = System.nanoTime()
         return Resolved(file, session, fir, all.drop(1), scopeSession, classpath).also { resolved ->
-            index(resolved)
+            index(resolved, own.resolution)
             for (diagnostic in reporter.diagnostics) {
                 val psi = diagnostic as? org.jetbrains.kotlin.diagnostics.KtPsiDiagnostic ?: continue
                 if (psi.psiFile !== file) continue
@@ -589,7 +597,12 @@ class KotlinAnalysis(
     private class Made(
         val use: Module.Use?, val texts: List<Pair<String, String>>, val over: List<FirSession>,
         val files: List<KtFile>, val fir: List<FirFile>, val session: FirSession, val scope: ScopeSession, val resolution: KotlinLazyResolution,
-    )
+    ) {
+        fun firOf(file: KtFile): FirFile = fir[files.indexOfFirst { it === file }]
+
+        /** Whether a file of it was resolved in parts ([KotlinLazyResolution.isInParts]). */
+        fun isInParts(): Boolean = fir.any(resolution::isInParts)
+    }
 
     /** The analysed module as last made ([ownModule]). */
     private var lastOwn: Made? = null
@@ -772,13 +785,13 @@ class KotlinAnalysis(
         for (file in own.files) sessions.ofFile[file] = own
         return files.mapIndexed { i, file ->
             val made = sessions.ofFile.getValue(file)
-            val fir = made.fir[made.files.indexOfFirst { it === file }]
+            val fir = made.firOf(file)
             if (bodies(i)) {
                 if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
                 made.resolution.resolveBodies(fir)
             }
-            Resolved(file, made.session, fir, files - file, made.scope, classpath)
-        }.onEach(::index)
+            Resolved(file, made.session, fir, files - file, made.scope, classpath).also { index(it, made.resolution) }
+        }
     }
 
     /** Makes ready the module of [sources], its declarations resolved, for the analyses of its files that follow. */
@@ -790,11 +803,12 @@ class KotlinAnalysis(
 
     /**
      * Resolves [sources] as [analyseModule], but only the bodies that may use what [mentions] says, of the sources
-     * [within] says (by their index); the bodies of the source [whole] all. A source left out, or that mentions none, is null.
+     * [within] says (by their index); of the first, all where [at] is null, else the one that offset is in besides. A
+     * source left out, or that mentions none, is null; the first never is.
      */
     @Synchronized
     internal fun analyseMentions(
-        sources: List<Source>, mentions: KotlinMentions?, whole: Int, within: (Int) -> Boolean, stop: () -> Boolean = { false },
+        sources: List<Source>, mentions: KotlinMentions?, at: Int? = null, within: (Int) -> Boolean, stop: () -> Boolean = { false },
     ): List<Resolved?> {
         val files = parsedAll(sources)
         val sessions = moduleSessions(sources, files, stop)
@@ -802,21 +816,21 @@ class KotlinAnalysis(
         for (file in own.files) sessions.ofFile[file] = own
         val using = mentions?.within(files, others = javaDirectories.any { directory -> directory.walk().any { it.extension == "java" } })
         return files.mapIndexed { i, file ->
-            if (i != whole && (using == null || !within(i))) return@mapIndexed null
+            if (i != 0 && (using == null || !within(i))) return@mapIndexed null
             if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
             val made = sessions.ofFile.getValue(file)
-            val fir = made.fir[made.files.indexOfFirst { it === file }]
-            if (i == whole) {
+            val fir = made.firOf(file)
+            if (i == 0 && at == null) {
                 made.resolution.resolveBodies(fir)
             } else {
                 val any = made.resolution.resolveBodiesOf(fir) { member ->
                     val range = member.source?.let { org.jetbrains.kotlin.com.intellij.openapi.util.TextRange(it.startOffset, it.endOffset) }
-                    range != null && using!!.inMember(file, range)
+                    range != null && (i == 0 && at!! in range.startOffset..range.endOffset || using?.inMember(file, range) == true)
                 }
-                if (!any && !using!!.betweenMembers(file)) return@mapIndexed null
+                if (!any && i != 0 && !using!!.betweenMembers(file)) return@mapIndexed null
             }
-            Resolved(file, made.session, fir, files - file, made.scope, classpath)
-        }.onEach { it?.let(::index) }
+            Resolved(file, made.session, fir, files - file, made.scope, classpath).also { index(it, made.resolution) }
+        }
     }
 
     /**
@@ -829,6 +843,7 @@ class KotlinAnalysis(
     @Synchronized
     internal fun checkModule(sources: List<Source>, includeSyntax: Boolean): List<List<Diagnostic>> {
         val files = parsedAll(sources)
+        if (lastOwn?.isInParts() == true) lastOwn = null
         val module = ownModule(sources, files, moduleSessions(sources, files), keep = true, stop = { false })
         val session = module.session
         val scopeSession = module.scope
@@ -865,13 +880,17 @@ class KotlinAnalysis(
 
     // Bodies the analysis skipped have no types: reading them as unresolved is the case being handled, not hidden.
     @OptIn(org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess::class)
-    private fun index(resolved: Resolved) {
+    private fun index(resolved: Resolved, resolution: KotlinLazyResolution) {
+        // Of a member whose body is not resolved, only what is declared outside it: a class in it has no supertypes yet.
+        val unresolved = resolution.unresolved(resolved.fir)
+        var within = false
         // A klib platform's code calls no JDK.
         resolved.jdkNames = if (platform.jvm) jdkNames else null
         // An implicit `invoke`'s reference has the callee's name as its source: the name refers to the variable.
         val invokes = HashSet<FirElement>()
         resolved.fir.accept(object : FirVisitorVoid() {
             override fun visitElement(element: FirElement) {
+                if (within && element is org.jetbrains.kotlin.fir.expressions.FirExpression) return
                 val source = element.source as? KtPsiSourceElement
                 val real = source != null && source.kind == KtRealSourceElementKind
                 if (element is FirImplicitInvokeCall) invokes += element.calleeReference
@@ -986,7 +1005,10 @@ class KotlinAnalysis(
                     }
                     if (element is FirImplicitInvokeCall) resolved.implicitInvokes += call
                 }
+                val left = !within && element in unresolved
+                if (left) within = true
                 element.acceptChildren(this)
+                if (left) within = false
             }
         })
     }

@@ -98,6 +98,13 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
     private val typed = identitySet<FirFile>()
     private val resolved = identitySet<FirFile>()
     private val members = identitySet<FirDeclaration>()
+    private val inParts = identitySet<FirFile>()
+
+    /** Whether [file]'s bodies were not resolved in one pass: a check of it would find faults the code has not. */
+    fun isInParts(file: FirFile): Boolean = file in inParts
+
+    /** The members of [file] whose bodies are not resolved: the classes and types in those are as written. */
+    fun unresolved(file: FirFile): Set<FirDeclaration> = membersOf(file).filterTo(identitySet()) { it !in members }
 
     /** Resolves every body of [file] not yet resolved, its own types first, as the compiler's body phase does. */
     fun resolveBodies(file: FirFile) {
@@ -107,8 +114,8 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
 
     /**
      * Resolves the bodies of [file]'s members (functions, properties, constructors, initializers, of the file and its
-     * classes) that [wanted] says, not yet resolved: enough to find what those use. The file's and its classes' control
-     * flow, which only checks read, is made once every body is ([resolveBodies]). False where it says none of them.
+     * classes) that [wanted] says, not yet resolved: enough to find what those use, never to check the file, whose control
+     * flow is made of all its bodies in one pass ([isInParts]). False where it says none of them.
      */
     fun resolveBodiesOf(file: FirFile, wanted: (FirDeclaration) -> Boolean): Boolean {
         val found = membersOf(file).filterTo(identitySet(), wanted)
@@ -144,15 +151,7 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
         members += resolving
         if (all) resolved += file
-        // Made of the members resolved then: made again with all of them once they are.
-        else forgetControlFlow(file.declarations)
-    }
-
-    private fun forgetControlFlow(declarations: List<FirDeclaration>) {
-        for (declaration in declarations) if (declaration is FirRegularClass) {
-            declaration.replaceControlFlowGraphReference(null)
-            forgetControlFlow(declaration.declarations)
-        }
+        if (!all || before.isNotEmpty()) inParts += file
     }
 
     /** Resolves a file's bodies but those of the members [skipped], as the compiler's body phase resolves a file. */

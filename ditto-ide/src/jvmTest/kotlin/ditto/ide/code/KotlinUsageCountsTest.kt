@@ -199,6 +199,19 @@ class KotlinUsageCountsTest {
                 override fun equals(other: Any?) = other is Point && other.x == x
                 override fun hashCode() = x
                 fun show() = "point"
+                fun self() = this
+            }
+
+            class Sized(val size: Int) {
+                companion object {
+                    fun ofOne() = Sized(1)
+                }
+            }
+
+            enum class Side(val far: Int) {
+                LEFT(1), RIGHT(2);
+
+                fun turned() = far
             }
 
             object Origin {
@@ -212,6 +225,8 @@ class KotlinUsageCountsTest {
 
                 val first = Origin.zero
                 val second get() = first
+                val zero = 0
+                val last = zero + first.x
                 val several = listOf(first)
                 class Holder { val held by lazy { second } }
                 class Limited<T : Point>(val limited: T)
@@ -231,11 +246,15 @@ class KotlinUsageCountsTest {
                     val shown = point.show()
                 }
                 fun Point.grown() = this + second
+                interface Named { val label: String }
+                class Label(override val label: String) : Named
+                fun named() = object : Named by Label("one") {}
             """.trimIndent() + "\n",
             "Uses.kt" to """
                 package game
 
                 import game.Origin.reset
+                import game.Side.*
                 import game.spot as place
 
                 fun a() = first.show() + second.show() + several[0].show() + Holder().held.show()
@@ -249,6 +268,8 @@ class KotlinUsageCountsTest {
                 fun i() = reset()
                 fun j() = first.grown().x
                 fun l() = limited().limited.show()
+                fun m() = Sized.ofOne().size
+                fun n() = LEFT.turned() + RIGHT.far
                 fun k() = "nothing of it" == "other"
             """.trimIndent() + "\n",
             // Named in a class's header and a type alias alone.
@@ -266,6 +287,20 @@ class KotlinUsageCountsTest {
             assertEquals(all, counted, "the counts are those of every body read")
             // Asked again, the bodies are read already.
             assertEquals(counted, counted(file, declared, directory).map { it.name to it.count }, "the counts the second time")
+            // Files read in part for it are analysed whole when they open: `last` is initialized, though a count read neither.
+            for ((name, text) in others) {
+                val analysed = runBlocking { KotlinColouring.colour(-1, directory.resolve(name), text, directory, emptyMap()) }
+                assertEquals(emptyList(), analysed.problems.filter { it.error }.map { it.message }, name)
+            }
+            KotlinColouring.forget(-1)
+            // Find Usages reads the same bodies, and finds what is counted.
+            for ((name, count) in counted) {
+                val uses = runBlocking { KotlinColouring.uses(file, declared, name, directory, emptyMap(), exact = true, conventions = true) }!!
+                assertEquals(count, uses.byFile.entries.sumOf { (path, ranges) -> ranges.count { it.first !in uses.declared[path].orEmpty() } }, uses.name)
+                assertEquals(0, uses.byFile.entries.sumOf { (path, ranges) -> ranges.count { uses.texts.getValue(path).substring(it) == "this" } }, uses.name)
+                // As renamed, with the members of other classes it overrides or that override it: classes in code left unread have none.
+                runBlocking { KotlinColouring.uses(file, declared, name, directory, emptyMap()) }!!
+            }
             assertEquals(13, counted.first { it.first == declared.indexOf("show") }.second, "each use of show()")
         } finally {
             directory.toFile().deleteRecursively()
