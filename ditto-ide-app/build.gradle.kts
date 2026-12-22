@@ -7,6 +7,7 @@ import java.util.zip.ZipInputStream
 import ditto.gradle.linuxFront
 import ditto.gradle.packagingToolJars
 import ditto.gradle.singleFileTask
+import ditto.gradle.thirdPartyNotices
 
 // dittoCODE: the code editors (ditto-ide) as an application of their own (runIde), run as `./gradlew :ditto-ide-app:run`.
 plugins {
@@ -193,6 +194,23 @@ tasks.named<ditto.gradle.ThirdPartyNotices>("thirdPartyNotices") {
     programs.from(project(":ditto-ide").tasks.named("rustAnalyzer"))
     programs.from(slangd.map { task -> fileTree(task.outputs.files.singleFile) })
 }
+
+/**
+ * The notices of every system's libraries at once, where a package's own (thirdPartyNotices) are its system's: a library
+ * with no terms recorded, or a licence text that moved, fails on any system, before a package is made.
+ */
+val everySystemNotices = thirdPartyNotices(
+    "everySystemNotices",
+    files(tasks.named<Sync>("installDist").map { it.destinationDir.resolve("lib") }).asFileTree,
+)
+everySystemNotices.configure {
+    description = "Checks that the third-party notices can be written for Windows, Linux and macOS."
+    programs.from(project(":ditto-ide").tasks.named("rustAnalyzer"))
+    programs.from(slangd.map { task -> fileTree(task.outputs.files.singleFile) })
+}
+
+// What a package is made of is made by every check too: a break there otherwise shows only as the next package is built.
+tasks.named("check") { dependsOn(everySystemNotices, "packageJars", "dittoCodeIcons", "ideSplash") }
 
 // The JDK's parameter names the IDE shows, which its runtime image has no sources for (ditto-ide's build).
 tasks.named<Sync>("packageJars") {
