@@ -11,8 +11,6 @@ import ditto.commonmark.node.Node
 import ditto.commonmark.node.Paragraph
 import ditto.commonmark.node.SoftLineBreak
 import ditto.commonmark.node.Text
-import ditto.commonmark.parser.Parser
-import ditto.commonmark.parser.PostProcessor
 
 /**
  * GitHub's alerts, each a quote whose first line is its marker alone (`> [!NOTE]`): the [title] GitHub writes over it,
@@ -65,16 +63,11 @@ class AlertColours(val line: Color, val title: Color)
  */
 internal class AlertTitle(val kind: AlertKind) : Paragraph()
 
-/** Sets each alert's marker apart as its [AlertTitle]: a quote's of the document itself, not of a list, a quote or an HTML table in it, as on GitHub. */
-internal class AlertsExtension : Parser.ParserExtension {
-    override fun extend(parserBuilder: Parser.Builder) {
-        parserBuilder.postProcessor(AlertPostProcessor)
-    }
-}
-
-private object AlertPostProcessor : PostProcessor {
-    override fun process(node: Node): Node {
-        if (node !is Document) return node
+/** Sets each alert's marker apart as its [AlertTitle]. */
+internal object Alerts {
+    /** Those of [node]'s own quotes: not of a list's, a quote's, a collapsible section's or an HTML table's in it, as on GitHub. */
+    fun split(node: Node) {
+        if (node !is Document) return
         var tables = 0
         var child = node.firstChild
         while (child != null) {
@@ -82,7 +75,6 @@ private object AlertPostProcessor : PostProcessor {
             if (child is BlockQuote && tables == 0) (child.firstChild as? Paragraph)?.let(::split)
             child = child.next
         }
-        return node
     }
 
     private fun split(paragraph: Paragraph) {

@@ -432,7 +432,53 @@ internal class LiveState(
         if (subscription == null) subscription = editor.buffer.listen(::changed)
     }
 
+    /** The sections opened and closed by hand, by where each begins, which follows the text's changes. */
+    private var toggled by mutableStateOf<Map<Int, Boolean>>(emptyMap())
+
+    /** Whether [details] is open: as it was last clicked, else as its tag says, and always with a caret past its summary. */
+    fun isOpen(details: HtmlDetails, shift: Int): Boolean {
+        val from = startOf(details) ?: return details.open
+        return holdsCaret(details, shift) || toggled[from + shift] ?: details.open
+    }
+
+    // Whatever is put away (Escape), so the text about a caret does not go from under it.
+    private fun holdsCaret(details: HtmlDetails, shift: Int): Boolean {
+        val from = endOf(details.head) ?: return false
+        val to = endOf(details) ?: return false
+        return editor.selections.any { editor.buffer.offsetOf(it.caret) - shift in from + 1..to }
+    }
+
+    /** Opens [details], or closes it, a caret in it going to its summary. */
+    fun toggle(details: HtmlDetails, shift: Int) {
+        val from = startOf(details) ?: return
+        val open = isOpen(details, shift)
+        if (open && holdsCaret(details, shift)) {
+            placeCaret(endOf(details.head.lastChild) ?: endOf(details.head), shift)
+            away = true
+        }
+        toggled = toggled + (from + shift to !open)
+    }
+
+    /** Puts the caret at [offset] of a node [shift] on, and the keyboard here. */
+    fun placeCaret(offset: Int?, shift: Int) {
+        editor.selectOne(editor.buffer.placeOf(((offset ?: return) + shift).coerceIn(0, text.length)))
+        away = false
+        requestFocus?.invoke()
+    }
+
+    /** Whether a caret is in [tags], a section's opening or closing tag, and in none of the blocks it holds. */
+    fun inTags(tags: Node, shift: Int): Boolean {
+        val from = startOf(tags) ?: return false
+        val to = endOf(tags) ?: return false
+        return caretsAt(shift).any { caret -> caret in from..to && generateSequence(tags.firstChild) { it.next }.none { caret in (startOf(it) ?: -1)..(endOf(it) ?: -2) } }
+    }
+
     private fun changed(change: ditto.ide.code.TextChange) {
+        if (toggled.isNotEmpty()) {
+            val at = editor.buffer.offsetOf(change.start)
+            val delta = change.insertedLength - change.removedLength
+            toggled = toggled.entries.mapNotNull { (from, open) -> if (from >= at + change.removedLength) from + delta to open else if (from < at) from to open else null }.toMap()
+        }
         if (read) {
             val at = editor.buffer.offsetOf(change.start)
             val delta = change.insertedLength - change.removedLength
@@ -740,6 +786,8 @@ internal class LiveState(
             if (!sectioned && ("]:" in region || (a..b).any { hasDefinition(entries[it].node) })) return null
             val document = Markdown.parse(links + region)
             val blocks = topBlocks(document).filter { block -> (startOf(block) ?: 0) >= links.length && block !is Footnotes }
+            // A section's tag without its other pairs with one beyond these blocks, or did.
+            if (!sectioned && blocks.any { it is HtmlBlock && DetailsReader.depth(it.literal) != 0 }) return null
             val lastBlock = blocks.lastOrNull()
             val unclosed = lastBlock is FencedCodeBlock && lastBlock.closingFenceLength == null
             // Before a part not read, only an unclosed fence goes on: the part starts where nothing else does.
@@ -976,10 +1024,10 @@ internal class LiveState(
     }
 
     /**
-     * Where a caret is on an empty line of [quote] (its `>` and no more), in none of its blocks and after an alert's
+     * Where a caret is on an empty line of [quote], a quote (its `>` and no more) or a collapsible section, in none of its blocks and after an alert's
      * marker, as an offset of the node's; null where none is.
      */
-    fun emptyLineIn(quote: BlockQuote, shift: Int): Int? {
+    fun emptyLineIn(quote: Node, shift: Int): Int? {
         val from = (quote.firstChild as? AlertTitle)?.let { endOf(it) } ?: startOf(quote) ?: return null
         val to = endOf(quote) ?: return null
         return caretsAt(shift).firstOrNull { caret ->
@@ -1310,6 +1358,9 @@ internal class LiveState(
                 val itemStart = (startOf(parent) ?: offset) + leaf.block.entry.shift
                 if (first === leaf.node && offset > itemStart) return buffer.placeOf(offset - 1)
             }
+            // At the start of a section's summary, into its tags, which then show.
+            val head = leaf.node.parent as? DetailsHead
+            if (head != null && head.firstChild === leaf.node && offset > 0) return buffer.placeOf(offset - 1)
             val before = leaves.getOrNull(leaves.indexOf(leaf) - 1) ?: return null
             return buffer.placeOf(before.toSource(before.length))
         }
@@ -1472,6 +1523,16 @@ internal class LiveState(
         return null
     }
 
+    /** The block ending last before [offset] where [holder] holds it, a section or (null, the document) the top level, and its shift. */
+    fun blockBefore(holder: Node?, offset: Int, shift: Int): Pair<Node, Int>? =
+        if (holder is HtmlDetails) generateSequence(holder.lastChild) { it.previous }.firstOrNull { (endOf(it) ?: Int.MAX_VALUE) + shift < offset }?.let { it to shift }
+        else entryBefore(offset)?.let { it.node to it.shift }
+
+    /** The block starting first after [offset] where [holder] holds it, and its shift, as [blockBefore]. */
+    fun blockAfter(holder: Node?, offset: Int, shift: Int): Pair<Node, Int>? =
+        if (holder is HtmlDetails) generateSequence(holder.firstChild) { it.next }.firstOrNull { (startOf(it) ?: -1) + shift > offset }?.let { it to shift }
+        else entryAfter(offset)?.let { it.node to it.shift }
+
     /** The last top-level entry ending before [offset]. */
     fun entryBefore(offset: Int): TopEntry? = entries.lastOrNull { entry -> entry.node !is Footnotes && ((endOf(entry.node) ?: Int.MAX_VALUE) + entry.shift) < offset }
 
@@ -1553,6 +1614,15 @@ internal object LiveKeys {
         val offset = buffer.offsetOf(selection.start)
         // Between blocks: start a paragraph.
         val (block, blockShift) = state.blockAt(offset) ?: return insert(editor, "\n\n")
+        // Between a section's blocks: start a paragraph, as between the document's.
+        if (block is HtmlDetails) return insert(editor, "\n\n")
+        if (block.parent is DetailsHead) {
+            // A summary is one line of HTML: Enter goes on to a paragraph of the section's.
+            if (shift) return insert(editor, "<br>")
+            val head = buffer.placeOf((endOf(block.parent) ?: return false) + blockShift)
+            return editor.change(EditKind.NEW_LINE, listOf(CodeEditor.Replacement(head, head, "\n\n")), listOf(Selection(Place(head.line + 2, 0))))
+        }
+        if (block is DetailsHead || block is DetailsTail) return false
         if (block is FencedCodeBlock && editor.primary.empty) {
             ditto.ide.markdown.MarkdownFences.closing(buffer, selection.start)?.let { (text, at) ->
                 return editor.replaceEach(EditKind.NEW_LINE) { CodeEditor.Replacement(it.start, it.end, text, caretAt = at) }
@@ -1631,10 +1701,10 @@ internal object LiveKeys {
         val caret = editor.primary.caret
         val offset = buffer.offsetOf(caret)
         val inside = state.blockAt(offset)
-        if (inside == null && buffer.line(caret.line).isBlank()) {
+        if ((inside == null || inside.first is HtmlDetails) && buffer.line(caret.line).isBlank()) {
             // On a blank line between blocks: close the gap to one blank line, caret to the previous block's end.
-            val before = state.entryBefore(offset) ?: return false
-            val end = (endOf(before.node) ?: return false) + before.shift
+            val (before, beforeShift) = state.blockBefore(inside?.first, offset, inside?.second ?: 0) ?: return false
+            val end = (endOf(before) ?: return false) + beforeShift
             closeGap(state, end, buffer.placeOf(end))
             return true
         }
@@ -1685,14 +1755,21 @@ internal object LiveKeys {
             val from = Place(caret.line, mark)
             return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(from, caret, "")), listOf(Selection(from)))
         }
-        if (parent is Document) {
+        if (parent is DetailsHead) {
+            // At a summary's start: into its tags, which are no text to join.
+            editor.selectOne(buffer.placeOf(offset - 1))
+            return true
+        }
+        if (parent is Document || parent is HtmlDetails) {
             // At a paragraph start: join with the previous paragraph or heading.
-            val before = state.entryBefore(offset) ?: return false
-            if (before.node !is Paragraph && before.node !is Heading) {
-                editor.selectOne(buffer.placeOf((endOf(before.node) ?: return false) + before.shift))
+            val (before, beforeShift) = state.blockBefore(parent, offset, shift) ?: return false
+            if (before !is Paragraph && before !is Heading) {
+                // A section's summary, where its first block comes to its start.
+                val last = (before as? DetailsHead)?.lastChild ?: before
+                editor.selectOne(buffer.placeOf((endOf(last) ?: return false) + beforeShift))
                 return true
             }
-            val end = buffer.placeOf((endOf(before.node) ?: return false) + before.shift)
+            val end = buffer.placeOf((endOf(before) ?: return false) + beforeShift)
             return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(end, caret, "")), listOf(Selection(end)))
         }
         return false
@@ -1704,14 +1781,18 @@ internal object LiveKeys {
         val caret = editor.primary.caret
         val offset = buffer.offsetOf(caret)
         val inside = state.blockAt(offset)
-        if (inside == null && buffer.line(caret.line).isBlank()) {
+        if ((inside == null || inside.first is HtmlDetails) && buffer.line(caret.line).isBlank()) {
             // On a blank line between blocks: close the gap to one blank line, caret to the next block's start.
-            val after = state.entryAfter(offset) ?: return false
-            val before = state.entryBefore(offset)
-            val end = before?.let { (endOf(it.node) ?: return false) + it.shift } ?: 0
+            val holder = inside?.first
+            val holderShift = inside?.second ?: 0
+            state.blockAfter(holder, offset, holderShift) ?: return false
+            val before = state.blockBefore(holder, offset, holderShift)
+            val end = before?.let { (node, nodeShift) -> (endOf(node) ?: return false) + nodeShift } ?: 0
             closeGap(state, end, null)
-            state.reparse()
-            val start = state.entryAfter(end)?.let { (startOf(it.node) ?: 0) + it.shift } ?: return true
+            // The next block is the first text after the gap closed.
+            var start = end
+            while (start < state.text.length && state.text[start].isWhitespace()) start++
+            if (start >= state.text.length) return true
             editor.selectOne(buffer.placeOf(start))
             return true
         }
@@ -1726,11 +1807,16 @@ internal object LiveKeys {
             if (offset >= lastContent && offset + 1 >= cellEnd) return true
             return false
         }
-        if ((block !is Paragraph && block !is Heading) || block.parent !is Document) return false
+        // A summary's closing tag stays after it.
+        if (block.parent is DetailsHead) return offset == (endOf(block) ?: return false) + shift
+        val holder = block.parent
+        if ((block !is Paragraph && block !is Heading) || holder !is Document && holder !is HtmlDetails) return false
         if (offset != (endOf(block) ?: return false) + shift) return false
-        val after = state.entryAfter(offset) ?: return false
-        if (after.node !is Paragraph) return false
-        val start = buffer.placeOf((startOf(after.node) ?: return false) + after.shift)
+        val (after, afterShift) = state.blockAfter(holder, offset, shift) ?: return false
+        // A section's closing tag stays where it is.
+        if (after is DetailsTail) return true
+        if (after !is Paragraph) return false
+        val start = buffer.placeOf((startOf(after) ?: return false) + afterShift)
         return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(caret, start, "")), listOf(Selection(caret)))
     }
 

@@ -137,7 +137,7 @@ internal object MarkdownSections {
         // Whether the line before was a paragraph's, which an HTML block of kind 7 cannot break into.
         private var paragraph = false
 
-        // How many HTML tables the HTML blocks read leave open: what is between their blocks is in the table.
+        // How many HTML tables and collapsible sections the HTML blocks read leave open: what is between their blocks is in them.
         private var tables = 0
 
         fun outside(): Boolean = fenceLength == 0 && closer == null && !kindOne && !untilBlank && tables == 0
@@ -173,7 +173,7 @@ internal object MarkdownSections {
         fun read(line: String) {
             val html = untilBlank
             readLine(line)
-            if (html || untilBlank) tables = maxOf(0, tables + HtmlTables.depth(line))
+            if (html || untilBlank) tables = maxOf(0, tables + HtmlTables.depth(line) + DetailsReader.depth(line))
         }
 
         private fun readLine(line: String) {

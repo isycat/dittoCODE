@@ -1,14 +1,9 @@
 package ditto.ide.markdown
 
-import toolkit.ui.middleButtonAutoScroll
-import ditto.ide.code.CodeColours
-
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollbarAdapter
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,39 +15,46 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import ditto.ide.code.SelectableText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layout
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -79,33 +81,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import ditto.ide.code.CodeTheme
-import ditto.ide.code.Language
-import ditto.ide.code.LineTokens
-import ditto.ide.code.StyledLexer
-import ditto.ide.code.TokenStyle
-import ditto.ide.textmate.TextMateWarmup
-import ditto.ide.Disk
-import ditto.ide.WebFetch
-import ditto.ide.WeakKeyMap
-import ditto.ide.getOrPut
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
-import org.jetbrains.skia.AnimationDisposalMode
-import org.jetbrains.skia.Bitmap
-import org.jetbrains.skia.Codec
-import org.jetbrains.skia.Data
-import org.jetbrains.skia.Image as SkiaImage
-import toolkit.files.FilePath
-import kotlin.math.ceil
-import kotlin.math.max
-import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import ditto.ide.pictures.Picture
-import ditto.ide.pictures.playing
 import ditto.commonmark.ext.footnotes.FootnoteDefinition
 import ditto.commonmark.ext.footnotes.FootnoteReference
 import ditto.commonmark.ext.gfm.strikethrough.Strikethrough
@@ -136,6 +111,36 @@ import ditto.commonmark.node.SoftLineBreak
 import ditto.commonmark.node.StrongEmphasis
 import ditto.commonmark.node.Text as TextNode
 import ditto.commonmark.node.ThematicBreak
+import ditto.ide.Disk
+import ditto.ide.WeakKeyMap
+import ditto.ide.WebFetch
+import ditto.ide.code.CodeColours
+import ditto.ide.code.CodeTheme
+import ditto.ide.code.Language
+import ditto.ide.code.LineTokens
+import ditto.ide.code.SelectableText
+import ditto.ide.code.StyledLexer
+import ditto.ide.code.TokenStyle
+import ditto.ide.getOrPut
+import ditto.ide.pictures.Picture
+import ditto.ide.pictures.playing
+import ditto.ide.textmate.TextMateWarmup
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.AnimationDisposalMode
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
+import org.jetbrains.skia.Image as SkiaImage
+import toolkit.files.FilePath
+import toolkit.ui.middleButtonAutoScroll
 
 /** What a [MarkdownView] has read: its [document], and the text it is of ([readText]); null for both until the first is read. */
 class MarkdownViewState {
@@ -143,6 +148,9 @@ class MarkdownViewState {
         private set
     var readText: String? by mutableStateOf(null)
         private set
+
+    /** The sections opened and closed by hand, by their keys. */
+    internal val sections = mutableStateMapOf<String, Boolean>()
 
     internal fun read(text: String, document: Node) {
         this.document = document
@@ -181,7 +189,7 @@ fun MarkdownView(
     val follow = remember(onLink) {
         { link: String -> footnoteTarget(currentBlocks, link)?.let { (index, _) -> scope.launch { list.animateScrollToItem(index) } } ?: onLink(link); Unit }
     }
-    val context = remember(look, theme, base, follow) { RenderContext(look, theme, base, follow) }
+    val context = remember(look, theme, base, follow, state) { RenderContext(look, theme, base, follow, sections = state.sections) }
     // Where each block begins, at fractions of a pixel, as the blocks before it were laid out: each is drawn from the
     // whole pixel nearest, so code lines of 19.72 px do not lose a pixel every few lines as whole-pixel blocks would.
     val starts = remember(document) { BlockStarts() }
@@ -346,15 +354,25 @@ internal class RenderContext(
     val onLink: (String) -> Unit,
     val live: LiveBlock? = null,
     private val cache: WeakKeyMap<Node, Margins> = WeakKeyMap(),
+    /** The preview's sections opened and closed by hand, by their keys. */
+    private val sections: MutableMap<String, Boolean> = mutableStateMapOf(),
 ) {
+    /** Whether [details] is open: as it was last clicked, else as its tag says; in the live view also with a caret in it. */
+    fun isOpen(details: HtmlDetails): Boolean = if (live != null) live.state.isOpen(details, live.entry.shift) else sections[details.key] ?: details.open
+
+    /** Opens [details], or closes it. */
+    fun toggle(details: HtmlDetails) {
+        if (live != null) live.state.toggle(details, live.entry.shift) else sections[details.key] = !isOpen(details)
+    }
+
     /** A copy for rendering [block] of the live view (shares the margin cache). */
-    fun inBlock(block: LiveBlock): RenderContext = RenderContext(look, theme, base, onLink, block, cache)
+    fun inBlock(block: LiveBlock): RenderContext = RenderContext(look, theme, base, onLink, block, cache, sections)
 
     /** A copy rendering in [look] (shares the margin cache). */
-    fun withLook(look: MarkdownLook): RenderContext = RenderContext(look, theme, base, onLink, live, cache)
+    fun withLook(look: MarkdownLook): RenderContext = RenderContext(look, theme, base, onLink, live, cache, sections)
 
     /** A copy rendering as the preview does, as no live block (shares the margin cache). */
-    fun withoutLive(): RenderContext = if (live == null) this else RenderContext(look, theme, base, onLink, null, cache)
+    fun withoutLive(): RenderContext = if (live == null) this else RenderContext(look, theme, base, onLink, null, cache, sections)
 
     fun margins(node: Node, nest: Nest): Margins = cache.getOrPut(node) {
         // GitHub's: blocks keep 1rem below them and nothing above; headings 1.5rem above.
@@ -370,7 +388,7 @@ internal class RenderContext(
             // Each item after the first stands a quarter em below the last (`li + li`).
             is ListItem -> throughChildren(node, Margins(if (node.previous != null) CssText.unit(0.25f * look.fontSize) else 0f, 0f), nest.copy(inItem = true))
             // What a quote holds keeps its margins inside it (`blockquote > :first-child`, `> :last-child`).
-            is BlockQuote, is FencedCodeBlock, is IndentedCodeBlock, is TableBlock, is HtmlTable -> Margins(0f, BLOCK_GAP)
+            is BlockQuote, is FencedCodeBlock, is IndentedCodeBlock, is TableBlock, is HtmlTable, is HtmlDetails -> Margins(0f, BLOCK_GAP)
             is ThematicBreak -> Margins(HEADING_GAP, HEADING_GAP)
             is Footnotes -> Margins(0f, BLOCK_GAP)
             else -> Margins(0f, 0f)
@@ -456,6 +474,7 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
         }
         is TableBlock -> Table(node, context, exact)
         is HtmlTable -> HtmlTableView(node, context, exact)
+        is HtmlDetails -> Details(node, context, exact)
         is HtmlBlock -> Inline(node, context, bodyStyle(look), exact)
         is Footnotes -> Footnotes(node, context, exact)
         else -> Blocks(children(node), context, nest, exact)
@@ -555,6 +574,136 @@ private fun AlertTitle(node: AlertTitle, context: RenderContext, exact: Exact) {
     }
 }
 
+/**
+ * A collapsible section as GitHub sets it: its summary after a triangle, then, where it is open, what it holds, the
+ * margins between them collapsed and none under the summary. A click on the summary opens and closes it: in the live
+ * view one on the triangle, a click on the text placing the caret there. A caret in one of its tags shows that tag's source,
+ * and one on an empty line in it has that line, as an empty paragraph.
+ */
+@Composable
+private fun Details(node: HtmlDetails, context: RenderContext, exact: Exact) {
+    val live = context.live
+    val open by remember(node, context) { derivedStateOf { context.isOpen(node) } }
+    val empty by if (live == null) remember { mutableStateOf(null) } else remember(node, live.entry) { derivedStateOf { live.state.emptyLineIn(node, live.entry.shift) } }
+    val tail = node.lastChild as? DetailsTail
+    val tags by if (live == null) remember { mutableStateOf(false to false) } else remember(node, live.entry) {
+        derivedStateOf { live.state.inTags(node.head, live.entry.shift) to (tail != null && live.state.inTags(tail, live.entry.shift)) }
+    }
+    val body = remember(node, open, empty) {
+        val at = empty
+        if (!open) emptyList() else if (at == null) node.body else node.body.toMutableList().apply { add(count { (startOf(it) ?: 0) < at }, Gap(0, at, 0)) }
+    }
+    val gaps = FloatArray(body.size + 2) { index ->
+        when (index) {
+            0 -> 0f
+            1 -> if (body.isEmpty()) 0f else context.margins(body[0], Nest()).top
+            body.size + 1 -> context.margins(body.last(), Nest()).bottom
+            else -> collapse(context.margins(body[index - 2], Nest()).bottom, context.margins(body[index - 1], Nest()).top)
+        }
+    }
+    Column(gaps, exact, Modifier.fillMaxWidth()) {
+        val headExact = remember(node) { Exact() }
+        Box(Modifier.fillMaxWidth().then(ExactData(headExact))) {
+            if (tags.first) SourceBlock(node.head, context, headExact, code = true) else Summary(node, open, context, headExact)
+        }
+        for (block in body) key(block) {
+            val blockExact = remember { Exact() }
+            Box(Modifier.fillMaxWidth().then(ExactData(blockExact))) { Block(block, context, Nest(), blockExact) }
+        }
+        if (tags.second && tail != null) {
+            val tailExact = remember(node) { Exact() }
+            Box(Modifier.fillMaxWidth().then(ExactData(tailExact))) { SourceBlock(tail, context, tailExact, code = true) }
+        }
+    }
+}
+
+/**
+ * A section's summary: a triangle, [DISCLOSURE] of the text's size and [DISCLOSURE_GAP] after it, on its first line, as
+ * Chromium draws one. A heading stands on lines of its own below that, its margins its own (`display: inline-block`).
+ */
+@Composable
+private fun Summary(node: HtmlDetails, open: Boolean, context: RenderContext, exact: Exact) {
+    val look = context.look
+    val live = context.live
+    val blocks = remember(node) { children(node.head) }
+    val indent = CssText.unit(DISCLOSURE * look.fontSize) + CssText.unit(DISCLOSURE_GAP * look.fontSize)
+    val clicks = if (live != null) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand, overrideDescendants = true).pointerInput(node, context) {
+        awaitPointerEventScope {
+            var pressed: Offset? = null
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull() ?: continue
+                when (event.type) {
+                    // A link's own click is the link's, and a drag selects.
+                    PointerEventType.Press -> pressed = if (change.isConsumed || event.buttons.isSecondaryPressed) null else change.position
+                    PointerEventType.Release -> {
+                        val from = pressed
+                        pressed = null
+                        if (from != null && (change.position - from).getDistance() < viewConfiguration.touchSlop) context.toggle(node)
+                    }
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth().then(clicks)) {
+        val first = blocks.firstOrNull()
+        val textFirst = first == null || first is Paragraph
+        Column(FloatArray(blocks.size * 2 + 1), exact, Modifier.fillMaxWidth()) {
+            if (first == null) {
+                val label = remember { Exact() }
+                val placed = if (live == null) Modifier else Modifier.pressed(node) { live.state.placeCaret(endOf(node.head), live.entry.shift) }
+                Box(Modifier.fillMaxWidth().then(ExactData(label)).then(placed)) {
+                    TextLines(
+                        AnnotatedString(NO_SUMMARY), bodyStyle(look), look.lineHeight, CssText.metrics(look.bodyFamilyName, look.fontSize).baseline(look.lineHeight),
+                        look.families, place = label, report = label, modifier = Modifier.fillMaxWidth(), firstLine = indent,
+                    )
+                }
+            } else if (!textFirst) {
+                val line = remember { Exact() }
+                line.height = look.lineHeight
+                Box(Modifier.fillMaxWidth().height(look.lineHeight.dp).then(ExactData(line)))
+            }
+            for (block in blocks) key(block) {
+                val inner = remember { Exact() }
+                if (block is Heading) Padded(inner, 0f, 0f, HEADING_GAP, BLOCK_GAP) { Heading(block, context, it, ruled = false) }
+                else Box(Modifier.fillMaxWidth().then(ExactData(inner))) { Block(block, context, Nest(tight = true), inner, if (block === first) indent else 0f) }
+            }
+        }
+        val triangle = if (live == null) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand).pressed(node) { context.toggle(node) }
+        Box(Modifier.width(indent.dp).height(look.lineHeight.dp).then(triangle).drawBehind {
+            val side = CssText.unit(DISCLOSURE * look.fontSize).dp.toPx()
+            val metrics = CssText.metrics(look.bodyFamilyName, look.fontSize)
+            val top = (metrics.baseline(look.lineHeight)).dp.toPx() - side
+            val corners = if (open) listOf(0f to 0.07f, 0.5f to 0.93f, 1f to 0.07f) else listOf(0f to 0f, 0.86f to 0.5f, 0f to 1f)
+            val path = Path()
+            for ((index, corner) in corners.withIndex()) {
+                val (x, y) = corner
+                if (index == 0) path.moveTo(x * side, top + y * side) else path.lineTo(x * side, top + y * side)
+            }
+            path.close()
+            drawPath(path, look.foreground)
+        })
+    }
+}
+
+/** Calls [action] for a press here, which goes no further. */
+private fun Modifier.pressed(key: Any, action: () -> Unit): Modifier = pointerInput(key, action) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.type == PointerEventType.Press && event.buttons.isPrimaryPressed) {
+                event.changes.forEach { it.consume() }
+                action()
+            }
+        }
+    }
+}
+
+/** Chromium's triangle beside a summary: its side and the room after it, of the text's size; and a section's name where it has none. */
+private const val DISCLOSURE = 0.66f
+private const val DISCLOSURE_GAP = 0.4f
+private const val NO_SUMMARY = "Details"
+
 /** An alert's padding (`0.5rem 1rem`), and the room its icon takes: 16 px, and 8 px after it. */
 private const val ALERT_X = 16f
 private const val ALERT_Y = 8f
@@ -578,7 +727,7 @@ private fun codeStyle(look: MarkdownLook) = TextStyle(
 )
 
 @Composable
-private fun Heading(node: Heading, context: RenderContext, exact: Exact, marker: Pair<Int, Int>? = null) {
+private fun Heading(node: Heading, context: RenderContext, exact: Exact, marker: Pair<Int, Int>? = null, ruled: Boolean = true) {
     val look = context.look
     val scale = floatArrayOf(2f, 1.5f, 1.25f, 1f, 0.875f, 0.85f)[node.level - 1]
     val size = look.fontSize * scale
@@ -588,7 +737,7 @@ private fun Heading(node: Heading, context: RenderContext, exact: Exact, marker:
         fontWeight = FontWeight.SemiBold,
         lineHeightStyle = CssText.lineHeightStyle(look.bodyFamilyName, size, CssText.unit(1.25f * size)),
     )
-    if (node.level <= 2) {
+    if (node.level <= 2 && ruled) {
         // Under the first two, a line, 0.3em below the text.
         val below = CssText.unit(0.3f * size)
         Box(Modifier.fillMaxWidth().drawBehind { drawRect(look.rule, Offset(0f, this.size.height - 1.dp.toPx()), Size(this.size.width, 1.dp.toPx())) }.padding(bottom = (below + 1f).dp)) {
@@ -647,12 +796,12 @@ private fun ListBlock(list: ListBlock, context: RenderContext, nest: Nest, exact
                 Modifier
             } else {
                 Modifier
-                    .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Text)
+                    .pointerHoverIcon(PointerIcon.Text)
                     .pointerInput(listItem, live.entry) {
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent()
-                                if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
+                                if (event.type == PointerEventType.Press) {
                                     event.changes.forEach { it.consume() }
                                     val at = (startOf(listItem) ?: continue) + live.entry.shift
                                     live.state.editor.selectOne(live.state.editor.buffer.placeOf(at.coerceIn(0, live.state.text.length)))
@@ -752,12 +901,12 @@ private fun TaskBox(checked: Boolean, look: MarkdownLook, indent: Float, onToggl
     val top = metrics.baseline(look.lineHeight) - metrics.xHeight / 2f - (13f + 0.25f * look.fontSize) / 2f
     val left = indent - 1.4f * look.fontSize
     val clicks = if (onToggle == null) Modifier else Modifier
-        .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Default)
+        .pointerHoverIcon(PointerIcon.Default)
         .pointerInput(onToggle) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
-                    if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
+                    if (event.type == PointerEventType.Press) {
                         event.changes.forEach { it.consume() }
                         onToggle()
                     }
@@ -769,7 +918,7 @@ private fun TaskBox(checked: Boolean, look: MarkdownLook, indent: Float, onToggl
         if (checked) {
             drawRoundRect(look.link, cornerRadius = radius)
             val w = size.width
-            val tick = androidx.compose.ui.graphics.Path().apply {
+            val tick = Path().apply {
                 moveTo(w * 0.22f, w * 0.52f)
                 lineTo(w * 0.42f, w * 0.72f)
                 lineTo(w * 0.78f, w * 0.3f)
@@ -1119,16 +1268,16 @@ private fun TableGridHolder(exact: Exact, grid: Exact, content: @Composable () -
     }
 }
 
-/** Blocks inside padding of [start], [end] and, above and below, [y] CSS pixels; their exact height, padding with it, told to [exact]. */
+/** Blocks inside padding of [start], [end], [y] above and [below] CSS pixels; their exact height, padding with it, told to [exact]. */
 @Composable
-private fun Padded(exact: Exact, start: Float, end: Float, y: Float, content: @Composable (Exact) -> Unit) {
+private fun Padded(exact: Exact, start: Float, end: Float, y: Float, below: Float = y, content: @Composable (Exact) -> Unit) {
     val inner = remember { Exact() }
     Layout({ Box { content(inner) } }, Modifier.then(ExactData(exact))) { measurables, constraints ->
         val left = start.dp.roundToPx()
         val top = y * density
         inner.origin = exact.origin + top
         val placeable = measurables.single().measure(Constraints(maxWidth = (constraints.maxWidth - left - end.dp.roundToPx()).coerceAtLeast(0), maxHeight = Constraints.Infinity))
-        exact.height = inner.heightOr(placeable.height) + 2 * y
+        exact.height = inner.heightOr(placeable.height) + y + below
         val height = (exact.height * density).roundToInt()
         layout(constraints.maxWidth, height) { placeable.place(left, ((exact.origin + top).roundToInt() - exact.origin.roundToInt())) }
     }
@@ -1583,16 +1732,16 @@ private fun CopyButton(code: String, look: MarkdownLook, clipboard: ditto.ide.co
     val icon = if (copied) CHECK_ICON else COPY_ICON
     Box(
         modifier.padding(8.dp).width(32.dp).height(32.dp)
-            .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Default)
+            .pointerHoverIcon(PointerIcon.Default)
             .semantics { contentDescription = "Copy" }
             .pointerInput(code, clipboard) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
                         when (event.type) {
-                            androidx.compose.ui.input.pointer.PointerEventType.Enter -> hovered = true
-                            androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovered = false
-                            androidx.compose.ui.input.pointer.PointerEventType.Press -> {
+                            PointerEventType.Enter -> hovered = true
+                            PointerEventType.Exit -> hovered = false
+                            PointerEventType.Press -> {
                                 event.changes.forEach { it.consume() }
                                 clipboard.text = code
                                 copied = true
@@ -1615,13 +1764,13 @@ private fun CopyButton(code: String, look: MarkdownLook, clipboard: ditto.ide.co
 }
 
 /** GitHub's octicons copy-16 and check-16 (MIT). */
-private val COPY_ICON = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+private val COPY_ICON by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(
     "M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z" +
         "M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z",
-).toPath()
-private val CHECK_ICON = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+).toPath() }
+private val CHECK_ICON by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(
     "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z",
-).toPath()
+).toPath() }
 
 /**
  * What stands in the text for an image: one character, as the layout counts an inline object as one. Longer text, as an
@@ -1889,13 +2038,16 @@ private class InlineBuilder(
                 val from = startOf(node)
                 val to = endOf(node)
                 val live = live
-                val ticks = if (live != null && from != null && to != null) (from until to).takeWhile { live.source[it] == '`' }.size else 0
+                // Its marks: backticks, or an HTML tag's (a summary's `<code>`).
+                val tag = live != null && from != null && live.source[from] == '<'
+                val ticks = if (live == null || from == null || to == null) 0 else if (tag) (from until to).takeWhile { live.source[it] != '>' }.size + 1 else (from until to).takeWhile { live.source[it] == '`' }.size
+                val closing = if (tag) "</code>".length else ticks
                 boxed(BoxKind.CODE, SpanStyle(fontFamily = look.code, color = look.inlineCode, fontSize = (codeSet.scale * size).sp), from, to) {
                     if (shows(node) && from != null) markup(from, from + ticks)
                     val start = length
                     append(node.literal)
-                    if (live != null && from != null && to != null) map.addText(start, node.literal, live.source, from + ticks, to - ticks, entities = false)
-                    if (shows(node) && to != null) markup(to - ticks, to)
+                    if (live != null && from != null && to != null) map.addText(start, node.literal, live.source, from + ticks, to - closing, entities = tag)
+                    if (shows(node) && to != null) markup(to - closing, to)
                 }
             }
             is Link -> {
