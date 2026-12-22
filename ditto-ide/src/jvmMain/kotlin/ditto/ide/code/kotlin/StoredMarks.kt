@@ -32,6 +32,19 @@ internal object StoredMarks {
     fun fileOf(root: Path, target: Path): Path =
         root.resolve(".${toolkit.files.Product.id}").resolve("cache").resolve("kotlin-marks").resolve(hex(digest(target.toAbsolutePath().normalize().toString().toByteArray())).take(32))
 
+    /** The file of the project at [root] kept last, where one is and it is there still. */
+    fun last(root: Path): Path? = runCatching { root.resolve(Files.readString(lastOf(root))).takeIf(Files::isRegularFile) }.getOrNull()
+
+    /** Says [target] is the file of the project at [root] kept last. */
+    fun lastIs(root: Path, target: Path) {
+        val said = root.toAbsolutePath().normalize().relativize(target.toAbsolutePath().normalize()).joinToString("/")
+        val at = lastOf(root)
+        if (runCatching { Files.readString(at) }.getOrNull() != said) Files.writeString(at, said)
+    }
+
+    // Read by a program before it has the compiler ([KotlinFollow.ready]).
+    private fun lastOf(root: Path): Path = root.resolve(".${toolkit.files.Product.id}").resolve(KotlinFollow.LAST)
+
     /** The key of what is kept of [target] as [text]. */
     fun key(target: Path, text: String): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")

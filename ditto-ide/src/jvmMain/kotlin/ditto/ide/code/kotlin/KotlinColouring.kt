@@ -133,6 +133,33 @@ object KotlinColouring {
         }
     }
 
+    /**
+     * As the project at [root] opens with no Kotlin file yet: makes ready what its file analysed last ([StoredMarks.last])
+     * is analysed with, its module's declarations too, and analyses it, as IntelliJ reads a project as it opens. The
+     * compiler's code is warm then, and a file of that module waits for its own code only. It gives way to a file opened
+     * meanwhile: at once where that is of another module, else once the module is ready, which that file needs as well.
+     */
+    suspend fun ready(root: Path, sourceDirectory: Path?) = withContext(dispatcher) {
+        if (documents.isNotEmpty() || colouringWaits.get() > 0) return@withContext
+        val target = StoredMarks.last(root)?.toAbsolutePath()?.normalize() ?: return@withContext
+        val text = fromDisk(target) ?: return@withContext
+        // Its build unread, it is not known what it is analysed with.
+        if (awaitsModel(target)) return@withContext
+        release?.cancel(false)
+        try {
+            val sources = moduleSources(target, sourceDirectory, emptyMap()).first
+            val analysis = analysisFor(target, sources)
+            val source = KotlinAnalysis.Source(target.fileName.toString(), text)
+            val set = sourceSetOf(target)
+            analysis.declare(listOf(source) + sources) { !isActive || waiting?.let { colouringWaits.get() > 0 && sourceSetOf(it) !== set } == true }
+            analysis.analyse(source, sources, checkDialects = false) { !isActive || colouringWaits.get() > 0 }
+        } catch (stopped: java.util.concurrent.CancellationException) {
+            if (!isActive) throw stopped
+        } finally {
+            if (documents.isEmpty()) release = executor.schedule(::releaseAll, READY_SECONDS, TimeUnit.SECONDS)
+        }
+    }
+
     /** Frees the compiler's environments and what was kept of their analyses. On the analysis thread. */
     private fun releaseAll() {
         kept.clear()
@@ -159,6 +186,9 @@ object KotlinColouring {
 
     /** How long the environment is kept once no Kotlin file is open, in seconds. */
     const val RELEASE_SECONDS = 60L
+
+    /** How long what was made ready for a project as it opened ([ready]) is kept while no Kotlin file opens, in seconds. */
+    private const val READY_SECONDS = 600L
 
     private val executor = Executors.newSingleThreadScheduledExecutor(analysisThreads)
     private val dispatcher = executor.asCoroutineDispatcher()
@@ -248,6 +278,10 @@ object KotlinColouring {
     /** How many colourings wait for the analysis' thread: usages being counted stop for them. */
     private val colouringWaits = java.util.concurrent.atomic.AtomicInteger()
 
+    /** The file whose colouring waited last. */
+    @Volatile
+    private var waiting: Path? = null
+
     /** How long the last analysis took, in milliseconds, for measures. */
     @Volatile
     var lastMillis = 0L
@@ -268,6 +302,7 @@ object KotlinColouring {
         val target = file.toAbsolutePath().normalize()
         if (documents.putIfAbsent(document, Followed(target)) == null) executor.execute { release?.cancel(false) }
         // Usages being counted give way to it ([usageCounts]).
+        waiting = target
         colouringWaits.incrementAndGet()
         var started = false
         val colouring = try {
@@ -1128,6 +1163,7 @@ object KotlinColouring {
         val kept = StoredMarks.read(at, key)
         val now = change(kept) ?: return
         if (kept == null || !same(kept, now)) StoredMarks.write(at, key, now)
+        keptIn(target)?.let { StoredMarks.lastIs(it, target) }
     }
 
     private fun same(a: KotlinStored, b: KotlinStored): Boolean {

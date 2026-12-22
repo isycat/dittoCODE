@@ -103,6 +103,8 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
             at = at.parent
         }
     }
+    // The project's Kotlin is made ready to analyse, so a file opened from here shows its hints soon.
+    LaunchedEffect(dir) { ditto.ide.code.kotlin.KotlinFollow.ready(dir, IdeDirectory.sourceDirectoryOf(dir)) }
     // What shows: dotfiles, git-ignored files, and naturally ignored build directories hidden until the eye's menu shows them.
     val visibility = remember(dir) { TreeVisibility(dir) }
     val tree = remember(dir) {

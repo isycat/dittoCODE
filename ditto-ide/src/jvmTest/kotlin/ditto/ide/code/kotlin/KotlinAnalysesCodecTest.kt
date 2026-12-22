@@ -28,6 +28,8 @@ class KotlinAnalysesCodecTest {
     private val service = object : KotlinAnalyses {
         override suspend fun prepare(file: String, sourceDirectory: String?) { asked += "prepare $file $sourceDirectory" }
 
+        override suspend fun ready(root: String, sourceDirectory: String?) { asked += "ready $root $sourceDirectory" }
+
         override suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>): KotlinAnalysed {
             asked += "colour $document $file $text $sourceDirectory ${open.joinToString { "${it.file}=${it.text}" }}"
             return analysed
@@ -135,6 +137,7 @@ class KotlinAnalysesCodecTest {
     @Test
     fun theOtherCallsCrossToo() = runBlocking {
         client.prepare("/p/A.kt", "/p")
+        client.ready("/p", null)
         val stored = client.stored("/p/A.kt", "counted")!!
         assertEquals(analysed.lines.lines.map { it?.toList() }, stored.lines.lines.map { it?.toList() })
         assertEquals(listOf(12 to "name:"), stored.hints.map { it.offset to it.text })
@@ -146,7 +149,7 @@ class KotlinAnalysesCodecTest {
         assertEquals(42L, client.buildRead(41))
         client.forget(3)
         assertEquals(listOf("kv"), client.declarationExtensions())
-        assertEquals(listOf("prepare /p/A.kt /p", "forget 3"), asked)
+        assertEquals(listOf("prepare /p/A.kt /p", "ready /p null", "forget 3"), asked)
     }
 
     @Test

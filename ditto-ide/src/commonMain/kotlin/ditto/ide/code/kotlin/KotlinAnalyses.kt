@@ -19,6 +19,12 @@ interface KotlinAnalyses {
     suspend fun prepare(file: String, sourceDirectory: String?)
 
     /**
+     * Makes ready what the Kotlin of the project at [root] analysed last is analysed with, and analyses it, as the
+     * project's directory opens with no Kotlin file yet: a file of its module opened next waits for none of that.
+     */
+    suspend fun ready(root: String, sourceDirectory: String?)
+
+    /**
      * Document [document], the file [file] as [text], analysed among the Kotlin sources under [sourceDirectory], [open]
      * standing for what the module's open files hold: its colours, problems and hints. Kept as the document's last
      * analysis. Cancelled, it stops.
@@ -140,7 +146,7 @@ class KotlinHint(val offset: Int, val text: String)
  */
 object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     override val id = "ditto.ide.code.kotlin.KotlinAnalyses"
-    override val version = 6
+    override val version = 7
 
     /** The JVM's implementation, with [classPath] (ditto-ide's jars and theirs). */
     const val IMPLEMENTATION = "ditto.ide.code.kotlin.JvmKotlinAnalyses"
@@ -171,10 +177,13 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     private const val INLINE_OFFER = 23
     private const val INLINE = 24
     private const val STRUCTURE = 25
+    private const val READY = 26
 
     override fun client(calls: ServiceCalls): KotlinAnalyses = object : KotlinAnalyses {
         override suspend fun prepare(file: String, sourceDirectory: String?) =
             calls.call(PREPARE, { string(file); optional(sourceDirectory) }) { }
+
+        override suspend fun ready(root: String, sourceDirectory: String?) = calls.call(READY, { string(root); optional(sourceDirectory) }) { }
 
         override suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
             calls.call(COLOUR, { long(document); string(file); string(text); optional(sourceDirectory); open(open) }) { colours() }
@@ -280,6 +289,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
 
     override suspend fun dispatch(service: KotlinAnalyses, method: Int, request: MessageReader, reply: MessageWriter) = when (method) {
         PREPARE -> service.prepare(request.string(), request.optional())
+        READY -> service.ready(request.string(), request.optional())
         COLOUR -> reply.colours(service.colour(request.long(), request.string(), request.string(), request.optional(), request.open()))
         STORED -> {
             val stored = service.stored(request.string(), request.string())

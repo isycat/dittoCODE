@@ -8,6 +8,8 @@ import java.nio.file.Path
 class JvmKotlinAnalyses : KotlinAnalyses {
     override suspend fun prepare(file: String, sourceDirectory: String?) = KotlinColouring.prepare(Path.of(file), sourceDirectory?.let(Path::of))
 
+    override suspend fun ready(root: String, sourceDirectory: String?) = KotlinColouring.ready(Path.of(root), sourceDirectory?.let(Path::of))
+
     override suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
         KotlinColouring.colour(document, Path.of(file), text, sourceDirectory?.let(Path::of), open.paths())
 

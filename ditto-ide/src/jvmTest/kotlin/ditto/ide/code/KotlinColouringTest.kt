@@ -199,7 +199,7 @@ class KotlinColouringTest {
             // Another test's editor may stop a count, as any colouring does.
             while (counts == null) counts = KotlinColouring.usageCounts(file, text, sources, emptyMap())
             val kept = KotlinColouring.stored(file, text)!!
-            assertTrue(Files.list(sources.resolve(".${toolkit.files.Product.id}/cache/kotlin-marks")).use { it.count() } == 1L, "beside the project, one file")
+            assertTrue(Files.list(sources.resolve(".${toolkit.files.Product.id}/cache/kotlin-marks")).use { files -> files.map { it.fileName.toString() }.sorted().toList() }.let { it.size == 2 && it.last() == "last" }, "beside the project, one file, and which was last")
             val fresh = KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
                 val resolved = analysis.analyse(KotlinAnalysis.Source("Use.kt", text), listOf(KotlinAnalysis.Source("Bag.kt", declared)))!!
                 KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
@@ -227,6 +227,14 @@ class KotlinColouringTest {
             assertEquals(null, KotlinColouring.stored(file, text.replace("size", "size + 1")), "another text")
             sources.resolve("Bag.kt").toFile().writeText(declared.replace("items", "things"))
             assertTrue(KotlinColouring.stored(file, text) != null, "another file of the module changed")
+            KotlinColouring.forget(document)
+            // The project opened again, the file kept last is made ready, and what is analysed over that is the same.
+            assertEquals(file, ditto.ide.code.kotlin.StoredMarks.last(sources))
+            sources.resolve("Bag.kt").toFile().writeText(declared)
+            KotlinColouring.ready(sources, sources)
+            val after = KotlinColouring.colour(document, file, text, sources, emptyMap())
+            assertEquals(analysed.lines.lines.map { it?.toList() }, after.lines.lines.map { it?.toList() }, "the colours over what was made ready")
+            assertEquals(analysed.problems.map { it.message }, after.problems.map { it.message })
             KotlinColouring.forget(document)
         } finally {
             KotlinColouring.keptIn = keptIn

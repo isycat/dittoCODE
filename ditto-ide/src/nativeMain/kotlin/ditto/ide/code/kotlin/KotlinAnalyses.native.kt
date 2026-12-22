@@ -32,6 +32,8 @@ private object LazyKotlinAnalyses : KotlinAnalyses {
     override suspend fun prepare(file: String, sourceDirectory: String?) =
         resolve().prepare(file, sourceDirectory)
 
+    override suspend fun ready(root: String, sourceDirectory: String?) = resolve().ready(root, sourceDirectory)
+
     override suspend fun colour(document: Long, file: String, text: String, sourceDirectory: String?, open: List<OpenText>): KotlinAnalysed =
         resolve().colour(document, file, text, sourceDirectory, open)
 

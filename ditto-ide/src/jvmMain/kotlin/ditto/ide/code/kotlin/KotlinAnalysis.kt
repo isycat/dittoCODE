@@ -781,6 +781,13 @@ class KotlinAnalysis(
         }.onEach(::index)
     }
 
+    /** Makes ready the module of [sources], its declarations resolved, for the analyses of its files that follow. */
+    @Synchronized
+    internal fun declare(sources: List<Source>, stop: () -> Boolean = { false }) {
+        val files = parsedAll(sources)
+        ownModule(sources, files, moduleSessions(sources, files, stop), keep = true, stop)
+    }
+
     /**
      * Resolves [sources] as [analyseModule], but only the bodies that may use what [mentions] says, of the sources
      * [within] says (by their index); the bodies of the source [whole] all. A source left out, or that mentions none, is null.
