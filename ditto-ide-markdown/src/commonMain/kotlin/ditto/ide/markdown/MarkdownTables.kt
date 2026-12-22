@@ -116,7 +116,11 @@ object MarkdownTables {
         return editor.change(EditKind.OTHER, listOf(CodeEditor.Replacement(from, to, text)), listOf(at), title = "Table cell".loc)
     }
 
-    /** Gives each cell written with nothing between its pipes (`||`) its place in [text]: the parser gives it none, and the live view puts a caret there. */
+    /**
+     * Sets right where cells and what is in them stand in [text], which the live view edits by: a cell written with nothing
+     * between its pipes (`||`) gets its place, which the parser gives none, and what follows an escaped pipe (`\|`) in a
+     * cell is moved past the backslash, which the parser takes out before it reads the cell and does not count.
+     */
     internal fun place(document: Node, text: String) {
         var node: Node? = document.firstChild
         while (node != null) {
@@ -128,6 +132,7 @@ object MarkdownTables {
 
     private fun placeCells(row: TableRow, text: String) {
         val cells = generateSequence(row.firstChild) { it.next }.filterIsInstance<TableCell>().toList()
+        for (cell in cells) placePipes(cell, text)
         if (cells.none { it.sourceSpans.isEmpty() }) return
         val at = row.sourceSpans.firstOrNull() ?: return
         val spans = cellSpans(text.substring(at.inputIndex, at.inputIndex + at.length))
@@ -136,6 +141,30 @@ object MarkdownTables {
             val span = spans.getOrNull(index) ?: break
             cell.addSourceSpan(SourceSpan.of(at.lineIndex, at.columnIndex + span.first, at.inputIndex + span.first, 0))
         }
+    }
+
+    private fun placePipes(cell: TableCell, text: String) {
+        val at = cell.sourceSpans.firstOrNull() ?: return
+        val source = text.substring(at.inputIndex, at.inputIndex + at.length)
+        if ("\\|" !in source) return
+        // Where each character the parser read begins in the cell, and where the last ends.
+        val places = ArrayList<Int>(source.length + 1)
+        var next = 0
+        while (next < source.length) {
+            places += next
+            next += if (source.startsWith("\\|", next)) 2 else 1
+        }
+        places += source.length
+        fun visit(node: Node) {
+            node.sourceSpans = node.sourceSpans.map { span ->
+                val from = span.inputIndex - at.inputIndex
+                val start = places[from.coerceIn(places.indices)]
+                val end = places[(from + span.length).coerceIn(places.indices)]
+                SourceSpan.of(span.lineIndex, at.columnIndex + start, at.inputIndex + start, end - start)
+            }
+            generateSequence(node.firstChild) { it.next }.forEach(::visit)
+        }
+        generateSequence(cell.firstChild) { it.next }.forEach(::visit)
     }
 
     /**

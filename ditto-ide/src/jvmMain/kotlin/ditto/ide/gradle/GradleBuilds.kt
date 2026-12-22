@@ -97,6 +97,8 @@ object GradleBuilds {
             internal set
         // The build files' stamp when last fingerprinted (BuildFiles.stamp); touched on the builds' thread only.
         internal var stamp = 0L
+        /** How many times Gradle was asked for its model, for measures: [GradleBuilds.syncs] counts every build's. */
+        @Volatile internal var syncs = 0
         // When Gradle's run for it was first put off for an analysis ([putOff]), in nanoseconds; null where none is.
         @Volatile internal var putOffAt: Long? = null
         // Open once the kept model has been read (or found missing): milliseconds after the build is first asked for.
@@ -326,6 +328,7 @@ object GradleBuilds {
     private fun sync(build: Build) {
         if (!reads) return
         syncs.incrementAndGet()
+        build.syncs++
         build.syncing = true
         val cancel = GradleConnector.newCancellationTokenSource()
         // A Gradle run past its time is stopped, so no build holds the others' reads up for good.

@@ -40,9 +40,10 @@ jobs:
                     # The JVM's unit and integration tests and every module's checks; on Linux, every target's compile too.
                     - { os: ubuntu-latest, system: linux, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
                     - { os: windows-latest, system: windows, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
-                    # The native target's tests; its program is linked where it is packaged.
-                    - { os: ubuntu-latest, system: linux, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableLinuxX64' }
-                    - { os: windows-latest, system: windows, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableMingwX64 -x :ditto-ide-program-library:linkReleaseSharedMingwX64' }
+                    # The native target's tests; its program is linked where it is packaged. Each native compile and link is a process
+                    # that ends: in Gradle's they grew it to 7.8 GB, and the machine was shut down.
+                    - { os: ubuntu-latest, system: linux, part: native, tasks: 'build -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2 -x :ditto-ide-program:linkReleaseExecutableLinuxX64' }
+                    - { os: windows-latest, system: windows, part: native, tasks: 'build -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2 -x :ditto-ide-program:linkReleaseExecutableMingwX64 -x :ditto-ide-program-library:linkReleaseSharedMingwX64' }
                     # The browser's tests, in Chrome. Their bundles compile side by side in one process, more than its usual 3 GB.
                     - { os: ubuntu-latest, system: linux, part: browser, tasks: 'wasmJsBrowserTest -Pkotlin.daemon.jvmargs=-Xmx6g' }
                     # The program as it ships, one file, its JVM part's class cache made by a first start here, then started;
@@ -73,7 +74,7 @@ jobs:
                     # The JVM's unit and integration tests and every module's checks.
                     - { os: macos-latest, system: macos, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
                     # The native target's tests; its program is linked where it is packaged.
-                    - { os: macos-latest, system: macos, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableMacosArm64' }
+                    - { os: macos-latest, system: macos, part: native, tasks: 'build -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2 -x :ditto-ide-program:linkReleaseExecutableMacosArm64' }
                     # The program as it ships, one file, its JVM part's class cache made by a first start here, then started;
                     # and the rust-analyzer it ships, over a Cargo fixture.
                     - { os: macos-latest, system: macos, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }

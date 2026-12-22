@@ -198,10 +198,14 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
      * time shows what it last had, or nothing, and [caughtUp] says reading has more to do, as VS Code colours a huge
      * file a slice at a time without holding the interface. Where [guess], a line not reached shows colours guessed
      * ([guessed]), as a view drawing it wants; else nothing, so a reader of many lines (spelling) costs no reading.
+     * With no budget at all such a view reads nothing here: it has read what shows ([readUpTo]) for as long as a frame
+     * allows, and a few lines more for each line it draws would hold every frame while a huge file is caught up with.
      */
     fun tokens(index: Int, budgetNanos: Long = DEFAULT_BUDGET, guess: Boolean = false): IntArray {
         if (index in 0 until table.size) table.touch(index, ++used)
-        val lexed = if (readUpTo(index, nanoTime() + budgetNanos)) read(index) ?: EMPTY else stale[index] ?: tokens[index] ?: if (guess) guessed(index) else EMPTY
+        val reads = !guess || budgetNanos > 0 || index < clean
+        if (!reads && index > wanted) wanted = minOf(index, buffer.lineCount - 1)
+        val lexed = if (reads && readUpTo(index, nanoTime() + budgetNanos)) read(index) ?: EMPTY else stale[index] ?: tokens[index] ?: if (guess) guessed(index) else EMPTY
         val kept = merged[index]
         if (kept != null && mergedFrom[index] === lexed) return kept
         val styled = lexer as? StyledLexer

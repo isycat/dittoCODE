@@ -180,7 +180,6 @@ class RegExpSource(source: String, val ruleId: Int) {
         }
         this.source = if (last == 0) source else parts.append(source, last, source.length).toString()
         hasAnchor = anchor
-        if (hasAnchor) anchorCache = buildAnchorCache()
         hasBackReferences = BACK_REFERENCE.containsMatchIn(this.source)
     }
 
@@ -189,7 +188,7 @@ class RegExpSource(source: String, val ruleId: Int) {
     fun setSource(newSource: String) {
         if (source == newSource) return
         source = newSource
-        if (hasAnchor) anchorCache = buildAnchorCache()
+        anchorCache = null
     }
 
     /** This expression with each `\n` back-reference replaced by what that capture took, escaped. */
@@ -222,7 +221,8 @@ class RegExpSource(source: String, val ruleId: Int) {
     }
 
     fun resolveAnchors(allowA: Boolean, allowG: Boolean): String {
-        val cache = anchorCache ?: return source
+        if (!hasAnchor) return source
+        val cache = anchorCache ?: buildAnchorCache().also { anchorCache = it }
         return cache[(if (allowA) 2 else 0) + (if (allowG) 1 else 0)]
     }
 }
@@ -231,8 +231,15 @@ class RegExpSource(source: String, val ruleId: Int) {
 class RegExpSourceList {
     private val items = ArrayList<RegExpSource>()
     private var hasAnchors = false
-    private var cached: CompiledRule? = null
-    private val anchorCache = arrayOfNulls<CompiledRule>(4)
+    // The scanner without anchors, then one per anchor variant.
+    private var compiled = arrayOfNulls<CompiledRule>(5)
+
+    /**
+     * The scanners made for each text an end or while expression with back-references took, the last used last, at most
+     * [KEPT]: YAML's ends take their line's indentation, which goes back and forth between a few, and each set compiled
+     * anew took a third of the time a file was read in.
+     */
+    private val bySource = LinkedHashMap<String, Array<CompiledRule?>>()
 
     val length: Int get() = items.size
 
@@ -246,20 +253,26 @@ class RegExpSourceList {
         hasAnchors = hasAnchors || item.hasAnchor
     }
 
+    /** Gives the one expression with back-references, at [index], the text it is now. */
     fun setSource(index: Int, source: String) {
-        if (items[index].source != source) {
-            cached = null
-            anchorCache.fill(null)
-            items[index].setSource(source)
-        }
+        if (items[index].source == source) return
+        bySource.remove(items[index].source)
+        bySource[items[index].source] = compiled
+        compiled = bySource.remove(source) ?: arrayOfNulls(5)
+        if (bySource.size > KEPT) bySource.remove(bySource.keys.first())
+        items[index].setSource(source)
     }
 
-    fun compile(): CompiledRule = cached ?: CompiledRule(items.map { it.source }, items.map { it.ruleId }.toIntArray()).also { cached = it }
+    fun compile(): CompiledRule = compiled[0] ?: CompiledRule(items.map { it.source }, items.map { it.ruleId }.toIntArray()).also { compiled[0] = it }
 
     fun compileAG(allowA: Boolean, allowG: Boolean): CompiledRule {
         if (!hasAnchors) return compile()
-        val index = (if (allowA) 2 else 0) + (if (allowG) 1 else 0)
-        return anchorCache[index] ?: CompiledRule(items.map { it.resolveAnchors(allowA, allowG) }, items.map { it.ruleId }.toIntArray()).also { anchorCache[index] = it }
+        val index = 1 + (if (allowA) 2 else 0) + (if (allowG) 1 else 0)
+        return compiled[index] ?: CompiledRule(items.map { it.resolveAnchors(allowA, allowG) }, items.map { it.ruleId }.toIntArray()).also { compiled[index] = it }
+    }
+
+    private companion object {
+        const val KEPT = 16
     }
 }
 

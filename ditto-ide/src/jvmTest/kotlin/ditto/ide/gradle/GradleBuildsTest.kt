@@ -163,30 +163,37 @@ class GradleBuildsTest {
         assertEquals(emptyList(), opened.model?.failures, "the library published since is found")
     }
 
-    /** With a kept model to analyse with, Gradle runs once the analysis at work has ended; without one, at once. */
+    /**
+     * With a kept model to analyse with, Gradle runs once the analysis at work has ended; without one, at once. Another
+     * build changes meanwhile, as one an earlier test left does where Windows deletes it in parts: each build's reads
+     * are counted apart.
+     */
     @Test
     fun gradleWaitsForTheAnalysisAtWorkWhereAModelIsKept() {
         GradleBuilds.reads = true
-        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
-        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
-        write("settings.gradle.kts", "rootProject.name = \"game\"\n")
-        val script = write("build.gradle.kts", "plugins { java }\n")
-        assertTrue(GradleBuilds.awaitIdle(300_000), "earlier builds settled")
-        val before = GradleBuilds.syncs.get()
+        val wrapper = Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText()
+        for (name in listOf("game", "other")) {
+            write("$name/gradle/wrapper/gradle-wrapper.properties", wrapper)
+            write("$name/gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+            write("$name/settings.gradle.kts", "rootProject.name = \"$name\"\n")
+            write("$name/build.gradle.kts", "plugins { java }\n")
+        }
+        val root = build.toRealPath()
         val analysing = GradleBuilds.analysing
         try {
             GradleBuilds.analysing = { true }
-            val read = assertNotNull(GradleBuilds.buildOf(build.toRealPath().resolve("build.gradle.kts")))
-            assertTrue(GradleBuilds.awaitIdle(300_000))
-            assertNotNull(read.model, "read while an analysis is at work: ${read.failure}")
-            assertEquals(before + 1, GradleBuilds.syncs.get())
-            script.writeText("plugins { java }\n\nversion = \"2\"\n")
+            val (game, other) = listOf("game", "other").map { assertNotNull(GradleBuilds.buildOf(root.resolve("$it/build.gradle.kts"))) }
+            // Not awaitIdle: a build an earlier test left may wait for the analysis too.
+            runBlocking { awaitThat("both builds read while an analysis is at work") { game.model != null && other.model != null && !game.syncing && !other.syncing } }
+            assertEquals(listOf(1, 1), listOf(game.syncs, other.syncs))
+            write("game/build.gradle.kts", "plugins { java }\n\nversion = \"2\"\n")
+            write("other/build.gradle.kts", "plugins { java }\n\nversion = \"3\"\n")
             GradleBuilds.checkNow()
             GradleBuilds.checkNow()
-            assertEquals(before + 1, GradleBuilds.syncs.get(), "the changed build waits for the analysis")
+            assertEquals(listOf(1, 1), listOf(game.syncs, other.syncs), "the changed builds wait for the analysis")
             GradleBuilds.analysing = { false }
             GradleBuilds.checkNow()
-            assertEquals(before + 2, GradleBuilds.syncs.get(), "read once the analysis has ended")
+            assertEquals(listOf(2, 2), listOf(game.syncs, other.syncs), "each read once, once the analysis has ended")
         } finally {
             GradleBuilds.analysing = analysing
         }
