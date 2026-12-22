@@ -157,8 +157,9 @@ val nativePictures by tasks.registering {
                 a.width != b.width || a.height != b.height -> "$name: ${a.width}x${a.height} and ${b.width}x${b.height}"
                 else -> {
                     val (pa, pb) = listOf(a, b).map { it.getRGB(0, 0, it.width, it.height, null, 0, it.width) }
-                    val count = pa.indices.count { pa[it] != pb[it] }
-                    if (count == 0) null else "$name: $count of ${pa.size} pixels"
+                    val apart = pa.indices.filter { pa[it] != pb[it] }
+                    if (apart.isEmpty()) null else "$name: ${apart.size} of ${pa.size} pixels, the first " +
+                        apart.take(8).joinToString { "${it % a.width},${it / a.width} (%08x, natively %08x)".format(pa[it], pb[it]) }
                 }
             }
         }
