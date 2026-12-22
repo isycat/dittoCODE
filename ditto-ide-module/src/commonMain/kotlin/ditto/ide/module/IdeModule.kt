@@ -59,5 +59,9 @@ class IdeModule : EditorExtension {
 
         /** An empty text file, never saved, as a text editor's New makes. */
         override fun new(context: DocumentContext): EditorDocument = IdeCode.of(context).untitled()
+
+        /** Unsaved text a crash left, never saved until the person says where. */
+        override suspend fun recover(context: DocumentContext, copy: toolkit.files.FilePath, file: toolkit.files.FilePath?): EditorDocument =
+            IdeCode.of(context).recovered(context.files.read(copy), file)
     }
 }
