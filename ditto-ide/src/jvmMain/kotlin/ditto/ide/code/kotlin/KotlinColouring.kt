@@ -387,8 +387,16 @@ object KotlinColouring {
                 colour(document, file, text, sourceDirectory, open)
                 kept[document]
             } ?: return@withContext null
-            definitionIn(current, file, offset, fetch = true)
+            atName(text, offset) { definitionIn(current, file, it, fetch = true) }
         }
+
+    /** What [find] finds at [offset], or where that is nothing and a name ends there, on that name: the caret just after a name is on it. */
+    private inline fun <T : Any> atName(text: String, offset: Int, find: (Int) -> T?): T? = find(offset) ?: endedName(text, offset)?.let { find(it) }
+
+    /** Within the name that ends at [offset], where one does. */
+    private fun endedName(text: String, offset: Int): Int? = (offset - 1).takeIf {
+        it in text.indices && Character.isJavaIdentifierPart(text[it]) && (offset == text.length || !Character.isJavaIdentifierPart(text[offset]))
+    }
 
     /**
      * Whether the name at [offset] of document [document]'s text, [text], has a definition to go to, from the last analysis of that
@@ -396,7 +404,7 @@ object KotlinColouring {
      */
     suspend fun hasDefinition(document: Long, file: Path, text: String, offset: Int): Boolean = withContext(dispatcher) {
         val current = kept[document]?.takeIf { it.text == text } ?: return@withContext false
-        runCatching { definitionIn(current, file, offset, fetch = false) }.getOrNull() != null
+        runCatching { atName(text, offset) { definitionIn(current, file, it, fetch = false) } }.getOrNull() != null
     }
 
     private fun definitionIn(current: Kept, file: Path, offset: Int, fetch: Boolean): Location? {
@@ -791,7 +799,9 @@ object KotlinColouring {
             val analysis = analysisFor(target, seen)
             // What the name stands for says which bodies may use it: those of the rest of the module are not resolved.
             val here = analysis.analyseMentions(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + seen, null, at = offset, within = { false }, next = { !exact })
-            val named = KotlinUsages.symbolsAt(here, 0, offset, ownOnly = true).ifEmpty { return@withContext null }
+            val named = KotlinUsages.symbolsAt(here, 0, offset, ownOnly = true).ifEmpty {
+                return@withContext endedName(text, offset)?.let { uses(file, text, it, sourceDirectory, open, exact, conventions) }
+            }
             // Another source set's declaration is used wherever that set's code can be: its uses are looked for from there.
             val declaration = KotlinUsages.declarationOf(here.first()!!, named)
             declaration?.takeIf { (other, _) -> other >= 0 }?.let { (other, at) ->
@@ -861,9 +871,10 @@ object KotlinColouring {
             val target = file.toAbsolutePath().normalize()
             val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
             val module = analysisFor(target, others).analyseModule(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others)
-            val found = KotlinUsages.implementations(module, 0, offset).ifEmpty { return@withContext null }
+            var on = offset
+            val found = atName(text, offset) { on = it; KotlinUsages.implementations(module, 0, it).ifEmpty { null } } ?: return@withContext null
             val allPaths = listOf(target) + paths
-            val leaf = module[0].file.findElementAt(offset)
+            val leaf = module[0].file.findElementAt(on)
             val name = (leaf?.text?.takeIf { leaf.node.elementType == org.jetbrains.kotlin.lexer.KtTokens.IDENTIFIER } ?: "").removeSurrounding("`")
             val texts = HashMap<Path, String>()
             texts[target] = text
