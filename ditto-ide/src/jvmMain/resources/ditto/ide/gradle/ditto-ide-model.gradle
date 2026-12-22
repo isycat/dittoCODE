@@ -94,6 +94,7 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                 plugins(project, compilation, set.name, line)
                 arguments(project, compilation, set.name, line)
             }
+            javac(project, set.name, set.compileJavaTaskName, line)
         }
     }
 
@@ -132,6 +133,9 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                 plugins(project, compilation, id, line)
                 arguments(project, compilation, id, line)
                 compilation.allKotlinSourceSets.each { generated(project, id, it.kotlin.srcDirs, [it.kotlin], line) }
+                if (platform in ['jvm', 'androidJvm'] && compilation.hasProperty('compileJavaTaskProvider') && compilation.compileJavaTaskProvider != null) {
+                    javac(project, id, compilation.compileJavaTaskProvider.name, line)
+                }
             }
         }
     }
@@ -145,6 +149,30 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
             return downloader.getConstructor(Project).newInstance(project).compilerDirectory.absolutePath
         } catch (Exception none) {
             return ''
+        }
+    }
+
+    // The Java version [taskName] compiles for (its `--release`, else its toolchain's, else its target's) and the
+    // arguments that change what compiles.
+    private static void javac(Project project, String id, String taskName, Closure line) {
+        try {
+            def task = project.tasks.findByName(taskName)
+            if (task == null) return
+            def release = task.options.hasProperty('release') ? task.options.release.getOrNull() : null
+            if (release == null && task.hasProperty('javaCompiler') && task.javaCompiler.isPresent()) {
+                release = task.javaCompiler.get().metadata.languageVersion.asInt()
+            }
+            if (release == null) release = task.targetCompatibility?.tokenize('.')?.last()
+            def args = task.options.compilerArgs.collect { it.toString() }
+            def kept = []
+            for (int i = 0; i < args.size(); i++) {
+                if (args[i] == '--enable-preview') kept << args[i]
+                else if (args[i] in ['--add-exports', '--add-modules', '--add-reads'] && i + 1 < args.size()) kept.addAll([args[i], args[++i]])
+                else if (args[i] ==~ /--add-(exports|modules|reads)=.*/) kept << args[i]
+            }
+            line('javac', project.path, id, release ?: '', kept.join('\u001F'))
+        } catch (Exception failure) {
+            line('failure', project.path, "${id} Java compiler", failure.message ?: failure.toString())
         }
     }
 

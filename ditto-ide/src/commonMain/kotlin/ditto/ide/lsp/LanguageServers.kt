@@ -14,7 +14,10 @@ import toolkit.files.FilePath
  * the first of its files opens; one that stopped is started again only [RETRY_MILLIS] after it was started. Each is asked
  * to exit with the program. As a language's [ServerAccess], every editor feature its server answers comes with it.
  */
-class LanguageServers(val kind: ServerKind, override val analysisName: String = "${kind.name}'s analysis") : ServerAccess {
+open class LanguageServers(
+    val kind: ServerKind, override val analysisName: String = "${kind.name}'s analysis",
+    private val client: (FilePath, ServerKind) -> LanguageServerClient = ::LanguageServerClient,
+) : ServerAccess {
     private val servers = LockedMap<FilePath, LanguageServerClient>()
     private val starting = SynchronizedObject()
 
@@ -43,7 +46,7 @@ class LanguageServers(val kind: ServerKind, override val analysisName: String = 
             val old = servers[root]
             if (old != null && (old.alive || wallClockMillis() - old.startedAt < RETRY_MILLIS)) return@withContext old
             old?.close()
-            LanguageServerClient(root, kind).also { servers[root] = it; it.begin() }
+            client(root, kind).also { servers[root] = it; it.begin() }
         }
     }
 

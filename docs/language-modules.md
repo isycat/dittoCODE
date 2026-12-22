@@ -110,6 +110,13 @@ language module reads it through the extension.
    Language plugins (docs/plugins.md): a VS Code language extension's directory with a `dittocode` section naming its
    servers and formatters, in `~/.dittocode/plugins` or beside the program, read as it starts (`ditto.ide.plugins`);
    each a `PluginModule`, which may also serve a language another module brings (`LanguageModule.serves`).
+   Java (IDE-144, `ditto-ide-java`): its problems, hover, go to definition, Find Usages and File Structure come from
+   dittoCODE's own server over javac (`ditto-ide-java-server`, no dependencies), run with the Java a terminal runs
+   (`JAVA_HOME`, else the `PATH`'s, 17 or newer). Each file is told what it is compiled with from Gradle's model: class
+   path, the Java compiled with it, `--release` and the module arguments. A file of no build is checked against the
+   JDK and its package's directory. Where the build is not read, names the file nowhere or compiles for a newer Java,
+   only the syntax is checked. A name the Kotlin beside it declares is not reported as missing. Formatted by
+   clang-format. Not yet: completion, Rename, usages of a Java declaration in Kotlin files.
 
 ## SVG
 
