@@ -19,7 +19,8 @@ class BuildCauseTest {
     @Test
     fun aBuildScriptThatFailsIsTheOneCauseAndNoErrorFollows(): Unit = runBlocking {
         Assumptions.assumeTrue(RustAnalyzer.command(Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
-        val dir = Files.createTempDirectory("rust-cause")
+        // Its real path: Cargo names the directory as it was started in it (Windows' temporary directory may be a short `NAME~1`).
+        val dir = Files.createTempDirectory("rust-cause").toRealPath()
         try {
             Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"cause\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
             Files.writeString(dir.resolve("build.rs"), "fn main() { panic!(\"this crate builds only for Android\"); }\n")
@@ -32,7 +33,7 @@ class BuildCauseTest {
                 assertTrue(server.started(), RustAnalyzer.failure(lib.filePath) ?: "started")
                 server.opened(lib.filePath, source)
                 val cause = withTimeout(120_000) { server.cause.first { it != null } }!!
-                assertEquals("failed to run custom build command for `cause v0.1.0 (${dir.toRealPath()})`: this crate builds only for Android", cause, server.notes())
+                assertEquals("failed to run custom build command for `cause v0.1.0 ($dir)`: this crate builds only for Android", cause, server.notes())
                 withTimeout(60_000) { while ("asked lib.rs v1" !in server.notes()) kotlinx.coroutines.delay(20) }
                 assertEquals(emptyList(), server.problems(lib.filePath).value.filter { it.error }, server.notes())
                 assertTrue(server.tell(cause))

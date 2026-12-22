@@ -71,6 +71,7 @@ tasks.register("publicationManifest") {
     group = "publishing"
     val coordinates = publicationCoordinates
     val manifest = layout.buildDirectory.file("publication-manifest.txt")
+    inputs.property("coordinates", coordinates)
     outputs.file(manifest)
     doLast { manifest.get().asFile.writeText(coordinates.get().distinct().sorted().joinToString("\n", postfix = "\n")) }
 }
@@ -82,18 +83,8 @@ subprojects {
     else plugins.withId("maven-publish") { throw GradleException("$name is a standalone program: it ships packaged, never to Maven") }
     if (name !in programs) extensions.configure<PublishingExtension> {
         repositories {
-            fun isycat(id: String, address: String) = maven {
-                name = id
-                url = uri(address)
-                credentials(HttpHeaderCredentials::class) {
-                    name = "Authorization"
-                    value = "Bearer " + System.getenv("ISYCAT_REPO_MASTER_TOKEN").orEmpty()
-                }
-                authentication { create<HttpHeaderAuthentication>("header") }
-            }
-            isycat("isycat", "https://repo.isycat.com")
-            isycat("isycatPrivate", "https://repo.isycat.com/private")
-            // Everything is built and checked here (scripts/publication-check.py) before any of it is uploaded.
+            // The only repository a build publishes to: the stage, checked whole and uploaded by
+            // scripts/publication-check.py (no task sends one module to repo.isycat.com alone).
             maven {
                 name = "stage"
                 url = rootProject.layout.buildDirectory.dir("stage").get().asFile.toURI()

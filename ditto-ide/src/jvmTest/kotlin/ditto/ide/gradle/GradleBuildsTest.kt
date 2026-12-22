@@ -273,19 +273,23 @@ class GradleBuildsTest {
     /**
      * A build that includes another (`includeBuild`) compiles against that build's classes, which Gradle builds first:
      * its code is read from the included build's sources, so it resolves before anything is built, as one project's
-     * code resolves against another's of the same build.
+     * code resolves against another's of the same build: also where the included build builds elsewhere for a build
+     * including it than by itself, and in the code of another project (`lib`) read with this one's.
      */
     @Test
     fun anIncludedBuildsCodeIsReadFromItsSourcesNotItsBuiltClasses() = runBlocking {
         GradleBuilds.reads = true
         write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
         write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
-        write("settings.gradle.kts", "rootProject.name = \"game\"\nincludeBuild(\"tools\")\n")
-        write("build.gradle.kts", "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies {\n    implementation(\"acme:tools\")\n    implementation(files(\"${jar("kotlin-stdlib-")}\"))\n}\n")
+        write("settings.gradle.kts", "rootProject.name = \"game\"\nincludeBuild(\"tools\")\ninclude(\"lib\")\n")
+        val usesTools = "plugins { java }\nsourceSets.main { java.srcDir(\"src\") }\ndependencies {\n    implementation(\"acme:tools\")\n    implementation(files(\"${jar("kotlin-stdlib-")}\"))\n"
+        write("lib/build.gradle.kts", "$usesTools}\n")
+        write("lib/src/acme/lib/Shown.kt", "package acme.lib\n\nobject Shown {\n    val rules = acme.tools.Rules\n}\n")
+        write("build.gradle.kts", "$usesTools    implementation(project(\":lib\"))\n}\n")
         write("tools/settings.gradle.kts", "rootProject.name = \"tools\"\n")
-        write("tools/build.gradle.kts", "plugins { java }\ngroup = \"acme\"\nsourceSets.main { java.srcDir(\"src\") }\ndependencies { implementation(files(\"${jar("kotlin-stdlib-")}\")) }\n")
+        write("tools/build.gradle.kts", "plugins { java }\ngroup = \"acme\"\nif (gradle.parent != null) layout.buildDirectory.set(file(\"build/included\"))\nsourceSets.main { java.srcDir(\"src\") }\ndependencies { implementation(files(\"${jar("kotlin-stdlib-")}\")) }\n")
         write("tools/src/acme/tools/Rules.kt", "package acme.tools\n\nobject Rules {\n    const val NAME = \"rules\"\n}\n")
-        val text = "package acme\n\nimport acme.tools.Rules\n\nfun name(): String = Rules.NAME\n"
+        val text = "package acme\n\nimport acme.lib.Shown\nimport acme.tools.Rules\n\nfun name(): String = Rules.NAME + Shown.rules.NAME\n"
         val code = write("src/acme/Use.kt", text)
         val root = build.toRealPath()
         val file = root.resolve(build.relativize(code))
@@ -293,7 +297,7 @@ class GradleBuildsTest {
         assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read within five minutes")
         assertTrue(GradleBuilds.awaitIdle(300_000), "the build it includes is read within five minutes")
         assertNotNull(GradleBuilds.modelOf(root.resolve("tools/src/acme/tools/Rules.kt")), "the included build is read as the build including it is")
-        assertTrue(java.nio.file.Files.notExists(root.resolve("tools/build/libs")), "nothing is built")
+        assertTrue(listOf("tools/build/libs", "tools/build/included/libs").all { java.nio.file.Files.notExists(root.resolve(it)) }, "nothing is built")
         assertEquals(emptyList(), errorsIn(file, text, root.resolve("src")))
     }
 
@@ -363,7 +367,7 @@ class GradleBuildsTest {
         ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
         assertEquals(emptyMap(), result.buildFailures, out.toString())
         assertEquals(emptyMap(), result.unresolvedConfigurations, out.toString())
-        assertEquals(18, result.files.size, out.toString())
+        assertEquals(19, result.files.size, out.toString())
         assertEquals(0, result.errors, out.toString())
     }
 

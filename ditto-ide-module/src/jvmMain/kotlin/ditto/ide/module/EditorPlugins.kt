@@ -10,19 +10,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.ServiceConfigurationError
 import java.util.ServiceLoader
-import toolkit.files.filePath
 import toolkit.files.path
-
-/** jpackage sets the absolute launcher path. Never look for executable plugins in a project's working directory. */
-internal fun bundledEditors(launcher: String? = System.getProperty("jpackage.app-path")): List<Plugin> {
-    val dir = launcher?.let { Path.of(it) }?.takeIf { it.isAbsolute }?.parent ?: return emptyList()
-    return Plugins.read(listOf(dir.resolve(Plugins.DIRECTORY).filePath))
-}
 
 /** Editor extensions for a JVM host. Each trusted plugin has its own dependencies and shares the host's API. */
 fun editorExtensions(
     installed: List<EditorExtension> = ServiceLoader.load(EditorExtension::class.java).toList(),
-    plugins: List<Plugin> = bundledEditors() + Plugins.all,
+    plugins: List<Plugin> = Plugins.all,
 ): List<EditorExtension> = buildList {
     addAll(installed)
     val ids = installed.mapTo(mutableSetOf()) { it.id }

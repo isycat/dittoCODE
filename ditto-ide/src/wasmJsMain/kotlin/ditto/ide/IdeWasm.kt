@@ -74,6 +74,7 @@ internal actual fun preferencesIn(directory: FilePath): Preferences = Preference
 internal actual fun dittoHomeDirectory(): FilePath = FilePath.of("/dittocode")
 internal actual fun runningProduct(): String? = IdeSettings.DITTO_ID
 internal actual fun programHome(): FilePath? = FilePath.of("/dittocode")
+internal actual fun installDirectories(): List<FilePath> = emptyList()
 
 internal actual val interfaceThread: CoroutineDispatcher get() = Dispatchers.Main
 

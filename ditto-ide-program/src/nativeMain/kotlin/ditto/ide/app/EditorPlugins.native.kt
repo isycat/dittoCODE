@@ -44,9 +44,7 @@ internal object EditorPlugins : EditorExtension, FileDocumentType {
         val launcher = single?.let(FilePath::of)?.takeIf {
             it.isAbsolute && (it.name == "ditto-ide" || it.name.equals("ditto-ide.exe", ignoreCase = true))
         }
-        val beside = launcher?.parent?.resolve(Plugins.DIRECTORY)
-        val extra = listOfNotNull(beside) - Plugins.directories().toSet()
-        val plugins = (Plugins.read(extra) + Plugins.all).filter { it.editorExtensions.isNotEmpty() }
+        val plugins = Plugins.all.filter { it.editorExtensions.isNotEmpty() }
         if (plugins.isEmpty()) return
 
         val program = JvmBeside("ditto-ide")

@@ -208,7 +208,24 @@ internal object GradleSync {
      * Gradle gave all the same ([scripts]), empty where it gave none.
      */
     class GradleFailure(cause: Throwable, output: ByteArrayOutputStream, val scripts: List<GradleModel.Script> = emptyList()) :
-        Exception((cause.cause?.message ?: cause.message ?: "Gradle failed") + "\n" + output.toString().takeLast(4_000), cause)
+        Exception(why(cause) + "\n" + output.toString().takeLast(4_000), cause)
+
+    /**
+     * What [failure] says, and below it each reason at its root, once: Gradle wraps the reason in the steps it failed in
+     * ("Multiple build operations failed", "A problem occurred configuring root project"), which alone say nothing of it.
+     */
+    private fun why(failure: Throwable): String {
+        val first = failure.cause?.message ?: failure.message ?: "Gradle failed"
+        val reasons = LinkedHashSet<String>()
+        fun walk(failure: org.gradle.tooling.Failure) {
+            if (failure.causes.isEmpty()) failure.message?.let(reasons::add) else failure.causes.forEach(::walk)
+        }
+        // Gradle before 8.12 gives none here: its causes are then the exception's own.
+        (failure as? org.gradle.tooling.GradleConnectionException)?.failures?.forEach(::walk)
+        if (reasons.isEmpty()) generateSequence(failure) { it.cause }.last().message?.let(reasons::add)
+        // Its own first line is the reason where one reason is all there is: what shows in a line says why.
+        return if (reasons.size == 1) reasons.first() else (listOf(first.lineSequence().first()) + reasons.filter { it != first }).joinToString("\n")
+    }
 
     /** Has Gradle give the Kotlin DSL's scripts model leniently, without running the scripts' bodies again, as IntelliJ asks for it. */
     private const val CLASSPATH_MODE = "-Dorg.gradle.kotlin.dsl.provider.mode=classpath"
@@ -227,7 +244,7 @@ internal object GradleSync {
                 ide.scripts + scriptModels.map { it.file }
             ).distinct().sorted()
         val buildCode = (included + listOfNotNull(root.resolve("buildSrc").takeIf { it.isDirectory() }?.toString())).distinct().sorted()
-        return GradleModel(root.toString(), BuildFiles.fingerprint(buildFiles, buildCode), buildFiles, buildCode, ide.sourceSets, scriptModels, ide.failures, ide.made)
+        return GradleModel(root.toString(), BuildFiles.fingerprint(buildFiles, buildCode), buildFiles, buildCode, ide.sourceSets, scriptModels, ide.failures, ide.made, ide.included)
     }
 
     /**

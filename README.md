@@ -33,7 +33,7 @@ Both need the same setup first.
 
 ### What you need
 
-- JDK 21, and Kotlin 2.3.20 with its Compose compiler plugin (`org.jetbrains.kotlin.plugin.compose`).
+- JDK 21, and Kotlin 2.4.21 with its Compose compiler plugin (`org.jetbrains.kotlin.plugin.compose`).
 - A desktop JVM program. Compose Multiplatform 1.12.2 comes in with the module.
 - On Linux, the system's EGL, which the interface draws with: `sudo apt install libegl1 libegl-mesa0` on Debian and
   Ubuntu. Without it, the program stops with a message that names the missing `libEGL.so.1`.
@@ -75,8 +75,8 @@ Without `repo.gradle.org`, Gradle cannot resolve `org.gradle:gradle-tooling-api`
 ```kotlin
 // build.gradle.kts
 plugins {
-    kotlin("jvm") version "2.3.20"
-    kotlin("plugin.compose") version "2.3.20"
+    kotlin("jvm") version "2.4.21"
+    kotlin("plugin.compose") version "2.4.21"
     application
 }
 

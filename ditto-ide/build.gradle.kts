@@ -95,6 +95,8 @@ kotlin {
             implementation(libs.gradle.tooling.api)
             implementation(libs.kotlin.sam.with.receiver.compiler)
             implementation(libs.kotlin.assignment.compiler)
+            // The declarations serialization's plugin gives a `@Serializable` class (`serializer()`), which code names.
+            implementation(libs.kotlin.serialization.compiler)
             // Kotlin formatted by ktlint (MIT), the Kotlin standard formatter: Reformat Code, and on save where chosen.
             implementation(libs.ktlint.rule.engine)
             implementation(libs.ktlint.ruleset.standard)
@@ -230,7 +232,7 @@ tasks.register<Sync>("browserK2") {
     from(main.runtimeDependencyFiles) {
         include("kotlin-compiler-embeddable-*.jar", "kotlin-stdlib-*.jar", "kotlin-reflect-*.jar",
             "kotlin-script-runtime-*.jar", "kotlin-scripting-*.jar", "kotlin-assignment-*.jar",
-            "kotlin-sam-with-*.jar", "kotlinx-coroutines-core-jvm-*.jar", "annotations-*.jar",
+            "kotlin-sam-with-*.jar", "kotlin-serialization-*.jar", "kotlinx-coroutines-core-jvm-*.jar", "annotations-*.jar",
             "kotlinx-serialization-core-jvm-*.jar", "kotlinx-serialization-json-jvm-*.jar")
     }
     from(browserStdlib) { rename { "stdlib.klib" } }

@@ -4,7 +4,7 @@
 chicory = "1.7.5"
 commonmark = "0.32.0"
 compose = "1.13.0"
-embedded-kotlin = "2.3.20"
+embedded-kotlin = "2.5.0"
 gradle-tooling = "9.4.0"
 intellij-markdown = "0.7.2"
 joni = "2.2.1"
@@ -24,6 +24,7 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "embedded-kotlin" }
 kotlin-scripting-compiler = { module = "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable", version.ref = "embedded-kotlin" }
 kotlin-sam-with-receiver-compiler = { module = "org.jetbrains.kotlin:kotlin-sam-with-receiver-compiler-plugin-embeddable", version.ref = "embedded-kotlin" }
+kotlin-serialization-compiler = { module = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable", version.ref = "embedded-kotlin" }
 kotlin-assignment-compiler = { module = "org.jetbrains.kotlin:kotlin-assignment-compiler-plugin-embeddable", version.ref = "embedded-kotlin" }
 gradle-tooling-api = { module = "org.gradle:gradle-tooling-api", version.ref = "gradle-tooling" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation-desktop", version.ref = "compose" }

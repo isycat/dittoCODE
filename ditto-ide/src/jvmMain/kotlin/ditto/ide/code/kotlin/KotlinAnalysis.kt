@@ -5,16 +5,25 @@ import org.jetbrains.kotlin.fir.declarations.utils.hasStableParameterNames
 import org.jetbrains.kotlin.KtFakeSourceElementKind
 import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.KtRealSourceElementKind
+import org.jetbrains.kotlin.CoreEnvironmentDeprecation
 import org.jetbrains.kotlin.K1Deprecation
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
 import org.jetbrains.kotlin.cli.jvm.compiler.VfsBasedProjectEnvironment
 import org.jetbrains.kotlin.cli.common.CLIConfigurationKeys
-import org.jetbrains.kotlin.cli.jvm.compiler.createLibraryListForJvm
+import org.jetbrains.kotlin.cli.jvm.compiler.psiJavaInterop
+import org.jetbrains.kotlin.cli.jvm.compiler.toVfsBasedProjectEnvironment
+import org.jetbrains.kotlin.cli.common.arguments.CommonCompilerArgumentsConfigurator
+import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments
+import org.jetbrains.kotlin.cli.common.arguments.parseCommandLineArguments
+import org.jetbrains.kotlin.cli.common.arguments.toLanguageVersionSettings
+import org.jetbrains.kotlin.cli.create
+import org.jetbrains.kotlin.cli.pipeline.jvm.JvmFrontendPipelinePhase
 import org.jetbrains.kotlin.cli.jvm.config.JvmClasspathRoot
 import org.jetbrains.kotlin.fir.DependencyListForCliModule
-import org.jetbrains.kotlin.fir.session.environment.AbstractProjectFileSearchScope
+import org.jetbrains.kotlin.jvm.environment.JvmClasspath
+import org.jetbrains.kotlin.jvm.environment.JvmClasspathRootId
 import org.jetbrains.kotlin.cli.jvm.config.addJavaSourceRoots
 import org.jetbrains.kotlin.cli.jvm.config.addJvmClasspathRoots
 import org.jetbrains.kotlin.com.intellij.openapi.Disposable
@@ -24,7 +33,6 @@ import org.jetbrains.kotlin.com.intellij.psi.impl.PsiFileFactoryImpl
 import org.jetbrains.kotlin.com.intellij.testFramework.LightVirtualFile
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
-import org.jetbrains.kotlin.scripting.compiler.plugin.ScriptingCompilerConfigurationComponentRegistrar
 import org.jetbrains.kotlin.scripting.compiler.plugin.ScriptingK2CompilerPluginRegistrar
 import org.jetbrains.kotlin.idea.KotlinFileType
 import org.jetbrains.kotlin.idea.KotlinLanguage
@@ -35,19 +43,20 @@ import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.JVMConfigurationKeys
 import org.jetbrains.kotlin.config.JvmTarget
-import org.jetbrains.kotlin.config.AnalysisFlags
-import org.jetbrains.kotlin.config.ApiVersion
 import org.jetbrains.kotlin.config.LanguageFeature
 import org.jetbrains.kotlin.config.LanguageVersion
-import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl
 import org.jetbrains.kotlin.config.languageVersionSettings
 import org.jetbrains.kotlin.fir.FirSourceModuleData
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 import org.jetbrains.kotlin.fir.resolve.providers.impl.FirBuiltinSyntheticFunctionInterfaceProvider
 import org.jetbrains.kotlin.fir.resolve.providers.impl.syntheticFunctionInterfacesSymbolProvider
+import org.jetbrains.kotlin.fir.session.FirJavaInterop
 import org.jetbrains.kotlin.fir.session.FirJvmSessionFactory
+import org.jetbrains.kotlin.fir.session.KmpModuleKind
 import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
-import org.jetbrains.kotlin.diagnostics.DiagnosticReporterFactory
+import org.jetbrains.kotlin.diagnostics.KtDiagnosticWithSource
+import org.jetbrains.kotlin.diagnostics.impl.DiagnosticsCollectorImpl
+import org.jetbrains.kotlin.compiler.plugin.getCompilerExtensions
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirFile
@@ -134,19 +143,18 @@ class KotlinAnalysis(
      * compiler finds them there ([ScriptTemplates]).
      */
     scripts: Boolean = false,
+    /** The compiler arguments the code is compiled with, as `kotlinc` takes them: its language version, its Java version, its features. */
+    arguments: List<String> = emptyList(),
 ) : AutoCloseable {
     private val javaDirectories = javaSources
     private val disposable: Disposable = Disposer.newDisposable("ditto Kotlin analysis")
     @OptIn(ExperimentalCompilerApi::class)
-    @Suppress("DEPRECATION", "DEPRECATION_ERROR")
-    private val configuration = CompilerConfiguration().apply {
+    private val configuration = CompilerConfiguration.create(messageCollector = MessageCollector.NONE).apply {
         put(CommonConfigurationKeys.MODULE_NAME, MODULE)
-        put(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
-        if (features.isNotEmpty() || optIns.isNotEmpty()) {
-            languageVersionSettings = LanguageVersionSettingsImpl(
-                LanguageVersion.LATEST_STABLE, ApiVersion.LATEST_STABLE, mapOf(AnalysisFlags.optIn to optIns), features.associateWith { LanguageFeature.State.ENABLED },
-            )
-        }
+        val given = read(arguments) + optIns.flatMap { listOf("-opt-in", it) } + features.map { "-XXLanguage:+${it.name}" }
+        // Read by the compiler's own reader of its arguments, so each means what it means to a build.
+        val compiledWith = parseCommandLineArguments<K2JVMCompilerArguments>(given)
+        if (given.isNotEmpty()) languageVersionSettings = compiledWith.toLanguageVersionSettings(CommonCompilerArgumentsConfigurator.Reporter.DoNothing)
         if (!platform.jvm) {
             // Klib code sees no JDK: its libraries are read from klibs alone (klibSessions).
             put(JVMConfigurationKeys.NO_JDK, true)
@@ -154,7 +162,8 @@ class KotlinAnalysis(
             CompilerPlugins.configure(this, compilerPlugins)
             return@apply
         }
-        put(JVMConfigurationKeys.JVM_TARGET, JvmTarget.JVM_21)
+        // The Java version its build compiles it for, which its inlined code may not be newer than; the IDE's own where none is said.
+        put(JVMConfigurationKeys.JVM_TARGET, compiledWith.jvmTarget?.let(JvmTarget::fromString) ?: JvmTarget.JVM_21)
         // The JDK the editor runs on, which game code runs on.
         put(JVMConfigurationKeys.JDK_HOME, File(System.getProperty("java.home")))
         addJvmClasspathRoots(classpath)
@@ -162,28 +171,25 @@ class KotlinAnalysis(
         // `Shapes.java`, which javac compiles with the rest): a directory finds a class by its file's name alone.
         addJavaSourceRoots(javaSources + JavaFileTypes.othersNamed(javaSources))
         // Particle effects are Kotlin scripts, which Kotlin reads through its scripting plugin: the project's script
-        // definitions, which only its own (deprecated) registrar puts in the project, and the frontend's
-        // extensions for them.
-        add(org.jetbrains.kotlin.compiler.plugin.ComponentRegistrar.PLUGIN_COMPONENT_REGISTRARS, ScriptingCompilerConfigurationComponentRegistrar())
+        // definitions and the frontend's extensions for them.
         add(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, ScriptingK2CompilerPluginRegistrar())
         if (gradleScripts != null) GradleScriptDefinitions.configure(this, gradleScripts)
         else if (scripts) ScriptTemplates.definitions(classpath).takeIf { it.isNotEmpty() }?.let { put(org.jetbrains.kotlin.scripting.configuration.ScriptingConfigurationKeys.SCRIPT_DEFINITIONS, it) }
         CompilerPlugins.configure(this, compilerPlugins)
     }
     // The compiler's own environment, which its K2 pipeline makes too, though the class is named part of K1's API.
-    @OptIn(K1Deprecation::class)
-    private val environment = KotlinCoreEnvironment.createForProduction(disposable, configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES).also {
-        // K1's finder of Kotlin classes as Java, which the environment puts first among the project's finders: it
-        // answers only for a K1 module, which K2's analysis never sets, and threw as a library's class read through its
-        // tree (a class directory's, as the Kotlin DSL's accessors are) had its annotations resolved. K2 finds no Kotlin
-        // through it; the finders of libraries' classes after it stay.
-        it.project.extensionArea.getExtensionPoint<org.jetbrains.kotlin.com.intellij.psi.PsiElementFinder>(org.jetbrains.kotlin.com.intellij.psi.PsiElementFinder.EP.name)
-            .unregisterExtension(org.jetbrains.kotlin.asJava.finder.JavaElementFinder::class.java)
+    @OptIn(K1Deprecation::class, CoreEnvironmentDeprecation::class)
+    private val environment = KotlinCoreEnvironment.createForProduction(disposable, configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES)
+    @OptIn(K1Deprecation::class, CoreEnvironmentDeprecation::class)
+    private val projectEnvironment: VfsBasedProjectEnvironment = environment.toVfsBasedProjectEnvironment()
+
+    /**
+     * Java read as the compiler reads it, but for the finder of a session's Kotlin declarations as Java: each session's
+     * would stay registered in the project for as long as the project lives.
+     */
+    private val javaInterop: FirJavaInterop = object : FirJavaInterop by projectEnvironment.psiJavaInterop() {
+        override fun registerKotlinDeclarationsForJava(session: FirSession) {}
     }
-    private val projectEnvironment = VfsBasedProjectEnvironment(
-        environment.project,
-        VirtualFileManager.getInstance().getFileSystem(StandardFileSystems.FILE_PROTOCOL),
-    ) { environment.createPackagePartProvider(it) }
     private val factory = KtPsiFactory(environment.project, markGenerated = false)
 
     /** The JDK's parameter names, from its sources or the index the IDE carries ([JdkParameterNames.of]). */
@@ -237,8 +243,7 @@ class KotlinAnalysis(
     // read of the libraries is read once; each analysis makes only its sources' session over them, as the compiler's
     // `prepareJvmSessions` (`prepareNativeSessions`, `prepareWasmSessions`) makes the three for one module.
     private val rootName = Name.special("<$MODULE>")
-    private val extensionRegistrars = FirExtensionRegistrar.getInstances(environment.project)
-    private val librariesScope = projectEnvironment.getSearchScopeForProjectLibraries()
+    private val extensionRegistrars = configuration.getCompilerExtensions(FirExtensionRegistrar)
 
     /** The compiler's session factory for klib code: Kotlin/Native's or wasm's; null for the JVM's. */
     private val klibFactory: AbstractFirKlibSessionFactory<*>? = when (platform.kind) {
@@ -254,9 +259,11 @@ class KotlinAnalysis(
         else -> JvmPlatforms.unspecifiedJvmPlatform
     }
 
+    private fun jvmContext(configuration: CompilerConfiguration, libraries: JvmClasspath) = FirJvmSessionFactory.Context(configuration, projectEnvironment, libraries, javaInterop)
+
     private val sharedLibrarySession: FirSession = klibFactory?.createSharedLibrarySession(rootName, configuration, extensionRegistrars)
         ?: FirJvmSessionFactory.createSharedLibrarySession(
-            rootName, extensionRegistrars, configuration.languageVersionSettings, FirJvmSessionFactory.Context(configuration, projectEnvironment, librariesScope),
+            rootName, extensionRegistrars, configuration.languageVersionSettings, jvmContext(configuration, JvmClasspath.ProjectLibraries()),
         )
 
     /**
@@ -268,22 +275,22 @@ class KotlinAnalysis(
             .flatMap { directory -> directory.listFiles().orEmpty().sortedBy { it.name } }
     } else emptyList()
 
-    /** The libraries a module's code is resolved with: its own [list] of them, their [scope] (the JVM's) and their [session]. */
-    private class Libraries(val list: DependencyListForCliModule, val scope: AbstractProjectFileSearchScope?, val session: FirSession)
+    /** The libraries a module's code is resolved with: its own [list] of them, their [roots] (the JVM's) and their [session]. */
+    private class Libraries(val list: DependencyListForCliModule, val roots: JvmClasspath?, val session: FirSession)
 
     /** How many library sessions the analysis has made: each reads the libraries it is asked for once more. */
     internal var librarySessions = 0
         private set
 
-    /** JVM libraries: the classpath [configuration] names, the [scope] of what it holds. */
-    private fun jvmLibraries(configuration: CompilerConfiguration, scope: AbstractProjectFileSearchScope): Libraries {
+    /** JVM libraries: the classpath [configuration] names, [roots] being what it holds. */
+    private fun jvmLibraries(configuration: CompilerConfiguration, roots: JvmClasspath): Libraries {
         librarySessions++
-        val list = createLibraryListForJvm(MODULE, configuration, emptyList())
+        val list = JvmFrontendPipelinePhase.createLibraryListForJvm(MODULE, configuration, emptyList())
         val session = FirJvmSessionFactory.createLibrarySession(
             sharedLibrarySession, list.moduleDataProvider, extensionRegistrars, configuration.languageVersionSettings,
-            FirJvmSessionFactory.Context(configuration, projectEnvironment, scope),
+            jvmContext(configuration, roots),
         )
-        return Libraries(list, scope, session)
+        return Libraries(list, roots, session)
     }
 
     /** Klib libraries: [files], with the distribution's, those of the platform's loaded as its compiler loads them. */
@@ -293,12 +300,12 @@ class KotlinAnalysis(
             platformChecker(if (platform.kind == GradleModel.Platform.NATIVE) KlibPlatformChecker.Native(platform.target) else KlibPlatformChecker.Wasm(configuration.wasmTarget.alias))
             maxPermittedAbiVersion(KotlinAbiVersion.CURRENT)
         }.load().librariesStdlibFirst
-        val list = DependencyListForCliModule.build(Name.identifier(MODULE)) { dependencies(klibs.map { it.libraryFile.absolutePath }) }
+        val list = DependencyListForCliModule.build(Name.identifier(MODULE)) { dependencies(klibs.map { it.path.toString() }) }
         librarySessions++
         return Libraries(list, null, factory.createLibrarySession(klibs, sharedLibrarySession, list.moduleDataProvider, extensionRegistrars, configuration))
     }
 
-    private val libraries = klibFactory?.let { klibLibraries(classpath, it) } ?: jvmLibraries(configuration, librariesScope)
+    private val libraries = klibFactory?.let { klibLibraries(classpath, it) } ?: jvmLibraries(configuration, JvmClasspath.ProjectLibraries())
     private val librarySession: FirSession = libraries.session
 
     /**
@@ -314,13 +321,12 @@ class KotlinAnalysis(
         val left = classpath.filter { it.absoluteFile !in own }
         if (left.isEmpty()) return@lazy libraries
         klibFactory?.let { factory -> return@lazy klibLibraries(classpath.filter { it.absoluteFile in own }, factory) }
-        val scope = librariesScope - projectEnvironment.getSearchScopeByClassPath(left.map { it.toPath() })
-        val roots = configuration.copy().apply {
+        val seen = JvmClasspath.ProjectLibraries(left.map { JvmClasspathRootId.of(it.toPath()) })
+        val named = configuration.copy().apply {
             put(CLIConfigurationKeys.CONTENT_ROOTS, getList(CLIConfigurationKeys.CONTENT_ROOTS).filter { it !is JvmClasspathRoot || it.file.absoluteFile in own })
         }
-        jvmLibraries(roots, scope)
+        jvmLibraries(named, seen)
     }
-    private val javaSources = projectEnvironment.getSearchScopeForProjectJavaSources()
 
     /**
      * A new session for the module's sources, over the kept libraries' sessions (`SessionConstructionUtils.createSingleSession`),
@@ -335,18 +341,16 @@ class KotlinAnalysis(
             name, list.regularDependencies + dependencies.map { it.moduleData }, list.dependsOnDependencies + dependsOn.map { it.moduleData },
             list.friendDependencies + friends.map { it.moduleData }, targetPlatform,
         )
+        // A module over the source sets it depends on is their platform's; one over none is a module of its own.
+        val kind = if (dependsOn.isNotEmpty()) KmpModuleKind.LeafRegularModule else KmpModuleKind.SingleModule
         klibFactory?.let { factory ->
-            return factory.createSourceSession(moduleData, extensionRegistrars, configuration, dependsOn.isNotEmpty(), null) {
+            return factory.createSourceSession(moduleData, extensionRegistrars, configuration, kind, null) {
                 registerComponent(FirBuiltinSyntheticFunctionInterfaceProvider::class, sharedLibrarySession.syntheticFunctionInterfacesSymbolProvider)
             }
         }
-        // No Java element finder: game code has no Java sources, and each session's finder would stay registered in
-        // the project for as long as it lives.
         // A context of its own, so each session has its own Java components, as before 2.3.20 it was given them.
-        val context = FirJvmSessionFactory.Context(configuration, projectEnvironment, libraries.scope!!)
         return FirJvmSessionFactory.createSourceSession(
-            moduleData, javaSources, { null }, extensionRegistrars, configuration, context,
-            needRegisterJavaElementFinder = false, isForLeafHmppModule = dependsOn.isNotEmpty(),
+            moduleData, { null }, extensionRegistrars, configuration, jvmContext(configuration, libraries.roots!!), kind,
         ) { registerComponent(FirBuiltinSyntheticFunctionInterfaceProvider::class, librarySession.syntheticFunctionInterfacesSymbolProvider) }
     }
 
@@ -393,6 +397,11 @@ class KotlinAnalysis(
          * with all of that classpath, as every module's is (one library session for all).
          */
         val classpath: List<File>? = null,
+        /**
+         * Whether the analysed module's code sees it; else only those it is a dependency of do, as a project's own that
+         * its build keeps from its users: declarations there, of a name a library has too, are not what the code names.
+         */
+        val seen: Boolean = true,
     ) {
         /** How the analysed module uses a module. */
         enum class Use {
@@ -539,7 +548,7 @@ class KotlinAnalysis(
         val file = all[0]
         val sessions = moduleSessions(sources, all, stop)
         val sessionsMade = System.nanoTime()
-        val reporter = DiagnosticReporterFactory.createPendingReporter()
+        val reporter = DiagnosticsCollectorImpl()
         // Every file's declarations are resolved, so the target's references to them resolve, but only the target's
         // bodies; only the target is checked, as only its diagnostics show.
         var own = ownModule(sources, all, sessions, keep = !passing, stop)
@@ -565,6 +574,7 @@ class KotlinAnalysis(
         val resolvedAt = System.nanoTime()
         if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
         if (checks) {
+            own.resolution.inherited(fir)
             session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
             // The JVM's own checks, which the compiler runs after the common ones.
             listOf(SingleModuleFrontendOutput(session, scopeSession, listOf(fir))).runPlatformCheckers(reporter)
@@ -573,10 +583,10 @@ class KotlinAnalysis(
         return Resolved(file, session, fir, all.drop(1), scopeSession, classpath).also { resolved ->
             index(resolved, own.resolution)
             for (diagnostic in reporter.diagnostics) {
-                val psi = diagnostic as? org.jetbrains.kotlin.diagnostics.KtPsiDiagnostic ?: continue
-                if (psi.psiFile !== file) continue
+                val at = diagnostic as? KtDiagnosticWithSource ?: continue
+                if (at.psiFile !== file) continue
                 val message = runCatching { diagnostic.renderMessage() }.getOrDefault(diagnostic.factoryName)
-                resolved.diagnostics += Diagnostic(diagnostic.factoryName, diagnostic.severity, psi.textRanges, message)
+                resolved.diagnostics += Diagnostic(diagnostic.factoryName, diagnostic.severity, at.textRanges, message)
             }
             // As the compiler, a dialect's compiler runs only on Kotlin without errors.
             if (checks && dialects.isNotEmpty() && resolved.diagnostics.none { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }) {
@@ -616,13 +626,13 @@ class KotlinAnalysis(
     /**
      * Frees the modules kept ([lastMade], [lastOwn]) and the used ones' trees last parsed ([parsedLast]), hundreds of
      * megabytes for a source set using many projects: the next analysis makes those it uses again. The analysed module's
-     * own trees are kept.
+     * own trees are kept, but where [own], for a module that is not analysed again.
      */
     @Synchronized
-    fun releaseModules() {
+    fun releaseModules(own: Boolean = false) {
         lastOwn = null
         lastMade.clear()
-        parsedLast.keys.removeIf { it.first != null }
+        parsedLast.keys.removeIf { own || it.first != null }
     }
 
     /** The modules the analysed one compiles against, as made: those it uses as each [Module.Use] says, each file's by its tree. */
@@ -648,9 +658,11 @@ class KotlinAnalysis(
                 of in byModule -> listOf(of)
                 else -> (of.dependsOn + of.dependencies).flatMap { present(it, seen) }
             }
+            fun withDependsOn(of: Module): List<Module> = listOf(of) + of.dependsOn.flatMap(::withDependsOn)
             fun sessions(of: List<Module>) = of.flatMap { present(it, java.util.Collections.newSetFromMap(java.util.IdentityHashMap())) }.distinct().map(::make)
-            val dependencies = sessions(module.dependencies)
-            val friends = sessions(module.friends)
+            // With the source sets those depend on, whose code is part of what they give their users.
+            val dependencies = sessions(module.dependencies.flatMap(::withDependsOn))
+            val friends = sessions(module.friends.flatMap(::withDependsOn))
             val dependsOn = sessions(module.dependsOn)
             val own = byModule.getValue(module)
             val texts = own.map { sources[it].name to sources[it].text }
@@ -676,10 +688,12 @@ class KotlinAnalysis(
         for (module in byModule.keys.sortedBy { byModule.getValue(it).first() }) make(module)
         // A module before those it depends on: where a module gives the `actual` of an `expect` another declares, the
         // `actual` is what its users resolve to, as the compiler reads the platform module's classes.
-        val dependedOn = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
-        fun dependedOn(module: Module) { for (it in module.dependsOn) if (dependedOn.add(it)) dependedOn(it) }
-        byModule.keys.forEach(::dependedOn)
-        fun used(use: Module.Use) = byModule.keys.filter { it.use == use }.sortedWith(compareBy({ it in dependedOn }, { byModule.getValue(it).first() })).map(made::getValue)
+        // Through every level (`linuxMain`, then `nativeMain`, then `commonMain`): how many modules stand between it and
+        // the furthest one that depends on it.
+        val depth = java.util.IdentityHashMap<Module, Int>()
+        fun below(module: Module, at: Int) { for (it in module.dependsOn) if ((depth[it] ?: 0) < at) { depth[it] = at; below(it, at + 1) } }
+        byModule.keys.forEach { below(it, 1) }
+        fun used(use: Module.Use) = byModule.keys.filter { it.use == use && it.seen }.sortedWith(compareBy({ depth[it] ?: 0 }, { byModule.getValue(it).first() })).map(made::getValue)
         return Sessions(Module.Use.entries.associateWith(::used), ofFile)
     }
 
@@ -861,8 +875,9 @@ class KotlinAnalysis(
                     "SYNTAX", org.jetbrains.kotlin.diagnostics.Severity.ERROR, listOf(error.textRange), error.errorDescription,
                 )
             }
-            val reporter = DiagnosticReporterFactory.createPendingReporter()
+            val reporter = DiagnosticsCollectorImpl()
             try {
+                module.resolution.inherited(fir)
                 session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
                 listOf(SingleModuleFrontendOutput(session, scopeSession, listOf(fir))).runPlatformCheckers(reporter)
             } catch (failure: Exception) {
@@ -870,13 +885,29 @@ class KotlinAnalysis(
                 byFile.getOrPut(psi) { ArrayList() } += Diagnostic(FAILED, org.jetbrains.kotlin.diagnostics.Severity.ERROR, emptyList(), "the compiler failed checking it: ${failureText(failure)}")
             }
             for (diagnostic in reporter.diagnostics) {
-                val at = diagnostic as? org.jetbrains.kotlin.diagnostics.KtPsiDiagnostic ?: continue
+                val at = diagnostic as? KtDiagnosticWithSource ?: continue
                 val message = runCatching { diagnostic.renderMessage() }.getOrDefault(diagnostic.factoryName)
-                byFile.getOrPut(at.psiFile) { ArrayList() } += Diagnostic(diagnostic.factoryName, diagnostic.severity, at.textRanges, message)
+                byFile.getOrPut(at.psiFile ?: continue) { ArrayList() } += Diagnostic(diagnostic.factoryName, diagnostic.severity, at.textRanges, message)
             }
         }
         return files.map { byFile[it].orEmpty() }
     }
+
+    /** [arguments] without a language or API version later than this compiler's own: code of a later Kotlin is read as the latest it knows. */
+    private fun read(arguments: List<String>): List<String> {
+        val out = ArrayList<String>()
+        var i = 0
+        while (i < arguments.size) {
+            val argument = arguments[i++]
+            if (argument != "-language-version" && argument != "-api-version") { out += argument; continue }
+            val version = arguments.getOrNull(i++) ?: break
+            if (LanguageVersion.fromVersionString(version)?.isStable == true) { out += argument; out += version }
+        }
+        return out
+    }
+
+    /** The file a diagnostic is in. */
+    private val KtDiagnosticWithSource.psiFile get() = (element as? KtPsiSourceElement)?.psi?.containingFile
 
     // Bodies the analysis skipped have no types: reading them as unresolved is the case being handled, not hidden.
     @OptIn(org.jetbrains.kotlin.fir.expressions.UnresolvedExpressionTypeAccess::class)
@@ -910,7 +941,7 @@ class KotlinAnalysis(
                         if (real) resolved.references[source.psi] = element.resolvedSymbol else resolved.references.putIfAbsent(source.psi, element.resolvedSymbol)
                     }
                     is FirResolvedTypeRef -> if (real) (source.psi as? KtTypeReference)?.let { resolved.types.putIfAbsent(it, element.coneType) }
-                    is FirResolvedQualifier -> if (real) element.symbol?.let {
+                    is FirResolvedQualifier -> if (real) element.qualifierSymbol?.let {
                         resolved.references.putIfAbsent(qualifierName(source.psi), it)
                         if (element.resolvedToCompanionObject) resolved.companionQualifiers += qualifierName(source.psi)
                     }

@@ -30,9 +30,9 @@ internal object GradleScriptDefinitions {
     @OptIn(ExperimentalCompilerApi::class)
     fun configure(configuration: CompilerConfiguration, imports: List<String>) {
         configuration.put(ScriptingConfigurationKeys.SCRIPT_DEFINITIONS, KINDS.map { (pattern, template, receiver) -> definition(pattern, template, receiver, imports) })
-        configuration.put(SamWithReceiverConfigurationKeys.ANNOTATION, listOf("org.gradle.api.HasImplicitReceiver"))
+        configuration.put(SamWithReceiverConfigurationKeys.SAM_WITH_RECEIVER_ANNOTATION, listOf("org.gradle.api.HasImplicitReceiver"))
         configuration.add(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, SamWithReceiverComponentRegistrar())
-        configuration.put(AssignmentConfigurationKeys.ANNOTATION, listOf("org.gradle.api.SupportsKotlinAssignmentOverloading"))
+        configuration.put(AssignmentConfigurationKeys.ASSIGNMENT_ANNOTATION, listOf("org.gradle.api.SupportsKotlinAssignmentOverloading"))
         configuration.add(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, AssignmentComponentRegistrar())
     }
 

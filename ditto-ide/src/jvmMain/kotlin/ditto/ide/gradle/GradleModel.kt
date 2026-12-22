@@ -28,7 +28,12 @@ class GradleModel(
      * build makes them before compiling.
      */
     val made: List<Made> = emptyList(),
+    /** The files its code is compiled against that builds it includes make. */
+    val included: List<Included> = emptyList(),
 ) {
+    /** A [file] of [project] (`:interpreter`) of the included build at [root], as Gradle makes it for the build including it. */
+    class Included(val file: String, val root: String, val project: String)
+
     /** A [file] the task at [task] (`:project:task`) makes. */
     class Made(val task: String, val file: String)
 
@@ -55,7 +60,7 @@ class GradleModel(
         val filters: List<Filter>,
         /** Its project's directory. */
         val directory: String,
-        /** The options of the compiler plugins its compilation's Kotlin is compiled with: `<id>:<key>=<value>`. */
+        /** The options of the compiler plugins its compilation's Kotlin is compiled with, `<id>:<key>=<value>`, and the ids of those with none. */
         val compilerPlugins: List<String>,
         /** What its compilation compiles for: its [classpath] is a JVM classpath, else klibs. */
         val platform: Platform = Platform.JVM,
@@ -68,6 +73,12 @@ class GradleModel(
          * against one of them (an included build's), that build's code is read from this set's sources.
          */
         val makes: List<String> = emptyList(),
+        /**
+         * The arguments its compilation's Kotlin is compiled with that say how its code is read: the language and API
+         * versions (Kotlin's plugin's own where the build names none) and the build's free arguments
+         * (`-Xcontext-parameters`), as `kotlinc` takes them.
+         */
+        val arguments: List<String> = emptyList(),
     ) {
         /**
          * This set as one of another build's sets is named among the analysed build's: its id and the ids it names
@@ -77,7 +88,7 @@ class GradleModel(
             fun of(id: String) = "$root|$id"
             return SourceSet(
                 of(id), module, multiplatform, roots, resources, classpath, friendsClasspath, friends.map(::of), sees.map(::of), dependsOn.map(::of),
-                filters, directory, compilerPlugins, platform, optIns, test, makes,
+                filters, directory, compilerPlugins, platform, optIns, test, makes, arguments,
             )
         }
 
@@ -200,7 +211,7 @@ class GradleModel(
     fun scriptOf(file: Path): Script? = scripts.firstOrNull { Path.of(it.file) == file }
 
     /** The same model under [fingerprint]. */
-    fun withFingerprint(fingerprint: String) = GradleModel(root, fingerprint, buildFiles, buildCode, sourceSets, scripts, failures, made)
+    fun withFingerprint(fingerprint: String) = GradleModel(root, fingerprint, buildFiles, buildCode, sourceSets, scripts, failures, made, included)
 
     /**
      * Every code directory of the build's source sets, their packages' roots, each with whether it holds tests: a
@@ -210,6 +221,11 @@ class GradleModel(
         HashMap<Path, Boolean>().also { roots ->
             for (set in sourceSets) for (root in set.roots) roots.merge(Path.of(root), set.test, Boolean::and)
         }
+    }
+
+    /** The source sets whose compilation makes each file made of its code ([SourceSet.makes]). */
+    val makers: Map<String, List<SourceSet>> by lazy {
+        HashMap<String, MutableList<SourceSet>>().also { makers -> for (set in sourceSets) for (file in set.makes) makers.getOrPut(file) { ArrayList() } += set }
     }
 
     /** Writes the model as [read] reads it. */
@@ -239,6 +255,7 @@ class GradleModel(
             out.strings(set.optIns)
             out.writeBoolean(set.test)
             out.strings(set.makes)
+            out.strings(set.arguments)
             out.writeInt(set.filters.size)
             for (filter in set.filters) {
                 out.writeUTF(filter.root)
@@ -256,6 +273,9 @@ class GradleModel(
         out.strings(failures)
         out.strings(made.map { it.task })
         out.strings(made.map { it.file })
+        out.strings(included.map { it.file })
+        out.strings(included.map { it.root })
+        out.strings(included.map { it.project })
     }
 
     /**
@@ -265,6 +285,9 @@ class GradleModel(
      */
     data class Platform(val kind: String, val target: String = "", val home: String = "") {
         val jvm: Boolean get() = kind == "jvm"
+
+        /** Whether code compiled for [other] can be compiled against this one's: the same target, of whichever Kotlin. */
+        fun compilesAs(other: Platform): Boolean = kind == other.kind && target == other.target
 
         companion object {
             val JVM = Platform("jvm")
@@ -284,7 +307,7 @@ class GradleModel(
 
     companion object {
         /** The version of [write]'s format: a model written in another is read again from Gradle. */
-        private const val FORMAT = 13
+        private const val FORMAT = 14
 
         /** The model [write] wrote, or null where it was written in another format. */
         fun read(input: DataInputStream): GradleModel? {
@@ -303,13 +326,17 @@ class GradleModel(
                     optIns = input.strings(),
                     test = input.readBoolean(),
                     makes = input.strings(),
+                    arguments = input.strings(),
                     filters = List(input.readInt()) { Filter(input.readUTF(), input.readUTF(), Patterns(input.strings(), input.strings())) },
                 )
             }
             val scripts = List(input.readInt()) { Script(input.readUTF(), input.strings(), input.strings()) }
             val failures = input.strings()
             val made = input.strings().zip(input.strings(), ::Made)
-            return GradleModel(root, fingerprint, buildFiles, buildCode, sets, scripts, failures, made)
+            val files = input.strings()
+            val roots = input.strings()
+            val projects = input.strings()
+            return GradleModel(root, fingerprint, buildFiles, buildCode, sets, scripts, failures, made, files.indices.map { Included(files[it], roots[it], projects[it]) })
         }
 
         private fun DataOutputStream.strings(strings: List<String>) {

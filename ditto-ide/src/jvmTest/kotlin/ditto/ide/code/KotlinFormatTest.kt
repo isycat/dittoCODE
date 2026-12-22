@@ -30,6 +30,24 @@ class KotlinFormatTest {
         }
     }
 
+    /** One changed in the editor is read again, though ktlint keeps what it read. */
+    @Test
+    fun readsAChangedEditorConfigAgain() {
+        val directory = Files.createTempDirectory("ktlint").toRealPath()
+        try {
+            val config = directory.resolve(".editorconfig")
+            fun formatted(indent: Int): String? {
+                Files.writeString(config, "root = true\n[*.kt]\nindent_size = $indent\n")
+                KotlinFormat.reloadEditorConfig(config)
+                return kotlinx.coroutines.runBlocking { KotlinFormat.formatOffThread("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt").filePath, "    ") }.getOrNull()?.first
+            }
+            assertEquals("fun main() {\n  val x = 1\n}\n", formatted(2))
+            assertEquals("fun main() {\n   val x = 1\n}\n", formatted(3))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun keepsTheEditorsLineBreaksWhereTheEditorConfigAsksForOthers() {
         val directory = Files.createTempDirectory("ktlint")
@@ -66,7 +84,7 @@ class KotlinFormatTest {
 
     @Test
     fun leavesTextThatDoesNotParse() {
-        assertTrue(KotlinFormat.format("fun main( {\n", null, "    ").exceptionOrNull() is com.pinterest.ktlint.rule.engine.api.KtLintParseException)
+        assertTrue(KotlinFormat.format("fun main( {\n", null, "    ").exceptionOrNull() is KotlinFormat.DoesNotParse)
     }
 
     @Test

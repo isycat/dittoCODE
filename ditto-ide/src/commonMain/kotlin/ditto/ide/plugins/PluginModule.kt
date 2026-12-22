@@ -80,7 +80,8 @@ class PluginModule private constructor(
                 val formatter = ProgramFormatter(name) { path, indent -> command.map { expand(it, path, indent) }.let { listOf(plugin.program(it.first())) + it.drop(1) } }
                 for (id in entry.strings("languages")) formatters.getOrPut(id) { formatter }
             }
-            val adds = (servers.keys + formatters.keys).filterTo(HashSet()) { it in knownIds }
+            // A language the editor has or another plugin brings, whichever is read first.
+            val adds = servers.keys + formatters.keys
             if (languages.isEmpty() && servers.isEmpty() && formatters.isEmpty()) return null
             return PluginModule(plugin, languages, adds, servers, formatters)
         }

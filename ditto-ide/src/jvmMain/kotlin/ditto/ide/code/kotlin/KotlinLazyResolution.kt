@@ -2,6 +2,7 @@
 
 package ditto.ide.code.kotlin
 
+import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.FirElementWithResolveState
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.SessionConfiguration
@@ -20,10 +21,13 @@ import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.FirScript
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
+import org.jetbrains.kotlin.fir.declarations.FirTypeParameter
 import org.jetbrains.kotlin.fir.declarations.utils.isConst
 import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.resolve.ResolutionMode
 import org.jetbrains.kotlin.fir.resolve.ScopeSession
+import org.jetbrains.kotlin.fir.resolve.lookupSuperTypes
+import org.jetbrains.kotlin.fir.resolve.toClassSymbol
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.FirBodyResolveTransformer
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.FirImplicitAwareBodyResolveTransformer
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.ImplicitBodyResolveComputationSession
@@ -32,6 +36,8 @@ import org.jetbrains.kotlin.fir.symbols.FirLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
 import org.jetbrains.kotlin.fir.types.FirImplicitTypeRef
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.coneType
+import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.fir.withFileAnalysisExceptionWrapping
 
 /**
@@ -113,6 +119,18 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
     }
 
     /**
+     * Works out the types left out by what [file]'s classes, local ones and objects too, take from theirs above: the
+     * compiler's checks compare an override with what it overrides, whose type they take as it stands. [file]'s bodies
+     * are resolved.
+     */
+    fun inherited(file: FirFile) = file.accept(object : FirVisitorVoid() {
+        override fun visitElement(element: FirElement) {
+            if (element is FirClass) lazyResolveToPhaseWithCallableMembersInSupertypes(element, session, FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE)
+            element.acceptChildren(this)
+        }
+    })
+
+    /**
      * Resolves the bodies of [file]'s members (functions, properties, constructors, initializers, of the file and its
      * classes) that [wanted] says, not yet resolved: enough to find what those use, never to check the file, whose control
      * flow is made of all its bodies in one pass ([isInParts]). False where it says none of them.
@@ -187,6 +205,21 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
 
     override fun lazyResolveToPhaseWithCallableMembers(clazz: FirClass, toPhase: FirResolvePhase) {
         if (toPhase >= FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE) for (member in clazz.declarations) if (member is FirCallableDeclaration) type(member)
+    }
+
+    override fun lazyResolveToPhaseWithCallableMembersInSupertypes(clazz: FirClass, useSiteSession: FirSession, toPhase: FirResolvePhase) {
+        if (toPhase < FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE) return
+        lazyResolveToPhaseWithCallableMembers(clazz, toPhase)
+        for (type in lookupSuperTypes(clazz.symbol, lookupInterfaces = true, deep = true, useSiteSession)) {
+            type.toClassSymbol(useSiteSession)?.let { lazyResolveToPhaseWithCallableMembers(it.fir, toPhase) }
+        }
+    }
+
+    override fun lazyResolveBoundsToPhaseWithCallableMembersInSupertypes(typeParameter: FirTypeParameter, useSiteSession: FirSession, toPhase: FirResolvePhase) {
+        if (toPhase < FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE) return
+        for (bound in typeParameter.symbol.resolvedBounds) {
+            bound.coneType.toClassSymbol(useSiteSession)?.let { lazyResolveToPhaseWithCallableMembersInSupertypes(it.fir, useSiteSession, toPhase) }
+        }
     }
 
     override fun lazyResolveToPhaseRecursively(element: FirElementWithResolveState, toPhase: FirResolvePhase) {
