@@ -1,12 +1,15 @@
 package ditto.ide.module
 
 import toolkit.files.path
+import toolkit.files.FilePath
 import toolkit.files.filePath
+import com.isycat.editormodule.extension.DocumentContext
 import ditto.ide.code.CodeActions
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
+import kotlin.reflect.KClass
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -52,6 +55,32 @@ class ReadmePreviewTest {
         workspace.files.preview(directory.resolve("README.md").filePath)
         val modes = assertNotNull(workspace.tabs.single().modes)
         assertTrue(modes.mode != com.isycat.editormodule.ui.DocumentMode.View(assertNotNull(modes.preview)), "a click opens it as Markdown opens")
+    }
+
+    @Test
+    fun aFileStillOpeningKeepsTheReadmeAway() {
+        write("README.md", "# A game\n")
+        val game = write("src/Game.kt", "val a = 1\n")
+        val workspace = DirectoryHost(directory).also { host = it }
+        // The files panel shows while the program's file is still being read, off the interface's thread.
+        lateinit var files: IdeDirectory
+        val meanwhile = object : IdeCodeHost {
+            override fun opening(file: FilePath) = files.previewReadme()
+        }
+        val context = object : DocumentContext by workspace.documents.documentContext {
+            private var made: Any? = null
+
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : Any> shared(type: KClass<T>, make: () -> T): T = (made ?: make().also { made = it }) as T
+
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : Any> service(type: KClass<T>): T? = if (type == IdeCodeHost::class) meanwhile as T else null
+        }
+        IdeCode.of(context).use { code ->
+            files = IdeDirectory(context, code) { false }
+            assertNotNull(code.open(game.filePath))
+            assertEquals(listOf("Game.kt"), workspace.tabs.map { it.name }, "the README is not opened over the file opening")
+        }
     }
 
     @Test

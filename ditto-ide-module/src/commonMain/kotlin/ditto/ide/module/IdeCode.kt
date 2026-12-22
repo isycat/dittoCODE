@@ -77,8 +77,18 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
         if (quiet) previewing = null
         val toRead = reading == wanted
         if (toRead) reading = null
-        return codeOf(wanted, takeKeys = !quiet)?.also { if (toRead) it.startsInPreview = true }?.let(::documentOf)
+        opening = wanted
+        return try {
+            codeOf(wanted, takeKeys = !quiet)?.also { if (toRead) it.startsInPreview = true }?.let(::documentOf)
+        } finally {
+            opening = null
+        }
     }
+
+    /** The file being read into its document ([open]), off the interface's thread where the host reads there: it has no tab yet. */
+    @Volatile
+    internal var opening: FilePath? = null
+        private set
 
     /**
      * A new document, never saved, in its tab: "Untitled-1", the next number free among those open, offered first to
