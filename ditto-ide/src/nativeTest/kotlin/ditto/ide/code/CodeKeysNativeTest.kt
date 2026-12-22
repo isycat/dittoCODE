@@ -1,5 +1,6 @@
 package ditto.ide.code
 
+import ditto.ide.installTestLanguages
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -17,6 +18,10 @@ import kotlin.test.assertTrue
 /** Native windows (Win32, X11, AppKit) deliver typed characters on KeyDown, with no separate Unknown event. */
 @OptIn(InternalComposeUiApi::class)
 class CodeKeysNativeTest {
+    init {
+        installTestLanguages()
+    }
+
     private val view = object : KeyView {
         override val lineHeight = 16f
         override val linesInSight = 20
