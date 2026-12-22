@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,8 +24,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import ditto.ide.code.CodeLayoutInfo
+import ditto.ide.code.Place
 import toolkit.text.loc
+import toolkit.ui.EditorPopup
 import toolkit.ui.Label
 import toolkit.ui.Metrics
 import toolkit.ui.Theme
@@ -33,6 +40,38 @@ const val COMPLETION_ROWS = 10
 
 /** One completion offer as the list shows it: its [text], a one-letter [mark] of its kind in [tint], and a [detail]. */
 class CompletionItem(val text: String, val mark: String, val tint: Color, val detail: String)
+
+/** Whether a completion's offers are being found, and where the word they are for starts: its popup opens as they are asked for ([CompletionPopup]). */
+internal class OffersAwaited {
+    private class Ask(val starts: Place)
+
+    private var ask by mutableStateOf<Ask?>(null)
+
+    /** Where the word starts whose offers are being found; null where none are. */
+    val starts: Place? get() = ask?.starts
+
+    /** Finds and shows the offers for the word at [starts] by [find], awaited until it is done or a later one is. */
+    suspend fun during(starts: Place, find: suspend () -> Unit) {
+        val mine = Ask(starts)
+        ask = mine
+        try {
+            find()
+        } finally {
+            if (ask === mine) ask = null
+        }
+    }
+}
+
+/**
+ * The popup of a completion under the word starting at [starts], with its [list]; null while its offers are found.
+ * Compose draws a popup only from its second frame: opened empty as the offers are asked for, it shows them in the frame
+ * they come.
+ */
+@Composable
+internal fun CompletionPopup(layout: CodeLayoutInfo, starts: Place, list: (@Composable () -> Unit)?) {
+    val under = layout.caretRect(starts)
+    EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) { list?.invoke() }
+}
 
 /** The completion list, [chosen] marked, scrolled to keep it in sight; a click takes an offer. */
 @Composable

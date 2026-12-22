@@ -16,12 +16,10 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import toolkit.ui.EditorPopup
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
@@ -44,6 +42,7 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
         private set
 
     private var asking: Job? = null
+    private val awaited = OffersAwaited()
 
     /**
      * Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Space.
@@ -65,21 +64,24 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
         }
         val revision = editor.revision
         val caret = primary.caret
+        val starts = editor.buffer.placeOf(start)
         asking?.cancel()
         return scope.launch {
-            val offers = try {
-                analyses.complete(document.file.text, text, start, offset, documents.sourceDirectory?.text, documents.openKotlinTexts())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                // Said where the person sees what went wrong, as colouring says its failures; nothing is offered.
-                documents.log.error("Kotlin completion in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
-                emptyList()
+            awaited.during(starts) {
+                val offers = try {
+                    analyses.complete(document.file.text, text, start, offset, documents.sourceDirectory?.text, documents.openKotlinTexts())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    // Said where the person sees what went wrong, as colouring says its failures; nothing is offered.
+                    documents.log.error("Kotlin completion in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                    emptyList()
+                }
+                if (editor.revision != revision || editor.primary.caret != caret) return@during
+                // The chosen offer stays chosen where it is still offered.
+                val chosen = open?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 } ?: 0
+                open = if (offers.isEmpty()) null else Open(offers, starts, revision, caret, chosen, asked)
             }
-            if (editor.revision != revision || editor.primary.caret != caret) return@launch
-            // The chosen offer stays chosen where it is still offered.
-            val chosen = open?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 } ?: 0
-            open = if (offers.isEmpty()) null else Open(offers, editor.buffer.placeOf(start), revision, caret, chosen, asked)
         }.also { asking = it }
     }
 
@@ -172,11 +174,12 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
     /** The list under the word it completes. */
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
-        val now = open ?: return
-        val under = layout.caretRect(now.starts)
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            CompletionList(now.offers.map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.text, letter, tint, offer.detail) } }, now.chosen) { accept(now.offers[it]) }
-        }
+        val now = open
+        CompletionPopup(layout, now?.starts ?: awaited.starts ?: return, now?.let {
+            {
+                CompletionList(now.offers.map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.text, letter, tint, offer.detail) } }, now.chosen) { accept(now.offers[it]) }
+            }
+        })
     }
 
     internal companion object {
