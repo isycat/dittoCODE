@@ -4,6 +4,8 @@ import ditto.ide.code.Place
 import ditto.ide.code.ProgramFormatter
 import ditto.ide.code.Programs
 import ditto.ide.code.rust.RustAnalyzer
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -66,6 +68,34 @@ class LanguageServersTest {
     }
 
     @Test
+    fun whatNobodyWaitsForIsAskedOnceACompletionIsAnswered() = runBlocking {
+        val dir = Files.createTempDirectory("lsp-standin")
+        val servers = LanguageServers(object : ServerKind {
+            override val name = "stand-in"
+            override fun languageId(file: FilePath) = "text"
+            override fun command(root: FilePath) =
+                listOf(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(), Files.writeString(dir.resolve("StandIn.java"), STAND_IN).toString())
+        })
+        try {
+            val file = dir.resolve("a.txt").filePath
+            val server = assertNotNull(servers.startIn(dir.filePath))
+            assertTrue(server.started(), server.failure ?: "started")
+            withTimeout(60_000) {
+                val offers = async(start = CoroutineStart.UNDISPATCHED) { server.completion(file, Place(0, 0)) }
+                // Asked while the completion is being answered: the stand-in's answers say, by their line, how many completions it was then at work on.
+                val uses = async { server.uses(file, Place(0, 0)) }
+                val hints = async { server.hints(file, Place(0, 0), Place(1, 0)) }
+                assertEquals(listOf("offered"), offers.await().map { it.label })
+                assertEquals(listOf(0), uses.await()?.map { it.start.line })
+                assertEquals(listOf(0), hints.await()?.map { it.place.line })
+            }
+        } finally {
+            servers.closeAll()
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun aProgramFormatsTheTextOnItsInput() {
         Assumptions.assumeTrue(Programs.run(listOf(Programs.tool("gofmt")), null, input = ByteArray(0)) != null, "gofmt")
         val gofmt = ProgramFormatter("gofmt") { _, _ -> listOf("gofmt") }
@@ -73,5 +103,54 @@ class LanguageServersTest {
         val broken = gofmt.format("package main\nfunc main( {\n", null, "\t")
         assertTrue(broken.isFailure)
         assertTrue("expected" in gofmt.reason(broken.exceptionOrNull()!!), gofmt.reason(broken.exceptionOrNull()!!))
+    }
+
+    private companion object {
+        /** A language server that takes 300 ms over a completion, and answers all else at once with the completions it is at work on as its line. */
+        val STAND_IN = """
+            import java.io.*;
+            import java.util.concurrent.*;
+            import java.util.concurrent.atomic.*;
+            import java.util.regex.*;
+
+            class StandIn {
+                static final OutputStream out = System.out;
+
+                static synchronized void answer(String id, String result) throws IOException {
+                    byte[] body = ("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"result\":" + result + "}").getBytes("UTF-8");
+                    out.write(("Content-Length: " + body.length + "\r\n\r\n").getBytes("UTF-8"));
+                    out.write(body);
+                    out.flush();
+                }
+
+                public static void main(String[] arguments) throws Exception {
+                    ScheduledExecutorService later = Executors.newSingleThreadScheduledExecutor(task -> { Thread t = new Thread(task); t.setDaemon(true); return t; });
+                    AtomicInteger completing = new AtomicInteger();
+                    DataInputStream in = new DataInputStream(new BufferedInputStream(System.in));
+                    while (true) {
+                        int length = 0;
+                        for (String line = in.readLine(); line == null || !line.isEmpty(); line = in.readLine()) {
+                            if (line == null) return;
+                            if (line.toLowerCase().startsWith("content-length:")) length = Integer.parseInt(line.substring(15).trim());
+                        }
+                        String message = new String(in.readNBytes(length), "UTF-8");
+                        Matcher id = Pattern.compile("\"id\":(\\d+)").matcher(message);
+                        Matcher method = Pattern.compile("\"method\":\"([^\"]+)\"").matcher(message);
+                        if (!id.find() || !method.find()) continue;
+                        String at = "{\"line\":" + completing.get() + ",\"character\":0}";
+                        switch (method.group(1)) {
+                            case "initialize" -> answer(id.group(1), "{\"capabilities\":{}}");
+                            case "textDocument/completion" -> {
+                                completing.incrementAndGet();
+                                later.schedule(() -> { completing.decrementAndGet(); answer(id.group(1), "[{\"label\":\"offered\"}]"); return null; }, 300, TimeUnit.MILLISECONDS);
+                            }
+                            case "textDocument/documentHighlight" -> answer(id.group(1), "[{\"range\":{\"start\":" + at + ",\"end\":" + at + "}}]");
+                            case "textDocument/inlayHint" -> answer(id.group(1), "[{\"position\":" + at + ",\"label\":\"x\",\"kind\":2}]");
+                            default -> answer(id.group(1), "null");
+                        }
+                    }
+                }
+            }
+        """.trimIndent()
     }
 }
