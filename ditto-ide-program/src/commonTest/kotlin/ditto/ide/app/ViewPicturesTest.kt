@@ -19,6 +19,7 @@ import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.HostExtensions
 import com.isycat.editormodule.host.HostPlatform
 import ditto.ide.Disk
+import ditto.ide.DiskFailure
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Themes
 import ditto.ide.module.FilesPanel
@@ -75,7 +76,14 @@ class ViewPicturesTest {
     @AfterTest
     fun cleanUp() {
         onInterface { host.documentContext.close() }
-        Disk.deleteTree(dir)
+        // Windows holds a directory while a program started in it still ends, as git asked about its files does.
+        val since = TimeSource.Monotonic.markNow()
+        while (true) try {
+            return Disk.deleteTree(dir)
+        } catch (held: DiskFailure) {
+            if (since.elapsedNow() > 20.seconds) throw held
+            runBlocking { delay(50.milliseconds) }
+        }
     }
 
     @Test
