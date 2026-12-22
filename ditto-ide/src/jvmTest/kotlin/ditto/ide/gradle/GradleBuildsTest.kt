@@ -367,7 +367,7 @@ class GradleBuildsTest {
         ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
         assertEquals(emptyMap(), result.buildFailures, out.toString())
         assertEquals(emptyMap(), result.unresolvedConfigurations, out.toString())
-        assertEquals(18, result.files.size, out.toString())
+        assertEquals(19, result.files.size, out.toString())
         assertEquals(0, result.errors, out.toString())
     }
 

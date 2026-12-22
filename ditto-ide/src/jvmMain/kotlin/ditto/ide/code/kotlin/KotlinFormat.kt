@@ -2,10 +2,6 @@ package ditto.ide.code.kotlin
 
 import ditto.ide.code.FormatterNames
 import toolkit.files.path
-import com.pinterest.ktlint.rule.engine.api.Code
-import com.pinterest.ktlint.rule.engine.api.KtLintParseException
-import com.pinterest.ktlint.rule.engine.api.KtLintRuleEngine
-import com.pinterest.ktlint.ruleset.standard.StandardRuleSetProvider
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import ditto.ide.code.CodeFormat
@@ -27,26 +23,29 @@ object KotlinFormat : CodeFormat.Formatter {
 
     @Volatile
     private var made = false
-    private val engine by lazy { KtLintRuleEngine(ruleProviders = StandardRuleSetProvider().getRuleProviders()).also { made = true } }
+    private val engine by lazy { KtlintEngine.make().also { made = true } }
+
+    /** Text ktlint cannot format, as it does not parse at [line] and [column]. */
+    class DoesNotParse(val line: Int, val column: Int, cause: Throwable) : Exception(cause.message, cause)
 
     /** Makes ktlint's parser ready, off the caller's thread, so the first format does not wait for it. */
     override fun warm() {
-        thread.execute { runCatching { engine.format(Code.fromSnippet("fun f() = 1\n")) { _, _ -> } } }
+        thread.execute { runCatching { engine.format("fun f() = 1\n", null) } }
     }
 
     /**
      * [text] of the Kotlin file at [path] (whose `.editorconfig` ktlint reads; a script where it ends in `.kts`),
      * formatted by ktlint, with `\n` line breaks as the editor keeps them; a failure where ktlint cannot format it,
-     * a [KtLintParseException] where the text does not parse.
+     * [DoesNotParse] where the text does not parse.
      */
     /** ktlint takes its indent from the `.editorconfig`, never the editor's. */
     override fun format(text: String, file: toolkit.files.FilePath?, indent: String): Result<String> = runCatching {
         val path = file?.path
-        engine.format(Code.fromSnippetWithPath(text, path?.toAbsolutePath())) { _, _ -> }.replace("\r\n", "\n").replace('\r', '\n')
+        engine.format(text, path?.toAbsolutePath()).replace("\r\n", "\n").replace('\r', '\n')
     }
 
     override fun reason(failure: Throwable): String = when (failure) {
-        is KtLintParseException -> "ktlint could not read it (it does not parse at ${failure.line}:${failure.col})"
+        is DoesNotParse -> "ktlint could not read it (it does not parse at ${failure.line}:${failure.column})"
         else -> "ktlint failed (${failure.message ?: failure::class.simpleName})"
     }
 
@@ -56,6 +55,6 @@ object KotlinFormat : CodeFormat.Formatter {
 
     /** `.editorconfig` at [path] read again, where ktlint read it before (it keeps what it read). */
     fun reloadEditorConfig(path: Path) {
-        if (made) thread.execute { runCatching { engine.reloadEditorConfigFile(path.toAbsolutePath()) } }
+        if (made) thread.execute { runCatching { engine.reloadEditorConfig(path.toAbsolutePath()) } }
     }
 }
