@@ -48,10 +48,15 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 ## Publishing
 
-- Actions runs the Publish workflow (`.github/workflows/publish.yml`; its macOS and Windows parts are off until minutes exist, so it cannot complete now; publishing from the cloud is being set up). When it can run,: dispatch it with a version and the FULL commit
-  SHA (`gh api -X POST repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev
-  -f inputs[version]=<x.y.z> -f inputs[commit]=<sha>`). Tag pushes are refused from the cloud. The workflow builds
-  `ditto-ide-native`'s JVM library on each system and merges them into one jar; its native targets build on the Mac with the rest.
+- Only CI publishes (`.github/workflows/publish.yml`), never a person's computer or a cloud container. It builds
+  `ditto-ide-native`'s JVM library on each system and merges them into one jar; its native targets build on the Mac with
+  the rest.
+- Every push to `dev` publishes the snapshot of `version=` in `gradle.properties`, over the last one.
+- The tag `release-<x.y.z>` publishes that version, whatever the file says, and CI then moves the file past it. Where a
+  tag cannot be pushed (the cloud refuses it), dispatch instead: `gh api -X POST
+  repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev -f "inputs[version]=<x.y.z>"`.
+- A publish is all or nothing (`scripts/publication-check.py`, the host's README says how). A published release is never
+  replaced or deleted.
 - Host programs embedding the IDE module raise their catalog to the new version once it is served
   (`https://repo.isycat.com/com/isycat/ditto-ide-module/maven-metadata.xml`).
 
