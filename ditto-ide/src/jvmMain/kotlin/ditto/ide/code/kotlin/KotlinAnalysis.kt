@@ -689,7 +689,8 @@ class KotlinAnalysis(
 
     /**
      * Resolves [firFiles] through FirTotalResolveProcessor's phases, the body phases given [bodies] alone, so other
-     * files' declarations are resolved without their bodies.
+     * files' declarations are resolved without their bodies; the types those leave out are worked out as they are asked
+     * for ([KotlinLazyTypes]).
      */
     private fun resolve(session: FirSession, firFiles: List<FirFile>, bodies: List<FirFile>, stop: () -> Boolean = { false }): ScopeSession = resolve(session, firFiles, stop) { bodies }
 
@@ -703,8 +704,21 @@ class KotlinAnalysis(
         val processors = createAllCompilerResolveProcessors(session, scopeSession)
         check(phases.size == processors.size) { "${processors.size} resolve processors for ${phases.size} phases" }
         val withBodies by lazy(LazyThreadSafetyMode.NONE, bodies)
+        val types by lazy(LazyThreadSafetyMode.NONE) { KotlinLazyTypes.of(session, scopeSession) }
         for ((phase, processor) in phases.zip(processors)) {
             val files = if (phase >= FirResolvePhase.BODY_RESOLVE) withBodies else firFiles
+            if (phase == FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE || phase == FirResolvePhase.BODY_RESOLVE) {
+                val wanted = withBodies.toHashSet()
+                for (file in files) {
+                    if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+                    when {
+                        phase == FirResolvePhase.BODY_RESOLVE -> types.resolveBodies(file)
+                        file in wanted -> types.types(file)
+                        else -> types.constants(file)
+                    }
+                }
+                continue
+            }
             processor.beforePhase()
             try {
                 when (processor) {
