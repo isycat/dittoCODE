@@ -71,7 +71,19 @@ class TomlSyntax private constructor(
         const val MAX_NESTING = 128
         private const val TOO_DEEP = "Nested more than $MAX_NESTING levels deep."
 
-        fun read(text: CharSequence): TomlSyntax = Reader(text).run { TomlSyntax(text, readDocument(), errors, comments, linedTables) }
+        fun read(text: CharSequence): TomlSyntax {
+            val statements = ArrayList<Statement>()
+            return Reader(text).run {
+                readDocument { statements += it }
+                TomlSyntax(text, statements, errors, comments, linedTables)
+            }
+        }
+
+        /** Hands [text]'s statements to [each] as they are read, keeping none: a huge text's tree takes 25 bytes a character. Gives its comments. */
+        fun each(text: CharSequence, each: (Statement) -> Unit): List<Comment> = Reader(text).run {
+            readDocument(each)
+            comments
+        }
 
         /** Whether [token] is a value: a quoted string, a number, a boolean, a date or a time. */
         internal fun isValue(token: String): Boolean = token.startsWith('"') || token.startsWith('\'') ||
@@ -141,22 +153,21 @@ class TomlSyntax private constructor(
             }
         }
 
-        fun readDocument(): List<Statement> {
-            val out = ArrayList<Statement>()
+        fun readDocument(each: (Statement) -> Unit) {
             while (true) {
                 val lineStart = at
                 try {
                     skipBlank()
-                    if (ended()) return out
+                    if (ended()) return
                     if (peek() == '[') {
                         val header = at
                         try {
-                            out += readHeader()
+                            each(readHeader())
                         } catch (stopped: Stop) {
-                            out += BrokenHeader(header, lineEnd(at))
+                            each(BrokenHeader(header, lineEnd(at)))
                             throw stopped
                         }
-                    } else out += readPair(inline = false)
+                    } else each(readPair(inline = false))
                     skipSpaces()
                     skipComment()
                     // An array or inline table left open ended before the line that follows it.
@@ -557,7 +568,9 @@ class TomlSyntax private constructor(
                 "-inf" -> return FloatValue(Double.NEGATIVE_INFINITY, start, end)
                 "nan", "+nan", "-nan" -> return FloatValue(Double.NaN, start, end)
             }
-            dateTime(token, start, end)?.let { return it }
+            // A number of digits alone, as most are, asks no pattern; nor does a date or time where neither can be.
+            if (token.all { it in '0'..'9' } && (token.length == 1 || token[0] != '0')) return whole(token, token, 10, start, end)
+            if (':' in token || token.length >= 10 && token[4] == '-') dateTime(token, start, end)?.let { return it }
             integer(token, start, end)?.let { return it }
             if (FLOAT.matches(token)) {
                 val value = token.replace("_", "").toDouble()
@@ -575,10 +588,12 @@ class TomlSyntax private constructor(
                 DECIMAL.matches(token) -> token.removePrefix("+") to 10
                 else -> return null
             }
-            // The token's digits are well formed, so a number that cannot be read is out of range.
-            val value = digits.replace("_", "").toLongOrNull(radix) ?: stop(start, end, "'$token' is beyond a 64-bit integer's range.")
-            return IntegerValue(value, start, end)
+            return whole(token, digits.replace("_", ""), radix, start, end)
         }
+
+        /** [token]'s [digits], well formed, so a number that cannot be read is out of range. */
+        fun whole(token: String, digits: String, radix: Int, start: Int, end: Int): Value =
+            IntegerValue(digits.toLongOrNull(radix) ?: stop(start, end, "'$token' is beyond a 64-bit integer's range."), start, end)
 
         fun dateTime(token: String, start: Int, end: Int): Value? {
             val m = DATE_TIME.matchEntire(token) ?: return null
