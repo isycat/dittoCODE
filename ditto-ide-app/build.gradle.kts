@@ -567,6 +567,11 @@ val nativeImage by tasks.registering(Sync::class) {
             check(classCache.length() > 0) { "no class cache: $classCache" }
             destinationDir.resolve("$appDirectory/ditto-ide.cfg").appendText("java-options=-XX:AOTCache=\$APPDIR/ditto-ide.aot\n")
         }
+        // Without its word lists the program marks every technical word as misspelled, and says nothing of it.
+        val beside = if (mac) "${bundle}Contents/MacOS/" else ""
+        for (list in listOf("technical-words.txt", "vendor/cspell-words.txt.gz", "vendor/typos.txt.gz")) {
+            check(destinationDir.resolve("${beside}toolkit/ui/spell/$list").isFile) { "the native program has no word list $list" }
+        }
         // A bundle changed after jpackage signed it is signed again, ad hoc, or macOS will not start it.
         if (mac) {
             val signed = ProcessBuilder("codesign", "--force", "--deep", "--sign", "-", destinationDir.resolve(bundle).absolutePath)
