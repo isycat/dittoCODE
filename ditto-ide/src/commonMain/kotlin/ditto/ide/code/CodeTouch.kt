@@ -2,7 +2,6 @@ package ditto.ide.code
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -16,6 +15,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -232,7 +233,30 @@ internal fun TouchActionBar(state: CodeViewState) {
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onClick)
+                            .pointerInput(label, onClick) {
+                                awaitPointerEventScope {
+                                    var downAt: Offset? = null
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull() ?: continue
+                                        when (event.type) {
+                                            PointerEventType.Press -> {
+                                                downAt = change.position
+                                                change.consume()
+                                            }
+                                            PointerEventType.Release -> {
+                                                val start = downAt
+                                                downAt = null
+                                                change.consume()
+                                                if (start != null && (change.position - start).getDistance() < 20f * density) {
+                                                    onClick()
+                                                }
+                                            }
+                                            PointerEventType.Exit -> if (!change.pressed) downAt = null
+                                        }
+                                    }
+                                }
+                            }
                             .padding(horizontal = 11.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {

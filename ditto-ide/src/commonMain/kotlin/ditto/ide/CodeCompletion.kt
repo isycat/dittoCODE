@@ -2,7 +2,6 @@ package ditto.ide
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import toolkit.text.loc
 import toolkit.ui.Label
@@ -39,7 +41,18 @@ fun CompletionList(items: List<CompletionItem>, chosen: Int, onAccept: (Int) -> 
     val first = (chosen - COMPLETION_ROWS + 1).coerceAtLeast(0)
     Column(
         Modifier.width(460.dp).clip(RoundedCornerShape(Metrics.radius)).background(colors.panelRaised)
-            .border(1.dp, colors.borderStrong, RoundedCornerShape(Metrics.radius)).padding(vertical = 3.dp),
+            .border(1.dp, colors.borderStrong, RoundedCornerShape(Metrics.radius))
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            }
+            .padding(vertical = 3.dp),
     ) {
         for ((index, item) in items.withIndex().drop(first).take(COMPLETION_ROWS)) {
             val hover = rememberHover()
@@ -47,7 +60,30 @@ fun CompletionList(items: List<CompletionItem>, chosen: Int, onAccept: (Int) -> 
                 Modifier.fillMaxWidth().height(22.dp)
                     .background(if (index == chosen) colors.selection else if (hover.hovered) colors.hover else Color.Transparent)
                     .hoverable(hover.source)
-                    .clickable(hover.source, indication = null) { onAccept(index) }
+                    .pointerInput(index, item) {
+                        awaitPointerEventScope {
+                            var downAt: Offset? = null
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull() ?: continue
+                                when (event.type) {
+                                    PointerEventType.Press -> {
+                                        downAt = change.position
+                                        change.consume()
+                                    }
+                                    PointerEventType.Release -> {
+                                        val start = downAt
+                                        downAt = null
+                                        change.consume()
+                                        if (start != null && (change.position - start).getDistance() < 20f * density) {
+                                            onAccept(index)
+                                        }
+                                    }
+                                    PointerEventType.Exit -> if (!change.pressed) downAt = null
+                                }
+                            }
+                        }
+                    }
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

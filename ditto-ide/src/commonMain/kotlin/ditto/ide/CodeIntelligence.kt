@@ -2,7 +2,6 @@ package ditto.ide
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -34,6 +34,8 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -255,7 +257,9 @@ class CodeAssistantCompletion(
         val now = open ?: return
         val under = layout.caretRect(now.starts)
         val colors = Theme.colors
-        val maxRows = if (layout.visibleHeight < 360f) 6 else COMPLETION_ROWS
+        val compact = layout.visibleHeight < 360f
+        val maxRows = if (compact) 5 else COMPLETION_ROWS
+        val rowHeight = if (compact) 32.dp else 24.dp
         val first = (now.chosen - maxRows + 1).coerceAtLeast(0)
         val items = now.offers
 
@@ -266,6 +270,16 @@ class CodeAssistantCompletion(
                         .clip(RoundedCornerShape(Metrics.radius))
                         .background(colors.panelRaised)
                         .border(1.dp, colors.borderStrong, RoundedCornerShape(Metrics.radius))
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        }
                         .padding(vertical = 3.dp),
                 ) {
                     for ((index, offer) in items.withIndex().drop(first).take(maxRows)) {
@@ -274,10 +288,38 @@ class CodeAssistantCompletion(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .height(24.dp)
+                                .height(rowHeight)
                                 .background(if (index == now.chosen) colors.selection else if (hover.hovered) colors.hover else Color.Transparent)
                                 .hoverable(hover.source)
-                                .clickable(hover.source, indication = null) { accept(offer) }
+                                .pointerInput(index, offer) {
+                                    awaitPointerEventScope {
+                                        var downAt: Offset? = null
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull() ?: continue
+                                            when (event.type) {
+                                                PointerEventType.Press -> {
+                                                    downAt = change.position
+                                                    open?.let { cur ->
+                                                        if (index in cur.offers.indices && cur.chosen != index) {
+                                                            open = Open(cur.offers, cur.starts, cur.revision, cur.caret, index, cur.asked)
+                                                        }
+                                                    }
+                                                    change.consume()
+                                                }
+                                                PointerEventType.Release -> {
+                                                    val start = downAt
+                                                    downAt = null
+                                                    change.consume()
+                                                    if (start != null && (change.position - start).getDistance() < 24f * density) {
+                                                        accept(offer)
+                                                    }
+                                                }
+                                                PointerEventType.Exit -> if (!change.pressed) downAt = null
+                                            }
+                                        }
+                                    }
+                                }
                                 .padding(horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
