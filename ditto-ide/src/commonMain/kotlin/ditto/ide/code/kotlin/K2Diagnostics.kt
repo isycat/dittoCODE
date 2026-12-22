@@ -3,7 +3,9 @@ package ditto.ide.code.kotlin
 import ditto.ide.CodeIntelligence
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
+import ditto.ide.AsyncAssistance
 import ditto.ide.AsyncDiagnostics
+import ditto.ide.CodeOffer
 import ditto.ide.code.CodeMark
 import ditto.ide.code.Place
 import kotlinx.coroutines.currentCoroutineContext
@@ -19,9 +21,21 @@ data class K2Diagnostic(
     val start: Int, val end: Int, val message: String,
 )
 
+/** What a compiler that stays running tells of [K2Source]s beside their problems. A source is named by its index. */
+interface K2Assistance {
+    /** The offers for the word typed from [start] to [end]. */
+    suspend fun complete(files: List<K2Source>, file: Int, start: Int, end: Int): List<CodeOffer>
+
+    /** What the name at [offset] stands for, as shown when the pointer rests on it; null for none. */
+    suspend fun describe(files: List<K2Source>, file: Int, offset: Int): String?
+}
+
 /** One session per library configuration. Share between tabs checking the same set of buffers. */
-class K2Diagnostics(private val analyse: suspend (List<K2Source>) -> List<K2Diagnostic>) {
+class K2Diagnostics(private val compiler: K2Assistance? = null, private val analyse: suspend (List<K2Source>) -> List<K2Diagnostic>) {
     private val lock = Mutex()
+
+    /** Whether the compiler has answered: until then it is starting, or failing. */
+    private var answered = false
     private var previous = emptyList<K2Source>()
     private var result = emptyList<K2Diagnostic>()
 
@@ -36,6 +50,7 @@ class K2Diagnostics(private val analyse: suspend (List<K2Source>) -> List<K2Diag
                 for (d in found) {
                     require(d.start >= 0 && d.end in d.start..snapshot[d.file].text.length)
                 }
+                answered = snapshot.isNotEmpty() || answered
                 previous = snapshot
                 result = found.toList()
             }
@@ -43,7 +58,10 @@ class K2Diagnostics(private val analyse: suspend (List<K2Source>) -> List<K2Diag
         }
     }
 
-    /** Keep completion and hover available while the compiler checks an embedded editor. */
+    /**
+     * An embedded editor's code checked by the compiler; its offers and hover too, where the compiler stays running,
+     * [assistance]'s until it has started.
+     */
     fun forEditor(path: String, assistance: CodeIntelligence): CodeIntelligence =
         forEditor(assistance, { null }) { text -> listOf(K2Source(path, text)) to 0 }
 
@@ -59,24 +77,46 @@ class K2Diagnostics(private val analyse: suspend (List<K2Source>) -> List<K2Diag
 
     private fun forEditor(
         assistance: CodeIntelligence, revisions: () -> Any?, sources: (String) -> Pair<List<K2Source>, Int>,
-    ): CodeIntelligence =
-        object : CodeIntelligence by assistance, AsyncDiagnostics {
-            override fun dependencies() = revisions()
+    ): CodeIntelligence {
+        val checked = Checked(assistance, revisions, sources)
+        return if (compiler == null) checked else Assisted(checked, compiler, sources)
+    }
 
-            override suspend fun diagnostics(text: String): List<CodeMark> {
-                val (buffers, index) = sources(text)
-                val found = check(buffers).filter { it.file == index }
-                if (found.isEmpty()) return emptyList()
-                val starts = mutableListOf(0)
-                text.forEachIndexed { index, c -> if (c == '\n') starts.add(index + 1) }
-                fun place(offset: Int): Place {
-                    val hit = starts.binarySearch(offset)
-                    val line = if (hit < 0) -hit - 2 else hit
-                    return Place(line, offset - starts[line])
-                }
-                return found.map { CodeMark(place(it.start), place(it.end), it.error, it.message) }
+    private inner class Checked(
+        assistance: CodeIntelligence, private val revisions: () -> Any?, private val sources: (String) -> Pair<List<K2Source>, Int>,
+    ) : CodeIntelligence by assistance, AsyncDiagnostics {
+        override fun dependencies() = revisions()
+
+        override suspend fun diagnostics(text: String): List<CodeMark> {
+            val (buffers, index) = sources(text)
+            val found = check(buffers).filter { it.file == index }
+            if (found.isEmpty()) return emptyList()
+            val starts = mutableListOf(0)
+            text.forEachIndexed { index, c -> if (c == '\n') starts.add(index + 1) }
+            fun place(offset: Int): Place {
+                val hit = starts.binarySearch(offset)
+                val line = if (hit < 0) -hit - 2 else hit
+                return Place(line, offset - starts[line])
             }
+            return found.map { CodeMark(place(it.start), place(it.end), it.error, it.message) }
         }
+    }
+
+    private inner class Assisted(
+        checked: Checked, private val compiler: K2Assistance, private val sources: (String) -> Pair<List<K2Source>, Int>,
+    ) : CodeIntelligence by checked, AsyncDiagnostics by checked, AsyncAssistance {
+        override val answers get() = answered
+
+        override suspend fun offers(text: String, wordStart: Int, offset: Int): List<CodeOffer> {
+            val (buffers, index) = sources(text)
+            return compiler.complete(buffers, index, wordStart, offset).also { answered = true }
+        }
+
+        override suspend fun describe(text: String, offset: Int): String? {
+            val (buffers, index) = sources(text)
+            return compiler.describe(buffers, index, offset).also { answered = true }
+        }
+    }
 }
 
 /** Available when the embedding program provides the native compiler or the browser runtime. */

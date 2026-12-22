@@ -51,9 +51,14 @@ import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.anchoredMarks
+import ditto.ide.code.completionMatches
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import toolkit.text.loc
 import toolkit.ui.Label
 import toolkit.ui.Metrics
@@ -107,6 +112,33 @@ interface AsyncDiagnostics {
     suspend fun diagnostics(text: String): List<CodeMark>
 }
 
+/**
+ * Providers whose offers and documentation come from a compiler that runs beside the editor. Until it [answers],
+ * [CodeIntelligence]'s own are shown.
+ */
+interface AsyncAssistance {
+    /** Whether it has started: what it says then stands alone. */
+    val answers: Boolean
+    suspend fun offers(text: String, wordStart: Int, offset: Int): List<CodeOffer>
+    suspend fun describe(text: String, offset: Int): String?
+}
+
+/** What [ask] gives, or null where the compiler fails. */
+private suspend fun <T> asked(ask: suspend () -> T): T? = try {
+    ask()
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    println("Kotlin assistance unavailable: ${failure.message?.lineSequence()?.firstOrNull()}")
+    null
+}
+
+private suspend fun CodeIntelligence.describeAt(text: String, offset: Int): String? {
+    val compiler = this as? AsyncAssistance
+    if (compiler != null && compiler.answers) return asked { compiler.describe(text, offset) }
+    return runCatching { documentation(text, offset) }.getOrNull()
+}
+
 private suspend fun CodeIntelligence.checkText(text: String): List<CodeMark> = try {
     if (this is AsyncDiagnostics) diagnostics(text) else diagnose(text)
 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -138,6 +170,13 @@ class CodeAssistantCompletion(
     var open by mutableStateOf<Open?>(null)
         private set
 
+    /** A word whose offers the compiler is asked for ([follow]); shown if the text and caret are still these. */
+    private class Asked(val text: String, val start: Int, val offset: Int, val revision: Long, val caret: Place, val asked: Boolean)
+
+    private val compiler = intelligence as? AsyncAssistance
+    private var waiting: Asked? = null
+    private val questions = Channel<Asked>(Channel.CONFLATED)
+
     fun offer(asked: Boolean) {
         val primary = editor.primary
         if (!primary.empty || editor.selections.size > 1) {
@@ -158,17 +197,39 @@ class CodeAssistantCompletion(
             close()
             return
         }
-        val offers = runCatching { intelligence.complete(text, start, offset) }.getOrDefault(emptyList())
+        if (compiler != null) waiting = Asked(text, start, offset, editor.revision, primary.caret, asked).also { questions.trySend(it) }
+        val starts = editor.buffer.placeOf(start)
+        val offers = if (compiler?.answers == true) {
+            // Those shown of this word stay, narrowed by what is typed since, until the compiler's next.
+            val prefix = text.substring(start, offset)
+            open?.takeIf { it.starts == starts }?.offers?.filter { completionMatches(it.text, prefix) }.orEmpty()
+        } else {
+            runCatching { intelligence.complete(text, start, offset) }.getOrDefault(emptyList())
+        }
+        show(offers, starts, primary.caret, asked)
+    }
+
+    private suspend fun answer(question: Asked) {
+        val offers = asked { checkNotNull(compiler).offers(question.text, question.start, question.offset) } ?: return
+        val primary = editor.primary
+        if (editor.revision != question.revision || !primary.empty || primary.caret != question.caret || editor.selections.size > 1) return
+        // Closed since (Escape, the keyboard gone elsewhere): it stays closed.
+        if (waiting !== question) return
+        show(offers, editor.buffer.placeOf(question.start), question.caret, question.asked)
+    }
+
+    private fun show(offers: List<CodeOffer>, starts: Place, caret: Place, asked: Boolean) {
         if (offers.isEmpty()) {
-            close()
+            open = null
             return
         }
         val chosen = open?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }
             ?.takeIf { it >= 0 } ?: 0
-        open = Open(offers, editor.buffer.placeOf(start), editor.revision, primary.caret, chosen, asked)
+        open = Open(offers, starts, editor.revision, caret, chosen, asked)
     }
 
     fun close() {
+        waiting = null
         open = null
     }
 
@@ -190,7 +251,8 @@ class CodeAssistantCompletion(
         close()
     }
 
-    suspend fun follow() {
+    suspend fun follow() = coroutineScope {
+        if (compiler != null) launch { questions.receiveAsFlow().collectLatest(::answer) }
         snapshotFlow { editor.revision to editor.primary }.collect { (revision, primary) ->
             val now = open ?: return@collect
             if (now.revision == revision && now.caret == primary.caret && primary.empty) return@collect
@@ -447,7 +509,7 @@ fun EmbeddedCodeView(
         },
         onGoTo = onGoTo,
         documentation = intelligence?.let { intel ->
-            { place -> runCatching { intel.documentation(editor.text, editor.buffer.offsetOf(place)) }.getOrNull() }
+            { place -> intel.describeAt(editor.text, editor.buffer.offsetOf(place)) }
         },
         onContextMenu = onContextMenu,
         overlay = { layout ->
@@ -502,7 +564,7 @@ class CodeIntelligenceAnalysis(
     override val offered: List<String>? get() = completion.open?.offers?.map { it.text }
 
     override val documentation: suspend (Place) -> String? = { place ->
-        runCatching { intelligence.documentation(editor.text, editor.buffer.offsetOf(place)) }.getOrNull()
+        intelligence.describeAt(editor.text, editor.buffer.offsetOf(place))
     }
 
     override fun onBlur() = completion.close()

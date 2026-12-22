@@ -44,7 +44,7 @@
             if (pending) vm.writeStdin(pending.request + "\n")
         }).catch(fail)
     }
-    globalThis.dittoK2Check = request => {
+    globalThis.dittoK2 = request => {
         let item
         const reply = new Promise((resolve, reject) => {
             if (failed) return reject(failed)
@@ -52,7 +52,7 @@
             queue.push(item)
             pump()
         })
-        // A running check must still consume its reply. Drop superseded queued edits immediately.
+        // A running request must still consume its reply. Drop superseded queued edits immediately.
         reply.cancel = () => {
             const index = queue.indexOf(item)
             if (index >= 0) queue.splice(index, 1)

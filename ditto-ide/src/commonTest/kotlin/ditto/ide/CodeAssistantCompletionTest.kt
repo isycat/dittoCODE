@@ -10,6 +10,7 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeMark
 import ditto.ide.code.Place
 import ditto.ide.code.languages.KotlinLanguage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -81,4 +82,54 @@ class CodeAssistantCompletionTest {
             followJob.cancel()
         }
     }
+
+    /** The compiler beside the editor: its offers replace the editor's own once it answers, and stand alone from then on. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun theCompilersOffersReplaceTheEditorsOwn() = runTest {
+        val compiler = object : CodeIntelligence by fakeIntelligence, AsyncAssistance {
+            override var answers = false
+            var reply = CompletableDeferred<List<CodeOffer>>()
+            override suspend fun offers(text: String, wordStart: Int, offset: Int) = reply.await().also { answers = true }
+            override suspend fun describe(text: String, offset: Int): String? = null
+        }
+        fun offers(vararg names: String) = names.map { CodeOffer(it, CodeSymbolKind.FUNCTION) }
+        val editor = CodeEditor("", KotlinLanguage)
+        val completion = CodeAssistantCompletion(editor, compiler)
+        val following = launch(UnconfinedTestDispatcher(testScheduler)) { completion.follow() }
+        fun type(text: String) {
+            CodeActions.type(editor, text)
+            completion.typed(text)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            testScheduler.runCurrent()
+        }
+        try {
+            type("p")
+            type("r")
+            assertEquals(listOf("print", "println", "private"), completion.offered())
+            compiler.reply.complete(offers("prepare", "print"))
+            testScheduler.runCurrent()
+            assertEquals(listOf("prepare", "print"), completion.offered())
+
+            // Narrowed at once, before the compiler answers.
+            compiler.reply = CompletableDeferred()
+            type("i")
+            assertEquals(listOf("print"), completion.offered())
+            compiler.reply.complete(offers("print", "printAll"))
+            testScheduler.runCurrent()
+            assertEquals(listOf("print", "printAll"), completion.offered())
+
+            // Closed before the compiler answers, it stays closed.
+            compiler.reply = CompletableDeferred()
+            type("n")
+            completion.key(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+            compiler.reply.complete(offers("print"))
+            testScheduler.runCurrent()
+            assertNull(completion.open)
+        } finally {
+            following.cancel()
+        }
+    }
+
+    private fun CodeAssistantCompletion.offered() = open?.offers?.map { it.text }
 }

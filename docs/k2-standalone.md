@@ -2,8 +2,10 @@
 
 Use this for Kotlin source buffers without a Gradle model. The project editor keeps its
 existing K2 service, with project classpaths, navigation, refactorings and completion.
-Standalone K2 checks syntax and types. Completion and hover still come from the supplied
-`CodeIntelligence`. A `.kotl` script keeps its interpreter.
+Standalone K2 checks syntax and types. In the browser, where one compiler keeps running, it
+also completes and describes what the pointer rests on, once it has started; until then, and on
+the desktop, whose native image only compiles, both come from the supplied `CodeIntelligence`.
+A `.kotl` script keeps its interpreter.
 
 ## Desktop
 
@@ -46,6 +48,8 @@ Include the following before the editor bundle on pages that need Kotlin diagnos
 The first check loads OpenJDK/Wasm, the editor's embedded compiler and its matching
 Wasm JS standard library. The page keeps one K2 session. Sources and results move
 through the runtime's in-memory pipes. No analysis server or source upload is involved.
+The page asks with `dittoK2(request)`: `["check", files]`, `["complete", files, file, start, end]`
+or `["describe", files, file, offset]`, each of `files` a `[path, text]` (`K2Session`).
 The compiler checks Wasm JS APIs, not JVM APIs. On a page without isolation the
 provider is unavailable. The staged directory is about 151 MB before HTTP compression.
 Keep it out of the editor's initial bundle. This is a local test build. Include upstream
@@ -72,8 +76,9 @@ as a single module. This cannot resolve closed project files or unspecified depe
 Run `:ditto-ide:jvmTest` and the host's native test task with the desktop variables above.
 Run `node scripts/k2/test-browser.cjs msedge` with playwright-core available to Node.
 The browser test serves the staged assets only over loopback. It checks a cross-file
-reference after a supplementary Unicode character, a correction, a type mismatch
-and incomplete syntax.
+reference after a supplementary Unicode character, a correction, a type mismatch,
+incomplete syntax, a completion and a description. CI's `standalone-kotlin` job runs the
+native image on Windows, Linux and macOS, and the browser test in Chrome.
 
 The goal is no compiler startup on editor launch, under 10 ms for an identical snapshot,
 and a warm edit within the editor's 300 ms Kotlin analysis pause. Measure cold and warm
