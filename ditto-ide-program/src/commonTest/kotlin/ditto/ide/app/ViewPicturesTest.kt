@@ -1,0 +1,229 @@
+package ditto.ide.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.Density
+import com.isycat.editormodule.Log
+import com.isycat.editormodule.extension.DocumentContext
+import com.isycat.editormodule.extension.PanelPlace
+import com.isycat.editormodule.host.HostDialogs
+import com.isycat.editormodule.host.HostDocuments
+import com.isycat.editormodule.host.HostExtensions
+import com.isycat.editormodule.host.HostPlatform
+import ditto.ide.Disk
+import ditto.ide.code.CodeThemes
+import ditto.ide.code.Themes
+import ditto.ide.module.FilesPanel
+import ditto.ide.module.IdeModule
+import ditto.ide.module.IdeTab
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import toolkit.files.FilePath
+import toolkit.files.Product
+import toolkit.files.systemFiles
+import toolkit.ui.EditorTheme
+import toolkit.ui.LocalColors
+import toolkit.ui.Theme
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+/**
+ * dittoCODE's views drawn on the CPU at a set size, by the JVM program's code and by the native program's: the start page,
+ * the files, a file of each kind, each view of a Markdown file, and the Preferences pages. The pictures go to the build's
+ * `pictures/<target>/`, and `:ditto-ide-program:nativePictures` checks that the two are the same pixels. Kotlin's and Rust's
+ * colours that come from their analysis are not in them: it runs beside the program, on both (KotlinAnalysesBridgeTest).
+ */
+class ViewPicturesTest {
+    init {
+        // As the program's main does, before anything reads the person's directory.
+        Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
+    }
+
+    private val dir = runBlocking { systemFiles.temporaryDirectory("ditto-view-pictures") }
+    private val pictures = pictureDirectory()
+
+    private val dialogs = object : HostDialogs {
+        override suspend fun openFile(title: String, directory: FilePath?, patterns: List<String>, description: String): FilePath? = null
+        override suspend fun saveFile(title: String, suggested: FilePath, patterns: List<String>, description: String): FilePath? = null
+    }
+
+    private val program = ideProgram(DittoCodeBrand.NAME, { "A code editor" }, {})
+    private val host = onInterface {
+        HostDocuments(
+            DittoCodeBrand.NAME, HostExtensions.of(listOf(IdeModule(), ditto.ide.images.ImagesModule())), Log(), dialogs,
+            CoroutineScope(Dispatchers.Unconfined), platform = picturePlatform(),
+        )
+    }
+
+    @AfterTest
+    fun cleanUp() {
+        onInterface { host.documentContext.close() }
+        Disk.deleteTree(dir)
+    }
+
+    @Test
+    fun everyViewIsDrawn() {
+        if (Disk.exists(pictures)) Disk.deleteTree(pictures)
+        Disk.createDirectories(pictures)
+        onInterface { CodeThemes.ensureLoaded() }
+        until("the code theme") { CodeThemes.current.name != Themes.DITTO_DARK.name }
+        picture("start") { program.start(host) }
+        for (page in host.extensions.preferencesPages.flatMap { it.withPages }) picture("preferences-${page.id}") { page.content(Modifier.fillMaxSize()) }
+
+        for ((name, text) in FILES) {
+            Disk.createDirectories(dir.resolve(name).parent!!)
+            Disk.write(dir.resolve(name), text)
+        }
+        onInterface { host.openDirectory(dir) }
+        for (name in FILES.keys) {
+            onInterface { host.preview(dir.resolve(name)) }
+            until("$name opened") { host.front?.title == name.substringAfterLast('/') }
+            val tab = host.front as IdeTab
+            val modes = tab.document.modes
+            if (modes == null) picture(tab.title) { tab.Content(Modifier.fillMaxSize()) }
+            else modes.order.forEachIndexed { index, mode ->
+                onInterface { modes.choose(mode) }
+                picture("${tab.title}-${index + 1}") { tab.Content(Modifier.fillMaxSize()) }
+            }
+        }
+        val place = object : PanelPlace {
+            override val documents: DocumentContext get() = host.documentContext
+        }
+        picture("files", width = 480) { FilesPanel.Content(place, Modifier.fillMaxSize()) }
+    }
+
+    private fun until(what: String, done: () -> Boolean) {
+        val since = TimeSource.Monotonic.markNow()
+        while (!onInterface(done)) {
+            check(since.elapsedNow() < 60.seconds) { "$what: not after 60 s" }
+            runBlocking { delay(5.milliseconds) }
+        }
+    }
+
+    /** Draws [content] until it stays as it is, what it reads and colours off the interface's thread come, and keeps the picture. */
+    private fun picture(name: String, width: Int = 1200, content: @Composable () -> Unit) {
+        // Has the keyboard, which a view of code takes as it opens: its caret would blink, in one picture shown and in another not.
+        val elsewhere = FocusRequester()
+        val scene = onInterface {
+            ImageComposeScene(width, 900, Density(1f), sceneDispatcher) {
+                EditorTheme { CompositionLocalProvider(LocalColors provides program.colors!!) {
+                    Box(Modifier.fillMaxSize().background(Theme.colors.panel)) {
+                        Box(Modifier.focusRequester(elsewhere).focusable())
+                        content()
+                    }
+                } }
+            }
+        }
+        try {
+            var time = 0L
+            fun frame(): Image = onInterface { time += 16_000_000; scene.render(time).also { elsewhere.requestFocus() } }
+            fun pixels(image: Image): ByteArray = Bitmap.makeFromImage(image).let { bitmap ->
+                try {
+                    bitmap.readPixels()!!
+                } finally {
+                    bitmap.close()
+                }
+            }
+            var image = frame()
+            var shown = pixels(image)
+            var same = 0
+            var drawn = 0
+            val since = TimeSource.Monotonic.markNow()
+            while (same < STILL) {
+                runBlocking { delay(5.milliseconds) }
+                val next = frame()
+                val nextPixels = pixels(next)
+                same = if (nextPixels.contentEquals(shown)) same + 1 else 0
+                drawn++
+                if (since.elapsedNow() > 60.seconds && same < STILL) {
+                    save(image, "$name-before")
+                    save(next, "$name-after")
+                    error("$name still changes after 60 s, $drawn frames, the last $same the same (its last two are in $pictures)")
+                }
+                image.close()
+                image = next
+                shown = nextPixels
+            }
+            check(shown.asList().chunked(4).distinct().size > 1) { "$name is empty" }
+            save(image, name)
+            image.close()
+        } finally {
+            onInterface { scene.close() }
+        }
+    }
+
+    private fun save(image: Image, name: String) = runBlocking { systemFiles.write(pictures.resolve("$name.png"), image.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
+
+    private companion object {
+        /** How many frames in a row, 5 ms and more apart, show the same before a view is taken as drawn whole. */
+        const val STILL = 40
+
+        val FILES = linkedMapOf(
+            "README.md" to """
+                # A game
+
+                Some **bold**, *slanted* and `code` text, with a [link](https://example.com) and ~~struck~~ words.
+
+                > [!NOTE]
+                > A note, as GitHub shows it.
+
+                1. One
+                2. Two
+                   - [x] done
+                   - [ ] to do
+
+                | Name | Count |
+                |:-----|------:|
+                | Oak  |    12 |
+                | Fir  |     3 |
+
+                ```json
+                { "name": "oak", "count": 12 }
+                ```
+
+                ---
+
+                The end.
+            """.trimIndent() + "\n",
+            "data/trees.csv" to "name,count,height\noak,12,20.5\nfir,3,31\n\"birch, silver\",7,15\n",
+            "data/trees.json" to "{\n  \"name\": \"oak\",\n  \"tall\": true,\n  \"sizes\": [1, 2.5, null]\n}\n",
+            "data/trees.yaml" to "# Trees\noak:\n  count: 12\n  tall: true\nkinds: [fir, \"birch\"]\n",
+            "data/trees.toml" to "# Trees\n[oak]\ncount = 12\ntall = true\nkinds = [\"fir\", 'birch']\n",
+            "src/Tree.java" to "package trees;\n\n/** A tree. */\npublic final class Tree {\n    private int count = 12; // how many\n\n    String name() {\n        return \"oak\";\n    }\n}\n",
+            "src/tree.css" to ".tree > a:hover {\n  color: #ff8800;\n  margin: 0 4px;\n}\n",
+            "src/tree.slang" to "// A tree.\nstruct Tree\n{\n    float3 position;\n    float height;\n};\n\nfloat top(Tree tree)\n{\n    return tree.position.y + tree.height * 1.5;\n}\n",
+            "Makefile" to "all: trees\n\ntrees: src/tree.c\n\tcc -o \$@ \$<\n",
+            "build.sh" to "#!/bin/sh\nfor tree in oak fir; do\n  echo \"\$tree\" # its name\ndone\n",
+            "notes.txt" to "Plain text, é ü 漢字 and 😀.\n\n\tA tab.\n",
+        )
+    }
+}
+
+/** Where this target's pictures go: a directory of its own in the build's. */
+internal expect fun pictureDirectory(): FilePath
+
+/** The host's own platform for this target, its work done on the calling thread; natively with Toolkit Symbols read. */
+internal expect fun picturePlatform(): HostPlatform
+
+/** Where the scene's coroutines run: the interface's thread, as a window's do. */
+internal expect val sceneDispatcher: CoroutineDispatcher
+
+/** Runs [work] on the interface's thread, what waits to run there first. */
+internal expect fun <T> onInterface(work: () -> T): T
