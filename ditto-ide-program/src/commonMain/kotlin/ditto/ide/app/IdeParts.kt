@@ -29,11 +29,11 @@ fun ideDirectoryOf(file: FilePath): FilePath? =
 
 /**
  * The IDE's documents of [session]: New makes a document, and a file opened works in its directory ([ideDirectoryOf]),
- * as the JVM program's do.
+ * on the JVM and natively alike. What the IDE keeps of its own goes in [preferences], or nowhere where the session keeps nothing.
  */
-fun ideDocuments(session: EditorSession): HostDocuments = with(session) {
+fun ideDocuments(session: EditorSession, preferences: Preferences? = session.home.preferences?.let { idePreferences(session.program) }): HostDocuments = with(session) {
     HostDocuments(
-        program.name, extensions, log, dialogs, scope, idePreferences(program), settings, onQuit, platform, home.recovery,
+        program.name, extensions, log, dialogs, scope, preferences, settings, onQuit, platform, home.recovery,
         newMakesDocument = true, worksWhereOpened = true, directoryOf = ::ideDirectoryOf,
     )
 }
