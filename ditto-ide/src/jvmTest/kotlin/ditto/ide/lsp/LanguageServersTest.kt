@@ -87,14 +87,15 @@ class LanguageServersTest {
             // Its problems as it publishes them or as they are asked of it, once it has read the package: waited on, not slept.
             val problems = withTimeout(120_000) { server.problems(file).first { found -> found.any { it.error } } }
             assertEquals(7, problems.first { it.error }.start.line, problems.joinToString { "${it.start}: ${it.message}" })
-            // Hover answers once it has read the standard library, which it does not report to a plain client: asked again until it does.
-            val hover = withTimeout(120_000) {
-                var said: String? = null
-                while (said == null) { said = server.hover(file, Place(6, 18)); if (said == null) delay(100) }
+            // It answers nothing while it reads the standard library, which it does not report to a plain client: asked again until it does.
+            suspend fun <T : Any> answered(ask: suspend () -> T?): T = withTimeout(120_000) {
+                var said = ask()
+                while (said == null) { delay(100); said = ask() }
                 said
             }
+            val hover = answered { server.hover(file, Place(6, 18)) }
             assertTrue("fn add_one(x: i32) -> i32" in hover, hover)
-            assertEquals(Place(1, 3), server.definition(file, Place(6, 18))?.place)
+            assertEquals(Place(1, 3), answered { server.definition(file, Place(6, 18)) }.place)
             assertTrue(server.completion(file, Place(6, 18)).any { it.label.startsWith("add_one") })
             assertEquals(listOf("add_one", "main"), server.outline(file).map { it.name })
             assertEquals(2, server.references(file, Place(1, 3), declaration = true).size)

@@ -331,7 +331,9 @@ class MarkdownPreviewUiTest {
                     spelled
                 }
                 onNodeWithText("Ignore").assertExists()
-                onNodeWithText("tech").assertExists()
+                // The menu opens at once; what it suggests is asked for off the interface's thread.
+                val offered = runCatching { waitUntil(timeoutMillis = 15_000) { onAllNodesWithText("tech").fetchSemanticsNodes().isNotEmpty() } }
+                assertTrue(offered.isSuccess, "$mode: the suggestions show; the caret at ${editor.primary.caret}, the menu says none: ${onAllNodesWithText("No suggestions").fetchSemanticsNodes().isNotEmpty()}")
                 System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->
                     java.io.File(directory).mkdirs()
                     javax.imageio.ImageIO.write(onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureToImage().toAwtImage(), "png", java.io.File(directory, "spelling-menu-$mode.png"))

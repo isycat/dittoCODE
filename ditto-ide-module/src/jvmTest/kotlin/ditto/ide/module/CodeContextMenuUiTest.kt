@@ -35,6 +35,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import toolkit.files.filePath
 import toolkit.files.path
 
@@ -128,7 +129,7 @@ class CodeContextMenuUiTest {
     }
 
     @Test
-    fun findUsagesFromTheMenuListsTheUsesAcrossTheFilesAndAClickOpensOne() = runComposeUiTest {
+    fun findUsagesFromTheMenuListsTheUsesAcrossTheFilesAndAClickOpensOne() = runComposeUiTest(testTimeout = 3.minutes) {
         val src = scratch.resolve("src").also { java.nio.file.Files.createDirectories(it) }
         val use = src.resolve("Use.kt").also { it.writeText("package game\n\nfun use(): Int {\n    val total = 1\n    return total\n}\n") }
         val twice = src.resolve("Twice.kt").also { it.writeText("package game\n\nfun twice(): Int =\n    use() + use()\n") }
@@ -145,8 +146,9 @@ class CodeContextMenuUiTest {
         assertTrue(editor.primary.caret.column in 4..7, "and on its name: ${editor.primary.caret}")
         assertTrue(onAllNodesWithText(keysHere("Alt+F7")).fetchSemanticsNodes().isNotEmpty(), "Find Usages shows its keys, as the keymap has them")
         onNodeWithText("Find Usages").performMouseInput { click() }
-        // The uses are found off the interface's thread.
-        waitUntil(timeoutMillis = 60_000) { onAllNodesWithText("Usages of use").fetchSemanticsNodes().isNotEmpty() }
+        // The uses are found off the interface's thread, where a machine's first Kotlin analysis takes its time.
+        val listed = runCatching { waitUntil(timeoutMillis = 120_000) { onAllNodesWithText("Usages of use").fetchSemanticsNodes().isNotEmpty() } }
+        assertTrue(listed.isSuccess, "the uses are listed; the caret at ${editor.primary.caret}, the hint '${editor.hint}', the log '${host.said}'")
         assertTrue(onAllNodesWithText("2 usages in 1 file").fetchSemanticsNodes().isNotEmpty(), "both calls, the declaration left out")
         System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->
             java.io.File(directory).mkdirs()
