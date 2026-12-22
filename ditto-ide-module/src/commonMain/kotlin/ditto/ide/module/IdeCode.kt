@@ -4,7 +4,6 @@ import toolkit.text.loc
 import toolkit.files.FilePath
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.isycat.editormodule.extension.DocumentContext
 import com.isycat.editormodule.extension.EditorDocument
@@ -180,6 +179,9 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     override val hasErrors: Boolean get() = document.hasErrors
     override val caret: Int get() = document.editor.buffer.offsetOf(document.editor.primary.caret)
 
+    /** Through where jumps left the caret, in the files still open ([ditto.ide.Navigation]). */
+    override val backForward: toolkit.ui.BackForward get() = code.documents.navigation
+
     override fun takeKeyboard() = document.takeKeyboard()
 
     override fun select(offset: Int, length: Int) {
@@ -243,27 +245,10 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     }
 
     @Composable
-    override fun Content(modifier: Modifier) = CodeDocumentPanel(code.documents, document, modifier.mouseNavigation(code))
+    override fun Content(modifier: Modifier) = CodeDocumentPanel(code.documents, document, modifier)
 
     override fun close() {
         document.close()
         code.closed(this)
-    }
-}
-
-/** The mouse's back and forward buttons go back and forward through where jumps left the caret, as in IntelliJ IDEA. */
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-private fun Modifier.mouseNavigation(code: IdeCode): Modifier = pointerInput(code) {
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-            if (event.type != androidx.compose.ui.input.pointer.PointerEventType.Press) continue
-            when (event.button) {
-                androidx.compose.ui.input.pointer.PointerButton.Back -> code.documents.navigation.goBack()
-                androidx.compose.ui.input.pointer.PointerButton.Forward -> code.documents.navigation.goForward()
-                else -> continue
-            }
-            event.changes.forEach { it.consume() }
-        }
     }
 }

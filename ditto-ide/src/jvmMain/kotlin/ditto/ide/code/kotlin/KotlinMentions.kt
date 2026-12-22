@@ -32,12 +32,18 @@ internal class KotlinMentions private constructor(private val groups: List<Group
 
     /** Where code may use the declarations. */
     interface Found {
+        /** Whether [file] may use one of them. */
+        fun inFile(file: KtFile): Boolean = inMember(file, TextRange(0, file.textLength)) || betweenMembers(file)
+
         /** Whether the member of [file] at [range] may use one of them. */
         fun inMember(file: KtFile, range: TextRange): Boolean
 
         /** Whether [file] names one of them outside its members: in an import, a class's header, a type alias. */
         fun betweenMembers(file: KtFile): Boolean
     }
+
+    /** Whether a file holding [text] may use one of the declarations: false where it holds none of their names or signs. */
+    fun mayBeIn(text: String): Boolean = groups.any { group -> group.names.any { it in text } || group.signs.any { it in text } }
 
     /**
      * Where the [files] of a module and those using it may use the declarations. With [others] (a Java class of the

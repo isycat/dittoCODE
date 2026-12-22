@@ -79,6 +79,7 @@ ditto-ide-go-mingwx64
 ditto-ide-go-macosarm64
 ditto-ide-go-wasm-js
 ditto-ide-java
+ditto-ide-java-server
 ditto-ide-java-jvm
 ditto-ide-java-linuxx64
 ditto-ide-java-mingwx64

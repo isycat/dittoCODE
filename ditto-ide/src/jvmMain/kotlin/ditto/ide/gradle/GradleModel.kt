@@ -79,6 +79,10 @@ class GradleModel(
          * (`-Xcontext-parameters`), as `kotlinc` takes them.
          */
         val arguments: List<String> = emptyList(),
+        /** The Java version its Java is compiled for (`--release`, else its toolchain's); 0 where the build names none. */
+        val javaRelease: Int = 0,
+        /** The arguments its Java is compiled with that change what compiles (`--enable-preview`, `--add-exports`, ...). */
+        val javaArgs: List<String> = emptyList(),
     ) {
         /**
          * This set as one of another build's sets is named among the analysed build's: its id and the ids it names
@@ -88,7 +92,7 @@ class GradleModel(
             fun of(id: String) = "$root|$id"
             return SourceSet(
                 of(id), module, multiplatform, roots, resources, classpath, friendsClasspath, friends.map(::of), sees.map(::of), dependsOn.map(::of),
-                filters, directory, compilerPlugins, platform, optIns, test, makes, arguments,
+                filters, directory, compilerPlugins, platform, optIns, test, makes, arguments, javaRelease, javaArgs,
             )
         }
 
@@ -256,6 +260,8 @@ class GradleModel(
             out.writeBoolean(set.test)
             out.strings(set.makes)
             out.strings(set.arguments)
+            out.writeInt(set.javaRelease)
+            out.strings(set.javaArgs)
             out.writeInt(set.filters.size)
             for (filter in set.filters) {
                 out.writeUTF(filter.root)
@@ -307,7 +313,7 @@ class GradleModel(
 
     companion object {
         /** The version of [write]'s format: a model written in another is read again from Gradle. */
-        private const val FORMAT = 14
+        private const val FORMAT = 15
 
         /** The model [write] wrote, or null where it was written in another format. */
         fun read(input: DataInputStream): GradleModel? {
@@ -327,6 +333,8 @@ class GradleModel(
                     test = input.readBoolean(),
                     makes = input.strings(),
                     arguments = input.strings(),
+                    javaRelease = input.readInt(),
+                    javaArgs = input.strings(),
                     filters = List(input.readInt()) { Filter(input.readUTF(), input.readUTF(), Patterns(input.strings(), input.strings())) },
                 )
             }

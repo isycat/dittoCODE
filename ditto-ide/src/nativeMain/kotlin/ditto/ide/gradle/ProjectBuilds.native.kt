@@ -64,6 +64,11 @@ actual object ProjectBuilds {
 
     actual val revision: Long get() = read
 
+    actual suspend fun javaContext(file: FilePath): String? {
+        if (!jvmPart.carried) return null
+        return models?.javaContext(file.text)
+    }
+
     actual fun failureOf(dir: FilePath): String? {
         synchronized(lock) {
             if (dir in failures) return failures[dir]

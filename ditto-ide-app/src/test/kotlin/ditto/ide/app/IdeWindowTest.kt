@@ -50,6 +50,59 @@ class IdeWindowTest {
     }
 
     @Test
+    fun theMousesBackAndForwardStepOpenFilesAloneAndNeverOpenAClosedOne() {
+        val text = (1..60).joinToString("\n") { "line $it" }
+        val files = listOf("A.txt", "B.txt", "C.txt").map { write(it, text) }
+        val workspace = IdeTestWindow(directory)
+        val (a, b, c) = files.map { file ->
+            workspace.open(file)
+            assertNotNull(workspace.front)
+        }
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            fun step(back: Boolean) {
+                scene.sideButton(900f, 400f, back)
+                scene.frames(5)
+            }
+            scene.frames(5)
+            workspace.front = b
+            scene.frames(5)
+            workspace.code.documents.navigation.jump { b.editor.selectOne(Place(40, 0)) }
+            workspace.documents.close(workspace.code.tabOf(b))
+            scene.frames(5)
+            for (back in listOf(true, true, true, false, false, false)) {
+                step(back)
+                assertEquals(listOf(a, c), workspace.tabs, "nothing opened")
+            }
+        }
+        workspace.close()
+    }
+
+    @Test
+    fun theMousesBackAndForwardRetraceADefinitionGoneToInAnotherFile() {
+        val text = (1..60).joinToString("\n") { "line $it" }
+        val workspace = IdeTestWindow(directory)
+        val a = write("A.txt", text)
+        val b = write("B.txt", text)
+        workspace.open(a)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            fun step(back: Boolean): String {
+                scene.sideButton(900f, 400f, back)
+                scene.frames(5)
+                return "${workspace.front?.name}:${workspace.front?.editor?.primary?.caret?.line}"
+            }
+            scene.frames(5)
+            workspace.front!!.editor.selectOne(Place(10, 0))
+            // Go to a definition in another file, then in that file.
+            workspace.code.documents.navigation.jump { workspace.code.documents.openFile(b.filePath)!!.editor.selectOne(Place(30, 0)) }
+            scene.frames(5)
+            workspace.code.documents.navigation.jump { workspace.front!!.editor.selectOne(Place(50, 0)) }
+            assertEquals(listOf("B.txt:30", "A.txt:10"), List(2) { step(back = true) })
+            assertEquals(listOf("B.txt:30", "B.txt:50"), List(2) { step(back = false) })
+        }
+        workspace.close()
+    }
+
+    @Test
     fun findInFilesOpensOnceAndTakesWhatIsTyped() {
         val game = write("src/Game.kt", "val count = 1\nval total = count + 1\n")
         val workspace = IdeTestWindow(directory)

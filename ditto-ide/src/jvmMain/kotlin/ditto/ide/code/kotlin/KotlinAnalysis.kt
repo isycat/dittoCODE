@@ -225,6 +225,14 @@ class KotlinAnalysis(
     // no analysis: each session builds its own FIR from it.
     private var parsedLast = HashMap<Triple<String?, String, String>, KtFile>()
 
+    /** [source]'s own text without its functions' bodies ([KotlinUsages.declaredText]), from its tree as last parsed. */
+    @Synchronized
+    internal fun declaredText(source: Source): String =
+        KotlinUsages.declaredText(parsedLast[Triple(source.module?.name, source.name, source.text)] ?: parse(source.name, source.text))
+
+    /** The names of the last [Module.Use.DEPENDENT] modules read. */
+    private var dependents: Set<String> = emptySet()
+
     /** [sources] parsed ([parse]), each tree of a module, name and text the last analysis had given again; kept for the next where [keep]. */
     private fun parsedAll(sources: List<Source>, keep: Boolean = true): ArrayList<KtFile> {
         val now = HashMap<Triple<String?, String, String>, KtFile>(sources.size * 2)
@@ -235,7 +243,12 @@ class KotlinAnalysis(
             if (key in now) parse(source.name, source.text)
             else (parsedLast[key] ?: parse(source.name, source.text)).also { now[key] = it }
         }
-        if (keep) parsedLast = now
+        if (keep) {
+            // The trees of the modules that use the analysed one stay for the next count of its uses.
+            if (sources.any { it.module?.use == Module.Use.DEPENDENT }) dependents = sources.mapNotNullTo(HashSet()) { source -> source.module?.takeIf { it.use == Module.Use.DEPENDENT }?.name }
+            else for ((key, tree) in parsedLast) if (key.first in dependents) now.putIfAbsent(key, tree)
+            parsedLast = now
+        }
         return files
     }
 
@@ -413,11 +426,17 @@ class KotlinAnalysis(
 
             /** It gives the `actual`s of the module's `expect` declarations: a multiplatform source set it depends on. */
             DEPENDS_ON,
+
+            /** Its code can use the analysed module's, or is used by code that can: read only to find uses ([analyseMentions]). */
+            DEPENDENT,
         }
 
         companion object {
             /** The module that [Source.dependency] code is of: every other project a source set uses, together. */
             val DEPENDENCY = Module("dependencies", Use.DEPENDENCY)
+
+            /** The analysed module itself, as the [Use.DEPENDENT]s that use it name it. */
+            val OWN = Module("own", Use.DEPENDENCY)
         }
     }
 
@@ -635,19 +654,45 @@ class KotlinAnalysis(
         parsedLast.keys.removeIf { own || it.first != null }
     }
 
+    /** Frees the modules made to find the analysed one's uses ([Module.Use.DEPENDENT]) and their trees: as many as use it, so often most of a project. */
+    @Synchronized
+    fun releaseDependents() {
+        lastMade.values.removeIf { it.use == Module.Use.DEPENDENT }
+        parsedLast.keys.removeIf { it.first in dependents }
+        dependents = emptySet()
+    }
+
+    /** What [analyse] gives; where the compiler fails on some code, what it left half resolved is not kept for the next analysis. */
+    private inline fun <T> releasedOnFailure(analyse: () -> T): T = try {
+        analyse()
+    } catch (stopped: java.util.concurrent.CancellationException) {
+        throw stopped
+    } catch (failure: Exception) {
+        releaseModules()
+        throw failure
+    }
+
     /** The modules the analysed one compiles against, as made: those it uses as each [Module.Use] says, each file's by its tree. */
-    private class Sessions(val used: Map<Module.Use, List<FirSession>>, val ofFile: java.util.IdentityHashMap<KtFile, Made>)
+    private class Sessions(val used: Map<Module.Use, List<FirSession>>, val ofFile: java.util.IdentityHashMap<KtFile, Made>, val made: java.util.IdentityHashMap<Module, FirSession>)
 
     /**
      * The other modules [sources] (parsed as [parsed]) are code of, made, a module after those it depends on, as their
      * classes are before the module that compiles against them is: their declarations resolved. A module made as before,
-     * of the same sources over the same sessions, is the one kept ([lastMade]), its files in [parsed].
+     * of the same sources over the same sessions, is the one kept ([lastMade]), its files in [parsed]. Those that use the
+     * analysed module ([Module.Use.DEPENDENT]) are left out, and made after it: given [over], the sessions made before and
+     * the analysed module's, those [asked] for, with what they are compiled against.
      */
-    private fun moduleSessions(sources: List<Source>, parsed: MutableList<KtFile>, stop: () -> Boolean = { false }): Sessions {
+    private fun moduleSessions(sources: List<Source>, parsed: MutableList<KtFile>, stop: () -> Boolean = { false }, over: Pair<Sessions, FirSession>? = null, asked: (Module) -> Boolean = { true }): Sessions {
         val byModule = java.util.IdentityHashMap<Module, MutableList<Int>>()
         for (i in sources.indices) sources[i].module?.let { byModule.getOrPut(it) { ArrayList() } += i }
         val made = java.util.IdentityHashMap<Module, FirSession>()
         val ofFile = java.util.IdentityHashMap<KtFile, Made>(parsed.size)
+        if (over != null) {
+            made.putAll(over.first.made)
+            made[Module.OWN] = over.second
+            ofFile.putAll(over.first.ofFile)
+        }
+        val wanted = byModule.keys.filter { (it.use == Module.Use.DEPENDENT) == (over != null) && asked(it) }
         val making = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
         fun make(module: Module): FirSession {
             made[module]?.let { return it }
@@ -655,6 +700,7 @@ class KotlinAnalysis(
             // What it refers to that holds no code is passed over: what that depends on stands in its place.
             fun present(of: Module, seen: MutableSet<Module>): List<Module> = when {
                 !seen.add(of) -> emptyList()
+                of === Module.OWN -> listOf(of)
                 of in byModule -> listOf(of)
                 else -> (of.dependsOn + of.dependencies).flatMap { present(it, seen) }
             }
@@ -684,17 +730,17 @@ class KotlinAnalysis(
             return built.session
         }
         // In the order first met, so what is made is made the same way each time.
-        if (byModule.isNotEmpty()) lastMade.keys.retainAll(byModule.keys.mapTo(HashSet()) { it.name })
-        for (module in byModule.keys.sortedBy { byModule.getValue(it).first() }) make(module)
+        if (byModule.isNotEmpty()) byModule.keys.mapTo(HashSet()) { it.name }.let { names -> lastMade.entries.removeIf { it.key !in names && (over != null || it.value.use != Module.Use.DEPENDENT) } }
+        for (module in wanted.sortedBy { byModule.getValue(it).first() }) make(module)
         // A module before those it depends on: where a module gives the `actual` of an `expect` another declares, the
         // `actual` is what its users resolve to, as the compiler reads the platform module's classes.
         // Through every level (`linuxMain`, then `nativeMain`, then `commonMain`): how many modules stand between it and
         // the furthest one that depends on it.
         val depth = java.util.IdentityHashMap<Module, Int>()
         fun below(module: Module, at: Int) { for (it in module.dependsOn) if ((depth[it] ?: 0) < at) { depth[it] = at; below(it, at + 1) } }
-        byModule.keys.forEach { below(it, 1) }
-        fun used(use: Module.Use) = byModule.keys.filter { it.use == use && it.seen }.sortedWith(compareBy({ depth[it] ?: 0 }, { byModule.getValue(it).first() })).map(made::getValue)
-        return Sessions(Module.Use.entries.associateWith(::used), ofFile)
+        wanted.forEach { below(it, 1) }
+        fun used(use: Module.Use) = wanted.filter { it.use == use && it.seen }.sortedWith(compareBy({ depth[it] ?: 0 }, { byModule.getValue(it).first() })).map(made::getValue)
+        return Sessions(Module.Use.entries.associateWith(::used), ofFile, made)
     }
 
     /**
@@ -712,8 +758,13 @@ class KotlinAnalysis(
             files.size == kept.files.size && files.all { it in trees } && kept.over.size == over.size && over.indices.all { kept.over[it] === over[it] } &&
                 (files.isEmpty() || kept.files.first() === files.first() || !declaredTwice(files.first(), files))
         }?.let { return it }
-        // Freed before another is made in its place.
-        if (keep) lastOwn = null
+        // Freed before another is made in its place, with the modules made over it.
+        if (keep) {
+            val freed = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<FirSession, Boolean>())
+            lastOwn?.let { freed += it.session }
+            while (lastMade.values.removeIf { it.use == Module.Use.DEPENDENT && it.over.any(freed::contains) && freed.add(it.session) }) Unit
+            lastOwn = null
+        }
         val session = sourceSession(
             used.getValue(Module.Use.DEPENDENCY), rootName, used.getValue(Module.Use.FRIEND), used.getValue(Module.Use.DEPENDS_ON), moduleLibraries,
         )
@@ -738,6 +789,7 @@ class KotlinAnalysis(
 
     /** The module of [files] in [session], over the sessions [over]: its trees built, its declarations resolved. */
     private fun made(use: Module.Use?, texts: List<Pair<String, String>>, over: List<FirSession>, files: List<KtFile>, session: FirSession, stop: () -> Boolean): Made {
+        KotlinFailures.of(session)
         val fir = buildFir(session, files, stop)
         val (scope, resolution) = resolveDeclarations(session, fir, stop)
         return Made(use, texts, over, files, fir, session, scope, resolution)
@@ -823,16 +875,23 @@ class KotlinAnalysis(
     @Synchronized
     internal fun analyseMentions(
         sources: List<Source>, mentions: KotlinMentions?, at: Int? = null, within: (Int) -> Boolean, stop: () -> Boolean = { false },
-    ): List<Resolved?> {
+    ): List<Resolved?> = releasedOnFailure {
         val files = parsedAll(sources)
-        val sessions = moduleSessions(sources, files, stop)
-        val own = ownModule(sources, files, sessions, keep = true, stop)
-        for (file in own.files) sessions.ofFile[file] = own
+        val before = moduleSessions(sources, files, stop)
+        val own = ownModule(sources, files, before, keep = true, stop)
+        for (file in own.files) before.ofFile[file] = own
         val using = mentions?.within(files, others = javaDirectories.any { directory -> directory.walk().any { it.extension == "java" } })
-        return files.mapIndexed { i, file ->
+        // Of the modules that can use this one, those that may.
+        val may = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
+        if (using != null) for (i in sources.indices) sources[i].module?.takeIf { it.use == Module.Use.DEPENDENT && it !in may }?.let { module ->
+            if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+            if (using.inFile(files[i])) may += module
+        }
+        val sessions = if (may.isEmpty()) before else moduleSessions(sources, files, stop, before to own.session, may::contains)
+        files.mapIndexed { i, file ->
             if (i != 0 && (using == null || !within(i))) return@mapIndexed null
             if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
-            val made = sessions.ofFile.getValue(file)
+            val made = sessions.ofFile[file] ?: return@mapIndexed null
             val fir = made.firOf(file)
             if (i == 0 && at == null) {
                 made.resolution.resolveBodies(fir)
@@ -937,7 +996,9 @@ class KotlinAnalysis(
                 when (element) {
                     // A name's reference may come from code the compiler writes around it (a name read alone, the
                     // receiver of an implicit `invoke`): the name's own, real one wins where there are both.
-                    is FirResolvedNamedReference -> if (source != null && element !in invokes) {
+                    // Nor is it the variable the compiler makes of what a name read stands for (`<receiver>`, for `a.b += 1`).
+                    is FirResolvedNamedReference -> if (source != null && element !in invokes &&
+                        (element.resolvedSymbol as? org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol<*>)?.name?.isSpecial != true) {
                         if (real) resolved.references[source.psi] = element.resolvedSymbol else resolved.references.putIfAbsent(source.psi, element.resolvedSymbol)
                     }
                     is FirResolvedTypeRef -> if (real) (source.psi as? KtTypeReference)?.let { resolved.types.putIfAbsent(it, element.coneType) }
