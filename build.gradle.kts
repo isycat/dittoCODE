@@ -10,6 +10,10 @@ plugins {
 val HOST_VERSION: String = libs.versions.editor.module.host.get()
 
 allprojects {
+    // Snapshots (kotl) are looked for anew in CI, which keeps Gradle's caches from run to run: there one stood for a day after
+    // the next was published, so a run tested against a library that no longer was.
+    if (System.getenv("CI") != null) configurations.configureEach { resolutionStrategy.cacheChangingModulesFor(0, "seconds") }
+
     group = "com.isycat"
     version = providers.gradleProperty("version").get()
     tasks.configureEach { if (this is org.gradle.process.ProcessForkOptions) ditto.gradle.Utf8Locale.apply(this) }
