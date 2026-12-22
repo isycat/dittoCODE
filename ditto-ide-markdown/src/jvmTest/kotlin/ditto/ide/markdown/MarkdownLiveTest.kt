@@ -936,6 +936,86 @@ class MarkdownLiveTest {
         }
     }
 
+    /** CODE-7: the press uncovers the bullet's `- `, which moves the text under the pointer. */
+    @Test
+    fun aClickOnAnEmptyBulletPlacesTheCaretAfterItsMarkerAndSelectsNothing() {
+        val text = "Before\n\n- One\n- \n- Three\n- \n\nAfter\n"
+        for (line in listOf(3, 5)) for (right in listOf(2f, 60f)) {
+            val (editor, scene) = live(text, 0, width = 900, height = 400)
+            scene.use {
+                val view = editor.rows as LiveState
+                val at = view.caretRect(Place(line, 0)).let { androidx.compose.ui.geometry.Offset(it.left + right, it.center.y) }
+                // Still, then a pixel of a hand's tremble.
+                scene.drag(at, listOf(at, at, at.copy(x = at.x + 1f)))
+                scene.frames(3)
+                assertTrue(editor.primary.empty, "nothing selected: ${editor.primary}")
+                assertEquals(Place(line, 2), editor.primary.caret)
+                scene.type("x")
+                scene.frames(2)
+                assertEquals("- x", editor.buffer.line(line).toString())
+            }
+        }
+        // A pointer that moves still selects.
+        val (editor, scene) = live(text, 0, width = 900, height = 400)
+        scene.use {
+            val view = editor.rows as LiveState
+            val from = view.caretRect(Place(2, 2)).center
+            val to = view.caretRect(Place(2, 5)).center
+            scene.drag(from, listOf(to))
+            assertEquals("One", editor.selected(editor.primary))
+        }
+    }
+
+    /** CODE-7: Left walks from an item's text through its whole marker, a task's box too; Home at the text's start goes to the marker's. */
+    @Test
+    fun leftAndHomeReachEveryCharacterOfAMarkerWhichThenEdits() {
+        for ((item, content) in listOf("- Two" to 2, "- " to 2, "12. Two" to 4, "2. " to 3, "- [ ] Two" to 6, "- [x] **Two**" to 6)) {
+            val text = "- One\n$item\n\nAfter\n"
+            val (editor, scene) = live(text, 0, width = 900, height = 400)
+            scene.use {
+                val view = editor.rows as LiveState
+                editor.selectOne(Place(1, content))
+                scene.frames(3)
+                // Each step stands on its own column of the shown marker, left of the one before.
+                var x = Float.MAX_VALUE
+                for (column in content - 1 downTo 0) {
+                    scene.key(VK_LEFT)
+                    scene.frames(2)
+                    assertEquals(Place(1, column), editor.primary.caret, item)
+                    val left = view.caretRect(Place(1, column)).left
+                    assertTrue(left < x, "'$item' shows its marker at $column: $left, $x")
+                    x = left
+                }
+                scene.key(VK_LEFT)
+                assertEquals(0, editor.primary.caret.line, "and then the line above, from '$item'")
+                editor.selectOne(Place(1, content))
+                scene.frames(3)
+                scene.key(java.awt.event.KeyEvent.VK_HOME)
+                scene.frames(2)
+                assertEquals(Place(1, 0), editor.primary.caret, item)
+            }
+        }
+        // A task's box edits as text, and so does an empty bullet's dash.
+        val (editor, scene) = live("- [ ] Two\n- \n", 0, width = 900, height = 400)
+        scene.use {
+            editor.selectOne(Place(0, 6))
+            scene.frames(3)
+            repeat(2) { scene.key(VK_LEFT); scene.frames(2) }
+            scene.key(VK_BACK_SPACE)
+            scene.type("x")
+            scene.frames(2)
+            assertEquals("- [x] Two", editor.buffer.line(0).toString())
+            editor.selectOne(Place(1, 2))
+            scene.frames(3)
+            scene.key(VK_LEFT)
+            scene.frames(2)
+            scene.key(VK_BACK_SPACE)
+            scene.type("+")
+            scene.frames(2)
+            assertEquals("+ ", editor.buffer.line(1).toString())
+        }
+    }
+
     @Test
     fun listMarkersRevealAsEditableTextWhenCursorEntersThem() {
         val text = "- Alpha\n1. Beta\n"

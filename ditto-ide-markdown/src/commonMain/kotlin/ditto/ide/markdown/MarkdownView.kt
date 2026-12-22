@@ -600,14 +600,21 @@ private fun Heading(node: Heading, context: RenderContext, exact: Exact, marker:
 }
 
 /** Source offset range of [item]'s list marker (`- `, `1. `, `- [ ] `) before [first], or the whole empty item. */
-private fun listMarkerRange(item: ListItem, first: Node?): Pair<Int, Int>? {
+private fun listMarkerRange(item: ListItem, first: Node?, source: CharSequence): Pair<Int, Int>? {
     val from = startOf(item) ?: return null
-    val to = if (first == null) {
-        endOf(item) ?: from
-    } else {
-        (if (first is Paragraph) startOf(first.firstChild) else null) ?: startOf(first) ?: return null
-    }
+    val to = if (first == null) endOf(item) ?: from else itemContentStart(item, first, source) ?: return null
     return if (to > from) from to to else null
+}
+
+/** Where the text of [item], whose first block is [first], starts in [source]: after its marker and a task's `[ ] `. */
+internal fun itemContentStart(item: ListItem, first: Node, source: CharSequence): Int? {
+    var at = (if (first is Paragraph) startOf(first.firstChild) else null) ?: startOf(first) ?: return null
+    if (item.firstChild is TaskListItemMarker) {
+        // The box is in the first text's source, not in its literal.
+        at = minOf(at + 3, source.length)
+        while (at < source.length && (source[at] == ' ' || source[at] == '\t')) at++
+    }
+    return at
 }
 
 @Composable
@@ -634,7 +641,7 @@ private fun ListBlock(list: ListBlock, context: RenderContext, nest: Nest, exact
                 remember(listItem, live.entry) { derivedStateOf { live.state.markerRevealed(listItem, live.entry.shift) } }
             }
             val inlineMarker = showMarker && (firstBlock == null || firstBlock is Paragraph || firstBlock is Heading)
-            val markerRange = if (inlineMarker && listItem != null) listMarkerRange(listItem, firstBlock) else null
+            val markerRange = if (inlineMarker && listItem != null) listMarkerRange(listItem, firstBlock, live!!.source) else null
             val itemExact = remember(item) { Exact() }
             val clickMarker = if (live == null || listItem == null) {
                 Modifier

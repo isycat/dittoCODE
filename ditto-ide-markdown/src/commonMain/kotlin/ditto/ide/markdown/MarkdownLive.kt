@@ -323,7 +323,12 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
 
     val attached: Boolean get() = coordinates?.isAttached == true
 
-    fun toSource(display: Int, after: Boolean = false): Int = if (map.isEmpty) start else map.toSource(display, after) + shift
+    /** An empty list item with its marker hidden takes a caret after its marker, where its text goes. */
+    fun toSource(display: Int, after: Boolean = false): Int = when {
+        !map.isEmpty -> map.toSource(display, after) + shift
+        node is ListItem -> end
+        else -> start
+    }
 
     fun toDisplay(offset: Int): Int = if (map.isEmpty) 0 else map.toDisplay(offset - shift)
 
@@ -932,7 +937,7 @@ internal class LiveState(
             val to = endOf(item) ?: from
             return carets.any { it in from..to }
         }
-        val contentStart = (if (first is Paragraph) startOf(first.firstChild) else null) ?: startOf(first) ?: return false
+        val contentStart = itemContentStart(item, first, Shifted(text, shift)) ?: return false
         return carets.any { it in from until contentStart }
     }
 
@@ -1260,7 +1265,14 @@ internal class LiveState(
     override fun home(buffer: TextBuffer, place: Place): Place {
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).home(buffer, place)
         val line = leaf.hits.lineOf(display)
-        return buffer.placeOf(leaf.toSource(leaf.hits.starts.getOrElse(line) { 0 }, after = true))
+        val start = leaf.toSource(leaf.hits.starts.getOrElse(line) { 0 }, after = true)
+        // At the start of an item's text already: its marker's start, which shows the marker to edit.
+        val item = leaf.node.parent as? ListItem
+        if (item != null && line == 0 && buffer.offsetOf(place) <= start) {
+            val first = generateSequence(item.firstChild) { it.next }.firstOrNull { it !is ditto.commonmark.ext.task.list.items.TaskListItemMarker }
+            if (first === leaf.node) startOf(item)?.let { return buffer.placeOf(it + leaf.block.entry.shift) }
+        }
+        return buffer.placeOf(start)
     }
 
     override fun end(buffer: TextBuffer, place: Place): Place {
@@ -1325,6 +1337,9 @@ internal class LiveState(
         var lastPoint = Offset.Zero
         var dragFrom: Pair<Place, Place>? = null
         var dragUnit = 1
+        // A press uncovers the markup it lands in, which moves the text under a still pointer: the press selects only
+        // once the pointer itself has moved.
+        var dragging = false
         while (true) {
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull() ?: continue
@@ -1377,6 +1392,7 @@ internal class LiveState(
                         else -> place to place
                     }
                     dragUnit = clicks
+                    dragging = false
                     dragFrom = from to to
                     if (modifiers.pointerShift && clicks == 1) {
                         val primary = editor.primary
@@ -1390,6 +1406,8 @@ internal class LiveState(
                     if (!event.buttons.isPrimaryPressed) hovering(change.position)
                     val from = dragFrom ?: continue
                     if (!event.buttons.isPrimaryPressed) continue
+                    if (!dragging && (change.position - lastPoint).getDistance() < DRAG_SLOP * density) continue
+                    dragging = true
                     val place = placeAt(change.position) ?: continue
                     val (a, b) = when (dragUnit) {
                         2 -> CodeActions.wordAt(editor.buffer, place)
@@ -1462,6 +1480,9 @@ internal class LiveState(
 
     internal companion object {
         const val GAP_ID = Long.MIN_VALUE
+
+        /** How far, in dp, a pressed pointer moves before it selects. */
+        const val DRAG_SLOP = 3f
 
         /** A text longer than this is read in parts ([MarkdownSections]), only those near the view: 8M characters. */
         const val SECTIONED_CHARS = 8 shl 20
