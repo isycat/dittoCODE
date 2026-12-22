@@ -13,6 +13,9 @@ import java.util.zip.GZIPInputStream
 import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 /**
  * A bundled grammar read by our TextMate engine against VS Code's own (vscode-textmate and Oniguruma, run by node:
@@ -55,4 +58,19 @@ class VsCodeScopesTest {
 
     @Test
     fun tomlReadsAsVsCodeReadsItThroughTaplosGrammar() = compare("sample.toml", "toml")
+
+    /** Taplo's own expression for a key tried every way of cutting words without a `=` after them: this took minutes. */
+    @Test
+    fun aTomlStringOfManyWordsIsReadAtOnce() {
+        val grammars = Grammars.load(listOf(Grammars.bundled()))
+        val grammar = grammars.grammar(grammars.registry(VsCodeThemes.bundled("Dark 2026")!!.textMateTheme()), "toml")!!
+        val lines = listOf(
+            """coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlin" }""",
+            """description = { text = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four" }""",
+            "[a-table-header-of-a-good-many-words-that-is-not-closed-yet",
+            "[[a.table.header.of.a.good.many.words.that.is.not.closed.yet.and.goes.on.for.some.more.words.still",
+        )
+        val time = measureTime { for (line in lines) grammar.tokenizeLineScopes(line, null) }
+        assertTrue(time < 2.seconds, "$time")
+    }
 }
