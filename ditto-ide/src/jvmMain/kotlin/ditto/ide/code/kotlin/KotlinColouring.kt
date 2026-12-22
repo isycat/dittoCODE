@@ -19,12 +19,14 @@ import toolkit.text.loc
 /**
  * Makes the analysis' thread, at normal priority, as every Java thread must be: a safepoint or handshake waits for each
  * thread, and one at the lowest priority, passed over while the machine was busy as it started, held the interface
- * for 2.5 s as a code view opened. Set, not taken from the thread that starts it.
+ * for 2.5 s as a code view opened. Set, not taken from the thread that starts it; and so is its class loader, which the
+ * compiler loads its scripts' definitions by: a thread of the native program has none, and every analysis failed.
  */
 internal val analysisThreads = java.util.concurrent.ThreadFactory { task ->
     Thread(task, "ditto Kotlin analysis").apply {
         isDaemon = true
         priority = Thread.NORM_PRIORITY
+        contextClassLoader = KotlinColouring::class.java.classLoader
     }
 }
 
@@ -779,17 +781,21 @@ object KotlinColouring {
             val (seen, seenPaths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
             val analysis = analysisFor(target, seen)
             // What the name stands for says which bodies may use it: those of the rest of the module are not resolved.
-            val here = analysis.analyseMentions(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + seen, null, at = offset, within = { false })
+            val here = analysis.analyseMentions(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + seen, null, at = offset, within = { false }, next = { !exact })
             val named = KotlinUsages.symbolsAt(here, 0, offset, ownOnly = true).ifEmpty { return@withContext null }
             // Another source set's declaration is used wherever that set's code can be: its uses are looked for from there.
-            KotlinUsages.declarationOf(here.first()!!, named)?.takeIf { (other, _) -> other >= 0 }?.let { (other, at) ->
+            val declaration = KotlinUsages.declarationOf(here.first()!!, named)
+            declaration?.takeIf { (other, _) -> other >= 0 }?.let { (other, at) ->
                 val path = seenPaths[other]
                 if (sourceSetOf(path)?.id != sourceSetOf(target)?.id) return@withContext uses(path, seen[other].text, at, sourceDirectory, open + (target to text), exact, conventions)
             }
             val mentions = KotlinUsages.mentionsOf(named, overrides = !exact)
             val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = { mentions?.mayBeIn(it) != false })
             val sources = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others
-            val module = if (mentions == null) analysis.analyseModule(sources) else analysis.analyseMentions(sources, mentions, at = offset, within = { true })
+            // What its own source set declares, no project it uses can use; a declaration there it overrides, one can.
+            fun mayUse(source: Int) = !exact || declaration == null ||
+                sources[source].module?.use.let { it != KotlinAnalysis.Module.Use.DEPENDENCY && it != KotlinAnalysis.Module.Use.FRIEND }
+            val module = if (mentions == null) analysis.analyseModule(sources) else analysis.analyseMentions(sources, mentions, at = offset, within = ::mayUse)
             analysis.releaseDependents()
             // Exactly what is declared there, as its usages are counted ([usageCounts]); else with its overrides, as renamed.
             val targets = (if (exact) KotlinUsages.symbolsAt(module, 0, offset, ownOnly = true) else KotlinUsages.targets(module, 0, offset)).ifEmpty { return@withContext null }
