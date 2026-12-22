@@ -161,6 +161,14 @@ class CodeScene(
         render()
     }
 
+    /** A click of the mouse's back or forward button at ([x], [y]). */
+    fun sideButton(x: Float, y: Float, back: Boolean) {
+        val button = if (back) androidx.compose.ui.input.pointer.PointerButton.Back else androidx.compose.ui.input.pointer.PointerButton.Forward
+        val buttons = androidx.compose.ui.input.pointer.PointerButtons(isBackPressed = back, isForwardPressed = !back)
+        onUi { scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), buttons = buttons, button = button) }
+        onUi { scene.sendPointerEvent(PointerEventType.Release, Offset(x, y), button = button) }
+    }
+
     /** A right-click at [x], [y] in the view's pixels. */
     fun rightClick(x: Float, y: Float) {
         onUi { scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), buttons = androidx.compose.ui.input.pointer.PointerButtons(isSecondaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Secondary) }
