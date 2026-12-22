@@ -61,8 +61,11 @@ interface KotlinAnalyses {
     /** The uses in document [document]'s last analysis of [text] of what the name at [offset] stands for, read and written. */
     suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrence>?
 
-    /** The declarations of [file] as [text] whose uses across the module are counted above them, with their counts. */
-    suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>): List<KotlinUsageCount>?
+    /**
+     * The declarations of [file] as [text] whose uses across the module are counted above them, with their counts; with
+     * [within], those named there first, and those only the file itself can use.
+     */
+    suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?): List<KotlinUsageCount>?
 
     /**
      * The uses across the module of what the name at [offset] stands for; of the declaration alone where [exact], not of
@@ -214,8 +217,8 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         override suspend fun occurrences(document: Long, text: String, offset: Int) =
             calls.call(OCCURRENCES, { long(document); string(text); int(offset) }) { if (boolean()) list { KotlinOccurrence(int(), int(), boolean()) } else null }
 
-        override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>) =
-            calls.call(USAGE_COUNTS, { string(file); string(text); optional(sourceDirectory); open(open) }) {
+        override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?) =
+            calls.call(USAGE_COUNTS, { string(file); string(text); optional(sourceDirectory); open(open); boolean(within != null); if (within != null) range(within) }) {
                 if (boolean()) counts() else null
             }
 
@@ -325,7 +328,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             Unit
         }
         USAGE_COUNTS -> {
-            val counted = service.usageCounts(request.string(), request.string(), request.optional(), request.open())
+            val counted = service.usageCounts(request.string(), request.string(), request.optional(), request.open(), if (request.boolean()) request.range() else null)
             reply.boolean(counted != null)
             if (counted != null) reply.counts(counted)
             Unit

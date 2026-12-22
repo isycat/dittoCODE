@@ -167,10 +167,17 @@ from the archive and 12,690 from jars.
   | What | Before | After |
   |---|---|---|
   | Hints, first analysis | 15.4 s | 12.5 s |
-  | Usage counts, first analysis | 30 s, the file's own source set only | about 50 s, every source set that can use the file |
-  | Usage counts, warm | 6 to 8 s, as above | 1.7 to 2.2 s; 15 to 20 s after an edit of what the file declares |
-  | Hints and counts of a file unchanged since last opened | as above | 0.5 s after the JVM starts |
+  | Usage counts, first analysis | 51 to 55 s, every source set that can use the file | 30 s; after the hints, 11 s for the visible declarations and 11 s more for the rest |
+  | Usage counts, warm | 6 to 8 s, the file's own source set only | 1.9 to 2.6 s; 9 to 11 s after an edit of what the file declares, before 29 to 30 s |
+  | Hints and counts of a file unchanged since last opened | as the first | 0.5 s after the JVM starts |
   | Hints once the project is ready | 12.6 s | 3.5 s (a 321-line file: 8.4 s, now 0.5 to 0.9 s) |
+- 12-22 (IDE-164): usage counts come for the visible declarations first. A file is analysed for a count only where it
+  names a declaration it can see (its package, its imports, a private one in its own file), and another platform's
+  compiler starts only where such a file is: 121 files for CodeView.kt's counts, before 340. MarkdownView.kt's first
+  count takes 27 s, before 39 to 41 s; after the hints, 8 s for the visible declarations and 9 s more for the rest. The
+  counts and Find Usages of 28 files of this repository are the same as before, all 874 of them.
+- 12-22: the package index of a classpath is read once, not again for each session and kept: after counting 7 files, 1.0 GB
+  held, before 2.2 GB.
 
 ## Open
 
@@ -180,7 +187,8 @@ from the archive and 12,690 from jars.
   needs analysis that keeps what has not changed and resolves only what is asked (the Kotlin Analysis API, which
   IntelliJ's K2 mode and JetBrains' Kotlin language server are built on), a change of the IDE's analysis to decide.
 - Usage counts take in the tests, the projects and the other platforms' code that can use a file (before 12-22 evening,
-  only its own source set, so they were too low). The first count of a file many projects use is slow for it; the counts
+  only its own source set, so they were too low). The first count of a file many projects use is slow for it, 8 to 11 s
+  after the hints against a target of 1 s: the code that can use the file is resolved for the first time then. The counts
   kept with an unchanged file show at once meanwhile.
 - Start to analysed is mostly the JVM compiling the Kotlin compiler as it runs: 28 to 50 s of processor time in a first
   analysis of 7 to 14 s. On 4 cores in the cloud (12-22), a file never opened, the JVM part alone: a small module's

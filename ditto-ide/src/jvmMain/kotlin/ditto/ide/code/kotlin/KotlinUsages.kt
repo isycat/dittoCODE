@@ -291,15 +291,17 @@ object KotlinUsages {
 
     /**
      * What another file that uses one of [counted]'s declarations in [file] mentions: null where none can be used outside
-     * it (they are private, or in a private class).
+     * it (they are private, or in a private class). Of those [of] says alone, by their place among them.
      */
-    internal fun countedMentions(file: KtFile): KotlinMentions? {
-        val seen = counted(file).filter { declaration ->
-            generateSequence<PsiElement>(declaration) { it.parent }.filterIsInstance<KtNamedDeclaration>().none { it.hasModifier(KtTokens.PRIVATE_KEYWORD) }
-        }
+    internal fun countedMentions(file: KtFile, of: (Int) -> Boolean = { true }): KotlinMentions? {
+        val seen = counted(file).filterIndexed { i, declaration -> of(i) && isSeenOutside(declaration) }
         if (seen.isEmpty()) return null
         return KotlinMentions.of(seen, seen.filterTo(HashSet(), ::isOperator))
     }
+
+    /** Whether code outside its file can use [declaration]: it is not private, nor in a private class. */
+    internal fun isSeenOutside(declaration: KtNamedDeclaration): Boolean =
+        generateSequence<PsiElement>(declaration) { it.parent }.filterIsInstance<KtNamedDeclaration>().none { it.hasModifier(KtTokens.PRIVATE_KEYWORD) }
 
     /**
      * What code that uses one of [targets] mentions; with [overrides], or a member overriding or overridden by one of them,

@@ -91,6 +91,7 @@ class KotlinDocumentAnalysis internal constructor(
 
     @Composable
     override fun Popups(layout: CodeLayoutInfo) {
+        androidx.compose.runtime.SideEffect { queries.layout = layout }
         completion.Popup(layout)
         parameters.Popup(layout)
         intentions.Popup(layout)
