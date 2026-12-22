@@ -885,6 +885,57 @@ class MarkdownLiveTest {
         }
     }
 
+    /** CODE-7: Enter after an item, with a paragraph on the next line. */
+    @Test
+    fun enterAfterTheLastItemKeepsTheCaretOnTheNewBulletAndItsLineFullHeight() {
+        val item = "- First"
+        val (editor, scene) = live("Before\n\n$item\nAfter\n", 0, width = 900, height = 400)
+        scene.use {
+            val view = editor.rows as LiveState
+            val line = MarkdownLook.of(green).lineHeight
+            editor.selectOne(Place(2, item.length))
+            scene.frames(3)
+            scene.key(VK_ENTER)
+            scene.frames(3)
+            assertEquals("Before\n\n$item\n- \nAfter\n", editor.buffer.text)
+            assertEquals(Place(3, 2), editor.primary.caret)
+            val first = view.caretRect(Place(2, 2))
+            val bullet = view.caretRect(Place(3, 2))
+            val after = view.caretRect(Place(4, 0))
+            assertTrue(bullet.top - first.top >= line - 1f, "the caret stands on a line of its own below the first item ($first, $bullet)")
+            assertTrue(after.top - bullet.top >= line - 1f, "the bullet's line is a full line above the paragraph ($bullet, $after)")
+            // The caret elsewhere: the bullet's line keeps its height.
+            editor.selectOne(Place(0, 0))
+            scene.frames(3)
+            assertEquals(after.top, view.caretRect(Place(4, 0)).top, "the paragraph stays where it was")
+        }
+    }
+
+    /** CODE-7: an empty bullet first, in the middle and last, the caret on it and away from it. */
+    @Test
+    fun anEmptyBulletKeepsItsOwnLineAndCaretWhereverItStandsInTheList() {
+        val line = MarkdownLook.of(green).lineHeight
+        for (empty in 0..2) for (marker in listOf("-", "- ")) {
+            val items = listOf("- One", "- Two", "- Three").toMutableList().apply { this[empty] = marker }
+            val (editor, scene) = live("Before\n\n${items.joinToString("\n")}\n\nAfter\n", 0, width = 900, height = 400)
+            scene.use {
+                val view = editor.rows as LiveState
+                // The bullet's row, and the row under it, as drawn with the caret at [caret].
+                fun rows(caret: Place): List<Float> {
+                    editor.selectOne(caret)
+                    scene.frames(3)
+                    return (0..2).map { view.caretRect(Place(2 + it, minOf(2, editor.buffer.lineLength(2 + it)))).top } + view.caretRect(Place(6, 0)).top
+                }
+                val away = rows(Place(0, 0))
+                val on = rows(Place(2 + empty, marker.length))
+                for (tops in listOf(away, on)) for (row in 0..2) {
+                    assertTrue(tops[row + 1] - tops[row] >= line - 1f, "row $row is a full line, '$marker' at $empty: $tops")
+                }
+                assertEquals(away, on, "the caret on the bullet moves no line, '$marker' at $empty")
+            }
+        }
+    }
+
     @Test
     fun listMarkersRevealAsEditableTextWhenCursorEntersThem() {
         val text = "- Alpha\n1. Beta\n"
