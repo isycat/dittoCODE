@@ -3,9 +3,10 @@ package ditto.ide.code.kotlin
 import ditto.ide.services.KotlinChecks
 import ditto.ide.services.Problem
 import ditto.ide.services.SourceFile
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * [KotlinChecks] in the JVM: the files checked as one module, as the compiler compiles it ([KotlinAnalysis.checkModule]).
@@ -15,9 +16,11 @@ import java.io.File
 class JvmKotlinChecks : KotlinChecks {
     private var analysis: KotlinAnalysis? = null
     private var classpathOf: List<String>? = null
-    private val one = Mutex()
 
-    override suspend fun check(classpath: List<String>, files: List<SourceFile>): List<List<Problem>> = one.withLock {
+    // One check at a time, on the analysis' own thread: a native program's has no class loader, which the compiler starts by.
+    private val thread = Executors.newSingleThreadExecutor(analysisThreads).asCoroutineDispatcher()
+
+    override suspend fun check(classpath: List<String>, files: List<SourceFile>): List<List<Problem>> = withContext(thread) {
         val analysis = analysis.takeIf { classpathOf == classpath } ?: KotlinAnalysis(classpath.map(::File)).also {
             analysis?.close()
             analysis = it
