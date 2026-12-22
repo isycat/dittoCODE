@@ -71,6 +71,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -412,8 +413,8 @@ internal class Resting(val word: Place, val x: Float, val y: Float, val lineTop:
     override fun hashCode() = word.hashCode() * 31 + now.hashCode()
 }
 
-/** How long the pointer rests on a problem in the code before what it says shows: IntelliJ's tooltip delay. */
-private const val TOOLTIP_DELAY_MILLIS = 500L
+/** How long the pointer rests on a problem in the code or a name before what is said of it shows: VS Code's hover delay. */
+private const val TOOLTIP_DELAY_MILLIS = 300L
 
 /**
  * What the problems the pointer is on say, drawn in the view as IntelliJ draws its editor's hints, in the window
@@ -446,8 +447,14 @@ private fun ProblemTipView(state: CodeViewState) {
             // A name's documentation, after the same rest; nothing where the language says nothing of it.
             val documentation = state.documentation ?: return@LaunchedEffect
             // Alt and a middle click asks for it at once, as IntelliJ's quick documentation by the mouse.
-            if (!resting.now) delay(TOOLTIP_DELAY_MILLIS)
-            val words = runCatching { documentation(resting.word) }.getOrNull() ?: return@LaunchedEffect
+            // Else it is asked for halfway through the rest, as VS Code asks, so the answer is there as the rest ends.
+            val words = if (resting.now) runCatching { documentation(resting.word) }.getOrNull() else coroutineScope {
+                delay(TOOLTIP_DELAY_MILLIS / 2)
+                val asked = async { runCatching { documentation(resting.word) }.getOrNull() }
+                delay(TOOLTIP_DELAY_MILLIS - TOOLTIP_DELAY_MILLIS / 2)
+                asked.await()
+            }
+            if (words == null) return@LaunchedEffect
             shown = ProblemTip(words, resting.x, resting.y, onStripe = false, lineTop = resting.lineTop)
         }
     }

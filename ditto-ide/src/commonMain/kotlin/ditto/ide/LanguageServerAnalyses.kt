@@ -20,8 +20,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-/** How long the text rests before the counts of uses above its declarations are asked for again, in milliseconds. */
+/** How long after a document opens the counts of uses above its declarations are asked for, in milliseconds. */
 private const val COUNT_PAUSE_MILLIS = 400L
+
+/**
+ * How long an edited text rests before they are asked for again, in milliseconds: each count is a search of the workspace
+ * that rust-analyzer does not stop midway, and one under way as typing goes on holds the next completion up by half a
+ * second. The counts there are stay in sight meanwhile.
+ */
+private const val RECOUNT_PAUSE_MILLIS = 2_000L
 
 /** How long the caret rests before the uses of the name under it are asked for, in milliseconds. */
 private const val USES_PAUSE_MILLIS = 40L
@@ -134,9 +141,10 @@ class ServerDocumentAnalysis(
                             }
                             // The counts of uses above declarations, asked for once the text rests, and again as it says they changed.
                             val counting = launch {
+                                val opened = editor.revision
                                 kotlinx.coroutines.flow.combine(snapshotFlow { editor.revision }, server.loaded, server.lensesRefreshed) { revision, loaded, _ -> revision to loaded }.collectLatest { (revision, loaded) ->
                                     if (!loaded || document.readOnly) return@collectLatest
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(COUNT_PAUSE_MILLIS) }
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { delay(if (revision == opened) COUNT_PAUSE_MILLIS else RECOUNT_PAUSE_MILLIS) }
                                     val found = access.lenses(server, file) ?: return@collectLatest
                                     if (editor.revision != revision) return@collectLatest
                                     val buffer = editor.buffer

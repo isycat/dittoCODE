@@ -20,7 +20,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -235,6 +238,9 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
 
     // The ask under way for each file, replaced by the next as the text changes.
     private val asking = LockedMap<FilePath, Job>()
+
+    // How many completions are being answered: what nobody waits for is asked once they are ([completed]).
+    private val completing = MutableStateFlow(0)
     protected val scope = CoroutineScope(SupervisorJob() + ditto.ide.ioDispatcher)
 
     // What passed between it and the editor lately, each with its time from the start: said where a test of it fails.
@@ -444,6 +450,7 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
         asking.put(file, scope.launch {
             if (after > 0) delay(after)
             if (!started() || !pulls) return@launch
+            completed()
             val version = versions[file] ?: return@launch
             val answer = server.request("textDocument/diagnostic", buildJsonObject { put("textDocument", document(file)) }) as? JsonObject ?: return@launch
             if (versions[file] != version) return@launch
@@ -534,6 +541,19 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
         server?.notify("textDocument/didClose", buildJsonObject { put("textDocument", document(file)) })
     }
 
+    /**
+     * Waits until no completion is being answered. An edit has the counts, the colours, the hints, the uses at the caret and
+     * the bulb's actions all asked for again: asked beside a completion they share the server's threads with it, and the
+     * list the typist waits for comes later.
+     */
+    protected suspend fun completed() {
+        completing.first { it == 0 }
+    }
+
+    // Reads an answer into what the editor shows, away from the asker's thread: the interface asks, and a whole file's
+    // tokens or hints take longer to read than a frame lasts.
+    private suspend fun <T> decoded(read: () -> T): T = withContext(Dispatchers.Default) { read() }
+
     /** What it says of the name at [place]: its signature and documentation, as plain text; null where it says nothing. */
     suspend fun hover(file: FilePath, place: Place): String? {
         if (!started()) return null
@@ -570,7 +590,7 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
             putJsonObject("context") { put("includeDeclaration", declaration) }
         }
         val answer = server!!.request("textDocument/references", asked) as? JsonArray ?: return emptyList()
-        return spansOf(answer)
+        return decoded { spansOf(answer) }
     }
 
     private fun spansOf(items: JsonArray): List<Span> = items.mapNotNull { item ->
@@ -621,7 +641,7 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
             is JsonObject -> JsonArray(listOf(answer))
             else -> return emptyList()
         }
-        return spansOf(items)
+        return decoded { spansOf(items) }
     }
 
     /** [file]'s declarations as a tree (`textDocument/documentSymbol`), as VS Code's outline shows them. */
@@ -639,22 +659,24 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
                 (o["children"] as? JsonArray)?.mapNotNull(::of).orEmpty(),
             )
         }
-        return answer.mapNotNull(::of)
+        return decoded { answer.mapNotNull(::of) }
     }
 
     /** The project's declarations whose names match [query], as the server's own search finds them (`workspace/symbol`). */
     suspend fun symbols(query: String): List<Symbol> {
         if (!started()) return emptyList()
         val answer = server!!.request("workspace/symbol", buildJsonObject { put("query", query) }) as? JsonArray ?: return emptyList()
-        return answer.mapNotNull { item ->
-            val o = item as? JsonObject ?: return@mapNotNull null
-            val location = o["location"] as? JsonObject ?: return@mapNotNull null
-            val range = location["range"] as? JsonObject ?: return@mapNotNull null
-            val file = fileOf(location["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null
-            Symbol(
-                o["name"]?.jsonPrimitive?.content ?: return@mapNotNull null, o["kind"]?.jsonPrimitive?.intOrNull ?: 0,
-                (o["containerName"] as? JsonPrimitive)?.contentOrNull, file, LanguageServer.place(range["start"]!!),
-            )
+        return decoded {
+            answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val location = o["location"] as? JsonObject ?: return@mapNotNull null
+                val range = location["range"] as? JsonObject ?: return@mapNotNull null
+                val file = fileOf(location["uri"]?.jsonPrimitive?.content ?: return@mapNotNull null) ?: return@mapNotNull null
+                Symbol(
+                    o["name"]?.jsonPrimitive?.content ?: return@mapNotNull null, o["kind"]?.jsonPrimitive?.intOrNull ?: 0,
+                    (o["containerName"] as? JsonPrimitive)?.contentOrNull, file, LanguageServer.place(range["start"]!!),
+                )
+            }
         }
     }
 
@@ -719,13 +741,16 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
      */
     suspend fun uses(file: FilePath, place: Place): List<Use>? {
         if (!started()) return null
+        completed()
         val answer = server!!.request("textDocument/documentHighlight", at(file, place)) as? JsonArray
         note("uses ${file.name} $place: ${answer?.size ?: "none"}")
         if (answer == null) return null
-        return answer.mapNotNull { item ->
-            val o = item as? JsonObject ?: return@mapNotNull null
-            val range = o["range"]?.jsonObject ?: return@mapNotNull null
-            Use(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), (o["kind"] as? JsonPrimitive)?.intOrNull == 3)
+        return decoded {
+            answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val range = o["range"]?.jsonObject ?: return@mapNotNull null
+                Use(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), (o["kind"] as? JsonPrimitive)?.intOrNull == 3)
+            }
         }
     }
 
@@ -740,18 +765,21 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
             put("textDocument", document(file))
             putJsonObject("range") { put("start", LanguageServer.position(from)); put("end", LanguageServer.position(to)) }
         }
+        completed()
         val answer = server!!.request("textDocument/inlayHint", asked) as? JsonArray ?: return null
-        return answer.mapNotNull { item ->
-            val o = item as? JsonObject ?: return@mapNotNull null
-            val kind = (o["kind"] as? JsonPrimitive)?.intOrNull
-            if (kind != 1 && kind != 2) return@mapNotNull null
-            val label = when (val l = o["label"]) {
-                is JsonPrimitive -> l.content
-                is JsonArray -> l.joinToString("") { (it as? JsonObject)?.get("value")?.jsonPrimitive?.contentOrNull.orEmpty() }
-                else -> return@mapNotNull null
-            }.trim()
-            if (kind == 1) Hint(LanguageServer.place(o["position"]!!), if (label.startsWith(":")) label else ": $label", type = true)
-            else Hint(LanguageServer.place(o["position"]!!), if (label.endsWith(":")) label else "$label:")
+        return decoded {
+            answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                val kind = (o["kind"] as? JsonPrimitive)?.intOrNull
+                if (kind != 1 && kind != 2) return@mapNotNull null
+                val label = when (val l = o["label"]) {
+                    is JsonPrimitive -> l.content
+                    is JsonArray -> l.joinToString("") { (it as? JsonObject)?.get("value")?.jsonPrimitive?.contentOrNull.orEmpty() }
+                    else -> return@mapNotNull null
+                }.trim()
+                if (kind == 1) Hint(LanguageServer.place(o["position"]!!), if (label.startsWith(":")) label else ": $label", type = true)
+                else Hint(LanguageServer.place(o["position"]!!), if (label.endsWith(":")) label else "$label:")
+            }
         }
     }
 
@@ -769,15 +797,18 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
                 if (only != null) putJsonArray("only") { for (kind in only) add(kind) }
             }
         }
+        completed()
         val answer = server!!.request("textDocument/codeAction", asked) as? JsonArray
         note("code actions ${file.name} $from: ${answer?.size ?: "none"}")
         if (answer == null) return emptyList()
-        return answer.mapNotNull { item ->
-            val o = item as? JsonObject ?: return@mapNotNull null
-            // A bare command (not an action with edits) is for the editor of the extension that runs it.
-            if (o["command"] is JsonPrimitive) return@mapNotNull null
-            val title = o["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            CodeAction(title, o["kind"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["isPreferred"]?.jsonPrimitive?.booleanOrNull == true, o)
+        return decoded {
+            answer.mapNotNull { item ->
+                val o = item as? JsonObject ?: return@mapNotNull null
+                // A bare command (not an action with edits) is for the editor of the extension that runs it.
+                if (o["command"] is JsonPrimitive) return@mapNotNull null
+                val title = o["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                CodeAction(title, o["kind"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["isPreferred"]?.jsonPrimitive?.booleanOrNull == true, o)
+            }
         }
     }
 
@@ -801,10 +832,16 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
      */
     suspend fun semanticTokens(file: FilePath): List<IntArray?>? {
         if (!started() || semanticTypes.isEmpty()) return null
+        completed()
         val answer = server!!.request("textDocument/semanticTokens/full", buildJsonObject { put("textDocument", document(file)) }) as? JsonObject
-        val data = (answer?.get("data") as? JsonArray)?.map { (it as JsonPrimitive).int }
+        val data = answer?.get("data") as? JsonArray
         note("semantic tokens ${file.name} v${versions[file]}: ${data?.let { it.size / 5 } ?: "none"}")
-        if (data == null) return null
+        return data?.let { decoded { tokenLines(it) } }
+    }
+
+    // Semantic tokens as the protocol packs them, five numbers for each, by line as [semanticTokens] gives them.
+    private fun tokenLines(packed: JsonArray): List<IntArray?> {
+        val data = packed.map { (it as JsonPrimitive).int }
         val lines = ArrayList<ArrayList<Int>?>()
         var line = 0
         var start = 0
@@ -831,12 +868,18 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
     /** What it offers to complete at [place], in its own order. */
     suspend fun completion(file: FilePath, place: Place): List<Completion> {
         if (!started()) return emptyList()
-        val items = when (val answer = server!!.request("textDocument/completion", at(file, place)) ?: return emptyList()) {
+        completing.update { it + 1 }
+        val given = try {
+            server!!.request("textDocument/completion", at(file, place))
+        } finally {
+            completing.update { it - 1 }
+        }
+        val items = when (val answer = given ?: return emptyList()) {
             is JsonArray -> answer
             is JsonObject -> answer["items"]?.jsonArray ?: return emptyList()
             else -> return emptyList()
         }
-        return items.map { completionOf(it.jsonObject) }.sortedBy { it.sortText }
+        return decoded { items.map { completionOf(it.jsonObject) }.sortedBy { it.sortText } }
     }
 
     /**

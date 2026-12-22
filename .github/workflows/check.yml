@@ -50,7 +50,13 @@ jobs:
               env:
                   TEMP: ${{ runner.temp }}
                   TMP: ${{ runner.temp }}
-              run: ./gradlew ${{ inputs.tasks }} -Pditto.system=${{ inputs.system }} --continue
+              # A Linux runner out of memory only says it was shut down: its last lines tell how much there was, and who had it.
+              run: |
+                  if [ "$RUNNER_OS" = Linux ]; then
+                      trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+                      while sleep 15; do free -m | awk 'NR == 2 && $7 < 4000 { print "memory left: " $7 " MB"; system("ps -eo rss,comm,args --sort=-rss | head -7 | cut -c1-150") }'; done &
+                  fi
+                  ./gradlew ${{ inputs.tasks }} -Pditto.system=${{ inputs.system }} --continue
 
             # What a person installs: this commit's program for Windows, to take once the whole run has passed.
             - name: The Windows program's commit and SHA-256
@@ -77,7 +83,7 @@ jobs:
             - name: Failed tests' output
               if: failure()
               shell: bash
-              run: shopt -s nullglob; for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; find . -path '*/build/crashes/*' 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200 || true
+              run: shopt -s nullglob; for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<failure/,/<\/failure>/p' "$f" | head -100; sed -n '/<system-out>/,$p' "$f" | head -400; done; find . -path '*/build/crashes/*' 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200 || true
 
             - name: Test reports
               if: failure()

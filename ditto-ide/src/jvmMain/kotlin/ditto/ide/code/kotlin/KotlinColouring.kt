@@ -288,6 +288,13 @@ object KotlinColouring {
     /** How many colourings wait for the analysis' thread: usages being counted stop for them. */
     private val colouringWaits = java.util.concurrent.atomic.AtomicInteger()
 
+    /** How many colourings wait or are at work: Gradle's run for a build waits for them ([ditto.ide.gradle.GradleBuilds.analysing]). */
+    private val colourings = java.util.concurrent.atomic.AtomicInteger()
+
+    init {
+        ditto.ide.gradle.GradleBuilds.analysing = { colourings.get() > 0 }
+    }
+
     /** The file whose colouring waited last. */
     @Volatile
     private var waiting: Path? = null
@@ -314,6 +321,7 @@ object KotlinColouring {
         // Usages being counted give way to it ([usageCounts]).
         waiting = target
         colouringWaits.incrementAndGet()
+        colourings.incrementAndGet()
         var started = false
         val colouring = try {
             withContext(dispatcher) {
@@ -322,6 +330,7 @@ object KotlinColouring {
                 colour(document, file, text, sourceDirectory, open, stop = { !isActive })
             }
         } finally {
+            colourings.decrementAndGet()
             // Cancelled before it ran, it waits no longer.
             if (!started) colouringWaits.decrementAndGet()
         }
