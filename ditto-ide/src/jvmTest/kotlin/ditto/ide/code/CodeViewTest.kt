@@ -273,17 +273,40 @@ class CodeViewTest {
             val word = scene.layout.caretRect(Place(150, 15))
             assertTrue(word.top in 0f..300f, "the problem in sight")
             // On the name the highlighter underlines: its words, under the line, once the pointer has rested there for
-            // IntelliJ's tooltip delay, and not before (a tip is laid out only in a frame after it is due).
+            // the tooltip delay, and not before (a tip is laid out only in a frame after it is due).
             val rested = scene.time
             scene.move(word.left, word.center.y)
             scene.render()
             assertEquals(problem.message, view.problemTip?.text)
-            assertEquals(null, view.tipShownAt, "not before IntelliJ's tooltip delay")
+            assertEquals(null, view.tipShownAt, "not before the tooltip delay")
             scene.renderUntil("the problem's words under its line") { view.tipShownAt != null }
-            assertTrue(scene.time - rested >= 500_000_000, "after the delay")
+            assertTrue(scene.time - rested >= 300_000_000, "after the delay")
             val below = assertNotNull(view.tipShownAt)
             assertEquals(word.bottom, below.top)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("problem-tip-code.png")) }
+        }
+    }
+
+    @Test
+    fun aNamesDocumentationIsAskedForHalfwayThroughTheRestAndShowsAsItEnds() {
+        val editor = CodeEditor("val name = 1", ditto.ide.code.languages.KotlinLanguage)
+        lateinit var layout: CodeLayoutInfo
+        lateinit var scene: CodeScene
+        var asked = -1L
+        // An answer that takes 100 ms, as a slow language server's: within the second half of the rest.
+        val answer: suspend (Place) -> String? = { asked = scene.time; kotlinx.coroutines.delay(100); "the name" }
+        scene = CodeScene(editor, width = 700, height = 300, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, documentation = answer) { layout = it }
+        })
+        scene.use {
+            scene.render()
+            val view = layout as CodeViewState
+            val word = layout.caretRect(Place(0, 5))
+            val rested = scene.time
+            scene.move(word.left, word.center.y)
+            scene.renderUntil("the name's documentation") { view.tipShownAt != null }
+            assertTrue(asked - rested in 150_000_000L..200_000_000L, "asked halfway through the rest: ${(asked - rested) / 1_000_000} ms")
+            assertTrue(scene.time - rested in 300_000_000L..360_000_000L, "shown as the rest ends: ${(scene.time - rested) / 1_000_000} ms")
         }
     }
 
