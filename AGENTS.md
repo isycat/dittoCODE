@@ -83,6 +83,6 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 ## Backlog
 
-- The backlog is on dittoSPACE, project `dittocode`: every task is an item there (docs/backlog.md is the old one,
-  frozen). Work only on a task you were given; keep its item current as it happens (state, `thread`, a log comment
+- The backlog is on dittoSPACE, project `dittocode`: every task is an item there, and nowhere else.
+  Work only on a task you were given; keep its item current as it happens (state, `thread`, a log comment
   for each step, `delivery` pushed/built/installed with the commit). New feedback becomes an item.
