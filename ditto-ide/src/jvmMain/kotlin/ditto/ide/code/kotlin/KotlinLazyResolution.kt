@@ -133,12 +133,13 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
     /**
      * Resolves the bodies of [file]'s members (functions, properties, constructors, initializers, of the file and its
      * classes) that [wanted] says, not yet resolved: enough to find what those use, never to check the file, whose control
-     * flow is made of all its bodies in one pass ([isInParts]). False where it says none of them.
+     * flow is made of all its bodies in one pass ([isInParts]). False where it says none of them. [stop], asked before each,
+     * ends it with a [java.util.concurrent.CancellationException]: those resolved by then stay so.
      */
-    fun resolveBodiesOf(file: FirFile, wanted: (FirDeclaration) -> Boolean): Boolean {
+    fun resolveBodiesOf(file: FirFile, stop: () -> Boolean = { false }, wanted: (FirDeclaration) -> Boolean): Boolean {
         val found = membersOf(file).filterTo(identitySet(), wanted)
         val any = found.isNotEmpty() || file.declarations.any { it is FirScript }
-        if (any && file !in resolved) resolveBodies(file, found)
+        if (any && file !in resolved) resolveBodies(file, found, stop)
         return any
     }
 
@@ -157,7 +158,7 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
     }
 
     /** Resolves the bodies of [file]'s members in [wanted] not yet resolved; where null, or in a script, whose statements are resolved in their order, all. */
-    private fun resolveBodies(file: FirFile, wanted: Set<FirDeclaration>?) {
+    private fun resolveBodies(file: FirFile, wanted: Set<FirDeclaration>?, stop: () -> Boolean = { false }) {
         val all = wanted == null || file.declarations.any { it is FirScript }
         val (before, left) = membersOf(file).partition { it in members }
         val (resolving, others) = left.partition { all || it in wanted!! }
@@ -165,35 +166,48 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
         if (all) {
             if (typed.add(file)) types(file)
         } else for (member in resolving) if (member is FirCallableDeclaration) type(member)
-        val transformer = Bodies(identitySet<FirDeclaration>().apply { addAll(before); addAll(others) }, controlFlow = all)
+        val transformer = Bodies(identitySet<FirDeclaration>().apply { addAll(before); addAll(others) }, controlFlow = all, stop = if (all) null else stop)
         withFileAnalysisExceptionWrapping(file) { file.transform<FirFile, ResolutionMode>(transformer, ResolutionMode.ContextIndependent) }
-        members += resolving
+        members += resolving.filter { it !in transformer.left }
         if (all) resolved += file
         if (!all || before.isNotEmpty()) inParts += file
+        if (transformer.left.isNotEmpty()) throw java.util.concurrent.CancellationException("the analysis was stopped")
     }
 
-    /** Resolves a file's bodies but those of the members [skipped], as the compiler's body phase resolves a file. */
-    private inner class Bodies(private val skipped: Set<FirDeclaration>, private val controlFlow: Boolean) :
+    /** Resolves a file's bodies but those of the members [skipped], as the compiler's body phase resolves a file; once [stop] says so, no further one of its members: those are [left]. */
+    private inner class Bodies(private val skipped: Set<FirDeclaration>, private val controlFlow: Boolean, private val stop: (() -> Boolean)?) :
         FirBodyResolveTransformer(session, FirResolvePhase.BODY_RESOLVE, implicitTypeOnly = false, scopeSession, calculator) {
         override val buildCfgForFiles: Boolean get() = controlFlow
 
+        val left = identitySet<FirDeclaration>()
+
+        // How many of the members' bodies it is in: what is declared in one is resolved with it.
+        private var depth = 0
+
+        private inline fun <T : FirDeclaration> member(member: T, resolve: () -> T): T {
+            if (member in skipped) return member
+            if (depth == 0 && stop != null && (left.isNotEmpty() || stop())) return member.also { left += it }
+            depth++
+            try { return resolve() } finally { depth-- }
+        }
+
         override fun transformNamedFunction(namedFunction: FirNamedFunction, data: ResolutionMode) =
-            if (namedFunction in skipped) namedFunction else super.transformNamedFunction(namedFunction, data)
+            member(namedFunction) { super.transformNamedFunction(namedFunction, data) }
 
         override fun transformProperty(property: FirProperty, data: ResolutionMode) =
-            if (property in skipped) property else super.transformProperty(property, data)
+            member(property) { super.transformProperty(property, data) }
 
         override fun transformField(field: FirField, data: ResolutionMode) =
-            if (field in skipped) field else super.transformField(field, data)
+            member(field) { super.transformField(field, data) }
 
         override fun transformConstructor(constructor: FirConstructor, data: ResolutionMode) =
-            if (constructor in skipped) constructor else super.transformConstructor(constructor, data)
+            member(constructor) { super.transformConstructor(constructor, data) }
 
         override fun transformAnonymousInitializer(anonymousInitializer: FirAnonymousInitializer, data: ResolutionMode) =
-            if (anonymousInitializer in skipped) anonymousInitializer else super.transformAnonymousInitializer(anonymousInitializer, data)
+            member(anonymousInitializer) { super.transformAnonymousInitializer(anonymousInitializer, data) }
 
         override fun transformEnumEntry(enumEntry: FirEnumEntry, data: ResolutionMode) =
-            if (enumEntry in skipped) enumEntry else super.transformEnumEntry(enumEntry, data)
+            member(enumEntry) { super.transformEnumEntry(enumEntry, data) }
     }
 
     override fun startResolvingPhase(phase: FirResolvePhase) {}

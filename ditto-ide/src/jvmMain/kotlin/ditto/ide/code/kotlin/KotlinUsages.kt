@@ -8,6 +8,9 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiRecursiveElementWalkingVisitor
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.containingClassLookupTag
 import org.jetbrains.kotlin.fir.originalForSubstitutionOverride
+import org.jetbrains.kotlin.fir.FirSession
+import org.jetbrains.kotlin.fir.moduleData
+import org.jetbrains.kotlin.fir.resolve.ScopeSession
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.resolve.toClassSymbol
 import org.jetbrains.kotlin.fir.resolve.lookupSuperTypes
@@ -123,11 +126,11 @@ object KotlinUsages {
      * transitively, as IntelliJ renames a member together with its overrides.
      */
     private fun withOverrides(module: List<KotlinAnalysis.Resolved?>, targets: Set<FirBasedSymbol<*>>): Set<FirBasedSymbol<*>> {
-        val first = module.firstNotNullOfOrNull { it } ?: return targets
         if (targets.none { it is FirCallableSymbol<*> }) return targets
         val members = module.filterNotNull().flatMap { it.declarations.values.flatten() }.filterIsInstance<FirCallableSymbol<*>>()
             .filter { it.callableId?.classId != null && (it is FirNamedFunctionSymbol || it is FirPropertySymbol) }.distinct()
-        val overridden = members.associateWith { member -> overriddenOf(first, member) }
+        val scopes = java.util.IdentityHashMap<FirSession, ScopeSession>()
+        val overridden = members.associateWith { member -> overriddenOf(member, member.moduleData.session, scopes.getOrPut(member.moduleData.session, ::ScopeSession)) }
         val out = LinkedHashSet(targets)
         do {
             val before = out.size
@@ -142,10 +145,18 @@ object KotlinUsages {
     }
 
     /** What [member] overrides, transitively, as their own declarations. */
+    internal fun overriddenOf(resolved: KotlinAnalysis.Resolved, member: FirCallableSymbol<*>): List<FirBasedSymbol<*>> =
+        overriddenOf(member, resolved.session, resolved.scopeSession)
+
+    /**
+     * What [member] overrides, as [session] sees it. A search through the code of several modules gives each member's own
+     * session and [scopes] of the search's: a session and its scopes keep the classes they were asked of, and so the
+     * modules those are in, as long as they are kept.
+     */
     @OptIn(org.jetbrains.kotlin.fir.scopes.ScopeFunctionRequiresPrewarm::class)
-    internal fun overriddenOf(resolved: KotlinAnalysis.Resolved, member: FirCallableSymbol<*>): List<FirBasedSymbol<*>> {
-        val owner = member.containingClassLookupTag()?.toClassSymbol(resolved.session) ?: return emptyList()
-        val scope = owner.unsubstitutedScope(resolved.session, resolved.scopeSession, false, FirResolvePhase.STATUS)
+    private fun overriddenOf(member: FirCallableSymbol<*>, session: FirSession, scopes: ScopeSession): List<FirBasedSymbol<*>> {
+        val owner = member.containingClassLookupTag()?.toClassSymbol(session) ?: return emptyList()
+        val scope = owner.unsubstitutedScope(session, scopes, false, FirResolvePhase.STATUS)
         val out = ArrayList<FirBasedSymbol<*>>()
         when (member) {
             // The scope is asked for the name first, which readies what it overrides.
@@ -174,15 +185,15 @@ object KotlinUsages {
         val classes = targets.filterIsInstance<FirClassSymbol<*>>().map { it.classId }.toSet()
         val members = targets.filterIsInstance<FirCallableSymbol<*>>().filter { it is FirNamedFunctionSymbol || it is FirPropertySymbol }
         if (classes.isEmpty() && members.isEmpty()) return emptyList()
-        val first = module.first()
         val found = LinkedHashSet<FirBasedSymbol<*>>()
+        val scopes = java.util.IdentityHashMap<FirSession, ScopeSession>()
         for (symbol in module.flatMap { it.declarations.values.flatten() }.distinct()) {
             when {
                 symbol is FirClassSymbol<*> && classes.isNotEmpty() && symbol.classKind != ClassKind.INTERFACE && symbol.classId !in classes ->
-                    if (lookupSuperTypes(symbol, lookupInterfaces = true, deep = true, useSiteSession = first.session).any { it.lookupTag.classId in classes }) found += symbol
+                    if (lookupSuperTypes(symbol, lookupInterfaces = true, deep = true, useSiteSession = symbol.moduleData.session).any { it.lookupTag.classId in classes }) found += symbol
                 symbol is FirCallableSymbol<*> && members.isNotEmpty() && symbol !in members && symbol.callableId?.classId != null &&
                     (symbol is FirNamedFunctionSymbol || symbol is FirPropertySymbol) && symbol.rawStatus.modality != Modality.ABSTRACT ->
-                    if (overriddenOf(first, symbol).any { base -> base in members || members.any { it.callableId == (base as? FirCallableSymbol<*>)?.callableId } }) found += symbol
+                    if (overriddenOf(symbol, symbol.moduleData.session, scopes.getOrPut(symbol.moduleData.session, ::ScopeSession)).any { base -> base in members || members.any { it.callableId == (base as? FirCallableSymbol<*>)?.callableId } }) found += symbol
             }
         }
         return declared(module, found)
@@ -300,8 +311,12 @@ object KotlinUsages {
     }
 
     /** Whether code outside its file can use [declaration]: it is not private, nor in a private class. */
-    internal fun isSeenOutside(declaration: KtNamedDeclaration): Boolean =
-        generateSequence<PsiElement>(declaration) { it.parent }.filterIsInstance<KtNamedDeclaration>().none { it.hasModifier(KtTokens.PRIVATE_KEYWORD) }
+    internal fun isSeenOutside(declaration: KtNamedDeclaration): Boolean = !isWithin(declaration, KtTokens.PRIVATE_KEYWORD)
+
+    /** Whether [declaration] is declared with [visibility], or is in a class that is; a property a constructor declares has its own, not the constructor's. */
+    internal fun isWithin(declaration: KtNamedDeclaration, visibility: org.jetbrains.kotlin.lexer.KtModifierKeywordToken): Boolean =
+        generateSequence<PsiElement>(declaration) { it.parent }.filterIsInstance<KtNamedDeclaration>()
+            .any { (it === declaration || it !is org.jetbrains.kotlin.psi.KtConstructor<*>) && it.hasModifier(visibility) }
 
     /**
      * What code that uses one of [targets] mentions; with [overrides], or a member overriding or overridden by one of them,

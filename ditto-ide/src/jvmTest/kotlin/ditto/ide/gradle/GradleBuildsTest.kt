@@ -453,6 +453,14 @@ class GradleBuildsTest {
             assertEquals(8, uses.byFile.size, uses.byFile.toString())
             for ((file, ranges) in uses.byFile) for (range in ranges) assertEquals("Affection", uses.texts.getValue(file).substring(range), file.toString())
         }
+
+        // What overrides the same in modules that use the declaring one is a use of it too: a rename of one renames all.
+        write("shared/src/commonMain/kotlin/demo/shared/Mood.kt", "package demo.shared\n\ninterface Mood { val mood: Int }\n")
+        val calm = write("core/src/commonMain/kotlin/demo/core/Calm.kt", "package demo.core\n\nclass Calm : demo.shared.Mood { override val mood = 0 }\n").toRealPath()
+        write("app/src/main/kotlin/demo/app/Loud.kt", "package demo.app\n\nclass Loud : demo.shared.Mood { override val mood = 1 }\n")
+        val overriding = calm.toFile().readText()
+        val moods = assertNotNull(runBlocking { KotlinColouring.uses(calm, overriding, overriding.indexOf("mood ="), root, emptyMap()) })
+        assertEquals(setOf("Mood.kt", "Calm.kt", "Loud.kt"), moods.byFile.keys.mapTo(HashSet()) { it.fileName.toString() })
     }
 
     /**
