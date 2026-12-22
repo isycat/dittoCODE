@@ -58,8 +58,8 @@ object JsonChecks {
         return found
     }
 
-    /** Nesting no real file reaches; reading deeper would overflow the thread's stack. */
-    private const val MAX_DEPTH = 1000
+    /** Nesting no real file reaches; reading deeper could overflow the thread's stack, natively 512 KB on macOS, which 650 levels fill. */
+    private const val MAX_DEPTH = 256
 
     private class TooDeep : RuntimeException()
 
