@@ -3,7 +3,9 @@ package ditto.ide
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
 import ditto.ide.code.CodeEditor
+import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.CodeStripe
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
@@ -39,25 +41,38 @@ internal class KotlinQueries(
         analyses.parameterInfo(file, editor.text, editor.buffer.offsetOf(place), sources, documents.openKotlinTexts())
     }
 
+    /** Where the text is drawn, once it shows. */
+    var layout: CodeLayoutInfo? = null
+
+    /** What of the text shows, by its offsets: from the first line's start to the last one's end. */
+    private fun shown(): IntRange? {
+        val layout = layout?.takeIf { it.visibleHeight > 0f && it.visibleHeight < Float.MAX_VALUE } ?: return null
+        val last = layout.placeAt(Offset(0f, layout.visibleHeight)).line
+        return editor.buffer.offsetOf(Place(layout.placeAt(Offset.Zero).line, 0))..editor.buffer.offsetOf(editor.buffer.clamp(Place(last + 1, 0)))
+    }
+
     /** Follows the text, the caret and the analysis; [listing] is whether a refactoring's list stands for the marks now. */
     @Composable
     fun Run(listing: () -> Boolean) {
         // The usages of the file's declarations across the module, counted once the text and its colours have settled,
         // as IntelliJ's code vision counts them: giving way to colouring, the counts given last kept in place meanwhile.
+        // Those in sight first, as the rest of a large file's can take many times as long.
         if (!document.readOnly) LaunchedEffect(editor, document.file) {
             snapshotFlow { editor.revision to KotlinFollow.analysed }.collectLatest { (revision, _) ->
                 delay(KotlinFollow.PAUSE_MILLIS)
                 val text = editor.text
-                val counted = try {
-                    analyses.usageCounts(file, text, sources, documents.openKotlinTexts())
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    documents.log.warning("Counting the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})")
-                    null
-                } ?: return@collectLatest
-                if (editor.revision != revision) return@collectLatest
-                marks.visions = kotlinVisions(editor, counted)
+                for (within in listOfNotNull(shown()) + null) {
+                    val counted = try {
+                        analyses.usageCounts(file, text, sources, documents.openKotlinTexts(), within)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        documents.log.warning("Counting the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})")
+                        null
+                    } ?: return@collectLatest
+                    if (editor.revision != revision) return@collectLatest
+                    marks.visions = kotlinVisions(editor, counted, besides = marks.visions.takeIf { within != null })
+                }
             }
         }
         // The uses of the name at the caret, read and written, from the last analysis of the text as it is, with a tick

@@ -324,4 +324,76 @@ class KotlinUsageCountsTest {
             directory.toFile().deleteRecursively()
         }
     }
+
+    private val seen = """
+        package game.shapes
+
+        class Dot(val x: Int) {
+            override fun equals(other: Any?) = other is Dot && other.x == x
+            override fun hashCode() = x
+            fun shown() = hidden()
+            private fun hidden() = "dot"
+        }
+
+        fun made() = Dot(1)
+        operator fun Dot.plus(other: Dot) = Dot(x + other.x)
+        private fun kept() = made()
+        val first = kept()
+        fun unused() = 0
+    """.trimIndent() + "\n"
+
+    // Each names what it uses in another way.
+    private val seers = mapOf(
+        "Same.kt" to "package game.shapes\n\nfun same() = made().shown()\n",
+        "Each.kt" to "package game.each\n\nimport game.shapes.made\nimport game.shapes.plus\n\nfun each() = (made() + made()).shown()\n",
+        "Whole.kt" to "package game.whole\n\nimport game.shapes.*\n\nfun whole() = first.shown() == made().shown()\n",
+        "Renamed.kt" to "package game.renamed\n\nimport game.shapes.made as built\nimport game.shapes.Dot as Spot\n\nfun renamed(): Spot = built()\nfun again() = renamed().shown()\n",
+        "Written.kt" to "package game.written\n\nfun written() = game.shapes.made().shown()\n",
+        "Alias.kt" to "package game.alias\n\ntypealias Place = game.shapes.Dot\n\nfun place(of: Place) = of.shown()\n",
+        "Aliased.kt" to "package game.aliased\n\nimport game.alias.Place\n\nfun placed(all: List<Place>) = all.map { it.shown() }\n",
+        // Names of its own, the same.
+        "Other.kt" to "package game.other\n\nfun made() = 1\nval first = made()\nprivate fun kept() = made() == first\nfun unused() = kept()\n",
+    )
+
+    /** A file's own declarations are looked for where they can be seen: every way to name them is found, as when every body is read. */
+    @Test
+    fun usesAreFoundHoweverTheirFileNamesThem() {
+        val directory = Files.createTempDirectory("usage-seen")
+        try {
+            for ((name, text) in seers) Files.writeString(directory.resolve(name), text)
+            val file = Files.writeString(directory.resolve("Dot.kt"), seen)
+            val counted = counted(file, seen, directory).map { it.name to it.count }
+            val sources = (mapOf("Dot.kt" to seen) + seers).map { (name, text) -> ditto.ide.code.kotlin.KotlinAnalysis.Source(name, text) }
+            val all = ditto.ide.code.kotlin.KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
+                ditto.ide.code.kotlin.KotlinUsages.counts(analysis.analyseModule(sources), 0).map { it.name to it.count }
+            }
+            assertEquals(all, counted, "the counts are those of every body read")
+            val byName = counted.associate { (name, count) -> Regex("""\w+""").find(seen, name)!!.value to count }
+            assertEquals(mapOf("shown" to 8, "kept" to 1, "hidden" to 1, "unused" to 0), byName.filterKeys { it in setOf("shown", "kept", "hidden", "unused") })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    /** Asked for a part of the file, as the window shows one, its counts are the whole file's, and those of what only the file can use come with them. */
+    @Test
+    fun thePartAskedForIsCountedAsTheWholeFile() {
+        val directory = Files.createTempDirectory("usage-part")
+        try {
+            for ((name, text) in seers) Files.writeString(directory.resolve(name), text)
+            val file = Files.writeString(directory.resolve("Dot.kt"), seen)
+            val shown = seen.indexOf("fun made")..seen.indexOf("private fun kept")
+            val part = runBlocking {
+                var part: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+                while (part == null) part = KotlinColouring.usageCounts(file, seen, directory, emptyMap(), shown)
+                part.associate { it.name to it.count }
+            }
+            val names = part.keys.map { Regex("""\w+""").find(seen, it)!!.value }
+            assertEquals(listOf("hidden", "made", "plus", "kept"), names)
+            val all = counted(file, seen, directory).associate { it.name to it.count }
+            assertEquals(all.filterKeys { it in part }, part)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
 }

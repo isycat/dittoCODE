@@ -799,7 +799,7 @@ object KotlinColouring {
                 if (sourceSetOf(path)?.id != sourceSetOf(target)?.id) return@withContext uses(path, seen[other].text, at, sourceDirectory, open + (target to text), exact, conventions)
             }
             val mentions = KotlinUsages.mentionsOf(named, overrides = !exact)
-            val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = { mentions?.mayBeIn(it) != false })
+            val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = { name, code -> mentions?.mayBeIn(name, code) != false })
             val sources = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others
             // What its own source set declares, no project it uses can use; a declaration there it overrides, one can.
             fun mayUse(source: Int) = !exact || declaration == null ||
@@ -875,11 +875,13 @@ object KotlinColouring {
      * The declarations of [file] holding [text] that IntelliJ counts the usages of, each with its count across the
      * module, as Find Usages of it alone ([uses] with exact) lists them ([KotlinUsages.counts]). Only the module's bodies
      * that mention one of them are resolved ([KotlinMentions]), as IntelliJ's word index finds where a name may be used.
+     * With [within], only of those named there, and of those that code outside the file cannot use, which need nothing
+     * more: what the window shows, before the rest of a large file.
      * It gives way to colouring: null where a colouring came to wait for the analysis' thread, or it was cancelled,
      * before it was done; and while the build's model is awaited, without which neither the code that can use the file nor
      * its libraries are known: a count then would be wrong.
      */
-    suspend fun usageCounts(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<KotlinUsageCount>? =
+    suspend fun usageCounts(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, within: IntRange? = null): List<KotlinUsageCount>? =
         withContext(dispatcher) {
             val job = coroutineContext[kotlinx.coroutines.Job]
             val target = file.toAbsolutePath().normalize()
@@ -888,27 +890,35 @@ object KotlinColouring {
             val analysis = analysisFor(target, others)
             val source = KotlinAnalysis.Source(target.fileName.toString(), text)
             val parsed = analysis.parse(source.name, text)
-            if (KotlinUsages.counted(parsed).isEmpty()) return@withContext emptyList()
-            val mentions = KotlinUsages.countedMentions(parsed)
+            val declarations = KotlinUsages.counted(parsed).ifEmpty { return@withContext emptyList() }
+            val outside = BooleanArray(declarations.size) { KotlinUsages.isSeenOutside(declarations[it]) }
+            val asked = BooleanArray(declarations.size) { outside[it] && (within == null || declarations[it].nameIdentifier!!.textRange.startOffset in within) }
             val stop = { job?.isActive == false || colouringWaits.get() > 0 }
             try {
                 // Only the module's own code, and the multiplatform code it gives the `actual`s of, can use its declarations:
                 // the projects it uses and its friends cannot, so their bodies are not resolved.
                 val sources = listOf(source) + others
+                val mentions = KotlinUsages.countedMentions(parsed, asked::get)
                 val module = analysis.analyseMentions(sources, mentions, within = { i -> sources[i].module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON } }, stop = stop)
                 val own = KotlinUsages.counts(module, 0)
-                val beyond = if (mentions == null) null else countedBeyond(target, source, sources, analysis, mentions, sourceDirectory, open, stop)
-                (if (beyond == null) own else own.mapIndexed { i, count -> KotlinUsageCount(count.start, count.name, count.count + beyond[i]) }).also { counts ->
+                val beyond = if (mentions == null) null else countedBeyond(target, source, parsed, asked, sources, analysis, sourceDirectory, open, stop)
+                val counts = own.indices.filter { asked[it] || !outside[it] }.map { i -> own[i].let { KotlinUsageCount(it.start, it.name, it.count + (beyond?.get(i) ?: 0)) } }
+                if (within == null) {
+                    analysis.releaseDependents()
                     if (!awaitsModel(target)) runCatching { keep(target, text) { kept -> kept?.let { KotlinStored(it.lines, it.hints, counts) } } }
                 }
+                counts
             } catch (stopped: java.util.concurrent.CancellationException) {
                 if (job?.isActive == false) throw stopped
                 null
             }
         }
 
-    /** Uses of a file's counted declarations in the source sets of a platform that use its own, each declaration's in order, and [from] what they were counted. */
-    private class Beyond(val from: List<String>, val counts: IntArray)
+    /**
+     * Uses of a file's counted declarations in the source sets of a platform that use its own, each declaration's in
+     * order, null for one not counted yet, and [from] what they were counted.
+     */
+    private class Beyond(val from: List<String>, val counts: Array<Int?>)
 
     // Those of the files last counted, by platform. On the analysis' thread.
     private val beyond = object : LinkedHashMap<Pair<Path, ditto.ide.gradle.GradleModel.Platform>, Beyond>(8, 0.75f, true) {
@@ -919,35 +929,45 @@ object KotlinColouring {
     private const val MOST_COUNTED = 64
 
     /**
-     * How often each counted declaration of [source] ([target]'s, analysed with [sources] by [analysis]) is used in the
-     * source sets that use its own: those of its platform, then a common set's of each other. Counted again only where
-     * their code changed, or what the set's files declare did: resolving the code of every project that uses a file's takes
-     * many times what its own takes, and an edit in a function's body, as most are, changes none of it.
+     * How often each of [source]'s counted declarations that is [asked] for ([target]'s, parsed as [parsed], analysed with
+     * [sources] by [analysis]) is used in the source sets that use its own: those of its platform, then a common set's of
+     * each other. Counted again only where their code changed, or what the set's files declare did: resolving the code of
+     * every project that uses a file's takes many times what its own takes, and an edit in a function's body, as most are,
+     * changes none of it.
      */
     private fun countedBeyond(
-        target: Path, source: KotlinAnalysis.Source, sources: List<KotlinAnalysis.Source>, analysis: KotlinAnalysis, mentions: KotlinMentions,
+        target: Path, source: KotlinAnalysis.Source, parsed: org.jetbrains.kotlin.psi.KtFile, asked: BooleanArray, sources: List<KotlinAnalysis.Source>, analysis: KotlinAnalysis,
         sourceDirectory: Path?, open: Map<Path, String>, stop: () -> Boolean,
     ): IntArray? {
         val set = sourceSetOf(target) ?: return null
         val model = ditto.ide.gradle.GradleBuilds.modelOf(target) ?: return null
-        val declared by lazy { sources.map { if (it.module == null) analysis.declaredText(it) else it.text } }
-        fun counted(seen: ditto.ide.gradle.GradleModel.SourceSet): IntArray? {
-            val (all, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = mentions::mayBeIn, set = seen)
-            val uses = usesOwn(all, paths, seen)
-            if (true !in uses) return null
-            val with = listOf(source) + all
-            val from = declared + with.filterIndexed { i, _ -> uses[i] }.map { it.text }
-            beyond[target to seen.platform]?.takeIf { it.from == from }?.let { return it.counts }
-            fun count(by: KotlinAnalysis) = KotlinUsages.counts(by.analyseMentions(with, mentions, within = uses::get, stop = stop), 0, uses::get).map { it.count }.toIntArray()
-            // Another platform's compiler is made for the count alone: the file's own stays as it is, with what it keeps.
-            val counts = if (seen === set) count(analysis).also { analysis.releaseDependents() } else newAnalysis(libraries(target, all, seen)).use(::count)
-            beyond[target to seen.platform] = Beyond(from, counts)
-            return counts
-        }
-        return (listOf(set) + seenBy(set, model)).mapNotNull { seen ->
+        // The code that can use any of them, whichever are asked for: what a count is kept with is the same for all.
+        val all = KotlinUsages.countedMentions(parsed) ?: return null
+        val declared = sources.map { if (it.module == null) analysis.declaredText(it) else it.text }
+        val sum = IntArray(asked.size)
+        for (seen in listOf(set) + seenBy(set, model)) {
             if (stop()) throw java.util.concurrent.CancellationException("the count was stopped")
-            counted(seen)
-        }.reduceOrNull { sum, counts -> IntArray(sum.size) { sum[it] + counts[it] } }
+            val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = all::mayBeIn, set = seen)
+            val uses = usesOwn(others, paths, seen)
+            if (true !in uses) continue
+            val with = listOf(source) + others
+            val from = declared + with.filterIndexed { i, _ -> uses[i] }.map { it.text }
+            val kept = beyond[target to seen.platform]?.takeIf { it.from == from } ?: Beyond(from, arrayOfNulls<Int>(asked.size)).also { beyond[target to seen.platform] = it }
+            val left = KotlinUsages.countedMentions(parsed) { asked[it] && kept.counts[it] == null }
+            if (left != null) {
+                fun count(by: KotlinAnalysis) = KotlinUsages.counts(by.analyseMentions(with, left, within = uses::get, stop = stop), 0, uses::get).map { it.count }
+                // Another platform's compiler is made for the count alone, where its code may use them: the file's own stays
+                // as it is, with what it keeps.
+                val counts = when {
+                    seen === set -> count(analysis)
+                    analysis.mayMention(with, left, uses::get) -> newAnalysis(libraries(target, others, seen)).use(::count)
+                    else -> null
+                }
+                for (i in asked.indices) if (asked[i] && kept.counts[i] == null) kept.counts[i] = counts?.get(i) ?: 0
+            }
+            for (i in asked.indices) sum[i] += kept.counts[i] ?: 0
+        }
+        return sum
     }
 
     /**
@@ -987,7 +1007,7 @@ object KotlinColouring {
      * use the target's too ([dependentsOf]), those one of whose files' texts it takes, with what they are compiled with. [set]
      * is the target's, or that as another platform's sets are compiled with it ([seenBy]).
      */
-    private fun moduleSources(target: Path, sourceDirectory: Path?, open: Map<Path, String>, withKotlin: Boolean = false, usedIn: ((String) -> Boolean)? = null, set: ditto.ide.gradle.GradleModel.SourceSet? = sourceSetOf(target)): Pair<List<KotlinAnalysis.Source>, List<Path>> {
+    private fun moduleSources(target: Path, sourceDirectory: Path?, open: Map<Path, String>, withKotlin: Boolean = false, usedIn: ((name: String, text: String) -> Boolean)? = null, set: ditto.ide.gradle.GradleModel.SourceSet? = sourceSetOf(target)): Pair<List<KotlinAnalysis.Source>, List<Path>> {
         val sources = ArrayList<KotlinAnalysis.Source>()
         val paths = ArrayList<Path>()
         // A file of a dialect of declarations is built with the module's other files of that dialect alone, as its
@@ -1003,7 +1023,7 @@ object KotlinColouring {
         val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(target) }
         fun textOf(path: Path) = open[path] ?: fromDisk(path)
         val dependents = if (usedIn == null || set == null) emptyList() else dependentsOf(set, model).filter { of ->
-            of.roots.any { root -> sourceFiles(Path.of(root)).any { file -> file.toAbsolutePath().normalize().let { of.holds(it) && textOf(it)?.let(usedIn) == true } } }
+            of.roots.any { root -> sourceFiles(Path.of(root)).any { file -> file.toAbsolutePath().normalize().let { of.holds(it) && textOf(it)?.let { text -> usedIn(it.fileName.toString(), text) } == true } } }
         }
         val roots = if (set != null) gradleModules(set, model, dependents)
         else directoriesOf(target, sourceDirectory).map { Triple(it, null, null) }

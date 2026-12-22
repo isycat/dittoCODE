@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.cli.pipeline.jvm.JvmFrontendPipelinePhase
 import org.jetbrains.kotlin.cli.jvm.config.JvmClasspathRoot
 import org.jetbrains.kotlin.fir.DependencyListForCliModule
 import org.jetbrains.kotlin.jvm.environment.JvmClasspath
+import org.jetbrains.kotlin.jvm.environment.JvmCompilationEnvironment
 import org.jetbrains.kotlin.jvm.environment.JvmClasspathRootId
 import org.jetbrains.kotlin.cli.jvm.config.addJavaSourceRoots
 import org.jetbrains.kotlin.cli.jvm.config.addJvmClasspathRoots
@@ -103,6 +104,7 @@ import org.jetbrains.kotlin.fir.session.FirWasmSessionFactory
 import org.jetbrains.kotlin.library.KotlinAbiVersion
 import org.jetbrains.kotlin.library.loader.KlibLoader
 import org.jetbrains.kotlin.library.loader.KlibPlatformChecker
+import org.jetbrains.kotlin.load.kotlin.PackagePartProvider
 import org.jetbrains.kotlin.platform.TargetPlatform
 import org.jetbrains.kotlin.platform.konan.NativePlatforms
 import org.jetbrains.kotlin.platform.wasm.WasmPlatforms
@@ -197,6 +199,17 @@ class KotlinAnalysis(
      */
     private val javaInterop: FirJavaInterop = object : FirJavaInterop by projectEnvironment.psiJavaInterop() {
         override fun registerKotlinDeclarationsForJava(session: FirSession) {}
+    }
+
+    /**
+     * The compiler's environment, which indexes the packages of a classpath once: the compiler's own reads every library's
+     * index again for each session, and keeps each until the environment is freed.
+     */
+    private val compilation: JvmCompilationEnvironment = object : JvmCompilationEnvironment by projectEnvironment {
+        private val packages = HashMap<JvmClasspath, PackagePartProvider>()
+
+        override fun getPackagePartProvider(classpath: JvmClasspath): PackagePartProvider =
+            synchronized(packages) { packages.getOrPut(classpath) { projectEnvironment.getPackagePartProvider(classpath) } }
     }
     private val factory = KtPsiFactory(environment.project, markGenerated = false)
 
@@ -329,7 +342,7 @@ class KotlinAnalysis(
         else -> JvmPlatforms.unspecifiedJvmPlatform
     }
 
-    private fun jvmContext(configuration: CompilerConfiguration, libraries: JvmClasspath) = FirJvmSessionFactory.Context(configuration, projectEnvironment, libraries, javaInterop)
+    private fun jvmContext(configuration: CompilerConfiguration, libraries: JvmClasspath) = FirJvmSessionFactory.Context(configuration, compilation, libraries, javaInterop)
 
     private val sharedLibrarySession: FirSession = klibFactory?.createSharedLibrarySession(rootName, configuration, extensionRegistrars)
         ?: FirJvmSessionFactory.createSharedLibrarySession(
@@ -962,7 +975,7 @@ class KotlinAnalysis(
         val before = moduleSessions(sources, files, whole, stop)
         val own = ownModule(sources, files, before, keep = true, stop)
         for (file in own.files) before.ofFile[file] = own
-        val using = mentions?.within(files, others = javaDirectories.any { directory -> directory.walk().any { it.extension == "java" } })
+        val using = mentions?.within(files, others = hasJava)
         // Of the modules that can use this one, those that may.
         val may = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Module, Boolean>())
         if (using != null) for (i in sources.indices) sources[i].module?.takeIf { it.use == Module.Use.DEPENDENT && it !in may }?.let { module ->
@@ -987,6 +1000,17 @@ class KotlinAnalysis(
             Resolved(file, made.session, fir, files - file, made.scope, classpath).also { index(it, made.resolution) }
         }
     }
+
+    /** Whether one of [sources] that [within] says may use what [mentions] says, by their text: nothing is resolved, and their trees are not kept. */
+    @Synchronized
+    internal fun mayMention(sources: List<Source>, mentions: KotlinMentions, within: (Int) -> Boolean): Boolean {
+        val files = parsedAll(sources, wholeModules(sources, within), keep = false)
+        val using = mentions.within(files, others = hasJava)
+        return files.indices.any { within(it) && using.inFile(files[it]) }
+    }
+
+    /** Whether Java code is read with the module's, whose values can be of any of its types. */
+    private val hasJava: Boolean get() = javaDirectories.any { directory -> directory.walk().any { it.extension == "java" } }
 
     /**
      * Checks every one of [sources] but those of modules depended on, as the compiler compiles the module: one session,

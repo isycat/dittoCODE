@@ -46,15 +46,17 @@ internal fun KotlinColoursOf(document: CodeDocument, documents: CodeDocuments, m
     }
 }
 
-/** The usages [counted] of [editor]'s text, each above its declaration. */
-internal fun kotlinVisions(editor: CodeEditor, counted: List<KotlinUsageCount>): Anchored<CodeVision> {
+/** The usages [counted] of [editor]'s text, each above its declaration; [besides] those shown, for the declarations not among them. */
+internal fun kotlinVisions(editor: CodeEditor, counted: List<KotlinUsageCount>, besides: Anchored<CodeVision>? = null): Anchored<CodeVision> {
     val length = editor.buffer.offsetOf(editor.buffer.end)
-    return anchoredVisions(counted.map { declaration ->
+    val visions = counted.map { declaration ->
         CodeVision(
             editor.buffer.placeOf(declaration.start.coerceIn(0, length)), usagesText(declaration.count),
             editor.buffer.placeOf(declaration.name.coerceIn(0, length)),
         )
-    })
+    }
+    val named = visions.mapTo(HashSet()) { it.target }
+    return anchoredVisions((visions + besides?.let { shown -> shown.lines().flatMap(shown::startingOn) }.orEmpty().filter { it.target !in named }).sortedBy { it.place })
 }
 
 /**

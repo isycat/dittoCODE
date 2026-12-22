@@ -40,8 +40,8 @@ jobs:
                     # The native target's tests; its program is linked where it is packaged.
                     - { os: ubuntu-latest, system: linux, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableLinuxX64' }
                     - { os: windows-latest, system: windows, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableMingwX64 -x :ditto-ide-program-library:linkReleaseSharedMingwX64' }
-                    # The browser's tests, in Chrome.
-                    - { os: ubuntu-latest, system: linux, part: browser, tasks: 'wasmJsBrowserTest' }
+                    # The browser's tests, in Chrome. Their bundles compile side by side in one process, more than its usual 3 GB.
+                    - { os: ubuntu-latest, system: linux, part: browser, tasks: 'wasmJsBrowserTest -Pkotlin.daemon.jvmargs=-Xmx6g' }
                     # The program as it ships, one file, its JVM part's class cache made by a first start here, then started;
                     # and the rust-analyzer it ships, over a Cargo fixture.
                     - { os: ubuntu-latest, system: linux, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
