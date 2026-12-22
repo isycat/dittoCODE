@@ -16,6 +16,7 @@ mod folding_ranges;
 mod c;
 #[cfg(feature = "jvm")]
 mod jni;
+mod nesting;
 mod node_ext;
 #[cfg(feature = "jvm")]
 mod script;
@@ -25,8 +26,12 @@ pub mod toml_format;
 use std::path::Path;
 use syntax::{Edition, SourceFile, TextRange, TextSize};
 
-/// The first and last line (counted from 0) of each fold rust-analyzer finds in [text], in the order it finds them.
+/// The first and last line (counted from 0) of each fold rust-analyzer finds in [text], in the order it finds them;
+/// none where it nests deeper than is parsed ([nesting]), as the YAML editor's folding has none of such a text.
 pub fn line_folds(text: &str) -> Vec<(u32, u32)> {
+    if nesting::rust(text) > nesting::MAX_RUST {
+        return Vec::new();
+    }
     let file = SourceFile::parse(text, Edition::CURRENT).tree();
     let newlines: Vec<TextSize> = text.match_indices('\n').map(|(i, _)| TextSize::from(i as u32)).collect();
     let line = |offset: TextSize| newlines.partition_point(|&n| n < offset) as u32;
@@ -46,8 +51,8 @@ pub fn line_folds(text: &str) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// The parse's stack: rust-analyzer's own threads' size.
-const PARSE_STACK: usize = 8 * 1024 * 1024;
+/// The parse's stack: 4 KB for each level that is parsed ([nesting]; the deepest measured take 1 KB). Only what is used takes memory.
+const PARSE_STACK: usize = 4 * 1024 * nesting::MAX_RUST;
 
 /// [work] on a thread of its own with a large stack, as rust-analyzer parses: deeply nested code recurses deep, and a
 /// stack overflow would end the program, where a panic only fails this work (none).

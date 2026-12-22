@@ -64,6 +64,13 @@ class TomlSyntax private constructor(
     enum class DateTimeKind { OFFSET_DATE_TIME, LOCAL_DATE_TIME, LOCAL_DATE, LOCAL_TIME }
 
     companion object {
+        /**
+         * How deep arrays, inline tables and the parts of dotted keys nest at most: this reader and what reads its tree recurse a
+         * level at a time, which natively ends the program where the stack runs out. Far past any file written.
+         */
+        const val MAX_NESTING = 128
+        private const val TOO_DEEP = "Nested more than $MAX_NESTING levels deep."
+
         fun read(text: CharSequence): TomlSyntax = Reader(text).run { TomlSyntax(text, readDocument(), errors, comments, linedTables) }
 
         /** Whether [token] is a value: a quoted string, a number, a boolean, a date or a time. */
@@ -197,14 +204,19 @@ class TomlSyntax private constructor(
             if (peek() != '=') stop(at, at + 1, if (ended() || peek() == '\n' || peek() == '\r') "Expected '=' and a value after the key." else "Expected '=' after the key, found '${peek()}'.")
             at++
             skipSpaces()
-            if (inline) return Pair(key, readValue(inline), start, at)
+            // Each part of a dotted key is a table in the one before.
+            val within = nesting
+            nesting += key.parts.size - 1
             val valueStart = at
             val value = try {
                 readValue(inline)
-            } catch (_: Stop) {
+            } catch (stopped: Stop) {
+                if (inline) throw stopped
                 // The rest of the line goes; the key stays defined, so a second definition of it is still found.
                 at = maxOf(lineEnd(at), valueStart)
                 Invalid(valueStart, at)
+            } finally {
+                nesting = within
             }
             return Pair(key, value, start, at)
         }
@@ -215,6 +227,7 @@ class TomlSyntax private constructor(
                 parts += readKeyPart()
                 skipSpaces()
                 if (peek() != '.') return Key(parts)
+                if (nesting + parts.size > MAX_NESTING) stop(at, at + 1, TOO_DEEP)
                 at++
                 skipSpaces()
             }
@@ -254,18 +267,28 @@ class TomlSyntax private constructor(
             }
         }
 
+        // The arrays, inline tables and dotted keys' tables open around [at].
+        var nesting = 0
+
         fun readArray(): ArrayValue {
             val start = at
-            at++
+            enter(start)
             val items = ArrayList<Value>()
             readItems(start, ']', "array", "value") { items += readValue(inline = true) }
             return ArrayValue(items, start, at)
         }
 
+        /** Into the array or inline table that opens at [at]; one past [MAX_NESTING] is not read, and is passed over as any item that cannot be. */
+        fun enter(start: Int) {
+            if (nesting >= MAX_NESTING) stop(start, start + 1, TOO_DEEP)
+            nesting++
+            at++
+        }
+
         /** An inline table: over several lines, with a trailing comma, comments between its pairs (TOML 1.1). */
         fun readInlineTable(): InlineTable {
             val start = at
-            at++
+            enter(start)
             val pairs = ArrayList<Pair>()
             readItems(start, '}', "inline table", "pair") { pairs += readPair(inline = true) }
             return InlineTable(pairs, start, at)
@@ -276,7 +299,13 @@ class TomlSyntax private constructor(
          * passed over to the next ',' or [close] at its depth. Where a line that can only start a statement comes
          * first, the container ends before it, unclosed, and reading goes on from that line.
          */
-        fun readItems(start: Int, close: Char, what: String, item: String, read: () -> Unit) {
+        fun readItems(start: Int, close: Char, what: String, item: String, read: () -> Unit) = try {
+            readOpen(start, close, what, item, read)
+        } finally {
+            nesting--
+        }
+
+        private fun readOpen(start: Int, close: Char, what: String, item: String, read: () -> Unit) {
             val unclosed = "The $what is never closed with '$close'."
             // Whether the error that stopped an item said it is never closed, so it is said once.
             var said = false

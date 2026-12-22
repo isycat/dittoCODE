@@ -58,6 +58,9 @@ class DeepNestingTest {
         assertTrue(YamlFolding.regions(nested("[\n", "]\n", 100)).size >= 99)
     }
 
+    @Test
+    fun tomlNestedPastWhatIsReadSaysSo() = checkDeepToml(DEEP)
+
     private companion object {
         const val DEEP = 100_000
     }

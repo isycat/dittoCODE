@@ -263,6 +263,8 @@ dependencies = [
  "cc",
  "globset",
  "jni-sys",
+ "logos",
+ "ra_ap_parser",
  "ra_ap_span",
  "ra_ap_stdx 0.0.360",
  "ra_ap_syntax",
