@@ -94,4 +94,15 @@ class KotlIntelligenceTest {
         assertNotNull(greetDoc)
         assertTrue("greet" in greetDoc && "String" in greetDoc, "Unexpected doc: $greetDoc")
     }
+
+    /** Natively a stack that runs out ends the program: what nests far past any code is not checked, and the text around it stands. */
+    @Test
+    fun codeNestedFarDeeperThanAStackHoldsIsNotChecked() {
+        val r = { s: String -> s.repeat(100_000) }
+        for (text in listOf(
+            "val a = " + r("(") + "1" + r(")"), "fun f() " + r("{\n") + r("}\n"), "val a = " + r("\"\${") + "1" + r("}\""),
+            "val a: " + r("List<") + "Int" + r(">") + " = 1", "class A " + r("{ class A "), "val a: " + r("(A<") + "Int" + r(">)") + " = 1",
+        )) assertEquals(emptyList(), intel.diagnose(text), text.take(20))
+        assertEquals(emptyList(), intel.diagnose("val a = " + "(".repeat(30) + "1" + ")".repeat(30)))
+    }
 }

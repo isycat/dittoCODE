@@ -10,6 +10,7 @@ import com.sunnychung.lib.multiplatform.kotlite.model.CustomFunctionDeclarationN
 import com.sunnychung.lib.multiplatform.kotlite.model.CustomFunctionDefinition
 import com.sunnychung.lib.multiplatform.kotlite.model.ExecutionEnvironment
 import com.sunnychung.lib.multiplatform.kotlite.model.ExtensionProperty
+import com.sunnychung.lib.multiplatform.kotlite.model.FrontendLimits
 import com.sunnychung.lib.multiplatform.kotlite.model.FunctionDeclarationNode
 import com.sunnychung.lib.multiplatform.kotlite.model.GlobalProperty
 import com.sunnychung.lib.multiplatform.kotlite.model.LibraryModule
@@ -84,7 +85,7 @@ class KotlIntelligence(
     override fun diagnose(text: String): List<CodeMark> {
         if (text.isBlank()) return emptyList()
         return try {
-            val ast = Parser(Lexer(filename, text)).script()
+            val ast = Parser(Lexer(filename, text), limits(text.length)).script()
             val env = baseEnvironment.forProgram()
             SemanticAnalyzer(ast, env).analyze()
             emptyList()
@@ -728,6 +729,15 @@ class KotlIntelligence(
     private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit() || c == '_'
 
     companion object {
+        /**
+         * What of a text of [chars] kotl reads: its parser recurses a level at a time, which natively ends the program where the stack
+         * runs out, and tries some nested types twice a level. Past these the text is not checked.
+         */
+        private fun limits(chars: Int) = FrontendLimits.unlimited().narrow {
+            maxNestingDepth = 64
+            maxAstNodes = 10_000 + 20 * minOf(chars, 10_000_000)
+        }
+
         private const val MAX_OFFERS = 200
         private val COMMON_MEMBERS = setOf(
             "size", "length", "isEmpty", "isNotEmpty", "first", "last", "firstOrNull", "lastOrNull",
