@@ -1016,6 +1016,44 @@ class MarkdownLiveTest {
         }
     }
 
+    /** CODE-7: an item that starts with a quote, a list or code: Left goes on into the marker before it, and nothing moves. */
+    @Test
+    fun leftReachesTheMarkerOfAnItemThatStartsWithAnotherBlock() {
+        for ((item, stops) in listOf("- > q" to listOf(4, 1, 0), "1. - Two" to listOf(5, 4, 3, 2, 1, 0), "10. > q" to listOf(6, 3, 2, 1, 0), "- - - x" to listOf(6, 5, 4, 3, 2, 1, 0), "- ```\n  code\n  ```" to null)) {
+            val text = "- One\n\nTop\n\n$item\n\nAfter\n"
+            val (editor, scene) = live(text, 0, width = 900, height = 400)
+            scene.use {
+                val view = editor.rows as LiveState
+                val last = editor.buffer.lineCount - 2
+                val after = view.caretRect(Place(last, 0))
+                if (stops == null) editor.selectOne(Place(4, 1)) else editor.selectOne(Place(4, stops.first()))
+                scene.frames(3)
+                save(scene.render(), "marker-${item.take(4).filter { it.isLetterOrDigit() || it == '-' }}-text.png")
+                var x = view.caretRect(editor.primary.caret).left
+                for (column in stops.orEmpty().drop(1)) {
+                    scene.key(VK_LEFT)
+                    scene.frames(3)
+                    assertEquals(Place(4, column), editor.primary.caret, item)
+                    val at = view.caretRect(Place(4, column))
+                    // The inner marker's text ends where its item's text starts, and the outer one stands left of both.
+                    if (column < 2) assertTrue(at.left < x, "'$item' at $column: $at, $x")
+                    x = at.left
+                    assertEquals(after, view.caretRect(Place(last, 0)), "nothing under '$item' moves")
+                }
+                save(scene.render(), "marker-${item.take(4).filter { it.isLetterOrDigit() || it == '-' }}-outer.png")
+                // The marker edits: another one in its place.
+                if (item.startsWith("- ")) {
+                    editor.selectOne(Place(4, 1))
+                    scene.frames(3)
+                    scene.key(VK_BACK_SPACE)
+                    scene.type("*")
+                    scene.frames(2)
+                    assertEquals("*" + item.lines()[0].drop(1), editor.buffer.line(4).toString())
+                }
+            }
+        }
+    }
+
     @Test
     fun listMarkersRevealAsEditableTextWhenCursorEntersThem() {
         val text = "- Alpha\n1. Beta\n"

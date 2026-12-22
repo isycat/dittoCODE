@@ -790,7 +790,8 @@ private fun ListBlock(list: ListBlock, context: RenderContext, nest: Nest, exact
                 remember(listItem, live.entry) { derivedStateOf { live.state.markerRevealed(listItem, live.entry.shift) } }
             }
             val inlineMarker = showMarker && (firstBlock == null || firstBlock is Paragraph || firstBlock is Heading)
-            val markerRange = if (inlineMarker && listItem != null) listMarkerRange(listItem, firstBlock, live!!.source) else null
+            val shownMarker = if (showMarker && listItem != null) listMarkerRange(listItem, firstBlock, live!!.source) else null
+            val markerRange = shownMarker.takeIf { inlineMarker }
             val itemExact = remember(item) { Exact() }
             val clickMarker = if (live == null || listItem == null) {
                 Modifier
@@ -816,6 +817,9 @@ private fun ListBlock(list: ListBlock, context: RenderContext, nest: Nest, exact
                 // When the caret is inside the marker in live mode, it is revealed inline as editable text instead.
                 if (!inlineMarker) {
                     when {
+                        // An item that starts with a list, a quote or code has no text line of its own to show it in:
+                        // it is edited where it stands.
+                        shownMarker != null && listItem != null -> MarkerSource(listItem, shownMarker, context, indent)
                         task != null -> TaskBox(task.isChecked, look, indent, live?.let { l -> { l.state.toggleTask(item, l.entry.shift) } })
                         list is OrderedList -> Number(ordinal(start + index, inner.lists) + ".", look, indent, itemExact, clickMarker)
                         else -> Box(Modifier.width(indent.dp).height(look.lineHeight.dp).then(clickMarker), contentAlignment = Alignment.CenterEnd) { Bullet(bullets, look.foreground) }
@@ -876,6 +880,28 @@ private fun alphabetic(number: Int): String {
         }
     }
 }
+
+/** [item]'s marker as editable text (its source, [range]) in the marker's own place, ending where a drawn one ends. */
+@Composable
+private fun MarkerSource(item: ListItem, range: Pair<Int, Int>, context: RenderContext, indent: Float) {
+    val look = context.look
+    val space = CssText.metrics(look.bodyFamilyName, look.fontSize).space
+    // The space after it stands past its end, as a drawn marker's does; a long number reaches out to the left.
+    val exact = remember(item) { Exact() }
+    Box(
+        Modifier.layout { measurable, _ ->
+            val width = (MARKER_ROOM * indent).dp.roundToPx()
+            val placed = measurable.measure(Constraints.fixedWidth(width))
+            val column = indent.dp.roundToPx()
+            layout(column, placed.height) { placed.place(column - space.dp.roundToPx() - width, 0) }
+        },
+    ) {
+        Inline(item, context, bodyStyle(look).copy(textAlign = TextAlign.End), exact, marker = range)
+    }
+}
+
+/** The room a shown marker has, in indents. */
+private const val MARKER_ROOM = 4f
 
 /** An ordered item's number in a column [indent] wide, ending a space before its text, on its first line as the item's text is set. */
 @Composable
@@ -1901,7 +1927,8 @@ private class InlineBuilder(
             val from = startOf(node)
             val to = endOf(node)
             if (show && heading != null && from != null && to != null) markup(from, startOf(node.firstChild) ?: to)
-            for (child in children(node)) inline(child)
+            // A list item's leaf holds its marker alone: its blocks have their own.
+            if (node !is ListItem) for (child in children(node)) inline(child)
             if (show && heading != null && from != null && to != null && node.firstChild != null) markup(endOf(node.lastChild) ?: to, to)
             // Table cells in live view: map an empty cell to one space inside its pipes, and keep trailing spaces
             // typed by the caret visible instead of letting CommonMark's cell trim swallow them.

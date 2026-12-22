@@ -1310,16 +1310,28 @@ internal class LiveState(
         return buffer.placeOf(target.toSource(target.hits.offsetAt(current.line, local)))
     }
 
+    private fun firstBlockOf(item: ListItem): Node? =
+        generateSequence(item.firstChild) { it.next }.firstOrNull { it !is ditto.commonmark.ext.task.list.items.TaskListItemMarker }
+
+    /** The innermost list item that [leaf] is the first text of and whose marker starts before [offset]: `- > text` and `1. - text` have one marker behind another. */
+    private fun itemStartedBy(leaf: Leaf, offset: Int): ListItem? {
+        var node = leaf.node
+        while (true) {
+            val parent = node.parent ?: return null
+            val first = if (parent is ListItem) firstBlockOf(parent) else parent.firstChild
+            if (first !== node) return null
+            if (parent is ListItem && (startOf(parent) ?: return null) + leaf.block.entry.shift < offset) return parent
+            node = parent
+        }
+    }
+
     override fun home(buffer: TextBuffer, place: Place): Place {
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).home(buffer, place)
         val line = leaf.hits.lineOf(display)
         val start = leaf.toSource(leaf.hits.starts.getOrElse(line) { 0 }, after = true)
         // At the start of an item's text already: its marker's start, which shows the marker to edit.
-        val item = leaf.node.parent as? ListItem
-        if (item != null && line == 0 && buffer.offsetOf(place) <= start) {
-            val first = generateSequence(item.firstChild) { it.next }.firstOrNull { it !is ditto.commonmark.ext.task.list.items.TaskListItemMarker }
-            if (first === leaf.node) startOf(item)?.let { return buffer.placeOf(it + leaf.block.entry.shift) }
-        }
+        val offset = buffer.offsetOf(place)
+        if (line == 0 && offset <= start) itemStartedBy(leaf, offset)?.let { return buffer.placeOf(startOf(it)!! + leaf.block.entry.shift) }
         return buffer.placeOf(start)
     }
 
@@ -1352,11 +1364,11 @@ internal class LiveState(
                 next--
             }
             // At the start of a list item whose marker is hidden, step into the marker so it reveals as editable text.
-            val parent = leaf.node.parent as? ListItem
-            if (parent != null) {
-                val first = generateSequence(parent.firstChild) { it.next }.firstOrNull { it !is ditto.commonmark.ext.task.list.items.TaskListItemMarker }
-                val itemStart = (startOf(parent) ?: offset) + leaf.block.entry.shift
-                if (first === leaf.node && offset > itemStart) return buffer.placeOf(offset - 1)
+            val item = itemStartedBy(leaf, offset)
+            if (item != null) {
+                if (item === leaf.node.parent) return buffer.placeOf(offset - 1)
+                val content = firstBlockOf(item)?.let { itemContentStart(item, it, Shifted(text, leaf.block.entry.shift)) }
+                if (content != null) return buffer.placeOf(minOf(offset, content + leaf.block.entry.shift) - 1)
             }
             // At the start of a section's summary, into its tags, which then show.
             val head = leaf.node.parent as? DetailsHead
