@@ -11,6 +11,7 @@
 #[allow(dead_code)]
 mod folding_ranges;
 mod node_ext;
+mod script;
 pub mod toml_format;
 
 use jni_sys::{JNIEnv, jbyte, jbyteArray, jclass, jint, jintArray, jsize};

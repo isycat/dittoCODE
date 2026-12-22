@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -55,6 +56,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -111,7 +113,9 @@ import ditto.commonmark.node.SoftLineBreak
 import ditto.commonmark.node.StrongEmphasis
 import ditto.commonmark.node.Text as TextNode
 import ditto.commonmark.node.ThematicBreak
+import ditto.ide.CodeBlockView
 import ditto.ide.Disk
+import ditto.ide.LanguageModule
 import ditto.ide.WeakKeyMap
 import ditto.ide.WebFetch
 import ditto.ide.code.CodeColours
@@ -464,7 +468,7 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
         is Paragraph -> Inline(node, context, bodyStyle(look), exact, firstLine = firstLine, marker = marker)
         is BulletList, is OrderedList -> ListBlock(node as ListBlock, context, nest, exact)
         is BlockQuote -> Quote(node, context, exact)
-        is FencedCodeBlock -> CodeBlock(node, node.literal, node.info.trim().substringBefore(' '), context, exact)
+        is FencedCodeBlock -> FencedBlock(node, context, exact)
         is IndentedCodeBlock -> CodeBlock(node, node.literal, "", context, exact)
         // GitHub's: a bar a quarter em tall.
         is ThematicBreak -> {
@@ -1063,6 +1067,78 @@ private fun CaretInSight(leaf: Leaf, sideways: ScrollState, margin: Float) {
 
 /** The pixels a CSS pixel is, as [result] was laid out at. */
 private fun density(result: TextLayoutResult): Float = result.layoutInput.density.density
+
+/** The language a fence names, the first word of its info string. */
+private val FencedCodeBlock.language: String get() = info.trim().substringBefore(' ')
+
+/** How the blocks of the language [info] names show, where its module shows them as something other than code; null where as code. */
+private fun blockView(info: String): CodeBlockView? = languageOf(info)?.let { language -> LanguageModule.of(language)?.block(language) }
+
+/** What the fences of [text] show in [theme] other than code, read ahead ([CodeBlockView.prepare]), before the text itself shows. */
+internal fun readBlocksAhead(text: String, theme: CodeTheme) {
+    if (text.length > LONGEST_AHEAD || FENCE.findAll(text).none { blockView(it.groupValues[1]) != null }) return
+    val codes = LinkedHashMap<CodeBlockView, ArrayList<String>>()
+    fun visit(node: Node) {
+        if (node is FencedCodeBlock) blockView(node.language)?.let { codes.getOrPut(it) { ArrayList() } += node.literal }
+        children(node).forEach(::visit)
+    }
+    visit(Markdown.parse(text))
+    for ((view, blocks) in codes) view.prepare(blocks, theme)
+}
+
+/** A fence's opening line, with the language it names; and the longest text whose fences are looked for as it opens. */
+private val FENCE = Regex("(?:```|~~~)[ \\t]*([^\\s`]+)")
+private const val LONGEST_AHEAD = 1 shl 20
+
+/**
+ * A fenced block: its code, or what its language's module shows instead (a diagram), with the copy button GitHub gives
+ * both. In the live view a caret in it shows the code, and a click on what it shows puts one there.
+ */
+@Composable
+private fun FencedBlock(node: FencedCodeBlock, context: RenderContext, exact: Exact) {
+    val info = node.language
+    val view = remember(info) { blockView(info) }
+    val live = context.live
+    val source by if (view == null || live == null) remember { mutableStateOf(false) } else remember(node, live.entry) { derivedStateOf { live.state.showsSource(node, live.entry.shift) } }
+    if (view == null || source) {
+        CodeBlock(node, node.literal, info, context, exact)
+        return
+    }
+    val leaf = live?.let {
+        remember(node) {
+            Leaf(it, node).apply {
+                // All of its code, as one letter as tall as what it shows: arrows and clicks go into it.
+                val code = node.sourceSpans.drop(1).let { spans -> if (node.closingFenceLength != null) spans.dropLast(1) else spans }
+                if (code.isNotEmpty()) map.add(0, 1, code.first().inputIndex, code.last().let { last -> last.inputIndex + last.length } - code.first().inputIndex)
+                hits.reset(1)
+                hits.length = map.length
+            }
+        }
+    }
+    if (leaf != null) LiveLeafEffect(leaf)
+    Box(
+        Modifier.fillMaxWidth()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                exact.height = placeable.height / density
+                leaf?.hits?.bottoms?.set(0, placeable.height.toFloat())
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            }
+            .let { if (leaf == null) it else it.onGloballyPositioned { coordinates -> leaf.coordinates = coordinates } }
+            .drawWithContent {
+                drawContent()
+                if (leaf != null && leaf.selected) drawRect(leaf.block.state.theme.palette.selection.copy(alpha = 0.4f))
+            },
+    ) {
+        view.Content(
+            node.literal, context.theme, editing = live != null, context.onLink, Modifier,
+            corner = { CopyButton(node.literal.removeSuffix("\n"), context.look, live?.state?.editor?.clipboard ?: ditto.ide.code.CodeClipboard.SYSTEM, it) },
+        ) {
+            val code = remember(node) { Exact() }
+            CodeBlock(node, node.literal, info, context.withoutLive(), code)
+        }
+    }
+}
 
 /** The language a fence's info string names: by its id, as `kotlin`, or by its files' extension, as `kt`. */
 private fun languageOf(info: String): Language? {

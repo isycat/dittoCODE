@@ -14,6 +14,7 @@ import com.isycat.editormodule.ui.DocumentMode
 import com.isycat.editormodule.ui.DocumentModes
 import ditto.ide.StructureNode
 import ditto.ide.code.CodeFormat
+import ditto.ide.code.CodeThemes
 import ditto.ide.code.Language
 import toolkit.text.loc
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +56,9 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
         }
         return DocumentModes(listOf(live, preview), initial, sourceTip = "Edit the Markdown as it is written".loc)
     }
+
+    // A diagram's block is there with the text, at its height, not a moment after it.
+    override fun prepare(document: CodeDocument) = readBlocksAhead(document.editor.text, CodeThemes.current)
 
     override val keys: List<toolkit.appshell.keys.KeyDeclaration> get() = ditto.ide.markdown.MarkdownKeys.declarations
     override fun keyActions(document: CodeDocument): List<toolkit.appshell.keys.KeyAction> = ditto.ide.markdown.MarkdownKeys.actions(document)

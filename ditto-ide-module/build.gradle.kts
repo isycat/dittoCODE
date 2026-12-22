@@ -51,6 +51,7 @@ kotlin {
             api(project(":ditto-ide-typescript"))
             api(project(":ditto-ide-html"))
             api(project(":ditto-ide-css"))
+            api(project(":ditto-ide-mermaid"))
             api(libs.editor.module.api.ui)
             implementation(libs.kotlinx.coroutines.core)
         }

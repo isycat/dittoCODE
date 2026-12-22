@@ -58,6 +58,9 @@ include(":ditto-ide")
 // Markdown's and Slang's language modules, on the code editors (IDE-137).
 include(":ditto-ide-markdown")
 include(":ditto-ide-slang")
+include(":ditto-ide-mermaid")
+// The JavaScript engine Mermaid runs in, for the JVM and native.
+include(":ditto-ide-quickjs")
 include(":ditto-ide-makefile")
 include(":ditto-ide-kotlin")
 include(":ditto-ide-rust")
