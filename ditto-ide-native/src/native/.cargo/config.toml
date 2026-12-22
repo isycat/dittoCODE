@@ -1,0 +1,4 @@
+# Crates download side by side over one connection. Cargo's default, but it turns itself off behind a proxy, as in a
+# cloud container, where the crates then took 5 minutes one after another in place of 3 seconds.
+[http]
+multiplexing = true

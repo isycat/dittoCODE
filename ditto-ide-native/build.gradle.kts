@@ -13,6 +13,23 @@ plugins {
     id("com.isycat.native")
 }
 
+/** Cargo through rustup, which honours the crate's pinned toolchain, as the host's CargoLibrary finds it: `CARGO`, else rustup's own, else the path's. */
+fun cargo(): String {
+    val home = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
+    return System.getenv("CARGO") ?: File(home, "bin/cargo" + if (HostManager.hostIsMingw) ".exe" else "").takeIf { it.isFile }?.path ?: "cargo"
+}
+
+/**
+ * The Rust the crate's rust-toolchain.toml pins, which rustup installs as Cargo first runs there: once, before the
+ * builds that run beside each other, as two that installed it at once each removed the other's.
+ */
+val pinnedRust by tasks.registering(Exec::class) {
+    description = "Installs the Rust the native IDE library is built with, where it is not yet."
+    workingDir("src/native")
+    environment.remove("RUSTUP_TOOLCHAIN")
+    commandLine(cargo(), "--version")
+}
+
 val nativeLibrary by tasks.registering(ditto.gradle.CargoLibrary::class) {
     description = "Builds dittoCODE's native IDE library (Rust, rust-analyzer's parser and folding; Taplo's TOML formatter) for this platform's JVM."
     crate.set(layout.projectDirectory.dir("src/native"))
@@ -25,6 +42,10 @@ val nativeLibrary by tasks.registering(ditto.gradle.CargoLibrary::class) {
     resourcePath.set("ditto/ide/native")
     output.set(layout.buildDirectory.dir("native"))
     targetDirectory.set(layout.buildDirectory.dir("cargo"))
+    dependsOn(pinnedRust)
+    // A package made for another system (-Dditto.package.os) carries none of this one's libraries (Packaging.otherPlatformNatives).
+    val across = ditto.gradle.Packaging.TARGET_OS != System.getProperty("os.name")
+    onlyIf("a package for another system carries no library of this one's") { !across }
 }
 
 /**
@@ -80,7 +101,8 @@ fun linked(target: KotlinNativeTarget, rustTarget: String) {
         sources.from(fileTree("src/native") { exclude("target/**") })
         targetDirectory.set(layout.buildDirectory.dir("cargo-static"))
         outputDir.set(out)
-        dependsOn("downloadKotlinNativeDistribution")
+        this.cargo.set(cargo())
+        dependsOn("downloadKotlinNativeDistribution", pinnedRust)
     }
     target.compilations.getByName("main").cinterops.create("ditto_ide") {
         definitionFile.set(project.file("src/nativeInterop/cinterop/ditto_ide.def"))
@@ -105,6 +127,7 @@ abstract class RustStaticLibrary @Inject constructor(private val exec: ExecOpera
     @get:Input abstract val rustTarget: Property<String>
     @get:Input abstract val konanTarget: Property<String>
     @get:Input abstract val konanHome: Property<String>
+    @get:Internal abstract val cargo: Property<String>
     @get:Internal abstract val crate: DirectoryProperty
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Internal abstract val targetDirectory: DirectoryProperty
@@ -114,7 +137,7 @@ abstract class RustStaticLibrary @Inject constructor(private val exec: ExecOpera
     fun build() {
         val target = rustTarget.get()
         val command = mutableListOf(
-            cargo(), "rustc", "--release", "--locked", "--lib", "--crate-type", "staticlib", "--no-default-features",
+            cargo.get(), "rustc", "--release", "--locked", "--lib", "--crate-type", "staticlib", "--no-default-features",
             // Each target's build in a directory of its own, so two run beside each other.
             "--target", target, "--target-dir", targetDirectory.get().dir(target).asFile.path,
         )
@@ -139,11 +162,5 @@ abstract class RustStaticLibrary @Inject constructor(private val exec: ExecOpera
         // A link needs a right Windows gives few; the archiver is one file there.
         if (HostManager.hostIsMingw) archiver.copyTo(tool) else Files.createSymbolicLink(tool.toPath(), archiver.toPath())
         return tool
-    }
-
-    /** Cargo through rustup, which honours the crate's pinned toolchain, as the host's CargoLibrary finds it: `CARGO`, else rustup's own, else the path's. */
-    private fun cargo(): String {
-        val home = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
-        return System.getenv("CARGO") ?: File(home, "bin/cargo" + if (HostManager.hostIsMingw) ".exe" else "").takeIf { it.isFile }?.path ?: "cargo"
     }
 }
