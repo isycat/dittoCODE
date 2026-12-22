@@ -44,9 +44,9 @@ p50 / p95 of 50 each:
 |---|---|---|---|
 | Hover | 531 / 538 | 331 / 337 | 342 / 362 |
 | Go to definition | 22 / 86 | 20 / 55 | 37 / 58 |
-| Completion after a dot | 910 / 1,136 | 332 / 408 | 261 / 299 |
-| of it, rust-analyzer's answer | 840 / 1,082 | 268 / 324 | 229 / 261 |
-| of it, the answer to the list on screen | 67 / 98 | 62 / 82 | 25 / 35 |
+| Completion after a dot | 910 / 1,136 | 264 / 322 | 253 / 296 |
+| of it, rust-analyzer's answer | 840 / 1,082 | 234 / 287 | 218 / 256 |
+| of it, the answer to the list on screen | 67 / 98 | 24 / 36 | 28 / 38 |
 | Compost opened to the first problem (s, middle of 3) | not measured | 18.7 | 21.1 |
 | Compost opened to rust-analyzer loaded (s, middle of 3) | not measured | 27.4 | 30.0 |
 
@@ -55,8 +55,11 @@ p50 / p95 of 50 each:
   a search for a declaration's usage count is not stopped midway, by an edit or by `$/cancelRequest`. So counts are
   asked for one at a time, 2 s after the last edit, and everything the editor asks on its own waits for a completion's
   answer (`LanguageServerClient.completed`). A completion that does meet a count under way takes about 800 ms.
-- Completion is still 70 ms slower than VS Code's: about 40 before rust-analyzer answers, cause not known, and about 40
-  drawing the list.
+- The list's popup opens, empty, as its offers are asked for (`CompletionPopup`): Compose shows a popup only from its
+  second frame, so one opened with the answer showed its list a frame late.
+- What is left, about 10 ms, is rust-analyzer's answer. The usage counts are its price: with none asked for (24
+  completions) it answered in 216 ms, as for VS Code, which leaves counts off.
+- Scrolling this file and its tree: docs/ide-performance-targets.md, "Scrolling".
 - Not measured on Windows or macOS.
 
 ## How it works

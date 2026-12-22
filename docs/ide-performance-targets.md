@@ -52,6 +52,28 @@ reached holds and the gap stays in sight. A published reference: Pavel Fatin's T
 "Typing with pleasure") give IntelliJ IDEA's zero-latency typing 1.7 ms average on Linux on a laptop with a graphics
 card, and its default mode 69 ms; the same method run here will give today's numbers.
 
+## Scrolling
+
+Measured 12-22 as above: the native program beside VS Code 1.151.1, compost's `md3/chip.rs` (1,018 lines, coloured by
+rust-analyzer) and compost's file tree. Milliseconds from the wheel or the key to the first changed pixels, p50 / p95 of
+50; a steady wheel of 60 notches a second for 4 s, in frames a second.
+
+| | dittoCODE | VS Code |
+|---|---|---|
+| A wheel notch in the file | 12 / 13 | 20 / 26 |
+| Page Down and Page Up | 14 / 24 | 31 / 43 |
+| A wheel notch in the file tree | 12 / 17 | 15 / 24 |
+| A steady wheel in the file | 57 | 60 |
+| A steady wheel in the file tree | 58 | 60 |
+
+- The 57 and 58 are the scheduler's timer, which waits whole milliseconds, where a screen tells no refresh. The host's
+  `FrameScheduler` no longer adds them up (host dev 12-22, after 0.34.0); not yet measured in dittoCODE.
+- A steady wheel cannot be measured on Xvfb as it stands: it rounds its made-up refresh count to the nearest, so the
+  next refresh it tells is up to one and a half away, and dittoCODE, paced by it, drew 41 frames a second. The numbers
+  above had that clock taken away (`xcb_register_for_special_xge` preloaded to answer none), so both editors ran on
+  timers of their own. A picture is copied to the screen from the top down: count frames in a narrow band.
+- Not measured on Windows or macOS, or with a graphics card.
+
 ## Giant data files
 
 Measured on a 4-core container on four seeded generated files of 100 MB each: JSON (4.0 million lines), YAML (4.9 million), TOML (6.9 million) and Markdown (3.3 million). dittoCODE runs
