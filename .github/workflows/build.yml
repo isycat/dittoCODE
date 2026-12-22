@@ -97,7 +97,7 @@ jobs:
             - name: Failed tests' output
               if: failure()
               shell: bash
-              run: shopt -s nullglob; for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; ls -R */build/crashes 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200 || true
+              run: shopt -s nullglob; for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; find . -path '*/build/crashes/*' 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200 || true
 
             - name: Test reports
               if: failure()

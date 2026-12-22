@@ -622,12 +622,16 @@ val smokeIdeNative by tasks.registering {
             val root = scratch.resolve(name.substringBefore('.')).apply { deleteRecursively(); mkdirs() }
             val home = root.resolve("home").apply { mkdirs() }
             val file = root.resolve("project/src/$name").apply { parentFile.mkdirs(); writeText(text) }
+            // A project of its own, not this repository's build, which its marks are kept beside. Its JVM asks Gradle for
+            // nothing (GradleBuilds.reads), which would leave a Gradle process and its downloads behind.
+            root.resolve("project/settings.gradle.kts").writeText("rootProject.name = \"smoke\"\n")
             val said = ByteArrayOutputStream()
             val started = System.nanoTime()
             val ended = execs.exec {
                 commandLine(listOfNotNull(desktop?.absolutePath, program.get().asFile.absolutePath, "--timed", "--quit-after", if (name.endsWith(".kt")) "45" else "10", file.absolutePath))
                 environment("HOME", home.absolutePath)
                 environment("USERPROFILE", home.absolutePath)
+                environment("JAVA_TOOL_OPTIONS", "-Dditto.ide.gradle.read=false")
                 display.get().display()?.let { environment("DISPLAY", it) }
                 standardOutput = said
                 errorOutput = said
