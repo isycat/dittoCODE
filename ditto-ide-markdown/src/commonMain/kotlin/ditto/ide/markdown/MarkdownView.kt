@@ -445,12 +445,7 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
         is Heading -> Heading(node, context, exact, marker)
         is Paragraph -> Inline(node, context, bodyStyle(look), exact, firstLine = firstLine, marker = marker)
         is BulletList, is OrderedList -> ListBlock(node as ListBlock, context, nest, exact)
-        // GitHub's: a line a quarter em wide down its left, its text 1em inside that and 1em from the right.
-        is BlockQuote -> Box(
-            Modifier.fillMaxWidth()
-                .drawBehind { drawRect(look.quoteBorder, size = Size((0.25f * look.fontSize).dp.toPx(), size.height)) }
-                .padding(start = (1.25f * look.fontSize).dp, end = look.fontSize.dp),
-        ) { Blocks(children(node), context, Nest(), exact) }
+        is BlockQuote -> Quote(node, context, exact)
         is FencedCodeBlock -> CodeBlock(node, node.literal, node.info.trim().substringBefore(' '), context, exact)
         is IndentedCodeBlock -> CodeBlock(node, node.literal, "", context, exact)
         // GitHub's: a bar a quarter em tall.
@@ -466,6 +461,104 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
         else -> Blocks(children(node), context, nest, exact)
     }
 }
+
+/**
+ * A quote as GitHub sets it, a line a quarter em wide down its left, its text 1em inside that and 1em from the right; or
+ * the alert it is, where its first line marks one ([AlertTitle]) and something follows. In the live view the empty line
+ * a caret is on in an alert follows too, drawn as an empty paragraph.
+ */
+@Composable
+private fun Quote(node: BlockQuote, context: RenderContext, exact: Exact) {
+    val look = context.look
+    val live = context.live
+    val title = node.firstChild as? AlertTitle
+    val empty by if (live == null || title == null) remember { mutableStateOf(null) } else remember(node, live.entry) { derivedStateOf { live.state.emptyLineIn(node, live.entry.shift) } }
+    if (title != null && (title.next != null || empty != null)) {
+        val body = remember(node, empty) {
+            val blocks = children(node).drop(1)
+            val at = empty
+            if (at == null) blocks else blocks.toMutableList().apply { add(blocks.count { (startOf(it) ?: 0) < at }, Gap(0, at, 0)) }
+        }
+        Alert(title, body, context, exact)
+        return
+    }
+    Box(
+        Modifier.fillMaxWidth()
+            .drawBehind { drawRect(look.quoteBorder, size = Size((0.25f * look.fontSize).dp.toPx(), size.height)) }
+            .padding(start = (1.25f * look.fontSize).dp, end = look.fontSize.dp),
+    ) { Blocks(children(node), context, Nest(), exact) }
+}
+
+/**
+ * An alert as GitHub sets it (`.markdown-alert`): a line a quarter em wide down its left in its colour, [ALERT_Y] px
+ * above and below what it holds and 1rem either side, its title over [body].
+ */
+@Composable
+private fun Alert(title: AlertTitle, body: List<Node>, context: RenderContext, exact: Exact) {
+    val look = context.look
+    val line = 0.25f * look.fontSize
+    val gaps = FloatArray(body.size + 1) { index ->
+        if (index == 0) 0f else collapse(context.margins(if (index == 1) title else body[index - 2], Nest()).bottom, context.margins(body[index - 1], Nest()).top)
+    }
+    Box(Modifier.fillMaxWidth().drawBehind { drawRect(look.alert(title.kind).line, size = Size(line.dp.toPx(), size.height)) }) {
+        Padded(exact, ALERT_X + line, ALERT_X, ALERT_Y) { inner ->
+            Column(gaps, inner, Modifier.fillMaxWidth()) {
+                val titleExact = remember(title) { Exact() }
+                Box(Modifier.fillMaxWidth().then(ExactData(titleExact))) { AlertTitle(title, context, titleExact) }
+                for (node in body) key(node) {
+                    val nodeExact = remember { Exact() }
+                    Box(Modifier.fillMaxWidth().then(ExactData(nodeExact))) { Block(node, context, Nest(), nodeExact) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * An alert's icon and title on a line as tall as its text (`line-height: 1`), the title 8 px after the icon. In the
+ * live view its marker stands in the title's place while a caret is in it.
+ */
+@Composable
+private fun AlertTitle(node: AlertTitle, context: RenderContext, exact: Exact) {
+    val look = context.look
+    val live = context.live
+    val size = look.fontSize
+    val colour = look.alert(node.kind).title
+    val source by if (live == null) remember { mutableStateOf(false) } else remember(node, live.entry) { derivedStateOf { node in live.state.revealedIn(node, live.entry.shift) } }
+    val leaf = live?.let { remember(node) { Leaf(it, node) } }
+    val text = remember(node, source, look) {
+        val from = startOf(node)
+        val to = endOf(node)
+        val map = SourceMap()
+        val shown = if (source && live != null && from != null && to != null) {
+            map.add(0, to - from, from, to - from)
+            buildAnnotatedString { withStyle(SpanStyle(color = live.state.markupColour)) { append(live.source.subSequence(from, to)) } }
+        } else {
+            if (from != null && to != null) map.add(0, node.kind.title.length, from, to - from)
+            AnnotatedString(node.kind.title)
+        }
+        leaf?.map = map
+        shown
+    }
+    if (leaf != null) LiveLeafEffect(leaf)
+    val style = bodyStyle(look).copy(color = colour, fontWeight = FontWeight.Medium, lineHeight = size.sp, lineHeightStyle = CssText.lineHeightStyle(look.bodyFamilyName, size, size))
+    Box(
+        Modifier.fillMaxWidth().drawBehind {
+            val unit = 1.dp.toPx()
+            scale(unit, unit, pivot = Offset.Zero) { drawPath(node.kind.icon, colour) }
+        }.padding(start = ALERT_ICON.dp),
+    ) {
+        TextLines(
+            text, style, size, CssText.metrics(look.bodyFamilyName, size).baseline(size), look.families, place = exact, report = exact,
+            modifier = Modifier.fillMaxWidth(), leaf = leaf, overhangs = true,
+        )
+    }
+}
+
+/** An alert's padding (`0.5rem 1rem`), and the room its icon takes: 16 px, and 8 px after it. */
+private const val ALERT_X = 16f
+private const val ALERT_Y = 8f
+private const val ALERT_ICON = 24f
 
 private fun bodyStyle(look: MarkdownLook) = TextStyle(
     color = look.foreground,
@@ -974,7 +1067,7 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
         ) {
             for ((index, cell) in cells.withIndex()) {
                 val cellExact = remember(cell) { Exact() }
-                PaddedCell(cellExact) { inner ->
+                Padded(cellExact, CELL_X, CELL_X, CELL_Y) { inner ->
                     if (cell != null) {
                         val nodes = cell.blocks
                         val style = if (cell.head) head else body
@@ -1019,18 +1112,18 @@ private fun TableGridHolder(exact: Exact, grid: Exact, content: @Composable () -
     }
 }
 
-/** A cell's blocks inside its padding, 6 by 13 px; its exact height, padding with it, told to [exact]. */
+/** Blocks inside padding of [start], [end] and, above and below, [y] CSS pixels; their exact height, padding with it, told to [exact]. */
 @Composable
-private fun PaddedCell(exact: Exact, content: @Composable (Exact) -> Unit) {
+private fun Padded(exact: Exact, start: Float, end: Float, y: Float, content: @Composable (Exact) -> Unit) {
     val inner = remember { Exact() }
     Layout({ Box { content(inner) } }, Modifier.then(ExactData(exact))) { measurables, constraints ->
-        val x = CELL_X.dp.roundToPx()
-        val y = CELL_Y * density
-        inner.origin = exact.origin + y
-        val placeable = measurables.single().measure(Constraints(maxWidth = (constraints.maxWidth - 2 * x).coerceAtLeast(0), maxHeight = Constraints.Infinity))
-        exact.height = inner.heightOr(placeable.height) + 2 * CELL_Y
+        val left = start.dp.roundToPx()
+        val top = y * density
+        inner.origin = exact.origin + top
+        val placeable = measurables.single().measure(Constraints(maxWidth = (constraints.maxWidth - left - end.dp.roundToPx()).coerceAtLeast(0), maxHeight = Constraints.Infinity))
+        exact.height = inner.heightOr(placeable.height) + 2 * y
         val height = (exact.height * density).roundToInt()
-        layout(constraints.maxWidth, height) { placeable.place(x, ((exact.origin + y).roundToInt() - exact.origin.roundToInt())) }
+        layout(constraints.maxWidth, height) { placeable.place(left, ((exact.origin + top).roundToInt() - exact.origin.roundToInt())) }
     }
 }
 

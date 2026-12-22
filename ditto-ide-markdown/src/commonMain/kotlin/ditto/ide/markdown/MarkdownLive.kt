@@ -970,6 +970,20 @@ internal class LiveState(
         }
     }
 
+    /**
+     * Where a caret is on an empty line of [quote] (its `>` and no more), after its first line and in none of its
+     * blocks, as an offset of the node's; null where none is.
+     */
+    fun emptyLineIn(quote: BlockQuote, shift: Int): Int? {
+        val from = endOf(quote.firstChild) ?: return null
+        val to = endOf(quote) ?: return null
+        return caretsAt(shift).firstOrNull { caret ->
+            if (caret !in from + 1..to || generateSequence(quote.firstChild) { it.next }.any { caret in (startOf(it) ?: -1)..(endOf(it) ?: -2) }) return@firstOrNull false
+            val line = editor.buffer.line(editor.buffer.placeOf(caret + shift).line)
+            line.trim() == ">"
+        }
+    }
+
     /** Toggles [item]'s task box between `[ ]` and `[x]`. */
     fun toggleTask(item: Node, shift: Int) {
         val paragraph = generateSequence(item.firstChild) { it.next }.firstOrNull { it is Paragraph } ?: return
@@ -1465,7 +1479,7 @@ internal class LiveState(
 
 /**
  * Live view keys handled before [CodeKeys]. Enter: new paragraph, next list item, or next quote paragraph; on an empty
- * item, ends the list. Shift+Enter: hard line break. Backspace at a block start: joins with the previous paragraph, or
+ * item, ends the list; after an alert's marker, the alert's text. Shift+Enter: hard line break. Backspace at a block start: joins with the previous paragraph, or
  * removes the list marker or quote mark. Delete at a paragraph end: joins the next paragraph.
  */
 /** Keys that only change what others do, which bring no caret back. */
@@ -1561,6 +1575,8 @@ internal object LiveKeys {
                 made
             }
         }
+        // After an alert's marker: its first line.
+        if (block is AlertTitle) return insert(editor, "\n" + continuing(prefix))
         // In a quote: next quote paragraph.
         if (block.parent is BlockQuote) return insert(editor, "\n" + continuing(prefix).trimEnd() + "\n" + continuing(prefix))
         if (block is Paragraph || block is Heading) return insert(editor, "\n\n")
@@ -1616,6 +1632,11 @@ internal object LiveKeys {
             }
             return false
         }
+        if (block is BlockQuote && block.firstChild is AlertTitle && state.emptyLineIn(block, shift) == offset - shift) {
+            // On an alert's empty line: the line goes, caret to the end of the one before.
+            val before = Place(caret.line - 1, buffer.lineLength(caret.line - 1))
+            return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(before, Place(caret.line, buffer.lineLength(caret.line)), "")), listOf(Selection(before)))
+        }
         // Only at the paragraph's first visible character (after a hidden task box).
         val leaf = state.ownerOf(offset)
         if (block !is Paragraph || leaf?.node !== block || leaf.toDisplay(offset) != 0) return false
@@ -1630,6 +1651,11 @@ internal object LiveKeys {
                 if (made) ditto.ide.markdown.MarkdownLists.renumber(editor, from.line)
                 made
             }
+        }
+        if (block.previous is AlertTitle) {
+            // At the start of an alert's text: into its marker, which is no text to join.
+            editor.selectOne(buffer.placeOf((endOf(block.previous) ?: return false) + shift))
+            return true
         }
         if (parent is BlockQuote && parent.firstChild === block) {
             val line = buffer.line(caret.line)

@@ -49,7 +49,11 @@ class MarkdownLook(
     val success: Color = if (dark) Color(0xFF3FB950) else Color(0xFF1A7F37),
     /** The text's size; what is sized in ems follows it. */
     val fontSize: Float = 16f,
+    /** Each alert's colours, the kinds in order. */
+    private val alerts: List<AlertColours> = AlertKind.entries.map { if (dark) it.dark else it.light },
 ) {
+    internal fun alert(kind: AlertKind): AlertColours = alerts[kind.ordinal]
+
     val lineHeight = CssText.unit(fontSize * 1.5f)
 
     /** Code, inline and in blocks: 85% of the text. */
@@ -67,7 +71,7 @@ class MarkdownLook(
     fun sized(size: Float): MarkdownLook = MarkdownLook(
         dark, background, foreground, link, inlineCode, inlineCodeBackground, quoteBorder, codeBlockBackground,
         codeBlockBorder, rule, keyBackground, keyForeground, keyBorder, body, code, key, bodyFamilyName, codeFamilyName,
-        keyFamilyName, muted, hover, success, size,
+        keyFamilyName, muted, hover, success, size, alerts,
     )
 
     companion object {
@@ -106,6 +110,10 @@ class MarkdownLook(
                 muted = colour("descriptionForeground") ?: foreground.copy(alpha = 0.6f),
                 hover = colour("toolbar.hoverBackground") ?: (colour("descriptionForeground") ?: foreground).copy(alpha = 0.2f),
                 success = colour("testing.iconPassed") ?: if (dark) Color(0xFF3FB950) else Color(0xFF1A7F37),
+                // The theme's one colour for both, as VS Code draws an alert; GitHub's own two where it has none.
+                alerts = AlertKind.entries.map { kind ->
+                    kind.colours.firstNotNullOfOrNull(::colour)?.let { AlertColours(it, it) } ?: if (dark) kind.dark else kind.light
+                },
             )
         }
 
@@ -121,11 +129,11 @@ class MarkdownLook(
          * every Windows has, before the system's `monospace`, which Windows does not name. */
         private val MONO_FAMILIES = listOf("SF Mono", "SFMono-Regular", "Menlo", "Consolas", "Liberation Mono", "Courier New")
 
-        /** [name] as a family with its regular, semibold and bold faces, upright and italic. */
+        /** [name] as a family with its regular, semibold and bold faces, upright and italic, and its medium one upright (an alert's title). */
         @OptIn(ExperimentalTextApi::class)
         private fun family(name: String): FontFamily {
             val weights = listOf(FontWeight.Normal, FontWeight.SemiBold, FontWeight.Bold)
-            return FontFamily(weights.flatMap { listOf(SystemFont(name, it, FontStyle.Normal), SystemFont(name, it, FontStyle.Italic)) })
+            return FontFamily(weights.flatMap { listOf(SystemFont(name, it, FontStyle.Normal), SystemFont(name, it, FontStyle.Italic)) } + SystemFont(name, FontWeight.Medium, FontStyle.Normal))
         }
 
         /** A CSS colour as themes write it: `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`. */

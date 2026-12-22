@@ -47,6 +47,9 @@ internal const val INLINE_CONTENT_TAG = "androidx.compose.foundation.text.inline
  * Chromium lets a word overflow. The first line starts [firstLine] CSS pixels right of the others (CSS `text-indent`,
  * negative to the left).
  *
+ * With [overhangs] a line stays [lineHeight] tall where its font is taller, which reaches past it both ways, as CSS's
+ * `line-height: 1` has it.
+ *
  * [families] names the text's fonts as the system knows them, to find the pixel row each line's glyphs are drawn on.
  *
  * [decorate] draws behind a line, given the line's layout and its start offset in the whole text. With a [leaf] (live
@@ -72,6 +75,7 @@ internal fun TextLines(
     blank: Set<String> = emptySet(),
     decorate: DrawScope.(layout: TextLayoutResult, start: Int) -> Unit = { _, _ -> },
     leaf: Leaf? = null,
+    overhangs: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val placeholders = remember(text, inlineContent) {
@@ -232,7 +236,7 @@ internal fun TextLines(
                 below = kotlin.math.max(below, box.below)
             }
             var tall = (above + below) * density
-            if (heights[i] > tall) {
+            if (heights[i] > tall && !overhangs) {
                 tall = heights[i].toFloat()
                 pictured[i] = true
             }

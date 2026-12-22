@@ -13,8 +13,8 @@ import kotlinx.atomicfu.atomic
 
 /**
  * Markdown as the IDE reads it: CommonMark (ditto-commonmark, commonmark-java's parser in common Kotlin, which passes all
- * of the CommonMark specification) with GitHub's tables, strikethrough, task lists and links found in text, and
- * footnotes, each node knowing where in the source it stands, which the live view edits by.
+ * of the CommonMark specification) with GitHub's tables, strikethrough, task lists and links found in text,
+ * footnotes and alerts, each node knowing where in the source it stands, which the live view edits by.
  */
 object Markdown {
     private val extensions: List<Extension> = listOf(
@@ -23,6 +23,7 @@ object Markdown {
         TaskListItemsExtension.create(),
         AutolinkExtension.create(),
         FootnotesExtension.create(),
+        AlertsExtension(),
     )
 
     private val parser: Parser = Parser.builder().extensions(extensions).includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
