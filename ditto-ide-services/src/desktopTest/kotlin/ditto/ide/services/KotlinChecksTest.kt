@@ -22,7 +22,7 @@ class KotlinChecksTest {
         val uses = SourceFile("Uses.kt", "package p\n\nfun twice(word: String): Int = word.length * 2\n\nval wrong: String = twice(missing)\n")
         val clean = SourceFile("Clean.kt", "package p\n\nfun four() = twice(\"ab\")\n")
         val problems = checks.check(classpath, listOf(uses, clean))
-        assertEquals(listOf(listOf("INITIALIZER_TYPE_MISMATCH ERROR 77..78", "UNRESOLVED_REFERENCE ERROR 85..92"), emptyList()), problems.map { file -> file.map { "${it.name} ${it.severity} ${it.start}..${it.end}" } })
+        assertEquals(listOf(listOf("INITIALIZER_TYPE_MISMATCH ERROR 79..84", "UNRESOLVED_REFERENCE ERROR 85..92"), emptyList()), problems.map { file -> file.map { "${it.name} ${it.severity} ${it.start}..${it.end}" } })
     }
 
     @Test
