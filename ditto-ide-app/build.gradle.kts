@@ -75,14 +75,23 @@ tasks.named<Test>("integrationTest") {
 // first start, and on Windows and Linux as the single program build/package/ditto-ide(.exe), which unpacks itself once
 // into apps beside itself; on macOS as the bundle ditto-ide.app, which shows its card as it starts.
 
+/** The package Java's desktop is in on the packaged system. */
+val desktopPackage = ditto.gradle.Packaging.TARGET_OS.let { os ->
+    if (os.startsWith("Windows")) "sun.awt.windows" else if (os.startsWith("Mac")) "sun.lwawt.macosx" else "sun.awt.X11"
+}
+
 /**
  * The Java options dittoCODE's JVM runs with, the JVM program's and the one the native program starts for its analysis
  * alike: native access for its libraries; a heap of at most 2 GB, given back to the system once idle (G1's periodic
  * collection, JEP 346), not kept at its high mark: a 100 MB file's editor holds about 1 GB after a key, as VS Code does,
- * not 1.7.
+ * not 1.7. It starts at 1 GB, of which only what is written to is taken: from Java's own 1/64 of the memory, a first
+ * Kotlin analysis spends seconds collecting and growing it. The desktop's own package is open to a plugin's editor,
+ * which draws in the native program's window: here, for every start, as the JVM takes its class cache only with the
+ * module options the cache was made with.
  */
 val ideJavaOptions = listOf(
-    "--enable-native-access=ALL-UNNAMED", "-Xmx2g",
+    "--enable-native-access=ALL-UNNAMED", "--add-exports=java.desktop/$desktopPackage=ALL-UNNAMED", "-Xmx2g",
+    "-XX:InitialHeapSize=1g", "-XX:MinHeapSize=64m",
     "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
 )
 
@@ -286,7 +295,7 @@ val packageIde by tasks.registering(Exec::class) {
             "--dest", output.get().asFile.absolutePath,
         )
     }
-    val sources = layout.projectDirectory.dir("src")
+    val trained = rootProject.layout.projectDirectory.file("ditto-ide/src/commonMain/kotlin/ditto/ide/code/CodeView.kt")
     val repository = rootProject.layout.projectDirectory
     val opens = layout.projectDirectory.file("src/main/resources/ditto/ide/app/opens.tsv")
     inputs.file(opens).withPropertyName("opens")
@@ -298,10 +307,11 @@ val packageIde by tasks.registering(Exec::class) {
         val bin = image.dir(if (windows) "runtime/bin" else if (mac) "Contents/runtime/Contents/Home/bin" else "lib/runtime/bin")
         files.fs.delete { delete(files.objects.fileTree().from(bin).matching { include(if (windows) "*.exe" else "*"); exclude(if (windows) "java.exe" else "java") }) }
         // Its class cache (Java 25's AOT cache), from a first start off the screen opening this repository's directory
-        // (its README's preview drawn, as a directory opens) and then this module's own Main.kt, which ends once the
-        // file's first analysis is drawn too.
+        // (its README's preview drawn, as a directory opens) and then the editor's CodeView.kt, which ends once the
+        // file's first analysis is drawn too: a large file of a large module, so the cache holds the profiles of most of
+        // the Kotlin compiler, which a small one leaves cold.
         ditto.gradle.ClassArchive.train(image.asFile, "ditto-ide", temporaryDir.resolve("class-cache"), display.get().display(), ditto.gradle.ClassArchive.desktopProgram(tool.files, temporaryDir.resolve("desktop"))) {
-            listOf("--off-screen", "--timed", repository.asFile.absolutePath, sources.file("main/kotlin/ditto/ide/app/Main.kt").asFile.absolutePath)
+            listOf("--off-screen", "--timed", repository.asFile.absolutePath, trained.asFile.absolutePath)
         }
         // On macOS, the files it edits declared in its Info.plist, under Open With alone (IdeFiles reads the same table),
         // with the light folded-page document icon wired into CFBundleTypeIconFile, then the bundle sealed again.

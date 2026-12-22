@@ -16,6 +16,7 @@ import org.jetbrains.kotlin.fir.declarations.utils.isStatic
 import org.jetbrains.kotlin.fir.declarations.utils.isSuspend
 import org.jetbrains.kotlin.fir.declarations.utils.modality
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirLocalPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirAnonymousFunctionSymbol
@@ -520,7 +521,7 @@ object KotlinColours {
                 is ConeClassLikeType -> {
                     var classId: ClassId? = written.lookupTag.classId
                     repeat(depth) { classId = classId?.outerClassId }
-                    classId?.let { resolved.session.symbolProvider.getClassLikeSymbolByClassId(it) }
+                    if (depth == 0) written.lookupTag.toSymbol(resolved.session) else classId?.let { resolved.session.symbolProvider.getClassLikeSymbolByClassId(it) }
                 }
                 else -> null
             }
@@ -671,8 +672,8 @@ object KotlinColours {
                 if (!type.attributes.contains(org.jetbrains.kotlin.fir.types.CompilerConeAttributes.ExtensionFunctionType)) return@firstNotNullOfOrNull null
                 type.typeArguments.firstOrNull()?.type?.let(::dslAnnotationOf)
             } ?: (call.dispatchReceiver as? org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression)?.takeIf { it.isImplicit }
-                ?.let { (it.resolvedType as? ConeClassLikeType)?.lookupTag?.classId }
-                ?.let { resolved.session.symbolProvider.getClassLikeSymbolByClassId(it) }
+                // By its type, not its name: an anonymous object's class, or a local one, has none to look it up by.
+                ?.let { (it.resolvedType as? ConeClassLikeType)?.lookupTag?.toSymbol(resolved.session) }
                 ?.let { firstDslAnnotation(it) }
             ?: firstDslAnnotation(function)
             ?: return null
@@ -682,8 +683,7 @@ object KotlinColours {
         /** The DSL annotation on [type], on its class, or on its supertypes' classes. */
         fun dslAnnotationOf(type: ConeKotlinType): ClassId? {
             type.customAnnotations.forEach { annotation -> annotation.toAnnotationClassId(resolved.session)?.takeIf(::isDslMarker)?.let { return it } }
-            val classId = (type as? ConeClassLikeType)?.lookupTag?.classId ?: return null
-            val symbol = resolved.session.symbolProvider.getClassLikeSymbolByClassId(classId) ?: return null
+            val symbol = (type as? ConeClassLikeType)?.lookupTag?.toSymbol(resolved.session) ?: return null
             return firstDslAnnotation(symbol)
         }
 
@@ -696,9 +696,9 @@ object KotlinColours {
                 val seen = HashSet<ClassId>()
                 fun supertypes(s: org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol<*>) {
                     for (superType in s.fir.superTypeRefs) {
-                        val classId = (superType.coneTypeOrNull as? ConeClassLikeType)?.lookupTag?.classId ?: continue
-                        if (!seen.add(classId)) continue
-                        val superSymbol = resolved.session.symbolProvider.getClassLikeSymbolByClassId(classId) ?: continue
+                        val tag = (superType.coneTypeOrNull as? ConeClassLikeType)?.lookupTag ?: continue
+                        if (!seen.add(tag.classId)) continue
+                        val superSymbol = tag.toSymbol(resolved.session) ?: continue
                         annotations += annotationsOf(superSymbol)
                         if (superSymbol is org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol<*>) supertypes(superSymbol)
                     }

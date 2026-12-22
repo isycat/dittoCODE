@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.utils.visibility
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.resolve.scope
 import org.jetbrains.kotlin.fir.scopes.CallableCopyTypeCalculator
 import org.jetbrains.kotlin.fir.scopes.FirContainingNamesAwareScope
@@ -196,12 +197,13 @@ object KotlinCompletions {
     /** The classes [type] is or extends, by their ids. */
     private fun supertypeClasses(resolved: KotlinAnalysis.Resolved, type: ConeKotlinType): Set<ClassId> {
         val out = HashSet<ClassId>()
-        fun collect(classId: ClassId) {
-            if (!out.add(classId)) return
-            val symbol = resolved.session.symbolProvider.getClassLikeSymbolByClassId(classId) as? FirClassSymbol<*> ?: return
-            for (superType in symbol.fir.superTypeRefs) ((superType as? FirResolvedTypeRef)?.coneType as? ConeClassLikeType)?.lookupTag?.classId?.let(::collect)
+        fun collect(type: ConeKotlinType?) {
+            val tag = (type as? ConeClassLikeType)?.lookupTag ?: return
+            if (!out.add(tag.classId)) return
+            val symbol = tag.toSymbol(resolved.session) as? FirClassSymbol<*> ?: return
+            for (superType in symbol.fir.superTypeRefs) collect((superType as? FirResolvedTypeRef)?.coneType)
         }
-        (type.lowerBoundIfFlexible() as? ConeClassLikeType)?.lookupTag?.classId?.let(::collect)
+        collect(type.lowerBoundIfFlexible())
         out += ANY
         return out
     }

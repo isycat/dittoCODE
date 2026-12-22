@@ -1328,6 +1328,17 @@ internal class LiveState(
         }
     }
 
+    /** In a table drawn as one, a change stays within its cells ([MarkdownTables.fitted]). */
+    override fun fitted(buffer: TextBuffer, selection: Selection, asked: CodeEditor.Replacement, deletes: Boolean): CodeEditor.Replacement? {
+        // Parse any changes not yet parsed by composition (keys can arrive between frames).
+        reparse()
+        val (table, shift) = blockAt(buffer.offsetOf(selection.start)) ?: return asked
+        if (table !is TableBlock) return asked
+        if (!selection.empty && blockAt(buffer.offsetOf(selection.end))?.first !== table) return asked
+        val header = buffer.placeOf((startOf(table) ?: return asked) + shift).line
+        return MarkdownTables.fitted(buffer, header, selection, asked, deletes)
+    }
+
     override fun home(buffer: TextBuffer, place: Place): Place {
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).home(buffer, place)
         val line = leaf.hits.lineOf(display)
@@ -1724,20 +1735,6 @@ internal object LiveKeys {
             return true
         }
         val (block, shift) = inside ?: return false
-        if (block is TableBlock && !state.showsSource(block, shift)) {
-            val cell = tableCellAt(block, offset - shift) ?: return false
-            val cellStart = (startOf(cell) ?: return false) + shift
-            val cellEnd = (endOf(cell) ?: return false) + shift
-            // Never eat the opening pipe or previous row when backspacing inside a rendered table cell.
-            if (offset <= cellStart) return true
-            val firstContent = (startOf(cell.firstChild) ?: cellEnd) + shift
-            if (offset <= firstContent) {
-                // In leading padding before cell text (or an empty cell): keep one space after '|' and stop.
-                val floor = (cellStart + 1).coerceAtMost(cellEnd)
-                if (offset <= floor) return true
-            }
-            return false
-        }
         if (block is BlockQuote && block.firstChild is AlertTitle && state.emptyLineIn(block, shift) == offset - shift) {
             // On an alert's empty line: the line goes, caret to the end of the one before.
             val before = Place(caret.line - 1, buffer.lineLength(caret.line - 1))
@@ -1812,16 +1809,6 @@ internal object LiveKeys {
             return true
         }
         val (block, shift) = inside ?: return false
-        if (block is TableBlock && !state.showsSource(block, shift)) {
-            val cell = tableCellAt(block, offset - shift) ?: return false
-            val cellEnd = (endOf(cell) ?: return false) + shift
-            // Never eat the closing pipe or line break when forward-deleting inside a rendered table cell.
-            if (offset >= cellEnd) return true
-            if (offset < state.text.length && (state.text[offset] == '|' || state.text[offset] == '\n')) return true
-            val lastContent = (endOf(cell.lastChild) ?: ((startOf(cell) ?: 0) + 1)) + shift
-            if (offset >= lastContent && offset + 1 >= cellEnd) return true
-            return false
-        }
         // A summary's closing tag stays after it.
         if (block.parent is DetailsHead) return offset == (endOf(block) ?: return false) + shift
         val holder = block.parent
@@ -1833,28 +1820,5 @@ internal object LiveKeys {
         if (after !is Paragraph) return false
         val start = buffer.placeOf((startOf(after) ?: return false) + afterShift)
         return editor.change(EditKind.DELETE, listOf(CodeEditor.Replacement(caret, start, "")), listOf(Selection(caret)))
-    }
-
-    /** The [TableCell] of [table] containing raw offset [raw], or null. */
-    private fun tableCellAt(table: TableBlock, raw: Int): ditto.commonmark.ext.gfm.tables.TableCell? {
-        var found: ditto.commonmark.ext.gfm.tables.TableCell? = null
-        fun walk(node: Node) {
-            if (found != null) return
-            if (node is ditto.commonmark.ext.gfm.tables.TableCell) {
-                val s = startOf(node)
-                val e = endOf(node)
-                if (s != null && e != null && raw in s..e) {
-                    found = node
-                    return
-                }
-            }
-            var child = node.firstChild
-            while (child != null) {
-                walk(child)
-                child = child.next
-            }
-        }
-        walk(table)
-        return found
     }
 }

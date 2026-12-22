@@ -66,11 +66,13 @@ import org.jetbrains.kotlin.fir.expressions.FirImplicitInvokeCall
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.expressions.FirSmartCastExpression
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
+import org.jetbrains.kotlin.fir.builder.PsiRawFirBuilder
 import org.jetbrains.kotlin.fir.pipeline.SingleModuleFrontendOutput
-import org.jetbrains.kotlin.fir.pipeline.buildFirFromKtFiles
 import org.jetbrains.kotlin.fir.pipeline.runCheckers
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.resolve.ScopeSession
+import org.jetbrains.kotlin.fir.resolve.providers.firProvider
+import org.jetbrains.kotlin.fir.resolve.providers.impl.FirProviderImpl
 import org.jetbrains.kotlin.fir.resolve.transformers.FirGlobalResolveProcessor
 import org.jetbrains.kotlin.fir.resolve.transformers.FirTransformerBasedResolveProcessor
 import org.jetbrains.kotlin.fir.resolve.transformers.createAllCompilerResolveProcessors
@@ -796,12 +798,31 @@ class KotlinAnalysis(
     }
 
     /**
-     * [files]' trees, built and recorded in [session] file by file, as `buildFirFromKtFiles` builds them: [stop], asked
-     * before each, ends it with a [java.util.concurrent.CancellationException], as building a module's trees takes a second.
+     * [files]' trees, built side by side ([treeBuilders]) and recorded in [session] in their order, as
+     * `buildFirFromKtFiles` builds and records them one by one: a file's tree is built from its text alone, which is a third
+     * of a module's first analysis. [stop], asked on this thread before each is recorded, ends it with a [java.util.concurrent.CancellationException].
      */
-    private fun buildFir(session: FirSession, files: List<KtFile>, stop: () -> Boolean): List<FirFile> = files.flatMap { file ->
-        if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
-        session.buildFirFromKtFiles(listOf(file))
+    private fun buildFir(session: FirSession, files: List<KtFile>, stop: () -> Boolean): List<FirFile> {
+        val provider = session.firProvider as FirProviderImpl
+        val ended = java.util.concurrent.atomic.AtomicBoolean()
+        val building = files.map { file ->
+            java.util.concurrent.CompletableFuture.supplyAsync({
+                if (ended.get()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+                PsiRawFirBuilder(session, provider.kotlinScopeProvider).buildFirFile(file)
+            }, treeBuilders)
+        }
+        try {
+            return building.map { each ->
+                if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+                each.join().also(provider::recordFile)
+            }
+        } catch (failed: java.util.concurrent.CompletionException) {
+            throw failed.cause ?: failed
+        } finally {
+            // None is left reading the trees, whose environment may be freed once this returns.
+            ended.set(true)
+            for (each in building) runCatching { each.join() }
+        }
     }
 
     /**
@@ -1140,5 +1161,12 @@ class KotlinAnalysis(
         const val FAILED = "ANALYSIS_FAILED"
 
         private const val MODULE = "ditto-editor"
+
+        /** The threads a module's trees are built on ([buildFir]): a core is left for the interface. Ended once idle. */
+        private val treeBuilders = Runtime.getRuntime().availableProcessors().let { cores ->
+            val threads = (cores - 1).coerceIn(1, 6)
+            java.util.concurrent.ThreadPoolExecutor(threads, threads, 10, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(), analysisThreads)
+                .apply { allowCoreThreadTimeOut(true) }
+        }
     }
 }

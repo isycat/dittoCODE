@@ -49,6 +49,13 @@ internal class SourceMap {
         length = maxOf(length, display + displayLength)
     }
 
+    /** Places a text that renders nothing (an empty table cell) at [source], where its caret stands and its first character goes. */
+    fun stand(source: Int) {
+        check(count == 0) { "a text with pieces has its place" }
+        sources[0] = source
+        count = 1
+    }
+
     /**
      * Adds [literal], rendered at [display], aligned with its source [from]..[to]. Matching characters map one-to-one;
      * escape backslashes and source the literal omits (trailing spaces, a task box) are hidden; an entity maps as a unit
