@@ -76,7 +76,7 @@ class ViewPicturesTest {
     @AfterTest
     fun cleanUp() {
         onInterface { host.documentContext.close() }
-        // Windows holds a directory while a program started in it still ends, as git asked about its files does.
+        // Windows holds a directory while a program started in it still ends: a language's server is given a second to.
         val since = TimeSource.Monotonic.markNow()
         while (true) try {
             return Disk.deleteTree(dir)
