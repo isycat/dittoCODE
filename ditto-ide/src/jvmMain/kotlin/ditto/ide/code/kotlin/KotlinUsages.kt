@@ -253,28 +253,34 @@ object KotlinUsages {
         else -> false
     }
 
-    /** The names of what [counted] counts in [file]: a source without one of them as text holds no use of any. */
-    fun countedNames(file: KtFile): Set<String> = counted(file).mapNotNullTo(HashSet()) { it.name }
-
     /**
-     * Whether one of [counted]'s declarations in [file] may be used by a convention, not its name (an operator, or an
-     * override that may be one): then every file may use it, not only those that hold its name.
+     * What another file that uses one of [counted]'s declarations in [file] mentions: null where none can be used outside
+     * it (they are private, or in a private class).
      */
-    fun countsConventions(file: KtFile): Boolean = counted(file).any {
-        it is org.jetbrains.kotlin.psi.KtNamedFunction && (it.hasModifier(KtTokens.OPERATOR_KEYWORD) || it.hasModifier(KtTokens.OVERRIDE_KEYWORD))
+    internal fun countedMentions(file: KtFile): KotlinMentions? {
+        val seen = counted(file).filter { declaration ->
+            generateSequence<PsiElement>(declaration) { it.parent }.filterIsInstance<KtNamedDeclaration>().none { it.hasModifier(KtTokens.PRIVATE_KEYWORD) }
+        }
+        if (seen.isEmpty()) return null
+        // An override may be an operator too, as what it overrides is.
+        val operators = seen.filterTo(HashSet()) {
+            it is KtNamedFunction && (it.hasModifier(KtTokens.OPERATOR_KEYWORD) || it.hasModifier(KtTokens.OVERRIDE_KEYWORD)) && KotlinMentions.isConvention(it.name.orEmpty())
+        }
+        return KotlinMentions.of(seen, operators)
     }
 
     /**
      * Each of [counted]'s declarations in the module's file [file], with its uses across [module]: one walk over every
-     * file [within] names, each name resolved once and counted for the declaration it refers to, however many there are.
+     * file there (null: one that uses none of them), each name resolved once and counted for the declaration it refers
+     * to, however many there are.
      */
-    fun counts(module: List<KotlinAnalysis.Resolved>, file: Int, within: (Int) -> Boolean = { true }): List<KotlinUsageCount> {
-        val resolved = module[file]
+    fun counts(module: List<KotlinAnalysis.Resolved?>, file: Int): List<KotlinUsageCount> {
+        val resolved = checkNotNull(module[file])
         val declarations = counted(resolved.file)
         val slots = HashMap<FirBasedSymbol<*>, Int>()
         for ((index, declaration) in declarations.withIndex()) for (symbol in resolved.declarations[declaration].orEmpty()) slots.putIfAbsent(original(symbol), index)
         val counts = IntArray(declarations.size)
-        if (slots.isNotEmpty()) for ((at, other) in module.withIndex()) if (within(at)) other.file.accept(object : PsiRecursiveElementWalkingVisitor() {
+        if (slots.isNotEmpty()) for (other in module) if (other != null) other.file.accept(object : PsiRecursiveElementWalkingVisitor() {
             override fun visitElement(element: PsiElement) {
                 if (named(element)) symbolOf(other, element as KtSimpleNameExpression)?.let { symbol -> slots[symbol]?.let { counts[it]++ } }
                 super.visitElement(element)

@@ -801,8 +801,8 @@ object KotlinColouring {
 
     /**
      * The declarations of [file] holding [text] that IntelliJ counts the usages of, each with its count across the
-     * module, as Find Usages of it alone ([uses] with exact) lists them ([KotlinUsages.counts]). Only the module's sources
-     * that hold one of their names as text are resolved in full, as IntelliJ's word index finds where a name may be used.
+     * module, as Find Usages of it alone ([uses] with exact) lists them ([KotlinUsages.counts]). Only the module's bodies
+     * that mention one of them are resolved ([KotlinMentions]), as IntelliJ's word index finds where a name may be used.
      * It gives way to colouring: null where a colouring came to wait for the analysis' thread, or it was cancelled,
      * before it was done.
      */
@@ -814,17 +814,18 @@ object KotlinColouring {
             val analysis = analysisFor(target, others)
             val source = KotlinAnalysis.Source(target.fileName.toString(), text)
             val parsed = analysis.parse(source.name, text)
-            val names = KotlinUsages.countedNames(parsed)
-            if (names.isEmpty()) return@withContext emptyList()
-            val conventions = KotlinUsages.countsConventions(parsed)
+            if (KotlinUsages.counted(parsed).isEmpty()) return@withContext emptyList()
+            val mentions = KotlinUsages.countedMentions(parsed)
             val sources = listOf(source) + others
             try {
                 // Only the module's own code, and the multiplatform code it gives the `actual`s of, can use its declarations:
                 // the projects it uses and its friends cannot, so their bodies are not resolved.
                 fun mayUse(source: KotlinAnalysis.Source) = source.module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON }
-                val read = BooleanArray(sources.size) { i -> i == 0 || mayUse(sources[i]) && (conventions || names.any { it in sources[i].text }) }
-                val module = analysis.analyseModule(sources, bodies = read::get, stop = { job?.isActive == false || colouringWaits.get() > 0 })
-                KotlinUsages.counts(module, 0, within = read::get)
+                val module = analysis.analyseMentions(
+                    sources, mentions, whole = 0, within = { mayUse(sources[it]) },
+                    stop = { job?.isActive == false || colouringWaits.get() > 0 },
+                )
+                KotlinUsages.counts(module, 0)
             } catch (stopped: java.util.concurrent.CancellationException) {
                 if (job?.isActive == false) throw stopped
                 null

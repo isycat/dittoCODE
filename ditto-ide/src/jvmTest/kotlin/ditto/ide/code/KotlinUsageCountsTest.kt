@@ -182,4 +182,93 @@ class KotlinUsageCountsTest {
         val counted = counted(sources.resolve("Main.kt"), text, sources)
         assertEquals(listOf("main" to 0), counted.map { Regex("""\w+""").find(text, it.name)!!.value to it.count })
     }
+
+    /**
+     * Only the bodies that may use a declaration are read for its count ([ditto.ide.code.kotlin.KotlinMentions]): a use on
+     * a value whose type no word near it names is still found, however the value is come by.
+     */
+    @Test
+    fun usesOfValuesWhoseTypeIsNotNamedAreCounted() {
+        val declared = """
+            package game
+
+            class Point(val x: Int) {
+                operator fun plus(other: Point) = Point(x + other.x)
+                operator fun get(index: Int) = index
+                operator fun contains(value: Int) = value == x
+                override fun equals(other: Any?) = other is Point && other.x == x
+                override fun hashCode() = x
+                fun show() = "point"
+            }
+
+            object Origin {
+                val zero = Point(0)
+                fun reset() {}
+            }
+        """.trimIndent() + "\n"
+        val others = mapOf(
+            "Values.kt" to """
+                package game
+
+                val first = Origin.zero
+                val second get() = first
+                val several = listOf(first)
+                class Holder { val held by lazy { second } }
+                class Limited<T : Point>(val limited: T)
+                fun limited() = Limited(second)
+                data class Pair(val left: Point, val right: Int)
+                fun pairs() = listOf(Pair(second, 1))
+                fun each(action: (Point) -> Unit) { action(second) }
+                fun interface Taker { fun take(taken: Point) }
+                fun taking(taker: Taker) { taker.take(second) }
+                typealias Spot = Point
+                fun spot(): Spot = second
+                open class Base<T>(val value: T)
+                class Derived : Base<Point>(second) {
+                    fun same() = value == null || value.show() == ""
+                }
+                class Given(point: Point) {
+                    val shown = point.show()
+                }
+                fun Point.grown() = this + second
+            """.trimIndent() + "\n",
+            "Uses.kt" to """
+                package game
+
+                import game.Origin.reset
+                import game.spot as place
+
+                fun a() = first.show() + second.show() + several[0].show() + Holder().held.show()
+                fun b() { for ((left, _) in pairs()) left.show() }
+                fun c() = each { it.show() }
+                fun d() = taking { it.show() }
+                fun e() = place().show() + place()[0]
+                fun f() = Derived().value.show()
+                fun g() = 1 in first && second == first
+                fun h() = (first + second).show()
+                fun i() = reset()
+                fun j() = first.grown().x
+                fun l() = limited().limited.show()
+                fun k() = "nothing of it" == "other"
+            """.trimIndent() + "\n",
+            // Named in a class's header and a type alias alone.
+            "Headers.kt" to "package game\n\ninterface Points : List<Point>\n\ntypealias Places = Map<Int, Point>\n",
+        )
+        val directory = Files.createTempDirectory("usage-mentions")
+        try {
+            for ((name, text) in others) Files.writeString(directory.resolve(name), text)
+            val file = Files.writeString(directory.resolve("Point.kt"), declared)
+            val counted = counted(file, declared, directory).map { it.name to it.count }
+            val sources = (mapOf("Point.kt" to declared) + others).map { (name, text) -> ditto.ide.code.kotlin.KotlinAnalysis.Source(name, text) }
+            val all = ditto.ide.code.kotlin.KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
+                ditto.ide.code.kotlin.KotlinUsages.counts(analysis.analyseModule(sources), 0).map { it.name to it.count }
+            }
+            assertEquals(all, counted, "the counts are those of every body read")
+            // Asked again, the bodies are read already.
+            assertEquals(counted, counted(file, declared, directory).map { it.name to it.count }, "the counts the second time")
+            assertEquals(13, counted.first { it.first == declared.indexOf("show") }.second, "each use of show()")
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
 }

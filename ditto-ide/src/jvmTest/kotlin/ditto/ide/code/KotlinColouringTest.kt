@@ -139,12 +139,14 @@ class KotlinColouringTest {
         KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
             val unstopped = KotlinColours.marks(analysis.analyse(target, others)!!).map { Triple(it.start, it.end, it.key) }
             assertTrue(unstopped.isNotEmpty(), "there are marks to compare")
-            // How often a whole analysis asks: each ask is a place it can stop.
+            // How often a whole analysis asks: each ask is a place it can stop. One of files analysed already asks less.
             var asks = 0
+            analysis.releaseModules()
             analysis.analyse(target, others, stop = { asks++; false })
             assertTrue(asks > others.size + 1, "it asks before each file's tree and each phase, $asks times")
             for (at in 0 until asks) {
                 var asked = 0
+                analysis.releaseModules()
                 val stopped = runCatching { analysis.analyse(target, others, stop = { asked++ == at }) }.exceptionOrNull()
                 assertTrue(stopped is java.util.concurrent.CancellationException, "stopped at ask $at: $stopped")
                 assertEquals(at + 1, asked, "it stops at the ask that said so")
