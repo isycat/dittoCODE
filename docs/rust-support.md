@@ -35,10 +35,29 @@ errors the compiler refutes. rust-analyzer's command line (`rust-analyzer diagno
 compost with 1.99.1 and 17,436 with 1.97, which compost does not support (it needs 1.98). Through the editor on 1.97
 compost shows 0 errors (none can be confirmed: the build never runs) and the single root cause Cargo reports.
 
-Speed: hover, definition and completion are rust-analyzer's own requests; dittoCODE adds nothing measurable
-(one JSON message each way) and edits go as incremental changes. Measured and written here: the workspace's load and
-first problems after opening compost, and hover, completion and definition at p50 and p95, against VS Code on the same
-rust-analyzer. The native program reaches rust-analyzer without the JVM.
+Speed against VS Code 1.151.1 (extension 0.3.3146), both on the same rust-analyzer (2026-12-07) and on compost's
+`md3/chip.rs`, dittoCODE's native program. Measured 12-22 in a 4-core Linux container that draws without a graphics
+card, from the key or the pointer's rest to the pixels, every message to and from rust-analyzer timed. Milliseconds,
+p50 / p95 of 50 each:
+
+| | dittoCODE before | dittoCODE now | VS Code |
+|---|---|---|---|
+| Hover | 531 / 538 | 331 / 337 | 342 / 362 |
+| Go to definition | 22 / 86 | 20 / 55 | 37 / 58 |
+| Completion after a dot | 910 / 1,136 | 332 / 408 | 261 / 299 |
+| of it, rust-analyzer's answer | 840 / 1,082 | 268 / 324 | 229 / 261 |
+| of it, the answer to the list on screen | 67 / 98 | 62 / 82 | 25 / 35 |
+| Compost opened to the first problem (s, middle of 3) | not measured | 18.7 | 21.1 |
+| Compost opened to rust-analyzer loaded (s, middle of 3) | not measured | 27.4 | 30.0 |
+
+- Hover rests 300 ms, VS Code's delay, and asks halfway through it.
+- What else is asked beside a completion decides how soon it is answered: rust-analyzer works on all of it at once, and
+  a search for a declaration's usage count is not stopped midway, by an edit or by `$/cancelRequest`. So counts are
+  asked for one at a time, 2 s after the last edit, and everything the editor asks on its own waits for a completion's
+  answer (`LanguageServerClient.completed`). A completion that does meet a count under way takes about 800 ms.
+- Completion is still 70 ms slower than VS Code's: about 40 before rust-analyzer answers, cause not known, and about 40
+  drawing the list.
+- Not measured on Windows or macOS.
 
 ## How it works
 
