@@ -579,6 +579,14 @@ val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
         group = "distribution"
         from(nativeImage)
         into(layout.buildDirectory.dir("package-native"))
+        // The class cache is refused over a jar's modified time here too (nativeImage).
+        val image = nativeImage.map { it.destinationDir }
+        doLast {
+            val from = image.get()
+            from.walkTopDown().filter { it.isFile }.forEach { source ->
+                Files.setLastModifiedTime(destinationDir.resolve(source.relativeTo(from).path).toPath(), Files.getLastModifiedTime(source.toPath()))
+            }
+        }
     }
 } else {
     singleFileTask(
@@ -641,6 +649,7 @@ val smokeIdeNative by tasks.registering {
             println("$name: ended with ${ended.exitValue} after ${(System.nanoTime() - started) / 1_000_000_000} s\n$log")
             val kept = home.walkTopDown().filter { it.isFile }.toList()
             check(ended.exitValue == 0) { "the program ended with ${ended.exitValue}" }
+            check("AOT cache" !in log) { "its JVM refused the class cache it ships with" }
             check("first frame composed" in log) { "the program drew no frame" }
             check(kept.any { it.name.startsWith("recent-files") && name in it.readText() }) { "$name did not open; it kept ${kept.map { it.relativeTo(home) }}" }
             val crashes = root.walkTopDown().filter { it.isFile && (it.extension == "dmp" || it.name.startsWith("hs_err") || "crash" in it.parentFile.name) }.toList()
