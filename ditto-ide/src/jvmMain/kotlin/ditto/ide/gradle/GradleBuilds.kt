@@ -153,7 +153,8 @@ object GradleBuilds {
         keptBuildOf(file)?.let { build -> build.model?.scriptSetOf(build.inModel(file.toAbsolutePath().normalize()), carries) }
 
     /**
-     * Where [file]'s code is compiled against files a task of its build makes ([GradleModel.made]): whether Gradle is
+     * Where [file]'s code is compiled with what a task of its build makes ([GradleModel.made]: a library's file, or a
+     * directory of generated code of its own source sets or those it sees): whether Gradle is
      * making them now, and how many times it made them. Null where it is compiled against none.
      */
     fun madeFor(file: Path): Pair<Boolean, Long>? {
@@ -162,7 +163,9 @@ object GradleBuilds {
         if (model.made.isEmpty()) return null
         val set = model.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) ?: return null
         val made = model.made.mapTo(HashSet()) { it.file }
-        if (set.classpath.none { it in made } && set.friendsClasspath.none { it in made }) return null
+        val with = (listOf(set.id) + set.dependsOn + set.friends + set.sees).toSet()
+        val code = model.sourceSets.asSequence().filter { it.id in with }.flatMap { it.roots }
+        if (set.classpath.none { it in made } && set.friendsClasspath.none { it in made } && code.none { it in made }) return null
         return build.making to build.made
     }
 

@@ -1,6 +1,8 @@
 package ditto.ide.code.kotlin
 
+import org.jetbrains.kotlin.CoreEnvironmentDeprecation
 import org.jetbrains.kotlin.K1Deprecation
+import org.jetbrains.kotlin.cli.create
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
@@ -20,12 +22,11 @@ object KotlinParsing {
     private val thread = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto-ide-kotlin-parse").apply { isDaemon = true } }
 
     private val factory: KtPsiFactory by lazy {
-        val configuration = CompilerConfiguration().apply {
+        val configuration = CompilerConfiguration.create(messageCollector = MessageCollector.NONE).apply {
             put(CommonConfigurationKeys.MODULE_NAME, "ditto-parse")
-            put(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
         }
         // The compiler's own environment, which its K2 pipeline makes too, though the class is named part of K1's API.
-        @OptIn(K1Deprecation::class)
+        @OptIn(K1Deprecation::class, CoreEnvironmentDeprecation::class)
         val environment = KotlinCoreEnvironment.createForProduction(Disposer.newDisposable("ditto Kotlin parsing"), configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES)
         KtPsiFactory(environment.project, markGenerated = false)
     }

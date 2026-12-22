@@ -65,6 +65,8 @@ object KotlinColouring {
         val platform: ditto.ide.gradle.GradleModel.Platform = ditto.ide.gradle.GradleModel.Platform.JVM,
         /** The opt-in requirements the code is compiled with. */
         val optIns: List<String> = emptyList(),
+        /** The compiler arguments the code is compiled with ([ditto.ide.gradle.GradleModel.SourceSet.arguments]). */
+        val arguments: List<String> = emptyList(),
         /** How many times its build made the files of [classpath] its tasks make (GradleBuilds.madeFor): read again after each. */
         val made: Long = 0,
         /** Whether a Kotlin script is analysed: its definitions are read from [classpath] ([ScriptTemplates]). */
@@ -105,7 +107,10 @@ object KotlinColouring {
         // The projects it uses are read with their libraries too, which its own code does not see (KotlinAnalysis.Module.classpath).
         val modules = sources.mapNotNull { it.module?.classpath }.flatten().map { it.absoluteFile.normalize() }.distinct()
         val all = (own + modules).distinct()
-        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = set?.compilerPlugins.orEmpty(), platform = platform, optIns = set?.optIns.orEmpty(), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0, scripts = platform.jvm && ScriptTemplates.isScript(file.fileName.toString()))
+        // The plugins it is compiled with, and those that give declarations to the classes of the modules it is read with.
+        val with = model?.sourceSets.orEmpty().associateBy { it.id }.let { sets -> (set?.sees.orEmpty() + set?.friends.orEmpty()).mapNotNull(sets::get) }
+        val plugins = (set?.compilerPlugins.orEmpty() + with.flatMap { CompilerPlugins.declaring(it.compilerPlugins) }).distinct()
+        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = plugins, platform = platform, optIns = set?.optIns.orEmpty(), arguments = set?.arguments.orEmpty(), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0, scripts = platform.jvm && ScriptTemplates.isScript(file.fileName.toString()))
     }
 
     /**
@@ -177,7 +182,7 @@ object KotlinColouring {
         analyses.getOrPut(environment) {
             // A multiplatform source set's code is compiled as part of a multiplatform project: `expect` and `actual` are its.
             val features = if (environment.multiplatform) setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects) else emptySet()
-            KotlinAnalysis(environment.classpath, features, environment.gradleScripts, environment.javaSources, environment.compilerPlugins, environment.moduleClasspath, environment.platform, environment.optIns, environment.scripts)
+            KotlinAnalysis(environment.classpath, features, environment.gradleScripts, environment.javaSources, environment.compilerPlugins, environment.moduleClasspath, environment.platform, environment.optIns, environment.scripts, environment.arguments)
         }.also { used ->
             // The modules the others keep are freed: those of one source set's projects can be hundreds of megabytes.
             for (analysis in analyses.values) if (analysis !== used) analysis.releaseModules()
@@ -874,9 +879,11 @@ object KotlinColouring {
         val alone = dialect != null && !withKotlin
         // A Gradle source set's code, with the code compiled with it as its own (main's, for test) and, as modules of
         // their own, the projects it depends on; else the directory the host names.
-        // A Gradle build script is compiled alone, as Gradle compiles each: no other file is its module's.
-        if (target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
+        // A Gradle build script is compiled alone, as Gradle compiles each: no other file is its module's. A script
+        // that is a plugin (`src/main/kotlin/library.gradle.kts`) is its source set's code: compiled with the set's
+        // Kotlin, which Gradle's accessors for it are generated among.
         val set = sourceSetOf(target)
+        if (set == null && target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
         val roots = if (set != null) gradleModules(set, ditto.ide.gradle.GradleBuilds.modelOf(target))
         else directoriesOf(target, sourceDirectory).map { Triple(it, null, null) }
         if (roots.isNotEmpty()) {

@@ -55,7 +55,7 @@ class GradleModel(
         val filters: List<Filter>,
         /** Its project's directory. */
         val directory: String,
-        /** The options of the compiler plugins its compilation's Kotlin is compiled with: `<id>:<key>=<value>`. */
+        /** The options of the compiler plugins its compilation's Kotlin is compiled with, `<id>:<key>=<value>`, and the ids of those with none. */
         val compilerPlugins: List<String>,
         /** What its compilation compiles for: its [classpath] is a JVM classpath, else klibs. */
         val platform: Platform = Platform.JVM,
@@ -68,6 +68,12 @@ class GradleModel(
          * against one of them (an included build's), that build's code is read from this set's sources.
          */
         val makes: List<String> = emptyList(),
+        /**
+         * The arguments its compilation's Kotlin is compiled with that say how its code is read: the language and API
+         * versions (Kotlin's plugin's own where the build names none) and the build's free arguments
+         * (`-Xcontext-parameters`), as `kotlinc` takes them.
+         */
+        val arguments: List<String> = emptyList(),
     ) {
         /**
          * This set as one of another build's sets is named among the analysed build's: its id and the ids it names
@@ -77,7 +83,7 @@ class GradleModel(
             fun of(id: String) = "$root|$id"
             return SourceSet(
                 of(id), module, multiplatform, roots, resources, classpath, friendsClasspath, friends.map(::of), sees.map(::of), dependsOn.map(::of),
-                filters, directory, compilerPlugins, platform, optIns, test, makes,
+                filters, directory, compilerPlugins, platform, optIns, test, makes, arguments,
             )
         }
 
@@ -239,6 +245,7 @@ class GradleModel(
             out.strings(set.optIns)
             out.writeBoolean(set.test)
             out.strings(set.makes)
+            out.strings(set.arguments)
             out.writeInt(set.filters.size)
             for (filter in set.filters) {
                 out.writeUTF(filter.root)
@@ -284,7 +291,7 @@ class GradleModel(
 
     companion object {
         /** The version of [write]'s format: a model written in another is read again from Gradle. */
-        private const val FORMAT = 13
+        private const val FORMAT = 14
 
         /** The model [write] wrote, or null where it was written in another format. */
         fun read(input: DataInputStream): GradleModel? {
@@ -303,6 +310,7 @@ class GradleModel(
                     optIns = input.strings(),
                     test = input.readBoolean(),
                     makes = input.strings(),
+                    arguments = input.strings(),
                     filters = List(input.readInt()) { Filter(input.readUTF(), input.readUTF(), Patterns(input.strings(), input.strings())) },
                 )
             }

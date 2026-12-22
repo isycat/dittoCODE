@@ -80,4 +80,45 @@ class IdeModelTextTest {
         val sets = IdeModelText.read(text).sourceSets.associateBy { it.id }
         assertEquals(mapOf(":a:main" to false, ":a:test" to true, ":k:commonMain" to false, ":k:commonTest" to true), sets.mapValues { it.value.test })
     }
+
+    /**
+     * A project used through a file none of its compilations makes itself (a cinterop's klib, which comes beside the
+     * project's own) is read as the user's platform compiles it: never its JVM code beside its native code.
+     */
+    @Test
+    fun aNativeSetSeesTheNativeCodeOfAProjectWhoseCinteropItUses() {
+        val text = listOf(
+            "project\t:a\t/b/a",
+            "set\t:a\tnativeMain\tmultiplatform\t/b/a/src/nativeMain/kotlin\t",
+            "compilation\t:a\tlinuxX64/main\tnative\tnativeMain",
+            "target\t:a\tlinuxX64/main\tnative\tlinux_x64\t/konan",
+            "uses\t:a\tlinuxX64/main\t:c\t/b/c/build/c.klib",
+            "uses\t:a\tlinuxX64/main\t:c\t/b/c/build/c-cinterop-crash.klib",
+            "project\t:c\t/b/c",
+            "set\t:c\tjvmMain\tmultiplatform\t/b/c/src/jvmMain/kotlin\t",
+            "set\t:c\tnativeMain\tmultiplatform\t/b/c/src/nativeMain/kotlin\t",
+            "compilation\t:c\tjvm/main\tjvm\tjvmMain",
+            "compilation\t:c\tlinuxX64/main\tnative\tnativeMain",
+            "target\t:c\tlinuxX64/main\tnative\tlinux_x64\t/konan",
+            "makes\t:c\tlinuxX64/main\t/b/c/build/c.klib",
+        ).joinToString("\n")
+        assertEquals(listOf(":c:nativeMain"), IdeModelText.read(text).sourceSets.first { it.id == ":a:nativeMain" }.sees)
+    }
+
+    /** A set's code is read with its compilation's arguments, and what a task generates of it is made by that task. */
+    @Test
+    fun aSetHasItsCompilationsArgumentsAndTheTasksThatGenerateItsCode() {
+        val read = IdeModelText.read(
+            listOf(
+                "project\t:a\t/b/a",
+                "set\t:a\tmain\tsingle\t/b/a/src/main/kotlin${java.io.File.pathSeparator}/b/a/build/names\t",
+                "compilation\t:a\tmain\tjvm\tmain",
+                "argument\t:a\tmain\t-language-version",
+                "argument\t:a\tmain\t2.4",
+                "make\t:a\tmain\t:a:names\t/b/a/build/names",
+            ).joinToString("\n"),
+        )
+        assertEquals(listOf("-language-version", "2.4"), read.sourceSets.single().arguments)
+        assertEquals(listOf(":a:names" to "/b/a/build/names"), read.made.map { it.task to it.file })
+    }
 }

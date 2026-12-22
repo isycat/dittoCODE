@@ -541,8 +541,9 @@ internal class KotlinExtractionText(
         return found
     }
 
-    private fun hasComments(): Boolean = elements.any { PsiTreeUtil.findChildOfType(it, PsiComment::class.java) != null } ||
-        PsiTreeUtil.findChildrenOfType(file, PsiComment::class.java).any { it.textRange.startOffset >= start && it.textRange.endOffset <= end }
+    private fun hasComments(): Boolean = PsiTreeUtil.findChildrenOfType(file, PsiComment::class.java).any { comment ->
+        comment.textRange.startOffset >= start && comment.textRange.endOffset <= end && elements.none { PsiTreeUtil.isAncestor(it, comment, true) }
+    }
 
     private val quotedName = quoted(name, false)
 

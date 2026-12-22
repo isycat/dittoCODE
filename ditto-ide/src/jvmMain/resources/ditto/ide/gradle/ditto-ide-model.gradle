@@ -19,8 +19,9 @@
 //   uses <project> <compilation> <project used> <the used project's file it is compiled against>
 //   makes <project> <compilation> <file it makes: its classes' directories, its jar>
 //   sees <project> <compilation> <compilation whose internals it sees>
-//   plugin <project> <compilation> <a compiler plugin's option: <id>:<key>=<value>>
-//   make <project> <compilation> <task> <a file on its classpath the task makes, not its code's: generated classes, a cinterop's klib>
+//   plugin <project> <compilation> <a compiler plugin's option: <id>:<key>=<value>; or its id alone>
+//   argument <project> <compilation> <a compiler argument that says how its Kotlin is read: -language-version, its value 2.4, -Xcontext-parameters>
+//   make <project> <compilation> <task> <a file on its classpath the task makes, not its code's: generated classes, a cinterop's klib; or a directory of its code the task generates>
 //   failure <project> <configuration> <why>
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -87,9 +88,11 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
             def jar = project.tasks.findByName(set.jarTaskName)
             if (jar != null && jar.hasProperty('archiveFile')) line('makes', project.path, set.name, jar.archiveFile.get().asFile.absolutePath)
             if (set.output.classesDirs.files.any { it in tested } || (compilation != null && !associated(compilation).isEmpty())) line('tests', project.path, set.name)
+            generated(project, set.name, code, [set.java, kotlinSet?.kotlin], line)
             if (compilation != null) {
                 associated(compilation).each { line('sees', project.path, set.name, it.name) }
                 plugins(project, compilation, set.name, line)
+                arguments(project, compilation, set.name, line)
             }
         }
     }
@@ -127,6 +130,8 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
                 }
                 associated(compilation).each { line('sees', project.path, id, "${it.target.name}/${it.name}") }
                 plugins(project, compilation, id, line)
+                arguments(project, compilation, id, line)
+                compilation.allKotlinSourceSets.each { generated(project, id, it.kotlin.srcDirs, [it.kotlin], line) }
             }
         }
     }
@@ -156,6 +161,10 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
     // compiler: those of the Kotlin Gradle plugin's subplugins (kotlin-dsl's SAM-with-receiver and assignment, ...).
     private static void plugins(Project project, Object compilation, String id, Closure line) {
         try {
+            // Every plugin applied to it, by its id: one with no options (serialization) is named nowhere else.
+            project.plugins.each { plugin ->
+                if (plugin.hasProperty('compilerPluginId') && plugin.respondsTo('isApplicable', compilation) && plugin.isApplicable(compilation)) line('plugin', project.path, id, plugin.compilerPluginId)
+            }
             def task = compileTask(project, compilation)
             if (task == null || !task.hasProperty('pluginOptions')) return
             task.pluginOptions.get().each { config ->
@@ -163,6 +172,51 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
             }
         } catch (Exception failure) {
             line('failure', project.path, "${id} compiler plugins", failure.message ?: failure.toString())
+        }
+    }
+
+    // The arguments [compilation]'s Kotlin is compiled with that say how its code is read: the language and API versions,
+    // the plugin's own release where the build names none, as the compiler it brings reads code, the Java version it is
+    // compiled for, progressive mode, and the build's free arguments.
+    private static void arguments(Project project, Object compilation, String id, Closure line) {
+        try {
+            def task = compileTask(project, compilation)
+            if (task == null || !task.hasProperty('compilerOptions')) return
+            def options = task.compilerOptions
+            def plugin = project.plugins.find { it.hasProperty('pluginVersion') && it.class.name.startsWith('org.jetbrains.kotlin.') }?.pluginVersion
+            def language = options.languageVersion.orNull?.version ?: plugin?.tokenize('.')?.take(2)?.join('.')
+            def api = options.apiVersion.orNull?.version
+            def given = (language != null ? ['-language-version', language] : []) + (api != null ? ['-api-version', api] : [])
+            // The toolchain's, by its number, where Gradle cannot say what it compiles for: no such Java is installed yet.
+            def java = null
+            if (options.hasProperty('jvmTarget')) {
+                try { java = options.jvmTarget.orNull?.target }
+                catch (Exception notInstalled) { java = project.extensions.findByName('java')?.toolchain?.languageVersion?.orNull?.toString() }
+            }
+            if (java != null) given += ['-jvm-target', java]
+            if (options.hasProperty('progressiveMode') && options.progressiveMode.getOrElse(false)) given << '-progressive'
+            // Free arguments a task of the build makes (a precompiled script plugin's) are none until it has run.
+            def free = []
+            try { free = options.freeCompilerArgs.getOrElse([]) } catch (Exception notMade) { }
+            (given + free).each { line('argument', project.path, id, it) }
+        } catch (Exception failure) {
+            line('failure', project.path, "${id} compiler arguments", failure.message ?: failure.toString())
+        }
+    }
+
+    // The tasks of the project that generate code of a source set of [compilation]: the [directories] of it a task makes. A
+    // terminal's build runs them before it compiles; a checkout not yet built lacks what they make.
+    private static void generated(Project project, String compilation, Collection<File> directories, Collection sources, Closure line) {
+        try {
+            def tasks = new LinkedHashSet()
+            sources.findAll { it != null }.each { tasks.addAll(it.buildDependencies.getDependencies(null)) }
+            tasks.findAll { it.project == project }.each { task ->
+                def outputs = task.outputs.files.files*.absoluteFile*.toPath()
+                directories*.absoluteFile.findAll { directory -> outputs.any { directory.toPath().startsWith(it) || it.startsWith(directory.toPath()) } }
+                    .each { line('make', project.path, compilation, task.path, it.absolutePath) }
+            }
+        } catch (Exception failure) {
+            line('failure', project.path, "${compilation} generated code", failure.message ?: failure.toString())
         }
     }
 

@@ -20,10 +20,13 @@ import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.FirScript
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
+import org.jetbrains.kotlin.fir.declarations.FirTypeParameter
 import org.jetbrains.kotlin.fir.declarations.utils.isConst
 import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.resolve.ResolutionMode
 import org.jetbrains.kotlin.fir.resolve.ScopeSession
+import org.jetbrains.kotlin.fir.resolve.lookupSuperTypes
+import org.jetbrains.kotlin.fir.resolve.toClassSymbol
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.FirBodyResolveTransformer
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.FirImplicitAwareBodyResolveTransformer
 import org.jetbrains.kotlin.fir.resolve.transformers.body.resolve.ImplicitBodyResolveComputationSession
@@ -32,6 +35,7 @@ import org.jetbrains.kotlin.fir.symbols.FirLazyDeclarationResolver
 import org.jetbrains.kotlin.fir.symbols.lazyDeclarationResolver
 import org.jetbrains.kotlin.fir.types.FirImplicitTypeRef
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.coneType
 import org.jetbrains.kotlin.fir.withFileAnalysisExceptionWrapping
 
 /**
@@ -187,6 +191,21 @@ internal class KotlinLazyResolution private constructor(private val session: Fir
 
     override fun lazyResolveToPhaseWithCallableMembers(clazz: FirClass, toPhase: FirResolvePhase) {
         if (toPhase >= FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE) for (member in clazz.declarations) if (member is FirCallableDeclaration) type(member)
+    }
+
+    override fun lazyResolveToPhaseWithCallableMembersInSupertypes(clazz: FirClass, useSiteSession: FirSession, toPhase: FirResolvePhase) {
+        if (toPhase < FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE) return
+        lazyResolveToPhaseWithCallableMembers(clazz, toPhase)
+        for (type in lookupSuperTypes(clazz.symbol, lookupInterfaces = true, deep = true, useSiteSession)) {
+            type.toClassSymbol(useSiteSession)?.let { lazyResolveToPhaseWithCallableMembers(it.fir, toPhase) }
+        }
+    }
+
+    override fun lazyResolveBoundsToPhaseWithCallableMembersInSupertypes(typeParameter: FirTypeParameter, useSiteSession: FirSession, toPhase: FirResolvePhase) {
+        if (toPhase < FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE) return
+        for (bound in typeParameter.symbol.resolvedBounds) {
+            bound.coneType.toClassSymbol(useSiteSession)?.let { lazyResolveToPhaseWithCallableMembersInSupertypes(it.fir, useSiteSession, toPhase) }
+        }
     }
 
     override fun lazyResolveToPhaseRecursively(element: FirElementWithResolveState, toPhase: FirResolvePhase) {

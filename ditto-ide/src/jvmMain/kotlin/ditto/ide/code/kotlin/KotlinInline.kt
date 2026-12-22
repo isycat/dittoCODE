@@ -7,6 +7,7 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.fir.resolve.typeParameterSymbol
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.types.isMarkedNullable
@@ -1067,7 +1068,7 @@ object KotlinInline {
          * name, or unnamed (`_`), by `contextOf<T>()`.
          */
         fun contextArguments(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression): Map<KtParameter, Argument> {
-            val own = declaration.modifierList?.contextReceiverList?.contextParameters().orEmpty()
+            val own = declaration.modifierList?.contextParameterList?.contextParameters.orEmpty()
             if (own.isEmpty()) return emptyMap()
             val given = resolved.contextArguments[name] ?: return emptyMap()
             val out = LinkedHashMap<KtParameter, Argument>()

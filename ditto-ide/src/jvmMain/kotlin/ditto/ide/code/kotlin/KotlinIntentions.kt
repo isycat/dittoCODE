@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiFile
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.fir.resolve.typeParameterSymbol
 import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.declarations.utils.hasStableParameterNames
 import org.jetbrains.kotlin.fir.expressions.FirCall
@@ -1430,7 +1431,7 @@ object KotlinIntentions {
 
     private fun typeReferenceOf(declaration: KtElement): org.jetbrains.kotlin.psi.KtTypeReference? = when (declaration) {
         is org.jetbrains.kotlin.psi.KtCallableDeclaration -> declaration.typeReference
-        is org.jetbrains.kotlin.psi.KtPropertyAccessor -> declaration.returnTypeReference
+        is org.jetbrains.kotlin.psi.KtPropertyAccessor -> declaration.typeReference
         else -> null
     }
 
@@ -1741,7 +1742,10 @@ object KotlinIntentions {
         /** `computeMissingCases(...).isNotEmpty()`, by the compiler's own computation. */
         private fun missesCases(analysis: Analysis, e: org.jetbrains.kotlin.psi.KtWhenExpression): Boolean {
             val fir = analysis.resolved.whens[e] ?: return false
-            return runCatching { org.jetbrains.kotlin.fir.resolve.transformers.FirWhenExhaustivenessComputer.computeAllMissingCases(analysis.resolved.session, fir) }.getOrNull()?.isNotEmpty() == true
+            val holder = object : org.jetbrains.kotlin.fir.SessionHolder {
+                override val session = analysis.resolved.session
+            }
+            return runCatching { with(holder) { org.jetbrains.kotlin.fir.resolve.transformers.FirWhenExhaustivenessComputer.computeAllMissingCases(fir) } }.getOrNull()?.isNotEmpty() == true
         }
 
         private fun ifWithoutElse(e: org.jetbrains.kotlin.psi.KtExpression?): Boolean = when (e) {

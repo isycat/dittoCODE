@@ -743,7 +743,7 @@ object KotlinIntroduceVariable {
     private fun valueType(analysis: Analysis, selected: Occurrence): ConeKotlinType? {
         val resolved = analysis.resolved
         val sub = selected.substring
-        if (sub != null) return (sub.literalType ?: StandardClassIds.String).let { org.jetbrains.kotlin.fir.types.impl.ConeClassLikeTypeImpl(org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagImpl(it), emptyArray(), false) }
+        if (sub != null) return (sub.literalType ?: StandardClassIds.String).let { org.jetbrains.kotlin.fir.types.ConeClassLikeTypeImpl(org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagImpl(it), emptyArray(), false) }
         val expression = selected.expression
         val type: ConeKotlinType? = if (expression is KtObjectLiteralExpression) {
             expectedTypeOfObject(resolved, expression)
@@ -755,7 +755,7 @@ object KotlinIntroduceVariable {
             else -> if (denotable(type)) type else null
         }
         if (denotable?.isUnit == true) return null
-        return denotable ?: org.jetbrains.kotlin.fir.types.impl.ConeClassLikeTypeImpl(org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagImpl(StandardClassIds.Any), emptyArray(), false)
+        return denotable ?: org.jetbrains.kotlin.fir.types.ConeClassLikeTypeImpl(org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagImpl(StandardClassIds.Any), emptyArray(), false)
     }
 
     /** [e]'s type where it stands: as smart-cast there, where it is. */
@@ -785,7 +785,7 @@ object KotlinIntroduceVariable {
             if (call != null) Analysis(resolved).parameters(call)?.get(argument)?.let { return it.returnTypeRef.coneType }
         }
         val first = e.objectDeclaration.superTypeListEntries.firstOrNull()?.typeReference
-        return first?.let { resolved.types[it] } ?: org.jetbrains.kotlin.fir.types.impl.ConeClassLikeTypeImpl(org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagImpl(StandardClassIds.Any), emptyArray(), false)
+        return first?.let { resolved.types[it] } ?: org.jetbrains.kotlin.fir.types.ConeClassLikeTypeImpl(org.jetbrains.kotlin.fir.symbols.impl.ConeClassLikeLookupTagImpl(StandardClassIds.Any), emptyArray(), false)
     }
 
     private fun renderedType(analysis: Analysis, selected: Occurrence): String? {
