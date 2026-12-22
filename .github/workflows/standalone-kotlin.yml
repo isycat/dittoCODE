@@ -1,0 +1,63 @@
+name: Standalone Kotlin
+
+# Kotlin analysed with no JVM of ours (docs/k2-standalone.md): the compiler's native image on each system it is pinned for,
+# and, in a browser, the compiler inside OpenJDK's Wasm build. Run where what it checks changed: Macs are few.
+
+on:
+    workflow_dispatch:
+    push:
+        branches: [ dev, main ]
+        paths:
+            - ".github/workflows/standalone-kotlin.yml"
+            - "scripts/k2/**"
+            - "gradle/libs.versions.toml"
+            - "ditto-ide/src/**/K2*.kt"
+            - "ditto-ide/src/**/BrowserK2.kt"
+            - "ditto-ide/src/jvmMain/kotlin/ditto/ide/code/kotlin/KotlinAnalysis.kt"
+            - "ditto-ide/src/jvmMain/kotlin/ditto/ide/code/kotlin/KotlinCompletions.kt"
+
+concurrency:
+    group: standalone-kotlin-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    standalone-kotlin:
+        name: ${{ matrix.os }}
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ ubuntu-latest, windows-latest, macos-latest ]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 30
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.13'
+
+            - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+
+            - name: The native image checks sources across files, cold, unchanged and edited
+              shell: bash
+              run: |
+                  home=$(python scripts/k2/native.py)
+                  DITTO_K2_HOME="$home" DITTO_K2_CACHE="$(python -c 'import pathlib; print(pathlib.Path("build/k2-cache").resolve())')" \
+                      ./gradlew :ditto-ide:jvmTest --tests '*K2DiagnosticsTest' -i | grep -E 'K2 native|K2DiagnosticsTest|BUILD|FAILED|error:|^e: '
+
+            - name: The browser's compiler checks, completes and describes, in Chrome
+              if: runner.os == 'Linux'
+              run: |
+                  ./gradlew :ditto-ide:browserK2
+                  python scripts/k2/browser.py
+                  npm install --no-save --prefix build/k2-node playwright-core@1.56.1
+                  NODE_PATH=build/k2-node/node_modules node scripts/k2/test-browser.cjs chrome

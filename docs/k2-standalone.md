@@ -77,7 +77,7 @@ Run `:ditto-ide:jvmTest` and the host's native test task with the desktop variab
 Run `node scripts/k2/test-browser.cjs msedge` with playwright-core available to Node.
 The browser test serves the staged assets only over loopback. It checks a cross-file
 reference after a supplementary Unicode character, a correction, a type mismatch,
-incomplete syntax, a completion and a description. CI's `standalone-kotlin` job runs the
+incomplete syntax, a completion and a description. CI's Standalone Kotlin workflow runs the
 native image on Windows, Linux and macOS, and the browser test in Chrome.
 
 The goal is no compiler startup on editor launch, under 10 ms for an identical snapshot,
