@@ -1,0 +1,90 @@
+name: Check
+
+# One part of Build (build.yml) on one system, on a machine of its own.
+
+on:
+    workflow_call:
+        inputs:
+            os: { required: true, type: string }
+            system: { required: true, type: string }
+            part: { required: true, type: string }
+            tasks: { required: true, type: string }
+
+jobs:
+    check:
+        runs-on: ${{ inputs.os }}
+        timeout-minutes: 60
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+
+            # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
+            # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
+            - uses: gradle/actions/setup-gradle@v4
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+
+            - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with (runners have rustup)
+              shell: bash
+              run: rustup component add rust-analyzer rust-src
+
+            - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
+              if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
+
+            - name: OpenGL, which the interface draws with, on Windows' runner
+              if: runner.os == 'Windows' && inputs.part != 'native'
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+
+            - name: Build and test
+              shell: bash
+              # Every failure of a run told at once. A temporary directory with its whole name: Windows' runner names its own
+              # in the short form (RUNNER~1), which a language server reports each place in twice.
+              env:
+                  TEMP: ${{ runner.temp }}
+                  TMP: ${{ runner.temp }}
+              run: ./gradlew ${{ inputs.tasks }} -Pditto.system=${{ inputs.system }} --continue
+
+            # What a person installs: this commit's program for Windows, to take once the whole run has passed.
+            - name: The Windows program's commit and SHA-256
+              if: inputs.system == 'windows' && inputs.part == 'package'
+              shell: bash
+              run: |
+                  cd ditto-ide-app/build/package-native
+                  sha256sum ditto-ide.exe | tee ditto-ide.exe.sha256
+                  echo "$GITHUB_SHA" > commit.txt
+
+            - uses: actions/upload-artifact@v4
+              if: inputs.system == 'windows' && inputs.part == 'package'
+              with:
+                  name: ditto-ide-windows
+                  path: |
+                      ditto-ide-app/build/package-native/ditto-ide.exe
+                      ditto-ide-app/build/package-native/ditto-ide.exe.sha256
+                      ditto-ide-app/build/package-native/commit.txt
+                  if-no-files-found: error
+                  retention-days: 14
+                  # The program is compressed already.
+                  compression-level: 0
+
+            - name: Failed tests' output
+              if: failure()
+              shell: bash
+              run: shopt -s nullglob; for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; find . -path '*/build/crashes/*' 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200 || true
+
+            - name: Test reports
+              if: failure()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: test-reports-${{ inputs.system }}-${{ inputs.part }}
+                  path: |
+                      */build/test-results
+                      */build/crashes
+                      build/stopped-tests

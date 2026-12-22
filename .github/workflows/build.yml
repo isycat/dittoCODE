@@ -33,114 +33,45 @@ jobs:
                     # The JVM's unit and integration tests and every module's checks; on Linux, every target's compile too.
                     - { os: ubuntu-latest, system: linux, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
                     - { os: windows-latest, system: windows, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
-                    - { os: macos-latest, system: macos, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
                     # The native target's tests; its program is linked where it is packaged.
                     - { os: ubuntu-latest, system: linux, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableLinuxX64' }
                     - { os: windows-latest, system: windows, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableMingwX64 -x :ditto-ide-program-library:linkReleaseSharedMingwX64' }
-                    - { os: macos-latest, system: macos, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableMacosArm64' }
-                    # The program as it ships, one file, with its JVM part's class cache made by a first start here, then started.
-                    - { os: ubuntu-latest, system: linux, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative' }
-                    - { os: windows-latest, system: windows, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative' }
-                    - { os: macos-latest, system: macos, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative' }
-        runs-on: ${{ matrix.os }}
-        timeout-minutes: 60
+                    # The program as it ships, one file, its JVM part's class cache made by a first start here, then started;
+                    # and the rust-analyzer it ships, over a Cargo fixture.
+                    - { os: ubuntu-latest, system: linux, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
+                    - { os: windows-latest, system: windows, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
+        uses: ./.github/workflows/check.yml
         permissions:
             contents: read
-        steps:
-            - uses: actions/checkout@v4
+        with:
+            os: ${{ matrix.os }}
+            system: ${{ matrix.system }}
+            part: ${{ matrix.part }}
+            tasks: ${{ matrix.tasks }}
 
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-
-            # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
-            # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
-            - uses: gradle/actions/setup-gradle@v4
-              with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
-
-            - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with (runners have rustup)
-              shell: bash
-              run: rustup component add rust-analyzer rust-src
-
-            - name: Xvfb and EGL, which the integration tests open and draw their windows with (ditto.gradle.HeadlessDisplay, toolkit.ui.host.Egl)
-              if: runner.os == 'Linux'
-              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
-
-            - name: OpenGL, which the interface draws with, on Windows' runner
-              if: runner.os == 'Windows' && matrix.part != 'native'
-              shell: bash
-              run: .github/scripts/windows-opengl.sh
-
-            - name: Build and test
-              shell: bash
-              # Every failure of a run told at once. A temporary directory with its whole name: Windows' runner names its own
-              # in the short form (RUNNER~1), which a language server reports each place in twice.
-              env:
-                  TEMP: ${{ runner.temp }}
-                  TMP: ${{ runner.temp }}
-              run: ./gradlew ${{ matrix.tasks }} -Pditto.system=${{ matrix.system }} --continue
-
-            # What a person installs: this commit's program for Windows, to take once the whole run has passed.
-            - name: The Windows program's commit and SHA-256
-              if: matrix.system == 'windows' && matrix.part == 'package'
-              shell: bash
-              run: |
-                  cd ditto-ide-app/build/package-native
-                  sha256sum ditto-ide.exe | tee ditto-ide.exe.sha256
-                  echo "$GITHUB_SHA" > commit.txt
-
-            - uses: actions/upload-artifact@v4
-              if: matrix.system == 'windows' && matrix.part == 'package'
-              with:
-                  name: ditto-ide-windows
-                  path: |
-                      ditto-ide-app/build/package-native/ditto-ide.exe
-                      ditto-ide-app/build/package-native/ditto-ide.exe.sha256
-                      ditto-ide-app/build/package-native/commit.txt
-                  if-no-files-found: error
-                  retention-days: 14
-                  # The program is compressed already.
-                  compression-level: 0
-
-            - name: Failed tests' output
-              if: failure()
-              shell: bash
-              run: shopt -s nullglob; for f in */build/test-results/*/*.xml; do grep -q "<failure" "$f" && sed -n '/<system-out>/,$p' "$f" | head -400; done; find . -path '*/build/crashes/*' 2>/dev/null; cat */build/crashes/* 2>/dev/null | head -200 || true
-
-            - name: Test reports
-              if: failure()
-              uses: actions/upload-artifact@v4
-              with:
-                  name: test-reports-${{ matrix.system }}-${{ matrix.part }}
-                  path: |
-                      */build/test-results
-                      */build/crashes
-                      build/stopped-tests
-
-    # The rust-analyzer the packaged dittoCODE ships, run on each system it ships for (it is fetched per system).
-    shipped-rust-analyzer:
+    # The same on macOS once the others have passed: GitHub gives five Macs at once, for every repository and every publish,
+    # and a run that had failed already waited for one, holding back the newer push behind it.
+    mac:
+        name: ${{ matrix.system }} ${{ matrix.part }}
+        needs: build
+        # A run asked for by hand tells of every system, whatever failed.
+        if: ${{ success() || (github.event_name == 'workflow_dispatch' && !cancelled()) }}
         strategy:
             fail-fast: false
             matrix:
-                os: [ ubuntu-latest, windows-latest, macos-latest ]
-        runs-on: ${{ matrix.os }}
+                include:
+                    # The JVM's unit and integration tests and every module's checks.
+                    - { os: macos-latest, system: macos, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    # The native target's tests; its program is linked where it is packaged.
+                    - { os: macos-latest, system: macos, part: native, tasks: 'build -Pditto.part=native -x :ditto-ide-program:linkReleaseExecutableMacosArm64' }
+                    # The program as it ships, one file, its JVM part's class cache made by a first start here, then started;
+                    # and the rust-analyzer it ships, over a Cargo fixture.
+                    - { os: macos-latest, system: macos, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
+        uses: ./.github/workflows/check.yml
         permissions:
             contents: read
-        steps:
-            - uses: actions/checkout@v4
-
-            - uses: actions/setup-java@v4
-              with:
-                  java-version: '21'
-                  distribution: 'temurin'
-
-            # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
-            # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
-            - uses: gradle/actions/setup-gradle@v4
-              with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
-
-            - name: The shipped rust-analyzer over a Cargo fixture
-              run: ./gradlew :ditto-ide-app:smokeRustAnalyzer
+        with:
+            os: ${{ matrix.os }}
+            system: ${{ matrix.system }}
+            part: ${{ matrix.part }}
+            tasks: ${{ matrix.tasks }}
