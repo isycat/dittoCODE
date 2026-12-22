@@ -102,6 +102,15 @@ object KotlinUsages {
         return out
     }
 
+    /**
+     * Where one of [symbols] is declared, as [resolved] sees it: which of its other files ([KotlinAnalysis.Resolved.others];
+     * -1 its own), and the offset of its name there. Null where none has a name of its own.
+     */
+    internal fun declarationOf(resolved: KotlinAnalysis.Resolved, symbols: Set<FirBasedSymbol<*>>): Pair<Int, Int>? = symbols.firstNotNullOfOrNull { symbol ->
+        val name = ((symbol.source as? KtPsiSourceElement)?.psi as? KtNamedDeclaration)?.nameIdentifier ?: return@firstNotNullOfOrNull null
+        resolved.others.indexOfFirst { it === name.containingFile } to name.textRange.startOffset
+    }
+
     /** The parameter a named argument names, of the function its call calls. */
     internal fun namedParameter(resolved: KotlinAnalysis.Resolved, name: KtValueArgumentName): FirBasedSymbol<*>? {
         val call = name.getParentOfType<KtCallExpression>(true) ?: return null
@@ -245,6 +254,32 @@ object KotlinUsages {
         return out
     }
 
+    private val DECLARED = org.jetbrains.kotlin.com.intellij.openapi.util.Key.create<String>("ditto.ide.declared")
+
+    /**
+     * [file]'s text without the bodies in braces of its functions, accessors, constructors and initializers: all of it that
+     * other files' code is resolved by. A body with a contract, which callers are resolved by, is left in.
+     */
+    fun declaredText(file: KtFile): String = file.getUserData(DECLARED) ?: run {
+        val text = file.text
+        val out = StringBuilder()
+        var at = 0
+        fun of(element: PsiElement) {
+            var child = element.firstChild
+            while (child != null) {
+                if (child is KtBlockExpression && (element is org.jetbrains.kotlin.psi.KtDeclarationWithBody && element !is KtFunctionLiteral || element is org.jetbrains.kotlin.psi.KtAnonymousInitializer) && !child.textContains("contract")) {
+                    out.append(text, at, child.textRange.startOffset).append("{}")
+                    at = child.textRange.endOffset
+                } else of(child)
+                child = child.nextSibling
+            }
+        }
+        of(file)
+        out.append(text, at, text.length).toString().also { file.putUserData(DECLARED, it) }
+    }
+
+    private fun PsiElement.textContains(word: String): Boolean = word in text
+
     private fun isCounted(declaration: KtNamedDeclaration): Boolean = when (declaration) {
         is KtEnumEntry -> false
         is KtObjectDeclaration -> !declaration.isCompanion() && !declaration.isObjectLiteral()
@@ -284,15 +319,15 @@ object KotlinUsages {
     /**
      * Each of [counted]'s declarations in the module's file [file], with its uses across [module]: one walk over every
      * file there (null: one that uses none of them), each name resolved once and counted for the declaration it refers
-     * to, however many there are.
+     * to, however many there are. Only the uses in the files [uses] says (by their index).
      */
-    fun counts(module: List<KotlinAnalysis.Resolved?>, file: Int): List<KotlinUsageCount> {
+    fun counts(module: List<KotlinAnalysis.Resolved?>, file: Int, uses: (Int) -> Boolean = { true }): List<KotlinUsageCount> {
         val resolved = checkNotNull(module[file])
         val declarations = counted(resolved.file)
         val slots = HashMap<FirBasedSymbol<*>, Int>()
         for ((index, declaration) in declarations.withIndex()) for (symbol in resolved.declarations[declaration].orEmpty()) slots.putIfAbsent(original(symbol), index)
         val counts = IntArray(declarations.size)
-        if (slots.isNotEmpty()) for (other in module) if (other != null) other.file.accept(object : PsiRecursiveElementWalkingVisitor() {
+        if (slots.isNotEmpty()) for ((i, other) in module.withIndex()) if (other != null && uses(i)) other.file.accept(object : PsiRecursiveElementWalkingVisitor() {
             override fun visitElement(element: PsiElement) {
                 if (named(element)) symbolOf(other, element as KtSimpleNameExpression)?.let { symbol -> slots[symbol]?.let { counts[it]++ } }
                 super.visitElement(element)

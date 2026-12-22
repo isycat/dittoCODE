@@ -84,11 +84,10 @@ object KotlinColouring {
     /**
      * What [file] is analysed against with [sources], the module's others: a Gradle build script, the classpath Gradle
      * compiles it with; a Gradle source set's code, its classpath ([GradleBuilds]); else [classpath]; with a
-     * [KotlinDialect]'s library where its files are among them, or its project uses it.
+     * [KotlinDialect]'s library where its files are among them, or its project uses it. [set]: as [moduleSources]'.
      */
-    private fun libraries(file: Path, sources: List<KotlinAnalysis.Source>): Environment {
+    private fun libraries(file: Path, sources: List<KotlinAnalysis.Source>, set: ditto.ide.gradle.GradleModel.SourceSet? = sourceSetOf(file)): Environment {
         ditto.ide.gradle.GradleBuilds.scriptOf(file)?.let { script -> return Environment(script.classpath.map { java.io.File(it) }, script.imports) }
-        val set = sourceSetOf(file)
         val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(file) }
         val platform = set?.platform ?: ditto.ide.gradle.GradleModel.Platform.JVM
         // The editor's own classes are JVM classes: klib code is not read against them.
@@ -104,9 +103,12 @@ object KotlinColouring {
         val own = (built + dialects.flatMap { dialect -> dialect.library.map { it.absoluteFile.normalize() } }).distinct()
         // The projects it uses are read with their libraries too, which its own code does not see (KotlinAnalysis.Module.classpath).
         val modules = sources.mapNotNull { it.module?.classpath }.flatten().map { it.absoluteFile.normalize() }.distinct()
-        val all = (own + modules).distinct()
+        // So are those that use its set, where its uses are looked for: one environment for its analysis and for that.
+        val dependents = set?.let { dependentsOf(it, model) }.orEmpty()
+        val used = dependents.flatMap { of -> of.classpath - producedElsewhere(of, model).keys }.map { java.io.File(it).absoluteFile.normalize() }
+        val all = (own + modules + used).distinct()
         // The plugins it is compiled with, and those that give declarations to the classes of the modules it is read with.
-        val with = model?.sourceSets.orEmpty().associateBy { it.id }.let { sets -> (set?.sees.orEmpty() + set?.friends.orEmpty()).mapNotNull(sets::get) }
+        val with = model?.sourceSets.orEmpty().associateBy { it.id }.let { sets -> (set?.sees.orEmpty() + set?.friends.orEmpty()).mapNotNull(sets::get) } + dependents
         val plugins = (set?.compilerPlugins.orEmpty() + with.flatMap { CompilerPlugins.declaring(it.compilerPlugins) }).distinct()
         return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = plugins, platform = platform, optIns = set?.optIns.orEmpty(), arguments = set?.arguments.orEmpty(), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0, scripts = platform.jvm && ScriptTemplates.isScript(file.fileName.toString()))
     }
@@ -169,6 +171,7 @@ object KotlinColouring {
         KotlinOccurrences.forget()
         analyses.values.forEach(KotlinAnalysis::close)
         analyses.clear()
+        beyond.clear()
         read.clear()
     }
 
@@ -177,14 +180,16 @@ object KotlinColouring {
 
     /** The analysis over [environment], made the first time one is needed. */
     private fun analysisFor(environment: Environment): KotlinAnalysis = environment.let { environment ->
-        analyses.getOrPut(environment) {
-            // A multiplatform source set's code is compiled as part of a multiplatform project: `expect` and `actual` are its.
-            val features = if (environment.multiplatform) setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects) else emptySet()
-            KotlinAnalysis(environment.classpath, features, environment.gradleScripts, environment.javaSources, environment.compilerPlugins, environment.moduleClasspath, environment.platform, environment.optIns, environment.scripts, environment.arguments)
-        }.also { used ->
+        analyses.getOrPut(environment) { newAnalysis(environment) }.also { used ->
             // The modules the others keep are freed: those of one source set's projects can be hundreds of megabytes.
             for (analysis in analyses.values) if (analysis !== used) analysis.releaseModules()
         }
+    }
+
+    private fun newAnalysis(environment: Environment): KotlinAnalysis {
+        // A multiplatform source set's code is compiled as part of a multiplatform project: `expect` and `actual` are its.
+        val features = if (environment.multiplatform) setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects) else emptySet()
+        return KotlinAnalysis(environment.classpath, features, environment.gradleScripts, environment.javaSources, environment.compilerPlugins, environment.moduleClasspath, environment.platform, environment.optIns, environment.scripts, environment.arguments)
     }
 
     /** How long the environment is kept once no Kotlin file is open, in seconds. */
@@ -771,25 +776,49 @@ object KotlinColouring {
         withContext(dispatcher) {
             val target = file.toAbsolutePath().normalize()
             // A dialect file's uses include the Kotlin's, which builds against it.
-            val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
-            val analysis = analysisFor(target, others)
-            val sources = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others
+            val (seen, seenPaths) = moduleSources(target, sourceDirectory, open, withKotlin = true)
+            val analysis = analysisFor(target, seen)
             // What the name stands for says which bodies may use it: those of the rest of the module are not resolved.
-            val here = analysis.analyseMentions(sources, null, at = offset, within = { false })
-            val mentions = KotlinUsages.mentionsOf(KotlinUsages.symbolsAt(here, 0, offset, ownOnly = true).ifEmpty { return@withContext null }, overrides = !exact)
+            val here = analysis.analyseMentions(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + seen, null, at = offset, within = { false })
+            val named = KotlinUsages.symbolsAt(here, 0, offset, ownOnly = true).ifEmpty { return@withContext null }
+            // Another source set's declaration is used wherever that set's code can be: its uses are looked for from there.
+            KotlinUsages.declarationOf(here.first()!!, named)?.takeIf { (other, _) -> other >= 0 }?.let { (other, at) ->
+                val path = seenPaths[other]
+                if (sourceSetOf(path)?.id != sourceSetOf(target)?.id) return@withContext uses(path, seen[other].text, at, sourceDirectory, open + (target to text), exact, conventions)
+            }
+            val mentions = KotlinUsages.mentionsOf(named, overrides = !exact)
+            val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = { mentions?.mayBeIn(it) != false })
+            val sources = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others
             val module = if (mentions == null) analysis.analyseModule(sources) else analysis.analyseMentions(sources, mentions, at = offset, within = { true })
+            analysis.releaseDependents()
             // Exactly what is declared there, as its usages are counted ([usageCounts]); else with its overrides, as renamed.
             val targets = (if (exact) KotlinUsages.symbolsAt(module, 0, offset, ownOnly = true) else KotlinUsages.targets(module, 0, offset)).ifEmpty { return@withContext null }
             val allPaths = listOf(target) + paths
             val found = KotlinUsages.usages(module, targets, conventions)
-            val byFile = found.groupBy({ allPaths[it.file] }, { it.start until it.end })
+            val byFile = HashMap(found.groupBy({ allPaths[it.file] }, { it.start until it.end }))
+            val texts = HashMap<Path, String>()
+            // A common set's, in the code of each other platform too.
+            val set = sourceSetOf(target)
+            val model = ditto.ide.gradle.GradleBuilds.modelOf(target)
+            if (mentions != null && set != null && model != null) for (seen in seenBy(set, model)) {
+                val (all, seenPaths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = mentions::mayBeIn, set = seen)
+                val uses = usesOwn(all, seenPaths, seen)
+                if (true !in uses) continue
+                newAnalysis(libraries(target, all, seen)).use { by ->
+                    val there = by.analyseMentions(listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + all, mentions, at = offset, within = uses::get)
+                    val asSeen = if (exact) KotlinUsages.symbolsAt(there, 0, offset, ownOnly = true) else KotlinUsages.targets(there, 0, offset)
+                    for ((i, found) in KotlinUsages.usages(there, asSeen, conventions).filter { uses[it.file] }.groupBy { it.file }) {
+                        byFile[seenPaths[i - 1]] = found.map { it.start until it.end }
+                        texts[seenPaths[i - 1]] = all[i - 1].text
+                    }
+                }
+            }
             // The name, from a use by it: an operator's sign is not.
-            val named = found.filter { !it.convention }.ifEmpty { return@withContext null }
-            val at = named.firstOrNull { it.file == 0 && offset in it.start..it.end } ?: named.first()
+            val byName = found.filter { !it.convention }.ifEmpty { return@withContext null }
+            val at = byName.firstOrNull { it.file == 0 && offset in it.start..it.end } ?: byName.first()
             val name = module[at.file]!!.file.text.substring(at.start, at.end)
             val declared = HashMap<Path, MutableSet<Int>>()
             for (own in KotlinUsages.declared(module, targets)) declared.getOrPut(allPaths[own.file]) { HashSet() } += own.start
-            val texts = HashMap<Path, String>()
             texts[target] = text
             for ((i, path) in paths.withIndex()) if (path in byFile) texts[path] = others[i].text
             Uses(name, byFile, declared, texts)
@@ -832,28 +861,29 @@ object KotlinColouring {
      * module, as Find Usages of it alone ([uses] with exact) lists them ([KotlinUsages.counts]). Only the module's bodies
      * that mention one of them are resolved ([KotlinMentions]), as IntelliJ's word index finds where a name may be used.
      * It gives way to colouring: null where a colouring came to wait for the analysis' thread, or it was cancelled,
-     * before it was done.
+     * before it was done; and while the build's model is awaited, without which neither the code that can use the file nor
+     * its libraries are known: a count then would be wrong.
      */
     suspend fun usageCounts(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>): List<KotlinUsageCount>? =
         withContext(dispatcher) {
             val job = coroutineContext[kotlinx.coroutines.Job]
             val target = file.toAbsolutePath().normalize()
+            if (awaitsModel(target)) return@withContext null
             val (others, _) = moduleSources(target, sourceDirectory, open, withKotlin = true)
             val analysis = analysisFor(target, others)
             val source = KotlinAnalysis.Source(target.fileName.toString(), text)
             val parsed = analysis.parse(source.name, text)
             if (KotlinUsages.counted(parsed).isEmpty()) return@withContext emptyList()
             val mentions = KotlinUsages.countedMentions(parsed)
-            val sources = listOf(source) + others
+            val stop = { job?.isActive == false || colouringWaits.get() > 0 }
             try {
                 // Only the module's own code, and the multiplatform code it gives the `actual`s of, can use its declarations:
                 // the projects it uses and its friends cannot, so their bodies are not resolved.
-                fun mayUse(source: KotlinAnalysis.Source) = source.module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON }
-                val module = analysis.analyseMentions(
-                    sources, mentions, within = { mayUse(sources[it]) },
-                    stop = { job?.isActive == false || colouringWaits.get() > 0 },
-                )
-                KotlinUsages.counts(module, 0).also { counts ->
+                val sources = listOf(source) + others
+                val module = analysis.analyseMentions(sources, mentions, within = { i -> sources[i].module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON } }, stop = stop)
+                val own = KotlinUsages.counts(module, 0)
+                val beyond = if (mentions == null) null else countedBeyond(target, source, sources, analysis, mentions, sourceDirectory, open, stop)
+                (if (beyond == null) own else own.mapIndexed { i, count -> KotlinUsageCount(count.start, count.name, count.count + beyond[i]) }).also { counts ->
                     if (!awaitsModel(target)) runCatching { keep(target, text) { kept -> kept?.let { KotlinStored(it.lines, it.hints, counts) } } }
                 }
             } catch (stopped: java.util.concurrent.CancellationException) {
@@ -862,13 +892,87 @@ object KotlinColouring {
             }
         }
 
+    /** Uses of a file's counted declarations in the source sets of a platform that use its own, each declaration's in order, and [from] what they were counted. */
+    private class Beyond(val from: List<String>, val counts: IntArray)
+
+    // Those of the files last counted, by platform. On the analysis' thread.
+    private val beyond = object : LinkedHashMap<Pair<Path, ditto.ide.gradle.GradleModel.Platform>, Beyond>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Path, ditto.ide.gradle.GradleModel.Platform>, Beyond>): Boolean = size > MOST_COUNTED
+    }
+
+    /** How many files' uses beyond their source sets are kept: a number for each declaration. */
+    private const val MOST_COUNTED = 64
+
+    /**
+     * How often each counted declaration of [source] ([target]'s, analysed with [sources] by [analysis]) is used in the
+     * source sets that use its own: those of its platform, then a common set's of each other. Counted again only where
+     * their code changed, or what the set's files declare did: resolving the code of every project that uses a file's takes
+     * many times what its own takes, and an edit in a function's body, as most are, changes none of it.
+     */
+    private fun countedBeyond(
+        target: Path, source: KotlinAnalysis.Source, sources: List<KotlinAnalysis.Source>, analysis: KotlinAnalysis, mentions: KotlinMentions,
+        sourceDirectory: Path?, open: Map<Path, String>, stop: () -> Boolean,
+    ): IntArray? {
+        val set = sourceSetOf(target) ?: return null
+        val model = ditto.ide.gradle.GradleBuilds.modelOf(target) ?: return null
+        val declared by lazy { sources.map { if (it.module == null) analysis.declaredText(it) else it.text } }
+        fun counted(seen: ditto.ide.gradle.GradleModel.SourceSet): IntArray? {
+            val (all, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = mentions::mayBeIn, set = seen)
+            val uses = usesOwn(all, paths, seen)
+            if (true !in uses) return null
+            val with = listOf(source) + all
+            val from = declared + with.filterIndexed { i, _ -> uses[i] }.map { it.text }
+            beyond[target to seen.platform]?.takeIf { it.from == from }?.let { return it.counts }
+            fun count(by: KotlinAnalysis) = KotlinUsages.counts(by.analyseMentions(with, mentions, within = uses::get, stop = stop), 0, uses::get).map { it.count }.toIntArray()
+            // Another platform's compiler is made for the count alone: the file's own stays as it is, with what it keeps.
+            val counts = if (seen === set) count(analysis).also { analysis.releaseDependents() } else newAnalysis(libraries(target, all, seen)).use(::count)
+            beyond[target to seen.platform] = Beyond(from, counts)
+            return counts
+        }
+        return (listOf(set) + seenBy(set, model)).mapNotNull { seen ->
+            if (stop()) throw java.util.concurrent.CancellationException("the count was stopped")
+            counted(seen)
+        }.reduceOrNull { sum, counts -> IntArray(sum.size) { sum[it] + counts[it] } }
+    }
+
+    /**
+     * Which of a target and the [sources] it is read with ([paths]) are of sets that use its own, [seen], and of that platform:
+     * a common set's, read for other platforms too, are looked in once, for its own.
+     */
+    private fun usesOwn(sources: List<KotlinAnalysis.Source>, paths: List<Path>, seen: ditto.ide.gradle.GradleModel.SourceSet): BooleanArray =
+        BooleanArray(sources.size + 1) { i -> i > 0 && sources[i - 1].module?.use == KotlinAnalysis.Module.Use.DEPENDENT && sourceSetOf(paths[i - 1])?.platform == seen.platform }
+
+    /**
+     * [set], code several platforms' sets are over (`commonMain`), as those of each other platform are compiled with it:
+     * with the libraries and the projects of the first over it of that platform.
+     */
+    private fun seenBy(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel): List<ditto.ide.gradle.GradleModel.SourceSet> =
+        over(set, model).filter { it.platform != set.platform }.distinctBy { it.platform }.map { by ->
+            ditto.ide.gradle.GradleModel.SourceSet(
+                set.id, set.module, set.multiplatform, set.roots, set.resources, by.classpath, by.friendsClasspath, set.friends, by.sees, set.dependsOn,
+                set.filters, set.directory, by.compilerPlugins, by.platform, set.optIns, set.test, set.makes, by.arguments,
+            )
+        }
+
+    /** The sets of [model]'s build that depend on [set], each naming only those it depends on itself. */
+    private fun over(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel): List<ditto.ide.gradle.GradleModel.SourceSet> {
+        val found = LinkedHashMap<String, ditto.ide.gradle.GradleModel.SourceSet>()
+        do {
+            val before = found.size
+            for (each in model.sourceSets) if (each.dependsOn.any { it == set.id || it in found }) found.putIfAbsent(each.id, each)
+        } while (found.size != before)
+        return found.values.toList()
+    }
+
     /**
      * The module's other sources, and their paths, besides [target]: open texts first, else as on disk. A `.kt` file is
      * built with the module's Kotlin and its files of dialects of declarations ([KotlinDialect]), whose classes are on
      * its classpath; a dialect's file is built with the module's other files of it alone, as its compiler compiles them
-     * before the Kotlin, unless [withKotlin] (its uses, which the Kotlin has too).
+     * before the Kotlin, unless [withKotlin] (its uses, which the Kotlin has too). With [usedIn], the source sets that can
+     * use the target's too ([dependentsOf]), those one of whose files' texts it takes, with what they are compiled with. [set]
+     * is the target's, or that as another platform's sets are compiled with it ([seenBy]).
      */
-    private fun moduleSources(target: Path, sourceDirectory: Path?, open: Map<Path, String>, withKotlin: Boolean = false): Pair<List<KotlinAnalysis.Source>, List<Path>> {
+    private fun moduleSources(target: Path, sourceDirectory: Path?, open: Map<Path, String>, withKotlin: Boolean = false, usedIn: ((String) -> Boolean)? = null, set: ditto.ide.gradle.GradleModel.SourceSet? = sourceSetOf(target)): Pair<List<KotlinAnalysis.Source>, List<Path>> {
         val sources = ArrayList<KotlinAnalysis.Source>()
         val paths = ArrayList<Path>()
         // A file of a dialect of declarations is built with the module's other files of that dialect alone, as its
@@ -880,9 +984,13 @@ object KotlinColouring {
         // A Gradle build script is compiled alone, as Gradle compiles each: no other file is its module's. A script
         // that is a plugin (`src/main/kotlin/library.gradle.kts`) is its source set's code: compiled with the set's
         // Kotlin, which Gradle's accessors for it are generated among.
-        val set = sourceSetOf(target)
         if (set == null && target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
-        val roots = if (set != null) gradleModules(set, ditto.ide.gradle.GradleBuilds.modelOf(target))
+        val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(target) }
+        fun textOf(path: Path) = open[path] ?: fromDisk(path)
+        val dependents = if (usedIn == null || set == null) emptyList() else dependentsOf(set, model).filter { of ->
+            of.roots.any { root -> sourceFiles(Path.of(root)).any { file -> file.toAbsolutePath().normalize().let { of.holds(it) && textOf(it)?.let(usedIn) == true } } }
+        }
+        val roots = if (set != null) gradleModules(set, model, dependents)
         else directoriesOf(target, sourceDirectory).map { Triple(it, null, null) }
         if (roots.isNotEmpty()) {
             val seen = HashSet<Path>()
@@ -892,7 +1000,7 @@ object KotlinColouring {
                 if (of != null && normal.extension == "kt" && !of.holds(normal)) continue
                 if (!seen.add(normal)) continue
                 if (normal == target || (alone && KotlinDialects.of(normal.fileName.toString()) !== dialect)) continue
-                val content = open[normal] ?: fromDisk(normal) ?: continue
+                val content = textOf(normal) ?: continue
                 sources += KotlinAnalysis.Source(normal.fileName.toString(), content, module)
                 paths.add(normal)
             }
@@ -967,9 +1075,12 @@ object KotlinColouring {
      * for `jvmMain`), each a module of its own whose `expect`s its `actual`s match; its friends' (main's, for a test),
      * whose `internal` declarations it sees, each a module of its own, so a test's class may have the name of one of
      * main's; and the source sets of the projects it uses, each a module of its own over those it depends on, their
-     * libraries on the analysis' classpath.
+     * libraries on the analysis' classpath. Then the [dependents], each a module of its own over the set's and what else
+     * it is compiled with.
      */
-    private fun gradleModules(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<Triple<Path, ditto.ide.gradle.GradleModel.SourceSet, KotlinAnalysis.Module?>> {
+    private fun gradleModules(
+        set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?, dependents: List<ditto.ide.gradle.GradleModel.SourceSet> = emptyList(),
+    ): List<Triple<Path, ditto.ide.gradle.GradleModel.SourceSet, KotlinAnalysis.Module?>> {
         // Sets by id: the build's own by their ids, those of the builds whose code it compiles against ([producedElsewhere])
         // by their build's root and id, so an included build's `:core:jvmMain` is none of this build's.
         val byId = model?.sourceSets?.associateByTo(HashMap()) { it.id } ?: HashMap()
@@ -1027,7 +1138,28 @@ object KotlinColouring {
         // sources, each set a module of its own over those it depends on and sees, its libraries on the analysis' classpath.
         for (of in listOf(set) + friends) for (id in elsewhere(of)) module(id, KotlinAnalysis.Module.Use.DEPENDENCY)
         for ((id, module) in modules) byId[id]?.let { add(it, module) }
+        // What uses the set, and what else that is compiled with: as [module], but over the set's own module.
+        val using = LinkedHashMap<String, KotlinAnalysis.Module>()
+        fun using(id: String, compiledWith: ditto.ide.gradle.GradleModel.SourceSet?, path: Set<String>): KotlinAnalysis.Module = if (id == set.id) KotlinAnalysis.Module.OWN else modules[id] ?: using[id] ?: run {
+            val of = byId[id]
+            val with = compiledWith ?: of
+            fun modules(ids: List<String>?, with: ditto.ide.gradle.GradleModel.SourceSet?) = ids.orEmpty().filter { it !in path && it != id }.map { using(it, with, path + id) }.distinct()
+            KotlinAnalysis.Module(
+                id, KotlinAnalysis.Module.Use.DEPENDENT, modules(of?.dependsOn, with), modules(with?.let(::seesOf), null), modules(with?.friends, null), of?.let(::classpathOf)?.map(::File),
+            ).also { using[id] = it }
+        }
+        for (dependent in dependents) using(dependent.id, dependent, emptySet())
+        for ((id, module) in using) byId[id]?.let { add(it, module) }
         return roots
+    }
+
+    /**
+     * The source sets of [model]'s build whose code can use [set]'s, of its platform: those that see it as another project's,
+     * are its friends (main's tests) or give the `actual`s of it.
+     */
+    private fun dependentsOf(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<ditto.ide.gradle.GradleModel.SourceSet> {
+        val over = model?.let { over(set, it) }.orEmpty().mapTo(HashSet()) { it.id }
+        return model?.sourceSets.orEmpty().filter { it.id != set.id && it.platform.compilesAs(set.platform) && (set.id in it.sees || set.id in it.friends || it.id in over) }
     }
 
     /**

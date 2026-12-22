@@ -167,8 +167,8 @@ from the archive and 12,690 from jars.
   | What | Before | After |
   |---|---|---|
   | Hints, first analysis | 15.4 s | 12.5 s |
-  | Usage counts, first analysis | 30 s | 16 s |
-  | Usage counts, warm | 6 to 8 s | 1.3 to 1.8 s |
+  | Usage counts, first analysis | 30 s, the file's own source set only | about 50 s, every source set that can use the file |
+  | Usage counts, warm | 6 to 8 s, as above | 1.7 to 2.2 s; 15 to 20 s after an edit of what the file declares |
   | Hints and counts of a file unchanged since last opened | as above | 0.5 s after the JVM starts |
   | Hints once the project is ready | 12.6 s | 3.5 s (a 321-line file: 8.4 s, now 0.5 to 0.9 s) |
 
@@ -179,6 +179,9 @@ from the archive and 12,690 from jars.
   other file's declarations again; IntelliJ resolves one declaration at a time and keeps the rest. Reaching 100 ms
   needs analysis that keeps what has not changed and resolves only what is asked (the Kotlin Analysis API, which
   IntelliJ's K2 mode and JetBrains' Kotlin language server are built on), a change of the IDE's analysis to decide.
+- Usage counts take in the tests, the projects and the other platforms' code that can use a file (before 12-22 evening,
+  only its own source set, so they were too low). The first count of a file many projects use is slow for it; the counts
+  kept with an unchanged file show at once meanwhile.
 - Start to analysed: Java 25's AOT cache, which keeps the JVM's profiles of a training run (JEP 515), measured 8.9 s
   against 11.3 s on the same build in a trial; the IDE runs on Java 21 today.
 - Typing before the JVM has compiled the editor's code: p99 46 ms over the first keys, against VS Code's 32 ms. The

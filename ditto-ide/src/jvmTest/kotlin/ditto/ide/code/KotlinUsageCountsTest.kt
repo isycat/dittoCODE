@@ -176,6 +176,24 @@ class KotlinUsageCountsTest {
         }
     }
 
+    /** What an assignment changes a member of is used, though the compiler reads it into a variable of its own. */
+    @Test
+    fun whatAMemberIsChangedOfIsCounted() = module { sources ->
+        val text = """
+            package game
+
+            class Box { var value = 0 }
+            val box = Box()
+            fun a() { box.value += 1 }
+            fun b() { box.value++ }
+            fun c() { --box.value }
+            fun d() { box.value = 3 }
+            fun e() { box?.value -= 1 }
+        """.trimIndent() + "\n"
+        val counted = counted(sources.resolve("Box.kt"), text, sources).associate { Regex("""\w+""").find(text, it.name)!!.value to it.count }
+        assertEquals(listOf(1, 5, 5), listOf("Box", "value", "box").map(counted::getValue))
+    }
+
     @Test
     fun aFileWithNothingToCountGivesNoCounts() = module { sources ->
         val text = "package game\n\nfun main() {\n    val x = 1\n}\n"

@@ -370,6 +370,14 @@ class GradleBuildsTest {
         write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
         write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
         val root = build.toRealPath()
+        // Until the build is read, what can use a file is not known: its uses are not counted.
+        val affection = root.resolve("shared/src/commonMain/kotlin/demo/shared/Affection.kt")
+        assertTrue(GradleBuilds.awaitIdle(300_000), "earlier builds settled")
+        val shown = java.util.concurrent.CompletableFuture<Unit>()
+        GradleBuilds.readAfter(shown)
+        assertNotNull(GradleBuilds.buildOf(affection))
+        kotlin.test.assertNull(runBlocking { KotlinColouring.usageCounts(affection, affection.toFile().readText(), root, emptyMap()) })
+        shown.complete(Unit)
         val out = java.io.ByteArrayOutputStream()
         val result = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(out), gradleMinutes = 5)
         ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
@@ -377,6 +385,38 @@ class GradleBuildsTest {
         assertEquals(emptyMap(), result.unresolvedConfigurations, out.toString())
         assertEquals(19, result.files.size, out.toString())
         assertEquals(0, result.errors, out.toString())
+        usesInEverySourceSetAreCounted(root, affection)
+    }
+
+    /** A declaration's uses are those of every source set of the build that can use it: tests, other projects, other platforms. */
+    private fun usesInEverySourceSetAreCounted(root: Path, affection: Path) {
+        write("shared/src/linuxX64Main/kotlin/demo/shared/Linux.kt", "package demo.shared\n\nfun linuxOnly() = Affection(3).current\n")
+        fun counts(file: Path, text: String): Map<String, Int> {
+            var counted: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+            while (counted == null) counted = runBlocking { KotlinColouring.usageCounts(file, text, root, emptyMap()) }
+            return counted.associate { text.substring(it.name).takeWhile(Char::isLetter) to it.count }
+        }
+        val text = affection.toFile().readText()
+        // Affection: its test 1, jvmMain 1, core 2 and its tests 2, the app 2, linuxX64Main 1.
+        val expected = mapOf("Affection" to 9, "level" to 3, "current" to 4, "raise" to 2, "secret" to 2)
+        assertEquals(expected, counts(affection, text) - "platformName")
+        // An edit in a body leaves what is counted elsewhere; one of a declaration has it counted again.
+        assertEquals(expected + ("level" to 4), counts(affection, text.replace("{ level.value += by }", "{ level.value += by; level.value++ }")) - "platformName")
+        assertEquals(expected - "raise" + ("lift" to 0), counts(affection, text.replace("fun raise(", "fun lift(")) - "platformName")
+        val lib = root.resolve("lib/src/main/kotlin/demo/lib/Lib.kt")
+        // Its test's `Floor` is the test's own class, not main's.
+        assertEquals(mapOf("Person" to 2, "guarded" to 3, "libSecret" to 0, "Floor" to 0, "storeys" to 1), counts(lib, lib.toFile().readText()))
+
+        // Asked for where it is used, they are found from its declaration, as a rename needs.
+        val main = root.resolve("app/src/main/kotlin/demo/app/Main.kt")
+        val used = main.toFile().readText()
+        for (exact in listOf(true, false)) {
+            val uses = assertNotNull(runBlocking { KotlinColouring.uses(main, used, used.indexOf("Affection(0)"), root, emptyMap(), exact) })
+            assertEquals("Affection", uses.name)
+            assertEquals(10, uses.byFile.values.sumOf { it.size }, uses.byFile.toString())
+            assertEquals(8, uses.byFile.size, uses.byFile.toString())
+            for ((file, ranges) in uses.byFile) for (range in ranges) assertEquals("Affection", uses.texts.getValue(file).substring(range), file.toString())
+        }
     }
 
     /**
