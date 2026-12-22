@@ -302,6 +302,9 @@ class CodeDocument internal constructor(
         reveals++
     }
 
+    /** Its text as it stands, as a file written as its own would hold it: taken at once, however long the text. */
+    fun contents(): CodeContents = CodeContents(SavedText(editor.buffer.snapshot(), editor.buffer.length), editor.buffer.lineSeparator, encoding)
+
     val undo: UndoStack get() = editor.undo
     val text: String get() = editor.text
 
@@ -370,6 +373,20 @@ interface CodeHost {
      * menus and selection bar write those keys. Null for a host with no keymap, whose editors answer their own keys.
      */
     val keys: DocumentKeys? get() = null
+}
+
+/**
+ * A document's text as it stood when [CodeDocument.contents] took it, its lines shared with the document's: joined ([text],
+ * `\n` line ends) and written ([bytes]) where they are asked for, on any thread.
+ */
+class CodeContents internal constructor(private val taken: SavedText, private val separator: String, private val encoding: TextEncoding) {
+    val text: String by lazy { taken.toString() }
+
+    /** As its file holds it, in its line ends and encoding; in UTF-8 where that encoding cannot hold what was typed. */
+    fun bytes(): ByteArray {
+        val written = if (separator == "\n") text else text.replace("\n", separator)
+        return (if (encoding.charset == TextCharset.UTF_8 || encoding.charset.canEncode(written)) encoding else TextEncoding.UTF_8).encode(written)
+    }
 }
 
 /**
@@ -500,11 +517,11 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     internal fun languagesChanged() = documents.forEach(CodeDocument::relanguage)
 
     /**
-     * A new document, never saved ([CodeDocument.untitled]), shown as [name]: empty, read as plain text until saved
-     * under a name, [file] where Save as offers it first.
+     * A new document, never saved ([CodeDocument.untitled]), shown as [name]: empty, or holding [read], work a crash left
+     * in no file; read in the language [file]'s name says, [file] where Save as offers it first.
      */
-    fun untitled(name: String, file: FilePath): CodeDocument =
-        CodeDocument(this, name, "", "", file, TextEncoding.UTF_8).also { made ->
+    fun untitled(name: String, file: FilePath, read: DecodedText = DecodedText("", TextEncoding.UTF_8)): CodeDocument =
+        CodeDocument(this, name, read.text, if (read.text.isEmpty()) read.text else "", file, read.encoding).also { made ->
             made.untitled = true
             documents += made
         }
