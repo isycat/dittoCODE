@@ -44,7 +44,7 @@ class IdeWindowTest {
             keymap.startWith("IntelliJ IDEA")
             scene.frames(5)
             assertFalse(keymap.asking)
-            assertEquals("Alt+F7", keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, "find-usages")))
+            assertEquals(ditto.ide.code.keysHere("Alt+F7"), keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, "find-usages")))
             assertEquals("Double Shift", keymap.label(com.isycat.editormodule.Command.QUICK_SEARCH))
         }
     }
@@ -352,8 +352,9 @@ class IdeWindowTest {
             // The keyboard in the code, as a click there puts it.
             scene.click(700f, 300f)
             scene.frames(5)
-            // Alt+Space, and the space it types after it, which the code does not get.
-            scene.key(java.awt.event.KeyEvent.VK_SPACE, java.awt.event.InputEvent.ALT_DOWN_MASK, ' ')
+            // Alt+Space, and the space it types after it, which the code does not get; macOS types one of its own with it, and has Cmd+K.
+            if (ditto.ide.code.onMac) scene.key(java.awt.event.KeyEvent.VK_K, ditto.ide.code.COMMAND_MASK)
+            else scene.key(java.awt.event.KeyEvent.VK_SPACE, java.awt.event.InputEvent.ALT_DOWN_MASK, ' ')
             scene.frames(5)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-quick-search.png")) }
             scene.type("Other.kt")
@@ -367,7 +368,7 @@ class IdeWindowTest {
             scene.click(700f, 300f)
             front.editor.selectOne(Place(0, 0))
             scene.frames(5)
-            scene.key(java.awt.event.KeyEvent.VK_K, java.awt.event.InputEvent.CTRL_DOWN_MASK)
+            scene.key(java.awt.event.KeyEvent.VK_K, ditto.ide.code.COMMAND_MASK)
             scene.frames(5)
             scene.type("Duplicate")
             scene.frames(5)
@@ -430,7 +431,7 @@ class IdeWindowTest {
             // Closed, the tab after it comes forward with the keys.
             workspace.open(directory.resolve("src/Third.kt"))
             scene.frames(5)
-            scene.key(java.awt.event.KeyEvent.VK_W, java.awt.event.InputEvent.CTRL_DOWN_MASK)
+            scene.key(java.awt.event.KeyEvent.VK_W, ditto.ide.code.COMMAND_MASK)
             scene.frames(5)
             val left = assertNotNull(workspace.front)
             val before = left.editor.text
@@ -452,7 +453,7 @@ class IdeWindowTest {
         workspace.open(directory.resolve("src/Other.kt"))
         val front = assertNotNull(workspace.front)
         val keymap = workspace.documents.settings.keymap
-        val ctrl = java.awt.event.InputEvent.CTRL_DOWN_MASK
+        val ctrl = ditto.ide.code.COMMAND_MASK
         val ctrlShift = ctrl or java.awt.event.InputEvent.SHIFT_DOWN_MASK
         // Duplicate on Ctrl+Shift+D in place of Ctrl+D, Close tab on Ctrl+Shift+Q in place of Ctrl+W and Ctrl+F4.
         val duplicate = ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, "duplicate-lines")
@@ -471,7 +472,7 @@ class IdeWindowTest {
             scene.frames(3)
             assertEquals("val b = 2\nval b = 2\n", front.editor.text, "Ctrl+Shift+D duplicates, as the keymap says")
             // Ctrl+Tab still goes to the other tab with the code focused, and Alt+1 hides the files.
-            scene.key(java.awt.event.KeyEvent.VK_TAB, ctrl)
+            scene.key(java.awt.event.KeyEvent.VK_TAB, java.awt.event.InputEvent.CTRL_DOWN_MASK)
             scene.frames(3)
             assertEquals("Game.kt", workspace.front?.name, "Ctrl+Tab brings the next tab to the front")
             // The tab brought forward, clicked in as the person would.
@@ -625,8 +626,8 @@ class IdeWindowTest {
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
             pickPlan(scene, workspace)
-            scene.key(java.awt.event.KeyEvent.VK_C, java.awt.event.InputEvent.CTRL_DOWN_MASK)
-            scene.key(java.awt.event.KeyEvent.VK_V, java.awt.event.InputEvent.CTRL_DOWN_MASK)
+            scene.key(java.awt.event.KeyEvent.VK_C, ditto.ide.code.COMMAND_MASK)
+            scene.key(java.awt.event.KeyEvent.VK_V, ditto.ide.code.COMMAND_MASK)
             scene.frames(5)
             java.awt.EventQueue.invokeAndWait {}
             assertTrue(Files.exists(directory.resolve("Plan copy.md")), "Ctrl+V pasted the copy beside it")

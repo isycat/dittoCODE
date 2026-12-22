@@ -50,7 +50,7 @@ class IntroduceVariableScreenTest {
         onAllNodes(isRoot()).onLast().performMouseInput { rightClick(Offset(172f, 108f)) }
         waitForIdle()
         assertTrue(onAllNodesWithText("Introduce Variable…").fetchSemanticsNodes().isNotEmpty(), "Introduce Variable is in the menu")
-        assertTrue(onAllNodesWithText("Ctrl+Alt+V").fetchSemanticsNodes().isNotEmpty(), "with its keys, as the keymap has them")
+        assertTrue(onAllNodesWithText(ditto.ide.code.keysHere("Ctrl+Alt+V")).fetchSemanticsNodes().isNotEmpty(), "with its keys, as the keymap has them")
         shot(this, "introduce-variable-menu")
     }
 
