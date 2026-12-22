@@ -126,6 +126,16 @@ class KotlinColouringTest {
         }
     }
 
+    /** A call an anonymous object makes on itself is coloured, as any other: its class has no name to look it up by. */
+    @Test
+    fun aCallAnAnonymousObjectMakesOnItselfIsColoured() {
+        val source = "package game\n\ninterface Walker { fun step() = Unit; fun walk() }\n\nval walker = object : Walker {\n    override fun walk() { step(); rest { step() } }\n    fun rest(then: () -> Unit) = then()\n}\n"
+        KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
+            val marks = KotlinColours.marks(analysis.analyse(KotlinAnalysis.Source("Walker.kt", source), emptyList())!!)
+            assertTrue(marks.any { source.startsWith("rest {", it.start) }, "the call is coloured")
+        }
+    }
+
     /**
      * An analysis whose text or build changed is stopped wherever it is (IDE-31): at each file of each phase, its trees
      * included, so the next one waits for none; and stopping leaves nothing behind that changes the next one's marks.
