@@ -12,6 +12,7 @@ import ditto.ide.code.VsCodeThemes
 import java.awt.event.KeyEvent.CTRL_DOWN_MASK
 import java.awt.event.KeyEvent.VK_BACK_SPACE
 import java.awt.event.KeyEvent.VK_DELETE
+import java.awt.event.KeyEvent.VK_END
 import java.awt.event.KeyEvent.VK_ENTER
 import java.awt.event.KeyEvent.VK_LEFT
 import java.awt.event.KeyEvent.VK_RIGHT
@@ -103,6 +104,26 @@ class MarkdownTableEditingTest {
         }
         // A backslash next to the closing pipe does not escape it.
         live("|A|B|\n|-|-|\n|x^|y|\n") { type("\\"); reads("|A|B|\n|-|-|\n|x\\^ |y|\n"); type("|"); reads("|A|B|\n|-|-|\n|x\\|^ |y|\n") }
+    }
+
+    @Test
+    fun whatFollowsAPipeInACellIsDrawnOnceAndEditedWhereItStands() {
+        fun Live.drawn() = (editor.rows as LiveState).ownerOf(editor.buffer.offsetOf(editor.primary.caret))!!.length
+        live("$head| one^ | two |\n") {
+            type("|")
+            assertEquals("one|".length, drawn())
+            type("z")
+            assertEquals("one|z".length, drawn())
+            type("y")
+            reads("$head| one\\|zy^ | two |\n")
+            assertEquals("one|zy".length, drawn())
+        }
+        for (cell in listOf("x\\|y", "x\\|y\\|z", "a\\|**b** c", "`a\\|b` c", "\\|")) {
+            // A column wide enough that no cell wraps, as End goes to the end of the row.
+            val wide = "| A wide enough column | Bb  |\n| --- | --- |\n"
+            live("$wide| ^$cell | two |\n") { key(VK_END); type("q"); reads("$wide| ${cell}q^ | two |\n") }
+        }
+        live("$head| x\\|y^z | two |\n") { key(VK_LEFT); type("q"); reads("$head| x\\|q^yz | two |\n") }
     }
 
     @Test
