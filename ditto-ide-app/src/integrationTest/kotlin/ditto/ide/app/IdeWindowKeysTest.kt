@@ -177,6 +177,30 @@ class IdeWindowKeysTest {
         }
     }
 
+    @Test
+    fun theCodesOwnKeysAreItsBeforeTheWindowsInTheRealWindow() {
+        val directory = Files.createTempDirectory("ide-window-code-keys")
+        val file = directory.resolve("Snow.kt")
+        Files.writeString(file, "fun flakes(): Int {\n    return 3\n}\nval more = flakes()\n")
+        withIde(directory) { state, canvas ->
+            onAwt { state.open(file.filePath) }
+            waitFor("the file in front") { (state.front as? IdeTab)?.document?.name == "Snow.kt" }
+            val document = onAwt { (state.front as IdeTab).document }
+            onAwt { canvas.click(700, 300) }
+            waitFor("its folds") { document.editor.folds.all.isNotEmpty() }
+            // F12 on a name goes to where it was declared, and files no bug report.
+            onAwt { document.editor.selectOne(ditto.ide.code.Place(3, 13)) }
+            onAwt { canvas.press(KeyEvent.VK_F12) }
+            waitFor("F12 at the declaration") { document.editor.primary.caret.line == 0 }
+            // Ctrl+- folds what the caret is in, and leaves the interface its size.
+            val size = state.settings.interfaceSize
+            onAwt { document.editor.selectOne(ditto.ide.code.Place(1, 4)) }
+            onAwt { canvas.press(KeyEvent.VK_MINUS, InputEvent.CTRL_DOWN_MASK) }
+            waitFor("the function folded") { document.editor.folds.all.any { it.collapsed } }
+            assertEquals(size, state.settings.interfaceSize)
+        }
+    }
+
     private companion object {
         const val HUNG_SECONDS = 30L
     }
