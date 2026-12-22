@@ -16,6 +16,10 @@ jobs:
         timeout-minutes: 60
         permissions:
             contents: read
+        # What a compiler took goes back to the system once it is done: Gradle's process, which the native one runs in, held
+        # 6.5 GB of a Linux runner's 16, with a heap of its own for each of its threads.
+        env:
+            MALLOC_ARENA_MAX: 2
         steps:
             - uses: actions/checkout@v4
 

@@ -54,7 +54,7 @@ allprojects {
             val apart = (part == "jvm" && of(own) && testOrLink) || (part == "native" && (name == "test" || name == "jvmTest" || name == "integrationTest") && path != ":ditto-ide-program:jvmTest")
             // The browser's tests, and the bundles only they run, have a job of their own (wasmJsBrowserTest): a compiler,
             // Chrome and the JVM's tests at once are more than a machine's 16 GB.
-            val ofBrowser = part != null && name.contains("wasmJs", ignoreCase = true) && name.contains("Test")
+            val ofBrowser = part != null && name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || part == "native")
             if (ofOther || apart || ofBrowser) onlyIf("another job checks this") { false }
         }
     }
