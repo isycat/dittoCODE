@@ -2,6 +2,13 @@ package ditto.ide.gradle
 
 import org.gradle.tooling.CancellationTokenSource
 import org.gradle.tooling.GradleConnector
+import org.gradle.tooling.internal.consumer.ConnectionFactory
+import org.gradle.tooling.internal.consumer.DefaultGradleConnector
+import org.gradle.tooling.internal.consumer.DistributionFactory
+import org.gradle.tooling.internal.consumer.SynchronizedLogging
+import org.gradle.tooling.internal.consumer.loader.CachingToolingImplementationLoader
+import org.gradle.tooling.internal.consumer.loader.DefaultToolingImplementationLoader
+import org.gradle.tooling.internal.consumer.loader.SynchronizedToolingImplementationLoader
 import org.gradle.tooling.model.kotlin.dsl.KotlinDslScriptsModel
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -20,8 +27,8 @@ internal object GradleSync {
     private data class Connected(val root: Path, val gradle: Any?)
 
     /**
-     * The connections the reads go through, one per build and Gradle, open while the IDE runs, as IntelliJ IDEA keeps
-     * them: Gradle's Tooling API stops the daemons a connector started only while its connections are open ([stopDaemons]).
+     * The connections the reads go through, one per build and Gradle, open as long as a daemon they started may run:
+     * Gradle's Tooling API stops the daemons a connector started only while its connections are open ([stopDaemons]).
      * A build whose Gradle changed gets a new one; the one before stays open, so its daemon is still stopped.
      */
     private val connections = java.util.concurrent.ConcurrentHashMap<Connected, Pair<GradleConnector, org.gradle.tooling.ProjectConnection>>()
@@ -34,15 +41,21 @@ internal object GradleSync {
      * hours, unless the build of [root] says how long itself.
      */
     private fun ownDaemon(root: Path): List<String> =
-        listOf("-Dorg.gradle.priority=low") + if (names(root, "org.gradle.daemon.idletimeout")) emptyList() else listOf("-Dorg.gradle.daemon.idletimeout=${IDLE_MINUTES * 60_000}")
+        listOf("-Dorg.gradle.priority=low") + if (propertyOf(root, IDLE_PROPERTY) != null) emptyList() else listOf("-D$IDLE_PROPERTY=${IDLE_MINUTES * 60_000}")
 
     private const val IDLE_MINUTES = 10
 
-    /** Whether the `gradle.properties` Gradle reads for [root], the build's or the Gradle user home's, names [property]. */
-    private fun names(root: Path, property: String, environment: Map<String, String> = System.getenv()): Boolean {
+    /** How long a daemon of [root] lives idle, in milliseconds: as the build or the person says, else [IDLE_MINUTES]. */
+    private fun idleMillis(root: Path): Long =
+        propertyOf(root, IDLE_PROPERTY)?.trim()?.toLongOrNull() ?: (IDLE_MINUTES * 60_000L)
+
+    private const val IDLE_PROPERTY = "org.gradle.daemon.idletimeout"
+
+    /** [property] as the `gradle.properties` Gradle reads for [root] says: the Gradle user home's, which wins, else the build's; null where neither names it. */
+    private fun propertyOf(root: Path, property: String, environment: Map<String, String> = System.getenv()): String? {
         val userHome = environment["GRADLE_USER_HOME"]?.let(::File) ?: File(System.getProperty("user.home"), ".gradle")
-        return listOf(root.resolve("gradle.properties").toFile(), File(userHome, "gradle.properties")).any { file ->
-            file.isFile && runCatching { java.util.Properties().apply { file.reader().use(::load) }.getProperty(property) }.getOrNull() != null
+        return listOf(File(userHome, "gradle.properties"), root.resolve("gradle.properties").toFile()).firstNotNullOfOrNull { file ->
+            if (file.isFile) runCatching { java.util.Properties().apply { file.reader().use(::load) }.getProperty(property) }.getOrNull() else null
         }
     }
 
@@ -53,25 +66,84 @@ internal object GradleSync {
      */
     fun stopDaemons() = synchronized(connections) {
         for (key in connections.keys.toList()) connections.remove(key)?.let { (connector, _) -> runCatching { connector.disconnect() } }
+        freeGradle()
+    }
+
+    // What of the Tooling API holds the classes of the Gradles run, and how many runs are at work with it. Guarded by [connections].
+    private var tooling: Tooling? = null
+    private var running = 0
+
+    // When a daemon the runs started has ended by itself at the latest, by System.nanoTime. Guarded by [connections].
+    private var idleUntil = System.nanoTime()
+
+    /**
+     * Stops what is left of the daemons, and frees Gradle's classes, once no run was made for as long as a daemon lives
+     * idle: there is none left to stop by then, and Gradle's classes take tens of megabytes. The next run loads them again.
+     */
+    fun freeIdle(now: Long = System.nanoTime()) = synchronized(connections) {
+        if (tooling != null && running == 0 && now - idleUntil >= 0) stopDaemons()
+    }
+
+    /** Whether Gradle's classes are in memory. */
+    internal val loaded: Boolean get() = synchronized(connections) { tooling != null }
+
+    /** Frees Gradle's classes and the files they are read from, where no connection or run needs them. */
+    private fun freeGradle() {
+        if (running > 0 || connections.isNotEmpty()) return
+        tooling?.let { runCatching { it.close() } }
+        tooling = null
+        idleUntil = System.nanoTime()
     }
 
     /**
-     * The connection [root] is run through: its Gradle, its own wrapper's (which the Tooling API takes by itself); else,
+     * The Tooling API's connectors, as `GradleConnector.newConnector()` makes them, with a loader of their own: Gradle's
+     * API keeps the classes of each Gradle it connected to for as long as the process runs, in one loader for every
+     * caller, and a program the editor is part of may use Gradle itself.
+     */
+    private class Tooling : AutoCloseable {
+        private val clock = org.gradle.internal.time.Time.clock()
+        private val executors = org.gradle.internal.concurrent.DefaultExecutorFactory()
+        private val loader = SynchronizedToolingImplementationLoader(CachingToolingImplementationLoader(DefaultToolingImplementationLoader()))
+        private val connections = ConnectionFactory(loader, executors, SynchronizedLogging(clock, org.gradle.internal.operations.DefaultBuildOperationIdFactory()))
+        private val distributions = DistributionFactory(clock)
+
+        fun connector(): GradleConnector = DefaultGradleConnector(connections, distributions)
+
+        override fun close() {
+            loader.close()
+            executors.stop()
+        }
+    }
+
+    /**
+     * [run] with the connection [root] is run through: its Gradle, its own wrapper's (which the Tooling API takes by itself); else,
      * for a build inside another's directory (a buildSrc, an included build, an example), the wrapper of the nearest
      * directory above that has one, as the repository runs it; else the `gradle` on the PATH, as a terminal at it runs.
      * Fails where the run is no longer [wanted], asked as no [stopDaemons] is at work: none starts a daemon after it.
      */
-    private fun connection(root: Path, wanted: () -> Boolean): org.gradle.tooling.ProjectConnection {
+    private fun <T> connected(root: Path, wanted: () -> Boolean, run: (org.gradle.tooling.ProjectConnection) -> T): T {
         val wrapper = wrapperAbove(root)
         val gradle: Any? = if (wrapper != null) wrapperDistribution(wrapper) else terminalGradle(root, toolkit.shell.PersonsEnvironment.of())
-        return synchronized(connections) {
+        val connection = synchronized(connections) {
             check(wanted()) { "The build is no longer open" }
+            val tooling = tooling ?: Tooling().also { tooling = it }
             connections.computeIfAbsent(Connected(root, gradle)) {
-                val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
+                val connector = tooling.connector().forProjectDirectory(root.toFile())
                 if (wrapper != null) { if (wrapper != root && gradle is java.net.URI) connector.useDistribution(gradle) }
                 else if (gradle is File) connector.useInstallation(gradle)
                 connector to connector.connect()
-            }.second
+            }.second.also { running++ }
+        }
+        try {
+            return run(connection)
+        } finally {
+            val idle = System.nanoTime() + idleMillis(root) * 1_000_000
+            synchronized(connections) {
+                running--
+                if (idle - idleUntil > 0) idleUntil = idle
+                // Stopped while it ran: what it held is freed now.
+                freeGradle()
+            }
         }
     }
 
@@ -88,21 +160,25 @@ internal object GradleSync {
         val java = javaOf(root)
         val workers = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
         try {
-            connection(root, wanted).newBuild().forTasks(*tasks.toTypedArray())
-                .withCancellationToken(cancel.token())
-                .apply { if (java != null) setJavaHome(java) }
-                .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
-                .setStandardOutput(output).setStandardError(output)
-                .withArguments(ownDaemon(root) + listOf("--max-workers=$workers", "--continue"))
-                .run()
+            connected(root, wanted) { connection ->
+                connection.newBuild().forTasks(*tasks.toTypedArray())
+                    .withCancellationToken(cancel.token())
+                    .apply { if (java != null) setJavaHome(java) }
+                    .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
+                    .setStandardOutput(output).setStandardError(output)
+                    .withArguments(ownDaemon(root) + listOf("--max-workers=$workers", "--continue"))
+                    .run()
+            }
         } catch (failure: Exception) {
             throw GradleFailure(failure, output)
         }
     }
 
     /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails, or the read is not [wanted] as it begins. */
-    fun read(root: Path, cancel: CancellationTokenSource, wanted: () -> Boolean = { true }): GradleModel {
-        val connection = connection(root, wanted)
+    fun read(root: Path, cancel: CancellationTokenSource, wanted: () -> Boolean = { true }): GradleModel =
+        connected(root, wanted) { read(root, it, cancel) }
+
+    private fun read(root: Path, connection: org.gradle.tooling.ProjectConnection, cancel: CancellationTokenSource): GradleModel {
         val own = ownDaemon(root)
         val output = ByteArrayOutputStream()
         val java = javaOf(root)
@@ -180,7 +256,7 @@ internal object GradleSync {
      * not accept: a library made for a newer Java fails to resolve on an older one.
      */
     internal fun terminalJava(root: Path, environment: Map<String, String> = System.getenv()): File? {
-        val named = names(root, "org.gradle.java.home", environment)
+        val named = propertyOf(root, "org.gradle.java.home", environment) != null
         // A build naming the Java its daemon runs on (`gradle/gradle-daemon-jvm.properties`) has Gradle choose it.
         if (named || root.resolve("gradle").resolve("gradle-daemon-jvm.properties").toFile().isFile) return null
         environment["JAVA_HOME"]?.takeIf { it.isNotBlank() }?.let { home -> File(home).takeIf { it.isDirectory } }?.let { return it }

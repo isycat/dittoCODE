@@ -294,6 +294,7 @@ object GradleBuilds {
     /** Looks at every build's files, reading a build again whose files changed. */
     private fun checkAll() {
         if (!readsFrom.isDone) return
+        GradleSync.freeIdle()
         for (build in builds.values) runCatching { check(build, force = false) }
     }
 

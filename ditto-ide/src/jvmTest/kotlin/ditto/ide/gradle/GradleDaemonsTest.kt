@@ -90,6 +90,39 @@ class GradleDaemonsTest {
         until("it stops too") { !again.isAlive }
     }
 
+    /**
+     * Gradle's classes, and the files they are read from, are let go of once the daemon a read started has ended by
+     * itself or was stopped, not while it still waits for the next read; the next read loads them again.
+     */
+    @Test
+    fun gradlesClassesAreFreedWithItsDaemon() {
+        val root = build()
+        GradleSync.stopDaemons()
+        // The Gradle that runs the test has some open.
+        val before = openGradleFiles()
+        val ours = read(root)
+        GradleSync.freeIdle()
+        assertTrue(GradleSync.loaded && ours.isAlive, "the daemon waits for the next read")
+        // The build's own idle time is two minutes.
+        GradleSync.freeIdle(System.nanoTime() + 119_000_000_000L)
+        assertTrue(GradleSync.loaded && ours.isAlive, "it still waits")
+        GradleSync.freeIdle(System.nanoTime() + 121_000_000_000L)
+        assertTrue(!GradleSync.loaded)
+        assertEquals(before, openGradleFiles())
+        until("what was left of the daemon stopped") { !ours.isAlive }
+        val again = read(root)
+        assertTrue(GradleSync.loaded && again.isAlive)
+        GradleSync.stopDaemons()
+        assertTrue(!GradleSync.loaded)
+        assertEquals(before, openGradleFiles())
+        until("it stopped") { !again.isAlive }
+    }
+
+    /** The files of a Gradle distribution this process has open, where the system says (Linux). */
+    private fun openGradleFiles(): Set<String> = java.io.File("/proc/self/fd").listFiles().orEmpty()
+        .mapNotNull { runCatching { Files.readSymbolicLink(it.toPath()).toString() }.getOrNull() }
+        .filter { "/wrapper/dists/" in it && it.endsWith(".jar") }.toSet()
+
     /** The reads' daemon stops as a host closes the last of its documents, without the host asking, and none is started after. */
     @Test
     fun theDaemonStopsAsTheLastDocumentsClose() {
