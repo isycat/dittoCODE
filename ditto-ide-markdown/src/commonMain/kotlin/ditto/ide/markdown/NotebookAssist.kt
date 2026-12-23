@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import ditto.ide.AsyncAssistance
+import ditto.ide.AsyncDiagnostics
 import ditto.ide.CodeAssistantCompletion
 import ditto.ide.CodeIntelligence
 import ditto.ide.CodeOffer
@@ -17,6 +19,7 @@ import ditto.ide.code.Anchored
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.CodeMark
+import ditto.ide.code.LockedMap
 import ditto.ide.code.Place
 import ditto.ide.code.anchoredMarks
 import kotlinx.coroutines.Dispatchers
@@ -29,20 +32,37 @@ import kotlinx.coroutines.withContext
  * each block read after the blocks of its language above it, so what those declare is known. Made once the document is
  * run or completion is asked for in one, never before.
  */
-internal class NotebookAssist(private val notebook: Notebook, private val editor: CodeEditor) {
+internal class NotebookAssist(private val notebook: Notebook, private val editor: CodeEditor) : AutoCloseable {
+    /** What knows each language of the blocks, by the word they name it with, from when it is first asked something. */
+    private val known = LockedMap<String, Known>()
+
+    private class Known(val intelligence: CodeIntelligence?)
+
+    fun intelligenceOf(word: String): CodeIntelligence? =
+        known.getOrPut(word) { Known(Notebook.runnerOf(word)?.intelligence(editor.file()?.parent)) }.intelligence
+
+    override fun close() {
+        for (each in known.values) (each.intelligence as? AutoCloseable)?.close()
+    }
+
     /** The problems found, moved with the text by the panel that shows them. */
     var problems by mutableStateOf(Anchored.none<CodeMark>())
         private set
 
-    val completion = CodeAssistantCompletion(editor, object : CodeIntelligence {
-        override fun complete(text: String, wordStart: Int, offset: Int): List<CodeOffer> {
+    val completion = CodeAssistantCompletion(editor, object : CodeIntelligence, AsyncAssistance {
+        override val answers: Boolean get() = true
+        override suspend fun describe(text: String, offset: Int): String? = null
+
+        override suspend fun offers(text: String, wordStart: Int, offset: Int): List<CodeOffer> {
             val blocks = notebook.blocks()
             val at = blocks.indexOfLast { offset > it.start && offset <= it.end }
             val block = blocks.getOrNull(at) ?: return emptyList()
-            val intelligence = Notebook.runnerOf(block.word)?.intelligence ?: return emptyList()
+            val intelligence = intelligenceOf(block.word) ?: return emptyList()
             val program = NotebookProgram(blocks.subList(0, at + 1).filter { it.word == block.word }, ::lineOf, editor.buffer::lineLength)
             val from = program.offsetOf(editor.buffer.placeOf(wordStart)) ?: return emptyList()
-            return intelligence.complete(program.text, from, from + offset - wordStart)
+            val to = from + offset - wordStart
+            return if (intelligence is AsyncAssistance) intelligence.offers(program.text, from, to)
+            else withContext(Dispatchers.Default) { intelligence.complete(program.text, from, to) }
         }
     })
 
@@ -59,11 +79,12 @@ internal class NotebookAssist(private val notebook: Notebook, private val editor
                 val blocks = withContext(Dispatchers.Default) { Notebook.fences(text) }
                 if (editor.revision != revision) return@collectLatest
                 val programs = blocks.groupBy { it.word }.mapNotNull { (word, blocks) ->
-                    Notebook.runnerOf(word)?.intelligence?.let { it to NotebookProgram(blocks, ::lineOf, editor.buffer::lineLength) }
+                    intelligenceOf(word)?.let { it to NotebookProgram(blocks, ::lineOf, editor.buffer::lineLength) }
                 }
                 val found = withContext(Dispatchers.Default) {
                     programs.flatMap { (intelligence, program) ->
-                        intelligence.diagnose(program.text).mapNotNull { mark ->
+                        val said = if (intelligence is AsyncDiagnostics) intelligence.diagnostics(program.text) else intelligence.diagnose(program.text)
+                        said.mapNotNull { mark ->
                             val start = program.placeOf(mark.start) ?: return@mapNotNull null
                             mark.copy(start = start, end = program.placeOf(mark.end)?.takeIf { it.line == start.line } ?: Place(start.line, start.column + 1))
                         }

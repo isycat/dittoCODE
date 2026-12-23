@@ -60,8 +60,8 @@ class KotlRunnerTest {
         assertEquals(listOf(null, null), runs.map { it.error?.message })
         assertEquals("**Oslo**", (runs[0].value as? BlockValue.Markdown)?.text)
         assertEquals("2", (runs[1].value as? BlockValue.Text)?.text)
-        assertTrue(KotlRunner.intelligence.diagnose("markdown(\"a\")\n").isEmpty())
-        assertTrue(KotlRunner.intelligence.complete("mark", 0, 4).any { it.text == "markdown" })
+        assertTrue(KotlRunner.intelligence(null)!!.diagnose("markdown(\"a\")\n").isEmpty())
+        assertTrue(KotlRunner.intelligence(null)!!.complete("mark", 0, 4).any { it.text == "markdown" })
         assertEquals(1, KotlinModule.kotlIntelligence.diagnose("markdown(\"a\")\n").size, "kotl itself has none")
     }
 

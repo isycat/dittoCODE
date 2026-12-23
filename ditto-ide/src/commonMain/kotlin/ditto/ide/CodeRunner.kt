@@ -15,8 +15,12 @@ interface CodeRunner {
      */
     val contained: Boolean
 
-    /** What completes and checks its code, a block given as the end of the program its blocks above and it make; null where nothing does. */
-    val intelligence: CodeIntelligence? get() = null
+    /**
+     * What completes and checks the code of one document in [directory] (null where it has none yet), a block given as the
+     * end of the program its blocks above and it make; null where nothing does. Closed with the document where it is an
+     * [AutoCloseable].
+     */
+    fun intelligence(directory: FilePath?): CodeIntelligence? = null
 
     /**
      * Runs [blocks] in order as one program and says what each did, one [BlockRun] for each of [blocks]. A block that

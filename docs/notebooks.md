@@ -29,7 +29,7 @@ block of it is run. What a block did is saved in the file under it, as Org mode 
 - Ctrl+Enter runs the caret's block; Shift+Enter runs it and puts the caret in the next one at once. Both are heard only while
   the caret is in a block that can run, in the live view or the source with the preview beside it: anywhere else they
   stay Markdown's own.
-- Once the document was run, its kotl blocks are checked and completed as kotl files are, each knowing what the blocks above
+- Once the document was run, its blocks are checked and completed as kotl files are, each knowing what the blocks above
   it declare: a problem is underlined and says what it is under the pointer, the completion list opens as a word is
   typed. Ctrl+Space in a block asks for completion before any run too.
 
@@ -41,6 +41,10 @@ block of it is run. What a block did is saved in the file under it, as Org mode 
   program with all the person's rights: it runs only when asked to, and Stop ends it.
 - The value of the last expression shows, unless it ends in `;`. A pandas or polars frame, a dict, and a list of dicts,
   dataclasses or named tuples are tables; an object with `_repr_markdown_`, `_repr_png_` or `_repr_jpeg_` is that.
+- Completion and problems come from the Python language server installed: Pyright, basedpyright, ty, pylsp or Jedi's, in
+  the environment first, then on the PATH (`PythonServer`; `.py` files have the same one). Where there is none, blocks
+  have neither. pylsp needs pyflakes to miss a name, and Jedi's sees only syntax. A document that ran Python has a server
+  of its own, started once it did and ended as it closes; it is told the blocks as one file that is never written.
 - The matplotlib figures a block leaves open are its pictures, so `plt.show()` is not needed.
 
 ## An output in the file
@@ -88,7 +92,7 @@ panel against dev (120 blocks, JVM, median of 10): open 73.1 ms and 2,985 KB (de
 ## Parts
 
 - `ditto.ide.CodeRunner` (ditto-ide): what runs a language's blocks as one program. `LanguageModule.runner(language,
-  name)` gives one; a plugin's module may. `contained` says whether the code can reach nothing outside the program.
+  name)` gives one; a plugin's module may. Its `intelligence` completes and checks one document's blocks. `contained` says whether the code can reach nothing outside the program.
 - `ditto.ide.code.kotlin.KotlRunner` (ditto-ide-kotlin): kotl in this process, sandboxed, 30 s, 256 MB, 1 MB of output.
   The blocks are checked as one script, whose statements it runs one after another, so what is printed and given
   meanwhile is known to be their block's.
@@ -100,5 +104,5 @@ panel against dev (120 blocks, JVM, median of 10): open 73.1 ms and 2,985 KB (de
 
 ## Not done yet
 
-Adding a block between blocks; completion and problems in Python; other languages' runners; export.
+Adding a block between blocks; other languages' runners; export.
 kotl has no pictures to give.

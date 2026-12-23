@@ -5,6 +5,7 @@ import ditto.ide.BlockPicture
 import ditto.ide.BlockRun
 import ditto.ide.BlockValue
 import ditto.ide.BlockVariable
+import ditto.ide.CodeIntelligence
 import ditto.ide.CodeRunner
 import ditto.ide.Disk
 import ditto.ide.RunStop
@@ -61,18 +62,21 @@ internal object PythonRunner : CodeRunner {
         return listOf(BlockRun(error = BlockError(why)))
     }
 
+    /** The environments (`.venv`, `venv`) a file in [directory] has: its own, then those above it. */
+    internal fun environments(directory: FilePath?): List<FilePath> =
+        generateSequence(directory) { it.parent }.flatMap { at -> listOf(".venv", "venv").map(at::resolve) }
+            .filter { Disk.isFile(it.resolve("pyvenv.cfg")) }.toList()
+
+    /** The program [name] of [environment], by path; null where it has none. */
+    internal fun programIn(environment: FilePath, name: String): String? =
+        (if (Disk.windows) environment.resolve("Scripts").resolve("$name.exe") else environment.resolve("bin").resolve(name))
+            .takeIf(Disk::isFile)?.let(Programs::systemPath)
+
+    override fun intelligence(directory: FilePath?): CodeIntelligence? = directory?.let(::PythonBlocks)
+
     /** What may start Python for a document in [directory], first the one to take. */
     internal fun commands(directory: FilePath?): List<List<String>> {
-        val found = ArrayList<List<String>>()
-        var at = directory
-        while (at != null) {
-            for (name in listOf(".venv", "venv")) {
-                val environment = at.resolve(name)
-                val program = if (Disk.windows) environment.resolve("Scripts").resolve("python.exe") else environment.resolve("bin").resolve("python")
-                if (Disk.isFile(environment.resolve("pyvenv.cfg")) && Disk.isFile(program)) found += listOf(Programs.systemPath(program))
-            }
-            at = at.parent
-        }
+        val found = environments(directory).mapNotNull { programIn(it, "python") }.mapTo(ArrayList()) { listOf(it) }
         // On Windows `python3` is mostly the Store's stand-in, and `py` the launcher python.org installs.
         for (name in if (Disk.windows) listOf("python", "py", "python3") else listOf("python3", "python")) findProgram(name)?.let { found += listOf(it) }
         return found

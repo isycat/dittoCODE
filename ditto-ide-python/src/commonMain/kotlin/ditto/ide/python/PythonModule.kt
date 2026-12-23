@@ -1,8 +1,13 @@
 package ditto.ide.python
 
 import androidx.compose.ui.graphics.Color
+import ditto.ide.CodeDocument
+import ditto.ide.CodeDocuments
 import ditto.ide.CodeRunner
+import ditto.ide.DocumentAnalysis
+import ditto.ide.DocumentMarks
 import ditto.ide.LanguageModule
+import ditto.ide.ServerDocumentAnalysis
 import ditto.ide.StructureNode
 import ditto.ide.code.IndentFolding
 import ditto.ide.code.Language
@@ -10,6 +15,9 @@ import ditto.ide.code.Lexer
 import ditto.ide.code.Place
 import ditto.ide.code.languages.KeyGrammars
 import ditto.ide.code.startsPrograms
+import ditto.ide.lsp.LanguageServerClient
+import ditto.ide.lsp.LanguageServers
+import kotlinx.coroutines.CoroutineScope
 
 /** Python, as VS Code's python extension knows it, coloured through its grammar, commented with `#`, folded by its indentation. */
 object PythonLanguage : Language("python", "Python", "py", "rpy", "pyw", "cpy", "gyp", "gypi", "pyi", "ipy", "pyt") {
@@ -27,10 +35,15 @@ object PythonLanguage : Language("python", "Python", "py", "rpy", "pyw", "cpy", 
     override fun readyLexer(): Lexer? = KeyGrammars.readyLexer(this)
 }
 
-/** Python's module: its language and grammar, its functions and classes as File Structure lists them, and its runner. */
+/** Python's module: its language and grammar, its functions and classes as File Structure lists them, its analysis from the server installed, and its runner. */
 object PythonModule : LanguageModule(PythonLanguage) {
     override val grammars: List<String> get() = listOf("python")
     override val outline: (String) -> List<StructureNode> get() = ::declarations
+
+    private val SERVERS = LanguageServers(PythonServer(null), "Python analysis") { root, _ -> LanguageServerClient(root, PythonServer(root)) }
+
+    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis =
+        ServerDocumentAnalysis(document, documents, scope, marks, SERVERS)
 
     // The machine's own Python: none in a browser.
     override fun runner(language: Language, name: String): CodeRunner? = if (startsPrograms) PythonRunner else null

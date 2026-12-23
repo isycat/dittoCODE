@@ -126,6 +126,7 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
     }
 
     override fun close() {
+        assist?.close()
         if (!started) return
         stop()
         scope.cancel()
@@ -148,13 +149,14 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
         val directory = editor.file()?.parent
         val stop = RunStop().also { this.stop = it }
         started = true
-        assisted().completion.close()
+        val assisted = assisted()
+        assisted.completion.close()
         scope.launch {
             val found = withContext(Dispatchers.Default) { fences(text) }
             val target = at?.let { offset -> found.indexOfLast { offset >= it.start && offset <= it.end } }
             if (target != null && next != null) found.getOrNull(target + 1)?.let { next(Place(editor.buffer.placeOf(it.start).line + 1, 0)) }
             // Read before it is first typed in, so no key waits for it.
-            launch(Dispatchers.Default) { found.map { it.word }.distinct().forEach { runnerOf(it)?.intelligence?.complete("", 0, 0) } }
+            launch(Dispatchers.Default) { found.map { it.word }.distinct().forEach { assisted.intelligenceOf(it)?.complete("", 0, 0) } }
             val held = LinkedHashMap<String, List<BlockVariable>>()
             val work = async(Dispatchers.Default) { runBlocks(found, target, stop, directory, held) }
             try {

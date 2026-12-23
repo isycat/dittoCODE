@@ -34,7 +34,8 @@ import kotlinx.atomicfu.locks.synchronized
  */
 object KotlRunner : CodeRunner {
     override val contained: Boolean get() = true
-    override val intelligence: CodeIntelligence by lazy { KotlIntelligence("notebook.kotl", listOf(KotlBlocks)) }
+    private val INTELLIGENCE: CodeIntelligence by lazy { KotlIntelligence("notebook.kotl", listOf(KotlBlocks)) }
+    override fun intelligence(directory: toolkit.files.FilePath?): CodeIntelligence = INTELLIGENCE
 
     /** The longest a run takes, and the most it holds and prints. */
     private const val SECONDS = 30
