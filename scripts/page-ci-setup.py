@@ -1,17 +1,21 @@
-"""Lets GitHub's Page workflow deploy dittocode.isy.cat, with no key stored anywhere. Run once, by an owner of the
-Google Cloud project, signed in to gcloud; running it again changes nothing.
+"""Makes dittocode.isy.cat's own Google Cloud project: a Firebase Hosting site, and a sign-in that lets this
+repository's runs on dev deploy to it with no key stored. Nothing else is made. Run once by the account that will own
+the project, signed in to gcloud; running it again changes nothing.
 
-    python scripts/page-ci-setup.py <Google Cloud project>
+    python scripts/page-ci-setup.py <new project> <a project whose organisation or folder it goes under>
 
-GitHub's own token for a run of this repository, on the refs below, is exchanged for a service account's that may deploy
-Hosting (every site of the project: Hosting's roles cannot be held to one) and nothing else.
+GitHub's own token for a run is exchanged for a service account's that holds Firebase Hosting Admin and no other role.
 """
+import json
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 
-REPOSITORY = "isycat/dittoCODE"
-REFS = ["refs/heads/dev"]
-POOL, PROVIDER, ACCOUNT = "github", "dittocode-page", "dittocode-page"
+# The repository by its number, which no other can take over, and the one branch.
+REPOSITORY_ID, REF = "1487116543", "refs/heads/dev"
+POOL, PROVIDER, ACCOUNT = "github", "dittocode", "page-deploy"
 
 
 def gcloud(*arguments, check=True):
@@ -22,34 +26,64 @@ def gcloud(*arguments, check=True):
     return ran.stdout.strip() if not ran.returncode else None
 
 
-def main(project):
+def google(project, method, url, body=None):
+    request = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(), headers={
+        "Authorization": "Bearer " + gcloud("auth", "print-access-token"), "x-goog-user-project": project,
+        "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise SystemExit(f"{method} {url}: {error.code} {error.read().decode()}")
+
+
+def main(project, beside):
+    if gcloud("projects", "describe", project, check=False) is None:
+        kind, parent = (gcloud("projects", "describe", beside, "--format=value(parent.type,parent.id)").split() + ["", ""])[:2]
+        where = [f"--{kind}={parent}"] if kind in ("organization", "folder") else []
+        gcloud("projects", "create", project, "--name=dittoCODE", *where)
+    gcloud("services", "enable", "firebase.googleapis.com", "firebasehosting.googleapis.com", "iam.googleapis.com",
+           "iamcredentials.googleapis.com", "sts.googleapis.com", f"--project={project}")
+
+    firebase = "https://firebase.googleapis.com/v1beta1"
+    if google(project, "GET", f"{firebase}/projects/{project}") is None:
+        operation = google(project, "POST", f"{firebase}/projects/{project}:addFirebase", {})
+        while not operation.get("done"):
+            time.sleep(5)
+            operation = google(project, "GET", f"{firebase}/{operation['name']}")
+        if "error" in operation:
+            raise SystemExit(f"Adding Firebase: {operation['error']}")
+
+    hosting = f"https://firebasehosting.googleapis.com/v1beta1/projects/{project}/sites"
+    sites = (google(project, "GET", hosting) or {}).get("sites") or [google(project, "POST", f"{hosting}?siteId={project}-app", {})]
+    site = sites[0]["name"].rsplit("/", 1)[-1]
+
     member = f"{ACCOUNT}@{project}.iam.gserviceaccount.com"
-    pool = [f"--workload-identity-pool={POOL}", "--location=global", f"--project={project}"]
-    gcloud("services", "enable", "iam.googleapis.com", "iamcredentials.googleapis.com", "sts.googleapis.com",
-           "firebasehosting.googleapis.com", f"--project={project}")
     if gcloud("iam", "service-accounts", "describe", member, f"--project={project}", check=False) is None:
-        gcloud("iam", "service-accounts", "create", ACCOUNT, "--display-name=dittoCODE page deploy from GitHub",
-               f"--project={project}")
-    for role in ["roles/firebasehosting.admin", "roles/serviceusage.serviceUsageConsumer"]:
-        gcloud("projects", "add-iam-policy-binding", project, f"--member=serviceAccount:{member}", f"--role={role}",
-               "--condition=None")
+        gcloud("iam", "service-accounts", "create", ACCOUNT, "--display-name=Page deploy from GitHub", f"--project={project}")
+        time.sleep(10)
+    gcloud("projects", "add-iam-policy-binding", project, f"--member=serviceAccount:{member}",
+           "--role=roles/firebasehosting.admin", "--condition=None")
+    pool = [f"--workload-identity-pool={POOL}", "--location=global", f"--project={project}"]
     if gcloud("iam", "workload-identity-pools", "describe", POOL, "--location=global", f"--project={project}",
               check=False) is None:
         gcloud("iam", "workload-identity-pools", "create", POOL, "--location=global", f"--project={project}")
-    condition = f"assertion.repository == '{REPOSITORY}' && assertion.ref in {REFS}"
-    exists = gcloud("iam", "workload-identity-pools", "providers", "describe", PROVIDER, *pool, check=False) is not None
-    gcloud("iam", "workload-identity-pools", "providers", "update-oidc" if exists else "create-oidc", PROVIDER, *pool,
-           "--issuer-uri=https://token.actions.githubusercontent.com",
-           "--attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository",
-           f"--attribute-condition={condition}")
+    condition = f"assertion.repository_id == '{REPOSITORY_ID}' && assertion.ref == '{REF}'"
+    if gcloud("iam", "workload-identity-pools", "providers", "describe", PROVIDER, *pool, check=False) is None:
+        gcloud("iam", "workload-identity-pools", "providers", "create-oidc", PROVIDER, *pool,
+               "--issuer-uri=https://token.actions.githubusercontent.com",
+               "--attribute-mapping=google.subject=assertion.sub,attribute.repository_id=assertion.repository_id",
+               f"--attribute-condition={condition}")
     number = gcloud("projects", "describe", project, "--format=value(projectNumber)")
     pools = f"projects/{number}/locations/global/workloadIdentityPools/{POOL}"
     gcloud("iam", "service-accounts", "add-iam-policy-binding", member, f"--project={project}",
            "--role=roles/iam.workloadIdentityUser",
-           f"--member=principalSet://iam.googleapis.com/{pools}/attribute.repository/{REPOSITORY}")
-    print(f"workload_identity_provider: {pools}/providers/{PROVIDER}\nservice_account: {member}")
+           f"--member=principalSet://iam.googleapis.com/{pools}/attribute.repository_id/{REPOSITORY_ID}")
+    print(f"site: {site}\nworkload_identity_provider: {pools}/providers/{PROVIDER}\nservice_account: {member}")
 
 
-if len(sys.argv) != 2:
+if len(sys.argv) != 3:
     raise SystemExit(__doc__)
-main(sys.argv[1])
+main(*sys.argv[1:])

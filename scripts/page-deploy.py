@@ -33,7 +33,7 @@ def deploy(directory, project, site):
     def call(method, url, body=None, raw=None):
         data = raw if raw is not None else json.dumps(body or {}).encode()
         request = urllib.request.Request(url, data=data, method=method, headers={
-            "Authorization": f"Bearer {token}", "x-goog-user-project": project,
+            "Authorization": f"Bearer {token}",
             "Content-Type": "application/octet-stream" if raw is not None else "application/json"})
         with urllib.request.urlopen(request, timeout=600) as response:
             answer = response.read()
