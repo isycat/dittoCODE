@@ -873,22 +873,22 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /**
      * Follows a link clicked in [document]'s rendering: a web address opens in the browser, another file of the project
-     * in the code editor, a place within the document is left to scrolling.
+     * in the code editor, a place within the document is left to scrolling. The document the link opened, or null where none did.
      */
-    fun follow(document: CodeDocument, link: String) {
-        if (link.startsWith("#")) return
+    fun follow(document: CodeDocument, link: String): CodeDocument? {
+        if (link.startsWith("#")) return null
         val web = Regex("""^(https?|mailto):""", RegexOption.IGNORE_CASE)
         if (web.containsMatchIn(link)) {
             val opened = openOutside(link)
             if (!opened) log.warning("Could not open $link")
-            return
+            return null
         }
         val target = formDecoded(link.substringBefore('#'))?.let { document.file.parent?.resolve(it) }
         if (target == null || !Disk.isFile(target)) {
             log.warning("$link is not a file beside ${document.path}")
-            return
+            return null
         }
-        if (openFile(target) == null) log.warning("${target.name} is not text, so it did not open in the code editor")
+        return openFile(target).also { if (it == null) log.warning("${target.name} is not text, so it did not open in the code editor") }
     }
 
     /** Lets go of [document], dropping any text it has unsaved, as its tab closes. */

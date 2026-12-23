@@ -56,6 +56,29 @@ class HtmlPreviewTest {
     }
 
     @Test
+    fun aLinkedPageOpensAsThePageItWasClickedInShows() {
+        val index = open("index.html", "<a href=next.html>next</a>")
+        val modes = assertNotNull(index.modes)
+        fun follow(name: String): CodeDocument {
+            if (!Files.exists(directory.resolve(name))) directory.resolve(name).writeText("<p>Hello")
+            documents.followFrom(index, "file://" + directory.resolve(name).toUri().path)
+            return documents.documents.single { it.name == name }
+        }
+
+        modes.choose(DocumentMode.View(modes.preview!!))
+        val next = assertNotNull(follow("next.html").modes)
+        assertEquals<DocumentMode>(DocumentMode.View(next.preview!!), next.mode)
+
+        next.choose(DocumentMode.Source)
+        follow("next.html")
+        assertEquals(DocumentMode.Source, next.mode, "a page open already keeps its view")
+
+        modes.choose(DocumentMode.Split)
+        assertEquals(DocumentMode.Split, follow("beside.html").modes?.mode)
+        assertNull(follow("page.css").modes, "a file that is no page opens as it does")
+    }
+
+    @Test
     fun aLinkToAFileIsItsPathAndAnyOtherItself() {
         assertEquals("/w/site/a%20page.html#top", linkOf("file:///w/site/a%20page.html#top"))
         assertEquals("D:/w/next.html", linkOf("file:///D:/w/next.html"))
