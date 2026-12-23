@@ -32,4 +32,6 @@ abstract class TaskTimesPlugin implements Plugin<Project> {
 rootProject { apply plugin: TaskTimesPlugin }
 allprojects {
     tasks.matching { it.name == "linkReleaseSharedMingwX64" }.configureEach { toolOptions.freeCompilerArgs.add("-Xprofile-phases"); logging.captureStandardOutput(LogLevel.LIFECYCLE) }
+    // -Dtrial.leaveOut=<phases>: the link without them.
+    if (System.getProperty("trial.leaveOut")) tasks.matching { it.name == "linkReleaseSharedMingwX64" }.configureEach { toolOptions.freeCompilerArgs.add("-Xdisable-phases=" + System.getProperty("trial.leaveOut")) }
 }
