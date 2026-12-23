@@ -106,6 +106,7 @@ internal fun TextLines(
             leaf.drawSelections(this)
             drawContent()
             leaf.drawSpelling(this)
+            leaf.drawProblems(this)
             leaf.drawCarets(this)
         }).then(drawing)
     SubcomposeLayout(shown) { constraints ->

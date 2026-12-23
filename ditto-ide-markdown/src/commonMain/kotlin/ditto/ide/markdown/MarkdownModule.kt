@@ -44,6 +44,24 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
     /** What the selection bar over [document]'s text shows: its keys while Alt is held, and the menu it has open. */
     fun bar(document: CodeDocument): MarkdownBarState = document.data(BAR)
 
+    private val NOTEBOOK = DocumentData { document -> Notebook(document.editor) }
+
+    /** [document] as a notebook: what runs its code blocks, which holds nothing until one is run. */
+    fun notebook(document: CodeDocument): Notebook = document.data(NOTEBOOK)
+
+    // Once a block of it ran: all of them at once, and the run under way stopped.
+    @androidx.compose.runtime.Composable
+    override fun androidx.compose.foundation.layout.RowScope.BarEnd(document: CodeDocument) {
+        val notebook = notebook(document)
+        if (!notebook.started) return
+        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(1f))
+        if (notebook.running) {
+            toolkit.ui.LabelledIconButton(Icons.Stop, "Stop".loc, "Stop the code that is running".loc) { notebook.stop() }
+        } else {
+            toolkit.ui.LabelledIconButton(Icons.Play, "Run all".loc, "Run every code block, top to bottom".loc) { notebook.run(null) }
+        }
+    }
+
     // Live unless chosen otherwise (OPENS_IN), its source and its preview beside it a click away.
     override fun modes(document: CodeDocument): DocumentModes {
         val live = MarkdownLiveView(document)
@@ -63,7 +81,7 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
     override val keys: List<toolkit.appshell.keys.KeyDeclaration> get() = ditto.ide.markdown.MarkdownKeys.declarations
     override fun keyActions(document: CodeDocument): List<toolkit.appshell.keys.KeyAction> = ditto.ide.markdown.MarkdownKeys.actions(document)
 
-    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis = MarkdownAnalysis(document, documents)
+    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis = MarkdownAnalysis(document, documents, marks)
     override val outline: (String) -> List<StructureNode> get() = MarkdownOutline::of
 
     private const val LIVE = "live"

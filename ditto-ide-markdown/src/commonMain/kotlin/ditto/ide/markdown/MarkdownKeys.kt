@@ -24,7 +24,34 @@ object MarkdownKeys {
             KeyDeclaration(menu.id, menu.title, menu.explains, MARKDOWN_BAR_KEYS, barChords(menu.id))
         } + MarkdownAction.entries.map { action ->
             KeyDeclaration(action.id, action.title, action.explains, MARKDOWN_KEYS, markdownChords(action))
-        }
+        } + RUN_BLOCK + RUN_BLOCK_NEXT
+    }
+
+    /** Runs the code block the caret is in, where its language runs: as a notebook's Ctrl+Enter and Shift+Enter. */
+    private val RUN_BLOCK = KeyDeclaration(
+        "run-block", "Run code block", "Runs the code block the caret is in, with the blocks of its language above it",
+        MARKDOWN_KEYS, listOf(KeyChord(KeyCodes.ENTER, control = true)),
+    )
+    private val RUN_BLOCK_NEXT = KeyDeclaration(
+        "run-block-next", "Run code block and go to the next", "Runs the code block the caret is in, then puts the caret in the next one",
+        MARKDOWN_KEYS, listOf(KeyChord(KeyCodes.ENTER, shift = true)),
+    )
+
+    /**
+     * The keys that run the caret's block, heard only while the caret is in a block that can run, where what it does
+     * shows (the live view, or the source with the preview beside it): anywhere else Ctrl+Enter and Shift+Enter stay what
+     * they are (a line break within the paragraph).
+     */
+    private fun runActions(document: CodeDocument): List<KeyAction> {
+        val notebook = MarkdownModule.notebook(document)
+        val editor = document.editor
+        val here = { if (document.readOnly || document.modes?.shownView == null) null else notebook.blockAtCaret() }
+        return listOf(
+            KeyAction(IdeKeys.of(MARKDOWN_KEYS, RUN_BLOCK.id), enabled = { here() != null }) { here()?.let { notebook.run(it) } },
+            KeyAction(IdeKeys.of(MARKDOWN_KEYS, RUN_BLOCK_NEXT.id), enabled = { here() != null }) {
+                here()?.let { at -> notebook.run(at) { editor.selectOne(it) } }
+            },
+        )
     }
 
     /** A Markdown document's own keys, which come before the code editor's they may share (Ctrl+Shift+K is a link there). */
@@ -38,7 +65,7 @@ object MarkdownKeys {
         } + BAR_MENUS.map { (id, menu) ->
             KeyAction(IdeKeys.of(MARKDOWN_BAR_KEYS, id), enabled = up) { bar.menu = if (bar.menu == menu) null else menu }
         }
-        return barActions + MarkdownAction.entries.map { action ->
+        return runActions(document) + barActions + MarkdownAction.entries.map { action ->
             KeyAction(IdeKeys.of(MARKDOWN_KEYS, action.id), enabled = { !document.readOnly }) { MarkdownEdits.perform(editor, action) }
         }
     }

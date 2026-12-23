@@ -1,0 +1,551 @@
+package ditto.ide.markdown
+
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.positionInRoot
+import ditto.ide.BlockError
+import ditto.ide.BlockRun
+import ditto.ide.BlockValue
+import ditto.ide.CodeDocument
+import ditto.ide.CodeDocumentPanel
+import ditto.ide.CodeDocuments
+import ditto.ide.CodeHost
+import ditto.ide.CodeLog
+import ditto.ide.DocumentKeys
+import ditto.ide.ProjectFindState
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.CodeScene
+import ditto.ide.code.EditKind
+import ditto.ide.code.Place
+import ditto.ide.code.Themes
+import ditto.ide.code.onUi
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Image
+import org.junit.jupiter.api.Test
+import toolkit.files.FilePath
+import toolkit.files.filePath
+import java.awt.event.InputEvent.CTRL_DOWN_MASK
+import java.awt.event.InputEvent.SHIFT_DOWN_MASK
+import java.awt.event.KeyEvent.VK_ENTER
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Markdown's code blocks that run: kotl's, as one program, their results under them; a document never run stays as it was. */
+class NotebookTest {
+    private val theme = Themes.DITTO_DARK
+    private val text = "# Sums\n\nSome text.\n\n```kotl\nval a = 20\nprintln(\"first\")\n```\n\n```kotlin\nval notRun = 1\n```\n\n```kotl\nprintln(\"second\")\na + 22\n```\n\nAfter.\n"
+
+    private fun pixels(image: Image): Array<IntArray> {
+        val bitmap = Bitmap.makeFromImage(image)
+        return Array(bitmap.height) { y -> IntArray(bitmap.width) { x -> bitmap.getColor(x, y) } }
+    }
+
+    private fun save(scene: CodeScene, image: Image, name: String) {
+        System.getProperty("ditto.ide.captures")?.let { scene.save(image, Path.of(it).createDirectories().resolve("$name.png")) }
+    }
+
+    @Test
+    fun onlyBlocksALanguageRunsAreFound() {
+        val found = Notebook.fences(text)
+        assertEquals(listOf("kotl", "kotl"), found.map { it.word })
+        assertEquals("val a = 20\nprintln(\"first\")\n", found[0].code)
+        assertEquals(text.indexOf("```kotl"), found[0].start)
+        assertNull(Notebook.runnerOf("kotlin"))
+        assertNull(Notebook.runnerOf("nothing-names-this"))
+    }
+
+    @Test
+    fun aDocumentNeverRunDrawsAsItDoesWithoutANotebook() {
+        fun draw(notebook: Boolean): Array<IntArray> {
+            val editor = CodeEditor(text, MarkdownLanguage)
+            return CodeScene(editor, theme, 900, 700, content = { focus -> MarkdownLive(editor, theme, Modifier, focusRequester = focus, cells = if (notebook) Notebook(editor) else null) }).use { scene ->
+                // The caret in the heading: in no block.
+                editor.selectOne(editor.buffer.placeOf(0))
+                scene.frames(3)
+                pixels(scene.render())
+            }
+        }
+        // Kotlin's colours come to a block once its grammar is read, whenever that is: the same before or after.
+        val before = draw(false)
+        val with = draw(true)
+        val after = draw(false)
+        assertTrue(with.contentDeepEquals(before) || with.contentDeepEquals(after), "not a pixel differs before a block is run")
+    }
+
+    /** The document as the program shows it, its bar and its keys (the defaults) with it. */
+    private fun inProgram(text: String, height: Int = 800, test: (CodeScene, CodeDocument, Notebook) -> Unit) {
+        val directory = Files.createTempDirectory("ditto-notebook")
+        val documents = CodeDocuments(object : CodeHost {
+            override val root: FilePath get() = directory.filePath
+            override val sourceDirectory: FilePath? get() = null
+            override val log: CodeLog = object : CodeLog {
+                override fun info(message: String) = Unit
+                override fun warning(message: String) = Unit
+                override fun error(message: String, failure: Throwable?) = Unit
+            }
+            override fun show(document: CodeDocument) = Unit
+            override val projectFind: ProjectFindState = ProjectFindState({ directory.filePath }, { emptyMap() }, { null })
+            override val keys = DocumentKeys({ null }) { action, chord -> chord in action.defaults }
+        })
+        try {
+            val document = assertNotNull(documents.openFile(directory.resolve("notes.md").also { it.writeText(text) }.filePath))
+            CodeScene(document.editor, theme, 900, height, content = { CodeDocumentPanel(documents, document) }).use { scene ->
+                onUi { document.takeKeyboard() }
+                scene.frames(3)
+                test(scene, document, MarkdownModule.notebook(document))
+            }
+        } finally {
+            onUi { documents.close() }
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    private fun CodeScene.caret(at: String, plus: Int = 0) {
+        onUi { editor.selectOne(editor.buffer.placeOf(editor.text.indexOf(at) + plus)) }
+        frames(3)
+    }
+
+    private fun CodeScene.until(written: String) = renderUntil("written: $written", limitSeconds = 30) { written in editor.text }
+
+    /** What a block that printed or gave [text] has under it. */
+    private fun output(text: String) = "\n\n<!-- output -->\n```\n$text\n```\n<!-- /output -->\n"
+
+    private val sum = "a + 22\n```"
+
+    @Test
+    fun ctrlEnterRunsTheCaretsBlockWithThoseAboveIt() = inProgram(text) { scene, document, notebook ->
+        assertFalse(notebook.started)
+        scene.caret("a + 22")
+        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.until(output("second\n42"))
+        val editor = document.editor
+        assertEquals(text.replace("$sum\n", sum + output("second\n42")), editor.text, "what the block did is written under it, and nothing else")
+        assertEquals(editor.buffer.placeOf(text.indexOf("a + 22")), editor.primary.caret)
+        scene.frames(3)
+        save(scene, scene.render(), "notebook-program")
+    }
+
+    @Test
+    fun shiftEnterRunsTheBlockAndGoesToTheNextWhichNeverRan() = inProgram(text) { scene, document, _ ->
+        scene.caret("val a = 20", 3)
+        scene.key(VK_ENTER, SHIFT_DOWN_MASK)
+        scene.renderUntil("the first block's result", limitSeconds = 30) { output("first") in document.editor.text }
+        assertEquals(document.editor.buffer.placeOf(document.editor.text.indexOf("println(\"second\")")), document.editor.primary.caret)
+        assertFalse("42" in document.editor.text, "the next only has the caret")
+        scene.frames(3)
+        // At the last there is no next: it runs and the caret stays.
+        val at = document.editor.primary.caret
+        scene.key(VK_ENTER, SHIFT_DOWN_MASK)
+        scene.renderUntil("the last block's result", limitSeconds = 30) { output("second\n42") in document.editor.text }
+        assertEquals(at.column, document.editor.primary.caret.column)
+        assertTrue("println(\"second\")" in document.editor.buffer.line(document.editor.primary.caret.line))
+    }
+
+    @Test
+    fun theRunKeysStayMarkdownsOutsideABlockThatRuns() = inProgram(text) { scene, document, notebook ->
+        for (outside in listOf("Some text.", "val notRun")) {
+            val before = document.editor.text
+            scene.caret(outside, 4)
+            assertNull(notebook.blockAtCaret())
+            scene.key(VK_ENTER, SHIFT_DOWN_MASK)
+            scene.frames(2)
+            assertFalse(notebook.started, "nothing ran")
+            assertTrue(document.editor.text != before, "Shift+Enter broke the line as it does in Markdown")
+        }
+        scene.caret("val a = 20")
+        assertEquals(document.editor.text.indexOf("```kotl"), notebook.blockAtCaret())
+    }
+
+    /** Where, by its rows of pixels, something of [colour] differs between two pictures of the scene. */
+    private fun differ(a: Array<IntArray>, b: Array<IntArray>, xs: IntRange): List<Int> = a.indices.filter { y -> xs.any { a[y][it] != b[y][it] } }
+
+    @Test
+    fun theRunButtonShowsUnderThePointerAndRunsItsBlock() = inProgram(text) { scene, _, _ ->
+        scene.caret("# Sums")
+        val still = pixels(scene.render())
+        // Its place, left of the copy button's, from the block's text.
+        val block = scene.y("println(\"second\")")
+        scene.move(290f, block)
+        scene.move(300f, block)
+        scene.frames(2)
+        val over = pixels(scene.render())
+        val rows = differ(still, over, 780..830)
+        assertTrue(rows.isNotEmpty() && rows.all { it > block - 24 && it < block + 40 }, "the button shows on this block alone: rows $rows")
+        val run = (rows.first() + rows.last()) / 2f
+        scene.move(805f, run)
+        scene.frames(2)
+        scene.click(805f, run)
+        scene.until(output("second\n42"))
+        // From the first run on every block that can run shows it.
+        scene.move(300f, 795f)
+        scene.frames(3)
+        val ran = pixels(scene.render())
+        val first = scene.y("val a = 20")
+        assertTrue(differ(still, ran, 780..830).any { it > first - 24 && it < first + 40 })
+    }
+
+    @Test
+    fun aBlockUnderAStillPointerAsTheTextScrollsShowsNoButton() = inProgram((1..40).joinToString("\n") { "Text $it.\n\n```kotl\nval a$it = $it\n```\n" }) { scene, _, _ ->
+        scene.caret("Text 1.")
+        scene.move(300f, 400f)
+        scene.frames(3)
+        val strip = 780..830
+        repeat(12) {
+            scene.wheel(1f, 300f, 400f)
+            scene.frames(3)
+            val picture = pixels(scene.render())
+            // Between the bar over the document and the one under it.
+            val icon = (40..770).sumOf { y -> strip.count { x -> picture[y][x] and 0xFFFFFF > 0x505050 } }
+            assertEquals(0, icon, "a Run button shows after $it notches")
+        }
+    }
+
+    @Test
+    fun runAllAndStopInTheBar() = inProgram("```kotl\nval a = 1\na\n```\n\n```kotl\nprintln(\"going\")\nvar i = 0\nwhile (true) { i++ }\n```\n\n```kotl\n3\n```\n") { scene, document, notebook ->
+        scene.caret("val a")
+        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.until(output("1"))
+        scene.frames(3)
+        save(scene, scene.render(), "notebook-bar")
+        scene.click(BAR_BUTTON, BAR_Y)
+        scene.renderUntil("the endless block running", limitSeconds = 30) { notebook.running }
+        scene.frames(3)
+        save(scene, scene.render(), "notebook-running")
+        scene.click(BAR_BUTTON, BAR_Y)
+        scene.renderUntil("the run stopped", limitSeconds = 10) { !notebook.running }
+        scene.until("<!-- output -->\n```\ngoing\n```\n\n> [!CAUTION]\n> Error, line 3: Stopped\n<!-- /output -->\n")
+        assertTrue(output("1") in document.editor.text)
+        assertTrue(document.editor.text.endsWith("```kotl\n3\n```\n"), "what follows the block stopped did not run")
+    }
+
+    @Test
+    fun aBlockUnderOneThatFailsSaysItDidNotRun() = inProgram("```kotl\nnothing\n```\n\n```kotl\n3\n```\n") { scene, document, _ ->
+        scene.caret("3")
+        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.until("> [!CAUTION]\n> Error: not run, as a block above it failed\n")
+        assertTrue("> [!CAUTION]\n> Error, line 1: " in document.editor.text.substringBefore("```kotl\n3"), document.editor.text)
+        scene.frames(3)
+        save(scene, scene.render(), "notebook-error")
+        // Put right, the notes are gone.
+        onUi { document.editor.change(EditKind.OTHER, listOf(CodeEditor.Replacement(Place(1, 0), Place(1, 7), "1")), listOf(ditto.ide.code.Selection(Place(1, 0)))) }
+        onUi { MarkdownModule.notebook(document).run(null) }
+        scene.renderUntil("the run done", limitSeconds = 30) { document.editor.text == "```kotl\n1\n```" + output("1") + "\n```kotl\n3\n```" + output("3") }
+    }
+
+    @Test
+    fun textChangedDuringARunKeepsWhatWasTypedAndItsOutputsTheirBlocks() = inProgram("Top.\n\n```kotl\nvar i = 0\nwhile (i < 20000) { i++ }\ni\n```\n\n```kotl\n7\n```\n") { scene, document, notebook ->
+        val editor = document.editor
+        onUi { notebook.run(null) }
+        scene.caret("Top.")
+        onUi { editor.replaceEach(EditKind.TYPING) { CodeEditor.Replacement(it.caret, it.caret, "Typed ") } }
+        scene.caret("7")
+        onUi { editor.replaceEach(EditKind.TYPING) { CodeEditor.Replacement(it.caret, it.caret, "4") } }
+        scene.until(output("20000"))
+        assertEquals("Typed Top.\n\n```kotl\nvar i = 0\nwhile (i < 20000) { i++ }\ni\n```" + output("20000") + "\n```kotl\n47\n```\n", editor.text, "a block whose code is another now did not run")
+        assertEquals(editor.buffer.placeOf(editor.text.indexOf("47") + 1), editor.primary.caret)
+    }
+
+    @Test
+    fun aLongOutputShowsItsEnd() = inProgram("```kotl\nfor (i in 1..5000) println(\"line \" + i)\n7\n```\n") { scene, document, _ ->
+        scene.caret("for")
+        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.until("line 5000\n7\n```\n<!-- /output -->")
+        assertTrue("<!-- output -->\n```\n… 4001 earlier lines left out\nline 4002\n" in document.editor.text)
+    }
+
+    @Test
+    fun completionInABlockKnowsTheBlocksAboveOnceTheDocumentWasRun() = inProgram("```kotl\nval pineapples = 3\n```\n\nText.\n\n1. In a list:\n\n   ```kotl\n   pineapples\n   \n   ```\n") { scene, document, notebook ->
+        val editor = document.editor
+        scene.caret("pineapples\n   \n", "pineapples\n   ".length)
+        scene.type("pin")
+        scene.frames(3)
+        assertNull(notebook.assist, "nothing is offered, or made, before a run")
+        onUi { document.commands.complete!!() }
+        scene.frames(3)
+        assertEquals(listOf("pineapples"), notebook.assist?.completion?.open?.offers?.map { it.text }?.take(1), "asked for, it is")
+        scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+        assertNull(notebook.assist?.completion?.open)
+        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.renderUntil("the run done", limitSeconds = 30) { "CAUTION" in editor.text }
+        scene.type("e")
+        scene.frames(3)
+        assertEquals("pineapples", notebook.assist?.completion?.open?.offers?.firstOrNull()?.text)
+        save(scene, scene.render(), "notebook-completion")
+        scene.key(VK_ENTER)
+        scene.frames(3)
+        assertNull(notebook.assist?.completion?.open)
+        assertTrue("   pineapples\n   pineapples\n   ```" in editor.text, editor.text)
+        // Outside a block nothing is offered.
+        scene.caret("Text.")
+        scene.type("pin")
+        scene.frames(3)
+        assertNull(notebook.assist?.completion?.open)
+    }
+
+    @Test
+    fun aProblemIsUnderlinedInItsBlockAndSaysWhatItIsUnderThePointer() = inProgram(text) { scene, document, notebook ->
+        scene.caret("a + 22")
+        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.until(output("second\n42"))
+        scene.frames(20)
+        assertEquals(0, notebook.assist!!.problems.size)
+        onUi { document.editor.replaceEach(EditKind.TYPING) { CodeEditor.Replacement(it.caret, it.caret, "apples + ") } }
+        scene.renderUntil("the problem") { notebook.assist!!.problems.size == 1 }
+        val at = document.editor.text.indexOf("apples")
+        assertEquals(document.editor.buffer.placeOf(at), notebook.assist!!.problems.toList().single().start)
+        val y = scene.y("apples")
+        scene.move(60f, y)
+        scene.move(62f, y)
+        scene.frames(40)
+        save(scene, scene.render(), "notebook-problem")
+        assertTrue("apples" in (document.editor.keyboardIn as LiveState).problem?.message.orEmpty())
+    }
+
+    @Test
+    fun theSourceBesideThePreviewRunsAndCompletesToo() = inProgram(text) { scene, document, notebook ->
+        val editor = document.editor
+        onUi { document.modes!!.choose(com.isycat.editormodule.ui.DocumentMode.Split) }
+        scene.frames(3)
+        onUi { document.takeKeyboard() }
+        scene.caret("a + 22")
+        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.until(output("second\n42"))
+        assertEquals(text.replace("$sum\n", sum + output("second\n42")), editor.text, "the key ran it and typed nothing")
+        scene.caret("println(\"second\")")
+        scene.type("prin")
+        scene.frames(3)
+        assertTrue(notebook.assist?.completion?.open?.offers.orEmpty().any { it.text == "println" })
+        save(scene, scene.render(), "notebook-split")
+        scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+        assertNull(notebook.assist?.completion?.open)
+        // The source alone shows no results, so its keys stay the editor's.
+        onUi { document.modes!!.choose(com.isycat.editormodule.ui.DocumentMode.Source) }
+        scene.frames(3)
+        onUi { document.takeKeyboard() }
+        val before = editor.text
+        scene.key(VK_ENTER, java.awt.event.InputEvent.SHIFT_DOWN_MASK)
+        scene.frames(3)
+        assertNotEquals(before, editor.text)
+    }
+
+    @Test
+    fun aListOfThingsIsATable() = inProgram(TRIP) { scene, document, notebook ->
+        scene.caret("costs.sort")
+        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.until("| Hostel      |  780 |      3 |")
+        onUi { notebook.run(null) }
+        scene.renderUntil("the run done", limitSeconds = 30) { "1535" in document.editor.text }
+        scene.caret("# Weekend")
+        scene.frames(3)
+        save(scene, scene.render(), "notebook-table")
+    }
+
+    private fun CodeScene.ctrlEnterAt(at: String, done: () -> Boolean) {
+        caret(at)
+        key(VK_ENTER, CTRL_DOWN_MASK)
+        renderUntil("the run done", limitSeconds = 30) { done() }
+        frames(3)
+    }
+
+    @Test
+    fun whatABlockDidIsReplacedByItsNextRunAndGoesWithOneUndo() = inProgram("```kotl\n1 + 1\n```\nText.\n") { scene, document, _ ->
+        val editor = document.editor
+        val before = editor.text
+        scene.ctrlEnterAt("1 + 1") { output("2") in editor.text }
+        val once = "```kotl\n1 + 1\n```" + output("2") + "Text.\n"
+        assertEquals(once, editor.text)
+        onUi { editor.undo.undo() }
+        assertEquals(before, editor.text)
+        onUi { editor.undo.redo() }
+        scene.caret("1 + 1")
+        scene.type("4")
+        scene.ctrlEnterAt("41 + 1") { output("42") in editor.text }
+        assertEquals(once.replace("1 + 1", "41 + 1").replace("\n2\n", "\n42\n"), editor.text)
+        // Nothing to say any more: nothing stays.
+        onUi { editor.change(EditKind.OTHER, listOf(CodeEditor.Replacement(Place(1, 0), Place(1, 6), "val x = 1")), listOf(ditto.ide.code.Selection(Place(1, 0)))) }
+        scene.ctrlEnterAt("val x") { "output" !in editor.text }
+        assertEquals("```kotl\nval x = 1\n```\nText.\n", editor.text)
+    }
+
+    @Test
+    fun anOutputInAListOrAQuoteStaysInIt() = inProgram("1. One:\n\n   ```kotl\n   println(\"a\\n\\nb\")\n   ```\n2. Two\n\n> ```kotl\n> 3\n> ```\n") { scene, document, notebook ->
+        val editor = document.editor
+        scene.caret("Two")
+        onUi { notebook.run(null) }
+        scene.renderUntil("the run done", limitSeconds = 30) { "> 3\n> ```\n> <!--" in editor.text }
+        val whole = "1. One:\n\n   ```kotl\n   println(\"a\\n\\nb\")\n   ```\n\n   <!-- output -->\n   ```\n   a\n\n   b\n   ```\n   <!-- /output -->\n2. Two\n\n> ```kotl\n> 3\n> ```\n>\n> <!-- output -->\n> ```\n> 3\n> ```\n> <!-- /output -->\n"
+        assertEquals(whole, editor.text)
+        // Run again it finds them there, and changes nothing.
+        val revision = editor.revision
+        onUi { notebook.run(null) }
+        scene.renderUntil("the run done", limitSeconds = 30) { !notebook.running }
+        scene.frames(3)
+        assertEquals(revision, editor.revision)
+    }
+
+    @Test
+    fun whatIsWrittenIsFoundAgainWhateverItHolds() {
+        val table = BlockValue.Table(listOf("a|b", "n"), listOf(listOf("x_y *z* <b>", "1"), listOf("", "-2.5")))
+        val runs = listOf(
+            BlockRun("<!-- /output -->\n```\n````kotl\n1\n"),
+            BlockRun("\n\n  spaced\n", BlockValue.Text("`tick`")),
+            BlockRun(value = BlockValue.Text("two\nlines")),
+            BlockRun(value = table),
+            BlockRun("before\n", table),
+            BlockRun("before\n", error = BlockError("`a_b` is *not* <declared>\n  at <!-- /output -->", 2)),
+            BlockRun("before\n", BlockValue.Markdown("# Title\n\n- one\n- **two**\n\n<div>\nhtml")),
+            BlockRun(value = BlockValue.Markdown("text right above\n===")),
+        ) + listOf("```kotl\nopen", "<!-- open", "a\n\n<!-- /output -->\n\nb", "<!-- output -->").map { BlockRun(value = BlockValue.Markdown(it)) }
+        for (run in runs) {
+            val written = NotebookOutput.write(run).joinToString("\n")
+            val document = "```kotl\n1\n```\n\n$written\nAfter.\n\n```kotl\n2\n```\n"
+            val fences = Notebook.fences(document)
+            assertEquals(listOf("1\n", "2\n"), fences.map { it.code }, written)
+            val output = assertNotNull(fences.first().output, written)
+            assertEquals(written, document.substring(output.first, output.last))
+        }
+        assertEquals(listOf("<!-- output -->", "| a\\|b           |    n |", "| -------------- | ---: |", "| x_y \\*z\\* \\<b> |    1 |", "|                | -2.5 |", "<!-- /output -->"), NotebookOutput.write(runs[3]))
+        assertEquals("""> [!CAUTION]
+            |> Error, line 2: `a_b` is \\*not\\* \\<declared>
+            |> ```
+            |>   at <!-- /output -->
+            |> ```""".trimMargin("|").replace("\\\\", "\\"), NotebookOutput.write(runs[5]).drop(5).dropLast(1).joinToString("\n"))
+        assertTrue("\n# Title\n\n- one\n- **two**\n\n<div>\nhtml\n\n<!-- /output -->" in NotebookOutput.write(runs[6]).joinToString("\n"))
+        assertTrue(NotebookOutput.write(BlockRun()).isEmpty())
+    }
+
+    @Test
+    fun aSavedOutputShowsOnOpeningWithNothingRun() {
+        var saved = ""
+        inProgram(TRIP) { scene, document, notebook ->
+            scene.caret("# Weekend")
+            onUi { notebook.run(null) }
+            scene.renderUntil("the run done", limitSeconds = 30) { "1535" in document.editor.text }
+            saved = document.editor.text
+        }
+        assertTrue("| Hostel      |  780 |      3 |" in saved, saved)
+        inProgram(saved) { scene, document, notebook ->
+            scene.caret("Three of us")
+            scene.frames(5)
+            save(scene, scene.render(), "notebook-saved")
+            assertFalse(notebook.started)
+            assertNull(notebook.assist)
+            assertEquals(saved, document.editor.text)
+        }
+    }
+
+    @Test
+    fun theCommentsRoundAnOutputTakeNoRoomInTheLiveViewOrThePreview() {
+        // Each form GitHub was seen to draw with the comments out of sight, no blank line between a comment and what it stands by.
+        val sample = """# Output markers
+
+```kotl
+people.groupBy { it.city }
+```
+
+<!-- output -->
+| City   | People |
+|--------|--------|
+| Berlin | 12     |
+<!-- /output -->
+
+Text after the table.
+
+```kotl
+a + 22
+```
+<!-- output -->
+42
+<!-- /output -->
+
+## A heading after the value
+
+```kotl
+println(report)
+```
+<!-- output -->
+```
+name     count
+# done
+```
+<!-- /output -->
+
+- in a list
+
+  ```kotl
+  1 + 1
+  ```
+  <!-- output -->
+  2
+  <!-- /output -->
+
+Last line.
+"""
+        val without = sample.lines().joinToString("\n") { if ("<!--" in it) "" else it }
+        for (view in listOf("live", "preview")) {
+            fun draw(text: String) = CodeEditor(text, MarkdownLanguage).let { editor ->
+                CodeScene(editor, theme, 900, 1100, content = { focus -> if (view == "live") MarkdownLive(editor, theme, Modifier, focusRequester = focus) else MarkdownView(text, theme, Modifier) }).use { scene ->
+                    editor.selectOne(editor.buffer.placeOf(text.length))
+                    scene.frames(60)
+                    val picture = scene.render()
+                    if ("<!--" in text) save(scene, picture, "output-markers-$view")
+                    pixels(picture)
+                }
+            }
+            assertTrue(draw(sample).contentDeepEquals(draw(without)), "$view: as the same document without the comments")
+        }
+    }
+
+    @Test
+    fun theCaretPassesOverTheCommentsRoundAnOutput() = inProgram("```kotl\n1\n```\n\n<!-- output -->\n`1`\n<!-- /output -->\n\nEnd.\n") { scene, document, _ ->
+        scene.caret("End.")
+        val lines = ArrayList<Int>()
+        repeat(3) {
+            lines += document.editor.primary.caret.line
+            scene.key(java.awt.event.KeyEvent.VK_UP)
+            scene.frames(2)
+        }
+        assertEquals(listOf(8, 5, 1), lines, "from the text to the output to the code")
+    }
+
+    /** The middle of the line holding [code], in the scene. */
+    private fun CodeScene.y(code: String): Float = onUi { (editor.keyboardIn as LiveState).let { live -> live.caretRect(editor.buffer.placeOf(editor.text.indexOf(code)))!!.center.y + live.root!!.positionInRoot().y } }
+
+    private companion object {
+        /** Run all's place in the bar over the document, and Stop's. */
+        const val BAR_BUTTON = 860f
+        const val BAR_Y = 18f
+    }
+}
+
+private val TRIP = """# Weekend in Bergen
+
+Three of us, two nights. Prices in kroner.
+
+```kotl
+data class Cost(val what: String, val each: Int, val people: Int)
+
+val costs = listOf(Cost("Train", 549, 3), Cost("Hostel", 780, 3), Cost("Fish market", 310, 2))
+```
+
+Dearest first:
+
+```kotl
+costs.sortedByDescending { it.each * it.people }
+```
+
+And what each of us owes:
+
+```kotl
+val total = costs.sumOf { it.each * it.people }
+println("Total: ${'$'}total kr")
+total / 3
+```
+"""

@@ -119,12 +119,16 @@ fun MarkdownLive(
      */
     takeKeys: Int = 0,
     onKey: (KeyEvent) -> Boolean = { false },
+    /** Told of text typed. */
+    onTyped: (String) -> Unit = {},
     /** The misspelled words, which it underlines. */
     spelling: ditto.ide.code.SpellMarks? = null,
     /** Told of a right click on the text, the place under it and the point in the window, for a menu to open there. */
     onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null,
     /** Drawn over the view, given where its text is, as a code view's is. */
     overlay: @Composable (ditto.ide.code.CodeLayoutInfo) -> Unit = {},
+    /** What runs its code blocks and keeps what they did, where they can run. */
+    cells: Notebook? = null,
 ) {
     val look = remember(theme) { MarkdownLook.of(theme) }
     val state = remember(editor) { LiveState(editor) }
@@ -146,7 +150,10 @@ fun MarkdownLive(
     val entries = remember(revision, state.expansions) { state.reparse() }
     val gap by remember(entries) { derivedStateOf { state.gapAt() } }
     val items = remember(entries, gap) { state.itemsWith(gap) }
-    val context = remember(look, theme, base, onLink) { RenderContext(look, theme, base, onLink) }
+    // Asked once here, not by each block: until a block is run, none does anything for it.
+    val ran = cells?.started == true
+    state.assist = cells?.assist
+    val context = remember(look, theme, base, onLink, cells, ran) { RenderContext(look, Page(theme, base, onLink, cells, ran)) }
     val starts = remember { BlockStarts() }
 
     // Caret blink while focused; any edit or move restarts it visible.
@@ -232,18 +239,19 @@ fun MarkdownLive(
                 else {
                     state.clearCtrl()
                     editor.clearModifiers()
+                    cells?.assist?.completion?.close()
                 }
             }
             .focusable()
             .windowPlace(state.windowPlace)
-            .onKeyEvent { event -> state.ctrlKey(event); state.awayKey(event) || CodeKeys.handle(editor, event, state, {}, null, host = onKey) }
+            .onKeyEvent { event -> state.ctrlKey(event); state.awayKey(event) || CodeKeys.handle(editor, event, state, onTyped, null, host = onKey) }
             .pointerHoverIcon(state.pointerIcon)
             .pointerInput(state) { state.pointer(this, focusRequester) },
     ) {
         // Laid out as the preview is: its padding, its gaps.
         LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(state.list), state = state.list, userScrollEnabled = false, contentPadding = PAGE_PADDING) {
             itemsIndexed(items, key = { _, entry -> entry.id }) { index, entry ->
-                LiveItem(state, entry, context, index, starts, context.gapAbove(items.getOrNull(index - 1)?.node, entry.node), 0f)
+                LiveItem(state, entry, context, index, starts, context.gapAbove(seenBefore(index) { items.getOrNull(it)?.node }, entry.node), 0f)
             }
         }
         val layout = remember(state) {
@@ -254,6 +262,10 @@ fun MarkdownLive(
             }
         }
         overlay(layout)
+        state.assist?.let { assist ->
+            assist.completion.Popup(layout)
+            state.problem?.let { NotebookProblemTip(it.message.orEmpty(), it.start, layout) }
+        }
     }
 }
 
@@ -384,6 +396,23 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
         }
     }
 
+    /** Underlines the problems found in this block's code, as a code view does. */
+    fun drawProblems(scope: DrawScope) = with(scope) {
+        val assist = state.assist ?: return@with
+        if (node !is ditto.commonmark.node.FencedCodeBlock) return@with
+        val problems = assist.problems
+        if (problems.size == 0) return@with
+        problems.version
+        val buffer = state.editor.buffer
+        for (problem in problems.on(buffer.placeOf(start).line, buffer.placeOf(end).line)) {
+            val from = max(buffer.offsetOf(problem.start), start)
+            val to = min(buffer.offsetOf(problem.end), end)
+            if (to <= from) continue
+            val colour = if (problem.error) state.theme.palette.error else state.theme.palette.warning
+            for (box in hits.boxes(toDisplay(from), toDisplay(to))) squiggle(colour, box.left, box.right, box.bottom - 1.5f * density, density)
+        }
+    }
+
     fun drawCarets(scope: DrawScope) = with(scope) {
         if (!state.caretShown) return@with
         val buffer = state.editor.buffer
@@ -425,6 +454,11 @@ internal class LiveState(
     lateinit var look: MarkdownLook
     var density = 1f
     var spelling: ditto.ide.code.SpellMarks? = null
+
+    /** What finds the problems in the blocks that run, once the document was run; and the one the pointer is on. */
+    var assist: NotebookAssist? = null
+    var problem: ditto.ide.code.CodeMark? by mutableStateOf(null)
+        private set
 
     /** Told of a right click, with the place and the window point; null where the view has no menu. */
     var onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null
@@ -1227,6 +1261,7 @@ internal class LiveState(
     /** The pointer at [point] (null: gone from the view): what it looks like there, and the link it shows. */
     private fun hovering(point: Offset?) {
         pointerAt = point
+        if (assist != null || problem != null) problem = point?.let(::placeAt)?.let { assist?.problemAt(it) }
         val link = if (ctrlHeld && point != null) linkSpanAt(point) else null
         if (link?.first !== hoveredLink?.first || link?.second !== hoveredLink?.second) hoveredLink = link
         pointerIcon = if (link != null || (point != null && tables.onArrow)) PointerIcon.Hand else PointerIcon.Text
@@ -1444,11 +1479,12 @@ internal class LiveState(
 
     /**
      * Escape, with one caret and nothing selected, puts the caret away ([away]); any other key brings it back, and goes
-     * on to do what it does. Escape with several carets, or a selection, leaves one caret first, as everywhere.
+     * on to do what it does. Escape with several carets, or a selection, leaves one caret first, as everywhere, and with
+     * the completion list open closes that.
      */
     fun awayKey(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
-        if (event.key == Key.Escape && editor.selections.size == 1 && editor.primary.empty && !away) {
+        if (event.key == Key.Escape && editor.selections.size == 1 && editor.primary.empty && !away && assist?.completion?.open == null) {
             away = true
             return true
         }
