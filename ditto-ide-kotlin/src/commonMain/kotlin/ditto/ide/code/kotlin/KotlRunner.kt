@@ -7,6 +7,7 @@ import com.sunnychung.lib.multiplatform.kotlite.error.ExecutionLimitException
 import com.sunnychung.lib.multiplatform.kotlite.error.LimitKind
 import com.sunnychung.lib.multiplatform.kotlite.error.ParseException
 import com.sunnychung.lib.multiplatform.kotlite.error.SemanticException
+import com.sunnychung.lib.multiplatform.kotlite.model.ASTNode
 import com.sunnychung.lib.multiplatform.kotlite.model.CancellationToken
 import com.sunnychung.lib.multiplatform.kotlite.model.ExecutionEnvironment
 import com.sunnychung.lib.multiplatform.kotlite.model.RuntimeValue
@@ -19,6 +20,7 @@ import com.sunnychung.lib.multiplatform.kotlite.stdlib.AllStdLibModules
 import ditto.ide.BlockError
 import ditto.ide.BlockRun
 import ditto.ide.BlockValue
+import ditto.ide.BlockVariable
 import ditto.ide.CodeIntelligence
 import ditto.ide.CodeRunner
 import ditto.ide.RunStop
@@ -121,12 +123,22 @@ object KotlRunner : CodeRunner {
             val token = CancellationToken()
             stop.onStop { token.cancel() }
             sink = { chunk -> outputs[block].append(chunk) }
+            var variables = emptyList<BlockVariable>()
             val error = try {
                 interpreter.withInvocation(token) {
-                    for (statement in (interpreter.rootNode as ScriptNode).nodes) {
-                        line = statement.position.lineNum
-                        block = blockOf(line)
-                        values[block] = (with(interpreter) { statement.eval() } as? RuntimeValue)?.let { valueOf(it, interpreter) }
+                    val globals = interpreter.symbolTable()
+                    val done = ArrayList<ASTNode>()
+                    try {
+                        for (statement in (interpreter.rootNode as ScriptNode).nodes) {
+                            line = statement.position.lineNum
+                            block = blockOf(line)
+                            done += statement
+                            values[block] = (with(interpreter) { statement.eval() } as? RuntimeValue)?.let { valueOf(it, interpreter) }
+                        }
+                    } finally {
+                        // What a variable's own `toString` prints is no block's.
+                        sink = {}
+                        variables = KotlVariables.of(done, globals)
                     }
                 }
                 null
@@ -139,7 +151,7 @@ object KotlRunner : CodeRunner {
             val last = if (error == null) blocks.lastIndex else block
             return List(last + 1) { index ->
                 // A block that failed gave nothing: what an earlier statement of it gave is not its value.
-                BlockRun(outputs[index].toString(), if (error != null && index == block) null else values[index], if (index == block) error else null)
+                BlockRun(outputs[index].toString(), if (error != null && index == block) null else values[index], if (index == block) error else null, variables = if (index == last) variables else emptyList())
             }
         }
     }

@@ -146,4 +146,22 @@ class PythonRunnerTest {
         val run = PythonRunner.run(listOf("import os\nos.path.samefile(os.getcwd(), os.path.expanduser('~'))"), RunStop(), directory).single()
         assertEquals("True", text(run))
     }
+
+    @Test
+    fun theVariablesAreWhatTheProgramHeldAsItEnded() {
+        if (!here) return
+        fun held(vararg blocks: String) = run(*blocks).also { runs -> assertTrue(runs.dropLast(1).all { it.variables.isEmpty() }) }
+            .flatMap { it.variables }.map { "${it.name}: ${it.type} = ${it.value}" }
+        assertEquals(
+            listOf("a: int = 3", "name: str = 'two\\nlines'", "all: list = [1, 2]", "none: NoneType = None"),
+            held("import os\nfrom sys import path as _path\na = 1\nname = 'two\\nlines'\nall = [1, 2]\nnone = None\ndef f(): pass\nclass C: pass", "a = 3"),
+        )
+        assertEquals(listOf("a: int = 1"), held("a = 1\nb = a / 0\nc = 2"), "those there were where it failed")
+        val long = held("all = list(range(100000))\ntext = 'a' * 5000")
+        assertTrue(long[0].endsWith("18, 19, ...]"), long[0])
+        assertTrue(long[1].length < 250, long[1])
+        val loud = run("class Loud:\n    def __repr__(self):\n        print('heard')\n        return 'loud'\nit = Loud()\nprint('one')").single()
+        assertEquals("one\n", loud.output, "what it takes to show one is no output")
+        assertEquals("loud", loud.variables.single().value)
+    }
 }

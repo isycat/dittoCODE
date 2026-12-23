@@ -4,6 +4,7 @@ import ditto.ide.BlockError
 import ditto.ide.BlockPicture
 import ditto.ide.BlockRun
 import ditto.ide.BlockValue
+import ditto.ide.BlockVariable
 import ditto.ide.CodeRunner
 import ditto.ide.Disk
 import ditto.ide.RunStop
@@ -138,7 +139,9 @@ internal object PythonRunner : CodeRunner {
             val error = said.of("error")?.let { BlockError(it["message"]!!.jsonPrimitive.content, it["line"]?.jsonPrimitive?.intOrNull) }
             val pictures = (said["pictures"] as? JsonArray).orEmpty().map { it.jsonObject }
                 .map { BlockPicture(it["type"]!!.jsonPrimitive.content, Base64.Mime.decode(it["data"]!!.jsonPrimitive.content)) }
-            done += BlockRun(said["output"]!!.jsonPrimitive.content, said.of("value")?.let(::valueOf), error, pictures = pictures)
+            val variables = (said["variables"] as? JsonArray).orEmpty().map { it.jsonObject }
+                .map { BlockVariable(it["name"]!!.jsonPrimitive.content, it["type"]!!.jsonPrimitive.content, it["value"]!!.jsonPrimitive.content) }
+            done += BlockRun(said["output"]!!.jsonPrimitive.content, said.of("value")?.let(::valueOf), error, pictures = pictures, variables = variables)
         }
 
         private fun valueOf(value: JsonObject): BlockValue? {

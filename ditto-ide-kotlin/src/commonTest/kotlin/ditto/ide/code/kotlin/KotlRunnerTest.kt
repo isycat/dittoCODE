@@ -100,4 +100,24 @@ class KotlRunnerTest {
         val runs = run("val a = 1", "val b = a + 1\nval c = nothingNamedThis")
         assertEquals(2, runs[1].error?.line)
     }
+
+    @Test
+    fun theVariablesAreWhatTheProgramHeldAsItEnded() {
+        fun held(vararg blocks: String) = KotlRunner.run(blocks.toList(), RunStop()).also { runs -> assertTrue(runs.count { it.variables.isNotEmpty() } <= 1) }
+            .flatMap { it.variables }.map { "${it.name}: ${it.type} = ${it.value}" }
+        assertEquals(
+            listOf("a: Int = 3", "name: String = \"two\\nlines\"", "all: List<Int> = [1, 2]", "none: String? = null", "x: Int = 1", "y: String = \"b\""),
+            held("var a = 1\nval name = \"two\\nlines\"\nval all = listOf(1, 2)\nval none: String? = null", "a = 3\nval (x, y) = Pair(1, \"b\")\nval got: Int get() = 5\nfun f() = 1"),
+        )
+        // Those there were where it failed.
+        assertEquals(listOf("a: Int = 1"), held("val a = 1\nval b = a / 0\nval c = 2"))
+        assertEquals(emptyList(), held("println(1)"))
+        val long = held("val all = (1..1000).toList()\nval text = \"a\".repeat(5000)")
+        assertTrue(long[0].endsWith("19, 20, …]"), long[0])
+        assertTrue(long[1].length < 250, long[1])
+        // What it takes to show one is no output.
+        val loud = KotlRunner.run(listOf("class Loud {\n    override fun toString(): String {\n        println(\"heard\")\n        return \"loud\"\n    }\n}\nval it2 = Loud()"), RunStop()).single()
+        assertEquals("", loud.output)
+        assertEquals("loud", loud.variables.single().value)
+    }
 }

@@ -55,16 +55,23 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
     /** [document] as a notebook: what runs its code blocks, which holds nothing until one is run. */
     fun notebook(document: CodeDocument): Notebook = document.data(NOTEBOOK)
 
-    // Once a block of it ran: all of them at once, and the run under way stopped.
+    // Once a block of it ran: what its variables hold, all blocks at once, and the run under way stopped.
     @androidx.compose.runtime.Composable
     override fun androidx.compose.foundation.layout.RowScope.BarEnd(document: CodeDocument) {
         val notebook = notebook(document)
         if (!notebook.started) return
         androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(1f))
+        VariablesButton(notebook, closed = document::takeKeyboard)
         if (notebook.running) {
-            toolkit.ui.LabelledIconButton(Icons.Stop, "Stop".loc, "Stop the code that is running".loc) { notebook.stop() }
+            toolkit.ui.LabelledIconButton(Icons.Stop, "Stop".loc, "Stop the code that is running".loc) {
+                notebook.stop()
+                document.takeKeyboard()
+            }
         } else {
-            toolkit.ui.LabelledIconButton(Icons.Play, "Run all".loc, "Run every code block, top to bottom".loc) { notebook.run(null) }
+            toolkit.ui.LabelledIconButton(Icons.Play, "Run all".loc, "Run every code block, top to bottom".loc) {
+                notebook.run(null)
+                document.takeKeyboard()
+            }
         }
     }
 

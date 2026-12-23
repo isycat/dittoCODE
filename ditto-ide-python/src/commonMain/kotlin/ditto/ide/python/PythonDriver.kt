@@ -54,7 +54,7 @@ def drive():
         written.truncate()
         return text
 
-    now = {'block': 0, 'name': '', 'done': False}
+    now = {'block': 0, 'name': '', 'done': False, 'printed': ''}
     main = threading.get_ident()
     ending = threading.Lock()
 
@@ -69,7 +69,7 @@ def drive():
                     line = frame.f_lineno
                     break
                 frame = frame.f_back
-            say(block=now['block'], output=output(), error={'message': why, 'line': line})
+            say(block=now['block'], output=now['printed'] + output(), error={'message': why, 'line': line})
             os._exit(0)
 
     def hear():
@@ -248,6 +248,30 @@ def drive():
                 line = number
         return {'message': ''.join(traceback.format_exception_only(type(problem), problem)).strip(), 'line': line}
 
+    def variables():
+        # What the blocks hold, but for what they import, define or keep to themselves.
+        import reprlib
+        short = reprlib.Repr()
+        short.maxlist = short.maxtuple = short.maxdict = short.maxset = short.maxfrozenset = short.maxdeque = short.maxarray = 20
+        short.maxstring = short.maxother = short.maxlong = 200
+        kinds = (type, types.ModuleType, types.FunctionType, types.BuiltinFunctionType)
+        found = []
+        for name, value in list(names.items()):
+            if name.startswith('_') or isinstance(value, kinds):
+                continue
+            try:
+                if type(value).__name__ == 'DataFrame':
+                    text = '%d rows, %d columns' % tuple(value.shape)
+                elif root(value) in ('pandas', 'polars') and type(value).__name__ == 'Series':
+                    text = short.repr(value.head(21).to_list())
+                else:
+                    text = short.repr(value)
+            except Exception:
+                continue
+            text = ' '.join(text.split('\n')) if len(text) <= 200 else ' '.join(text[:200].split('\n')) + '\u2026'
+            found.append({'name': name, 'type': type(value).__name__, 'value': text})
+        return found
+
     # The blocks' own main module, as a script's is.
     module = types.ModuleType('__main__')
     module.__dict__.update(__builtins__=__builtins__, markdown=markdown)
@@ -268,10 +292,12 @@ def drive():
                 pictures = figures()
             except BaseException:
                 pictures = []
+        last = error is not None or index == len(program['blocks']) - 1
+        now['printed'] = output()
+        held = variables() if last else []
         with ending:
-            say(block=index, output=output(), value=value, pictures=pictures, error=error)
-            if error is not None or index == len(program['blocks']) - 1:
-                now['done'] = True
+            say(block=index, output=now['printed'], value=value, pictures=pictures, error=error, variables=held)
+            now.update(printed='', done=last)
         if error is not None:
             break
     try:

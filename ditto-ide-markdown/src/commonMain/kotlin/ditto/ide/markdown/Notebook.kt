@@ -29,6 +29,7 @@ import ditto.commonmark.node.Node
 import ditto.ide.BlockError
 import ditto.ide.BlockPicture
 import ditto.ide.BlockRun
+import ditto.ide.BlockVariable
 import ditto.ide.CodeRunner
 import ditto.ide.LanguageModule
 import ditto.ide.RunStop
@@ -69,6 +70,10 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
 
     /** Whether a run is under way that has taken a moment: one done at once never shows as running. */
     var running by mutableStateOf(false)
+        private set
+
+    /** What the last run of each language left in its variables, by the word its blocks name it with; a language with none left out. */
+    var variables: Map<String, List<BlockVariable>> by mutableStateOf(emptyMap())
         private set
 
     /** Where the block the caret is in starts, told by its Run button while it shows; null where none. Its keys run that block. */
@@ -150,10 +155,12 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
             if (target != null && next != null) found.getOrNull(target + 1)?.let { next(Place(editor.buffer.placeOf(it.start).line + 1, 0)) }
             // Read before it is first typed in, so no key waits for it.
             launch(Dispatchers.Default) { found.map { it.word }.distinct().forEach { runnerOf(it)?.intelligence?.complete("", 0, 0) } }
-            val work = async(Dispatchers.Default) { runBlocks(found, target, stop, directory) }
+            val held = LinkedHashMap<String, List<BlockVariable>>()
+            val work = async(Dispatchers.Default) { runBlocks(found, target, stop, directory, held) }
             try {
                 if (withTimeoutOrNull(SHOWN_AFTER_MS) { work.join() } == null && this@Notebook.stop === stop) running = true
                 val ran = work.await()
+                if (held.isNotEmpty()) variables = (variables + held).filterValues { it.isNotEmpty() }
                 // The text as it is only now: it may have been typed in meanwhile.
                 write(if (editor.revision == revision) found else fences(editor.text), found, ran, target)
             } finally {
@@ -165,8 +172,10 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
         }
     }
 
-    /** Runs the blocks of [found] that running its block [target] takes, or all of them where it is null, and says what each did; null for one not run. */
-    private fun runBlocks(found: List<Fence>, target: Int?, stop: RunStop, directory: FilePath?): Array<BlockRun?> {
+    /** Runs the blocks of [found] that running its block [target] takes, or all of them where it is null, and says what each did; null for one not run. What each language's variables held then goes in [held]. */
+    private fun runBlocks(
+        found: List<Fence>, target: Int?, stop: RunStop, directory: FilePath?, held: MutableMap<String, List<BlockVariable>>,
+    ): Array<BlockRun?> {
         val runs = arrayOfNulls<BlockRun>(found.size)
         if (target == -1) return runs
         for (word in if (target != null) listOf(found[target].word) else found.map { it.word }.distinct()) {
@@ -174,6 +183,7 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
             val group = found.indices.filter { found[it].word == word && (target == null || it <= target) }
             val results = runner.run(group.map { found[it].code }, stop, directory)
             group.forEachIndexed { index, fence -> runs[fence] = results.getOrNull(index) }
+            held[word] = results.flatMap { it.variables }
         }
         // The block asked for says why it did nothing, where the one that failed may be out of sight.
         if (target != null && runs[target]?.ran == false) runs[target] = BlockRun(error = BlockError("not run, as a block above it failed"))

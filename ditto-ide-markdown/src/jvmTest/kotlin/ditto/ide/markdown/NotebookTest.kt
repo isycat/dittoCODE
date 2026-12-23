@@ -515,7 +515,49 @@ Last line.
         assertEquals(listOf(8, 5, 1), lines, "from the text to the output to the code")
     }
 
-    /** One pixel of [colour], as a PNG. */
+    @Test
+    fun theVariablesShowOnceAskedFor() {
+        val trip = "# Weekend in Bergen\n\n```kotl\ndata class Cost(val what: String, val kr: Int)\n\nval budget = 5000\nval costs = listOf(Cost(\"Train\", 1398), Cost(\"Hotel\", 2450), Cost(\"Food\", 759))\nval byName: Map<String, Int> = mapOf(\"Train\" to 1398, \"Hotel\" to 2450)\nval total = costs.sumOf { it.kr }\nval note = \"Book the funicular\"\n```\n\n```kotl\nval left = budget - total\nleft\n```\n"
+        inProgram(trip) { scene, document, notebook ->
+            fun drawn() = pixels(scene.render())
+            assertTrue(notebook.variables.isEmpty())
+            scene.caret("left = budget")
+            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.until(output("393"))
+            assertEquals(listOf("budget", "costs", "byName", "total", "note", "left"), notebook.variables.getValue("kotl").map { it.name })
+            scene.frames(3)
+            val closed = drawn()
+            scene.click(BAR_BUTTON - 90, BAR_Y)
+            scene.move(450f, 700f)
+            scene.frames(5)
+            save(scene, scene.render(), "notebook-variables")
+            val open = drawn()
+            fun different(a: Array<IntArray>, b: Array<IntArray>) = a.indices.sumOf { y -> a[y].indices.count { a[y][it] != b[y][it] } }
+            assertTrue(different(open, closed) > 10_000, "the list lies over the text")
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            scene.renderUntil("Escape closed it", limitSeconds = 10) { different(drawn(), closed) < 3_000 }
+            // The button closes it as it opened it.
+            for (opens in listOf(true, false)) {
+                scene.click(BAR_BUTTON - 90, BAR_Y)
+                scene.move(450f, 700f)
+                scene.renderUntil(if (opens) "it opened" else "it closed", limitSeconds = 10) { different(drawn(), closed) > 10_000 == opens }
+                scene.frames(10)
+                assertEquals(opens, different(drawn(), closed) > 10_000)
+            }
+            // A run that leaves none takes the button away.
+            onUi { document.editor.setText("```kotl\nprintln(1)\n```\n", EditKind.OTHER) }
+            scene.caret("println")
+            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.until(output("1"))
+            assertTrue(notebook.variables.isEmpty())
+            scene.click(BAR_BUTTON, BAR_Y)
+            scene.frames(10)
+            scene.type("x")
+            assertTrue("xprintln" in document.editor.text, "the text has the keys after Run all")
+        }
+    }
+
+    /** A picture all of [colour], as a PNG. */
     private fun png(colour: Int): String {
         val out = java.io.ByteArrayOutputStream()
         javax.imageio.ImageIO.write(java.awt.image.BufferedImage(40, 30, java.awt.image.BufferedImage.TYPE_INT_RGB).also { image -> repeat(1200) { image.setRGB(it % 40, it / 40, colour) } }, "png", out)

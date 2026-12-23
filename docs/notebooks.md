@@ -13,6 +13,8 @@ block of it is run. What a block did is saved in the file under it, as Org mode 
   a run is under way). Once the run ends, what a block printed, then the value of its last statement, or its error with
   its line, is written under it in the document (below), one step to undo. Text typed during the run stays, and a block
   whose code is another by then gets nothing.
+- Variables, left of Run all where the last run left any, lists each variable's name, type and what it held as the run
+  ended. Python's modules, functions, classes and `_names` are left out, and kotl's properties with a getter.
 - Running one block writes that block's output, renews the outputs the blocks above it have, and writes the error of the
   one that failed.
 - A last value that is a list is a table with the public properties its element type declares, nothing more of its
@@ -98,5 +100,5 @@ panel against dev (120 blocks, JVM, median of 10): open 73.1 ms and 2,985 KB (de
 
 ## Not done yet
 
-A variables view; adding a block between blocks; completion and problems in Python; other languages' runners; export.
+Adding a block between blocks; completion and problems in Python; other languages' runners; export.
 kotl has no pictures to give.

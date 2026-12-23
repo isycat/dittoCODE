@@ -49,11 +49,15 @@ class RunStop {
 /**
  * What one block of a run did: what it printed ([output]), what its last statement gave where that is a value
  * ([value]), the [pictures] it drew, and why it failed where it did ([error]); [ran] false where the run ended before it.
+ * The last block to run has the [variables] the program held as it ended, in the order they were declared.
  */
 class BlockRun(
     val output: String = "", val value: BlockValue? = null, val error: BlockError? = null, val ran: Boolean = true,
-    val pictures: List<BlockPicture> = emptyList(),
+    val pictures: List<BlockPicture> = emptyList(), val variables: List<BlockVariable> = emptyList(),
 )
+
+/** A variable of the blocks' program: its [name], its [type] as the language names it, and what it holds, on one line and cut where it is long. */
+class BlockVariable(val name: String, val type: String, val value: String)
 
 /** A picture a block drew (a chart), as a file of [mimeType] holds it. */
 class BlockPicture(val mimeType: String, val bytes: ByteArray)
