@@ -3,6 +3,7 @@ package ditto.ide.code
 import androidx.compose.runtime.snapshots.Snapshot
 import ditto.ide.code.kotlin.KotlinFollow
 import toolkit.files.filePath
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import ditto.ide.code.kotlin.KotlinAnalysis
@@ -192,6 +193,43 @@ class KotlinColouringTest {
             assertTrue(first.others.zip(second.others).all { (a, b) -> a === b }, "the unchanged files' trees are kept")
             assertTrue(first.file !== second.file, "the changed file is parsed again")
             assertEquals(fresh, KotlinColours.marks(second).map { Triple(it.start, it.end, it.key) }, "the marks are a fresh analysis' marks")
+        }
+    }
+
+    /** A window that closes cancels its questions and runs nothing more: they wait no longer, and usages are counted after. */
+    @Test
+    fun aQuestionWhoseWindowClosedHoldsNoCount() = runBlocking {
+        val sources = Files.createTempDirectory("ditto-closed")
+        try {
+            val text = "package game\n\nfun made() = 1\nval used = made()\n"
+            val file = sources.resolve("Made.kt")
+            file.toFile().writeText(text)
+            // The window's thread: what is given it once closed is never run.
+            var closed = false
+            val window = object : kotlinx.coroutines.CoroutineDispatcher() {
+                override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { if (!closed) block.run() }
+            }
+            val document = KotlinFollow.newDocument()
+            val asking = kotlinx.coroutines.CoroutineScope(window + kotlinx.coroutines.Job())
+            val colouring = launch(kotlinx.coroutines.Dispatchers.IO) { KotlinColouring.colour(document, file, text, sources, emptyMap()) }
+            val other = KotlinFollow.newDocument()
+            repeat(20) {
+                asking.launch { KotlinColouring.uses(file, text, text.indexOf("made"), sources, emptyMap()) }
+                asking.launch { KotlinColouring.colour(other, file, text, sources, emptyMap()) }
+            }
+            closed = true
+            asking.cancel()
+            colouring.join()
+            val counts = kotlinx.coroutines.withTimeout(60_000) {
+                var counts: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+                while (counts == null) counts = KotlinColouring.usageCounts(file, text, sources, emptyMap())
+                counts
+            }
+            assertEquals(listOf(1, 0), counts.map { it.count })
+            KotlinColouring.forget(document)
+            KotlinColouring.forget(other)
+        } finally {
+            sources.toFile().deleteRecursively()
         }
     }
 
