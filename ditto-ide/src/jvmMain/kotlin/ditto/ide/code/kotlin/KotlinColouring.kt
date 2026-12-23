@@ -14,6 +14,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.extension
 import kotlin.io.path.isDirectory
+import toolkit.files.filePath
 import toolkit.text.loc
 
 /**
@@ -145,7 +146,7 @@ object KotlinColouring {
         // Its kept marks, looked up beside the compiler's making, so its editor has them for its first frame.
         val prepared = file.toAbsolutePath().normalize()
         early = prepared to java.util.concurrent.CompletableFuture.supplyAsync({
-            runCatching { fromDisk(prepared)?.let { text -> text to storedNow(prepared, text) } }.getOrNull()
+            runCatching { fileText(prepared)?.let { text -> text to storedNow(prepared, text) } }.getOrNull()
         }, kotlinx.coroutines.Dispatchers.IO.asExecutor())
         executor.execute {
             val target = file.toAbsolutePath().normalize()
@@ -167,7 +168,7 @@ object KotlinColouring {
     suspend fun ready(root: Path, sourceDirectory: Path?) = withContext(dispatcher) {
         if (documents.isNotEmpty() || colouringWaits.get() > 0) return@withContext
         val target = StoredMarks.last(root)?.toAbsolutePath()?.normalize() ?: return@withContext
-        val text = fromDisk(target) ?: return@withContext
+        val text = fileText(target) ?: return@withContext
         // Its build unread, it is not known what it is analysed with.
         if (awaitsModel(target)) return@withContext
         release?.cancel(false)
@@ -292,6 +293,8 @@ object KotlinColouring {
         val read: Pair<ditto.ide.gradle.GradleModel?, String?>? = null,
         /** The arguments the host gave for it ([hostArguments]). */
         val hostArguments: List<String> = emptyList(),
+        /** Which change of the sources given from memory it was analysed with ([givenTo]). */
+        val given: Long = 0,
     )
 
     /**
@@ -352,6 +355,7 @@ object KotlinColouring {
 
     init {
         ditto.ide.gradle.GradleBuilds.analysing = { colourings.get() > 0 }
+        ditto.ide.GivenSources.listen { ditto.ide.gradle.GradleBuilds.changed() }
     }
 
     /** The file whose colouring waited last. */
@@ -367,6 +371,7 @@ object KotlinColouring {
     private class Followed(
         val file: Path, @Volatile var read: java.util.Optional<Pair<ditto.ide.gradle.GradleModel?, String?>>? = null,
         @Volatile var hostArguments: List<String> = emptyList(),
+        @Volatile var given: Long = 0,
     )
 
     // The documents followed, by their id; the environments are freed [RELEASE_SECONDS] after the last is forgotten.
@@ -388,6 +393,7 @@ object KotlinColouring {
         val colouring = withContext(dispatcher) { colour(document, file, text, sourceDirectory, open, stop = { !isActive }) }
         documents[document]?.let {
             it.hostArguments = colouring.hostArguments
+            it.given = colouring.given
             it.read = java.util.Optional.ofNullable(colouring.read)
         }
         return KotlinAnalysed(
@@ -409,13 +415,19 @@ object KotlinColouring {
         return withContext(kotlinx.coroutines.Dispatchers.IO) { storedNow(target, text) }
     }
 
-    /** Whether what is read of document [document]'s build now, or the host's arguments for it, differ from what its last analysis was made with. */
+    /** Whether what is read of document [document]'s build now, the host's arguments for it or the sources a program gives it differ from what its last analysis was made with. */
     suspend fun buildChanged(document: Long): Boolean {
         val followed = documents[document] ?: return true
         return withContext(kotlinx.coroutines.Dispatchers.IO) {
-            followed.read != java.util.Optional.ofNullable(ditto.ide.gradle.GradleBuilds.readOf(followed.file)) || followed.hostArguments != hostArgumentsOf(followed.file)
+            followed.read != java.util.Optional.ofNullable(ditto.ide.gradle.GradleBuilds.readOf(followed.file)) || followed.hostArguments != hostArgumentsOf(followed.file) || followed.given != givenTo(followed.file)
         }
     }
+
+    /**
+     * The number of the last change of the sources a program gives from memory ([ditto.ide.GivenSources]), for a file that
+     * can be analysed with them: one of a dialect of declarations ([KotlinDialect.loneModule]); 0 for any other.
+     */
+    private fun givenTo(file: Path): Long = if (KotlinDialects.isDeclarations(file.fileName.toString())) ditto.ide.GivenSources.changes else 0
 
     /** Returns once any build was read anew after [revision]: the revision read then. */
     suspend fun buildRead(revision: Long): Long = ditto.ide.gradle.GradleBuilds.revisions.first { it > revision }
@@ -1183,7 +1195,7 @@ object KotlinColouring {
         // Kotlin, which Gradle's accessors for it are generated among.
         if (set == null && target.fileName.toString().endsWith(".gradle.kts")) return sources to paths
         val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(target) }
-        fun textOf(path: Path) = open[path] ?: fromDisk(path)
+        fun textOf(path: Path) = open[path] ?: fileText(path)
         val dependents = if (usedIn == null || set == null || model == null) emptyList() else {
             val over = over(set, model).mapTo(HashSet()) { it.id }
             dependentsOf(set, model).filter { of ->
@@ -1210,7 +1222,7 @@ object KotlinColouring {
             for (path in dialect.loneModule(target)) {
                 val normal = path.toAbsolutePath().normalize()
                 if (normal == target) continue
-                val content = open[normal] ?: fromDisk(normal) ?: continue
+                val content = open[normal] ?: fileText(normal) ?: continue
                 sources += KotlinAnalysis.Source(normal.fileName.toString(), content)
                 paths.add(normal)
             }
@@ -1242,7 +1254,7 @@ object KotlinColouring {
                 val target = members.first()
                 // A module the compiler fails on is counted as failing, each of its files with the failure; the rest go on.
                 try {
-                    val text = fromDisk(target) ?: continue
+                    val text = fileText(target) ?: continue
                     val (sources, paths) = moduleSources(target, sourceDirectory, emptyMap())
                     val analysis = analysisFor(target, sources)
                     if (key == target && members.size == 1) {
@@ -1467,7 +1479,8 @@ object KotlinColouring {
         val target = file.toAbsolutePath().normalize()
         val read = ditto.ide.gradle.GradleBuilds.readOf(target)
         // Before the analysis asks for them: a change in between is noticed as one.
-        val given = hostArgumentsOf(target)
+        val arguments = hostArgumentsOf(target)
+        val given = givenTo(target)
         val (sources, sourcePaths) = moduleSources(target, sourceDirectory, open)
         val environment = libraries(target, sources)
         val analysis = analysisFor(environment)
@@ -1490,7 +1503,7 @@ object KotlinColouring {
             val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
             keep(target, text) { kept -> KotlinStored(KotlinLines(calm), hints.map { KotlinHint(it.offset, it.text) }, kept?.counts) }
         }
-        return Colouring(lines, problems, hints, read, given)
+        return Colouring(lines, problems, hints, read, arguments, given)
     }
 
     /** What is kept of [target] as [text]; null where nothing is of that text. On any thread. */
@@ -1501,7 +1514,7 @@ object KotlinColouring {
      * of the same text already: only where the text is what its file holds, as a file opened again is read from it.
      */
     private fun keep(target: Path, text: String, change: (KotlinStored?) -> KotlinStored?) {
-        if (fromDisk(target) != text) return
+        if (fileText(target) != text) return
         val (at, key) = storeOf(target, text) ?: return
         val kept = StoredMarks.read(at, key)
         val now = change(kept) ?: return
@@ -1533,7 +1546,9 @@ object KotlinColouring {
     @Volatile
     internal var keptIn: (Path) -> Path? = { ditto.ide.gradle.GradleBuilds.rootOf(it) }
 
-    private fun fromDisk(path: Path): String? {
+    /** What the file at [path] holds, or the source a program gives there ([ditto.ide.GivenSources]); null where neither is. */
+    private fun fileText(path: Path): String? {
+        if (ditto.ide.GivenSources.any) ditto.ide.GivenSources.text(path.filePath)?.let { return it }
         val modified = runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrNull() ?: return null
         read[path]?.let { (stamp, text) -> if (stamp == modified) return text }
         // As an open document reads it: in its own encoding, without a byte order mark, with `\n` line ends.

@@ -1,5 +1,6 @@
 package ditto.ide.slang
 
+import ditto.ide.GivenSources
 import java.nio.file.Files
 import toolkit.files.filePath
 import kotlin.io.path.createDirectories
@@ -142,5 +143,27 @@ class SlangIndexTest {
         val x = assertNotNull(SlangCompletions.definition(text, text.lastIndexOf("x;"), symbols), "a parameter, in the shader itself")
         assertEquals(null, x.file)
         assertEquals(text.indexOf("float3 x") + "float3 ".length, x.at)
+    }
+
+    /** A module a program gives from memory is imported and gone to as one on disk, a module it imports too, and read again as it changes. */
+    @Test
+    fun aModuleGivenFromMemoryIsImportedAndGoneTo() {
+        val shader = assets.resolve("shaders/game/glow.slang").filePath
+        val text = "import render.common;\nfloat3 f(Sun sun) { return warm(sun.direction); }\n"
+        val index = SlangIndex(assets.filePath, emptyList())
+        val sun = "module sun;\nstruct Sun { float3 direction; };\n"
+        try {
+            val given = GivenSources.give("engine", mapOf("render/common.slang" to "module common;\nimport sun;\nfloat3 warm(float3 c) { return c; }\n", "render/sun.slang" to sun))
+            val symbols = index.visible(shader, text)
+            val warm = assertNotNull(SlangCompletions.definition(text, text.indexOf("warm("), symbols))
+            assertEquals(given.resolve("render/common.slang") to 3, warm.file to warm.line)
+            assertEquals(given.resolve("render/sun.slang"), assertNotNull(SlangCompletions.definition(text, text.indexOf("Sun sun"), symbols)).file)
+            GivenSources.give("engine", mapOf("render/common.slang" to "module common;\n\n\nfloat3 warm(float3 c) { return c; }\n"))
+            assertEquals(4, assertNotNull(SlangCompletions.definition(text, text.indexOf("warm("), index.visible(shader, text))).line)
+            assertTrue(!Files.exists(java.nio.file.Path.of(given.text)), "nothing is written")
+        } finally {
+            GivenSources.give("engine", emptyMap())
+        }
+        assertEquals(null, SlangCompletions.definition(text, text.indexOf("warm("), index.visible(shader, text)))
     }
 }

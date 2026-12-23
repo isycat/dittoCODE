@@ -45,7 +45,8 @@ interface KotlinDialect {
 
     /**
      * The other files [target], one of its own, is compiled with where it is in no module the IDE knows: what the host
-     * that opened it says its compiler compiles with it. Empty where none.
+     * that opened it says its compiler compiles with it, those it gives from memory ([ditto.ide.GivenSources]) by their paths
+     * there. Empty where none.
      */
     fun loneModule(target: Path): List<Path> = emptyList()
 
