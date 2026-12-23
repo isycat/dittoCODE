@@ -1,6 +1,7 @@
 package ditto.ide
 
 import toolkit.files.FilePath
+import toolkit.text.loc
 
 /**
  * The machine's files, read and written on the calling thread: what the themes and grammars are found and read from (the
@@ -65,7 +66,8 @@ expect object Disk {
     /**
      * Makes [file] hold what [write] writes, whole or not at all: written to a file beside it first, then moved over it
      * in one step, which succeeds even while another program reads the file. A link is written through to the file it
-     * names, and stays a link; the file keeps who may read, write and run it. A [DiskFailure] where it can't be written.
+     * names, and stays a link; the file keeps who may read, write and run it. A [DiskFailure] where it can't be written,
+     * and where it is read-only: replacing it needs only its directory, so the system alone would let it go.
      */
     fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit)
 
@@ -90,6 +92,9 @@ expect object Disk {
 
 /** A file that could not be read or written, as the system said. */
 class DiskFailure(message: String?, cause: Throwable? = null) : Exception(message, cause)
+
+/** Why a read-only file was left as it is. */
+internal fun readOnlyFailure() = DiskFailure("the file is read-only".loc)
 
 /**
  * [path] as shown to the person: full, with [home] (their home directory) redacted to `~` on every platform

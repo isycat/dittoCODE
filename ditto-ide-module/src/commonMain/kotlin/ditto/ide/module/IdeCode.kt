@@ -61,6 +61,9 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
         override fun show(document: CodeDocument) = context.show(documentOf(document))
         override fun keptFromView(file: FilePath): String? = hosting?.keptFromView(file)
         override val projectFind: ProjectFindState get() = this@IdeCode.projectFind
+        override fun missing(document: CodeDocument) {
+            hosting?.missing(document)
+        }
         override fun kept(document: CodeDocument) = context.keep(document.file)
         // The documents' keys run from the person's keymap, as they bound them.
         override val keys = ditto.ide.DocumentKeys(context::keys) { action, chord -> context.runs(action, chord) }
@@ -180,9 +183,11 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
 /** A text file open in a host, as one of its documents: the IDE's code document, in its tab; a host's own kind of tab is one ([IdeCodeHost.tab]). */
 open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextDocument {
     override val file: FilePath get() = document.file
-    override val untitled: Boolean get() = document.untitled
-    override val title: String get() = document.name
-    override val tip: String get() = document.path
+
+    /** Where it was never saved, or its file is gone: Save asks where then, that file first, and nothing else writes it. */
+    override val untitled: Boolean get() = document.asksWhere
+    override val title: String get() = if (document.missing) "{file} (missing)".loc("file" to document.name) else document.name
+    override val tip: String get() = if (document.missing) "{file} was deleted or moved".loc("file" to document.path) else document.path
     override val icon: ImageVector? get() = toolkit.ui.Icons.Code
     override val dirty: Boolean get() = document.dirty
     override val undo: UndoStack get() = document.undo
@@ -231,17 +236,21 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     override suspend fun saveAndWait(): com.isycat.editormodule.extension.SaveOutcome = try {
         // Its text as it stood was written: what is typed meanwhile is the next save's.
         val written = code.documents.saveSoon(document)?.await() ?: !dirty
-        if (!written) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
+        if (!written) notSaved()
         else com.isycat.editormodule.extension.SaveOutcome.Saved
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
         com.isycat.editormodule.extension.SaveOutcome.NotSaved(failure.message ?: failure::class.simpleName ?: "its save failed".loc)
     }
+
+    private fun notSaved() = com.isycat.editormodule.extension.SaveOutcome.NotSaved(
+        document.notSaved ?: "{file} still has changes its file does not hold".loc("file" to title),
+    )
 
     /** Saving by itself writes the text as typed, never formatted under the caret. */
     override suspend fun saveByItself(): com.isycat.editormodule.extension.SaveOutcome = try {
-        if (!code.documents.autoSaveAndWait(document)) com.isycat.editormodule.extension.SaveOutcome.NotSaved("{file} still has changes its file does not hold".loc("file" to title))
+        if (!code.documents.autoSaveAndWait(document)) notSaved()
         else com.isycat.editormodule.extension.SaveOutcome.Saved
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
@@ -249,9 +258,9 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
         com.isycat.editormodule.extension.SaveOutcome.NotSaved(failure.message ?: failure::class.simpleName ?: "its save failed".loc)
     }
 
-    /** One never saved is written where Save as asks, and is that file's from then on; one with a file saves itself. */
+    /** One never saved, or whose file is gone, is written where Save as asks, and is that file's from then on; one with a file saves itself. */
     override fun snapshot(): com.isycat.editormodule.extension.DocumentSnapshot? {
-        if (!document.untitled) return null
+        if (!document.asksWhere) return null
         val contents = document.contents()
         return CodeSnapshot(contents) { file -> code.documents.savedAs(document, file, contents.text) }
     }

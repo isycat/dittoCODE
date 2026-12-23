@@ -91,6 +91,7 @@ actual object Disk {
         try {
             val path = file.path
             val target = if (Files.isSymbolicLink(path)) path.toRealPath() else path.toAbsolutePath()
+            if (Files.exists(target) && readOnly(target)) throw readOnlyFailure()
             val temp = Files.createTempFile(target.parent, ".${target.fileName}.", ".saving")
             try {
                 java.io.BufferedOutputStream(Files.newOutputStream(temp), 1 shl 16).use { out -> write { out.write(it) } }
@@ -105,6 +106,12 @@ actual object Disk {
             throw DiskFailure(failure.message, failure)
         }
     }
+
+    /** Whether the person may not write [file], or no one may, as `chmod a-w` says: an administrator may write that too, unasked. */
+    private fun readOnly(file: java.nio.file.Path): Boolean = !Files.isWritable(file) ||
+        "posix" in file.fileSystem.supportedFileAttributeViews() && Files.getPosixFilePermissions(file).none { it in WRITES }
+
+    private val WRITES = setOf(java.nio.file.attribute.PosixFilePermission.OWNER_WRITE, java.nio.file.attribute.PosixFilePermission.GROUP_WRITE, java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE)
 
     actual fun realPath(path: FilePath): FilePath = try {
         path.path.toRealPath().filePath
