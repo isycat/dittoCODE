@@ -37,7 +37,13 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
             }
         },
     )
-    override val settings: List<LanguageSetting<*>> get() = listOf(OPENS_IN)
+
+    /** Where a picture put into a Markdown file is kept: in the file itself, or in a file of its own beside it ([PICTURES_APART]). */
+    val PICTURES = LanguageSetting.Choice(
+        "ide-markdown-pictures", "Pictures", "Where a picture pasted into a Markdown file is kept. GitHub shows only those in separate files",
+        listOf(PICTURES_WITHIN, PICTURES_APART), PICTURES_WITHIN, { it }, { if (it == PICTURES_APART) "As separate files" else "In the file" },
+    )
+    override val settings: List<LanguageSetting<*>> get() = listOf(OPENS_IN, PICTURES)
 
     private val BAR = DocumentData { document -> MarkdownBarState { document.altHeld } }
 
@@ -84,6 +90,8 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis = MarkdownAnalysis(document, documents, marks)
     override val outline: (String) -> List<StructureNode> get() = MarkdownOutline::of
 
+    private const val PICTURES_WITHIN = "in-file"
+    internal const val PICTURES_APART = "separate-files"
     private const val LIVE = "live"
     private const val SOURCE = "source"
     private const val SPLIT = "split"

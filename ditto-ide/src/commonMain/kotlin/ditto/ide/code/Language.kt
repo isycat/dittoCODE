@@ -100,8 +100,8 @@ interface LanguageEditing {
     /** What goes in for [text] pasted over [selected] with one caret; null for [text] itself. */
     fun pasted(selected: String, text: String): String? = null
 
-    /** What goes in for an [image] pasted from the clipboard over [selected]; null where the language ignores images. */
-    fun pastedImage(selected: String, image: ClipboardImage): String? = null
+    /** What goes in for an [image] pasted from the clipboard over [selected] into [file] (null where it has none); null where the language ignores images. */
+    fun pastedImage(selected: String, image: ClipboardImage, file: toolkit.files.FilePath?): String? = null
 }
 
 /** Where a language's text is prose ([Language.prose]). */

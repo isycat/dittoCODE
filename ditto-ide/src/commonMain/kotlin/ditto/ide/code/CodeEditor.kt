@@ -329,6 +329,9 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
 
     var clipboard: CodeClipboard = CodeClipboard.SYSTEM
 
+    /** The file its text is; null for a text that has none (yet). */
+    var file: () -> toolkit.files.FilePath? = { null }
+
     /**
      * The commands ([CUT] and its kin) whose keys the host's keymap answers, rebindable there: the editor's
      * own keys leave them, so a key taken from one no longer runs it. Empty where the editor stands alone.

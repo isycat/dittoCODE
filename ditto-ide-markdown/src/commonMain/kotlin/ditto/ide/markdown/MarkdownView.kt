@@ -2087,7 +2087,7 @@ internal object Pictures {
             runCatching {
                 val bytes = when {
                     ref.path != null -> Disk.bytes(ref.path)
-                    ref.url != null && DATA_IMAGE.matches(ref.url) -> decodeDataImage(ref.url)
+                    ref.url != null && MarkdownPaste.isPicture(ref.url) -> decodeDataImage(ref.url)
                     else -> WebFetch.bytes(ref.url!!)
                 } ?: return@runCatching null
                 Picture.decode(bytes)
@@ -2354,7 +2354,7 @@ private class InlineBuilder(
                     val live = live
                     val raw = live?.source?.subSequence(from, to)?.toString()
                     val marker = ";base64,"
-                    val markerAt = if (raw != null && DATA_IMAGE.matches(node.destination)) raw.indexOf(marker, ignoreCase = true) else -1
+                    val markerAt = if (raw != null && MarkdownPaste.isPicture(node.destination)) raw.indexOf(marker, ignoreCase = true) else -1
                     val payloadStart = if (markerAt >= 0) from + markerAt + marker.length else -1
                     val payloadEnd = if (payloadStart >= 0 && raw != null && raw.endsWith(')')) to - 1 else -1
                     if (live != null && payloadStart >= 0 && payloadEnd - payloadStart > 16) {
@@ -2453,7 +2453,7 @@ private class InlineBuilder(
 
     /** The image [destination] names: a web address, a base64 data URI, or a file beside the document where there is one. */
     private fun imageOf(destination: String, alt: String): ImageRef {
-        if (WEB_ADDRESS.matches(destination) || DATA_IMAGE.matches(destination)) return ImageRef(null, destination, alt)
+        if (MarkdownPaste.isPicture(destination) || WEB_ADDRESS.matches(destination)) return ImageRef(null, destination, alt)
         val name = percentDecoded(destination.substringBefore('#').substringBefore('?').replace("+", "%2B")) ?: destination
         val file = context.base?.resolve(name)?.takeIf { Disk.isFile(it) }
         return ImageRef(file, null, alt)
@@ -2465,14 +2465,12 @@ private class InlineBuilder(
 /** A web address as an image names one: http or https, and no space or control character. */
 private val WEB_ADDRESS = Regex("^https?://[^\\s\\p{Cntrl}]+$", RegexOption.IGNORE_CASE)
 
-/** An inline base64 data URI for an image (`data:image/png;base64,...`). */
-private val DATA_IMAGE = Regex("^data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\\s]+$", RegexOption.IGNORE_CASE)
 
 @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
 private fun decodeDataImage(uri: String): ByteArray? {
     val comma = uri.indexOf(',')
     if (comma < 0 || comma + 1 >= uri.length) return null
-    val payload = uri.substring(comma + 1).filter { !it.isWhitespace() }
+    val payload = uri.substring(comma + 1).let { if (it.any(Char::isWhitespace)) it.filterNot(Char::isWhitespace) else it }
     return runCatching { kotlin.io.encoding.Base64.decode(payload) }.getOrNull()
 }
 

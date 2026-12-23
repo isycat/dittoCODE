@@ -82,6 +82,6 @@ panel against dev (120 blocks, JVM, median of 10): open 73.1 ms and 2,985 KB (de
 
 ## Not done yet
 
-Pictures and charts as results: written into the file as base64 data, which GitHub does not show, or, by a setting in
-Preferences, Markdown, as files beside it. Also a variables view; adding a block between blocks; other languages' runners; export.
+Pictures and charts as results, kept where Preferences, Markdown, Pictures says (in the file as base64, which GitHub does
+not show, or in files beside it), as pasted pictures are already. Also a variables view; adding a block between blocks; other languages' runners; export.
 Other languages run programs on the person's machine and are not contained, so they must never run unasked.

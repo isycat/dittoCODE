@@ -7,7 +7,6 @@ object Escaping {
     const val ESCAPABLE: String = "[!\"#$%&'()*+,./:;<=>?@\\[\\\\\\]^_`{|}~-]"
     const val ENTITY: String = "&(?:#x[a-f0-9]{1,6}|#[0-9]{1,7}|[a-z][a-z0-9]{1,31});"
 
-    private val BACKSLASH_OR_AMP = Regex("[\\\\&]")
     private val ENTITY_OR_ESCAPED_CHAR = Regex("\\\\" + ESCAPABLE + '|' + ENTITY, RegexOption.IGNORE_CASE)
     private val ESCAPE_IN_URI = Regex("(%[a-fA-F0-9]{0,2}|[^:/?#@!$&'()*+,;=a-zA-Z0-9\\-._~])")
     private val HEX_DIGITS = "0123456789ABCDEF"
@@ -60,7 +59,7 @@ object Escaping {
 
     /** Replaces entities and backslash escapes with what they stand for. */
     fun unescapeString(s: String): String =
-        if (BACKSLASH_OR_AMP.containsMatchIn(s)) replaceAll(ENTITY_OR_ESCAPED_CHAR, s, UNESCAPE_REPLACER) else s
+        if ('\\' in s || '&' in s) replaceAll(ENTITY_OR_ESCAPED_CHAR, s, UNESCAPE_REPLACER) else s
 
     fun percentEncodeUrl(s: String): String = replaceAll(ESCAPE_IN_URI, s, URI_REPLACER)
 

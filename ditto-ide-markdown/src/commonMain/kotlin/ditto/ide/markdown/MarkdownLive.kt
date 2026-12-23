@@ -449,6 +449,8 @@ internal class LiveState(
     private val partLines: Int = MarkdownSections.LINES,
     /** Blocks of parts read held before those far from the view are let go of. */
     private val keep: Int = KEPT,
+    /** Characters past which a paragraph beside a change is not read again with it. */
+    private val longParagraph: Int = LONG_PARAGRAPH,
 ) : KeyView, RowMoves {
     lateinit var theme: CodeTheme
     lateinit var look: MarkdownLook
@@ -839,6 +841,10 @@ internal class LiveState(
         // A part not read beside the change stays so where the text can be read apart from it ([MarkdownSections]).
         if (sectioned && a < first && a < b && entries[a].node is Pending) a++
         if (sectioned && b > last && b > a && entries[b].node is Pending) b--
+        // Nor is a long paragraph beside it read again (a picture's base64 is millions of characters): a blank line parts it.
+        fun long(index: Int) = entries[index].node is ditto.commonmark.node.Paragraph && to(index) - from(index) > longParagraph
+        if (first <= last && a < first && long(a)) a++
+        if (first <= last && b > last && long(b)) b--
         fun freshAt(at: Int) = MarkdownSections.fresh(editor.buffer.line(editor.buffer.placeOf(at).line))
         while (a > 0 && (!blankBefore(from(a)) || entries[a - 1].node is ditto.commonmark.node.ListBlock || entries[a - 1].node is Pending && !freshAt(from(a)))) a--
         if (sectioned && (first..last).any { it in entries.indices && (hasDefinition(entries[it].node) || entries[it].node is Pending) } && !sameDefinitions()) return null
@@ -1688,6 +1694,9 @@ internal class LiveState(
 
         /** How far, in dp, a pressed pointer moves before it selects. */
         const val DRAG_SLOP = 3f
+
+        /** Characters past which a paragraph is long: a picture's in base64, not prose. */
+        const val LONG_PARAGRAPH = 16_384
 
         /** A text longer than this is read in parts ([MarkdownSections]), only those near the view: 8M characters. */
         const val SECTIONED_CHARS = 8 shl 20

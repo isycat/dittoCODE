@@ -108,6 +108,7 @@ class CodeDocument internal constructor(
     val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
 
     init {
+        editor.file = { this.file.takeUnless { untitled } }
         editor.buffer.listen { change ->
             if (sameAtLines) {
                 changedTo = widened(changedTo, change)
