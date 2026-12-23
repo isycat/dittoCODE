@@ -75,8 +75,8 @@ jobs:
                     - { os: macos-latest, system: macos, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
                     # The native target's tests; its program is linked where it is packaged.
                     - { os: macos-latest, system: macos, part: native, tasks: 'build -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2 -x :ditto-ide-program:linkReleaseExecutableMacosArm64' }
-                    # The rust-analyzer it ships, over a Cargo fixture (the whole package once it is on host 0.35.0).
-                    - { os: macos-latest, system: macos, part: rust-analyzer, tasks: ':ditto-ide-app:smokeRustAnalyzer' }
+                    # The packaged program, made and started, and the rust-analyzer it ships, over a Cargo fixture.
+                    - { os: macos-latest, system: macos, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
         uses: ./.github/workflows/check.yml
         permissions:
             contents: read
