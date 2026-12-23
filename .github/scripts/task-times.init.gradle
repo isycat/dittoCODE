@@ -31,5 +31,5 @@ abstract class TaskTimesPlugin implements Plugin<Project> {
 }
 rootProject { apply plugin: TaskTimesPlugin }
 allprojects {
-    tasks.matching { it.name == "linkReleaseSharedMingwX64" }.configureEach { toolOptions.freeCompilerArgs.add("-Xprofile-phases") }
+    tasks.matching { it.name == "linkReleaseSharedMingwX64" }.configureEach { toolOptions.freeCompilerArgs.add("-Xprofile-phases"); logging.captureStandardOutput(LogLevel.LIFECYCLE) }
 }
