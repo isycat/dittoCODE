@@ -314,18 +314,17 @@ object KotlinColouring {
 
     /** [answer] on the analysis' thread, before the usages being counted there. */
     private suspend fun <T> ahead(answer: suspend kotlinx.coroutines.CoroutineScope.() -> T): T {
-        var started = false
-        questions.incrementAndGet()
-        try {
-            return withContext(dispatcher) {
-                started = true
-                questions.decrementAndGet()
-                answer()
-            }
-        } finally {
-            // Cancelled before it ran, it waits no longer.
-            if (!started) questions.decrementAndGet()
-        }
+        waitsIn(questions)
+        return withContext(dispatcher) { answer() }
+    }
+
+    /**
+     * Counts what is given to the analysis' thread next as waiting in [waits] until its turn there, when [turn] is run. The
+     * thread's own queue says when that is: a caller cancelled with its window is never resumed, and could not.
+     */
+    private fun waitsIn(waits: java.util.concurrent.atomic.AtomicInteger, turn: () -> Unit = {}) {
+        waits.incrementAndGet()
+        executor.execute { waits.decrementAndGet(); turn() }
     }
 
     /** How many colourings wait or are at work: Gradle's run for a build waits for them ([ditto.ide.gradle.GradleBuilds.analysing]). */
@@ -360,20 +359,10 @@ object KotlinColouring {
         if (documents.putIfAbsent(document, Followed(target)) == null) executor.execute { release?.cancel(false) }
         // Usages being counted give way to it ([usageCounts]).
         waiting = target
-        colouringWaits.incrementAndGet()
         colourings.incrementAndGet()
-        var started = false
-        val colouring = try {
-            withContext(dispatcher) {
-                started = true
-                colouringWaits.decrementAndGet()
-                colour(document, file, text, sourceDirectory, open, stop = { !isActive })
-            }
-        } finally {
-            colourings.decrementAndGet()
-            // Cancelled before it ran, it waits no longer.
-            if (!started) colouringWaits.decrementAndGet()
-        }
+        // Queued behind it at its turn, this is run once it is done, or was cancelled before it began.
+        waitsIn(colouringWaits) { executor.execute { colourings.decrementAndGet() } }
+        val colouring = withContext(dispatcher) { colour(document, file, text, sourceDirectory, open, stop = { !isActive }) }
         documents[document]?.read = java.util.Optional.ofNullable(colouring.read)
         return KotlinAnalysed(
             KotlinLines(colouring.lines),

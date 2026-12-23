@@ -7,13 +7,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import com.isycat.editormodule.Command
-import com.isycat.editormodule.Log
 import ditto.ide.module.editorExtensions
 import com.isycat.editormodule.host.EditorProgram
+import com.isycat.editormodule.host.EditorSession
 import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.HostExtensions
 import com.isycat.editormodule.frame.HostScreen
 import com.isycat.editormodule.host.HostSettings
+import com.isycat.editormodule.host.SessionHome
+import com.isycat.editormodule.host.sessionHome
 import com.isycat.editormodule.frame.HostWindows
 import com.isycat.editormodule.frame.SystemDialogs
 import com.isycat.editormodule.frame.rememberHostWindowState
@@ -136,6 +138,10 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // What the first picture does not need waits until the window has drawn (toolkit.ui.FirstPicture).
     toolkit.ui.FirstPicture.hold()
     val preferences = if (OffScreen.running) null else idePreferences(program)
+    // Its unsaved work kept against a crash and its log, where the native program keeps them; off the screen, nothing.
+    // The log's oldest runs go on the IO threads, for as long as the program runs.
+    val home = if (OffScreen.running) SessionHome.NOTHING
+    else sessionHome(toolkit.files.Product.home().resolve(program.id).filePath, program.id, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO))
     // The keys and modules made before the first composition starts: Compose state made on another thread while that
     // composition's snapshot is open cannot be read in it ("created after the snapshot was taken"), as on a busy machine.
     val made = parts.join()
@@ -144,7 +150,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
         val state = androidx.compose.runtime.remember {
             if (timed) startStep("composition started")
             card.step(OPENING)
-            ideDocuments(program, scope, preferences, made, onQuit = ::exitApplication).also { s ->
+            ideSession(program, scope, made, home, onQuit = ::exitApplication).documents.also { s ->
                 dir?.let { s.openDirectory(it.filePath) }
                 file?.let { s.open(it.filePath) }
                 if (timed) startStep("directory opened")
@@ -251,18 +257,22 @@ internal class IdeParts(val settings: HostSettings<Command>, val extensions: Hos
     }
 }
 
-/** The IDE's documents on the host, of [parts], keeping what the IDE keeps of its own (the directories and files opened lately, its window) in [preferences]. */
-internal fun ideDocuments(
+/**
+ * The IDE's run on the host, of [parts]: the session every program on it runs as, natively too, with the documents the IDE
+ * has everywhere ([ideDocuments]); what lasts beyond it in [home].
+ */
+internal fun ideSession(
     program: EditorProgram,
     scope: kotlinx.coroutines.CoroutineScope,
-    preferences: Preferences?,
     parts: IdeParts = IdeParts.of(program),
+    home: SessionHome = SessionHome.NOTHING,
     dialogs: com.isycat.editormodule.host.HostDialogs = SystemDialogs,
     platform: com.isycat.editormodule.host.HostPlatform = com.isycat.editormodule.host.systemHost,
     onQuit: () -> Unit = {},
-): HostDocuments = HostDocuments(program.name, parts.extensions, Log(), dialogs, scope, preferences, parts.settings, onQuit = onQuit, platform = platform, newMakesDocument = true, worksWhereOpened = true,
-    directoryOf = ::ideDirectoryOf)
-
+): EditorSession = EditorSession(
+    program, emptyList(), scope, dialogs, home, onQuit, platform, shared = parts.settings, installed = parts.extensions,
+    makeDocuments = { session -> ideDocuments(session) },
+)
 
 /**
  * `<program> --smoke <directory> <png>`: the window as it would show [dir], its first shader or else Kotlin file in front, drawn
@@ -277,7 +287,7 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         val program = ideProgram(product)
         var state: HostDocuments? = null
         javax.swing.SwingUtilities.invokeAndWait {
-            state = ideDocuments(program, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Swing), null).also { it.openDirectory(dir.toAbsolutePath().normalize().filePath) }
+            state = ideSession(program, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Swing)).documents.also { it.openDirectory(dir.toAbsolutePath().normalize().filePath) }
         }
         val documents = state!!
         // A dialect's file of declarations first (a shader), which is analysed with its own compiler's checks as well as Kotlin's.

@@ -64,7 +64,7 @@ it from a language server with no Kotlin.
 | Project words for spelling | project words | Kotlin | none |
 | Smart typing and paste (lists, tables, pasted links) | editing actions, keys | Markdown | none |
 | A bar over the selection, the document's toolbar | document toolbar | Markdown, CSV | none |
-| Views: preview, live, table, render | host views | Markdown, CSV, Mermaid, SVG; Slang render, HTML to come | view process |
+| Views: preview, live, table, render | host views | Markdown, CSV, Mermaid, SVG, HTML (the system's web engine); Slang render to come | view process |
 | A block of its code in Markdown shown as something else (a diagram) | `LanguageModule.block` (`CodeBlockView`) | Mermaid | none |
 | Settings: a page under Preferences ▸ Code, Format on save, its own choices (IDE-152) | `LanguageModule.formatting`, `settings` (`LanguageSetting.Toggle`, `Choice`) | all: Format on save where a formatter, Kotlin's Introduce Variable choices, Markdown's first view, CSV's table | `contributes.configuration` |
 | Library sources opened read-only | library sources | Kotlin | none |

@@ -409,7 +409,13 @@ val nativeKeeper: Configuration by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
 }
+/** The host's toolkit-web, which draws a web page with the system's own engine for the native program (toolkit.web.WebView). */
+val nativeWeb: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
 dependencies {
+    nativeWeb("com.isycat:toolkit-webview-native:${libs.versions.editor.module.host.get()}")
     nativeSymbolsFont("com.isycat:toolkit-widgets-jvm:${libs.versions.editor.module.host.get()}")
     nativeKeeper("com.isycat:toolkit-single-native:${libs.versions.editor.module.host.get()}")
 }
@@ -499,6 +505,14 @@ val nativeImage by tasks.registering(Sync::class) {
     from(image.map { it.dir(appDirectory) }) { into("$bundle$appDirectory") }
     from(image.map { it.dir(runtimeDirectory) }) { into("$bundle$runtimeDirectory") }
     val archives = objects.newInstance<NativeArchives>().archives
+    // toolkit-web beside the program, and on Windows what it finds the system's engine with.
+    val web = "toolkit/web/native/${if (windows) "windows-x86_64" else if (mac) "macos-aarch64" else "linux-x86_64"}"
+    from(nativeWeb.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
+        include("$web/*")
+        eachFile { path = (if (mac) "${bundle}Contents/MacOS/" else "") + name }
+        includeEmptyDirs = false
+        filePermissions { unix("rwxr-xr-x") }
+    }
     if (windows) {
         // The program as a library (ditto-ide.dll), which the launcher runs in its own process, with the files
         // it reads from beside itself: the IDE's own (ditto/ide) and Toolkit Symbols.

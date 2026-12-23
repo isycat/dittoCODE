@@ -1,5 +1,7 @@
 package ditto.ide.html
 
+import com.isycat.editormodule.ui.DocumentMode
+import com.isycat.editormodule.ui.DocumentModes
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
 import ditto.ide.DocumentAnalysis
@@ -21,6 +23,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import toolkit.files.FilePath
+import toolkit.text.loc
+import toolkit.web.webViews
 
 /**
  * HTML, as VS Code's html extension knows it: `.html`, `.htm`, `.xhtml` and the template kinds it reads as HTML,
@@ -69,11 +73,20 @@ object HtmlLanguageServer : ServerKind {
     }
 }
 
-/** HTML's module: its language and grammar, its analysis from vscode-html-language-server, the project's prettier as its formatter. */
+/** HTML's module: its language and grammar, its analysis from vscode-html-language-server, the project's prettier as its formatter, its pages drawn beside their source. */
 object HtmlModule : LanguageModule(HtmlLanguage) {
     override val grammars: List<String> get() = listOf("html")
 
     private val SERVERS = LanguageServers(HtmlLanguageServer, "HTML analysis")
+
+    /** The files that are a page as they stand; the others (`.jsp`, `.ejs`) are what a program makes one of. */
+    private val PAGES = setOf("html", "htm", "shtml", "xhtml", "xht")
+
+    // Its source as it opens: the web engine starts as the page is first asked for.
+    override fun modes(document: CodeDocument): DocumentModes? =
+        if (webViews && document.file.name.substringAfterLast('.').lowercase() in PAGES)
+            DocumentModes(listOf(HtmlPreviewView(document)), DocumentMode.Source, sourceTip = "Edit the page as it is written".loc)
+        else null
 
     override fun formatter(language: Language): CodeFormat.Formatter = ProjectPrettier
 

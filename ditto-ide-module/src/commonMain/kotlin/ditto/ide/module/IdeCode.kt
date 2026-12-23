@@ -93,12 +93,24 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
      * A new document, never saved, in its tab: "Untitled-1", the next number free among those open, offered first to
      * Save as in the workspace, else the person's documents directory.
      */
-    fun untitled(): EditorDocument {
+    fun untitled(): EditorDocument = untitled(ditto.ide.DecodedText("", ditto.ide.TextEncoding.UTF_8))
+
+    /**
+     * Work a crash left unsaved, [bytes] as its copy held it, as a document never saved, in its tab: named as [file], the
+     * file it was of, where Save as offers it first, so what the file holds now is written over only as the person
+     * says; as a new one where it was no file's.
+     */
+    fun recovered(bytes: ByteArray, file: FilePath?): EditorDocument {
+        val read = requireNotNull(CodeDocuments.decode(bytes)) { "it is not text" }
+        return if (file == null) untitled(read) else tabOf(documents.untitled(file.name, file, read).also { it.takeKeyboard() })
+    }
+
+    private fun untitled(read: ditto.ide.DecodedText): EditorDocument {
         val taken = documents.documents.filter { it.untitled }.map { it.name }.toSet()
         val name = generateSequence(1) { it + 1 }.map { "Untitled-$it" }.first { it !in taken }
         val directory = context.workspace ?: documentsDirectory()
         // Its text takes the keyboard as it shows, so what is typed next goes in it.
-        return tabOf(documents.untitled(name, directory.resolve(name)).also { it.takeKeyboard() })
+        return tabOf(documents.untitled(name, directory.resolve(name), read).also { it.takeKeyboard() })
     }
 
     /** The document [document] shows in: the one it is the code of ([adopt]), else its tab. */
@@ -240,9 +252,12 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     /** One never saved is written where Save as asks, and is that file's from then on; one with a file saves itself. */
     override fun snapshot(): com.isycat.editormodule.extension.DocumentSnapshot? {
         if (!document.untitled) return null
-        val text = document.text
-        return com.isycat.editormodule.extension.TextSnapshot(text) { file -> code.documents.savedAs(document, file, text) }
+        val contents = document.contents()
+        return CodeSnapshot(contents) { file -> code.documents.savedAs(document, file, contents.text) }
     }
+
+    /** Its text as typed, whether or not it has a file: what a crash would lose of it. */
+    override fun crashCopy(): com.isycat.editormodule.extension.DocumentSnapshot? = CodeSnapshot(document.contents()) {}
 
     @Composable
     override fun Content(modifier: Modifier) = CodeDocumentPanel(code.documents, document, modifier)
@@ -251,4 +266,11 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
         document.close()
         code.closed(this)
     }
+}
+
+/** Code as it stood ([contents]), written as its file is: in its line ends and encoding. */
+private class CodeSnapshot(private val contents: ditto.ide.CodeContents, private val saved: (FilePath) -> Unit) : com.isycat.editormodule.extension.DocumentSnapshot {
+    override suspend fun write(files: toolkit.files.FileStore, file: FilePath) = files.write(file, contents.bytes())
+
+    override fun savedAs(file: FilePath) = saved(file)
 }

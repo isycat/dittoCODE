@@ -89,7 +89,7 @@ class IdeWindowKeysTest {
                 quit = ::exitApplication
                 val scope = rememberCoroutineScope()
                 val state = remember {
-                    ideDocuments(program, scope, preferences = null, IdeParts.of(program, shared = null)).also { state -> directory?.let { state.openDirectory(it.toAbsolutePath().normalize().filePath) } }
+                    ideSession(program, scope, IdeParts.of(program, shared = null)).documents.also { state -> directory?.let { state.openDirectory(it.toAbsolutePath().normalize().filePath) } }
                 }
                 androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides TestIde) {
                     HostWindows(state, program, rememberHostWindowState(null), null) {
