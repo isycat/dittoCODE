@@ -20,6 +20,10 @@ allprojects {
     // Skia's Linux library (skiko) carries its native code as archives inside its own, which the Kotlin/Native compiler's
     // cache of it leaves out: a debug program or test linked from the cache misses every org_jetbrains_skia_* function.
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
+        // A module's compile takes the others' classes where they offer them apart from their jar (ditto-ide-native's waits for Rust).
+        configurations.matching { it.name == "jvmCompileClasspath" }.configureEach {
+            attributes { attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.CLASSES)) }
+        }
         val targets = the<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension>().targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
         // Windows tests link on Windows, where they run: linked on Linux they only took CI's build minutes (12-11).
         targets.matching { it.konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MINGW_X64 }.configureEach {

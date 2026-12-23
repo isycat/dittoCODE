@@ -84,6 +84,8 @@ class CompilerTruthTest {
         server.saved(lib.filePath)
         noted("check ended")
         assertTrue(erred(1), "rust-analyzer no longer misreads the fixture: find another it misreads\n${server.notes()}")
+        // The save can end the check the load began before it compiled anything: the save's own is the one that says.
+        noted("refuted by the compiler")
         val checked = server.problems(lib.filePath).value
         assertTrue(!checked.errorOn(14), "refuted error shown: ${checked.joinToString { "${it.start}: ${it.message}" }}\n${server.notes()}")
 
@@ -96,7 +98,8 @@ class CompilerTruthTest {
         // Its own code edited (`None` typed again): the compiler has not read that, rust-analyzer's reading shows.
         server.changed(lib.filePath, TextChange(Place(15, 4), "None", "None"))
         assertTrue(erred(3), server.notes())
-        val retyped = server.problems(lib.filePath).value
+        // The reading is noted a moment before it is shown.
+        val retyped = withTimeoutOrNull(10_000) { server.problems(lib.filePath).first { it.errorOn(15) } }.orEmpty()
         assertTrue(retyped.errorOn(15), "rust-analyzer's reading of edited code not shown\n${server.notes()}")
         assertEquals(1, retyped.count { it.error }, retyped.joinToString { "${it.start}: ${it.message}" })
     }
