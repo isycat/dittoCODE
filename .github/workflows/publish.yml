@@ -1,23 +1,27 @@
 name: Publish
 
-# Publishes dittoCODE's modules (group com.isycat) to https://repo.isycat.com, as the editor-module host does.
+# Publishes dittoCODE's modules (group com.isycat), all or nothing, to https://repo.isycat.com.
 #
-# Automatic: push a tag release-<version> (release-1.2.0, release-1.2.0-rc1, release-1.3.0-SNAPSHOT).
+# Automatic:
+#   - push to dev             -> <version= of gradle.properties>-SNAPSHOT, over the last one
+#   - push tag release-<ver>  -> <ver>, whatever the file says
 # Manual: run the workflow with a version, optionally a commit, and public or private.
+# After a release, gradle.properties on dev is moved past it (the "next" job).
 #
 # The native IDE library (ditto-ide-native) is built on each system it runs on, then the one published jar carries all of them.
 
 on:
     push:
+        branches: [ dev ]
         tags:
-            - 'release-[0-9]+.[0-9]+.[0-9]+'
-            - 'release-[0-9]+.[0-9]+.[0-9]+[0-9A-Za-z]+'
-            - 'release-[0-9]+.[0-9]+.[0-9]+-SNAPSHOT'
-            - 'release-[0-9]+.[0-9]+.[0-9]+[0-9A-Za-z]+-SNAPSHOT'
+            - 'release-[0-9]+.[0-9]+.[0-9]+*'
+        paths-ignore:
+            - "**.md"
+            - "LICENSE"
     workflow_dispatch:
         inputs:
             version:
-                description: 'Version to publish (e.g. 1.0.0)'
+                description: 'Version to publish (e.g. 1.0.0 or 1.0.0-SNAPSHOT)'
                 required: true
                 type: string
             commit:
@@ -38,55 +42,122 @@ on:
                 type: boolean
                 default: false
 
+# A release is never cancelled or cut short. Snapshots go one at a time: while one publishes, only the newest push waits.
+concurrency:
+    group: publish-${{ github.ref_type == 'tag' && github.ref_name || inputs.version || 'snapshot' }}
+    cancel-in-progress: false
+
 jobs:
+    # Which systems' native IDE library has to be made. It is made only of the crate (ditto-ide-native) and the host's
+    # build logic (its version in the catalog, its plugin in settings.gradle.kts), and taken as built for those. This
+    # job takes the built ones from the cache on Linux, so an unchanged library waits for no Mac runner: an account has
+    # few of them, and waiting for two here held a snapshot back by half an hour (12-23).
+    cached:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        outputs:
+            missing: ${{ steps.missing.outputs.missing }}
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: ${{ inputs.commit || github.sha }}
+
+            - name: What the library is made of
+              id: key
+              env:
+                  SOURCES: ${{ hashFiles('ditto-ide-native/**', 'ditto-ide-quickjs/src/nativeInterop/quickjs/**', 'settings.gradle.kts') }}
+              run: echo "key=$(sed -n 's/^editor-module-host *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)-$SOURCES" >> "$GITHUB_OUTPUT"
+
+            - uses: actions/cache/restore@v4
+              id: linux
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ditto-ide-native-ubuntu-latest-${{ steps.key.outputs.key }}
+                  enableCrossOsArchive: true
+
+            - uses: actions/cache/restore@v4
+              id: windows
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ditto-ide-native-windows-latest-${{ steps.key.outputs.key }}
+                  enableCrossOsArchive: true
+
+            - uses: actions/cache/restore@v4
+              id: mac
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ditto-ide-native-macos-latest-${{ steps.key.outputs.key }}
+                  enableCrossOsArchive: true
+
+            - uses: actions/cache/restore@v4
+              id: intel
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ditto-ide-native-macos-15-intel-${{ steps.key.outputs.key }}
+                  enableCrossOsArchive: true
+
+            - name: The systems whose library is still to be made
+              id: missing
+              env:
+                  KEY: ${{ steps.key.outputs.key }}
+                  LINUX: ${{ steps.linux.outputs.cache-hit }}
+                  WINDOWS: ${{ steps.windows.outputs.cache-hit }}
+                  MAC: ${{ steps.mac.outputs.cache-hit }}
+                  INTEL: ${{ steps.intel.outputs.cache-hit }}
+              run: |
+                  python3 - <<'PY' >> "$GITHUB_OUTPUT"
+                  import json, os
+                  runners = {"ubuntu-latest": "LINUX", "windows-latest": "WINDOWS", "macos-latest": "MAC", "macos-15-intel": "INTEL"}
+                  missing = [{"runner": runner, "key": f"ditto-ide-native-{runner}-{os.environ['KEY']}"}
+                             for runner, hit in runners.items() if os.environ[hit] != "true"]
+                  print("missing=" + json.dumps(missing))
+                  PY
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: natives-cached
+                  path: ditto-ide-native/build/native
+                  if-no-files-found: ignore
+
     natives:
+        needs: cached
+        if: needs.cached.outputs.missing != '[]'
         strategy:
             matrix:
-                runner: [ ubuntu-latest, windows-latest, macos-latest, macos-15-intel ]
+                include: ${{ fromJSON(needs.cached.outputs.missing) }}
         runs-on: ${{ matrix.runner }}
         permissions:
             contents: read
         steps:
             - uses: actions/checkout@v4
               with:
-                  ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.commit || github.ref_name) || github.ref_name }}
-
-            # The library is made only of the crate (ditto-ide-native) and the host's build logic (its version in the
-            # catalog, its plugin in settings.gradle.kts): built once for those, then taken as built (an Intel Mac took 7
-            # of a publish's 21 minutes making it again, 12-11).
-            - name: The host's build logic the library is built with
-              id: host
-              shell: bash
-              run: echo "version=$(sed -n 's/^editor-module-host *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
-
-            - uses: actions/cache@v4
-              id: native
-              with:
-                  path: ditto-ide-native/build/native
-                  key: ditto-ide-native-${{ matrix.runner }}-${{ steps.host.outputs.version }}-${{ hashFiles('ditto-ide-native/**', 'settings.gradle.kts') }}
+                  ref: ${{ inputs.commit || github.sha }}
 
             - uses: actions/setup-java@v4
-              if: steps.native.outputs.cache-hit != 'true'
               with:
                   java-version: '21'
                   distribution: 'temurin'
 
-            # Where the library is made again (a new host, a changed crate): Gradle warm, and Cargo's builds of the
-            # crates it depends on kept (Cargo rebuilds what changed), as an Intel Mac took 8 minutes cold.
+            # Gradle warm, and Cargo's builds of the crates the library depends on kept (Cargo rebuilds what changed),
+            # as an Intel Mac took 8 minutes cold.
             - uses: gradle/actions/setup-gradle@v4
-              if: steps.native.outputs.cache-hit != 'true'
               with:
                   cache-read-only: false
 
             - uses: actions/cache@v4
-              if: steps.native.outputs.cache-hit != 'true'
               with:
                   path: ditto-ide-native/build/cargo
                   key: ditto-ide-native-cargo-${{ matrix.runner }}-${{ hashFiles('ditto-ide-native/src/native/Cargo.lock', 'ditto-ide-native/src/native/rust-toolchain.toml') }}
 
             - name: Native IDE library
-              if: steps.native.outputs.cache-hit != 'true'
               run: ./gradlew :ditto-ide-native:nativeLibrary
+
+            - uses: actions/cache/save@v4
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ${{ matrix.key }}
+                  enableCrossOsArchive: true
 
             - uses: actions/upload-artifact@v4
               with:
@@ -96,17 +167,19 @@ jobs:
     # On macOS: ditto-ide, ditto-ide-textmate and ditto-ide-oniguruma have a macosArm64 target (Kotlin/Native cinterop) that only a Mac
     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
     publish:
-        needs: natives
+        needs: [ cached, natives ]
+        # natives is skipped where every library was cached.
+        if: ${{ !cancelled() && needs.cached.result == 'success' && (needs.natives.result == 'success' || needs.natives.result == 'skipped') }}
         runs-on: macos-latest
-        # Tests are not run again here: the commit must already have passed Build (build.yml), which runs
-        # `build integrationTest`, the same tests the publish ran a second time (8 of its 30 minutes, 12-11).
+        # Tests are not run here: Build (build.yml) runs them on the same push.
         permissions:
             contents: read
-            actions: read
+        outputs:
+            version: ${{ steps.version.outputs.version }}
         steps:
             - uses: actions/checkout@v4
               with:
-                  ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.commit || github.ref_name) || github.ref_name }}
+                  ref: ${{ inputs.commit || github.sha }}
 
             - uses: actions/setup-java@v4
               with:
@@ -132,36 +205,38 @@ jobs:
                   path: natives
                   merge-multiple: true
 
-            - name: Build passed on this commit
-              env:
-                  GH_TOKEN: ${{ github.token }}
+            - name: Every system's native IDE library is here
               run: |
-                  SHA=$(git rev-parse HEAD)
-                  # By each run's conclusion: the API's status=success filter missed a passed run (dittoCODE 7533e07, 12-11).
-                  PASSED=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$SHA&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
-                  if [ "$PASSED" = "0" ]; then
-                    echo "::error::Build (build.yml) has not passed on $SHA; publish only a commit it passed on"
-                    exit 1
-                  fi
-                  echo "Build passed on $SHA"
+                  find natives -type f
+                  test "$(find natives -type f | wc -l)" -ge 4
+
+            - name: The publish's checks hold (scripts/test_publication_check.py)
+              run: python3 scripts/test_publication_check.py
 
             # All or nothing: every artifact of every target is built and checked in a local stage before the first byte is
             # uploaded, and the repository is checked after it. A version the repository has half of cannot be published
             # again (it refuses a second upload), so nothing may reach it that is not whole.
             - name: Version and visibility
+              id: version
               env:
-                  RAW_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
-                  VISIBILITY: ${{ github.event_name == 'workflow_dispatch' && inputs.visibility || 'public' }}
+                  RAW_VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || '' }}
+                  VISIBILITY: ${{ inputs.visibility || 'public' }}
               run: |
-                  # Strip 'release-' prefix if present
-                  echo "VERSION=${RAW_VERSION#release-}" >> "$GITHUB_ENV"
                   if [ "$VISIBILITY" = "private" ]; then
-                    echo "REPO=IsycatPrivate" >> "$GITHUB_ENV"
-                    echo "REPO_URL=https://repo.isycat.com/private" >> "$GITHUB_ENV"
+                    REPO_URL=https://repo.isycat.com/private
                   else
-                    echo "REPO=Isycat" >> "$GITHUB_ENV"
-                    echo "REPO_URL=https://repo.isycat.com" >> "$GITHUB_ENV"
+                    REPO_URL=https://repo.isycat.com
                   fi
+                  # A tag or a typed version decides it; a push to dev is the snapshot of gradle.properties' version.
+                  if [ -n "$RAW_VERSION" ]; then
+                    VERSION=${RAW_VERSION#release-}
+                  else
+                    VERSION=$(python3 scripts/publication-check.py snapshot gradle.properties "$REPO_URL")
+                  fi
+                  echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+                  echo "REPO_URL=$REPO_URL" >> "$GITHUB_ENV"
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+                  echo "Publishing $VERSION to $REPO_URL"
 
             - name: Build every artifact into the stage, nothing uploaded
               run: |
@@ -177,7 +252,7 @@ jobs:
                   fi
                   python3 scripts/publication-check.py expected scripts/published-artifacts.txt build/publication-manifest.txt
                   python3 scripts/publication-check.py stage build/publication-manifest.txt build/stage
-                  python3 scripts/publication-check.py absent build/publication-manifest.txt "$REPO_URL"
+                  python3 scripts/publication-check.py absent build/publication-manifest.txt build/stage "$REPO_URL"
                   python3 scripts/publication-check.py keeps build/publication-manifest.txt build/stage "$REPO_URL" scripts/allowed-losses.txt
 
             - name: A program taking the staged modules, their test fixtures, sources and JDK parameter names, compiles against them
@@ -186,7 +261,7 @@ jobs:
             # The stage itself goes up, the bytes the checks passed, 32 files at a time: Gradle's own upload built the
             # publications again and sent them one request after another (3 to 4 minutes, 12-11).
             - name: Upload the checked stage
-              if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+              if: ${{ !inputs.dry_run }}
               env:
                   ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
               run: |
@@ -194,7 +269,37 @@ jobs:
                   python3 scripts/publication-check.py upload build/publication-manifest.txt build/stage "$REPO_URL"
 
             - name: Check the repository serves every artifact at the version, as staged
-              if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+              if: ${{ !inputs.dry_run }}
               env:
                   ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
               run: python3 scripts/publication-check.py remote build/publication-manifest.txt build/stage "$REPO_URL"
+
+    # After a release, the file that numbers the snapshots moves past it. A push made with the workflow's own token starts
+    # no workflow, so the next push to dev publishes the first snapshot of the new number.
+    next:
+        needs: publish
+        if: ${{ !cancelled() && needs.publish.result == 'success' && !inputs.dry_run && !endsWith(needs.publish.outputs.version, '-SNAPSHOT') }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: dev
+
+            - name: Move gradle.properties past the release
+              env:
+                  RELEASED: ${{ needs.publish.outputs.version }}
+              run: |
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  for attempt in 1 2 3 4; do
+                    git fetch -q origin dev && git reset -q --hard origin/dev
+                    python3 scripts/publication-check.py next gradle.properties "$RELEASED"
+                    if git diff --quiet; then exit 0; fi
+                    git commit -qam "chore(version): the next snapshots follow $RELEASED"
+                    if git push -q origin HEAD:dev; then exit 0; fi
+                    sleep $((attempt * 5))
+                  done
+                  echo "::error::gradle.properties on dev could not be moved past $RELEASED: change version= by hand"
+                  exit 1
