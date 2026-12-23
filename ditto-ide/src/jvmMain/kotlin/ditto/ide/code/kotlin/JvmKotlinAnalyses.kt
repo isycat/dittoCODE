@@ -30,8 +30,8 @@ class JvmKotlinAnalyses : KotlinAnalyses {
 
     override suspend fun occurrences(document: Long, text: String, offset: Int) = KotlinColouring.occurrences(document, text, offset)
 
-    override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?) =
-        KotlinColouring.usageCounts(Path.of(file), text, sourceDirectory?.let(Path::of), open.paths(), within)
+    override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?, quick: Boolean) =
+        KotlinColouring.usageCounts(Path.of(file), text, sourceDirectory?.let(Path::of), open.paths(), within, quick)
 
     override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
         KotlinColouring.uses(Path.of(file), text, offset, sourceDirectory?.let(Path::of), open.paths(), exact, conventions)?.named()

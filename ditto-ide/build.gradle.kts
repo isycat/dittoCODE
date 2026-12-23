@@ -324,6 +324,10 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 // one thread at about one core (12-02: 178 s of processor time in 277 s).
 tasks.named<Test>("jvmTest") {
     useJUnitPlatform()
+    // The library a page's Kotlin is analysed with (K2SessionTest).
+    val wasmStdlib: FileCollection = browserStdlib
+    inputs.files(wasmStdlib).withPropertyName("wasmStdlib").withNormalizer(ClasspathNormalizer::class.java)
+    doFirst { systemProperty("ditto.ide.wasmStdlib", wasmStdlib.singleFile.absolutePath) }
     // UnicodeTablesTest reads Java's canonical combining classes, which java.base keeps to itself.
     jvmArgs("--add-exports=java.base/jdk.internal.icu.lang=ALL-UNNAMED")
 }

@@ -2,12 +2,20 @@ package ditto.ide.markdown
 
 import toolkit.files.filePath
 import ditto.ide.code.OffScreenScene
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import ditto.ide.code.CodeScene
 import ditto.ide.code.CodeTheme
+import ditto.ide.code.Themes
 import ditto.ide.code.VsCodeThemes
 import ditto.ide.textmate.TextMateWarmup
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.readText
@@ -52,5 +60,43 @@ class MarkdownViewTest {
             file.parent.createDirectories()
             file.writeBytes(render(green, name, width = size.first, height = size.second).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
+    }
+
+    /** A code block of one line is as tall as its copy button needs, also once its text alone was laid out again: under another theme. */
+    @Test
+    fun whatFollowsShortCodeStaysInPlaceOnceItsTextIsLaidOutAgain() {
+        val code = "```json\n{ \"oak\": 12 }\n```\n\n"
+        val blocks = topBlocks(Markdown.parse(code + code + "---\n\nThe end.\n"))
+        val green = VsCodeThemes.fromSettings(Fixtures.editor.resolve("themes/green.vscode-settings.jsonc").readText(), "green", "test", install = null)
+        fun drawn(vararg themes: CodeTheme): ByteArray {
+            var theme by mutableStateOf(themes.first())
+            var starts by mutableStateOf(BlockStarts())
+            val scene = OffScreenScene(400, 300, 1f) {
+                val context = remember(theme) { RenderContext(MarkdownLook.of(theme), theme, null, {}) }
+                Column {
+                    blocks.forEachIndexed { index, block ->
+                        TopBlock(index, starts, context.gapAbove(blocks.getOrNull(index - 1), block), 0f) { exact -> Block(block, context, Nest(), exact) }
+                    }
+                }
+            }
+            try {
+                var time = 0L
+                for (next in themes) {
+                    theme = next
+                    scene.render(++time * 16_666_667L)
+                    TextMateWarmup.settle()
+                    repeat(3) { scene.render(++time * 16_666_667L) }
+                }
+                // The blocks are placed again, from the heights they told; once for each, as any may be the first.
+                for (block in blocks) {
+                    starts = BlockStarts().also { it.at += starts.at }
+                    scene.render(++time * 16_666_667L)
+                }
+                return Bitmap.makeFromImage(scene.render(++time * 16_666_667L)).readPixels()!!
+            } finally {
+                scene.close()
+            }
+        }
+        assertArrayEquals(drawn(Themes.DITTO_DARK), drawn(green, Themes.DITTO_DARK))
     }
 }

@@ -67,6 +67,9 @@ object Themes {
         )
     }
 
+    /** The theme code shows in while the one chosen is being read: ditto Dark's surfaces, its text plain ([CodeEditor.colourFor]). */
+    val AWAITED: CodeTheme = CodeTheme("", dark = true, DITTO_DARK.palette, mapOf(DefaultKeys.TEXT.name to DITTO_DARK.style(DefaultKeys.TEXT)))
+
     /** Every theme the IDE brings, its own first. */
     val builtIn: List<CodeTheme> = listOf(DITTO_DARK)
 }

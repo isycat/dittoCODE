@@ -30,18 +30,23 @@ server.listen(0, "127.0.0.1", async () => {
         page.on("pageerror", e => console.error(e))
         await page.goto("http://127.0.0.1:" + server.address().port)
         const api = "package p\nfun twice(x: Int) = x * 2"
-        async function check(text) {
+        async function ask(what, text, ...numbers) {
             const start = Date.now()
-            const response = await page.evaluate(files => globalThis.dittoK2Check(JSON.stringify(files)), [api, text])
-            console.log(Date.now() - start, "ms", response.slice(0, 300))
+            const response = await page.evaluate(request => globalThis.dittoK2(request),
+                JSON.stringify([what, [["Api.kt", api], ["Use.kt", text]], ...numbers]))
+            console.log(what, Date.now() - start, "ms", response.slice(0, 300))
             return JSON.parse(response)
         }
+        const check = text => ask("check", text)
         const use = "package p\n// 🌳\nval n: Int = twice(missing)"
         const found = await check(use)
         assert.deepEqual(found.map(d => d.slice(0, 5)), [[1, "UNRESOLVED_REFERENCE", true, use.indexOf("missing"), use.indexOf("missing") + 7]])
         assert.deepEqual(await check(use.replace("missing", "2")), [])
         assert.equal((await check(use.replace("missing", "true")))[0][1], "ARGUMENT_TYPE_MISMATCH")
         assert.ok((await check("package p\nfun incomplete(")).some(d => d[1] === "SYNTAX"))
+        const list = "package p\nval all = listOf(twice(1)).fi"
+        assert.ok((await ask("complete", list, 1, list.length - 2, list.length)).some(o => o[0] === "filter" && o[3] === "filter {  }"))
+        assert.match((await ask("describe", list, 1, list.indexOf("twice")))[0], /^fun twice\(x: Int\)/)
     } catch (error) {
         console.error(error)
         process.exitCode = 1

@@ -43,15 +43,20 @@ object CodeThemes {
     /** The theme chosen, as it came. */
     private var chosen: CodeTheme by mutableStateOf(Themes.DITTO_DARK)
 
+    /** Whether the theme kept from before has been read, so [chosen] is it. */
+    private var known: Boolean by mutableStateOf(false)
+
     // The chosen theme on the IDE's background, made once for each theme chosen.
     private var onOwnBackground: Pair<CodeTheme, CodeTheme>? = null
 
     /**
      * The theme code is drawn in now: the one chosen, on its own background where [themeBackground] says so, else on
-     * the IDE's (the code background of the IDE's own theme), so the code sits in the editor as its panels do.
+     * the IDE's (the code background of the IDE's own theme), so the code sits in the editor as its panels do. While
+     * the kept choice is being read, [Themes.AWAITED], in which code shows plain, never in the colours of another theme.
      */
     val current: CodeTheme
         get() {
+            if (loaded && !known) return Themes.AWAITED
             val theme = chosen
             if (themeBackground) return theme
             onOwnBackground?.takeIf { it.first === theme }?.let { return it.second }
@@ -103,11 +108,11 @@ object CodeThemes {
     private var lastFound = 0L
 
     /**
-     * At editor start: loads the saved theme choice (GitHub Dark Default if none), finds its font's faces and prepares
-     * every language's colouring under it before publishing it, so the first code editor is already coloured, then
-     * lists the available themes. If the theme cannot be loaded, code shows in ditto Dark. The languages in [first] (those of
-     * the files the program opens with) are made ready before the theme is published and the rest after, so those files
-     * show in it without waiting on every other language's grammar.
+     * At editor start: loads the saved theme choice (GitHub Dark Default if none), finds its font's faces, publishes it,
+     * then prepares every language's colouring under it and lists the available themes. If the theme cannot be loaded, code
+     * shows in ditto Dark. The languages in [first] (those of the files the program opens with) are made ready before the
+     * theme is published, and the rest after, one at a time, so the language of a file opened meanwhile comes next: until
+     * its language is ready, code shows plain.
      */
     fun ensureLoaded(first: Collection<Language> = emptyList()) {
         if (loaded) return
@@ -136,9 +141,11 @@ object CodeThemes {
         // Its font's faces found before the first view asks for them, off AWT's event thread (CodeFaces.find).
         runCatching { CodeFaces.find(withChosenFamily(theme?.font ?: DEFAULT_FONT).families) }
         if (theme != null) {
-            if (first.isEmpty()) colourReady(theme) else colourReady(theme, first)
-            publish { chosen = theme; currentId = id }
-            if (first.isNotEmpty()) colourReady(theme, Language.all - first.toSet(), settle = false)
+            if (first.isNotEmpty()) colourReady(theme, first)
+            publish { chosen = theme; currentId = id; known = true }
+            for (language in Language.all - first.toSet()) colourReady(theme, listOf(language))
+        } else {
+            publish { known = true }
         }
         look()
     }
@@ -167,10 +174,10 @@ object CodeThemes {
      * Makes every language's colouring under [theme] ready, its grammars read and compiled ([TextMateWarmup]), so a code
      * editor shows in it coloured from its first frame, never plain or in the theme before.
      */
-    private fun colourReady(theme: CodeTheme, languages: Collection<Language> = Language.all, settle: Boolean = true) {
+    private fun colourReady(theme: CodeTheme, languages: Collection<Language> = Language.all) {
         val textMate = theme.textMate
         for (language in languages) if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.readyLexer()
-        if (settle) TextMateWarmup.settle()
+        TextMateWarmup.settle()
     }
 
     /** Looks for the themes to choose among again, where the last look was a while ago; [found] changes once it has. */

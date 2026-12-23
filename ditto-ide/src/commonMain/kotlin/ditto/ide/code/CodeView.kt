@@ -46,6 +46,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isAltPressed as pointerAlt
 import androidx.compose.ui.input.pointer.isCtrlPressed as pointerCtrl
@@ -56,6 +57,7 @@ import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed as pointerShift
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import toolkit.ui.middleButtonAutoScroll
 import toolkit.ui.windowPlace
 import androidx.compose.ui.platform.LocalDensity
@@ -308,6 +310,9 @@ fun CodeView(
         // Here, in the layout that makes the focus node, not outside it: an effect of the composition around runs
         // before this layout has made the node, and the request is lost.
         LaunchedEffect(takeKeys) { if (takeKeys > 0) focusRequester.requestFocus() }
+        // The on-screen keyboard takes the view's lower part as it opens: the caret tapped there stays in sight.
+        val height = state.viewHeight
+        LaunchedEffect(height) { state.heightChanged(height, keepCaret = focused) }
         Box(
             Modifier.fillMaxSize()
                 .onGloballyPositioned { coords -> viewOriginInRoot = coords.positionInRoot() }
@@ -545,6 +550,12 @@ private const val SEMANTIC_LINES = 2000
 
 /** The most characters screen readers and tests are given at once, round the caret. */
 private const val SEMANTIC_CHARS = 200_000
+
+/** A finger lifted this long after it last moved had come to rest: nothing is flung. */
+private const val TOUCH_REST_MILLIS = 40L
+
+/** How a flung text slows: its speed falls to 1/e in a fifth of a second. */
+private const val FLING_FRICTION = 5f
 
 /** The IDE's own code font: the editor's monospaced one at 12 points, lines 16 high. */
 val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 12f, 16f, lineHeightPixels = true)
@@ -1103,6 +1114,24 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         else if (x + faces.cell * 2 > editor.scrollX + width) editor.scrollX = x + faces.cell * 4 - width
     }
 
+    /** Whether the caret drawn at [caret] is in sight, neither scrolled off nor under the line numbers, so that its handle shows. */
+    fun handleShown(caret: Rect): Boolean = caret.bottom >= 0f && caret.top <= viewHeight && caret.left >= gutterWidth - density && caret.left <= viewWidth
+
+    /** The height last given to [heightChanged]. */
+    private var heightBefore = 0f
+
+    /** Whether the view was last pressed with a finger. */
+    private var touched = false
+
+    /** The view is [height] high now: less, under a finger, the caret in sight before is again where [keepCaret]. */
+    fun heightChanged(height: Float, keepCaret: Boolean) {
+        val before = heightBefore
+        heightBefore = height
+        if (!keepCaret || !touched || height >= before) return
+        val caret = caretRect(editor.primary.caret)
+        if (caret.top >= 0f && caret.bottom <= before) revealPrimary()
+    }
+
     // Pointing.
 
     suspend fun pointer(scope: androidx.compose.ui.input.pointer.PointerInputScope, focus: FocusRequester, onGoTo: ((Place) -> Unit)?) = coroutineScope {
@@ -1111,10 +1140,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         var flingJob: Job? = null
         var touchDownPoint = Offset.Zero
         var touchLastPoint = Offset.Zero
-        var touchLastTime = 0L
         var touchScrolling = false
-        var touchVx = 0f
-        var touchVy = 0f
+        val touchVelocity = VelocityTracker()
+        var touchMoved = 0L
         // 0 = none, 1 = long-press word select, 2 = long-press hold-drag caret
         var touchLongPressMode = 0
         var touchLongPressAnchor: Pair<Place, Place>? = null
@@ -1123,6 +1151,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         var lastTouchTapTime = 0L
         var lastTouchTapPoint = Offset.Zero
         var touchInGutterOrBar = false
+        // The finger followed: the first down. Others down beside it change nothing.
+        var touchFinger: PointerId? = null
 
         fun updateLoupeAt(place: Place) {
             val rect = caretRect(place)
@@ -1166,8 +1196,19 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         }
         while (true) {
             val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull() ?: continue
+            val followed = event.changes.firstOrNull { it.id == touchFinger }
+            if (followed != null && event.changes.size > 1 && (event.type == PointerEventType.Press || event.type == PointerEventType.Release && followed.pressed)) {
+                longPressJob?.cancel()
+                longPressJob = null
+                event.changes.forEach { it.consume() }
+                continue
+            }
+            val change = followed ?: event.changes.firstOrNull { it.pressed && !it.previousPressed } ?: event.changes.firstOrNull() ?: continue
             if (change.type == PointerType.Touch) {
+                // A finger that stayed down after the one followed was lifted.
+                if (event.type != PointerEventType.Press && touchFinger != null && followed == null) continue
+                if (event.type == PointerEventType.Press) touchFinger = change.id
+                touched = true
                 val point = change.position
                 val now = change.uptimeMillis
                 val slop = 10f * density
@@ -1182,10 +1223,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         editor.lastAction = null
                         touchDownPoint = point
                         touchLastPoint = point
-                        touchLastTime = now
+                        touchVelocity.resetTracking()
+                        touchVelocity.addPosition(now, point)
                         touchScrolling = false
-                        touchVx = 0f
-                        touchVy = 0f
                         touchLongPressMode = 0
                         touchLongPressAnchor = null
                         touchHandleAnchor = null
@@ -1193,7 +1233,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         touchInGutterOrBar = false
 
                         // Hit-test active teardrop handles first so dragging them never scrolls.
-                        val hit = if (showSelectionHandles) CodeTouchUi.hitHandle(point, editor.primary, ::caretRect, density) else null
+                        val hit = if (showSelectionHandles) CodeTouchUi.hitHandle(point, editor.primary, ::caretRect, density, ::handleShown) else null
                         if (hit != null) {
                             focus.requestFocus()
                             activeHandle = hit
@@ -1266,6 +1306,11 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     }
                     PointerEventType.Move -> {
                         if (!change.pressed || touchInGutterOrBar) continue
+                        // Another finger's move says this one's place again, at that time.
+                        if (point != change.previousPosition) {
+                            touchVelocity.addPosition(now, point)
+                            touchMoved = now
+                        }
                         val handle = activeHandle
                         if (handle != null) {
                             if ((point - touchDownPoint).getDistance() > 4f * density) touchHandleMoved = true
@@ -1322,15 +1367,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         if (touchScrolling) {
                             val dx = point.x - touchLastPoint.x
                             val dy = point.y - touchLastPoint.y
-                            val dt = max(1L, now - touchLastTime).toFloat()
                             scrollBy(-dx, -dy)
-                            // Exponentially smoothed velocity (px / 16ms frame) for smooth release fling.
-                            val fx = (-dx / dt) * 16f
-                            val fy = (-dy / dt) * 16f
-                            touchVx = touchVx * 0.55f + fx * 0.45f
-                            touchVy = touchVy * 0.55f + fy * 0.45f
                             touchLastPoint = point
-                            touchLastTime = now
                             change.consume()
                         }
                     }
@@ -1361,19 +1399,26 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         }
                         if (touchScrolling) {
                             touchScrolling = false
-                            var vx = touchVx
-                            var vy = touchVy
-                            if (kotlin.math.abs(vx) > 1.2f || kotlin.math.abs(vy) > 1.2f) {
+                            val speed = if (now - touchMoved > TOUCH_REST_MILLIS) androidx.compose.ui.unit.Velocity.Zero else touchVelocity.calculateVelocity()
+                            // In pixels a second.
+                            var vx = -speed.x
+                            var vy = -speed.y
+                            if (kotlin.math.abs(vx) > 72f || kotlin.math.abs(vy) > 72f) {
                                 flingJob = touchScope.launch {
-                                    while (isActive && (kotlin.math.abs(vx) > 0.5f || kotlin.math.abs(vy) > 0.5f)) {
-                                        withFrameNanos { }
+                                    var last = withFrameNanos { it }
+                                    while (isActive && (kotlin.math.abs(vx) > 30f || kotlin.math.abs(vy) > 30f)) {
+                                        // As fast and as far whatever the screen's rate.
+                                        val frame = withFrameNanos { it }
+                                        val seconds = (frame - last) / 1e9f
+                                        last = frame
                                         val beforeX = editor.scrollX
                                         val beforeY = editor.scrollY
-                                        scrollBy(vx, vy)
+                                        scrollBy(vx * seconds, vy * seconds)
                                         if (editor.scrollX == beforeX) vx = 0f
                                         if (editor.scrollY == beforeY) vy = 0f
-                                        vx *= 0.92f
-                                        vy *= 0.92f
+                                        val kept = kotlin.math.exp(-FLING_FRICTION * seconds)
+                                        vx *= kept
+                                        vy *= kept
                                     }
                                 }
                             }
@@ -1419,6 +1464,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 }
                 continue
             }
+            touched = false
             when (event.type) {
                 PointerEventType.Scroll -> {
                     dismissTouchUi()
@@ -1872,22 +1918,22 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             skia.restore()
             drawGutter(skia, rows, firstRow, lastRow, scrollY, caretLines, marksByLine, palette, focused)
             drawScrollbar(skia, rows, palette)
-            // Mobile touch teardrop handles (drawn unclipped over code/gutter edge for clear grabbing).
+            // Mobile touch teardrop handles (drawn unclipped over code/gutter edge for clear grabbing), of places in sight.
             if (showSelectionHandles && focused) {
                 val primary = editor.primary
                 val handleColour = palette.caret
                 if (primary.empty) {
                     val rect = caretRect(primary.caret)
-                    if (rect.bottom >= 0f && rect.top <= size.height) {
+                    if (handleShown(rect)) {
                         CodeTouchUi.drawHandle(skia, paint, strokePaint, TouchHandle.CARET, rect.left + density, rect.bottom, density, handleColour)
                     }
                 } else {
                     val sRect = caretRect(primary.start)
-                    if (sRect.bottom >= 0f && sRect.top <= size.height) {
+                    if (handleShown(sRect)) {
                         CodeTouchUi.drawHandle(skia, paint, strokePaint, TouchHandle.START, sRect.left, sRect.bottom, density, handleColour)
                     }
                     val eRect = caretRect(primary.end)
-                    if (eRect.bottom >= 0f && eRect.top <= size.height) {
+                    if (handleShown(eRect)) {
                         CodeTouchUi.drawHandle(skia, paint, strokePaint, TouchHandle.END, eRect.left, eRect.bottom, density, handleColour)
                     }
                 }

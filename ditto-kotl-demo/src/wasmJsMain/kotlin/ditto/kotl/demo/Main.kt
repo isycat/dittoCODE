@@ -4,6 +4,7 @@ package ditto.kotl.demo
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.ComposeViewport
+import ditto.ide.CodeIntelligence
 import ditto.ide.EmbeddedCodeView
 import ditto.ide.LanguageModule
 import ditto.ide.WasmBundled
@@ -51,13 +54,17 @@ import ditto.ide.code.CodeTheme
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.JetBrainsSchemes
 import ditto.ide.code.Themes
+import ditto.ide.code.kotlin.K2Diagnostics
+import ditto.ide.code.kotlin.K2Source
 import ditto.ide.code.kotlin.KotlIntelligence
+import ditto.ide.code.kotlin.standaloneK2
 import ditto.ide.code.languages.KotlinLanguage
 import ditto.ide.modules.KotlinModule
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.await
 import kotlin.js.js
+import kotlin.time.TimeSource
 import org.khronos.webgl.ArrayBuffer
 import org.khronos.webgl.Int8Array
 import org.khronos.webgl.get
@@ -93,6 +100,48 @@ private val THEME_FILES = listOf(
     "schemes/MarkdownDefault.xml",
     "schemes/RustDarcula.xml",
 )
+
+private const val KOTLIN_FILE = "Main.kt"
+
+/** What [KOTLIN_FILE] opens with: one mistake for the compiler to find, and names to complete and rest on. */
+private const val KOTLIN_CODE = """// Real Kotlin, checked by the K2 compiler running inside this page.
+sealed interface Shape {
+    data class Circle(val radius: Double) : Shape
+    data class Box(val width: Double, val height: Double) : Shape
+}
+
+fun area(shape: Shape): Double = when (shape) {
+    is Shape.Circle -> 3.14159 * shape.radius * shape.radius
+    is Shape.Box -> shape.width * shape.height
+}
+
+fun main() {
+    val shapes = listOf(Shape.Circle(1.5), Shape.Box(2.0, 4.0))
+    val total = shapes.sumOf { area(it) }
+    println("Total: ${'$'}total")
+
+    // Wrong on purpose: rest the pointer on it, then fix it.
+    val largest: String = shapes.maxOf { area(it) }
+    println(largest)
+}
+"""
+
+/** The compiler's own offers and hover are all this file has: nothing stands in while it starts. */
+private object UntilK2Starts : CodeIntelligence
+
+/** How the compiler is doing, in a few words. Its first check is the editor's own, which it then answers at once. */
+@Composable
+private fun k2Status(k2: K2Diagnostics): String = produceState("Loading K2, 130 MB once") {
+    val started = TimeSource.Monotonic.markNow()
+    value = try {
+        k2.check(listOf(K2Source(KOTLIN_FILE, KOTLIN_CODE)))
+        "K2 is ready, started in ${started.elapsedNow().inWholeMilliseconds / 100 / 10.0} s"
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        "K2 did not start: ${failure.message?.lineSequence()?.firstOrNull()}"
+    }
+}.value
 
 private suspend fun fetchBytes(url: String): ByteArray? = runCatching {
     val response: Response = window.fetch(url).await()
@@ -165,9 +214,18 @@ private fun KotlPlayground(theme: CodeTheme) {
         CodeEditor(KotlRunner.DEFAULT_CODE, KotlinLanguage)
     }
     val intelligence = remember { KotlIntelligence("hello.kotl") }
+    // On a page that brings the compiler (scripts/site.py), a Kotlin file beside the script, and first.
+    val k2 = remember { standaloneK2() }
+    val kotlin = remember(resetKey) { CodeEditor(KOTLIN_CODE, KotlinLanguage) }
+    val kotlinIntelligence = remember { k2?.forEditor(KOTLIN_FILE, UntilK2Starts) }
+    var showsKotlin by remember { mutableStateOf(k2 != null) }
+    val status = if (k2 != null) k2Status(k2) else ""
     val focusManager = LocalFocusManager.current
     DisposableEffect(editor) {
-        onDispose { editor.close() }
+        onDispose {
+            editor.close()
+            kotlin.close()
+        }
     }
 
     var result by remember { mutableStateOf<KotlRunResult?>(null) }
@@ -197,25 +255,20 @@ private fun KotlPlayground(theme: CodeTheme) {
                     .padding(horizontal = if (compact) 8.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // File pill
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(codeBg)
-                        .border(1.dp, colors.border, RoundedCornerShape(6.dp))
-                        .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(colors.accent))
+                if (k2 != null) {
+                    FilePill(KOTLIN_FILE, showsKotlin, codeBg, compact) { showsKotlin = true }
                     Spacer(Modifier.width(6.dp))
-                    Label("hello.kotl", style = Theme.type.small, color = colors.text)
                 }
-                if (!veryCompact) {
+                FilePill("hello.kotl", !showsKotlin, codeBg, compact) { showsKotlin = false }
+                if (!veryCompact && (k2 == null || !compact)) {
                     Spacer(Modifier.width(8.dp))
                     Label("dittoCODE", style = Theme.type.small, color = colors.textMuted)
                 }
                 Spacer(Modifier.weight(1f))
-                if (!compact) {
+                if (showsKotlin) {
+                    Label(status, style = Theme.type.small, color = colors.textMuted)
+                    Spacer(Modifier.width(10.dp))
+                } else if (!compact) {
                     Label("Ctrl+Space · Ctrl+Enter", style = Theme.type.small, color = colors.textMuted)
                     Spacer(Modifier.width(10.dp))
                 }
@@ -225,9 +278,11 @@ private fun KotlPlayground(theme: CodeTheme) {
                     runCount = 0
                     resetKey++
                 }
-                Spacer(Modifier.width(6.dp))
-                Button("Run", primary = true) {
-                    execute()
+                if (!showsKotlin) {
+                    Spacer(Modifier.width(6.dp))
+                    Button("Run", primary = true) {
+                        execute()
+                    }
                 }
             }
 
@@ -240,7 +295,13 @@ private fun KotlPlayground(theme: CodeTheme) {
                     .weight(0.62f)
                     .background(codeBg),
             ) {
-                EmbeddedCodeView(
+                if (showsKotlin) EmbeddedCodeView(
+                    editor = kotlin,
+                    theme = theme,
+                    modifier = Modifier.fillMaxSize(),
+                    font = editorFont,
+                    intelligence = kotlinIntelligence,
+                ) else EmbeddedCodeView(
                     editor = editor,
                     theme = theme,
                     modifier = Modifier.fillMaxSize(),
@@ -260,6 +321,8 @@ private fun KotlPlayground(theme: CodeTheme) {
                 )
             }
 
+            // The compiler checks Kotlin here and runs none of it: only the script has a console.
+            if (showsKotlin) return@Column
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
 
             // Console output pane
@@ -342,5 +405,24 @@ private fun KotlPlayground(theme: CodeTheme) {
                 }
             }
         }
+    }
+}
+
+/** A file's name in the top bar; the one shown is lit. */
+@Composable
+private fun FilePill(name: String, shown: Boolean, background: Color, compact: Boolean, show: () -> Unit) {
+    val colors = Theme.colors
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (shown) background else colors.header)
+            .border(1.dp, colors.border, RoundedCornerShape(6.dp))
+            .clickable(onClick = show)
+            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(if (shown) colors.accent else colors.border))
+        Spacer(Modifier.width(6.dp))
+        Label(name, style = Theme.type.small, color = if (shown) colors.text else colors.textMuted)
     }
 }

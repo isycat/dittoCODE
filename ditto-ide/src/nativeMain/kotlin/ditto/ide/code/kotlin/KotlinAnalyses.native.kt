@@ -63,8 +63,8 @@ private object LazyKotlinAnalyses : KotlinAnalyses {
     override suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrence>? =
         resolve().occurrences(document, text, offset)
 
-    override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?): List<KotlinUsageCount>? =
-        resolve().usageCounts(file, text, sourceDirectory, open, within)
+    override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?, quick: Boolean): List<KotlinUsageCount>? =
+        resolve().usageCounts(file, text, sourceDirectory, open, within, quick)
 
     override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean): KotlinUses? =
         resolve().uses(file, text, offset, sourceDirectory, open, exact, conventions)

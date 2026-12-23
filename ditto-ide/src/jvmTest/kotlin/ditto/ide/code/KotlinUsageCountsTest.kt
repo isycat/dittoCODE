@@ -401,4 +401,21 @@ class KotlinUsageCountsTest {
             directory.toFile().deleteRecursively()
         }
     }
+
+    /** What few files name is counted first, without what many do: that takes the longest. */
+    @Test
+    fun whatFewFilesNameIsCountedFirst() = module { sources ->
+        val text = "package game\n\nclass Rare(val often: Int)\n"
+        val file = Files.writeString(sources.resolve("Rare.kt"), text)
+        for (i in 0..64) Files.writeString(sources.resolve("Of$i.kt"), "package game\n\nfun of$i(often: Int) = often\n")
+        Files.writeString(sources.resolve("Use.kt"), "package game\n\nval used = Rare(1).often\n")
+        fun counts(quick: Boolean): Map<String, Int> {
+            var counted: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+            while (counted == null) counted = runBlocking { KotlinColouring.usageCounts(file, text, sources, emptyMap(), text.indices, quick) }
+            return counted.associate { text.substring(it.name).takeWhile(Char::isLetter) to it.count }
+        }
+        val all = counts(quick = false)
+        assertEquals(1, all["Rare"])
+        assertEquals(all - "often", counts(quick = true))
+    }
 }

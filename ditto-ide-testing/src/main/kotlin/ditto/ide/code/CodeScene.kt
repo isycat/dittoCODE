@@ -180,6 +180,17 @@ class CodeScene(
         onUi { scene.sendPointerEvent(PointerEventType.Move, Offset(x, y), keyboardModifiers = androidx.compose.ui.input.pointer.PointerKeyboardModifiers(isCtrlPressed = ctrl)) }
     }
 
+    /** What [type] says of fingers on the view: each its place in the view's pixels and whether it is down, in one order throughout. */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
+    fun touch(type: PointerEventType, vararg fingers: Pair<Offset, Boolean>) {
+        val pointers = fingers.mapIndexed { i, (place, down) ->
+            androidx.compose.ui.scene.ComposeScenePointer(
+                androidx.compose.ui.input.pointer.PointerId(i + 1L), place, down, androidx.compose.ui.input.pointer.PointerType.Touch,
+            )
+        }
+        onUi { scene.sendPointerEvent(type, pointers, timeMillis = time / 1_000_000) }
+    }
+
     /** Turns the wheel [notches] over the view. */
     fun wheel(notches: Float, x: Float = width / 2f, y: Float = height / 2f) {
         onUi { scene.sendPointerEvent(PointerEventType.Scroll, Offset(x, y), scrollDelta = Offset(0f, notches)) }

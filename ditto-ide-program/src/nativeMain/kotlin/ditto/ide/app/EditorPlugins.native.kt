@@ -62,19 +62,10 @@ internal object EditorPlugins : EditorExtension, FileDocumentType {
             }
             options += runtime.options.filter { it.startsWith("-D") && '=' in it && !it.startsWith("-Djava.") }
         }
-        if (jars.isNotEmpty()) {
-            // The packaged cache was trained on the original application class path.
-            if (program.launcherOptions.any { it.startsWith("-XX:AOTCache=") }) options += "-XX:AOTMode=off"
-            options += "-Djava.class.path=" + (program.classPath + jars).joinToString(Disk.pathSeparator.toString())
-        }
         if (launcher != null) options += "-Djpackage.app-path=$single"
-        val desktop = when {
-            Disk.windows -> "sun.awt.windows"
-            Disk.mac -> "sun.lwawt.macosx"
-            else -> "sun.awt.X11"
-        }
-        options += "--add-exports=java.desktop/$desktop=ALL-UNNAMED"
-        ditto.ide.configureEditorRuntime(options)
+        // The jars go on the class path of the JVM once it runs, and no option but a property is added here: the JVM takes
+        // the packaged class cache only with the class path and the module options the cache was made with.
+        ditto.ide.configureEditorRuntime(options, jars.distinct())
         extensions = plugins.flatMap { it.editorExtensions }.distinct()
     }
 }

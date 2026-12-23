@@ -9,9 +9,9 @@ import com.isycat.editormodule.bridge.JvmBeside
 internal var jvmPart = JvmBeside("ditto-ide", listOf("-Djava.awt.headless=true"))
     private set
 
-/** Configure the single shared VM before the first language or editor service uses it. */
-fun configureEditorRuntime(options: List<String>) {
-    jvmPart = JvmBeside("ditto-ide", options)
+/** Configure the single shared VM before the first language or editor service uses it: its [options], and the [jars] at the end of its class path. */
+fun configureEditorRuntime(options: List<String>, jars: List<String> = emptyList()) {
+    jvmPart = JvmBeside("ditto-ide", options, jars)
 }
 
 fun <S : Any> editorService(codec: com.isycat.editormodule.services.ServiceCodec<S>, implementation: String): S =

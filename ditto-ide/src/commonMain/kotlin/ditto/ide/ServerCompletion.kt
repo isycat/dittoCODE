@@ -23,6 +23,7 @@ import ditto.ide.code.TextChange
 import ditto.ide.lsp.LanguageServerClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -62,7 +63,14 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
             val server = server() ?: return@launch
             val starts = Place(caret.line, start)
             awaited.during(starts) {
-                val offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
+                // While it still reads the project it may have nothing to offer: asked again once it has read it.
+                val loaded = server.loaded.value
+                var offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
+                if (offers.isEmpty() && !loaded) {
+                    server.loaded.first { it }
+                    if (editor.revision != revision || editor.primary.caret != caret) return@during
+                    offers = server.completion(document.file, caret).filter { matches(it.label, typed) }
+                }
                 if (editor.revision != revision || editor.primary.caret != caret) return@during
                 val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
                 open = if (offers.isEmpty()) null else Open(offers, starts, revision, caret, chosen, asked)

@@ -56,8 +56,8 @@ class KotlinAnalysesCodecTest {
         override suspend fun occurrences(document: Long, text: String, offset: Int) =
             if (offset < 0) null else listOf(KotlinOccurrence(1, 4, false), KotlinOccurrence(9, 12, true))
 
-        override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?) =
-            if (file == "none.kt") null else listOf(KotlinUsageCount(0, 6, 3)) + within?.let { listOf(KotlinUsageCount(it.first, it.last, 1)) }.orEmpty()
+        override suspend fun usageCounts(file: String, text: String, sourceDirectory: String?, open: List<OpenText>, within: IntRange?, quick: Boolean) =
+            if (file == "none.kt") null else listOf(KotlinUsageCount(0, 6, 3)) + within?.let { listOf(KotlinUsageCount(it.first, it.last, if (quick) 2 else 1)) }.orEmpty()
 
         override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
             if (!exact) null else KotlinUses("a", mapOf("/p/A.kt" to listOf(4..4, 9..10)), mapOf("/p/A.kt" to setOf(4)), mapOf("/p/A.kt" to "val a = a"))
@@ -161,9 +161,10 @@ class KotlinAnalysesCodecTest {
         assertNull(client.documentation(1, "x", 0))
         assertEquals(listOf(Triple(1, 4, false), Triple(9, 12, true)), client.occurrences(1, "", 0)?.map { Triple(it.start, it.end, it.write) })
         assertNull(client.occurrences(1, "", -1))
-        assertEquals(listOf(Triple(0, 6, 3)), client.usageCounts("/p/A.kt", "", null, emptyList(), null)?.map { Triple(it.start, it.name, it.count) })
-        assertEquals(listOf(Triple(0, 6, 3), Triple(20, 90, 1)), client.usageCounts("/p/A.kt", "", null, emptyList(), 20..90)?.map { Triple(it.start, it.name, it.count) })
-        assertNull(client.usageCounts("none.kt", "", null, emptyList(), null))
+        assertEquals(listOf(Triple(0, 6, 3)), client.usageCounts("/p/A.kt", "", null, emptyList(), null, false)?.map { Triple(it.start, it.name, it.count) })
+        assertEquals(listOf(Triple(0, 6, 3), Triple(20, 90, 1)), client.usageCounts("/p/A.kt", "", null, emptyList(), 20..90, false)?.map { Triple(it.start, it.name, it.count) })
+        assertEquals(listOf(Triple(0, 6, 3), Triple(20, 90, 2)), client.usageCounts("/p/A.kt", "", null, emptyList(), 20..90, true)?.map { Triple(it.start, it.name, it.count) })
+        assertNull(client.usageCounts("none.kt", "", null, emptyList(), null, false))
         val uses = client.uses("/p/A.kt", "", 4, null, emptyList(), exact = true, conventions = false)!!
         assertEquals(listOf("a", mapOf("/p/A.kt" to listOf(4..4, 9..10)), mapOf("/p/A.kt" to setOf(4)), mapOf("/p/A.kt" to "val a = a")), listOf(uses.name, uses.byFile, uses.declared, uses.texts))
         assertNull(client.uses("/p/A.kt", "", 4, null, emptyList(), exact = false, conventions = false))

@@ -25,6 +25,13 @@ with tarfile.open(archive) as package:
     for name in ("openjdk21-web.js", "openjdk21.js", "openjdk21.wasm", "openjdk21-jre.json", "openjdk21-jre.data.gz"):
         with package.extractfile("share/openjdk21-wasm/" + name) as src, (out / name).open("wb") as dst:
             shutil.copyfileobj(src, dst)
+    # Its licences, and the recipe and patches it was built with: what sharing it asks for.
+    for entry in package.getmembers():
+        for held, name in (("info/licenses/", "licences/openjdk/"), ("info/recipe/", "licences/openjdk/source/")):
+            if entry.isfile() and entry.name.startswith(held) and ".." not in Path(entry.name).parts:
+                target = out / name / entry.name.removeprefix(held)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(package.extractfile(entry).read())
 for file in libs.iterdir():
     shutil.copyfile(file, out / file.name)
 shutil.copyfile(Path(__file__).with_name("browser.js"), out / "browser.js")

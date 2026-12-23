@@ -5,6 +5,7 @@ package ditto.ide.code.kotlin
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Visibilities
+import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.utils.visibility
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
@@ -12,6 +13,7 @@ import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.resolve.scope
 import org.jetbrains.kotlin.fir.scopes.CallableCopyTypeCalculator
 import org.jetbrains.kotlin.fir.scopes.FirContainingNamesAwareScope
+import org.jetbrains.kotlin.fir.scopes.defaultImportsProvider
 import org.jetbrains.kotlin.fir.scopes.unsubstitutedScope
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
@@ -73,11 +75,9 @@ object KotlinCompletions {
         "companion", "operator", "infix", "import", "package", "by", "init", "constructor", "where",
     )
 
-    /** Kotlin/JVM's default star imports. */
-    private val DEFAULT_IMPORTS = listOf(
-        "kotlin", "kotlin.annotation", "kotlin.collections", "kotlin.comparisons", "kotlin.io", "kotlin.ranges",
-        "kotlin.sequences", "kotlin.text", "kotlin.jvm", "java.lang",
-    ).map(::FqName)
+    /** The packages every file sees whole, as the compiler has them for what the code is compiled for (`java.lang`, `kotlin.js`). */
+    private fun defaultImports(session: FirSession): List<FqName> =
+        session.defaultImportsProvider.getDefaultImports(true).filter { it.isAllUnder }.map { it.fqName }
 
     /** The most offers given, nearest and best matching first. */
     private const val MOST = 200
@@ -174,7 +174,7 @@ object KotlinCompletions {
     private fun extensions(resolved: KotlinAnalysis.Resolved, type: ConeKotlinType, rank: Int, add: (Int, KotlinOffer) -> Unit) {
         val session = resolved.session
         val supertypes = supertypeClasses(resolved, type)
-        for (pkg in packagesInScope(resolved.file)) {
+        for (pkg in packagesInScope(resolved)) {
             val names = session.symbolProvider.symbolNamesProvider.getTopLevelCallableNamesInPackage(pkg) ?: continue
             for (name in names) {
                 for (symbol in session.symbolProvider.getTopLevelCallableSymbols(pkg, name)) {
@@ -211,9 +211,11 @@ object KotlinCompletions {
     private fun ConeKotlinType.lowerBoundIfFlexible(): ConeKotlinType = (this as? org.jetbrains.kotlin.fir.types.ConeFlexibleType)?.lowerBound ?: this
 
     /** The packages whose declarations the file sees without importing them by name: its own, star imports, the defaults. */
-    private fun packagesInScope(file: KtFile): List<FqName> =
-        listOf(file.packageFqName) + file.importDirectives.filter { it.isAllUnder }.mapNotNull { it.importedFqName } + DEFAULT_IMPORTS +
+    private fun packagesInScope(resolved: KotlinAnalysis.Resolved): List<FqName> {
+        val file = resolved.file
+        return listOf(file.packageFqName) + file.importDirectives.filter { it.isAllUnder }.mapNotNull { it.importedFqName } + defaultImports(resolved.session) +
             file.importDirectives.filter { !it.isAllUnder }.mapNotNull { it.importedFqName?.parent() }
+    }
 
     /** A plain name: what is in scope at it, nearest first. */
     private fun names(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression, add: (Int, KotlinOffer) -> Unit) {
@@ -289,7 +291,7 @@ object KotlinCompletions {
         rank++
         for (star in resolved.file.importDirectives.filter { it.isAllUnder }.mapNotNull { it.importedFqName }) offerPackage(resolved, star, rank, add)
         rank++
-        for (default in DEFAULT_IMPORTS) offerPackage(resolved, default, rank, add)
+        for (default in defaultImports(session)) offerPackage(resolved, default, rank, add)
         rank++
         for (keyword in KEYWORDS) add(rank, KotlinOffer(keyword, KotlinSymbolKind.KEYWORD, ""))
     }
