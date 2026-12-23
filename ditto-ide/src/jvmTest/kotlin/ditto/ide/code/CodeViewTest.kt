@@ -288,6 +288,31 @@ class CodeViewTest {
     }
 
     @Test
+    fun aProblemIsToldOverEachOfItsCharactersWhole() {
+        val editor = CodeEditor("val name = 1", ditto.ide.code.languages.KotlinLanguage)
+        val problem = CodeMark(Place(0, 4), Place(0, 8), error = true, message = "wrong")
+        lateinit var layout: CodeLayoutInfo
+        CodeScene(editor, width = 700, height = 300, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, marks = anchoredMarks(listOf(problem)), focusRequester = focus, documentation = { "the name" }) { layout = it }
+        }).use { scene ->
+            scene.render()
+            val view = layout as CodeViewState
+            val from = view.caretRect(Place(0, 4))
+            val to = view.caretRect(Place(0, 8))
+            fun told(x: Float): String? {
+                scene.move(x, from.center.y)
+                scene.render()
+                return view.problemTip?.text
+            }
+            assertEquals(null, told(from.left - 1), "before it")
+            assertEquals("wrong", told(from.left + 1), "its first character's left edge")
+            assertEquals("wrong", told(to.left - 1), "its last character's right half")
+            assertEquals(null, view.resting, "the name's documentation gives way to it")
+            assertEquals(null, told(to.left + 1), "after it")
+        }
+    }
+
+    @Test
     fun aNamesDocumentationIsAskedForHalfwayThroughTheRestAndShowsAsItEnds() {
         val editor = CodeEditor("val name = 1", ditto.ide.code.languages.KotlinLanguage)
         lateinit var layout: CodeLayoutInfo

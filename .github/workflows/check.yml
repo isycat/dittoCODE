@@ -33,7 +33,11 @@ jobs:
 
             # Gradle's build cache (compiles, links, tests) is read by every run and written by the runs on dev and main: the
             # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
+            # Under a key of each part's own: they are all this workflow's one job, by whose name the action keeps it, so the first part
+            # to end kept its own alone and every other began with nothing.
             - uses: gradle/actions/setup-gradle@v4
+              env:
+                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build-${{ inputs.system }}-${{ inputs.part }}
               with:
                   cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
 

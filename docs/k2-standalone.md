@@ -51,12 +51,12 @@ through the runtime's in-memory pipes. No analysis server or source upload is in
 The page asks with `dittoK2(request)`: `["check", files]`, `["complete", files, file, start, end]`
 or `["describe", files, file, offset]`, each of `files` a `[path, text]` (`K2Session`).
 The compiler checks Wasm JS APIs, not JVM APIs. On a page without isolation the
-provider is unavailable. The staged directory is about 151 MB before HTTP compression.
+provider is unavailable. The staged directory is about 113 MB before HTTP compression: `browser.py`
+leaves in the class library only the modules the compiler loads, with the jlink of the JDK 21 it finds.
 Keep it out of the editor's initial bundle. `browser.py` stages the runtime's licences with
-it: serve them with the assets, as `scripts/site.py` does with the compiler's.
-
-`scripts/site.py` gathers the page at https://dittocode.isy.cat, the kotl playground with this
-compiler beside it, and deploys it to Firebase Hosting. CI's Site workflow builds the page.
+it: serve them with the assets, and the compiler's with them. For a page built elsewhere,
+`browser.py <jars and stdlib.klib> <directory>` stages from and to other directories: kotl's
+`playground` takes the jars from the published `ditto-ide` that way.
 
 ## Using the API
 

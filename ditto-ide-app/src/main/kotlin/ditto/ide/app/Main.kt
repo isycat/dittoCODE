@@ -151,6 +151,7 @@ fun runIde(args: Array<String>, product: IdeProduct) {
             if (timed) startStep("composition started")
             card.step(OPENING)
             ideSession(program, scope, made, home, onQuit = ::exitApplication).documents.also { s ->
+                reportAs(product.id, product.name, "desktop", s)
                 dir?.let { s.openDirectory(it.filePath) }
                 file?.let { s.open(it.filePath) }
                 if (timed) startStep("directory opened")

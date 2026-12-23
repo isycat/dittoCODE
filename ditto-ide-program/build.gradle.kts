@@ -119,13 +119,14 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
 val pictures = layout.buildDirectory.dir("pictures").get().asFile
 
 tasks.withType<Test>().configureEach {
-    environment("DITTO_IDE_PICTURES", pictures.path)
+    val drawn = if (name == "lettersDrawnBefore") pictures.resolve("before") else pictures
+    environment("DITTO_IDE_PICTURES", drawn.path)
     val preferences = temporaryDir.resolve("preferences")
     doFirst { preferences.deleteRecursively() }
     systemProperty("dittocode.preferences.home", preferences.absolutePath)
     systemProperty("ditto.ide.gradle.read", "false")
     systemProperty("toolkit.offScreen", "true")
-    outputs.dir(pictures.resolve("jvm"))
+    outputs.dir(drawn.resolve("jvm"))
 }
 tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
     environment("DITTO_IDE_PICTURES", pictures.path)
@@ -138,15 +139,21 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
     for (name in listOf("HOME", "USERPROFILE")) environment(name, home.absolutePath)
     outputs.dir(pictures.resolve("native"))
 }
-// Windows draws a few letters otherwise for the first program that draws with its fonts: this one, not one of the two compared.
-val systemLetters by tasks.registering(JavaExec::class) {
-    description = "Draws with Windows' fonts once, before the programs whose pictures are compared."
+// Windows (DirectWrite) draws a few hinted letters, as "$" in Consolas at 12 px, an antialiasing step otherwise for the first
+// program on a machine that draws them at that size, and alike for every program after it (GitHub's runner, 12-23). So there
+// the JVM draws every view once before the pictures that are compared, whose letters are then nobody's first.
+val lettersDrawnBefore by tasks.registering(Test::class) {
+    description = "Draws the views once, so that no program compared is the first to draw their letters on this Windows."
     val test = kotlin.jvm().compilations["test"]
+    testClassesDirs = test.output.classesDirs
     classpath = files(test.output.allOutputs, test.runtimeDependencyFiles)
-    mainClass = "ditto.ide.app.SystemLettersKt"
-    onlyIf("Windows' fonts are drawn with") { System.getProperty("os.name").startsWith("Windows") }
+    filter { includeTestsMatching("ditto.ide.app.ViewPicturesTest") }
+    val part = providers.gradleProperty("ditto.part").orNull
+    onlyIf("Windows' letters are compared") { System.getProperty("os.name").startsWith("Windows") && part != "jvm" }
+    // Kept on the machine, not in the build: another machine's run is no help.
+    outputs.cacheIf("it is about this machine") { false }
 }
-tasks.matching { it.name == "jvmTest" || it.name == "mingwX64Test" }.configureEach { dependsOn(systemLetters) }
+tasks.matching { it.name == "jvmTest" }.configureEach { dependsOn(lettersDrawnBefore) }
 val nativePictures by tasks.registering {
     description = "Checks that the native program draws each of its views as the JVM's does, pixel for pixel."
     group = "verification"

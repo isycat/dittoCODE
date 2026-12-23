@@ -21,7 +21,10 @@ actual object ProjectBuilds {
 
     internal fun failureOf(dir: java.nio.file.Path): String? {
         val build = GradleBuilds.buildOf(dir)
-        return build?.failure?.let { "Gradle could not read the build, so its files are analysed as it last was: ${it.lineSequence().first()}" }
+        return build?.failure?.let {
+            val why = if (build.madeInPart) "Gradle could not make all the files the code is compiled against" else "Gradle could not read the build, so its files are analysed as it last was"
+            "$why: ${it.lineSequence().first()}"
+        }
             ?: build?.model?.failures?.firstOrNull()?.let { "Gradle could not resolve all of ${it.lineSequence().first()}" }
     }
 }

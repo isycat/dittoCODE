@@ -40,7 +40,8 @@ fun main(args: Array<String>) {
         icon = windowIcon,
         titleBarIcon = titleBarMark ?: windowIcon,
         fileTypes = fileTypes,
-        settings = ideSettings(program, toolkit.files.Preferences.shared()), makeDocuments = ::ideDocuments,
+        settings = ideSettings(program, toolkit.files.Preferences.shared()),
+        makeDocuments = { session -> ideDocuments(session).also { reportAs(DittoCodeBrand.ID, DittoCodeBrand.NAME, "native", it) } },
     )
 }
 

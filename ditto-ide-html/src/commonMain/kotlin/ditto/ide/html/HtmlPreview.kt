@@ -2,8 +2,10 @@ package ditto.ide.html
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.isycat.editormodule.ui.DocumentMode
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocumentView
+import ditto.ide.CodeDocuments
 import ditto.ide.LocalCodePanel
 import toolkit.text.loc
 import toolkit.ui.Icons
@@ -20,8 +22,19 @@ internal class HtmlPreviewView(private val document: CodeDocument) : CodeDocumen
         val panel = LocalCodePanel.current
         // Read the revision so every change shows.
         document.editor.revision
-        WebView(document.file, document.editor.text, modifier) { link -> panel.documents.follow(document, linkOf(link)) }
+        WebView(document.file, document.editor.text, modifier) { link -> panel.documents.followFrom(document, link) }
     }
+}
+
+/**
+ * Follows the link to [address] clicked in [document]'s page: another page opens as this one shows, alone or beside its
+ * source, as a browser goes from page to page. One open already keeps the view the person left it in.
+ */
+internal fun CodeDocuments.followFrom(document: CodeDocument, address: String) {
+    val open = documents.toSet()
+    val modes = follow(document, linkOf(address))?.takeIf { it !in open }?.modes ?: return
+    val page = modes.preview as? HtmlPreviewView ?: return
+    modes.choose(if (document.modes?.mode == DocumentMode.Split) DocumentMode.Split else DocumentMode.View(page))
 }
 
 /** The engine's [address] of a link as a document's link is written: a file's its path, any other as it is. */
