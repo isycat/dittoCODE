@@ -72,6 +72,12 @@ abstract class LanguageModule(vararg languages: Language) {
     /** How a block of [language] shows in another document (Markdown's fences); null, as by default, where as code. */
     open fun block(language: Language): CodeBlockView? = null
 
+    /**
+     * What runs [language]'s code where a block names it [name] (a fence's first word, as `kotl`), a notebook's blocks
+     * as one program; null, as by default, where it cannot run.
+     */
+    open fun runner(language: Language, name: String): CodeRunner? = null
+
     /** Its languages' own keys, for the keys page: declared there before any of its documents opens. */
     open val keys: List<toolkit.appshell.keys.KeyDeclaration> get() = emptyList()
 
