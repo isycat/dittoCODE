@@ -70,7 +70,7 @@ allprojects {
 tasks.matching { it.name == "kotlinWasmToolingSetup" }.configureEach { mustRunAfter("kotlinWasmNpmInstall") }
 
 /** The standalone program (its common code and native main, its JVM app), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */
-val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app", "ditto-kotl-demo")
+val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app")
 
 /** Every publication of every module, as group:artifact:version: what a publish promises to upload, each or none. */
 val publicationCoordinates: ListProperty<String> = objects.listProperty<String>()
