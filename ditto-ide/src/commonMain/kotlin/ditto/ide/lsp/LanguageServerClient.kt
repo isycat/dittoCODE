@@ -273,14 +273,14 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
 
     /** The server itself; null where it could not be started. */
     protected val server: LanguageServer? = run {
-        val command = kind.command(realRoot)
+        val command = kind.command(root)
         if (command == null) {
             failure = kind.notInstalled
             null
         } else {
             // A bare name is found as a terminal finds it, on the PATH.
             val program = command.first().let { if ('/' in it || '\\' in it) it else ditto.ide.code.Programs.tool(it) }
-            val process = ChildProcess.start(listOf(program) + command.drop(1), realRoot, kind.environment(realRoot))
+            val process = ChildProcess.start(listOf(program) + command.drop(1), realRoot, kind.environment(root))
             if (process == null) {
                 failure = "${kind.name} could not be started (${command.joinToString(" ")})"
                 null
