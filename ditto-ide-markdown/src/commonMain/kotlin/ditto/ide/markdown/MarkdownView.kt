@@ -1003,13 +1003,15 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
     // A line longer than the block stays inside it: the block scrolls sideways, its padding with it, as a browser's pre
     // with `overflow: auto` does (GitHub's and VS Code's), and shows a scrollbar while it can.
     val sideways = remember(node) { ScrollState(0) }
+    // The text's own height, apart from the block's: a text laid out again alone, its colours changed, tells it anew.
+    val textHeight = remember { Exact() }
     if (leaf != null) CaretInSight(leaf, sideways, padding * LocalDensity.current.density)
     Box(
         Modifier.fillMaxWidth()
             // At least as tall as its copy button needs (GitHub's `pre:has(+ .zeroclipboard-container)`).
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                if (exact.heightOr(placeable.height) < CODE_LEAST) exact.height = CODE_LEAST
+                exact.height = max(textHeight.heightOr(placeable.height), CODE_LEAST)
                 val height = max(placeable.height, CODE_LEAST.dp.roundToPx())
                 layout(placeable.width, height) { placeable.place(0, 0) }
             }
@@ -1026,7 +1028,7 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
         ) {
             TextLines(
                 coloured, style, look.codeLineHeight, codeBaseline, look.families,
-                place = exact, report = exact, inset = padding, extra = 2 * padding, softWrap = false,
+                place = exact, report = textHeight, inset = padding, extra = 2 * padding, softWrap = false,
                 leaf = leaf,
             )
         }
