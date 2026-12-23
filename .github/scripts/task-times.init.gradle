@@ -1,0 +1,35 @@
+// Trial on this branch alone: when each task of a build started and ended, and the native link's phases.
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+import org.gradle.build.event.BuildEventsListenerRegistry
+import org.gradle.tooling.events.FinishEvent
+import org.gradle.tooling.events.OperationCompletionListener
+import org.gradle.tooling.events.task.TaskFinishEvent
+import javax.inject.Inject
+
+abstract class TaskTimes implements BuildService<BuildServiceParameters.None>, OperationCompletionListener, AutoCloseable {
+    private final List<Object[]> seen = Collections.synchronizedList([])
+    private final long made = System.currentTimeMillis()
+    void onFinish(FinishEvent event) {
+        if (event instanceof TaskFinishEvent) seen << ([event.descriptor.taskPath, event.result.startTime, event.result.endTime, event.result.toString()] as Object[])
+    }
+    void close() {
+        if (seen.isEmpty()) return
+        long first = seen.collect { it[1] as long }.min()
+        println "TASKTIME first task ${new Date(first)} (service made ${(first - made) / 1000} s before it)"
+        seen.findAll { it[2] - it[1] >= 1500 }.sort { it[1] }.each {
+            println String.format("TASKTIME %7.1f %7.1f %6.1f %s", (it[1] - first) / 1000d, (it[2] - first) / 1000d, (it[2] - it[1]) / 1000d, it[0])
+        }
+    }
+}
+abstract class TaskTimesPlugin implements Plugin<Project> {
+    @Inject abstract BuildEventsListenerRegistry getRegistry()
+    void apply(Project project) {
+        def times = project.gradle.sharedServices.registerIfAbsent("taskTimes", TaskTimes) {}
+        registry.onTaskCompletion(times)
+    }
+}
+rootProject { apply plugin: TaskTimesPlugin }
+allprojects {
+    tasks.matching { it.name == "linkReleaseSharedMingwX64" }.configureEach { toolOptions.freeCompilerArgs.add("-Xprofile-phases") }
+}
