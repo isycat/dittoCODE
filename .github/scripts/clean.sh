@@ -1,12 +1,17 @@
 # Trial on this branch alone: a wholly clean build of the program on a machine that has its compilers and libraries downloaded.
+# "before": with the build scripts as they were before the change.
 set -e
-I="-I .github/scripts/task-times.init.gradle $1"
-./gradlew :ditto-ide-native:pinnedRust :ditto-commonmark:compileKotlinMingwX64 :ditto-ide-app:packagingToolJars $I > /dev/null 2>&1 || ./gradlew :ditto-ide-native:pinnedRust :ditto-commonmark:compileKotlinMingwX64 $I | tail -3
+if [ "$1" = before ]; then
+    git fetch -q --depth 1 origin d573ef7fb41bb39517c9563a5c91a87000197c52
+    git checkout -q FETCH_HEAD -- ditto-ide-native ditto-ide-program-library build.gradle.kts
+fi
+I="-I .github/scripts/task-times.init.gradle"
+./gradlew :ditto-ide-native:pinnedRust :ditto-commonmark:compileKotlinMingwX64 $I | tail -3
 (cd ditto-ide-native/src/native && cargo fetch --locked)
+./gradlew :ditto-ide-app:runtimeJars $I | tail -3
+./gradlew :ditto-ide-app:singleIdeNative $I --dry-run | tail -3
 ./gradlew --stop
-git clean -fdxq -e a.exe; ls -d */build 2>/dev/null || true
-while sleep 20; do powershell -Command "\$o = Get-CimInstance Win32_OperatingSystem; 'MEMORY free {0:N0} MB, commit free {1:N0} MB; ' -f (\$o.FreePhysicalMemory/1KB), (\$o.FreeVirtualMemory/1KB) + ((Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1:N0}' -f \$_.Name, (\$_.WorkingSet64/1MB) }) -join ', ')"; done & W=$!
+git clean -fdxq
 S=$SECONDS
 ./gradlew :ditto-ide-app:singleIdeNative --no-build-cache $I
-echo "CLEAN BUILD took $((SECONDS - S)) s ($1)"
-kill $W
+echo "CLEAN BUILD took $((SECONDS - S)) s (${1:-now})"
