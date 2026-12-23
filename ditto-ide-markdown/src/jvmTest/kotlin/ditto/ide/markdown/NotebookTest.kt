@@ -114,6 +114,13 @@ class NotebookTest {
 
     private fun CodeScene.until(written: String) = renderUntil("written: $written", limitSeconds = 30) { written in editor.text }
 
+    /** Waits for the completion list, which another thread answers for, to offer [text], and says what it offers. */
+    private fun CodeScene.offered(notebook: Notebook, text: String): List<String> {
+        fun offers() = notebook.assist?.completion?.open?.offers.orEmpty().map { it.text }
+        renderUntil("$text offered", limitSeconds = 30) { text in offers() }
+        return offers()
+    }
+
     /** What a block that printed or gave [text] has under it. */
     private fun output(text: String) = "\n\n<!-- output -->\n```\n$text\n```\n<!-- /output -->\n"
 
@@ -281,15 +288,14 @@ class NotebookTest {
         scene.frames(3)
         assertNull(notebook.assist, "nothing is offered, or made, before a run")
         onUi { document.commands.complete!!() }
-        scene.frames(3)
-        assertEquals(listOf("pineapples"), notebook.assist?.completion?.open?.offers?.map { it.text }?.take(1), "asked for, it is")
+        assertEquals("pineapples", scene.offered(notebook, "pineapples").first(), "asked for, it is")
         scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
         assertNull(notebook.assist?.completion?.open)
         scene.key(VK_ENTER, COMMAND_MASK)
         scene.renderUntil("the run done", limitSeconds = 30) { "CAUTION" in editor.text }
         scene.type("e")
+        assertEquals("pineapples", scene.offered(notebook, "pineapples").first())
         scene.frames(3)
-        assertEquals("pineapples", notebook.assist?.completion?.open?.offers?.firstOrNull()?.text)
         save(scene, scene.render(), "notebook-completion")
         scene.key(VK_ENTER)
         scene.frames(3)
@@ -333,8 +339,8 @@ class NotebookTest {
         assertEquals(text.replace("$sum\n", sum + output("second\n42")), editor.text, "the key ran it and typed nothing")
         scene.caret("println(\"second\")")
         scene.type("prin")
+        scene.offered(notebook, "println")
         scene.frames(3)
-        assertTrue(notebook.assist?.completion?.open?.offers.orEmpty().any { it.text == "println" })
         save(scene, scene.render(), "notebook-split")
         scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
         assertNull(notebook.assist?.completion?.open)
