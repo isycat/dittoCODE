@@ -31,3 +31,6 @@ untested image-clipboard linux macos
 seam file-clipboard = ditto-ide-module/src/composeNativeMain/kotlin/ditto/ide/module/FileClipboard.composeNative.kt ditto-ide-module/src/macosMain/kotlin/ditto/ide/module/FileClipboard.macos.kt
 covers file-clipboard linux windows
 untested file-clipboard macos
+
+# Whether a file may be written: POSIX's permissions on Linux and macOS, the read-only attribute on Windows (DiskWriteTest).
+seam read-only-files = ditto-ide/src/mingwX64Main/kotlin/ditto/ide/Disk.mingw.kt ditto-ide/src/linuxX64Main/kotlin/ditto/ide/Disk.linux.kt ditto-ide/src/macosMain/kotlin/ditto/ide/Disk.macos.kt
