@@ -753,6 +753,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val encoding = document.encoding
         val saved = document.savedText
         val file = document.file
+        val revision = document.editor.revision
+        // Asked twice of one text, as the keyboard leaves its tab and the tab goes: the write under way is the one.
+        if (inBackground) underWay[document]?.let { if (it.of(revision, file, encoding, separator)) return it.ended }
         val save = document.beginSave()
         // Behind a write of it not yet ended, the file will hold what that one writes, not what is saved now.
         val behind = (writing[document] ?: 0) > 0
@@ -761,6 +764,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             if (writing.merge(document, -1, Int::plus) <= 0) {
                 writing.remove(document)
                 onDisk.remove(document)
+                underWay.remove(document)
             }
             when (result) {
                 is Written.ChangedOnDisk -> log.warning("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change")
@@ -783,7 +787,13 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             val result = writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved)
             kotlinx.coroutines.withContext(interfaceThread) { written(result) }
             result is Written.Done
-        }
+        }.also { underWay[document] = UnderWay(revision, file, encoding, separator, it) }
+    }
+
+    /** A write of a document in the background, not yet [ended]: of its text at [revision], to [file]. */
+    private class UnderWay(val revision: Long, val file: FilePath, val encoding: TextEncoding, val separator: String, val ended: kotlinx.coroutines.Deferred<Boolean>) {
+        fun of(revision: Long, file: FilePath, encoding: TextEncoding, separator: String): Boolean =
+            ended.isActive && revision == this.revision && file == this.file && encoding == this.encoding && separator == this.separator
     }
 
     /** What writing a document's file came to. */
@@ -839,6 +849,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     // The documents being written in the background, which the file watch leaves alone until they are; and where they are written, one at a time.
     private val writing = Shared<CodeDocument, Int>()
+
+    /** The newest of each document's writes in the background, while one is to end. */
+    private val underWay = Shared<CodeDocument, UnderWay>()
 
     // What each document's file holds after the writes of it ended on the write thread, while more are still to end
     // ([writing]): what the next is checked against. Written on the write thread; let go on the interface's once none is left.
