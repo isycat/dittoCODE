@@ -3,9 +3,11 @@
 // jar, called through JNI, with QuickJS (ditto-ide-quickjs's C sources, compiled by the crate's build.rs) in it too; on each
 // native target a static one, called through C and linked into the program.
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import org.jetbrains.kotlin.konan.target.AppleConfigurables
 import org.jetbrains.kotlin.konan.target.GccConfigurables
 import org.jetbrains.kotlin.konan.target.HostManager
 import org.jetbrains.kotlin.konan.target.KonanTarget
+import org.jetbrains.kotlin.konan.target.MingwConfigurables
 import org.jetbrains.kotlin.konan.target.PlatformManager
 import java.nio.file.Files
 import javax.inject.Inject
@@ -46,37 +48,17 @@ val konanDistribution: Provider<String> = providers.provider {
 /** The crate, not what Cargo builds of it where it is run there by hand (target/); and QuickJS, which build.rs compiles into the JVM's library. */
 val librarySources = files(fileTree("src/native") { exclude("target/**") }, rootProject.fileTree("ditto-ide-quickjs/src/nativeInterop/quickjs"))
 
-private val LIBRARY = "Builds dittoCODE's native IDE library (Rust, rust-analyzer's parser and folding; Taplo's TOML formatter) for this platform's JVM."
-
 /**
- * On Linux it is linked against the old glibc Kotlin/Native links the program itself against (2.19), not the machine's own:
- * a library asks for the glibc it was linked with, and made on Ubuntu 26.04 it loaded nowhere older (CODE-30).
+ * The crate for this machine's JVM. Its crates are compiled once for it and for the static library of the same system, which
+ * goes first, as the native program's compiles wait for it.
  */
-val nativeLibrary: TaskProvider<out DefaultTask> = if (HostManager.host == KonanTarget.LINUX_X64) {
-    tasks.register<LinuxSharedLibrary>("nativeLibrary") {
-        description = LIBRARY
-        konanHome.set(konanDistribution)
-        crate.set(layout.projectDirectory.dir("src/native"))
-        sources.from(librarySources)
-        cargo.set(cargo())
-        targetDirectory.set(layout.buildDirectory.dir("cargo"))
-        outputDir.set(layout.buildDirectory.dir("native"))
-        dependsOn("downloadKotlinNativeDistribution")
-    }
-} else {
-    tasks.register<ditto.gradle.CargoLibrary>("nativeLibrary") {
-        description = LIBRARY
-        crate.set(layout.projectDirectory.dir("src/native"))
-        sources.from(librarySources)
-        crateLibrary.set("ditto_ide")
-        library.set("ditto-ide")
-        resourcePath.set("ditto/ide/native")
-        output.set(layout.buildDirectory.dir("native"))
-        targetDirectory.set(layout.buildDirectory.dir("cargo"))
-    }
+val nativeLibrary by tasks.registering(RustSharedLibrary::class) {
+    description = "Builds dittoCODE's native IDE library (Rust, rust-analyzer's parser and folding; Taplo's TOML formatter) for this platform's JVM."
+    from(HostManager.host)
+    sources.from(librarySources)
+    outputDir.set(layout.buildDirectory.dir("native"))
 }
 nativeLibrary.configure {
-    dependsOn(pinnedRust)
     // A package made for another system (-Dditto.package.os) carries none of this one's libraries (Packaging.otherPlatformNatives).
     val across = ditto.gradle.Packaging.TARGET_OS != System.getProperty("os.name")
     onlyIf("a package for another system carries no library of this one's") { !across }
@@ -94,9 +76,9 @@ kotlin {
     jvm()
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
     wasmJs { browser() }
-    linked(linuxX64(), "x86_64-unknown-linux-gnu")
-    linked(mingwX64(), "x86_64-pc-windows-gnu")
-    linked(macosArm64(), "aarch64-apple-darwin")
+    linked(linuxX64())
+    linked(mingwX64())
+    linked(macosArm64())
 
     // The browser has no Rust library: its tests run on the desktop's targets.
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
@@ -119,26 +101,42 @@ kotlin {
     }
 }
 
+// A module compiled against this one takes its classes, not its jar, which waits for the Rust library (the root build asks for them).
+configurations.named("jvmApiElements") {
+    outgoing.variants.create("classes") {
+        attributes { attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.CLASSES)) }
+        artifact(kotlin.jvm().compilations["main"].compileTaskProvider.flatMap { (it as org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile).destinationDirectory }) {
+            type = ArtifactTypeDefinition.JVM_CLASS_DIRECTORY
+        }
+    }
+}
+
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
-/** [target] links the crate, built for [rustTarget] into a static library its interop names. */
-fun linked(target: KotlinNativeTarget, rustTarget: String) {
+/** The crate of this task, built for [target] by the pinned Rust with Kotlin/Native's LLVM. */
+fun RustLibrary.from(target: KonanTarget) {
+    konanTarget.set(target.name)
+    konanHome.set(konanDistribution)
+    crate.set(layout.projectDirectory.dir("src/native"))
+    // Each target's build in a directory of its own, so two run beside each other.
+    targetDirectory.set(layout.buildDirectory.dir("cargo/${target.name}"))
+    cargo.set(cargo())
+    dependsOn("downloadKotlinNativeDistribution", pinnedRust)
+}
+
+/** [target] links the crate, built into a static library its interop names. */
+fun linked(target: KotlinNativeTarget) {
     val out = layout.buildDirectory.dir("static/${target.konanTarget.name}")
     val compile = tasks.register<RustStaticLibrary>("rustStaticLibrary${target.name.replaceFirstChar(Char::uppercase)}") {
         description = "Builds dittoCODE's native IDE library for Kotlin/Native's ${target.konanTarget.name}."
-        this.rustTarget.set(rustTarget)
-        konanTarget.set(target.konanTarget.name)
-        konanHome.set(konanDistribution)
+        from(target.konanTarget)
         // Only where the host builds the target at all (no Apple target off macOS), as the plugin's own tasks.
         val buildable = HostManager().isEnabled(target.konanTarget)
         onlyIf { buildable }
-        crate.set(layout.projectDirectory.dir("src/native"))
         sources.from(fileTree("src/native") { exclude("target/**") })
-        targetDirectory.set(layout.buildDirectory.dir("cargo-static"))
         outputDir.set(out)
-        this.cargo.set(cargo())
-        dependsOn("downloadKotlinNativeDistribution", pinnedRust)
     }
+    if (target.konanTarget == HostManager.host) nativeLibrary.configure { mustRunAfter(compile) }
     target.compilations.getByName("main").cinterops.create("ditto_ide") {
         definitionFile.set(project.file("src/nativeInterop/cinterop/ditto_ide.def"))
         includeDirs(layout.projectDirectory.dir("src/native/src"))
@@ -154,12 +152,10 @@ fun linked(target: KotlinNativeTarget, rustTarget: String) {
 }
 
 /**
- * Builds the crate for [rustTarget] as a static library with C's calls, into [outputDir]'s libditto_ide.a, which needs no
- * linker of the target's: any system builds it for any.
+ * Builds the crate for one of Kotlin/Native's targets into [outputDir]. Every kind of library of one target takes the same
+ * flags and the same directory, so Cargo compiles the crates it is made of once.
  */
-@CacheableTask
-abstract class RustStaticLibrary @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
-    @get:Input abstract val rustTarget: Property<String>
+abstract class RustLibrary @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:Input abstract val konanTarget: Property<String>
     @get:Input abstract val konanHome: Property<String>
     @get:Internal abstract val cargo: Property<String>
@@ -168,75 +164,81 @@ abstract class RustStaticLibrary @Inject constructor(private val exec: ExecOpera
     @get:Internal abstract val targetDirectory: DirectoryProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
-    @TaskAction
-    fun build() {
-        val target = rustTarget.get()
-        val command = mutableListOf(
-            cargo.get(), "rustc", "--release", "--locked", "--lib", "--crate-type", "staticlib", "--no-default-features",
-            // Each target's build in a directory of its own, so two run beside each other.
-            "--target", target, "--target-dir", targetDirectory.get().dir(target).asFile.path,
-        )
-        // The crates that call Windows make their import libraries with a dlltool, which Kotlin/Native's llvm-ar is by name.
-        if (target.endsWith("-windows-gnu")) command += listOf("--config", "target.$target.rustflags=['-Cdlltool=${dlltool().invariantSeparatorsPath}']")
+    /** Builds the library [kind] says (Cargo's own arguments) and returns the directory it is in. */
+    protected fun build(vararg kind: String): File {
+        val platform = PlatformManager(konanHome.get()).let { it.platform(it.targetByName(konanTarget.get())) }
+        val target = when (platform.target) {
+            KonanTarget.LINUX_X64 -> "x86_64-unknown-linux-gnu"
+            KonanTarget.MINGW_X64 -> "x86_64-pc-windows-gnu"
+            KonanTarget.MACOS_ARM64 -> "aarch64-apple-darwin"
+            else -> error("no Rust target for ${platform.target}")
+        }
+        val command = mutableListOf(cargo.get(), "rustc", "--release", "--locked", "--lib", "--target", target, "--target-dir", targetDirectory.get().asFile.path)
+        val environment = HashMap<String, String>()
+        // Linux' and Windows' are linked by Kotlin/Native's clang against the system libraries it brings along, as the program is:
+        // a library asks for the glibc it was linked with, and made on Ubuntu 26.04 it loaded nowhere older (CODE-30).
+        val tools = platform.configurables
+        if (tools !is AppleConfigurables) {
+            platform.downloadDependencies()
+            val bin = "${tools.absoluteLlvmHome}/bin".replace('\\', '/')
+            val exe = if (HostManager.hostIsMingw) ".exe" else ""
+            val system = listOf("--target=${tools.targetTriple}", "--sysroot=${tools.absoluteTargetSysRoot.replace('\\', '/')}") +
+                if (tools is GccConfigurables) listOf("--gcc-toolchain=${tools.absoluteGccToolchain}") else emptyList()
+            val flags = (system + if (tools is MingwConfigurables) listOf("-fuse-ld=$bin/ld.lld$exe") else emptyList()).map { "-Clink-arg=$it" } +
+                // The crates that call Windows make their import libraries with a dlltool, which Kotlin/Native's llvm-ar is by name.
+                if (tools is MingwConfigurables) listOf("-Cdlltool=${dlltool(File("$bin/llvm-ar$exe")).invariantSeparatorsPath}") else emptyList()
+            command += listOf("--config", "target.$target.linker='$bin/clang$exe'", "--config", "target.$target.rustflags=[${flags.joinToString { "'$it'" }}]")
+            // What build.rs compiles QuickJS with.
+            val variables = target.replace('-', '_')
+            environment["CC_$variables"] = "$bin/clang$exe"
+            environment["CFLAGS_$variables"] = system.joinToString(" ")
+            environment["AR_$variables"] = "$bin/llvm-ar$exe"
+        }
         exec.exec {
             workingDir = crate.get().asFile
             // The crate's rust-toolchain.toml says which Rust, not a toolchain the environment names.
-            environment.remove("RUSTUP_TOOLCHAIN")
-            commandLine(command)
+            this.environment.remove("RUSTUP_TOOLCHAIN")
+            environment(environment)
+            commandLine(command + kind)
         }
-        val dir = outputDir.get().asFile.apply { deleteRecursively(); mkdirs() }
-        targetDirectory.get().file("$target/$target/release/libditto_ide.a").asFile.copyTo(dir.resolve("libditto_ide.a"))
+        return targetDirectory.get().dir("$target/release").asFile
     }
 
-    private fun dlltool(): File {
-        val platform = PlatformManager(konanHome.get()).let { it.platform(it.targetByName(konanTarget.get())) }
-        platform.downloadDependencies()
-        val exe = if (HostManager.hostIsMingw) ".exe" else ""
-        val archiver = File(platform.configurables.absoluteLlvmHome, "bin/llvm-ar$exe")
-        val tool = temporaryDir.resolve("llvm-dlltool$exe").apply { delete() }
+    /** [archiver] by the name it is a dlltool under, in Cargo's directory: Cargo compiles all anew where a flag's path is another. */
+    private fun dlltool(archiver: File): File {
+        val tool = targetDirectory.get().file("llvm-dlltool" + if (HostManager.hostIsMingw) ".exe" else "").asFile
+        tool.parentFile.mkdirs()
         // A link needs a right Windows gives few; the archiver is one file there.
-        if (HostManager.hostIsMingw) archiver.copyTo(tool) else Files.createSymbolicLink(tool.toPath(), archiver.toPath())
+        if (HostManager.hostIsMingw) archiver.copyTo(tool, overwrite = true)
+        else { tool.delete(); Files.createSymbolicLink(tool.toPath(), archiver.toPath()) }
         return tool
     }
 }
 
-/**
- * Builds the crate for Linux' JVM, into [outputDir]'s ditto/ide/native/linux-x86_64/libditto-ide.so, compiled and linked by
- * Kotlin/Native's clang against the glibc it brings along.
- */
+/** Builds the crate as a static library with C's calls, [outputDir]'s libditto_ide.a, which needs no linker of the target's: any system builds it for any. */
 @CacheableTask
-abstract class LinuxSharedLibrary @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
-    @get:Input abstract val konanHome: Property<String>
-    @get:Internal abstract val cargo: Property<String>
-    @get:Internal abstract val crate: DirectoryProperty
-    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
-    @get:Internal abstract val targetDirectory: DirectoryProperty
-    @get:OutputDirectory abstract val outputDir: DirectoryProperty
-
+abstract class RustStaticLibrary @Inject constructor(exec: ExecOperations) : RustLibrary(exec) {
     @TaskAction
     fun build() {
-        val platform = PlatformManager(konanHome.get()).platform(KonanTarget.LINUX_X64)
-        platform.downloadDependencies()
-        val tools = platform.configurables as GccConfigurables
-        val clang = "${tools.absoluteLlvmHome}/bin/clang"
-        val glibc = listOf("--sysroot=${tools.absoluteTargetSysRoot}", "--gcc-toolchain=${tools.absoluteGccToolchain}")
-        val target = "x86_64-unknown-linux-gnu"
-        exec.exec {
-            workingDir = crate.get().asFile
-            // The crate's rust-toolchain.toml says which Rust, not a toolchain the environment names.
-            environment.remove("RUSTUP_TOOLCHAIN")
-            // What build.rs compiles QuickJS with.
-            val variables = target.replace('-', '_')
-            environment("CC_$variables", clang)
-            environment("CFLAGS_$variables", glibc.joinToString(" "))
-            environment("AR_$variables", "${tools.absoluteLlvmHome}/bin/llvm-ar")
-            commandLine(
-                cargo.get(), "build", "--release", "--locked", "--lib", "--target", target, "--target-dir", targetDirectory.get().asFile.path,
-                "--config", "target.$target.linker='$clang'",
-                "--config", "target.$target.rustflags=[${glibc.joinToString { "'-Clink-arg=$it'" }}]",
-            )
+        val built = build("--crate-type", "staticlib", "--no-default-features")
+        val dir = outputDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+        built.resolve("libditto_ide.a").copyTo(dir.resolve("libditto_ide.a"))
+    }
+}
+
+/** Builds the crate as a shared library with JNI's calls, where the JVM's jar carries it: [outputDir]'s ditto/ide/native. */
+@CacheableTask
+abstract class RustSharedLibrary @Inject constructor(exec: ExecOperations) : RustLibrary(exec) {
+    @TaskAction
+    fun build() {
+        val built = build("--crate-type", "cdylib")
+        val (platform, file, library) = when (konanTarget.get()) {
+            KonanTarget.LINUX_X64.name -> Triple("linux-x86_64", "libditto_ide.so", "libditto-ide.so")
+            KonanTarget.MINGW_X64.name -> Triple("windows-x86_64", "ditto_ide.dll", "ditto-ide.dll")
+            KonanTarget.MACOS_ARM64.name -> Triple("macos-aarch64", "libditto_ide.dylib", "libditto-ide.dylib")
+            else -> error("no JVM library for ${konanTarget.get()}")
         }
-        val dir = outputDir.get().asFile.resolve("ditto/ide/native/linux-x86_64").apply { deleteRecursively(); mkdirs() }
-        targetDirectory.get().file("$target/release/libditto_ide.so").asFile.copyTo(dir.resolve("libditto-ide.so"))
+        val dir = outputDir.get().asFile.resolve("ditto/ide/native/$platform").apply { deleteRecursively(); mkdirs() }
+        built.resolve(file).copyTo(dir.resolve(library))
     }
 }
