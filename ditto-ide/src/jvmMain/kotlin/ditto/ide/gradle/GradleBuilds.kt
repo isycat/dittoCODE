@@ -77,6 +77,8 @@ object GradleBuilds {
 
         @Volatile var model: GradleModel? = null
             internal set
+        /** Whether it is no longer followed ([forget]). */
+        @Volatile internal var forgotten = false
         @Volatile var syncing = false
             internal set
         @Volatile var failure: String? = null
@@ -248,11 +250,29 @@ object GradleBuilds {
     }
 
     /**
-     * Stops the Gradle daemons the IDE's reads started, so none outlives it: the person's own, which a read only used,
-     * keep running. A program calls it as it ends (with [reads] off first, so no read starts after), and a host as it
-     * closes a project, as IntelliJ IDEA does; a read after starts a daemon again.
+     * Stops the Gradle daemons the IDE's reads started, so none outlives it. They are of a kind of their own, which no
+     * terminal's or other program's build is given, and those builds' daemons keep running. It is done as the last
+     * [ditto.ide.CodeDocuments] closes; a program that reads builds without any calls it as it ends (with [reads] off
+     * first, so no read starts after). A read after starts a daemon again.
      */
     fun stopDaemons() = GradleSync.stopDaemons()
+
+    private val documents = java.util.concurrent.atomic.AtomicInteger()
+
+    /** A host's documents opened: their builds are read until [documentsClosed]. */
+    internal fun documentsOpened() {
+        documents.incrementAndGet()
+    }
+
+    /**
+     * A host's documents closed. With the last, as a program ends or closes its project, the builds are no longer
+     * followed and the daemons that read them stop: what opens after has its builds' kept models read again.
+     */
+    internal fun documentsClosed() {
+        if (documents.decrementAndGet() > 0 || !reads) return
+        forget()
+        stopDaemons()
+    }
 
     /** The kept model, then Gradle's where the build's files changed since or none is kept. */
     private fun load(build: Build) {
@@ -283,6 +303,7 @@ object GradleBuilds {
      * published, a repository then out of reach) may be there now, as no build file says.
      */
     private fun check(build: Build, force: Boolean) {
+        if (build.forgotten) return
         // One put off is looked at again as it was first asked for.
         val force = force || build.putOffAt != null
         // A build whose directory is gone (deleted, or moved) is forgotten, never read: a Gradle run of nothing.
@@ -340,7 +361,7 @@ object GradleBuilds {
         val before = build.model?.let { BuildFiles.fingerprint(it.buildFiles, it.buildCode) }
         val stampBefore = stampOf(build)
         try {
-            val read = GradleSync.read(build.root, cancel)
+            val read = GradleSync.read(build.root, cancel) { reads && !build.forgotten }
             val model = if (before != null && read.buildFiles == build.model?.buildFiles && read.buildCode == build.model?.buildCode) read.withFingerprint(before) else read
             build.failure = null
             build.madeInPart = false
@@ -377,7 +398,7 @@ object GradleBuilds {
             val cancel = GradleConnector.newCancellationTokenSource()
             val stop = executorTimer.schedule({ cancel.cancel() }, SYNC_MINUTES, TimeUnit.MINUTES)
             try {
-                GradleSync.make(build.root, tasks, cancel)
+                GradleSync.make(build.root, tasks, cancel) { reads && !build.forgotten }
                 build.failure = null
                 build.madeInPart = false
             } catch (failure: Exception) {
@@ -456,8 +477,9 @@ object GradleBuilds {
         }
     }
 
-    /** Forgets every build, as when tests start from none. */
+    /** Forgets every build: what is still queued for one is not run. */
     internal fun forget() {
+        builds.values.forEach { it.forgotten = true }
         builds.clear()
         roots.clear()
     }

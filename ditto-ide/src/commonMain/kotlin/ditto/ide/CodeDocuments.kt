@@ -444,6 +444,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + interfaceThread)
     val log: CodeLog get() = host.log
 
+    private var closed = false
+
+    init {
+        LanguageServices.documentsOpened()
+    }
+
     val documents = mutableStateListOf<CodeDocument>()
 
     /** Standalone Kotlin buffers in this host share one compiler snapshot. */
@@ -1049,6 +1055,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         work.cancel()
         poller.cancel()
         for (each in kept.values) (each as? AutoCloseable)?.close()
+        if (!closed) LanguageServices.documentsClosed()
+        closed = true
     }
 
     companion object {
