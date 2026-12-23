@@ -43,3 +43,25 @@ name     count
   <!-- /output -->
 
 Last line.
+
+## Error and pictures
+
+```kotl
+nothingNamedThis
+```
+<!-- output -->
+> [!CAUTION]
+> Line 1: `nothingNamedThis` is not declared
+<!-- /output -->
+
+Markdown picture:
+
+<!-- output -->
+![red](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==)
+<!-- /output -->
+
+HTML picture:
+
+<img alt="red" width="40" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==">
+
+End.
