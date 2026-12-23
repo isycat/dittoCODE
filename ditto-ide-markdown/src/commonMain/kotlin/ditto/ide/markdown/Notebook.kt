@@ -76,9 +76,6 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
     var variables: Map<String, List<BlockVariable>> by mutableStateOf(emptyMap())
         private set
 
-    /** Where the block the caret is in starts, told by its Run button while it shows; null where none. Its keys run that block. */
-    internal var caretAt: (() -> Int)? = null
-
     /** Where its runs are: from the first on, until its document closes, whichever views show it. */
     private val scope by lazy(LazyThreadSafetyMode.NONE) { CoroutineScope(SupervisorJob() + interfaceThread) }
 
@@ -104,11 +101,10 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
     }
 
     /**
-     * Where the block the caret is in starts, where it can run: known already in a view that shows its Run button, read
-     * from the text in the source, so asked there only for a key that needs it.
+     * Where the block the caret is in starts, where it can run: read from the text as it is now, which a view that shows
+     * the caret may not have drawn yet. So it is asked only for a key that needs it.
      */
     fun blockAtCaret(): Int? {
-        caretAt?.let { return it() }
         val caret = editor.buffer.offsetOf(editor.primary.caret)
         return blocks().firstOrNull { caret > it.start && caret <= it.end }?.start
     }
@@ -306,16 +302,10 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
 
 /**
  * What runs the block at [offset], in its top right corner left of the copy button and as large. While a run is under
- * way it stops it. With the caret in the block ([caretIn]) the block is the one its keys run.
+ * way it stops it.
  */
 @Composable
-internal fun RunButton(notebook: Notebook, offset: () -> Int, caretIn: Boolean, look: MarkdownLook, modifier: Modifier) {
-    if (caretIn) {
-        androidx.compose.runtime.DisposableEffect(notebook, offset) {
-            notebook.caretAt = offset
-            onDispose { if (notebook.caretAt === offset) notebook.caretAt = null }
-        }
-    }
+internal fun RunButton(notebook: Notebook, offset: () -> Int, look: MarkdownLook, modifier: Modifier) {
     val running = notebook.running
     var hovered by remember { mutableStateOf(false) }
     val icon = if (running) STOP_ICON else RUN_ICON

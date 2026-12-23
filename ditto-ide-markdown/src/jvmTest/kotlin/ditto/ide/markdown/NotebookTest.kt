@@ -149,6 +149,16 @@ class NotebookTest {
     }
 
     @Test
+    fun aRunKeyPressedAtOnceAfterTheCaretMovedRunsTheBlockItMovedTo() = inProgram(text) { scene, document, _ ->
+        val editor = document.editor
+        scene.caret("val a = 20")
+        // No frame between: the view still draws the caret, and the Run button, in the first block.
+        onUi { editor.selectOne(editor.buffer.placeOf(editor.text.indexOf("a + 22"))) }
+        scene.key(VK_ENTER, COMMAND_MASK)
+        scene.until(output("second\n42"))
+    }
+
+    @Test
     fun theRunKeysStayMarkdownsOutsideABlockThatRuns() = inProgram(text) { scene, document, notebook ->
         for (outside in listOf("Some text.", "val notRun")) {
             val before = document.editor.text
@@ -242,11 +252,14 @@ class NotebookTest {
     @Test
     fun textChangedDuringARunKeepsWhatWasTypedAndItsOutputsTheirBlocks() = inProgram("Top.\n\n```kotl\nvar i = 0\nwhile (i < 20000) { i++ }\ni\n```\n\n```kotl\n7\n```\n") { scene, document, notebook ->
         val editor = document.editor
-        onUi { notebook.run(null) }
-        scene.caret("Top.")
-        onUi { editor.replaceEach(EditKind.TYPING) { CodeEditor.Replacement(it.caret, it.caret, "Typed ") } }
-        scene.caret("7")
-        onUi { editor.replaceEach(EditKind.TYPING) { CodeEditor.Replacement(it.caret, it.caret, "4") } }
+        // In one go: what the run did is written on the same thread, so never before the typing, however fast the machine.
+        onUi {
+            notebook.run(null)
+            for ((at, typed) in listOf("Top." to "Typed ", "7" to "4")) {
+                editor.selectOne(editor.buffer.placeOf(editor.text.indexOf(at)))
+                editor.replaceEach(EditKind.TYPING) { CodeEditor.Replacement(it.caret, it.caret, typed) }
+            }
+        }
         scene.until(output("20000"))
         assertEquals("Typed Top.\n\n```kotl\nvar i = 0\nwhile (i < 20000) { i++ }\ni\n```" + output("20000") + "\n```kotl\n47\n```\n", editor.text, "a block whose code is another now did not run")
         assertEquals(editor.buffer.placeOf(editor.text.indexOf("47") + 1), editor.primary.caret)
