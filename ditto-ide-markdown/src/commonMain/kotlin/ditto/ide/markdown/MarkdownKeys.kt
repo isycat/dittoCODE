@@ -48,7 +48,7 @@ object MarkdownKeys {
         return listOf(
             KeyAction(IdeKeys.of(MARKDOWN_KEYS, RUN_BLOCK.id), enabled = { notebook.canRunAtCaret }) { notebook.caret?.let { notebook.run(it) } },
             KeyAction(IdeKeys.of(MARKDOWN_KEYS, RUN_BLOCK_NEXT.id), enabled = { notebook.canRunAtCaret }) {
-                notebook.caret?.let { at -> notebook.run(at) { notebook.nextAfter(at)?.let { editor.selectOne(it) } } }
+                notebook.caret?.let { at -> notebook.run(at) { editor.selectOne(it) } }
             },
         )
     }

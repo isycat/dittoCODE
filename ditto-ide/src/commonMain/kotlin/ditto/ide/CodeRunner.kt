@@ -17,9 +17,10 @@ interface CodeRunner {
     /**
      * Runs [blocks] in order as one program and says what each did, one [BlockRun] for each of [blocks]. A block that
      * fails ends the run: those after it did not run ([BlockRun.ran] false). Called off the interface's thread, one run
-     * at a time; [stop] ends it as soon as may be.
+     * at a time; [stop] ends it as soon as may be. [printed] is told what each prints as it prints it, by its place among
+     * [blocks], on the thread that runs them.
      */
-    fun run(blocks: List<String>, stop: RunStop): List<BlockRun>
+    fun run(blocks: List<String>, stop: RunStop, printed: (block: Int, text: String) -> Unit = { _, _ -> }): List<BlockRun>
 }
 
 /** Ends a run from any thread ([stop]); the runner hears it at once ([onStop]), also where it was stopped before it began. */

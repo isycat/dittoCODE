@@ -1,18 +1,19 @@
 package ditto.ide.markdown
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
@@ -26,11 +27,15 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ditto.commonmark.node.FencedCodeBlock
 import ditto.commonmark.node.Node
+import ditto.ide.BlockError
 import ditto.ide.BlockRun
 import ditto.ide.CodeRunner
 import ditto.ide.LanguageModule
@@ -40,12 +45,20 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeTheme
 import ditto.ide.code.Place
 import ditto.ide.interfaceThread
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import toolkit.text.loc
+import kotlin.math.roundToInt
 
 /**
  * A Markdown document as a notebook: its code blocks a language can run ([LanguageModule.runner]) run, those of one
@@ -54,8 +67,20 @@ import kotlinx.coroutines.withContext
  * run costs what it did without this (NotebookCostTest). What ran is kept while the document is open, never in its file.
  */
 class Notebook(private val editor: CodeEditor) : AutoCloseable {
-    /** A block that ran, where it stands now: its fence's line to its last, its place among those that run, its code as it ran. */
-    class Cell(val start: Place, val end: Place, val ordinal: Int, val code: String, val run: BlockRun)
+    /** What a block did when it last ran: [program] is the code it ran as, its own last, those of its language above it before. */
+    @Stable
+    class Result(val program: List<String>, run: BlockRun) {
+        /** What it did, as far as it has come while it runs. */
+        var run by mutableStateOf(run)
+            internal set
+
+        /** Whether its code, or that of a block above it, is another now. */
+        var old by mutableStateOf(false)
+            internal set
+    }
+
+    /** A block that ran, where it stands now: its fence's line to its last. */
+    class Cell(val start: Place, val end: Place, val result: Result)
 
     /** A block that can run, as the text has it: the word its fence names, its code, and where it starts and ends. */
     class Fence(val word: String, val code: String, val start: Int, val end: Int)
@@ -64,7 +89,7 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
     var started by mutableStateOf(false)
         private set
 
-    /** Whether a run is under way. */
+    /** Whether a run is under way that has taken a moment: one done at once never shows as running. */
     var running by mutableStateOf(false)
         private set
 
@@ -78,25 +103,20 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
     private val scope by lazy(LazyThreadSafetyMode.NONE) { CoroutineScope(SupervisorJob() + interfaceThread) }
 
     private var cells by mutableStateOf(Anchored.none<Cell>())
-
-    /** The first block, by its place, whose result is older than a change to a block above it or to itself. */
-    private var staleFrom by mutableIntStateOf(Int.MAX_VALUE)
     private var stop: RunStop? = null
     private var listening: AutoCloseable? = null
+    private var checking: Job? = null
 
     /** Whether its keys can run the caret's block now. */
     val canRunAtCaret: Boolean get() = caretAt != null
 
     /** What the block starting at [offset] of the text did when it last ran; null where it did not. */
-    fun ranAt(offset: Int): Cell? {
+    fun ranAt(offset: Int): Result? {
         val cells = cells
         if (cells.size == 0) return null
         cells.version
-        return cells.startingOn(editor.buffer.placeOf(offset).line).firstOrNull()
+        return cells.startingOn(editor.buffer.placeOf(offset).line).firstOrNull()?.result
     }
-
-    /** Whether [cell]'s result is older than its code, now [code], or than a block above it. */
-    fun stale(cell: Cell, code: String): Boolean = cell.ordinal >= staleFrom || cell.code != code
 
     override fun close() {
         if (!started) return
@@ -112,78 +132,131 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
 
     /**
      * Runs the block [at] an offset of the text lies in, with the blocks of its language above it; every block that
-     * can run, each language's as a program of its own, where [at] is null. [then] is told once it is done.
+     * can run, each language's as a program of its own, where [at] is null. [next] is told at once where the code of
+     * the block after it begins, where one follows.
      */
-    fun run(at: Int?, then: () -> Unit = {}) {
-        stop?.stop()
+    fun run(at: Int?, next: ((Place) -> Unit)? = null) {
+        stop()
         val text = editor.text
         val revision = editor.revision
         val stop = RunStop().also { this.stop = it }
         started = true
-        running = true
+        if (listening == null) {
+            // Results move with the text, and are old once the code they came from is another.
+            listening = editor.buffer.listen { change ->
+                cells.edited(change)
+                checkSoon()
+            }
+        }
         scope.launch {
+            val found = withContext(Dispatchers.Default) { fences(text) }
+            val target = at?.let { offset -> found.indexOfLast { offset >= it.start && offset <= it.end } }
+            if (target != null && next != null) found.getOrNull(target + 1)?.let { next(Place(editor.buffer.placeOf(it.start).line + 1, 0)) }
+            val printed = Printed(found.size)
+            val runs = arrayOfNulls<BlockRun>(found.size)
+            val work = async(Dispatchers.Default) { runBlocks(found, target, stop, printed) }
             try {
-                val (found, runs, last) = withContext(Dispatchers.Default) {
-                    val found = fences(text)
-                    val target = at?.let { offset -> found.lastOrNull { offset >= it.start && offset <= it.end } }
-                    val runs = arrayOfNulls<BlockRun>(found.size)
-                    if (at == null || target != null) {
-                        val words = if (target != null) listOf(target.word) else found.map { it.word }.distinct()
-                        for (word in words) {
-                            val runner = runnerOf(word) ?: continue
-                            val group = found.indices.filter { found[it].word == word && (target == null || found[it].start <= target.start) }
-                            val results = runner.run(group.map { found[it].code }, stop)
-                            group.forEachIndexed { index, fence -> runs[fence] = results.getOrNull(index) }
-                        }
-                    }
-                    Triple(found, runs, target?.let(found::indexOf) ?: found.lastIndex)
+                // What it prints shows as it prints it; what it gives, once it is done.
+                while (withTimeoutOrNull(SHOWN_EVERY_MS) { work.join() } == null) {
+                    if (this@Notebook.stop === stop) running = true
+                    if (printed.take(runs)) place(if (editor.revision == revision) found else fences(editor.text), found, runs)
                 }
-                // The text as it stands now: where it changed while its blocks ran, a block keeps its result where its code did.
-                val now = if (editor.revision == revision) found else fences(editor.text)
-                place(now, found, runs, last)
+                work.await().copyInto(runs)
+                place(if (editor.revision == revision) found else fences(editor.text), found, runs)
             } finally {
                 if (this@Notebook.stop === stop) {
                     this@Notebook.stop = null
                     running = false
                 }
             }
-            then()
         }
     }
 
-    /** Where the block that runs after the one starting at [offset] has its first line of code; null where none follows. */
-    fun nextAfter(offset: Int): Place? {
-        val line = editor.buffer.placeOf(offset).line
-        var next: Place? = null
-        cells.forEach { cell -> if (next == null && cell.start.line > line) next = Place(cell.start.line + 1, 0) }
-        return next
+    /** Runs the blocks of [found] that running its block [target] takes, or all of them where it is null, and says what each did; null for one not run. */
+    private fun runBlocks(found: List<Fence>, target: Int?, stop: RunStop, printed: Printed): Array<BlockRun?> {
+        val runs = arrayOfNulls<BlockRun>(found.size)
+        if (target == -1) return runs
+        for (word in if (target != null) listOf(found[target].word) else found.map { it.word }.distinct()) {
+            val runner = runnerOf(word) ?: continue
+            val group = found.indices.filter { found[it].word == word && (target == null || it <= target) }
+            val results = runner.run(group.map { found[it].code }, stop) { block, text -> group.getOrNull(block)?.let { printed.add(it, text) } }
+            group.forEachIndexed { index, fence -> runs[fence] = results.getOrNull(index) }
+        }
+        // The block asked for says why it did nothing, where the one that failed may be out of sight.
+        if (target != null && runs[target]?.ran == false) runs[target] = BlockRun(error = BlockError("Not run: a block above it failed".loc))
+        return runs
     }
 
-    /** Puts what [ran] did (the blocks of [found], run up to its block [last]) under the blocks of the text as it is [now]. */
-    private fun place(now: List<Fence>, found: List<Fence>, ran: Array<BlockRun?>, last: Int) {
+    /** Puts what [ran] did (the blocks of [found], each null where it did not run) under the blocks of the text as it is [now]. */
+    private fun place(now: List<Fence>, found: List<Fence>, ran: Array<BlockRun?>) {
         val buffer = editor.buffer
         val before = cells
         val placed = ArrayList<Cell>()
-        for ((index, fence) in now.withIndex()) {
-            val start = buffer.placeOf(fence.start)
-            // The same block as it ran: in the same place among them, its code unchanged.
-            val same = found.getOrNull(index)?.takeIf { it.code == fence.code && it.word == fence.word }
-            val run = same?.let { ran[index] }?.takeIf { it.ran }
+        // Text changed while it ran: a block is the one that ran where its code is the same, in the same order.
+        var from = 0
+        for (fence in now) {
+            val line = buffer.placeOf(fence.start).line
+            val was = before.startingOn(line).firstOrNull()?.result
+            val same = (from until found.size).firstOrNull { found[it].code == fence.code && found[it].word == fence.word }
+            if (same != null) from = same + 1
+            val run = same?.let { ran[it] }
+            val result = when {
                 // One this run left alone keeps what it did before.
-                ?: before.startingOn(start.line).firstOrNull()?.takeIf { same != null && ran[index] == null && it.code == fence.code }?.run
-                ?: continue
-            placed += Cell(Place(start.line, 0), Place(buffer.placeOf(fence.end).line, 0), index, fence.code, run)
-        }
-        // Blocks below the one run stay as old as they were.
-        staleFrom = if (staleFrom <= last) last + 1 else staleFrom
-        cells = Anchored.of(placed, { it.start }, { it.end }) { cell, start, end -> Cell(start, end, cell.ordinal, cell.code, cell.run) }
-        if (listening == null) {
-            // Results move with the text; a change inside a block makes its result and those below it old.
-            listening = buffer.listen { change ->
-                val cells = cells
-                cells.on(change.start.line, change.start.line).firstOrNull()?.let { if (it.ordinal < staleFrom) staleFrom = it.ordinal }
-                cells.edited(change)
+                run == null -> was ?: continue
+                // One it did not come to, for one above it that failed.
+                !run.ran -> continue
+                else -> {
+                    val program = programOf(found, same)
+                    if (was != null && was.program == program) was.also { it.run = run } else Result(program, run)
+                }
             }
+            placed += Cell(Place(line, 0), Place(buffer.placeOf(fence.end).line, 0), result)
+        }
+        cells = Anchored.of(placed, { it.start }, { it.end }) { cell, start, end -> Cell(start, end, cell.result) }
+        check(now)
+    }
+
+    /** Looks at what is old a moment after a change, off the interface's thread; changes that follow meanwhile are looked at together. */
+    private fun checkSoon() {
+        if (checking?.isActive == true || cells.size == 0) return
+        checking = scope.launch {
+            while (true) {
+                delay(CHECKED_AFTER_MS)
+                val revision = editor.revision
+                val text = editor.text
+                val now = withContext(Dispatchers.Default) { fences(text) }
+                if (editor.revision == revision) {
+                    check(now)
+                    break
+                }
+            }
+        }
+    }
+
+    /** Says of each result whether the program it came from is still the text's, whose blocks are [now]. */
+    private fun check(now: List<Fence>) {
+        for ((index, fence) in now.withIndex()) {
+            val result = ranAt(fence.start) ?: continue
+            result.old = result.program != programOf(now, index)
+        }
+    }
+
+    /** What blocks print as they run, added on the thread that runs them and taken on the interface's. */
+    private class Printed(blocks: Int) : SynchronizedObject() {
+        private val texts = arrayOfNulls<StringBuilder>(blocks)
+        private var more = false
+
+        fun add(block: Int, text: String) = synchronized(this) {
+            (texts[block] ?: StringBuilder().also { texts[block] = it }).append(text)
+            more = true
+        }
+
+        /** Puts what each has printed so far in [runs]; whether any printed since it was last asked. */
+        fun take(runs: Array<BlockRun?>): Boolean = synchronized(this) {
+            if (!more) return@synchronized false
+            more = false
+            for ((index, text) in texts.withIndex()) if (text != null && text.length != runs[index]?.output?.length) runs[index] = BlockRun(text.toString())
+            true
         }
     }
 
@@ -194,6 +267,13 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
             val language = languageOf(word) ?: return null
             return LanguageModule.of(language)?.runner(language, word)
         }
+
+        /** The code the block [index] of [fences] runs as: its own, after that of the blocks of its language above it. */
+        private fun programOf(fences: List<Fence>, index: Int): List<String> = (0..index).filter { fences[it].word == fences[index].word }.map { fences[it].code }
+
+        /** How often what a run prints is shown, and how long after a change what is old is looked at. */
+        private const val SHOWN_EVERY_MS = 60L
+        private const val CHECKED_AFTER_MS = 120L
 
         /** The blocks of [text] that can run, in order. */
         fun fences(text: String): List<Fence> {
@@ -263,20 +343,71 @@ internal fun RunButton(notebook: Notebook, offset: () -> Int, caretIn: Boolean, 
     )
 }
 
-/** What the block at [offset], whose code is [code], printed and gave when it last ran, under it; nothing where it did not run. Fainter once older than the code. */
+/**
+ * What the block at [offset], whose code is [code], printed and gave when it last ran, under it; nothing where it did
+ * not run. Fainter once older than the code; its copy button shows while the pointer is over it.
+ */
 @Composable
-internal fun RunResult(notebook: Notebook, offset: () -> Int, code: String, look: MarkdownLook, theme: CodeTheme, modifier: Modifier) {
-    val cell = notebook.ranAt(offset()) ?: return
-    val run = cell.run
+internal fun RunResult(notebook: Notebook, offset: () -> Int, code: String, look: MarkdownLook, theme: CodeTheme, clipboard: ditto.ide.code.CodeClipboard) {
+    val result = notebook.ranAt(offset()) ?: return
+    val run = result.run
     val output = run.output.trimEnd('\n')
     if (output.isEmpty() && run.value == null && run.error == null) return
-    val style = TextStyle(color = look.foreground, fontFamily = look.code, fontSize = look.codeFontSize.sp, lineHeight = look.codeLineHeight.sp)
-    Column(modifier.fillMaxWidth().alpha(if (notebook.stale(cell, code)) STALE else 1f).padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-        if (output.isNotEmpty()) BasicText(output, style = style)
-        run.value?.let { BasicText(it, style = style.copy(color = look.muted)) }
-        run.error?.let { error ->
-            if (output.isNotEmpty()) Spacer(Modifier.height(4.dp))
-            BasicText(error.line?.let { "Line $it: ${error.message}" } ?: error.message, style = style.copy(color = theme.palette.error))
+    // Each line as tall as the code's, the first and last too, so what it gave stands a line below what it printed.
+    val style = TextStyle(
+        color = look.foreground, fontFamily = look.code, fontSize = look.codeFontSize.sp, lineHeight = look.codeLineHeight.sp,
+        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+    )
+    var over by remember { mutableStateOf(false) }
+    Box(
+        Modifier.fillMaxWidth().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    when (awaitPointerEvent().type) {
+                        PointerEventType.Enter -> over = true
+                        PointerEventType.Exit -> over = false
+                    }
+                }
+            }
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().alpha(if (result.old || result.program.last() != code) STALE else 1f).padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+            if (output.isNotEmpty()) {
+                val shown = remember(output) { Shown.of(output) }
+                if (shown.hidden > 0) BasicText(shown.hidden.let { "$it earlier lines not shown; Copy has them" }, style = style.copy(color = look.muted))
+                BasicText(shown.text, style = style)
+            }
+            run.value?.let { BasicText(remember(it) { Shown.of(it).text }, style = style.copy(color = look.muted)) }
+            run.error?.let { error -> BasicText(error.line?.let { "Line $it: ${error.message}" } ?: error.message, style = style.copy(color = theme.palette.error)) }
+        }
+        if (over) {
+            val all = listOfNotNull(output.ifEmpty { null }, run.value, run.error?.message).joinToString("\n")
+            // Its middle on the first line's, taking no height of its own.
+            CopyButton(all, look, clipboard, Modifier.align(Alignment.TopEnd).layout { measurable, _ ->
+                val button = measurable.measure(Constraints())
+                layout(button.width, 0) { button.place(0, (8.dp.toPx() + look.codeLineHeight.dp.toPx() / 2 - button.height / 2f).roundToInt()) }
+            })
+        }
+    }
+}
+
+/** As much of what a block printed as is laid out: its last lines, [hidden] how many before them are not. */
+private class Shown(val text: String, val hidden: Int) {
+    companion object {
+        private const val LINES = 50
+        private const val CHARACTERS = 20_000
+
+        fun of(all: String): Shown {
+            var from = all.length
+            var lines = 0
+            while (from > 0 && lines < LINES && all.length - from < CHARACTERS) {
+                if (all[from - 1] == '\n') lines++
+                from--
+            }
+            // Stopped at a line's end: that line is the first left out.
+            if (lines == LINES) from++
+            if (from == 0) return Shown(all, 0)
+            return Shown(all.substring(from), all.subSequence(0, from).count { it == '\n' })
         }
     }
 }

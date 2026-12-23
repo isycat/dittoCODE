@@ -53,12 +53,13 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1044,7 +1045,7 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
                 look.codeBlockBorder?.let { insetStroke(it, CornerRadius(ROUNDING.dp.toPx())) }
             }
             // The one hearing of the pointer the copy button needs, over the whole block, so it tells of the block too.
-            .pointerInput(clip, clipboard) { with(corner) { hear(clip, clipboard, CORNER_INSET.dp.toPx(), CORNER_SIZE.dp.toPx()) { notebook != null && Notebook.runnerOf(info) != null } } },
+            .then(CornerHearing(corner, clip, clipboard, button = true, runs = if (notebook != null) info else null)),
     ) {
         Box(
             Modifier.fillMaxWidth()
@@ -1196,7 +1197,7 @@ private fun Cell(node: FencedCodeBlock, notebook: Notebook, context: RenderConte
     Layout(
         content = {
             CodeBlock(node, node.literal, node.language, context, code)
-            RunResult(notebook, offset, node.literal, context.look, context.theme, Modifier)
+            RunResult(notebook, offset, node.literal, context.look, context.theme, live?.state?.editor?.clipboard ?: ditto.ide.code.CodeClipboard.SYSTEM)
         },
         modifier = Modifier.fillMaxWidth(),
     ) { measurables, constraints ->
@@ -1906,44 +1907,10 @@ private class Corner {
     /** Whether the pointer is over a block that can run. */
     var over: Boolean
         get() = shows and OVER != 0
-        private set(value) { shows = if (value) shows or OVER else shows and OVER.inv() }
+        set(value) { shows = if (value) shows or OVER else shows and OVER.inv() }
 
     /** Whether the pointer is on the copy button. */
     var hovered by mutableStateOf(false)
-        private set
-
-    /**
-     * Hears the pointer over a block whose copy button is [side] wide, [inset] in from its top right corner: a press on
-     * the button puts [code] on [clipboard]. [runs] is asked once the pointer moves over the block: a block that comes
-     * under a still pointer, as the text scrolls, does nothing for it.
-     */
-    suspend fun PointerInputScope.hear(code: String, clipboard: ditto.ide.code.CodeClipboard, inset: Float, side: Float, runs: () -> Boolean) = awaitPointerEventScope {
-        var asked = false
-        while (true) {
-            val event = awaitPointerEvent()
-            val change = event.changes.first()
-            val on = change.position.let { it.x >= size.width - inset - side && it.x < size.width - inset && it.y >= inset && it.y < inset + side }
-            when (event.type) {
-                PointerEventType.Enter, PointerEventType.Move -> {
-                    hovered = on
-                    if (!asked && change.position != change.previousPosition) {
-                        asked = true
-                        if (runs()) over = true
-                    }
-                }
-                PointerEventType.Exit -> {
-                    asked = false
-                    hovered = false
-                    over = false
-                }
-                PointerEventType.Press -> if (on && event.changes.none { it.isConsumed }) {
-                    event.changes.forEach { it.consume() }
-                    clipboard.text = code
-                    copied = true
-                }
-            }
-        }
-    }
 
     private companion object {
         const val COPIED = 1
@@ -1951,21 +1918,88 @@ private class Corner {
     }
 }
 
+/**
+ * Hears the pointer over a block for its [corner]: a press on the copy button in the block's corner (where [button]; else
+ * on any of what it is on, the button itself) puts [code] on [clipboard]. The word the block's fence
+ * names, [runs], is looked up once the pointer itself moves over the block: a block that comes under a still pointer, as
+ * the text scrolls, does nothing for it. Null where the document runs nothing.
+ */
+private data class CornerHearing(
+    val corner: Corner, val code: String, val clipboard: ditto.ide.code.CodeClipboard, val button: Boolean, val runs: String?,
+) : androidx.compose.ui.node.ModifierNodeElement<CornerHearingNode>() {
+    override fun create() = CornerHearingNode(this)
+    override fun update(node: CornerHearingNode) {
+        node.hearing = this
+    }
+}
+
+private class CornerHearingNode(var hearing: CornerHearing) : Modifier.Node(), androidx.compose.ui.node.PointerInputModifierNode {
+    /** Where in the window the pointer came over the block; unspecified where it is not over it, or moved since. */
+    private var entered = Offset.Unspecified
+    private var moved = false
+
+    override fun onPointerEvent(pointerEvent: androidx.compose.ui.input.pointer.PointerEvent, pass: androidx.compose.ui.input.pointer.PointerEventPass, bounds: androidx.compose.ui.unit.IntSize) {
+        if (pass != androidx.compose.ui.input.pointer.PointerEventPass.Main) return
+        val corner = hearing.corner
+        val change = pointerEvent.changes.first()
+        when (pointerEvent.type) {
+            PointerEventType.Enter, PointerEventType.Move -> {
+                corner.hovered = onButton(change.position, bounds)
+                if (hearing.runs != null && !moved) lookForMove(change.position)
+            }
+            PointerEventType.Exit -> left()
+            PointerEventType.Press -> if (onButton(change.position, bounds) && pointerEvent.changes.none { it.isConsumed }) {
+                pointerEvent.changes.forEach { it.consume() }
+                hearing.clipboard.text = hearing.code
+                corner.copied = true
+            }
+        }
+    }
+
+    override fun onCancelPointerInput() = left()
+
+    private fun left() {
+        entered = Offset.Unspecified
+        moved = false
+        hearing.corner.hovered = false
+        hearing.corner.over = false
+    }
+
+    private fun lookForMove(position: Offset) {
+        val at = requireLayoutCoordinates().localToWindow(position)
+        if (entered == Offset.Unspecified) {
+            entered = at
+        } else if ((at - entered).getDistanceSquared() >= 1f) {
+            moved = true
+            if (Notebook.runnerOf(hearing.runs ?: return) != null) hearing.corner.over = true
+        }
+    }
+
+    private fun onButton(position: Offset, bounds: androidx.compose.ui.unit.IntSize): Boolean {
+        if (!hearing.button) return true
+        val density = requireDensity().density
+        val inset = CORNER_INSET * density
+        val side = CORNER_SIZE * density
+        val x = bounds.width - position.x
+        return x >= inset && x < inset + side && position.y >= inset && position.y < inset + side
+    }
+}
+
 /** A corner button's side, how far it stands in from the block's corner, and how far from the next. */
 private const val CORNER_SIZE = 32
-private const val CORNER_INSET = 8
+internal const val CORNER_INSET = 8
 private const val CORNER_BUTTON = CORNER_INSET + CORNER_SIZE
 
-/** The copy button of a block shown as something other than code (a diagram), which hears the pointer itself. */
+/** The copy button of a block shown as something other than code (a diagram) and of what a block printed, which hears the pointer itself. */
 @Composable
-private fun CopyButton(code: String, look: MarkdownLook, clipboard: ditto.ide.code.CodeClipboard, modifier: Modifier) {
+internal fun CopyButton(code: String, look: MarkdownLook, clipboard: ditto.ide.code.CodeClipboard, modifier: Modifier) {
     val corner = remember { Corner() }
-    CopyIcon(corner, look, modifier, Modifier.pointerInput(code, clipboard) { with(corner) { hear(code, clipboard, 0f, size.width.toFloat()) { false } } })
+    CopyIcon(corner, look, modifier, CornerHearing(corner, code, clipboard, button = false, runs = null))
 }
 
 /**
  * GitHub's copy button at a code block's top right: the copy octicon, 16 px, in a 32 px button 8 px in from the
- * corner, in the muted colour; under the pointer the button's background shows; a click copies the code ([Corner.hear]),
+ * corner, in the muted colour; under the pointer the button's background shows; a click copies the code ([CornerHearing]),
  * and the check octicon stands in the success colour for two seconds.
  */
 @Composable

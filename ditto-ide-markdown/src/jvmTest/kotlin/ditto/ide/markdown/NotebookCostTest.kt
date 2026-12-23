@@ -23,12 +23,15 @@ class NotebookCostTest {
     /** What each step allocates, in bytes: opening, typing, scrolling. */
     private fun costs(live: Boolean, notebook: Boolean): LongArray {
         val editor = CodeEditor(text, MarkdownLanguage)
+        val read = MarkdownViewState()
         val at = ArrayList<Long>()
         at += allocated()
         CodeScene(editor, Themes.DITTO_DARK, 900, 1000, content = { focus ->
             val cells = androidx.compose.runtime.remember { if (notebook) Notebook(editor) else null }
-            if (live) MarkdownLive(editor, Themes.DITTO_DARK, Modifier, focusRequester = focus, cells = cells) else MarkdownView(text, Themes.DITTO_DARK, cells = cells)
+            if (live) MarkdownLive(editor, Themes.DITTO_DARK, Modifier, focusRequester = focus, cells = cells) else MarkdownView(text, Themes.DITTO_DARK, state = read, cells = cells)
         }).use { scene ->
+            // The preview reads its text off the thread.
+            if (!live) scene.renderAsWorkComes("the preview") { read.document != null }
             scene.frames(4)
             at += allocated()
             if (live) {

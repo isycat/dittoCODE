@@ -63,8 +63,12 @@ interface CodeClipboard {
     fun image(): ClipboardImage? = null
 
     companion object {
-        /** The system's clipboard, or nothing where there is none, as on a machine without a display. */
-        val SYSTEM: CodeClipboard = systemClipboard
+        /**
+         * The system's clipboard, or nothing where there is none, as on a machine without a display. Asked each time, never
+         * kept here: made first through [systemClipboard], it is itself a clipboard, so this was read before it was there
+         * and kept null for good (a preview opened before any editor, on the JVM).
+         */
+        val SYSTEM: CodeClipboard get() = systemClipboard
     }
 }
 

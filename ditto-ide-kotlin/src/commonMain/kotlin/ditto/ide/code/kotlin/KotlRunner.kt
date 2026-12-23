@@ -52,7 +52,7 @@ object KotlRunner : CodeRunner {
         ExecutionEnvironment.sandboxed(policy) { install(AllStdLibModules { chunk -> sink(chunk) }) }
     }
 
-    override fun run(blocks: List<String>, stop: RunStop): List<BlockRun> = synchronized(lock) {
+    override fun run(blocks: List<String>, stop: RunStop, printed: (block: Int, text: String) -> Unit): List<BlockRun> = synchronized(lock) {
         // A block that does not check (a mistyped name) fails alone: those before it run as the script they are.
         var count = blocks.size
         var failed: BlockError? = null
@@ -67,7 +67,7 @@ object KotlRunner : CodeRunner {
                 count = block
                 continue
             }
-            val ran = script.run(interpreter, stop)
+            val ran = script.run(interpreter, stop, printed)
             val checkFailure = failed
             return@synchronized List(blocks.size) { index ->
                 when {
@@ -105,7 +105,7 @@ object KotlRunner : CodeRunner {
         }
 
         /** Runs it and says what each block did, up to the one that failed: what follows that did not run. */
-        fun run(interpreter: com.sunnychung.lib.multiplatform.kotlite.Interpreter, stop: RunStop): List<BlockRun> {
+        fun run(interpreter: com.sunnychung.lib.multiplatform.kotlite.Interpreter, stop: RunStop, printed: (block: Int, text: String) -> Unit): List<BlockRun> {
             if (blocks.isEmpty()) return emptyList()
             val outputs = Array(blocks.size) { StringBuilder() }
             val values = arrayOfNulls<String>(blocks.size)
@@ -123,7 +123,10 @@ object KotlRunner : CodeRunner {
             }
             val token = CancellationToken()
             stop.onStop { token.cancel() }
-            sink = { chunk -> outputs[block].append(chunk) }
+            sink = { chunk ->
+                outputs[block].append(chunk)
+                printed(block, chunk)
+            }
             val error = try {
                 interpreter.eval(token)
                 null
