@@ -48,5 +48,7 @@ span = { package = "ra_ap_span", version = "=0.0.360" }
 [profile.release]
 opt-level = 3
 codegen-units = 1
-lto = "fat"
+# On every core, where "fat" takes its last step on one: 79 s for 134 on 4 cores, folding, formatting and drawing as fast
+# (12-23), 0.8 MB larger.
+lto = "thin"
 strip = true
