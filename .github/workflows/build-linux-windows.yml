@@ -1,0 +1,45 @@
+name: Build on Linux and Windows
+
+# Build's parts on Linux and Windows (build.yml), which queue as one.
+on:
+    workflow_call:
+        inputs:
+            only:
+                type: string
+                default: ''
+            tasks:
+                type: string
+                default: ''
+
+jobs:
+    # In parts, each on a machine of its own, side by side: one job held the native links, the JVM's test processes and the
+    # compilers at once, more than its 16 GB, and took their time one after another.
+    part:
+        name: ${{ matrix.system }} ${{ matrix.part }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    # The JVM's unit and integration tests and every module's checks; on Linux, every target's compile too.
+                    - { os: ubuntu-latest, system: linux, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    - { os: windows-latest, system: windows, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    # The native target's tests; its program is linked where it is packaged. Each native compile and link is a process
+                    # that ends: in Gradle's they grew it to 7.8 GB, and the machine was shut down.
+                    - { os: ubuntu-latest, system: linux, part: native, tasks: 'build -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2 -x :ditto-ide-program:linkReleaseExecutableLinuxX64' }
+                    - { os: windows-latest, system: windows, part: native, tasks: 'build -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2 -x :ditto-ide-program:linkReleaseExecutableMingwX64 -x :ditto-ide-program-library:linkReleaseSharedMingwX64' }
+                    # The browser's tests, in Chrome. Their bundles compile side by side in one process, more than its usual 3 GB.
+                    # And the program's page (webApp), which no other job links.
+                    - { os: ubuntu-latest, system: linux, part: browser, tasks: 'wasmJsBrowserTest :ditto-ide-program:webApp -Pkotlin.daemon.jvmargs=-Xmx6g' }
+                    # The program as it ships, one file, its JVM part's class cache made by a first start here, then started;
+                    # and the rust-analyzer it ships, over a Cargo fixture.
+                    - { os: ubuntu-latest, system: linux, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
+                    - { os: windows-latest, system: windows, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
+        uses: ./.github/workflows/check.yml
+        permissions:
+            contents: read
+        with:
+            os: ${{ matrix.os }}
+            system: ${{ matrix.system }}
+            part: ${{ matrix.part }}
+            tasks: ${{ inputs.tasks || matrix.tasks }}
+            only: ${{ inputs.only || '' }}
