@@ -76,8 +76,17 @@ object PageFiles : FileStore {
             }
             return now
         }
-        val read = read(at, find(at) as? Directory)
-        directories(at.parent ?: ROOT).entries[at.name] = read
+        // What the page writes while this reads is newer than what was read of it: then it is read once more.
+        while (true) {
+            val before = last
+            held = 0
+            val read = read(at, find(at) as? Directory)
+            if (last === before) {
+                directories(at.parent ?: ROOT).entries[at.name] = read
+                break
+            }
+            last?.join()
+        }
         taken += at
     }
 

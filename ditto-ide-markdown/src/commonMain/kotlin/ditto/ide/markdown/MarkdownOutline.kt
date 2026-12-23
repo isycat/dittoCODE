@@ -36,7 +36,7 @@ object MarkdownOutline {
                 }
                 val hashes = trimmed.takeWhile { it == '#' }.length
                 if (hashes in 1..6 && (trimmed.length == hashes || trimmed[hashes] == ' ' || trimmed[hashes] == '\t')) {
-                    val name = trimmed.substring(hashes).trim().replace(Regex("""\s+#+$"""), "").let { if (it.all { c -> c == '#' }) "" else it }
+                    val name = trimmed.substring(hashes).trim().let(::withoutClosing).let { if (it.all { c -> c == '#' }) "" else it }
                     headings += Heading(hashes, name, i, if (name.isEmpty()) indent else line.indexOf(name, indent + hashes))
                     continue
                 }
@@ -66,6 +66,13 @@ object MarkdownOutline {
             Place(heading.end, lines[heading.end].length), heading.children.map(::node),
         )
         return roots.map(::node)
+    }
+
+    /** A heading's [text] without the hashes that close it (`## Name ##`), which white space sets apart. */
+    private fun withoutClosing(text: String): String {
+        fun space(c: Char) = c == ' ' || c in '\t'..'\r'
+        val name = text.trimEnd('#')
+        return if (name.length < text.length && name.isNotEmpty() && space(name.last())) name.trimEnd(::space) else text
     }
 
     /** Whether a line starts a block a setext underline cannot make a heading of: a list item, a quote, a heading. */

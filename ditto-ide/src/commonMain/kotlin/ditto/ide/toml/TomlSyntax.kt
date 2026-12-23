@@ -571,24 +571,26 @@ class TomlSyntax private constructor(
             // A number of digits alone, as most are, asks no pattern; nor does a date or time where neither can be.
             if (token.all { it in '0'..'9' } && (token.length == 1 || token[0] != '0')) return whole(token, token, 10, start, end)
             if (':' in token || token.length >= 10 && token[4] == '-') dateTime(token, start, end)?.let { return it }
-            integer(token, start, end)?.let { return it }
-            if (FLOAT.matches(token)) {
-                val value = token.replace("_", "").toDouble()
+            val plain = withoutSeparators(token) ?: return null
+            integer(token, plain, start, end)?.let { return it }
+            if (FLOAT.matches(plain)) {
+                val value = plain.toDouble()
                 if (value.isInfinite()) stop(start, end, "'$token' is too large for a 64-bit float.")
                 return FloatValue(value, start, end)
             }
             return null
         }
 
-        fun integer(token: String, start: Int, end: Int): Value? {
+        /** The whole number [token] is, its underscores taken out in [plain]; null where it is none. */
+        fun integer(token: String, plain: String, start: Int, end: Int): Value? {
             val (digits, radix) = when {
-                HEX.matches(token) -> token.substring(2) to 16
-                OCTAL.matches(token) -> token.substring(2) to 8
-                BINARY.matches(token) -> token.substring(2) to 2
-                DECIMAL.matches(token) -> token.removePrefix("+") to 10
+                HEX.matches(plain) -> plain.substring(2) to 16
+                OCTAL.matches(plain) -> plain.substring(2) to 8
+                BINARY.matches(plain) -> plain.substring(2) to 2
+                DECIMAL.matches(plain) -> plain.removePrefix("+") to 10
                 else -> return null
             }
-            return whole(token, digits.replace("_", ""), radix, start, end)
+            return whole(token, digits, radix, start, end)
         }
 
         /** [token]'s [digits], well formed, so a number that cannot be read is out of range. */
@@ -644,8 +646,21 @@ private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
 // A date, a time, or both apart by T or a space, with an offset; seconds may be left out (TOML 1.1), and with them the fraction.
 private val DATE_TIME = Regex("""(\d{4}-\d{2}-\d{2})?([Tt ])?((\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?([Zz]|[+-]\d{2}:\d{2})?""")
 
-private val DECIMAL = Regex("""[+-]?(0|[1-9](_?\d)*)""")
-private val HEX = Regex("""0x[0-9A-Fa-f](_?[0-9A-Fa-f])*""")
-private val OCTAL = Regex("""0o[0-7](_?[0-7])*""")
-private val BINARY = Regex("""0b[01](_?[01])*""")
-private val FLOAT = Regex("""[+-]?(0|[1-9](_?\d)*)(\.\d(_?\d)*([eE][+-]?\d(_?\d)*)?|[eE][+-]?\d(_?\d)*)""")
+/**
+ * [token] without the underscores between a number's digits, or null where one stands anywhere else. They are taken out
+ * before the patterns below, which then repeat no group: a pattern goes a call deeper for each time it repeats one, and a
+ * number of thousands of digits ended a native program.
+ */
+private fun withoutSeparators(token: String): String? {
+    if ('_' !in token) return token
+    val hex = token.startsWith("0x")
+    fun digit(i: Int): Boolean = i in token.indices && (token[i] in '0'..'9' || hex && i > 1 && (token[i] in 'a'..'f' || token[i] in 'A'..'F'))
+    for (i in token.indices) if (token[i] == '_' && !(digit(i - 1) && digit(i + 1))) return null
+    return token.replace("_", "")
+}
+
+private val DECIMAL = Regex("""[+-]?(0|[1-9]\d*)""")
+private val HEX = Regex("""0x[0-9A-Fa-f]+""")
+private val OCTAL = Regex("""0o[0-7]+""")
+private val BINARY = Regex("""0b[01]+""")
+private val FLOAT = Regex("""[+-]?(0|[1-9]\d*)(\.\d+([eE][+-]?\d+)?|[eE][+-]?\d+)""")
