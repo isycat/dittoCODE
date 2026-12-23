@@ -1,6 +1,7 @@
-// dittoCODE's program, the same on the JVM and natively: its start page and its brand in common code, which the JVM
-// program (ditto-ide-app, with its packaging) runs, and its native main on the host's native frame (IDE-NATIVE-START),
-// linked as `ditto-ide` with the IDE's files beside it. Never published.
+// dittoCODE's program, the same on the JVM, natively and in a browser: its start page and its brand in common code, which
+// the JVM program (ditto-ide-app, with its packaging) runs, its native main on the host's native frame
+// (IDE-NATIVE-START), linked as `ditto-ide` with the IDE's files beside it, and its page on the host's browser frame
+// (`webApp` gathers it in build/web). Never published.
 plugins {
     kotlin("multiplatform")
     kotlin("plugin.compose")
@@ -10,6 +11,12 @@ plugins {
 kotlin {
     jvmToolchain(21)
     jvm()
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs {
+        outputModuleName.set("ditto-ide")
+        browser()
+        binaries.executable()
+    }
     // Release alone: the program measured and packaged is the optimised one.
     for (target in listOf(linuxX64(), mingwX64(), macosArm64())) target.binaries.executable(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)) {
         entryPoint = "ditto.ide.app.main"
@@ -55,6 +62,11 @@ kotlin {
         }
         jvmMain.dependencies {
             implementation(libs.compose.foundation)
+        }
+        wasmJsMain.dependencies {
+            implementation(libs.editor.module.frame)
+            implementation(libs.toolkit.widgets)
+            implementation(libs.kotlinx.coroutines.core)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -185,3 +197,85 @@ val nativePictures by tasks.registering {
     }
 }
 tasks.named("check") { dependsOn(nativePictures) }
+
+// ------------------------------------------------------------------------------------------------ the page
+
+// Skia's WebAssembly and its glue, which the program's own imports from beside it.
+val webSkiko: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+// The interface's fonts and signs a page fetches from beside it (toolkit-widgets' `page` jar).
+val webFonts: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    webSkiko("org.jetbrains.skiko:skiko-wasm-js:${libs.versions.skiko.get()}:skiko-runtime")
+    webFonts("com.isycat:toolkit-widgets-wasm-js:${libs.versions.editor.module.host.get()}:page")
+}
+/** [jars]' files, unpacked, those [select] takes: through the build's archive service, which a configuration-cached build keeps. */
+fun unpacked(jars: Configuration, select: PatternFilterable.() -> Unit): FileCollection {
+    val archives = objects.newInstance<BesideOperations>().archives
+    return files(jars.elements.map { held -> held.map { archives.zipTree(it.asFile).matching(select) } })
+}
+val webImports = unpacked(webSkiko) { include("*.mjs", "*.wasm") }
+// Laid beside the compiled module wherever Kotlin's own browser tasks read it, so they resolve its imports as a browser does.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.js.ir.DefaultIncrementalSyncTask>().configureEach {
+    if (name.startsWith("wasmJs") && "Executable" in name) from.from(webImports)
+}
+
+/**
+ * What the page reads as it starts, in one file it fetches once: the editor's files (ditto/ide: grammars, themes, fonts,
+ * icons, keys), its own and each language module's, as the native program reads them from beside itself; the spell
+ * checking's word lists, unpacked; and the program's icons.
+ */
+val webFiles by tasks.registering(Tar::class) {
+    description = "Packs the files the page reads as it starts."
+    archiveFileName.set("ditto-ide-files.tar")
+    destinationDirectory.set(layout.buildDirectory.dir("web-files"))
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    from(ideFiles) { into("ditto/ide") }
+    from(rootProject.file("ditto-ide-app/src/main/resources/ditto/ide/app")) {
+        include("dittocode.png", "dittocode-mark.png")
+        into("icons")
+    }
+    // The word lists as the jar holds them, the packed ones unpacked by the page.
+    from(unpacked(symbolsFont) { include("toolkit/ui/spell/**"); exclude("**/*.class") }) {
+        eachFile { path = "spell/" + path.substringAfter("toolkit/ui/spell/") }
+        includeEmptyDirs = false
+    }
+    // What a first visit opens: a small project of the kinds of file the program edits.
+    from(layout.projectDirectory.dir("src/web-sample")) { into("sample") }
+}
+
+/** The program as a page, build/web: any static host serves the directory as it is, with .wasm as application/wasm. */
+val webApp by tasks.registering(Sync::class) {
+    description = "Gathers dittoCODE's page into build/web, ready to serve."
+    group = "distribution"
+    // The optimised wasm, and the JavaScript beside it from the link itself, which the optimiser copies but does not count.
+    val optimised = tasks.named("compileProductionExecutableKotlinWasmJsOptimize")
+    val linked = tasks.named("compileProductionExecutableKotlinWasmJs")
+    from(optimised.map { it.outputs.files }) { include("ditto-ide.wasm") }
+    from(linked.map { it.outputs.files }) {
+        include("ditto-ide.*")
+        exclude("*.map", "*.wasm")
+    }
+    from(webImports)
+    from(unpacked(webFonts) { exclude("META-INF/**") })
+    from(webFiles)
+    from(rootProject.file("ditto-ide-app/src/main/resources/ditto/ide/app")) { include("dittocode.png") }
+    from(layout.projectDirectory.dir("src/web"))
+    // Kotlin's compiler for the page, where scripts/k2/browser.py has made it (build/browser-k2): the page asks for it
+    // and goes without where it is not there.
+    from(rootProject.layout.buildDirectory.dir("browser-k2")) { into("browser-k2") }
+    into(layout.buildDirectory.dir("web"))
+    // What the page fetches before it starts, with each file's size, so its loading note counts what has arrived of all.
+    val sizes = listOf("ditto-ide.wasm", "skiko.wasm", "ditto-ide-files.tar")
+    val directory = layout.buildDirectory.dir("web")
+    doLast {
+        val web = directory.get().asFile
+        web.resolve("loads.json").writeText(sizes.joinToString(",", "{", "}") { "\"$it\":${web.resolve(it).length()}" })
+    }
+}

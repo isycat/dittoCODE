@@ -1,0 +1,6 @@
+name: hello
+steps:
+  - name: compile
+    run: kotlinc src -d build
+  - name: run
+    run: kotlin -cp build hello.MainKt

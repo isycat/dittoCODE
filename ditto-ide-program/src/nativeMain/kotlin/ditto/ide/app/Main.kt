@@ -1,20 +1,5 @@
 package ditto.ide.app
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Dp
 import com.isycat.editormodule.frame.runEditor
 import ditto.ide.module.IdeModule
 import toolkit.files.Product
@@ -43,20 +28,4 @@ fun main(args: Array<String>) {
         settings = ideSettings(program, toolkit.files.Preferences.shared()),
         makeDocuments = { session -> ideDocuments(session).also { reportAs(DittoCodeBrand.ID, DittoCodeBrand.NAME, "native", it) } },
     )
-}
-
-/** Its mark at [size]: a bold C in the accent on its round-cornered tile. */
-@Composable
-private fun Logo(size: Dp, preloaded: androidx.compose.ui.graphics.painter.Painter? = null) {
-    val icon = preloaded ?: remember { com.isycat.editormodule.frame.iconBeside("dittocode.png") }
-    if (icon != null) {
-        Image(icon, contentDescription = DittoCodeBrand.NAME, modifier = Modifier.size(size))
-        return
-    }
-    val text = rememberTextMeasurer()
-    Canvas(Modifier.size(size)) {
-        drawRoundRect(Color(0xFF000000 or DittoCodeBrand.TILE.toLong()), cornerRadius = CornerRadius(this.size.width * DittoCodeBrand.CORNER))
-        val letter = text.measure("C", TextStyle(color = Color(0xFF000000 or DittoCodeBrand.ACCENT.toLong()), fontSize = (this.size.width * DittoCodeBrand.LETTER).toSp(), fontWeight = FontWeight.Bold))
-        drawText(letter, topLeft = Offset((this.size.width - letter.size.width) / 2f, (this.size.height - letter.size.height) / 2f))
-    }
 }

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="dittocode.png" type="image/png">
+    <title>dittoCODE</title>
+    <style>
+        html, body { margin: 0; height: 100%; background: #1e1f22; color: #dfe1e5; overflow: hidden; }
+        /* The interface's font (toolkit-widgets' fonts), so that the note reads as the program draws it once it starts. */
+        @font-face { font-family: "Toolkit Interface"; src: url(fonts/interface-regular.ttf); }
+        body { font: 14px/1.5 "Toolkit Interface", system-ui, -apple-system, "Segoe UI", sans-serif; }
+        #app { position: fixed; inset: 0; }
+        #note { position: fixed; inset: 0; background: #1e1f22; display: flex; align-items: center; justify-content: center; padding: 16px; }
+        #note div { max-width: 460px; }
+        #note h1 { font-size: 20px; font-weight: 600; margin: 0 0 8px; }
+        #note p { margin: 0 0 8px; color: #a8adb7; }
+        #note progress { width: 260px; height: 4px; accent-color: #bcb1f1; }
+        #note[hidden] { display: none; }
+        /* What Kotlin's compiler says while it loads, over the program's corner. */
+        #k2 { position: fixed; right: 12px; bottom: 34px; background: #2b2d30; border: 1px solid #43454a; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #dfe1e5; max-width: 360px; }
+        #k2 progress { display: block; width: 220px; height: 4px; margin-top: 6px; accent-color: #bcb1f1; }
+        #k2[hidden] { display: none; }
+    </style>
+</head>
+<body>
+<div id="app"></div>
+<div id="note"><div><p>Loading dittoCODE…</p></div></div>
+<div id="k2" hidden></div>
+<script type="module">
+    // The note stays, over the program, until it has drawn (toolkit-widgets' showWebApp takes it away). What the program
+    // needs of the browser is looked at before anything loads, so a browser that lacks it says so plainly.
+    const note = document.getElementById('note');
+    const say = (title, text) => {
+        note.innerHTML = '<div><h1></h1><p></p></div>';
+        note.querySelector('h1').textContent = title;
+        note.querySelector('p').textContent = text;
+    };
+    const gc = (() => {
+        try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0])); } catch { return false; }
+    })();
+    const webgl2 = (() => {
+        try {
+            const gl = document.createElement('canvas').getContext('webgl2');
+            gl?.getExtension('WEBGL_lose_context')?.loseContext();
+            return !!gl;
+        } catch { return false; }
+    })();
+    const files = typeof navigator.storage?.getDirectory === 'function';
+    const missing = [
+        gc ? null : 'WebAssembly garbage collection',
+        webgl2 ? null : 'WebGL 2',
+        files ? null : 'files of its own (the origin private file system)',
+    ].filter(it => it);
+
+    // Each file fetched whole, its bytes counted as they arrive: the note says how much of all has come.
+    const megabytes = (bytes) => (bytes / 1e6).toFixed(1);
+    async function load() {
+        const sizes = await fetch('loads.json').then(r => { if (!r.ok) throw Error('loads.json: ' + r.status); return r.json(); });
+        const all = Object.values(sizes).reduce((a, b) => a + b, 0);
+        note.innerHTML = '<div><p></p><progress max="' + all + '" value="0"></progress></div>';
+        const line = note.querySelector('p');
+        const bar = note.querySelector('progress');
+        let arrived = 0;
+        const show = () => {
+            line.textContent = 'Loading dittoCODE, ' + megabytes(arrived) + ' of ' + megabytes(all) + ' MB';
+            bar.value = arrived;
+        };
+        show();
+        const fetched = {};
+        await Promise.all(Object.keys(sizes).map(async (name) => {
+            const response = await fetch(name);
+            if (!response.ok) throw Error(name + ': ' + response.status + ' ' + response.statusText);
+            const reader = response.body.getReader();
+            const parts = [];
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                parts.push(value);
+                arrived += value.length;
+                show();
+            }
+            fetched[name] = new Blob(parts, { type: response.headers.get('content-type') ?? '' });
+        }));
+        line.textContent = 'Starting dittoCODE…';
+        // The program's files, which its main reads; its WebAssembly comes from the browser's cache as it is imported.
+        globalThis.dittoFiles = new Uint8Array(await fetched['ditto-ide-files.tar'].arrayBuffer());
+        await kotlin();
+        await import('./ditto-ide.mjs');
+    }
+
+    // Kotlin's compiler (scripts/k2/browser.py makes it) gives the page globalThis.dittoK2 where it was put beside the
+    // page. It is fetched when the first Kotlin file asks it something, and says here how much of it has come.
+    async function kotlin() {
+        await new Promise(done => {
+            const script = document.createElement('script');
+            script.src = 'browser-k2/browser.js';
+            script.onload = script.onerror = done;
+            document.head.append(script);
+        });
+        const box = document.getElementById('k2');
+        addEventListener('dittok2', ({ detail }) => {
+            if (detail.ready) {
+                box.hidden = true;
+            } else if (detail.failed) {
+                box.textContent = 'Kotlin\'s compiler did not load, so Kotlin files have no completion or problems: ' + detail.failed + ' ';
+                const close = document.createElement('a');
+                close.textContent = 'Close';
+                close.href = '#';
+                close.style.color = '#bcb1f1';
+                close.addEventListener('click', event => { event.preventDefault(); box.hidden = true; });
+                box.append(close);
+                box.hidden = false;
+            } else {
+                box.innerHTML = '<span></span><progress></progress>';
+                box.querySelector('span').textContent = 'Loading Kotlin\'s compiler, ' + megabytes(detail.loaded) + ' of ' + megabytes(detail.size) + ' MB';
+                const bar = box.querySelector('progress');
+                bar.max = detail.size;
+                bar.value = detail.loaded;
+                box.hidden = false;
+            }
+        });
+    }
+
+    if (!window.isSecureContext) {
+        say('dittoCODE needs a secure page', 'Browsers let a page keep files only when it is served over HTTPS, or from this computer itself. Open it at its https:// address.');
+    } else if (missing.length > 0) {
+        say('This browser cannot run dittoCODE', 'It needs ' + missing.join(', ') + ', which this browser does not have or has turned off. '
+            + 'It runs in Chrome or Edge 119 or later, Firefox 120 or later, and Safari 18.2 or later, on Windows, macOS and Linux.');
+    } else {
+        load().catch(failure => say('dittoCODE did not start', String(failure)));
+    }
+</script>
+</body>
+</html>
