@@ -485,9 +485,25 @@ val windowsImage by tasks.registering {
     }
 }
 
+/**
+ * What the program's native link takes, compiled before anything of the JVM's (the root build orders those after this): the
+ * link is the longest step of a package and leaves all cores but one to them.
+ */
+val nativeCompiles by tasks.registering {
+    val os = ditto.gradle.Packaging.TARGET_OS
+    dependsOn(
+        when {
+            os.startsWith("Windows") -> ":ditto-ide-program-library:compileKotlinMingwX64"
+            os.startsWith("Mac") -> ":ditto-ide-program:compileKotlinMacosArm64"
+            else -> ":ditto-ide-program:compileKotlinLinuxX64"
+        },
+    )
+}
+
 val nativeImage by tasks.registering(Sync::class) {
     description = "Gathers the native dittoCODE's app directory (on macOS its bundle, ditto-ide.app)."
     group = "distribution"
+    dependsOn(nativeCompiles)
     // Kotlin's analysis, the Gradle model and the tools on the JVM run in a JVM the program starts inside itself (the
     // module bridge): the JVM program's app directory and Java runtime as jpackage laid them out, whose launcher's .cfg
     // names the jars and the Java options (ditto.ide.jvmPart, the host's JvmBeside); the single-file packaging adds the app's own options there.
