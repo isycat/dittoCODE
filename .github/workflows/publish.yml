@@ -48,10 +48,84 @@ concurrency:
     cancel-in-progress: false
 
 jobs:
+    # Which systems' native IDE library has to be made. It is made only of the crate (ditto-ide-native) and the host's
+    # build logic (its version in the catalog, its plugin in settings.gradle.kts), and taken as built for those. This
+    # job takes the built ones from the cache on Linux, so an unchanged library waits for no Mac runner: an account has
+    # few of them, and waiting for two here held a snapshot back by half an hour (12-23).
+    cached:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        outputs:
+            missing: ${{ steps.missing.outputs.missing }}
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: ${{ inputs.commit || github.sha }}
+
+            - name: What the library is made of
+              id: key
+              env:
+                  SOURCES: ${{ hashFiles('ditto-ide-native/**', 'ditto-ide-quickjs/src/nativeInterop/quickjs/**', 'settings.gradle.kts') }}
+              run: echo "key=$(sed -n 's/^editor-module-host *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)-$SOURCES" >> "$GITHUB_OUTPUT"
+
+            - uses: actions/cache/restore@v4
+              id: linux
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ditto-ide-native-ubuntu-latest-${{ steps.key.outputs.key }}
+                  enableCrossOsArchive: true
+
+            - uses: actions/cache/restore@v4
+              id: windows
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ditto-ide-native-windows-latest-${{ steps.key.outputs.key }}
+                  enableCrossOsArchive: true
+
+            - uses: actions/cache/restore@v4
+              id: mac
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ditto-ide-native-macos-latest-${{ steps.key.outputs.key }}
+                  enableCrossOsArchive: true
+
+            - uses: actions/cache/restore@v4
+              id: intel
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ditto-ide-native-macos-15-intel-${{ steps.key.outputs.key }}
+                  enableCrossOsArchive: true
+
+            - name: The systems whose library is still to be made
+              id: missing
+              env:
+                  KEY: ${{ steps.key.outputs.key }}
+                  LINUX: ${{ steps.linux.outputs.cache-hit }}
+                  WINDOWS: ${{ steps.windows.outputs.cache-hit }}
+                  MAC: ${{ steps.mac.outputs.cache-hit }}
+                  INTEL: ${{ steps.intel.outputs.cache-hit }}
+              run: |
+                  python3 - <<'PY' >> "$GITHUB_OUTPUT"
+                  import json, os
+                  runners = {"ubuntu-latest": "LINUX", "windows-latest": "WINDOWS", "macos-latest": "MAC", "macos-15-intel": "INTEL"}
+                  missing = [{"runner": runner, "key": f"ditto-ide-native-{runner}-{os.environ['KEY']}"}
+                             for runner, hit in runners.items() if os.environ[hit] != "true"]
+                  print("missing=" + json.dumps(missing))
+                  PY
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: natives-cached
+                  path: ditto-ide-native/build/native
+                  if-no-files-found: ignore
+
     natives:
+        needs: cached
+        if: needs.cached.outputs.missing != '[]'
         strategy:
             matrix:
-                runner: [ ubuntu-latest, windows-latest, macos-latest, macos-15-intel ]
+                include: ${{ fromJSON(needs.cached.outputs.missing) }}
         runs-on: ${{ matrix.runner }}
         permissions:
             contents: read
@@ -60,42 +134,30 @@ jobs:
               with:
                   ref: ${{ inputs.commit || github.sha }}
 
-            # The library is made only of the crate (ditto-ide-native) and the host's build logic (its version in the
-            # catalog, its plugin in settings.gradle.kts): built once for those, then taken as built (an Intel Mac took 7
-            # of a publish's 21 minutes making it again, 12-11).
-            - name: The host's build logic the library is built with
-              id: host
-              shell: bash
-              run: echo "version=$(sed -n 's/^editor-module-host *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
-
-            - uses: actions/cache@v4
-              id: native
-              with:
-                  path: ditto-ide-native/build/native
-                  key: ditto-ide-native-${{ matrix.runner }}-${{ steps.host.outputs.version }}-${{ hashFiles('ditto-ide-native/**', 'ditto-ide-quickjs/src/nativeInterop/quickjs/**', 'settings.gradle.kts') }}
-
             - uses: actions/setup-java@v4
-              if: steps.native.outputs.cache-hit != 'true'
               with:
                   java-version: '21'
                   distribution: 'temurin'
 
-            # Where the library is made again (a new host, a changed crate): Gradle warm, and Cargo's builds of the
-            # crates it depends on kept (Cargo rebuilds what changed), as an Intel Mac took 8 minutes cold.
+            # Gradle warm, and Cargo's builds of the crates the library depends on kept (Cargo rebuilds what changed),
+            # as an Intel Mac took 8 minutes cold.
             - uses: gradle/actions/setup-gradle@v4
-              if: steps.native.outputs.cache-hit != 'true'
               with:
                   cache-read-only: false
 
             - uses: actions/cache@v4
-              if: steps.native.outputs.cache-hit != 'true'
               with:
                   path: ditto-ide-native/build/cargo
                   key: ditto-ide-native-cargo-${{ matrix.runner }}-${{ hashFiles('ditto-ide-native/src/native/Cargo.lock', 'ditto-ide-native/src/native/rust-toolchain.toml') }}
 
             - name: Native IDE library
-              if: steps.native.outputs.cache-hit != 'true'
               run: ./gradlew :ditto-ide-native:nativeLibrary
+
+            - uses: actions/cache/save@v4
+              with:
+                  path: ditto-ide-native/build/native
+                  key: ${{ matrix.key }}
+                  enableCrossOsArchive: true
 
             - uses: actions/upload-artifact@v4
               with:
@@ -105,7 +167,9 @@ jobs:
     # On macOS: ditto-ide, ditto-ide-textmate and ditto-ide-oniguruma have a macosArm64 target (Kotlin/Native cinterop) that only a Mac
     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
     publish:
-        needs: natives
+        needs: [ cached, natives ]
+        # natives is skipped where every library was cached.
+        if: ${{ !cancelled() && needs.cached.result == 'success' && (needs.natives.result == 'success' || needs.natives.result == 'skipped') }}
         runs-on: macos-latest
         # Tests are not run here: Build (build.yml) runs them on the same push.
         permissions:
@@ -140,6 +204,11 @@ jobs:
                   pattern: natives-*
                   path: natives
                   merge-multiple: true
+
+            - name: Every system's native IDE library is here
+              run: |
+                  find natives -type f
+                  test "$(find natives -type f | wc -l)" -ge 4
 
             - name: The publish's checks hold (scripts/test_publication_check.py)
               run: python3 scripts/test_publication_check.py
@@ -209,7 +278,7 @@ jobs:
     # no workflow, so the next push to dev publishes the first snapshot of the new number.
     next:
         needs: publish
-        if: ${{ !inputs.dry_run && !endsWith(needs.publish.outputs.version, '-SNAPSHOT') }}
+        if: ${{ !cancelled() && needs.publish.result == 'success' && !inputs.dry_run && !endsWith(needs.publish.outputs.version, '-SNAPSHOT') }}
         runs-on: ubuntu-latest
         permissions:
             contents: write
