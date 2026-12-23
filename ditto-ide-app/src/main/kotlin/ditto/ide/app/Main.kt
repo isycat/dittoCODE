@@ -184,7 +184,6 @@ fun runIde(args: Array<String>, product: IdeProduct) {
         androidx.compose.runtime.CompositionLocalProvider(toolkit.ui.LocalAppIcon provides titleBarIcon, LocalIdeProduct provides product) {
             HostWindows(state, program, rememberHostWindowState(preferences), icon, fileTypes) {
                 if (timed) androidx.compose.runtime.remember { startStep("window made") }
-                EditorTheme { toolkit.ui.LastCrashNotice(product.name) }
                 // Put away once the window's first frame is drawn.
                 androidx.compose.runtime.LaunchedEffect(Unit) {
                     androidx.compose.runtime.withFrameNanos {}
