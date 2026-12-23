@@ -15,6 +15,8 @@ actual class ScriptEngine actual constructor(pack: ByteArray) : AutoCloseable {
         return text
     }
 
+    actual suspend fun answer(module: String, function: String, argument: String, milliseconds: Int): String = call(module, function, argument, milliseconds)
+
     @Synchronized
     actual override fun close() {
         if (engine != 0L) QuickJs.close(engine)
@@ -23,6 +25,7 @@ actual class ScriptEngine actual constructor(pack: ByteArray) : AutoCloseable {
 
     actual companion object {
         actual val available: Boolean get() = true
+        actual val waits: Boolean get() = true
     }
 }
 

@@ -39,6 +39,8 @@ actual class ScriptEngine actual constructor(pack: ByteArray) : AutoCloseable {
         given
     }
 
+    actual suspend fun answer(module: String, function: String, argument: String, milliseconds: Int): String = call(module, function, argument, milliseconds)
+
     actual override fun close() {
         engine?.let { ditto_script_close(it) }
         engine = null
@@ -46,5 +48,6 @@ actual class ScriptEngine actual constructor(pack: ByteArray) : AutoCloseable {
 
     actual companion object {
         actual val available: Boolean get() = true
+        actual val waits: Boolean get() = true
     }
 }
