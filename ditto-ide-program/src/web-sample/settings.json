@@ -1,0 +1,6 @@
+{
+  "name": "hello",
+  "version": "1.0.0",
+  "shapes": ["circle", "box"],
+  "units": { "length": "m", "area": "m²" }
+}
