@@ -21,6 +21,12 @@ internal expect val KeyEvent.millis: Long
 internal expect val KeyEvent.altGraph: Boolean
 
 /**
+ * The character this key types, as Unicode counts it; 0 or a control character where it types none. Not the event's own
+ * `utf16CodePoint`, which in a browser is a key's number where the key types nothing: F12's is that of `{`.
+ */
+expect val KeyEvent.typedCodePoint: Int
+
+/**
  * Whether typed characters arrive on [androidx.compose.ui.input.key.KeyEventType.KeyDown] (the native desktop windows:
  * Win32, X11, AppKit), rather than as a separate [androidx.compose.ui.input.key.KeyEventType.Unknown] event after it
  * (the JVM's AWT `KEY_TYPED`).
