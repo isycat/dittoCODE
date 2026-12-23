@@ -197,7 +197,8 @@ class CodeAssistantCompletion(
             close()
             return
         }
-        if (compiler != null) waiting = Asked(text, start, offset, editor.revision, primary.caret, asked).also { questions.trySend(it) }
+        val question = if (compiler != null) Asked(text, start, offset, editor.revision, primary.caret, asked) else null
+        waiting = question
         val starts = editor.buffer.placeOf(start)
         val offers = if (compiler?.answers == true) {
             // Those shown of this word stay, narrowed by what is typed since, until the compiler's next.
@@ -207,6 +208,8 @@ class CodeAssistantCompletion(
             runCatching { intelligence.complete(text, start, offset) }.getOrDefault(emptyList())
         }
         show(offers, starts, primary.caret, asked)
+        // Last, as the answer can come before this returns, and stands for what is shown and waited for by then.
+        if (question != null) questions.trySend(question)
     }
 
     private suspend fun answer(question: Asked) {

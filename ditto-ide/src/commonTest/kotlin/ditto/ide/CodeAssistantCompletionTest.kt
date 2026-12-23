@@ -83,6 +83,27 @@ class CodeAssistantCompletionTest {
         }
     }
 
+    /** An answer that comes at once, before the word's question has returned, shows as any other does. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anAnswerThatComesAtOnceIsShown() = runTest {
+        val compiler = object : CodeIntelligence, AsyncAssistance {
+            override val answers = true
+            override suspend fun offers(text: String, wordStart: Int, offset: Int) = listOf(CodeOffer("print", CodeSymbolKind.FUNCTION))
+            override suspend fun describe(text: String, offset: Int): String? = null
+        }
+        val editor = CodeEditor("pr", KotlinLanguage)
+        editor.selectOne(Place(0, 2))
+        val completion = CodeAssistantCompletion(editor, compiler)
+        val followJob = launch(UnconfinedTestDispatcher(testScheduler)) { completion.follow() }
+        try {
+            completion.offer(asked = false)
+            assertEquals(listOf("print"), completion.open?.offers?.map { it.text })
+        } finally {
+            followJob.cancel()
+        }
+    }
+
     /** The compiler beside the editor: its offers replace the editor's own once it answers, and stand alone from then on. */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
