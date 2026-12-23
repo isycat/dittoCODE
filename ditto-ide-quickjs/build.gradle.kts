@@ -23,7 +23,7 @@ val konanDistribution: Provider<String> = providers.provider {
         else -> "linux-x86_64"
     }
     providers.gradleProperty("kotlin.native.home").orNull
-        ?: "${System.getProperty("user.home")}/.konan/kotlin-native-prebuilt-$host-${libs.versions.kotlin.get()}"
+        ?: "${providers.environmentVariable("KONAN_DATA_DIR").orNull ?: "${System.getProperty("user.home")}/.konan"}/kotlin-native-prebuilt-$host-${libs.versions.kotlin.get()}"
 }
 
 kotlin {
