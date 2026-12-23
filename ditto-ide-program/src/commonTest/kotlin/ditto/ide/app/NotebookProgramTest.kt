@@ -100,7 +100,7 @@ class NotebookProgramTest {
             frames(2)
         }
         fun enter(control: Boolean = false, shift: Boolean = false) {
-            for (type in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) onInterface { drawn.sendKeyEvent(KeyEvent(Key.Enter, type, isCtrlPressed = control, isShiftPressed = shift)) }
+            for (type in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) onInterface { drawn.sendKeyEvent(KeyEvent(Key.Enter, type, isCtrlPressed = control && !Disk.mac, isMetaPressed = control && Disk.mac, isShiftPressed = shift)) }
             frames(2)
         }
         fun output(text: String) = "\n\n<!-- output -->\n```\n$text\n```\n<!-- /output -->\n"

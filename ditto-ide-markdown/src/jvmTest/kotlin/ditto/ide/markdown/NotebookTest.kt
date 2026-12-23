@@ -12,6 +12,7 @@ import ditto.ide.CodeHost
 import ditto.ide.CodeLog
 import ditto.ide.DocumentKeys
 import ditto.ide.ProjectFindState
+import ditto.ide.code.COMMAND_MASK
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
 import ditto.ide.code.EditKind
@@ -23,7 +24,6 @@ import org.jetbrains.skia.Image
 import org.junit.jupiter.api.Test
 import toolkit.files.FilePath
 import toolkit.files.filePath
-import java.awt.event.InputEvent.CTRL_DOWN_MASK
 import java.awt.event.InputEvent.SHIFT_DOWN_MASK
 import java.awt.event.KeyEvent.VK_ENTER
 import java.nio.file.Files
@@ -123,7 +123,7 @@ class NotebookTest {
     fun ctrlEnterRunsTheCaretsBlockWithThoseAboveIt() = inProgram(text) { scene, document, notebook ->
         assertFalse(notebook.started)
         scene.caret("a + 22")
-        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.key(VK_ENTER, COMMAND_MASK)
         scene.until(output("second\n42"))
         val editor = document.editor
         assertEquals(text.replace("$sum\n", sum + output("second\n42")), editor.text, "what the block did is written under it, and nothing else")
@@ -210,7 +210,7 @@ class NotebookTest {
     @Test
     fun runAllAndStopInTheBar() = inProgram("```kotl\nval a = 1\na\n```\n\n```kotl\nprintln(\"going\")\nvar i = 0\nwhile (true) { i++ }\n```\n\n```kotl\n3\n```\n") { scene, document, notebook ->
         scene.caret("val a")
-        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.key(VK_ENTER, COMMAND_MASK)
         scene.until(output("1"))
         scene.frames(3)
         save(scene, scene.render(), "notebook-bar")
@@ -228,7 +228,7 @@ class NotebookTest {
     @Test
     fun aBlockUnderOneThatFailsSaysItDidNotRun() = inProgram("```kotl\nnothing\n```\n\n```kotl\n3\n```\n") { scene, document, _ ->
         scene.caret("3")
-        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.key(VK_ENTER, COMMAND_MASK)
         scene.until("> [!CAUTION]\n> Error: not run, as a block above it failed\n")
         assertTrue("> [!CAUTION]\n> Error, line 1: " in document.editor.text.substringBefore("```kotl\n3"), document.editor.text)
         scene.frames(3)
@@ -255,7 +255,7 @@ class NotebookTest {
     @Test
     fun aLongOutputShowsItsEnd() = inProgram("```kotl\nfor (i in 1..5000) println(\"line \" + i)\n7\n```\n") { scene, document, _ ->
         scene.caret("for")
-        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.key(VK_ENTER, COMMAND_MASK)
         scene.until("line 5000\n7\n```\n<!-- /output -->")
         assertTrue("<!-- output -->\n```\n… 4001 earlier lines left out\nline 4002\n" in document.editor.text)
     }
@@ -272,7 +272,7 @@ class NotebookTest {
         assertEquals(listOf("pineapples"), notebook.assist?.completion?.open?.offers?.map { it.text }?.take(1), "asked for, it is")
         scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
         assertNull(notebook.assist?.completion?.open)
-        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.key(VK_ENTER, COMMAND_MASK)
         scene.renderUntil("the run done", limitSeconds = 30) { "CAUTION" in editor.text }
         scene.type("e")
         scene.frames(3)
@@ -292,7 +292,7 @@ class NotebookTest {
     @Test
     fun aProblemIsUnderlinedInItsBlockAndSaysWhatItIsUnderThePointer() = inProgram(text) { scene, document, notebook ->
         scene.caret("a + 22")
-        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.key(VK_ENTER, COMMAND_MASK)
         scene.until(output("second\n42"))
         scene.frames(20)
         assertEquals(0, notebook.assist!!.problems.size)
@@ -315,7 +315,7 @@ class NotebookTest {
         scene.frames(3)
         onUi { document.takeKeyboard() }
         scene.caret("a + 22")
-        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.key(VK_ENTER, COMMAND_MASK)
         scene.until(output("second\n42"))
         assertEquals(text.replace("$sum\n", sum + output("second\n42")), editor.text, "the key ran it and typed nothing")
         scene.caret("println(\"second\")")
@@ -338,7 +338,7 @@ class NotebookTest {
     @Test
     fun aListOfThingsIsATable() = inProgram(TRIP) { scene, document, notebook ->
         scene.caret("costs.sort")
-        scene.key(VK_ENTER, CTRL_DOWN_MASK)
+        scene.key(VK_ENTER, COMMAND_MASK)
         scene.until("| Hostel      |  780 |      3 |")
         onUi { notebook.run(null) }
         scene.renderUntil("the run done", limitSeconds = 30) { "1535" in document.editor.text }
@@ -349,7 +349,7 @@ class NotebookTest {
 
     private fun CodeScene.ctrlEnterAt(at: String, done: () -> Boolean) {
         caret(at)
-        key(VK_ENTER, CTRL_DOWN_MASK)
+        key(VK_ENTER, COMMAND_MASK)
         renderUntil("the run done", limitSeconds = 30) { done() }
         frames(3)
     }
@@ -522,7 +522,7 @@ Last line.
             fun drawn() = pixels(scene.render())
             assertTrue(notebook.variables.isEmpty())
             scene.caret("left = budget")
-            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.key(VK_ENTER, COMMAND_MASK)
             scene.until(output("393"))
             assertEquals(listOf("budget", "costs", "byName", "total", "note", "left"), notebook.variables.getValue("kotl").map { it.name })
             scene.frames(3)
@@ -547,7 +547,7 @@ Last line.
             // A run that leaves none takes the button away.
             onUi { document.editor.setText("```kotl\nprintln(1)\n```\n", EditKind.OTHER) }
             scene.caret("println")
-            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.key(VK_ENTER, COMMAND_MASK)
             scene.until(output("1"))
             assertTrue(notebook.variables.isEmpty())
             scene.click(BAR_BUTTON, BAR_Y)
@@ -586,7 +586,7 @@ Last line.
         val red = png(0xE03020)
         inProgram("```python\n${draws(red)}```\n") { scene, document, _ ->
             scene.caret("print(")
-            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.key(VK_ENTER, COMMAND_MASK)
             scene.until("```\n\n<!-- output -->\n```\ndrawn\n```\n\n![](data:image/png;base64,$red)\n<!-- /output -->\n")
             scene.renderUntil("the picture") { pixels(scene.render()).sumOf { row -> row.count { it and 0xFFFFFF == 0xE03020 } } == 1200 }
             val text = document.editor.text
@@ -603,14 +603,14 @@ Last line.
             fun file(name: String) = document.file.parent!!.resolve(name).let(ditto.ide.Disk::bytes)?.let { java.util.Base64.getEncoder().encodeToString(it) }
             fun count(colour: Int) = pixels(scene.render()).sumOf { row -> row.count { it and 0xFFFFFF == colour } }
             scene.caret("print(")
-            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.key(VK_ENTER, COMMAND_MASK)
             scene.until("```\n\n![](notes-1.png)\n<!-- /output -->\n")
             assertEquals(red, file("notes-1.png"))
             scene.renderUntil("the red picture") { count(0xE03020) == 1200 }
             val text = document.editor.text
             onUi { document.editor.setText(text.replace(red, blue), EditKind.OTHER) }
             scene.caret("print(")
-            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.key(VK_ENTER, COMMAND_MASK)
             scene.renderUntil("the blue picture", limitSeconds = 30) { count(0x3050E0) == 1200 }
             assertEquals(text.replace(red, blue), document.editor.text)
             assertEquals(blue, file("notes-1.png"))
@@ -618,7 +618,7 @@ Last line.
             // One the document names elsewhere too stays as it is.
             onUi { document.editor.setText(document.editor.text.replace(blue, red) + "\n![](notes-1.png)\n", EditKind.OTHER) }
             scene.caret("print(")
-            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.key(VK_ENTER, COMMAND_MASK)
             scene.until("![](notes-2.png)\n<!-- /output -->")
             assertEquals(blue, file("notes-1.png"))
         }

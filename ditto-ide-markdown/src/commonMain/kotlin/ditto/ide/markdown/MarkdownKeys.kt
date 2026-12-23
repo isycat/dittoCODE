@@ -1,6 +1,7 @@
 package ditto.ide.markdown
 
 import ditto.ide.CodeDocument
+import ditto.ide.Disk
 import ditto.ide.IdeKeys
 import toolkit.appshell.keys.KeyAction
 import toolkit.appshell.keys.KeyChord
@@ -30,7 +31,9 @@ object MarkdownKeys {
     /** Runs the code block the caret is in, where its language runs: as a notebook's Ctrl+Enter and Shift+Enter. */
     private val RUN_BLOCK = KeyDeclaration(
         "run-block", "Run code block", "Runs the code block the caret is in, with the blocks of its language above it",
-        MARKDOWN_KEYS, listOf(KeyChord(KeyCodes.ENTER, control = true)),
+        MARKDOWN_KEYS,
+        // On macOS by the Control key too, as notebooks run a cell there.
+        listOfNotNull(KeyChord(KeyCodes.ENTER, control = true), KeyChord(KeyCodes.ENTER, macControl = true).takeIf { Disk.mac }),
     )
     private val RUN_BLOCK_NEXT = KeyDeclaration(
         "run-block-next", "Run code block and go to the next", "Runs the code block the caret is in, then puts the caret in the next one",
