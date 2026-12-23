@@ -1,0 +1,28 @@
+name: Dialogs trial
+
+# Only on this branch: where Windows' own dialogs open, in the program a Build run made (EDITOR-36).
+on:
+    push:
+        branches: [ 'rbt/project-thread-u9aeq1' ]
+        paths: [ '.github/dialogs-trial/**' ]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    dialogs:
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - name: OpenGL
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - name: The program
+              shell: bash
+              env: { GH_TOKEN: '${{ github.token }}' }
+              run: gh run download "$(cat .github/dialogs-trial/run.txt)" -n ditto-ide-windows -D "$RUNNER_TEMP/program" && cat "$RUNNER_TEMP/program/commit.txt"
+            - name: Its dialogs
+              shell: powershell
+              run: .github/dialogs-trial/dialogs.ps1
