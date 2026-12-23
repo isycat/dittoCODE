@@ -27,6 +27,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -52,6 +53,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
@@ -195,7 +197,9 @@ fun MarkdownView(
     val follow = remember(onLink) {
         { link: String -> footnoteTarget(currentBlocks, link)?.let { (index, _) -> scope.launch { list.animateScrollToItem(index) } } ?: onLink(link); Unit }
     }
-    val context = remember(look, theme, base, follow, state, cells) { RenderContext(look, theme, base, follow, sections = state.sections, cells = cells) }
+    // Asked once here, not by each block: until a block is run, none does anything for it.
+    val ran = cells?.started == true
+    val context = remember(look, theme, base, follow, state, cells, ran) { RenderContext(look, Page(theme, base, follow, cells, ran), sections = state.sections) }
     // Where each block begins, at fractions of a pixel, as the blocks before it were laid out: each is drawn from the
     // whole pixel nearest, so code lines of 19.72 px do not lose a pixel every few lines as whole-pixel blocks would.
     val starts = remember(document) { BlockStarts() }
@@ -351,20 +355,32 @@ private const val HEADING_GAP = 24f
 /** A block's margins above and below, once those of its first and last children have collapsed through it. */
 internal data class Margins(val top: Float, val bottom: Float)
 
-/** Shared rendering inputs: look, code theme, link base directory. In the live view, [live] is the block being rendered. */
+/** What every block of a view is drawn with: the code theme, the link base directory, what a link does. */
 @androidx.compose.runtime.Stable
-internal class RenderContext(
-    val look: MarkdownLook,
+internal class Page(
     val theme: CodeTheme,
     val base: FilePath?,
     val onLink: (String) -> Unit,
+    /** What runs the document's code blocks and keeps what they did, where they can run. */
+    val notebook: Notebook? = null,
+    /** Whether a block of it was run ([Notebook.started]): until then its blocks compose, lay out and draw as if none could. */
+    val ran: Boolean = false,
+)
+
+/** Shared rendering inputs: look, the view's [page]. In the live view, [live] is the block being rendered. */
+@androidx.compose.runtime.Stable
+internal class RenderContext(
+    val look: MarkdownLook,
+    val page: Page,
     val live: LiveBlock? = null,
     private val cache: WeakKeyMap<Node, Margins> = WeakKeyMap(),
     /** The preview's sections opened and closed by hand, by their keys. */
     private val sections: MutableMap<String, Boolean> = mutableStateMapOf(),
-    /** What runs the document's code blocks and keeps what they did, where they can run. */
-    val cells: Notebook? = null,
 ) {
+    val theme: CodeTheme get() = page.theme
+    val base: FilePath? get() = page.base
+    val onLink: (String) -> Unit get() = page.onLink
+
     /** Whether [details] is open: as it was last clicked, else as its tag says; in the live view also with a caret in it. */
     fun isOpen(details: HtmlDetails): Boolean = if (live != null) live.state.isOpen(details, live.entry.shift) else sections[details.key] ?: details.open
 
@@ -374,13 +390,13 @@ internal class RenderContext(
     }
 
     /** A copy for rendering [block] of the live view (shares the margin cache). */
-    fun inBlock(block: LiveBlock): RenderContext = RenderContext(look, theme, base, onLink, block, cache, sections, cells)
+    fun inBlock(block: LiveBlock): RenderContext = RenderContext(look, page, block, cache, sections)
 
     /** A copy rendering in [look] (shares the margin cache). */
-    fun withLook(look: MarkdownLook): RenderContext = RenderContext(look, theme, base, onLink, live, cache, sections, cells)
+    fun withLook(look: MarkdownLook): RenderContext = RenderContext(look, page, live, cache, sections)
 
     /** A copy rendering as the preview does, as no live block (shares the margin cache). */
-    fun withoutLive(): RenderContext = if (live == null) this else RenderContext(look, theme, base, onLink, null, cache, sections, cells)
+    fun withoutLive(): RenderContext = if (live == null) this else RenderContext(look, page, null, cache, sections)
 
     fun margins(node: Node, nest: Nest): Margins = cache.getOrPut(node) {
         // GitHub's: blocks keep 1rem below them and nothing above; headings 1.5rem above.
@@ -983,7 +999,7 @@ private fun Bullet(depth: Int, colour: Color) {
 }
 
 @Composable
-private fun CodeBlock(node: Node, literal: String, info: String, context: RenderContext, exact: Exact, corner: (@Composable (Modifier) -> Unit)? = null) {
+private fun CodeBlock(node: Node, literal: String, info: String, context: RenderContext, exact: Exact) {
     val look = context.look
     // Coloured like the code editor colours the fence's language, once its lexer is ready. In the live view the fences
     // are shown while a caret is in the block.
@@ -1010,6 +1026,10 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
     // The text's own height, apart from the block's: a text laid out again alone, its colours changed, tells it anew.
     val textHeight = remember { Exact() }
     if (leaf != null) CaretInSight(leaf, sideways, padding * LocalDensity.current.density)
+    val corner = remember { Corner() }
+    val clip = literal.removeSuffix("\n")
+    val clipboard = live?.state?.editor?.clipboard ?: ditto.ide.code.CodeClipboard.SYSTEM
+    val notebook = context.page.notebook
     Box(
         Modifier.fillMaxWidth()
             // At least as tall as its copy button needs (GitHub's `pre:has(+ .zeroclipboard-container)`).
@@ -1022,7 +1042,9 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
             .drawBehind {
                 drawRoundRect(look.codeBlockBackground, cornerRadius = CornerRadius(ROUNDING.dp.toPx()))
                 look.codeBlockBorder?.let { insetStroke(it, CornerRadius(ROUNDING.dp.toPx())) }
-            },
+            }
+            // The one hearing of the pointer the copy button needs, over the whole block, so it tells of the block too.
+            .pointerInput(clip, clipboard) { with(corner) { hear(clip, clipboard, CORNER_INSET.dp.toPx(), CORNER_SIZE.dp.toPx()) { notebook != null && Notebook.runnerOf(info) != null } } },
     ) {
         Box(
             Modifier.fillMaxWidth()
@@ -1036,9 +1058,11 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
                 leaf = leaf,
             )
         }
-        CopyButton(literal.removeSuffix("\n"), look, context.live?.state?.editor?.clipboard ?: ditto.ide.code.CodeClipboard.SYSTEM, Modifier.align(Alignment.TopEnd))
-        // What runs it, left of its copy button.
-        corner?.invoke(Modifier.align(Alignment.TopEnd).padding(end = CORNER_BUTTON.dp))
+        CopyIcon(corner, look, Modifier.align(Alignment.TopEnd))
+        // What runs it, left of its copy button: while the pointer is over it or a caret in it, always once the document was run.
+        if (notebook != null && (corner.over || fences || context.page.ran) && remember(info) { Notebook.runnerOf(info) != null }) {
+            RunButton(notebook, remember(node, live?.entry) { offsetOf(node, live) }, fences, look, Modifier.align(Alignment.TopEnd).padding(end = CORNER_BUTTON.dp))
+        }
         if (sideways.maxValue > 0) {
             HorizontalScrollbar(
                 rememberScrollbarAdapter(sideways),
@@ -1106,16 +1130,15 @@ private const val LONGEST_AHEAD = 1 shl 20
 private fun FencedBlock(node: FencedCodeBlock, context: RenderContext, exact: Exact) {
     val info = node.language
     val live = context.live
-    // A block its language can run runs: found once for the block, by the word its fence names.
-    val notebook = context.cells
-    if (notebook != null && remember(info) { Notebook.runnerOf(info) != null }) {
-        Cell(node, notebook, context, exact)
-        return
-    }
     val view = remember(info) { blockView(info) }
     val source by if (view == null || live == null) remember { mutableStateOf(false) } else remember(node, live.entry) { derivedStateOf { live.state.showsSource(node, live.entry.shift) } }
     if (view == null || source) {
-        CodeBlock(node, node.literal, info, context, exact)
+        val notebook = context.page.notebook
+        if (notebook != null && context.page.ran && remember(info) { Notebook.runnerOf(info) != null }) {
+            Cell(node, notebook, context, exact)
+        } else {
+            CodeBlock(node, node.literal, info, context, exact)
+        }
         return
     }
     val leaf = live?.let {
@@ -1161,44 +1184,21 @@ private fun FencedBlock(node: FencedCodeBlock, context: RenderContext, exact: Ex
     }
 }
 
-/** How far a button in a code block's corner stands from the next: the copy button's 32 px inside 8 px. */
-private const val CORNER_BUTTON = 40
-
 /**
- * A block that runs ([Notebook]): its code as any block's, edited where the document is; what runs it in its corner
- * while the pointer is over it or a caret in it, and always once the document was run; under it what it printed and
- * gave. As tall as both, exactly.
+ * A block of a document that was run ([Notebook.started]): its code as any block's, and under it what it printed and
+ * gave. As tall as both, exactly. Before a run its code alone stands here, as any block's.
  */
 @Composable
 private fun Cell(node: FencedCodeBlock, notebook: Notebook, context: RenderContext, exact: Exact) {
     val live = context.live
-    // Where its fence starts in the document's text as it stands: its block's own offsets, moved with the text before it.
-    val offset = (startOf(node) ?: 0) + (live?.entry?.shift ?: 0)
     val code = remember(node) { Exact() }
-    var hovered by remember { mutableStateOf(false) }
-    val caretIn by if (live == null) remember { mutableStateOf(false) } else remember(node, live.entry) { derivedStateOf { node in live.state.revealedIn(node, live.entry.shift) } }
-    // The block its keys run: this one, while a caret is in it.
-    if (caretIn) {
-        androidx.compose.runtime.DisposableEffect(notebook, offset) {
-            notebook.caret = offset
-            onDispose { if (notebook.caret == offset) notebook.caret = null }
-        }
-    }
-    androidx.compose.ui.layout.Layout(
+    val offset = remember(node, live?.entry) { offsetOf(node, live) }
+    Layout(
         content = {
-            CodeBlock(node, node.literal, node.language, context, code) { RunButton(notebook, offset, hovered || caretIn, context.look, it) }
+            CodeBlock(node, node.literal, node.language, context, code)
             RunResult(notebook, offset, node.literal, context.look, context.theme, Modifier)
         },
-        modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    when (awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).type) {
-                        PointerEventType.Enter -> hovered = true
-                        PointerEventType.Exit -> hovered = false
-                    }
-                }
-            }
-        },
+        modifier = Modifier.fillMaxWidth(),
     ) { measurables, constraints ->
         val loose = constraints.copy(minHeight = 0)
         // Its code stands where the block does, to the fraction of a pixel.
@@ -1213,6 +1213,9 @@ private fun Cell(node: FencedCodeBlock, notebook: Notebook, context: RenderConte
         }
     }
 }
+
+/** Where [node]'s fence starts in the document's text, asked each time: text changed before it moves it without its block composing again. */
+private fun offsetOf(node: Node, live: LiveBlock?): () -> Int = { (startOf(node) ?: 0) + (live?.entry?.shift ?: 0) }
 
 /** The language a fence's info string names: by its id, as `kotlin`, or by its files' extension, as `kt`. */
 internal fun languageOf(info: String): Language? {
@@ -1890,44 +1893,98 @@ private const val CODE_PADDING = 16f
 /** A code block's least height, its copy button's: 52 px. */
 private const val CODE_LEAST = 52f
 
-/**
- * GitHub's copy button at a code block's top right: the copy octicon, 16 px, in a 32 px button 8 px in from the
- * corner, in the muted colour; under the pointer the button's background shows; a click puts [code] on [clipboard], and
- * the check octicon stands in the success colour for two seconds.
- */
+/** What stands in a code block's top right corner: whether its code was just copied, and whether the pointer is over a block that can run, in one state. */
+@androidx.compose.runtime.Stable
+private class Corner {
+    private var shows by mutableIntStateOf(0)
+
+    /** Whether its code was copied within two seconds. */
+    var copied: Boolean
+        get() = shows and COPIED != 0
+        set(value) { shows = if (value) shows or COPIED else shows and COPIED.inv() }
+
+    /** Whether the pointer is over a block that can run. */
+    var over: Boolean
+        get() = shows and OVER != 0
+        private set(value) { shows = if (value) shows or OVER else shows and OVER.inv() }
+
+    /** Whether the pointer is on the copy button. */
+    var hovered by mutableStateOf(false)
+        private set
+
+    /**
+     * Hears the pointer over a block whose copy button is [side] wide, [inset] in from its top right corner: a press on
+     * the button puts [code] on [clipboard]. [runs] is asked once the pointer moves over the block: a block that comes
+     * under a still pointer, as the text scrolls, does nothing for it.
+     */
+    suspend fun PointerInputScope.hear(code: String, clipboard: ditto.ide.code.CodeClipboard, inset: Float, side: Float, runs: () -> Boolean) = awaitPointerEventScope {
+        var asked = false
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.first()
+            val on = change.position.let { it.x >= size.width - inset - side && it.x < size.width - inset && it.y >= inset && it.y < inset + side }
+            when (event.type) {
+                PointerEventType.Enter, PointerEventType.Move -> {
+                    hovered = on
+                    if (!asked && change.position != change.previousPosition) {
+                        asked = true
+                        if (runs()) over = true
+                    }
+                }
+                PointerEventType.Exit -> {
+                    asked = false
+                    hovered = false
+                    over = false
+                }
+                PointerEventType.Press -> if (on && event.changes.none { it.isConsumed }) {
+                    event.changes.forEach { it.consume() }
+                    clipboard.text = code
+                    copied = true
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val COPIED = 1
+        const val OVER = 2
+    }
+}
+
+/** A corner button's side, how far it stands in from the block's corner, and how far from the next. */
+private const val CORNER_SIZE = 32
+private const val CORNER_INSET = 8
+private const val CORNER_BUTTON = CORNER_INSET + CORNER_SIZE
+
+/** The copy button of a block shown as something other than code (a diagram), which hears the pointer itself. */
 @Composable
 private fun CopyButton(code: String, look: MarkdownLook, clipboard: ditto.ide.code.CodeClipboard, modifier: Modifier) {
-    var copied by remember { mutableStateOf(false) }
-    var hovered by remember { mutableStateOf(false) }
+    val corner = remember { Corner() }
+    CopyIcon(corner, look, modifier, Modifier.pointerInput(code, clipboard) { with(corner) { hear(code, clipboard, 0f, size.width.toFloat()) { false } } })
+}
+
+/**
+ * GitHub's copy button at a code block's top right: the copy octicon, 16 px, in a 32 px button 8 px in from the
+ * corner, in the muted colour; under the pointer the button's background shows; a click copies the code ([Corner.hear]),
+ * and the check octicon stands in the success colour for two seconds.
+ */
+@Composable
+private fun CopyIcon(corner: Corner, look: MarkdownLook, modifier: Modifier, hears: Modifier = Modifier) {
+    val copied = corner.copied
     LaunchedEffect(copied) {
         if (copied) {
             delay(2000)
-            copied = false
+            corner.copied = false
         }
     }
     val icon = if (copied) CHECK_ICON else COPY_ICON
     Box(
-        modifier.padding(8.dp).width(32.dp).height(32.dp)
+        modifier.padding(CORNER_INSET.dp).width(CORNER_SIZE.dp).height(CORNER_SIZE.dp)
             .pointerHoverIcon(PointerIcon.Default)
             .semantics { contentDescription = "Copy" }
-            .pointerInput(code, clipboard) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        when (event.type) {
-                            PointerEventType.Enter -> hovered = true
-                            PointerEventType.Exit -> hovered = false
-                            PointerEventType.Press -> {
-                                event.changes.forEach { it.consume() }
-                                clipboard.text = code
-                                copied = true
-                            }
-                        }
-                    }
-                }
-            }
+            .then(hears)
             .drawBehind {
-                if (hovered) drawRoundRect(look.hover, cornerRadius = CornerRadius(ROUNDING.dp.toPx()))
+                if (corner.hovered) drawRoundRect(look.hover, cornerRadius = CornerRadius(ROUNDING.dp.toPx()))
                 val unit = 1.dp.toPx()
                 val inset = (size.width - 16 * unit) / 2
                 translate(inset, inset) {

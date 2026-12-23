@@ -148,7 +148,9 @@ fun MarkdownLive(
     val entries = remember(revision, state.expansions) { state.reparse() }
     val gap by remember(entries) { derivedStateOf { state.gapAt() } }
     val items = remember(entries, gap) { state.itemsWith(gap) }
-    val context = remember(look, theme, base, onLink, cells) { RenderContext(look, theme, base, onLink, cells = cells) }
+    // Asked once here, not by each block: until a block is run, none does anything for it.
+    val ran = cells?.started == true
+    val context = remember(look, theme, base, onLink, cells, ran) { RenderContext(look, Page(theme, base, onLink, cells, ran)) }
     val starts = remember { BlockStarts() }
 
     // Caret blink while focused; any edit or move restarts it visible.

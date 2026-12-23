@@ -63,7 +63,6 @@ class NotebookTest {
         val editor = CodeEditor(text, MarkdownLanguage)
         val notebook = Notebook(editor)
         CodeScene(editor, theme, 900, 800, content = { focus ->
-            notebook.scope = androidx.compose.runtime.rememberCoroutineScope()
             MarkdownLive(editor, theme, Modifier, focusRequester = focus, cells = notebook)
         }).use { scene ->
             editor.selectOne(editor.buffer.placeOf(0))
@@ -104,7 +103,6 @@ class NotebookTest {
         val editor = CodeEditor(text, MarkdownLanguage)
         val notebook = Notebook(editor)
         CodeScene(editor, theme, 900, 800, content = { focus ->
-            notebook.scope = androidx.compose.runtime.rememberCoroutineScope()
             MarkdownLive(editor, theme, Modifier, focusRequester = focus, cells = notebook)
         }).use { scene ->
             // In text: no block is the caret's, so Shift+Enter and Ctrl+Enter stay Markdown's own.

@@ -44,6 +44,7 @@ object MarkdownKeys {
     private fun runActions(document: CodeDocument): List<KeyAction> {
         val notebook = MarkdownModule.notebook(document)
         val editor = document.editor
+        // Asked of every key typed: whether a caret is in such a block is known already, as its Run button shows.
         return listOf(
             KeyAction(IdeKeys.of(MARKDOWN_KEYS, RUN_BLOCK.id), enabled = { notebook.canRunAtCaret }) { notebook.caret?.let { notebook.run(it) } },
             KeyAction(IdeKeys.of(MARKDOWN_KEYS, RUN_BLOCK_NEXT.id), enabled = { notebook.canRunAtCaret }) {

@@ -39,19 +39,21 @@ import ditto.ide.code.Anchored
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeTheme
 import ditto.ide.code.Place
+import ditto.ide.interfaceThread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * A Markdown document as a notebook: its code blocks a language can run ([LanguageModule.runner]) run, those of one
  * language together as one program, top to bottom, and each shows under it what it printed and gave. Any Markdown
- * document is one once a block of it is run ([started]); until then it holds nothing and does nothing, so a document
- * never run costs what it did without this. What ran is kept while the document is open, never in its file.
+ * document is one once a block of it is run ([started]); until then its blocks do nothing for it, so a document never
+ * run costs what it did without this (NotebookCostTest). What ran is kept while the document is open, never in its file.
  */
-class Notebook(private val editor: CodeEditor) {
+class Notebook(private val editor: CodeEditor) : AutoCloseable {
     /** A block that ran, where it stands now: its fence's line to its last, its place among those that run, its code as it ran. */
     class Cell(val start: Place, val end: Place, val ordinal: Int, val code: String, val run: BlockRun)
 
@@ -66,11 +68,14 @@ class Notebook(private val editor: CodeEditor) {
     var running by mutableStateOf(false)
         private set
 
-    /** Where the block the caret is in starts, where that block can run and a view shows it; null where none. Its keys run that block. */
-    var caret: Int? by mutableStateOf(null)
+    /** Where the block the caret is in starts, told by its Run button while it shows; null where none. Its keys run that block. */
+    internal var caretAt: (() -> Int)? = null
 
-    /** The scope of the view that shows it, where runs are started from; a run ends with its view. */
-    var scope: CoroutineScope? = null
+    /** Where the block the caret is in starts, where that block can run and a view shows it. */
+    val caret: Int? get() = caretAt?.invoke()
+
+    /** Where its runs are: from the first on, until its document closes, whichever views show it. */
+    private val scope by lazy(LazyThreadSafetyMode.NONE) { CoroutineScope(SupervisorJob() + interfaceThread) }
 
     private var cells by mutableStateOf(Anchored.none<Cell>())
 
@@ -80,7 +85,7 @@ class Notebook(private val editor: CodeEditor) {
     private var listening: AutoCloseable? = null
 
     /** Whether its keys can run the caret's block now. */
-    val canRunAtCaret: Boolean get() = caret != null && scope?.isActive == true
+    val canRunAtCaret: Boolean get() = caretAt != null
 
     /** What the block starting at [offset] of the text did when it last ran; null where it did not. */
     fun ranAt(offset: Int): Cell? {
@@ -93,6 +98,13 @@ class Notebook(private val editor: CodeEditor) {
     /** Whether [cell]'s result is older than its code, now [code], or than a block above it. */
     fun stale(cell: Cell, code: String): Boolean = cell.ordinal >= staleFrom || cell.code != code
 
+    override fun close() {
+        if (!started) return
+        stop()
+        scope.cancel()
+        listening?.close()
+    }
+
     /** Ends the run under way. */
     fun stop() {
         stop?.stop()
@@ -103,7 +115,6 @@ class Notebook(private val editor: CodeEditor) {
      * can run, each language's as a program of its own, where [at] is null. [then] is told once it is done.
      */
     fun run(at: Int?, then: () -> Unit = {}) {
-        val scope = scope?.takeIf { it.isActive } ?: return
         stop?.stop()
         val text = editor.text
         val revision = editor.revision
@@ -208,12 +219,17 @@ class Notebook(private val editor: CodeEditor) {
 }
 
 /**
- * What runs the block at [offset], in its top right corner left of the copy button and as large: shown while [shown]
- * (the pointer over the block, a caret in it, or the document run before). While a run is under way it stops it.
+ * What runs the block at [offset], in its top right corner left of the copy button and as large. While a run is under
+ * way it stops it. With the caret in the block ([caretIn]) the block is the one its keys run.
  */
 @Composable
-internal fun RunButton(notebook: Notebook, offset: Int, shown: Boolean, look: MarkdownLook, modifier: Modifier) {
-    if (!shown && !notebook.started) return
+internal fun RunButton(notebook: Notebook, offset: () -> Int, caretIn: Boolean, look: MarkdownLook, modifier: Modifier) {
+    if (caretIn) {
+        androidx.compose.runtime.DisposableEffect(notebook, offset) {
+            notebook.caretAt = offset
+            onDispose { if (notebook.caretAt === offset) notebook.caretAt = null }
+        }
+    }
     val running = notebook.running
     var hovered by remember { mutableStateOf(false) }
     val icon = if (running) STOP_ICON else RUN_ICON
@@ -230,7 +246,7 @@ internal fun RunButton(notebook: Notebook, offset: Int, shown: Boolean, look: Ma
                             PointerEventType.Exit -> hovered = false
                             PointerEventType.Press -> {
                                 event.changes.forEach { it.consume() }
-                                if (notebook.running) notebook.stop() else notebook.run(offset)
+                                if (notebook.running) notebook.stop() else notebook.run(offset())
                             }
                         }
                     }
@@ -249,8 +265,8 @@ internal fun RunButton(notebook: Notebook, offset: Int, shown: Boolean, look: Ma
 
 /** What the block at [offset], whose code is [code], printed and gave when it last ran, under it; nothing where it did not run. Fainter once older than the code. */
 @Composable
-internal fun RunResult(notebook: Notebook, offset: Int, code: String, look: MarkdownLook, theme: CodeTheme, modifier: Modifier) {
-    val cell = notebook.ranAt(offset) ?: return
+internal fun RunResult(notebook: Notebook, offset: () -> Int, code: String, look: MarkdownLook, theme: CodeTheme, modifier: Modifier) {
+    val cell = notebook.ranAt(offset()) ?: return
     val run = cell.run
     val output = run.output.trimEnd('\n')
     if (output.isEmpty() && run.value == null && run.error == null) return
