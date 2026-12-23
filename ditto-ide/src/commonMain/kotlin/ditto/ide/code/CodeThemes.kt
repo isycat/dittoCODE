@@ -3,10 +3,6 @@
 package ditto.ide.code
 
 import kotlin.concurrent.Volatile
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import ditto.ide.textmate.TextMateWarmup
 import toolkit.files.Preferences
 import ditto.ide.Bundled
@@ -42,11 +38,10 @@ object CodeThemes {
     /** Where imported theme files are kept, beside the editor's preferences. */
     private val imported: FilePath get() = EditorSettings.home.resolve("code-themes")
 
-    /** The theme chosen, as it came. */
-    private var chosen: CodeTheme by mutableStateOf(Themes.DITTO_DARK)
+    /** A theme chosen, as it came, the id of the choice it came from, and whether the choice kept from before has been read. */
+    private class Chosen(val theme: CodeTheme, val id: String, val known: Boolean)
 
-    /** Whether the theme kept from before has been read, so [chosen] is it. */
-    private var known: Boolean by mutableStateOf(false)
+    private var chosen: Chosen by SharedState(Chosen(Themes.DITTO_DARK, "ditto:dark", known = false))
 
     // The chosen theme on the IDE's background, made once for each theme chosen.
     private var onOwnBackground: Pair<CodeTheme, CodeTheme>? = null
@@ -58,8 +53,9 @@ object CodeThemes {
      */
     val current: CodeTheme
         get() {
-            if (loaded && !known) return Themes.AWAITED
-            val theme = chosen
+            val chosen = chosen
+            if (loaded && !chosen.known) return Themes.AWAITED
+            val theme = chosen.theme
             if (themeBackground) return theme
             onOwnBackground?.takeIf { it.first === theme }?.let { return it.second }
             return theme.onBackground(Themes.DITTO_DARK.palette.background).also { onOwnBackground = theme to it }
@@ -68,7 +64,7 @@ object CodeThemes {
     private const val BACKGROUND_KEY = "ide-code-theme-background"
 
     /** Whether code is drawn on its theme's own background colours (Preferences ▸ Code); off unless chosen. */
-    var themeBackground: Boolean by mutableStateOf(preferences?.read(BACKGROUND_KEY)?.trim() == "true")
+    var themeBackground: Boolean by SharedState(preferences?.read(BACKGROUND_KEY)?.trim() == "true")
         private set
 
     fun chooseThemeBackground(value: Boolean) {
@@ -77,15 +73,14 @@ object CodeThemes {
     }
 
     /** The id of the choice [current] came from. */
-    var currentId: String by mutableStateOf("ditto:dark")
-        private set
+    val currentId: String get() = chosen.id
 
     /** Every theme to choose among, as last found: the IDE's own until the first look has been. */
-    var found: List<Choice> by mutableStateOf(builtInChoices())
+    var found: List<Choice> by SharedState(builtInChoices())
         private set
 
     /** The font family code is drawn in, chosen in Preferences ▸ Code; null for the theme's own. */
-    var fontFamily: String? by mutableStateOf(preferences?.read(FONT_KEY)?.trim()?.takeIf { it.isNotEmpty() })
+    var fontFamily: String? by SharedState(preferences?.read(FONT_KEY)?.trim()?.takeIf { it.isNotEmpty() })
         private set
 
     /** Draws code in [family] from now on, at the theme's size and spacing; null goes back to the theme's own font. */
@@ -98,7 +93,7 @@ object CodeThemes {
     fun withChosenFamily(font: CodeFont): CodeFont = fontFamily?.let { font.copy(families = listOf(it) + font.families) } ?: font
 
     /** Whether themes are being looked for or made ready now. */
-    var busy: Boolean by mutableStateOf(false)
+    var busy: Boolean by SharedState(false)
         private set
 
     private val worker = WorkThread("ditto-ide-code-themes")
@@ -170,9 +165,9 @@ object CodeThemes {
         }
     }
 
-    /** Shows code in [theme] from now on, [change] made with it, and makes the languages named ahead ready under it. */
-    private fun settleOn(theme: CodeTheme, change: () -> Unit) {
-        publish { chosen = theme; change() }
+    /** Shows code in [theme], from the choice [id], from now on, and makes the languages named ahead ready under it. */
+    private fun settleOn(theme: CodeTheme, id: String) {
+        chosen = Chosen(theme, id, known = true)
         settled = theme
         readyInTurn(theme, Language.all.filter { it in ahead })
     }
@@ -199,9 +194,9 @@ object CodeThemes {
         runCatching { CodeFaces.find(withChosenFamily(theme?.font ?: DEFAULT_FONT).families) }
         if (theme != null) {
             colourReady(theme, first)
-            settleOn(theme) { currentId = id; known = true }
+            settleOn(theme, id)
         } else {
-            publish { known = true }
+            chosen = chosen.let { Chosen(it.theme, it.id, known = true) }
         }
     }
 
@@ -258,7 +253,7 @@ object CodeThemes {
     private fun look(): List<Choice> {
         try {
             val all = choices()
-            publish { found = all }
+            found = all
             return all
         } finally {
             lastFound = nanoTime()
@@ -272,7 +267,7 @@ object CodeThemes {
     fun choose(choice: Choice, onFailure: (Throwable) -> Unit = {}) = later {
         runCatching { choice.load() }.onSuccess { theme ->
             colourReady(theme)
-            settleOn(theme) { currentId = choice.id }
+            settleOn(theme, choice.id)
             preferences?.write(KEY, choice.id)
         }.onFailure(onFailure)
     }
@@ -289,17 +284,14 @@ object CodeThemes {
     private fun later(work: () -> Unit) {
         pending.incrementAndFetch()
         worker.execute {
-            publish { busy = true }
+            busy = true
             try {
                 work()
             } finally {
-                if (pending.decrementAndFetch() == 0) publish { busy = false }
+                if (pending.decrementAndFetch() == 0) busy = false
             }
         }
     }
-
-    /** Changes Compose state from off the interface's thread, all at once. */
-    private fun publish(change: () -> Unit) = Snapshot.withMutableSnapshot(change)
 
     private const val REFRESH_NANOS = 5_000_000_000L
 
@@ -373,7 +365,7 @@ object CodeThemes {
             if (kept != file) Disk.copy(file, kept)
             look()
             colourReady(theme)
-            settleOn(theme) { currentId = "file:$kept" }
+            settleOn(theme, "file:$kept")
             preferences?.write(KEY, "file:$kept")
             theme
         }

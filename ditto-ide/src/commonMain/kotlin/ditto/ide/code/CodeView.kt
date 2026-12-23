@@ -958,11 +958,12 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     }
 
     /** Counts the times a long line's threads have shaped more of it or wrapped it, so each redraws with it. */
-    var longLinesDone by mutableIntStateOf(0)
+    private val longLines = SharedState(0)
+    val longLinesDone: Int get() = longLines.value
 
     /** Told on a long line's thread as it shapes more of the line, or has wrapped it. */
     private fun longLineDone() {
-        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { longLinesDone++ }
+        longLines.update { it + 1 }
     }
 
     override val visibleHeight: Float get() = viewHeight

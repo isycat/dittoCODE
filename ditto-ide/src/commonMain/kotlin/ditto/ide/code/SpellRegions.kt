@@ -34,22 +34,29 @@ object SpellRegions {
         }
         if (fence != null) skipped += fenceFrom until text.length
         // Inline: code spans, link and image addresses, HTML tags, autolinks, bare links.
-        for (pattern in INLINE) for (match in pattern.findAll(text)) {
+        for ((pattern, end) in INLINE) for (match in pattern.findAll(upToLast(text, end))) {
             val group = if (match.groups.size > 1 && match.groups[1] != null) match.groups[1]!!.span else match.range
             skipped += group
         }
         return complement(skipped, text.length)
     }
 
+    // Each with the character it ends at, where it always ends at one.
     private val INLINE = listOf(
-        Regex("`+[^`\\n]*`+"),
-        Regex("\\]\\(([^)\\n]*)\\)"),
-        Regex("\\]\\[[^\\]\\n]*\\]"),
-        Regex("^\\s{0,3}\\[[^\\]\\n]+]:.*$", RegexOption.MULTILINE),
-        Regex("</?[A-Za-z][^>\\n]*>"),
-        Regex("<[A-Za-z][A-Za-z0-9+.-]*:[^>\\s]*>"),
-        Regex("(?:https?|ftp)://\\S+"),
+        Regex("`+[^`\\n]*`+") to '`',
+        Regex("\\]\\(([^)\\n]*)\\)") to ')',
+        Regex("\\]\\[[^\\]\\n]*\\]") to ']',
+        Regex("^\\s{0,3}\\[[^\\]\\n]+]:.*$", RegexOption.MULTILINE) to null,
+        Regex("</?[A-Za-z][^>\\n]*>") to '>',
+        Regex("<[A-Za-z][A-Za-z0-9+.-]*:[^>\\s]*>") to '>',
+        Regex("(?:https?|ftp)://\\S+") to null,
     )
+
+    /**
+     * [text] up to its last [end], past which nothing that ends with one can be: many opened there and never closed
+     * (`<a <a <a`) would each be read to the end of the line. All of it where [end] is null.
+     */
+    fun upToLast(text: String, end: Char?): String = if (end == null) text else text.substring(0, text.lastIndexOf(end) + 1)
 
     /** The fence (its marker) open at the start of line [line] of [lines], as [markdown] reads them; null where none is. */
     fun fenceAt(lines: List<String>, line: Int): String? {
