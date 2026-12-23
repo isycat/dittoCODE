@@ -51,11 +51,19 @@ class Grammar internal constructor(
     internal fun ruleOrNull(id: Int): Rule? = rules[id]
 
     fun registerRule(make: (Int) -> Rule): Rule {
-        val id = rules.size
+        val id = reserveRule()
+        return make(id).also { setRule(id, it) }
+    }
+
+    /** The id of a rule about to be made, taken before the rules it holds are made: one of them may be itself. */
+    internal fun reserveRule(): Int {
         rules += null
-        val rule = make(id)
+        return rules.size - 1
+    }
+
+    /** Gives the reserved [id] its [rule]. */
+    internal fun setRule(id: Int, rule: Rule) {
         rules[id] = rule
-        return rule
     }
 
     /** [scope]'s grammar as this one includes it, its `$base` this one's. */
@@ -458,16 +466,29 @@ internal object RuleFactory {
     private fun createCaptureRule(grammar: Grammar, name: String?, contentName: String?, retokenize: Int): CaptureRule =
         grammar.registerRule { id -> CaptureRule(id, name, contentName, retokenize) } as CaptureRule
 
+    /** A rule to make: its description, in [grammar], with the [repository] its includes name rules of. */
+    private class Asked(val desc: Any, val grammar: Grammar, val repository: Map<String, Any?>)
+
+    fun compiledRuleId(desc: Any, grammar: Grammar, repository: Map<String, Any?>): Int =
+        grammar.ruleIdOf(desc) ?: compiled(Asked(desc, grammar, repository))
+
+    /**
+     * Makes a rule and, first, every rule it holds. A large grammar's rules hold each other a thousand deep (C++'s), which
+     * is more calls than a browser's stack takes, so the calls are kept on the heap ([DeepRecursiveFunction]).
+     */
     @Suppress("UNCHECKED_CAST")
-    fun compiledRuleId(desc: Any, grammar: Grammar, repository: Map<String, Any?>): Int {
-        grammar.ruleIdOf(desc)?.let { return it }
+    private val compiled = DeepRecursiveFunction<Asked, Int> { asked ->
+        val desc = asked.desc
+        val grammar = asked.grammar
+        val repository = asked.repository
+        grammar.ruleIdOf(desc)?.let { return@DeepRecursiveFunction it }
         val rule = desc as Map<String, Any?>
-        var registered = -1
-        grammar.registerRule { id ->
-            registered = id
-            grammar.setRuleId(desc, id)
-            val name = rule["name"] as? String
-            val contentName = rule["contentName"] as? String
+        val id = grammar.reserveRule()
+        grammar.setRuleId(desc, id)
+        val name = rule["name"] as? String
+        val contentName = rule["contentName"] as? String
+        grammar.setRule(
+            id,
             when {
                 rule["match"].let { it != null && it != "" } -> MatchRule(id, name, rule["match"].toString(), compileCaptures(rule["captures"] as? Map<String, Any?>, grammar, repository))
                 rule["begin"] == null -> {
@@ -491,13 +512,17 @@ internal object RuleFactory {
                     rule["applyEndPatternLast"].let { it == true || it == 1.0 || it == "1" },
                     compilePatterns(rule["patterns"] as? List<Any?>, grammar, repository),
                 )
-            }
-        }
-        return registered
+            },
+        )
+        id
     }
 
+    /** The id of the rule [desc] describes, made where it is not yet: within a rule being made. */
+    private suspend fun DeepRecursiveScope<Asked, Int>.idOf(desc: Any, grammar: Grammar, repository: Map<String, Any?>): Int =
+        grammar.ruleIdOf(desc) ?: callRecursive(Asked(desc, grammar, repository))
+
     @Suppress("UNCHECKED_CAST")
-    private fun compileCaptures(captures: Map<String, Any?>?, grammar: Grammar, repository: Map<String, Any?>): List<CaptureRule?> {
+    private suspend fun DeepRecursiveScope<Asked, Int>.compileCaptures(captures: Map<String, Any?>?, grammar: Grammar, repository: Map<String, Any?>): List<CaptureRule?> {
         if (captures == null) return emptyList()
         var max = 0
         for (key in captures.keys) key.toIntOrNull()?.let { if (it > max) max = it }
@@ -506,14 +531,14 @@ internal object RuleFactory {
         for ((key, value) in captures.entries.sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }) {
             val index = key.toIntOrNull() ?: continue
             val capture = value as? Map<String, Any?> ?: continue
-            val retokenize = if (capture["patterns"] != null) compiledRuleId(capture, grammar, repository) else 0
+            val retokenize = if (capture["patterns"] != null) idOf(capture, grammar, repository) else 0
             out[index] = createCaptureRule(grammar, capture["name"] as? String, capture["contentName"] as? String, retokenize)
         }
         return out
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun compilePatterns(patterns: List<Any?>?, grammar: Grammar, repository: Map<String, Any?>): CompiledPatterns {
+    private suspend fun DeepRecursiveScope<Asked, Int>.compilePatterns(patterns: List<Any?>?, grammar: Grammar, repository: Map<String, Any?>): CompiledPatterns {
         val out = ArrayList<Int>()
         if (patterns != null) for (item in patterns) {
             val pattern = item as? Map<String, Any?> ?: continue
@@ -521,8 +546,8 @@ internal object RuleFactory {
             val include = pattern["include"] as? String
             if (include != null) {
                 when {
-                    include == "\$base" || include == "\$self" -> repository[include]?.let { ruleId = compiledRuleId(it, grammar, repository) }
-                    include.startsWith("#") -> repository[include.substring(1)]?.let { ruleId = compiledRuleId(it, grammar, repository) }
+                    include == "\$base" || include == "\$self" -> repository[include]?.let { ruleId = idOf(it, grammar, repository) }
+                    include.startsWith("#") -> repository[include.substring(1)]?.let { ruleId = idOf(it, grammar, repository) }
                     else -> {
                         val hash = include.indexOf('#')
                         val scope = if (hash < 0) include else include.substring(0, hash)
@@ -531,15 +556,15 @@ internal object RuleFactory {
                         if (external != null) {
                             val externalRepository = external["repository"] as Map<String, Any?>
                             if (ruleName != null) {
-                                externalRepository[ruleName]?.let { ruleId = compiledRuleId(it, grammar, externalRepository) }
+                                externalRepository[ruleName]?.let { ruleId = idOf(it, grammar, externalRepository) }
                             } else {
-                                ruleId = compiledRuleId(externalRepository["\$self"]!!, grammar, externalRepository)
+                                ruleId = idOf(externalRepository["\$self"]!!, grammar, externalRepository)
                             }
                         }
                     }
                 }
             } else {
-                ruleId = compiledRuleId(pattern, grammar, repository)
+                ruleId = idOf(pattern, grammar, repository)
             }
             if (ruleId != -1) {
                 val rule = grammar.ruleOrNull(ruleId)
