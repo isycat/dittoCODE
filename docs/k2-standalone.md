@@ -52,8 +52,11 @@ The page asks with `dittoK2(request)`: `["check", files]`, `["complete", files, 
 or `["describe", files, file, offset]`, each of `files` a `[path, text]` (`K2Session`).
 The compiler checks Wasm JS APIs, not JVM APIs. On a page without isolation the
 provider is unavailable. The staged directory is about 151 MB before HTTP compression.
-Keep it out of the editor's initial bundle. This is a local test build. Include upstream
-runtime and compiler license notices before redistributing assets.
+Keep it out of the editor's initial bundle. `browser.py` stages the runtime's licences with
+it: serve them with the assets, as `scripts/site.py` does with the compiler's.
+
+`scripts/site.py` gathers the page at https://dittocode.isy.cat, the kotl playground with this
+compiler beside it, and deploys it to Firebase Hosting. CI's Site workflow builds the page.
 
 ## Using the API
 
