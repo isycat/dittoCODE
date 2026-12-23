@@ -117,6 +117,7 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
 // ViewPicturesTest draws the program's views on each target into the build's pictures; nativePictures checks that the
 // native program's are the JVM's pixel for pixel, on the system the build runs on, as the host does its window's.
 val pictures = layout.buildDirectory.dir("pictures").get().asFile
+
 tasks.withType<Test>().configureEach {
     environment("DITTO_IDE_PICTURES", pictures.path)
     val preferences = temporaryDir.resolve("preferences")
@@ -137,6 +138,15 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
     for (name in listOf("HOME", "USERPROFILE")) environment(name, home.absolutePath)
     outputs.dir(pictures.resolve("native"))
 }
+// Windows draws a few letters otherwise for the first program that draws with its fonts: this one, not one of the two compared.
+val systemLetters by tasks.registering(JavaExec::class) {
+    description = "Draws with Windows' fonts once, before the programs whose pictures are compared."
+    val test = kotlin.jvm().compilations["test"]
+    classpath = files(test.output.allOutputs, test.runtimeDependencyFiles)
+    mainClass = "ditto.ide.app.SystemLettersKt"
+    onlyIf("Windows' fonts are drawn with") { System.getProperty("os.name").startsWith("Windows") }
+}
+tasks.matching { it.name == "jvmTest" || it.name == "mingwX64Test" }.configureEach { dependsOn(systemLetters) }
 val nativePictures by tasks.registering {
     description = "Checks that the native program draws each of its views as the JVM's does, pixel for pixel."
     group = "verification"
@@ -157,8 +167,9 @@ val nativePictures by tasks.registering {
                 a.width != b.width || a.height != b.height -> "$name: ${a.width}x${a.height} and ${b.width}x${b.height}"
                 else -> {
                     val (pa, pb) = listOf(a, b).map { it.getRGB(0, 0, it.width, it.height, null, 0, it.width) }
-                    val count = pa.indices.count { pa[it] != pb[it] }
-                    if (count == 0) null else "$name: $count of ${pa.size} pixels"
+                    val others = pa.indices.filter { pa[it] != pb[it] }
+                    val first = others.take(8).joinToString { "(${it % a.width}, ${it / a.width}) %08x and %08x".format(pa[it], pb[it]) }
+                    if (others.isEmpty()) null else "$name: ${others.size} of ${pa.size} pixels, the JVM's and the native ones: $first"
                 }
             }
         }

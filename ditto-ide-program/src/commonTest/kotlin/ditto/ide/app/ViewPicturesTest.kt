@@ -21,6 +21,7 @@ import com.isycat.editormodule.host.HostPlatform
 import ditto.ide.Disk
 import ditto.ide.DiskFailure
 import ditto.ide.code.CodeThemes
+import ditto.ide.code.Language
 import ditto.ide.code.Themes
 import ditto.ide.module.FilesPanel
 import ditto.ide.module.IdeModule
@@ -92,6 +93,14 @@ class ViewPicturesTest {
         Disk.createDirectories(pictures)
         onInterface { CodeThemes.ensureLoaded() }
         until("the code theme") { CodeThemes.current.name != Themes.DITTO_DARK.name }
+        // Colours still being made ready off the interface's thread come later than a view stands still on a busy machine.
+        val names = FILES.keys.map { it.substringAfterLast('/') }
+        for (language in Language.all.filter { language -> names.any { it in language.fileNames || it.substringAfterLast('.') in language.extensions } }) {
+            until("${language.displayName}'s colours") {
+                val colouring = CodeThemes.current.textMate
+                colouring == null || !colouring.colours(language) || colouring.readyLexer(language) != null
+            }
+        }
         picture("start") { program.start(host) }
         for (page in host.extensions.preferencesPages.flatMap { it.withPages }) picture("preferences-${page.id}") { page.content(Modifier.fillMaxSize()) }
 
