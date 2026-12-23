@@ -88,7 +88,7 @@ class MarkdownLinkCursorTest {
                     val r = (c ushr 16) and 0xFF
                     val g = (c ushr 8) and 0xFF
                     val b = c and 0xFF
-                    r > 120 && g > 100 && b < 120
+                    r > 120 && g > 100 && b > 100
                 }
             }
             assertTrue(glyphRows.size >= 8, "expected rendered inline-code link glyphs, got rows $glyphRows")
