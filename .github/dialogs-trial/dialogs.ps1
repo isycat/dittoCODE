@@ -20,10 +20,10 @@ public static class Win {
 '@
 $dir = 'C:\dialogs trial\plants\trees'
 New-Item -ItemType Directory -Force $dir | Out-Null
-Set-Content "$dir\Notes.md" "# Notes`n`nText.`n"
-Set-Content "$dir\Beside.md" "beside"
+Set-Content "$dir\Notes.txt" "Text.`n"
+Set-Content "$dir\Beside.txt" "beside"
 $before = [Win]::All() | ForEach-Object { $_.Handle }
-Start-Process "$env:RUNNER_TEMP\program\ditto-ide.exe" -ArgumentList "`"$dir\Notes.md`""
+Start-Process "$env:RUNNER_TEMP\program\ditto-ide.exe" -ArgumentList "`"$dir\Notes.txt`""
 $main = $null
 for ($i = 0; $i -lt 60 -and -not $main; $i++) { Start-Sleep 1; $main = [Win]::All() | Where-Object { $before -notcontains $_.Handle -and $_.Title -and $_.Class -ne 'ConsoleWindowClass' } | Select-Object -First 1 }
 Start-Sleep 15
@@ -38,7 +38,7 @@ function Picture($name) {
 }
 function Said($name) {
   $dialog = $null
-  for ($i = 0; $i -lt 20 -and -not $dialog; $i++) { Start-Sleep 1; $dialog = [Win]::All() | Where-Object { $_.Class -eq '#32770' } | Select-Object -First 1 }
+  for ($i = 0; $i -lt 20 -and -not $dialog; $i++) { Start-Sleep 1; $dialog = [Win]::All() | Where-Object { $_.Class -eq '#32770' -and $before -notcontains $_.Handle -and $_.Title -notin 'System Properties', 'Performance Options' } | Select-Object -First 1 }
   if (-not $dialog) { "RESULT ${name}: no dialog came"; Picture $name; return }
   Start-Sleep 3
   $root = [System.Windows.Automation.AutomationElement]::FromHandle($dialog.Handle)
@@ -55,4 +55,4 @@ Picture 'start'
 [Win]::SetForegroundWindow($main.Handle) | Out-Null; Start-Sleep 1
 [System.Windows.Forms.SendKeys]::SendWait('^+s'); Said 'save-as'
 [Win]::SetForegroundWindow($main.Handle) | Out-Null; Start-Sleep 1
-[Win]::Click($main.Handle, 18, 20); Start-Sleep 2; Picture 'menu'; [Win]::Click($main.Handle, 86, 167); Said 'open-directory'
+[Win]::Click($main.Handle, 150, 20); Start-Sleep 2; Picture 'menu'; [Win]::Click($main.Handle, 220, 167); Said 'open-directory'
