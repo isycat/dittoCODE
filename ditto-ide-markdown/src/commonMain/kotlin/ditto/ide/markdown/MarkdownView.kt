@@ -1068,7 +1068,7 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
         CopyIcon(corner, look, Modifier.align(Alignment.TopEnd))
         // What runs it, left of its copy button: while the pointer is over it or a caret in it, always once the document was run.
         if (notebook != null && (corner.over || fences || context.page.ran) && remember(info) { Notebook.runnerOf(info) != null }) {
-            RunButton(notebook, remember(node, live?.entry) { offsetOf(node, live) }, fences, look, Modifier.align(Alignment.TopEnd).padding(end = CORNER_BUTTON.dp))
+            RunButton(notebook, remember(node, live?.entry) { offsetOf(node, live) }, look, Modifier.align(Alignment.TopEnd).padding(end = CORNER_BUTTON.dp))
         }
         if (sideways.maxValue > 0) {
             HorizontalScrollbar(

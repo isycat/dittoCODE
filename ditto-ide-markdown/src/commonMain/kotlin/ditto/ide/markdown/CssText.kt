@@ -52,6 +52,15 @@ internal object CssText {
         }
     }
 
+    /**
+     * The monospaced family where none of a list is installed: the system's `monospace`, and where it names none (a
+     * browser's page has no system fonts), the first the IDE carries, so code is never set in a proportional font.
+     */
+    fun monospace(): String = generics.getOrPut("monospace") {
+        FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL)?.familyName
+            ?: ditto.ide.code.CodeFaces.find(emptyList()).family.ifEmpty { generic("") }
+    }
+
     /** The family the system sets for a CSS generic family, `sans-serif` or `monospace`, as a browser asks for it. */
     fun generic(name: String): String = generics.getOrPut(name) {
         (FontMgr.default.matchFamilyStyle(name, FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL))?.familyName ?: name
@@ -68,7 +77,9 @@ internal object CssText {
 
     /** [family]'s regular face, the system's default face where it has no such family; matched once a family. */
     fun face(family: String): Typeface? = faces.getOrPut(family) {
-        Face(FontMgr.default.matchFamilyStyle(family, FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL))
+        Face(FontMgr.default.matchFamilyStyle(family, FontStyle.NORMAL)
+            ?: ditto.ide.code.BundledFonts.manager(family)?.matchFamilyStyle(family, FontStyle.NORMAL)
+            ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL))
     }.typeface
 
     /** [family]'s metrics at [size] pixels, the system's default face where it has no such family. */

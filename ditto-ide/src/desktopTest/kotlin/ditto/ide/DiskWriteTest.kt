@@ -1,0 +1,57 @@
+package ditto.ide
+
+import ditto.ide.code.Programs
+import toolkit.files.FilePath
+import kotlin.random.Random
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/** A file written whole on each system, on the JVM and natively alike: a read-only one is left as it is, any other keeps its permissions. */
+class DiskWriteTest {
+    private val directory = FilePath.of(requireNotNull(Disk.environment("TEMP") ?: Disk.environment("TMPDIR") ?: "/tmp")).resolve("ditto-write-é-${Random.nextInt().toUInt()}")
+    private val file = directory.resolve("run é.sh").also {
+        Disk.createDirectories(directory)
+        Disk.write(it, "one\n")
+    }
+
+    @AfterTest
+    fun cleanUp() {
+        readOnly(false)
+        Disk.deleteTree(directory)
+    }
+
+    private fun run(vararg command: String): String = Programs.ran(command.toList(), directory).let { ran ->
+        assertEquals(0, ran.exit, ran.err)
+        ran.out
+    }
+
+    private fun readOnly(on: Boolean) {
+        if (Disk.windows) run("attrib", if (on) "+R" else "-R", Programs.systemPath(file)) else run("chmod", if (on) "555" else "755", file.text)
+    }
+
+    private fun permissions(): String = if (Disk.windows) "" else run("ls", "-l", file.text).take(10)
+
+    @Test
+    fun aReadOnlyFileIsLeftAsItIs() {
+        readOnly(true)
+        val failure = assertFailsWith<DiskFailure> { Disk.writeWhole(file) { it("two\n".encodeToByteArray()) } }
+        assertTrue("read-only" in failure.message.orEmpty(), failure.message)
+        assertEquals("one\n", Disk.text(file))
+        if (!Disk.windows) assertEquals("-r-xr-xr-x", permissions())
+        assertEquals(listOf(file), Disk.list(directory), "nothing left beside it")
+        readOnly(false)
+        Disk.writeWhole(file) { it("two\n".encodeToByteArray()) }
+        assertEquals("two\n", Disk.text(file))
+    }
+
+    @Test
+    fun aScriptStillRunsOnceWritten() {
+        if (Disk.windows) return
+        run("chmod", "751", file.text)
+        Disk.writeWhole(file) { it("two\n".encodeToByteArray()) }
+        assertEquals("-rwxr-x--x", permissions())
+    }
+}

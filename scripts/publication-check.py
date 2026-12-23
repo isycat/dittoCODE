@@ -365,7 +365,7 @@ def keeps(manifest, stage_dir, repo, allowed_file):
         body = read(f"{repo}/{path}/{artifact}/maven-metadata.xml")
         if body is None:
             return problems
-        older = sorted((v for v in re.findall(r"<version>([^<]+)</version>", body.decode("utf-8", "replace")) if v != version and not v.endswith(SNAPSHOT)), key=version_key)
+        older = sorted((v for v in re.findall(r"<version>([^<]+)</version>", body.decode("utf-8", "replace")) if not v.endswith(SNAPSHOT) and version_key(v) < version_key(version.removesuffix(SNAPSHOT))), key=version_key)
         def ours_load(art):
             module = os.path.join(stage_dir, path, art, version, f"{art}-{version}.module")
             return json.load(open(module, encoding="utf-8")) if os.path.isfile(module) else None
@@ -420,7 +420,8 @@ def put(url, body, token):
 
 def merged_metadata(held, staged, version):
     """The artifact's maven-metadata.xml as the repository holds it (None where it holds none), with the staged version
-    added and made the latest (and the release, for a release), as Gradle's upload writes it. It lists releases alone
+    added and made the latest (and the release, for a release), as Gradle's upload writes it, unless what is named there
+    is newer: a fix of an older version does not take the newest one's place. It lists releases alone
     for a release and SNAPSHOTs alone for a SNAPSHOT: the repository keeps the two apart and replaces the list of each
     kind it is sent, so a snapshot's upload never writes over the releases a release's upload is adding."""
     import xml.etree.ElementTree as ET
@@ -442,12 +443,15 @@ def merged_metadata(held, staged, version):
         versioning.remove(release)
     if version not in [v.text for v in versions.findall("version")]:
         ET.SubElement(versions, "version").text = version
+    def age(v):
+        return version_key(v.removesuffix(SNAPSHOT)), not v.endswith(SNAPSHOT)
     def set_field(name, value):
         node = versioning.find(name)
         if node is None:
             node = ET.Element(name)
             versioning.insert(0, node)
-        node.text = value
+        if not node.text or age(value) > age(node.text):
+            node.text = value
     if not version.endswith("-SNAPSHOT"):
         set_field("release", version)
     set_field("latest", version)

@@ -57,8 +57,9 @@ allprojects {
             val ofOther = others.any(::of) && (system != "linux" || testOrLink)
             val apart = (part == "jvm" && of(own) && testOrLink) || (part == "native" && (name == "test" || name == "jvmTest" || name == "integrationTest") && path != ":ditto-ide-program:jvmTest")
             // The browser's tests, and the bundles only they run, have a job of their own (wasmJsBrowserTest): a compiler,
-            // Chrome and the JVM's tests at once are more than a machine's 16 GB.
-            val ofBrowser = part != null && name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || part == "native")
+            // Chrome and the JVM's tests at once are more than a machine's 16 GB, as is the page's program linked and
+            // optimised beside them (:ditto-ide-program:webApp).
+            val ofBrowser = part != null && name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || name.contains("Executable") || part == "native")
             if (ofOther || apart || ofBrowser) onlyIf("another job checks this") { false }
         }
     }

@@ -104,8 +104,12 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
          */
         private val found = SharedMap<List<String>, Found>()
 
-        /** The faces [families] give: the first installed or carried by the IDE, else the fallbacks. Any thread; one finds, the others wait for it. */
-        fun find(families: List<String>): Found = found.getOrPut(families.toList(), ::look)
+        /** The faces [families] give: the first installed or carried by the IDE, else the fallbacks, else the first the IDE carries. Any thread; one finds, the others wait for it. */
+        fun find(families: List<String>): Found {
+            val asked = families.toList()
+            // Finding none is not kept: a page may be given the IDE's files after code was first measured.
+            return found.getOrPut(asked, ::look).also { if (it.family.isEmpty()) found.remove(asked) }
+        }
 
         private fun look(families: List<String>): Found {
             val system = FontMgr.default
@@ -115,6 +119,10 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
                     ?: BundledFonts.manager(name)?.let { bundled -> bundled.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, bundled) } }
             }
                 ?: FALLBACK.firstNotNullOfOrNull { name -> system.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, system) } }
+                // A system with no monospaced font of those (a browser's page has no system fonts at all): one the IDE carries.
+                ?: BundledFonts.families.firstNotNullOfOrNull { name ->
+                    BundledFonts.manager(name)?.let { bundled -> bundled.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, bundled) } }
+                }
                 ?: Triple("", system.legacyMakeTypeface("", FontStyle.NORMAL) ?: Typeface.makeEmpty(), system)
             fun styled(style: FontStyle): Typeface? = manager.matchFamilyStyle(family, style)
                 ?.takeIf { it.fontStyle.weight.value >= style.weight.value - 100 && (it.fontStyle.slant != FontStyle.NORMAL.slant) == (style.slant != FontStyle.NORMAL.slant) }
@@ -149,11 +157,20 @@ object BundledFonts : SynchronizedObject() {
     /** What finds [family]'s faces, its files read on first use; null where the IDE does not carry it. */
     fun manager(family: String): FontMgr? = synchronized(this) {
         val name = files.keys.firstOrNull { it.equals(family, ignoreCase = true) } ?: return null
-        if (read.add(name)) for (file in files.getValue(name)) {
-            val bytes = Bundled.bytes("fonts/$file") ?: continue
-            FontMgr.default.makeFromData(org.jetbrains.skia.Data.makeFromBytes(bytes))?.let { provider.registerTypeface(it, name) }
+        if (name !in read) {
+            val faces = files.getValue(name).mapNotNull { Bundled.bytes("fonts/$it") }
+            // Asked for again where its files are not there yet, as in a page before they are fetched.
+            if (faces.isNotEmpty()) read += name
+            for (bytes in faces) FontMgr.default.makeFromData(org.jetbrains.skia.Data.makeFromBytes(bytes))?.let { provider.registerTypeface(it, name) }
         }
         provider
+    }
+
+    /** The bytes of [family]'s face, [bold] and [italic] as said, for a text layout that takes fonts as files; null where the IDE does not carry it. */
+    fun bytes(family: String, bold: Boolean, italic: Boolean): ByteArray? {
+        val name = files.keys.firstOrNull { it.equals(family, ignoreCase = true) } ?: return null
+        // Regular, italic, bold, bold italic, as each family's files are listed.
+        return Bundled.bytes("fonts/" + files.getValue(name)[(if (bold) 2 else 0) + (if (italic) 1 else 0)])
     }
 }
 

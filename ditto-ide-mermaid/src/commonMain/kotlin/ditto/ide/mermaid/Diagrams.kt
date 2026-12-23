@@ -6,6 +6,7 @@ import ditto.ide.script.ScriptException
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -47,7 +48,7 @@ internal object Diagrams {
     private val keeping = SynchronizedObject()
     private val kept = LinkedHashMap<Pair<String, Boolean>, Diagram>()
 
-    /** Whether this program can draw them at all (a browser's build has no engine). */
+    /** Whether this program can draw them at all. */
     val available: Boolean get() = ScriptEngine.available
 
     /** [text]'s diagram if it is drawn already, for a [dark] page or a light one. */
@@ -56,10 +57,15 @@ internal object Diagrams {
         kept.remove(key)?.also { kept[key] = it }
     }
 
-    suspend fun of(text: String, dark: Boolean): Diagram = ready(text, dark) ?: withContext(thread) { drawn(text, dark) }
+    suspend fun of(text: String, dark: Boolean): Diagram = ready(text, dark)
+        ?: if (ScriptEngine.waits) withContext(thread) { drawn(text, dark) } else later.withLock { ready(text, dark) ?: keep(text, dark, draw(text, dark) { engine, given -> engine.answer("mermaid.js", "draw", given, MILLISECONDS) }) }
 
-    /** Draws [texts]' diagrams here and now, as many as [milliseconds] are enough for. */
+    // A page's engine answers later, so its diagrams are drawn one after another without a thread held.
+    private val later = kotlinx.coroutines.sync.Mutex()
+
+    /** Draws [texts]' diagrams here and now, as many as [milliseconds] are enough for; none where the engine cannot be waited for (a page's). */
     fun ahead(texts: List<String>, dark: Boolean, milliseconds: Int) {
+        if (!ScriptEngine.waits) return
         val start = TimeSource.Monotonic.markNow()
         for (text in texts) {
             if (start.elapsedNow().inWholeMilliseconds >= milliseconds) return
@@ -68,15 +74,18 @@ internal object Diagrams {
     }
 
     private fun drawn(text: String, dark: Boolean): Diagram = synchronized(drawing) {
-        ready(text, dark) ?: draw(text, dark).also { diagram ->
-            synchronized(keeping) {
-                kept[text to dark] = diagram
-                if (kept.size > KEPT) kept.remove(kept.keys.first())
-            }
+        ready(text, dark) ?: keep(text, dark, draw(text, dark) { engine, given -> engine.call("mermaid.js", "draw", given, MILLISECONDS) })
+    }
+
+    private fun keep(text: String, dark: Boolean, diagram: Diagram): Diagram = diagram.also {
+        synchronized(keeping) {
+            kept[text to dark] = diagram
+            if (kept.size > KEPT) kept.remove(kept.keys.first())
         }
     }
 
-    private fun draw(text: String, dark: Boolean): Diagram {
+    /** [text]'s diagram, [asked] of the engine: held for on a desktop, waited for in a page. */
+    private inline fun draw(text: String, dark: Boolean, asked: (ScriptEngine, String) -> String): Diagram {
         val given = buildJsonObject {
             put("text", text)
             put("dark", dark)
@@ -84,7 +93,7 @@ internal object Diagrams {
         }
         return try {
             val engine = engine ?: ScriptEngine(checkNotNull(ShippedFiles.bytes("mermaid/mermaid.pack")) { "mermaid.pack is missing" }).also { engine = it }
-            val answer = Json.parseToJsonElement(engine.call("mermaid.js", "draw", given.toString(), MILLISECONDS)).jsonObject
+            val answer = Json.parseToJsonElement(asked(engine, given.toString())).jsonObject
             answer.text("error")?.let { return Diagram.Failed(it, answer["line"]?.jsonPrimitive?.intOrNull) }
             Diagram.Drawn(SvgPainter(if (dark) DARK_LINK else LIGHT_LINK).paint(SvgReader(checkNotNull(answer.text("svg"))).read()))
         } catch (e: ScriptException) {

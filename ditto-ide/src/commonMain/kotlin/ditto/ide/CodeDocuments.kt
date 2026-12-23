@@ -105,6 +105,21 @@ class CodeDocument internal constructor(
     var untitled by mutableStateOf(false)
         internal set
 
+    /**
+     * Whether its file is gone, deleted, renamed or moved by another program, its text open here alone: nothing writes the
+     * file back until the person says so, as its host's Save as asks ([CodeDocuments.savedAs]). False again once a file is
+     * there ([CodeHost.missing] is told of both).
+     */
+    var missing by mutableStateOf(false)
+        internal set
+
+    /** Why its last save wrote nothing, as the person reads it; null where it wrote. */
+    var notSaved: String? = null
+        internal set
+
+    /** Whether Save asks where, as its host's Save as does: it was never saved, or its file is gone ([missing]). */
+    val asksWhere: Boolean get() = untitled || missing && !readOnly
+
     val editor = CodeEditor(text, FileLanguages.shared.also { it.refresh() }.languageOf(this.file), readOnly)
 
     init {
@@ -366,6 +381,9 @@ interface CodeHost {
      */
     fun keptFromView(file: FilePath): String? = null
 
+    /** [document]'s file went, or one is there again, as its [CodeDocument.missing] says: told on the interface's thread. */
+    fun missing(document: CodeDocument) {}
+
     /** [document], a preview's, was kept: its code took the keyboard by a click or a key ([CodeDocuments.focused]). */
     fun kept(document: CodeDocument) {}
 
@@ -496,7 +514,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** Starts [document]'s wait anew after a change, at the end of which it is saved. */
     private fun scheduleAutoSave(document: CodeDocument) {
         idle.remove(document)?.cancel()
-        if (!AutoSave.enabled || !document.dirty || document.readOnly || document.untitled) return
+        if (!AutoSave.enabled || !document.dirty || document.readOnly || document.asksWhere) return
         idle[document] = work.launch {
             AutoSave.wait(AutoSave.idleSeconds * 1000L)
             idle.remove(document)
@@ -528,12 +546,13 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         }
 
     /**
-     * [document], never saved, was written to [file] holding [text]: [file]'s from now on, read in the language its name
+     * [document], never saved or its file gone ([CodeDocument.asksWhere]), was written to [file] holding [text]: [file]'s from now on, read in the language its name
      * says, what was written saved and an edit made meanwhile still unsaved.
      */
     fun savedAs(document: CodeDocument, file: FilePath, text: String) {
         moved(document, shownPath(file), file)
         document.untitled = false
+        found(document)
         document.saved = lines(text)
         watched[document] = Stamp.of(file)
         document.relanguage()
@@ -555,6 +574,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /** [document] moved: shown as [path] from now on, its file [file]. */
     fun moved(document: CodeDocument, path: String, file: FilePath) {
+        if (document.file != file) found(document)
         document.path = path
         document.file = file
     }
@@ -703,7 +723,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * for it, as closing and saving everything need the file written when this returns).
      */
     fun save(document: CodeDocument) {
-        if (!document.dirty) return
+        if (!document.dirty || document.asksWhere) return
         formatterOnSave(document)?.let { formatter ->
             val text = document.editor.text
             formatter.format(text, document.file, document.editor.indent)
@@ -719,7 +739,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * own, so it finishes when the panel goes (another tab brought forward meanwhile).
      */
     fun saveSoon(document: CodeDocument): kotlinx.coroutines.Deferred<Boolean>? {
-        if (!document.dirty) return null
+        if (!document.dirty || document.asksWhere) return null
         val formatter = formatterOnSave(document) ?: return write(document, inBackground = true)
         val text = document.editor.text
         val revision = document.editor.revision
@@ -743,8 +763,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * asks. Writes of one document end in the order they began.
      */
     private fun write(document: CodeDocument, inBackground: Boolean = false): kotlinx.coroutines.Deferred<Boolean>? {
-        // One never saved is written where the person chooses, as its host's Save as asks.
-        if (!document.dirty || document.untitled) return null
+        // One never saved, or whose file is gone, is written where the person chooses, as its host's Save as asks.
+        if (!document.dirty || document.asksWhere) return null
         if (document.store != null) return writeToStore(document).let { null }
         val buffer = document.editor.buffer
         val lines = buffer.snapshot()
@@ -753,6 +773,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val encoding = document.encoding
         val saved = document.savedText
         val file = document.file
+        val revision = document.editor.revision
+        // Asked twice of one text, as the keyboard leaves its tab and the tab goes: the write under way is the one.
+        if (inBackground) underWay[document]?.let { if (it.of(revision, file, encoding, separator)) return it.ended }
         val save = document.beginSave()
         // Behind a write of it not yet ended, the file will hold what that one writes, not what is saved now.
         val behind = (writing[document] ?: 0) > 0
@@ -761,9 +784,17 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             if (writing.merge(document, -1, Int::plus) <= 0) {
                 writing.remove(document)
                 onDisk.remove(document)
+                underWay.remove(document)
+            }
+            document.notSaved = when (result) {
+                is Written.ChangedOnDisk -> "it changed on disk since it was opened".loc
+                is Written.Missing -> "its file was deleted or moved. Save again to choose where to write it".loc
+                is Written.Failed -> result.failure.message
+                is Written.Done -> null
             }
             when (result) {
                 is Written.ChangedOnDisk -> log.warning("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change")
+                is Written.Missing -> wentMissing(document, file)
                 is Written.Failed -> log.error("Could not save ${document.path}: ${result.failure.message}", result.failure)
                 is Written.Done -> {
                     if (result.encoding != encoding) {
@@ -783,19 +814,26 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             val result = writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved)
             kotlinx.coroutines.withContext(interfaceThread) { written(result) }
             result is Written.Done
-        }
+        }.also { underWay[document] = UnderWay(revision, file, encoding, separator, it) }
+    }
+
+    /** A write of a document in the background, not yet [ended]: of its text at [revision], to [file]. */
+    private class UnderWay(val revision: Long, val file: FilePath, val encoding: TextEncoding, val separator: String, val ended: kotlinx.coroutines.Deferred<Boolean>) {
+        fun of(revision: Long, file: FilePath, encoding: TextEncoding, separator: String): Boolean =
+            ended.isActive && revision == this.revision && file == this.file && encoding == this.encoding && separator == this.separator
     }
 
     /** What writing a document's file came to. */
     private sealed interface Written {
         class Done(val saved: SavedText, val encoding: TextEncoding) : Written
         object ChangedOnDisk : Written
+        object Missing : Written
         class Failed(val failure: DiskFailure) : Written
     }
 
     /**
-     * Writes [lines] to [file] in [encoding] (UTF-8 where it cannot hold them), unless the file no longer holds [saved];
-     * on any thread. Where the file is as it was when it held [saved] (its [Stamp]), it is not read again; the text is
+     * Writes [lines] to [file] in [encoding] (UTF-8 where it cannot hold them), unless the file no longer holds [saved]
+     * or is gone; on any thread. Where the file is as it was when it held [saved] (its [Stamp]), it is not read again; the text is
      * encoded as it is written, line by line, with no copy of it made.
      */
     private fun writeFile(document: CodeDocument, file: FilePath, lines: List<String>, length: Int, separator: String, encoding: TextEncoding, saved: SavedText): Written {
@@ -805,6 +843,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         return try {
             // A file another program changed since it was read is left alone, its text here unsaved.
             if (!holds(file, saved, separator, encoding)) {
+                // One that is gone is written again only as the person says.
+                if (!Disk.exists(file)) return Written.Missing.also { onDisk[document] = saved }
                 val disk = decode(Disk.bytes(file) ?: ByteArray(0))
                 if (disk != null && !saved.contentEquals(lines(disk.text))) return Written.ChangedOnDisk.also { onDisk[document] = saved }
             }
@@ -839,6 +879,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     // The documents being written in the background, which the file watch leaves alone until they are; and where they are written, one at a time.
     private val writing = Shared<CodeDocument, Int>()
+
+    /** The newest of each document's writes in the background, while one is to end. */
+    private val underWay = Shared<CodeDocument, UnderWay>()
 
     // What each document's file holds after the writes of it ended on the write thread, while more are still to end
     // ([writing]): what the next is checked against. Written on the write thread; let go on the interface's once none is left.
@@ -904,7 +947,10 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /** When and how large a file was, as it is looked at for a change another program made. */
     internal data class Stamp(val modified: Long, val size: Long) {
         companion object {
-            fun of(file: FilePath): Stamp = if (Disk.exists(file)) Stamp(Disk.modified(file), Disk.size(file)) else Stamp(-1, -1)
+            /** No file there. */
+            val GONE = Stamp(-1, -1)
+
+            fun of(file: FilePath): Stamp = if (Disk.exists(file)) Stamp(Disk.modified(file), Disk.size(file)) else GONE
         }
     }
 
@@ -923,28 +969,63 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     /**
      * Off the interface's thread: each file open that changed on disk is read, and its document told on the interface's.
      * A file that would not read, or changed again while it was read, is looked at again next time; one grown too large
-     * to open is let be.
+     * to open is let be. One gone is looked at again [GONE_MILLIS] later, as a program that writes a file anew takes the
+     * old one away first, and its document told only where it is still gone.
      */
-    private fun poll() {
+    private suspend fun poll() {
+        val gone = ArrayList<Triple<CodeDocument, FilePath, Stamp>>()
         for ((document, stamp) in watched.entries()) {
             if (writing.containsKey(document)) continue
             try {
                 val file = document.file
                 val now = Stamp.of(file)
                 if (now == stamp) continue
+                if (now == Stamp.GONE) {
+                    gone += Triple(document, file, stamp)
+                    continue
+                }
                 if (now.size > MAX_BYTES) {
                     watched.replace(document, stamp, now)
+                    if (stamp == Stamp.GONE) work.launch { found(document) }
                     continue
                 }
                 val bytes = Disk.bytes(file) ?: continue
                 if (Stamp.of(file) != now) continue
                 watched.replace(document, stamp, now)
-                val read = decode(bytes) ?: continue
-                work.launch { changedOnDisk(document, read, now) }
+                val read = decode(bytes)
+                work.launch {
+                    found(document)
+                    if (read != null) changedOnDisk(document, read, now)
+                }
             } catch (failure: Exception) {
                 log.error("Could not look at ${document.path} for changes on disk: ${failure.message}", failure)
             }
         }
+        if (gone.isEmpty()) return
+        delay(GONE_MILLIS)
+        for ((document, file, stamp) in gone) {
+            if (writing.containsKey(document) || Stamp.of(file) != Stamp.GONE || watched[document] != stamp) continue
+            work.launch { if (watched[document] == stamp) wentMissing(document, file) }
+        }
+    }
+
+    /** [document]'s [file] is gone: its text stays, and is written back only as the person says ([CodeDocument.missing]). */
+    private fun wentMissing(document: CodeDocument, file: FilePath) {
+        if (document !in documents || document.file != file) return
+        // Seen gone, so a file there again is a change, however it is stamped.
+        watched.updateIfPresent(document) { Stamp.GONE }
+        if (document.missing) return
+        document.missing = true
+        idle.remove(document)?.cancel()
+        log.warning("${document.path} was deleted, renamed or moved by another program; its text stays open here, and Save asks where to write it")
+        host.missing(document)
+    }
+
+    /** [document] has a file: the one that was gone is there again, or it is another's. */
+    private fun found(document: CodeDocument) {
+        if (!document.missing) return
+        document.missing = false
+        host.missing(document)
     }
 
     /**
@@ -980,6 +1061,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
         /** How often files open that are no assets are looked at for a change on disk. */
         const val POLL_MILLIS = 1000L
+
+        /** How long a file has to be gone before its document says so. */
+        const val GONE_MILLIS = 100L
 
         /** [text] with its line breaks as the code editor holds them, `\n` alone. */
         fun lines(text: String): String = if ('\r' in text) text.replace("\r\n", "\n").replace('\r', '\n') else text
@@ -1107,7 +1191,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             // A Markdown tab's formatting keys come first, as the keys page has them.
             if (event.type == KeyEventType.KeyDown && chord != null && documents.host.keys?.press(document, chord) == true) {
                 true
-            } else if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S && !document.untitled) {
+            } else if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S && !document.asksWhere) {
                 documents.saveSoon(document)
                 true
             } else if (event.type == KeyEventType.KeyDown && reformat && event.key == Key.L && CodeFormat.formatterFor(editor.language) != null) {

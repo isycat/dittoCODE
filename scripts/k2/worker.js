@@ -4,22 +4,18 @@ const size = K2_SIZE // unpacked: a page gets it compressed
 async function load() {
     const response = await fetch("k2.wasm")
     if (!response.ok) throw Error("K2 could not be loaded (" + response.status + ")")
-    let loaded = 0
-    const counted = response.body.pipeThrough(new TransformStream({
-        transform(chunk, to) {
-            loaded += chunk.length
+    const counted = response.clone().body.getReader()
+    ;(async () => {
+        for (let loaded = 0; ;) {
+            const {done, value} = await counted.read()
+            if (done) return
+            loaded += value.length
             postMessage({loaded, size})
-            to.enqueue(chunk)
         }
-    }))
-    const held = URL.createObjectURL(await new Response(counted).blob())
-    try {
-        const config = new GraalVM.Config()
-        config.wasm_path = held
-        await GraalVM.run([], config)
-    } finally {
-        URL.revokeObjectURL(held)
-    }
+    })().catch(() => {}) // compiling meets the same failure, and tells of it
+    const config = new GraalVM.Config()
+    config.wasm_module = await WebAssembly.compileStreaming(response)
+    await GraalVM.run([], config)
     if (!globalThis.k2Answer) throw Error("K2 did not start")
 }
 load().then(() => {

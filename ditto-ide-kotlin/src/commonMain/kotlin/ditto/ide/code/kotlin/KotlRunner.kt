@@ -14,7 +14,6 @@ import com.sunnychung.lib.multiplatform.kotlite.model.RuntimeValue
 import com.sunnychung.lib.multiplatform.kotlite.model.SandboxPolicy
 import com.sunnychung.lib.multiplatform.kotlite.model.ScriptNode
 import com.sunnychung.lib.multiplatform.kotlite.model.SourcePosition
-import com.sunnychung.lib.multiplatform.kotlite.model.TrustMode
 import com.sunnychung.lib.multiplatform.kotlite.model.UnitValue
 import com.sunnychung.lib.multiplatform.kotlite.stdlib.AllStdLibModules
 import ditto.ide.BlockError
@@ -48,15 +47,23 @@ object KotlRunner : CodeRunner {
     private var sink: (String) -> Unit = {}
 
     private val environment: ExecutionEnvironment by lazy {
+        // kotl's sandbox with these bounds in place of its own, which end a loop at a million steps and a run at 5 s. They
+        // can't be had by widening the sandbox, or by narrowing to it: that takes its own bounds again. So this narrows the
+        // policy without bounds to all that the sandbox denies, and to these.
+        val sandbox = SandboxPolicy.defaults()
         val policy = SandboxPolicy.trusted().narrow {
-            trustMode = TrustMode.SANDBOXED
-            steps = Long.MAX_VALUE
-            hostWorkUnits = Long.MAX_VALUE
+            callDepth = sandbox.callDepth
+            evaluatorDepth = sandbox.evaluatorDepth
+            frontendLimits = sandbox.frontendLimits
+            allowUnsafeRegex = false
+            allowAmbientRandom = false
+            allowUninterruptibleBindings = false
+            sanitizeHostExceptions = true
             allocationBytes = MEMORY_BYTES
             outputBytes = OUTPUT_BYTES
             timeoutMillis = SECONDS * 1000L
         }
-        ExecutionEnvironment.sandboxed(policy) {
+        ExecutionEnvironment.trusted(policy) {
             install(AllStdLibModules { chunk -> sink(chunk) })
             install(KotlBlocks)
         }

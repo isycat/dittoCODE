@@ -32,7 +32,7 @@ The compiler runs in the page as WebAssembly: `browser.py` compiles the editor's
 GraalVM's Web Image (`native-image --tool:svm-wasm`), its Wasm JS standard library inside. Run
 `./gradlew :ditto-ide:browserK2` and `python scripts/k2/browser.py` (Python 3.12+, Linux x64, 11 GB of free memory, some
 5 minutes; it downloads GraalVM and Binaryen into `build/k2-tools`). Serve the generated `build/browser-k2`
-directory as same-origin static assets, `k2.wasm` compressed: 66 MB, 24 MB with gzip. It needs no page headers.
+directory as same-origin static assets, `k2.wasm` as `application/wasm` and compressed: 67 MB, 25 MB with gzip. It needs no page headers.
 
 Include the following before the editor bundle on pages that need Kotlin.
 
@@ -69,8 +69,9 @@ val diagnostics = checks.check(listOf(
 Results identify a source by its zero-based index. Ranges are half-open UTF-16 offsets.
 The cache retains the latest successful snapshot only. For a single embedded editor,
 remember `checks.forEditor("Main.kt", assistance)` and pass it to `EmbeddedCodeView`.
-When the project service is absent, KotlinModule uses the host's open Kotlin documents
-as a single module. This cannot resolve closed project files or unspecified dependencies.
+When the project service is absent, KotlinModule uses the host's open Kotlin documents and the closed
+files of the document's source set (`KotlinNeighbours`) as a single module: with a test's, the code it tests; with
+a platform's, the common code. This cannot resolve other modules or unspecified dependencies.
 
 ## Checks and performance
 
@@ -92,7 +93,7 @@ The browser's, in headless Chromium with local assets on a 4 core Linux machine,
 
 | | WebAssembly | OpenJDK |
 |---|---|---|
-| Start and first answer | 2.8 s | 10 to 13 s |
+| Start and first answer | 1.8 s | 10 to 13 s |
 | Edit of two small files | 10 to 20 ms | 60 to 170 ms |
 | 872 lines, first check | 1.2 s | 11.9 s |
 | 1,339 lines, an edit | 0.7 s | 11.5 s |

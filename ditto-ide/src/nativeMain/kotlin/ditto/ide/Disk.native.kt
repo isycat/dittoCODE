@@ -84,7 +84,10 @@ actual object Disk {
         runBlocking {
             try {
                 val target = realPath(file)
+                if (readOnly(target.text)) throw readOnlyFailure()
                 systemFiles.write(target, whole)
+            } catch (failure: DiskFailure) {
+                throw failure
             } catch (failure: Exception) {
                 throw DiskFailure(failure.message, failure)
             }
@@ -136,3 +139,9 @@ actual object Disk {
         }
     }
 }
+
+/**
+ * Whether the file at [path] is there and the person may not write it, or no one may, as `chmod a-w` says (an
+ * administrator may write that too, unasked) and Windows' read-only attribute.
+ */
+internal expect fun readOnly(path: String): Boolean

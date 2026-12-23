@@ -35,46 +35,22 @@ internal actual object Bundled {
     actual fun has(path: String): Boolean = WasmBundled.contains(path)
 }
 
-actual object Disk {
-    actual fun text(file: FilePath): String? = null
-    actual fun exists(path: FilePath): Boolean = false
-    actual fun isDirectory(path: FilePath): Boolean = false
-    actual fun list(directory: FilePath): List<FilePath> = emptyList()
-    actual fun modified(path: FilePath): Long = 0L
-    actual fun makeDirectories(directory: FilePath) = Unit
-    actual fun write(file: FilePath, text: String) = Unit
-    actual fun copy(from: FilePath, to: FilePath) = Unit
-    actual val home: FilePath = FilePath.of("/")
-    actual fun environment(name: String): String? = null
-    actual val pathSeparator: Char = ':'
-    actual fun property(name: String): String? = null
-    actual val mac: Boolean = false
-    actual val windows: Boolean = false
-    actual fun bytes(file: FilePath): ByteArray? = null
-    actual fun isFile(path: FilePath): Boolean = false
-    actual fun size(file: FilePath): Long = 0L
-    actual fun holds(file: FilePath, lines: List<String>, separator: String, encoding: TextEncoding): Boolean = false
-    actual fun writeWhole(file: FilePath, write: (out: (ByteArray) -> Unit) -> Unit) = Unit
-    actual fun realPath(path: FilePath): FilePath = path
-    actual fun createFile(file: FilePath) = Unit
-    actual fun createDirectories(directory: FilePath) = Unit
-    actual fun move(from: FilePath, to: FilePath) = Unit
-    actual fun copyTree(from: FilePath, to: FilePath) = Unit
-    actual fun deleteTree(path: FilePath) = Unit
-}
-
 internal actual object EditorSettings {
-    actual val store: Preferences? = null
-    actual val home: FilePath = FilePath.of("/dittocode")
+    actual val store: Preferences? get() = IdeSettings.store
+
+    actual val home: FilePath get() = IdeSettings.home
     actual val productId: String = IdeSettings.DITTO_ID
 }
 
 internal actual fun awaitFirstPicture() = Unit
 
-internal actual fun preferencesIn(directory: FilePath): Preferences = Preferences(directory.text)
-internal actual fun dittoHomeDirectory(): FilePath = FilePath.of("/dittocode")
+// A page keeps the person's choices in the origin's storage, under the directory's name.
+internal actual fun preferencesIn(directory: FilePath): Preferences = Preferences(directory.text + "/")
+
+// As on the desktop, `.dittocode` in the person's own directory, which a page's files have their root for.
+internal actual fun dittoHomeDirectory(): FilePath = Disk.home.resolve(".${IdeSettings.DITTO_ID}")
 internal actual fun runningProduct(): String? = IdeSettings.DITTO_ID
-internal actual fun programHome(): FilePath? = FilePath.of("/dittocode")
+internal actual fun programHome(): FilePath? = dittoHomeDirectory()
 internal actual fun installDirectories(): List<FilePath> = emptyList()
 
 actual val interfaceThread: CoroutineDispatcher get() = Dispatchers.Main

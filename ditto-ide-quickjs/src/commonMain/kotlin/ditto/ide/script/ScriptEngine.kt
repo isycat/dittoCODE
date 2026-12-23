@@ -1,9 +1,9 @@
 package ditto.ide.script
 
 /**
- * A JavaScript engine (QuickJS) over [pack], modules one after another, each a line `<name> <bytes>` and its source. A
- * script has the language and no more: no files, no network, [MEMORY] of memory and [STACK] of stack. One call at a
- * time, on any thread.
+ * A JavaScript engine over [pack], modules one after another, each a line `<name> <bytes>` and its source: QuickJS on a
+ * desktop, the browser's own engine in a worker of its own in a page. A script has the language and no more: no files,
+ * no network; in QuickJS [MEMORY] of memory and [STACK] of stack. One call at a time, on any thread.
  */
 expect class ScriptEngine(pack: ByteArray) : AutoCloseable {
     /**
@@ -12,11 +12,20 @@ expect class ScriptEngine(pack: ByteArray) : AutoCloseable {
      */
     fun call(module: String, function: String, argument: String, milliseconds: Int): String
 
+    /**
+     * As [call], without holding the thread while the script runs: the only way where the engine [waits] not, a
+     * page's, whose one thread cannot wait for its worker.
+     */
+    suspend fun answer(module: String, function: String, argument: String, milliseconds: Int): String
+
     override fun close()
 
     companion object {
-        /** Whether this system's build has the engine: every one but the browser's. */
+        /** Whether this system's build has the engine. */
         val available: Boolean
+
+        /** Whether [call] can be asked, the thread held until the script is done: everywhere but in a page. */
+        val waits: Boolean
     }
 }
 

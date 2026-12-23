@@ -1,6 +1,7 @@
 package ditto.ide.code
 
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.utf16CodePoint
 import toolkit.ui.isAltGraph
 import kotlin.time.TimeSource
 import toolkit.ui.spell.installSystem
@@ -26,6 +27,8 @@ internal actual val KeyEvent.millis: Long
 // Whether AltGr was held, as the host's native key events say it (X11's level-3 modifier, Windows' right Alt with its added
 // left Ctrl; false on macOS): AltGr+L types a character on keyboards that have one, it never reformats.
 internal actual val KeyEvent.altGraph: Boolean get() = this.isAltGraph
+
+actual val KeyEvent.typedCodePoint: Int get() = utf16CodePoint
 
 // Compose's native windows (Win32, X11, AppKit) attach the typed character's code point to KeyDown, with no separate Unknown event.
 internal actual val typesOnKeyDown: Boolean = true

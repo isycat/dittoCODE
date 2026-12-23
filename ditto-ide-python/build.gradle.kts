@@ -25,6 +25,9 @@ kotlin {
     }
 }
 
+// Skia's wasm runtime beside the browser tests' bundle, which Compose's code imports there.
+ditto.gradle.WasmSkiko.add(project, libs.versions.skiko.get())
+
 tasks.withType<Test>().configureEach {
     systemProperty("ditto.ide.vscode.read", "false")
     // An environment with the Python language server to test (-Pditto.ide.python.venv=<directory>); else the machine's.

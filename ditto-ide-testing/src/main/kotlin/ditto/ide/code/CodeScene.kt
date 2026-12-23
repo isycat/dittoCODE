@@ -91,8 +91,11 @@ class CodeScene(
         }
     }
 
-    /** Draws frames until [done], as [waitFor] waits, failing naming [what] where it has not after [limitSeconds]. */
-    fun renderUntil(what: String, limitSeconds: Long = 120, done: () -> Boolean) = waitFor(what, limitSeconds, step = { render().close() }, done = done)
+    /**
+     * Draws frames until [done], read on AWT's event thread and so never halfway through an edit made there, as [waitFor]
+     * waits, failing naming [what] where it has not after [limitSeconds].
+     */
+    fun renderUntil(what: String, limitSeconds: Long = 120, done: () -> Boolean) = waitFor(what, limitSeconds, step = { render().close() }, done = { onUi(done) })
 
     /** Presses and lets go of [keyCode], with [modifiers] (AWT's masks) held, as the window sends it; with [char] typed. */
     fun key(keyCode: Int, modifiers: Int = 0, char: Char = java.awt.event.KeyEvent.CHAR_UNDEFINED) {
