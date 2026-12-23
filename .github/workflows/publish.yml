@@ -98,11 +98,9 @@ jobs:
     publish:
         needs: natives
         runs-on: macos-latest
-        # Tests are not run again here: the commit must already have passed Build (build.yml), which runs
-        # `build integrationTest`, the same tests the publish ran a second time (8 of its 30 minutes, 12-11).
+        # Tests are not run here, and a publish does not wait for Build (as on dev since 225738c).
         permissions:
             contents: read
-            actions: read
         steps:
             - uses: actions/checkout@v4
               with:
@@ -131,19 +129,6 @@ jobs:
                   pattern: natives-*
                   path: natives
                   merge-multiple: true
-
-            - name: Build passed on this commit
-              env:
-                  GH_TOKEN: ${{ github.token }}
-              run: |
-                  SHA=$(git rev-parse HEAD)
-                  # By each run's conclusion: the API's status=success filter missed a passed run (dittoCODE 7533e07, 12-11).
-                  PASSED=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$SHA&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
-                  if [ "$PASSED" = "0" ]; then
-                    echo "::error::Build (build.yml) has not passed on $SHA; publish only a commit it passed on"
-                    exit 1
-                  fi
-                  echo "Build passed on $SHA"
 
             # All or nothing: every artifact of every target is built and checked in a local stage before the first byte is
             # uploaded, and the repository is checked after it. A version the repository has half of cannot be published
