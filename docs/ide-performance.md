@@ -160,6 +160,12 @@ What remains there: after a jump to the end, colours are read on the interface's
 caught up after 8 minutes; typing takes about 30 ms until it has. JSON's problem check, run after each edit, makes single keys
 take up to 0.4 s near the end. Memory after an edit is above the target.
 
+A Markdown paragraph of 17,000 characters on one line, full of links and code (12-23, Linux, native, median of 30 keys): 31 ms
+a key in the Live view (338 before) and 54 ms in the split view (1,606 before); as a table cell 30 and 67 ms. Each key laid
+the paragraph out again to its end from every place a browser would not break a line. `LaidLines` lays out a few lines at a
+time and takes over the lines a key did not change, but for those at a word longer than a line, which break by where a
+layout starts: they are laid out from the last start that has no say in it.
+
 What remains, to reach the targets missed: typing against VS Code's 8 ms (the whole window is drawn each frame: IDE-77);
 YAML's first, cold fold pass (4.1 s beside the start's own work) and memory (YAML keeps 530 MB live against JSON's 360); problem checks past 11 MB of YAML and 18 MB of TOML (their trees take 40 and 25 bytes a
 character; a check that streams would take them to every size); Markdown Live view's

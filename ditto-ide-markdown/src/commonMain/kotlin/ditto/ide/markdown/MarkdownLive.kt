@@ -153,7 +153,10 @@ fun MarkdownLive(
     // Asked once here, not by each block: until a block is run, none does anything for it.
     val ran = cells?.started == true
     state.assist = cells?.assist
-    val context = remember(look, theme, base, onLink, cells, ran) { RenderContext(look, Page(theme, base, onLink, cells, ran)) }
+    // The same function whatever the host's, which may be a new one at each key: every block is given it.
+    val currentOnLink by androidx.compose.runtime.rememberUpdatedState(onLink)
+    val follow = remember { { link: String -> currentOnLink(link) } }
+    val context = remember(look, theme, base, follow, cells, ran) { RenderContext(look, Page(theme, base, follow, cells, ran)) }
     val starts = remember { BlockStarts() }
 
     // Caret blink while focused; any edit or move restarts it visible.
@@ -869,7 +872,9 @@ internal class LiveState(
                 return@repeat
             }
             val shift = start - links.length
-            val read = blocks.map { block -> TopEntry(block, nextId++, text.substring((startOf(block) ?: 0) + shift, (endOf(block) ?: 0) + shift)).also { it.shift = shift } }
+            // As many blocks as there were are the same ones, edited: each stays in its place, with what its lines keep.
+            val same = blocks.size == b - a + 1
+            val read = blocks.mapIndexed { i, block -> TopEntry(block, if (same) entries[a + i].id else nextId++, text.substring((startOf(block) ?: 0) + shift, (endOf(block) ?: 0) + shift)).also { it.shift = shift } }
             for (index in b + 1..entries.lastIndex) entries[index].shift += delta
             return entries.subList(0, a) + read + entries.subList(b + 1, entries.size)
         }
