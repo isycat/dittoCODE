@@ -2,6 +2,7 @@ package ditto.ide.slang
 
 import toolkit.files.FilePath
 import ditto.ide.Disk
+import ditto.ide.GivenSources
 import ditto.ide.Shared
 import ditto.ide.code.span
 import kotlin.concurrent.Volatile
@@ -443,8 +444,8 @@ object SlangDeclarationReader {
 /**
  * What a shader sees: its own declarations and those of every module it imports, however deep, found as slangc finds
  * them, beside the shader, in the project's `shaders` directory, in its [assets] directory and in the engine's shader
- * [modules]. Each module is read once until its file changes; [unsaved] gives the text of a module edited and not yet
- * saved, which is read in its file's place.
+ * [modules], and among those a program gives from its memory ([GivenSources]). Each module is read once until its file
+ * changes; [unsaved] gives the text of a module edited and not yet saved, which is read in its file's place.
  */
 class SlangIndex(private val assets: FilePath, private val modules: List<FilePath>, private val unsaved: (FilePath) -> String? = { null }) {
     private val read = Shared<FilePath, Pair<Long, SlangDeclarations>>()
@@ -452,10 +453,10 @@ class SlangIndex(private val assets: FilePath, private val modules: List<FilePat
     /** The file [reference], as an import names it, is in, imported from [directory]; null where none is found. */
     fun resolve(reference: String, directory: FilePath): FilePath? {
         val relative = if (reference.endsWith(".slang")) reference else reference.replace('.', '/') + ".slang"
-        for (base in listOf(directory, assets.resolve("shaders"), assets) + modules) {
+        for (base in listOf(directory, assets.resolve("shaders"), assets) + modules + GivenSources.directories) {
             for (candidate in listOf(relative, relative.replace('_', '-'))) {
                 val path = base.resolve(candidate)
-                if (Disk.isFile(path)) return path
+                if (GivenSources.text(path) != null || Disk.isFile(path)) return path
             }
         }
         return null
@@ -464,11 +465,13 @@ class SlangIndex(private val assets: FilePath, private val modules: List<FilePat
     /** [file]'s declarations, read from its unsaved text or its file; null if it cannot be read. */
     fun declarations(file: FilePath): SlangDeclarations? {
         unsaved(file)?.let { return SlangDeclarationReader.read(it, file) }
-        if (!Disk.exists(file)) return null
-        val time = Disk.modified(file)
+        val given = GivenSources.of(file)
+        if (given == null && !Disk.exists(file)) return null
+        // A given source's changes are numbered below any file's time.
+        val time = given?.let { -it.change } ?: Disk.modified(file)
         read[file]?.takeIf { it.first == time }?.let { return it.second }
         // As the editor holds it, its line ends `\n`, so a declaration's offset is where the editor opens it.
-        val text = Disk.text(file) ?: return null
+        val text = given?.text ?: Disk.text(file) ?: return null
         val declarations = SlangDeclarationReader.read(text.replace("\r\n", "\n").replace('\r', '\n'), file)
         read[file] = time to declarations
         return declarations

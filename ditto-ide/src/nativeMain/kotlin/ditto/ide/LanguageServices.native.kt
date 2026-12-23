@@ -33,6 +33,9 @@ internal actual object LanguageServices {
 
     actual fun symbolsOf(root: FilePath): SymbolSource? = ProjectSymbols.of(root)
 
+    // Gradle's daemons are the JVM part's, which ends with the program, and they with it (toolkit.shell.OwnProcesses).
+    actual fun documentsOpened() = Unit
+    actual fun documentsClosed() = Unit
 }
 
 // The person's browser, through the host's Outside, which a test never reaches.
