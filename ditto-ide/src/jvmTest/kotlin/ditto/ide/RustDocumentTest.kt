@@ -93,6 +93,25 @@ class RustDocumentTest {
         server.closed(file.filePath)
     }
 
+    /** As a dot typed right after the program starts, while rust-analyzer still reads the workspace and answers nothing. */
+    @Test
+    fun completionAskedWhileTheWorkspaceLoadsOpensOnceItHas() = runBlocking {
+        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+        val file = document.file.path
+        val server = assertNotNull(RustAnalyzer.start(file.filePath))
+        assertTrue(server.started())
+        val editor = document.editor
+        editor.buffer.replace(Place(5, 0), Place(5, 0), "    \"text\".\n")
+        server.opened(file.filePath, editor.text)
+        editor.selectOne(Place(5, 11))
+        assertTrue(!server.loaded.value, "still loading")
+        val completion = ServerCompletion(editor, document, this) { RustAnalyzer.running(document.file) }
+        kotlinx.coroutines.withTimeout(120_000) { completion.offer(asked = false)!!.join() }
+        val open = assertNotNull(completion.open, "offers for the string\n${server.notes()}")
+        assertTrue(open.offers.any { it.label.startsWith("len") }, open.offers.joinToString { it.label })
+        server.closed(file.filePath)
+    }
+
     @Test
     fun completionOfAnItemNotImportedAddsItsUseLine() = runBlocking {
         val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
