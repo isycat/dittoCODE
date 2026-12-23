@@ -90,10 +90,13 @@ object MarkdownTables {
         val spans = cellSpans(lines[row])
         var column = spans.indexOfLast { it.first <= caret.column - before[row].length }.coerceAtLeast(0)
         val count = cells(lines.first()).size
+        // Where the live view shows the rows in another order, the next row is the next it shows; the body's begin after the delimiter row.
+        val shown = (editor.rows as? LiveState)?.tables?.at(buffer.offsetOf(caret))?.takeIf { it.count == lines.size - 2 }
+        fun beside(by: Int): Int = if (shown == null) row + by else shown.rowBeside(if (row == 0) -1 else row - 2, by).let { if (it < 0) 0 else it + 2 }
         when (key) {
-            Key.NEXT -> if (column + 1 < count) column++ else { column = 0; row++ }
-            Key.PREVIOUS -> if (column > 0) column-- else if (row > 0) { column = count - 1; row-- } else return true
-            Key.DOWN -> row++
+            Key.NEXT -> if (column + 1 < count) column++ else { column = 0; row = beside(1) }
+            Key.PREVIOUS -> if (column > 0) column-- else if (row > 0) { column = count - 1; row = beside(-1) } else return true
+            Key.DOWN -> row = beside(1)
         }
         // The delimiter row has no cells to stop in.
         if (row == 1) row = if (key == Key.PREVIOUS) 0 else 2

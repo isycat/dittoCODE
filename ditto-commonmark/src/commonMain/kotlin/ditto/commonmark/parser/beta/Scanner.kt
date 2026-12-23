@@ -72,6 +72,17 @@ class Scanner internal constructor(private val lines: List<SourceLine>, private 
         }
     }
 
+    /** Past the ASCII letters and digits next on this line, as [next] on each goes: a picture in an address is millions of them. */
+    internal fun nextWordCharacters() {
+        val content = line.content
+        var at = index
+        while (at < lineLength) {
+            val c = content[at]
+            if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9') at++ else break
+        }
+        index = at
+    }
+
     private fun prev() {
         if (index > 0) {
             index--

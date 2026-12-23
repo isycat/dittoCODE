@@ -48,7 +48,11 @@ kotlin {
             implementation(kotlin("test"))
         }
         jvmTest.dependencies {
+            // A language whose blocks draw pictures.
+            implementation(project(":ditto-ide-python"))
             implementation(project(":ditto-ide-testing"))
+            // kotl's blocks run, as a program with both modules runs them.
+            implementation(project(":ditto-ide-kotlin"))
             implementation(libs.compose.ui.test)
             implementation(libs.kotlinx.serialization.json)
             runtimeOnly(libs.skiko.windows)

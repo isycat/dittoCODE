@@ -112,3 +112,19 @@ over two columns 0.37 s, a value list filter 0.36 s, a column's value list of 8 
 which 30 to 115 ms on the UI thread; undoing either 65 ms. The whole-file change is now made and split into lines off
 the UI thread (`CodeEditor.change` with a `TextChange.ofLines` made ahead), which also took adding a column from 2.2 s
 to 1.4 s and deleting one from 2.2 s to 1.1 s (their UI-thread part from 0.8 to 1.1 s down to under 0.12 s).
+
+## Markdown tables in the live view (CODE-23)
+
+12-23: "MD table but interactive table you can sort and page should be feature of our md editor only in wysiwyg mode as
+well as in output blocks". Only the live view does this; Preview and Source show the table as written.
+
+1. An arrow at the right of a column's name, in the cell's own padding, sorts by it: up, down, then as written; Shift
+   adds a column. It shows under the pointer and while it sorts, so a table nobody sorts is the preview's to the pixel.
+   The order is the CSV table's (`TableSort.kt`): numbers as numbers, text naturally, empty cells last.
+2. A table of more than 50 rows shows 25 at a time, with the page before, the next and "Show all" under it. A caret or a
+   match in a row of another page brings that page.
+3. Neither touches the text or its undo steps (`TableShown.kt`). Cells are edited as they show: Tab, Enter and the
+   arrows go to the next row shown, and a row stays where it is as it is typed in, until the arrow is clicked again.
+4. A selection over several rows is still the text's: in a sorted table it holds the rows written between its ends.
+5. A table nobody sorts costs what it did before (12-23, JVM, 80 small tables and 6 of 45 rows, before and after by
+   turns): opening, typing and scrolling take the same time, and allocate under 1% more, about what two runs differ by.

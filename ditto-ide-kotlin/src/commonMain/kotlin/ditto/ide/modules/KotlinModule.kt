@@ -32,6 +32,9 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
         KotlinDocumentAnalysis.dialectName(fileName)
             ?: if (fileName.substringAfterLast('.', "").equals("kotl", ignoreCase = true)) "kotl" else language.displayName
 
+    // kotl runs in this process; Kotlin itself does not run here.
+    override fun runner(language: Language, name: String): ditto.ide.CodeRunner? = if (name == "kotl") ditto.ide.code.kotlin.KotlRunner else null
+
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis {
         KotlinDocumentAnalysis.create(document, documents, scope, marks)?.let { return it }
         val local = KotlIntelligence(document.name)

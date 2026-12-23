@@ -78,6 +78,12 @@ ditto-ide-go-linuxx64
 ditto-ide-go-mingwx64
 ditto-ide-go-macosarm64
 ditto-ide-go-wasm-js
+ditto-ide-python
+ditto-ide-python-jvm
+ditto-ide-python-linuxx64
+ditto-ide-python-mingwx64
+ditto-ide-python-macosarm64
+ditto-ide-python-wasm-js
 ditto-ide-java
 ditto-ide-java-server
 ditto-ide-java-jvm

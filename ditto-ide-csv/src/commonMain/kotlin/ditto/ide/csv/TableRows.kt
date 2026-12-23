@@ -3,6 +3,10 @@ package ditto.ide.csv
 import ditto.ide.code.parallelMap
 import ditto.ide.code.CodeFind
 import ditto.ide.code.FindQuery
+import ditto.ide.code.SortKey
+import ditto.ide.code.TableSort
+import ditto.ide.code.compare
+import ditto.ide.code.naturalCompare
 
 /**
  * Records as they stood at one moment: the text's lines and where each record begins, read off the UI thread while
@@ -39,9 +43,6 @@ class RecordsSnapshot(private val lines: List<String>, private val starts: IntAr
         return quoted
     }
 }
-
-/** One column's part of the sort: by [column], [descending] or not. Rows sort by a list of these, the first deciding first. */
-data class TableSort(val column: Int, val descending: Boolean)
 
 /** What the table shows: which records, in what order, and which of their cells [find] matches. */
 class TableRows(
@@ -199,52 +200,19 @@ class TableRows(
         /** How many records one core reads at a time. */
         private const val CHUNK = 16_384
 
-        /** One sorted column's values, read for the rows shown: as numbers where every one that is not empty is. */
-        private class SortKey(size: Int, val sign: Int) {
-            val text = arrayOfNulls<String>(size)
-            val numbers = DoubleArray(size)
-            val notNumbers = Flag()
-            var numeric = false
-
-            fun compare(a: Int, b: Int): Int {
-                val ka = text[a]
-                val kb = text[b]
-                return when {
-                    ka == null || kb == null -> (if (ka == null) 1 else 0) - (if (kb == null) 1 else 0)
-                    numeric -> sign * numbers[a].compareTo(numbers[b])
-                    else -> sign * naturalCompare(ka, kb)
-                }
-            }
-        }
-
         /** Sorts [shown] by [sort]'s columns in turn; null where [cancelled] stopped it. */
         private fun sortRows(records: RecordsSnapshot, shown: IntArray, sort: List<TableSort>, cancelled: () -> Boolean): Unit? {
-            val keys = sort.map { SortKey(shown.size, if (it.descending) -1 else 1) }
+            val keys = sort.map { SortKey(shown.size, it.descending) }
             parallelMap((shown.size + CHUNK - 1) / CHUNK) { chunk ->
                 if (cancelled()) return@parallelMap
                 for (i in chunk * CHUNK until minOf(shown.size, (chunk + 1) * CHUNK)) {
-                    for (k in keys.indices) {
-                        val key = keys[k]
-                        val value = records.value(shown[i], sort[k].column)?.takeIf { it.isNotEmpty() } ?: continue
-                        key.text[i] = value
-                        if (!key.notNumbers.raised) {
-                            val number = value.trim().toDoubleOrNull()
-                            if (number == null) key.notNumbers.raise() else key.numbers[i] = number
-                        }
-                    }
+                    for (k in keys.indices) keys[k].put(i, records.value(shown[i], sort[k].column) ?: continue)
                 }
             }
             if (cancelled()) return null
-            for (key in keys) key.numeric = !key.notNumbers.raised
             // Positions into [shown], sorted side by side; rows equal in every column kept in the file's order by their positions.
             val positions = Array(shown.size) { it }
-            positions.parallelSort { a, b ->
-                for (key in keys) {
-                    val order = key.compare(a, b)
-                    if (order != 0) return@parallelSort order
-                }
-                a.compareTo(b)
-            }
+            positions.parallelSort(keys::compare)
             val sorted = IntArray(shown.size) { shown[positions[it]] }
             sorted.copyInto(shown, 0, 0, shown.size)
             return Unit
@@ -268,41 +236,6 @@ class TableRows(
                 at += part.size
             }
             return out
-        }
-
-        /** Compares [a] and [b] as people read them: case ignored, runs of digits by their value ("row 9" before "row 10"). */
-        fun naturalCompare(a: String, b: String): Int {
-            var i = 0
-            var j = 0
-            while (i < a.length && j < b.length) {
-                val ca = a[i]
-                val cb = b[j]
-                if (ca.isDigit() && cb.isDigit()) {
-                    var ei = i
-                    while (ei < a.length && a[ei].isDigit()) ei++
-                    var ej = j
-                    while (ej < b.length && b[ej].isDigit()) ej++
-                    // Leading zeros aside, the longer run is the larger number.
-                    var si = i
-                    while (si < ei - 1 && a[si] == '0') si++
-                    var sj = j
-                    while (sj < ej - 1 && b[sj] == '0') sj++
-                    val lengths = (ei - si).compareTo(ej - sj)
-                    if (lengths != 0) return lengths
-                    for (k in 0 until ei - si) {
-                        val d = a[si + k].compareTo(b[sj + k])
-                        if (d != 0) return d
-                    }
-                    i = ei
-                    j = ej
-                } else {
-                    val d = ca.lowercaseChar().compareTo(cb.lowercaseChar())
-                    if (d != 0) return d
-                    i++
-                    j++
-                }
-            }
-            return (a.length - i).compareTo(b.length - j)
         }
     }
 }

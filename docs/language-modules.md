@@ -23,7 +23,7 @@ dittoCODE only as a plugin, never as a build dependency.
 |---|---|---|
 | Editor module API | host (`editor-module-api`) | a module claims kinds of file (`FileDocumentType`), panels, preferences, keys; views of a document with Source / Split / Preview / Live, views-only documents; views drawn by the module's Compose code or by its own process (shared GPU picture, raw input, full frame rate); the system's web view; plugins, which provide modules and more |
 | Code extension | dittoCODE, published as its own artifact | everything in the table below; a module that implements it gets dittoCODE's code editor round its files wherever dittoCODE's editor module runs |
-| Language modules | one per language, here or anyone's plugin | Kotlin, Java, Rust, Slang, JSON, YAML, TOML, CSV/TSV, Markdown, Mermaid, HTML, SVG, images, Makefile, shell, TS/JS, C, C++, Go |
+| Language modules | one per language, here or anyone's plugin | Kotlin, Java, Rust, Slang, JSON, YAML, TOML, CSV/TSV, Markdown, Mermaid, HTML, SVG, images, Makefile, shell, TS/JS, C, C++, Go, Python |
 
 Nothing is special-cased: Kotlin and Rust use only the interfaces below, and dittoCODE's editor names no language
 (checked in the build). A plugin implements them in Kotlin (in the JVM part, through the module bridge) or by a

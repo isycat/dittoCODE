@@ -86,7 +86,7 @@ class DocumentKeys(
      * editor command that did nothing (no fold at the caret) lets its key go on, to the window's commands.
      */
     fun press(document: CodeDocument, chord: KeyChord): Boolean {
-        val action = document.keyActions.firstOrNull { it.enabled() && runs(it, chord) } ?: return false
+        val action = document.keyActions.firstOrNull { runs(it, chord) && it.enabled() } ?: return false
         if (action.context == CODE_KEYS) CodeKeyCommands.find(action.id)?.let { return it.perform(document.editor) }
         action.run()
         return true

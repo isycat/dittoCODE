@@ -67,7 +67,7 @@ class LanguagePagesTest {
         assertEquals(pages.size, pages.map { it.id }.distinct().size, "each found by its own name")
         assertTrue(KotlinModule.formatOnSave != null && MarkdownModule.formatOnSave != null, "modules with a formatter are formatted on save, or not, on their page")
         assertNull(CsvModule.formatOnSave, "a module with no formatter has no Format on save")
-        assertTrue(MarkdownModule.OPENS_IN in MarkdownModule.allSettings)
+        assertTrue(MarkdownModule.OPENS_IN in MarkdownModule.allSettings && MarkdownModule.PICTURES in MarkdownModule.allSettings)
     }
 
     @Test
@@ -91,28 +91,70 @@ class LanguagePagesTest {
             opens.choose("split")
             IdeSettings.current.reload()
             assertEquals("split", opens.value, "kept")
-            val dir = Files.createTempDirectory("ditto-opens-in")
-            val documents = ditto.ide.CodeDocuments(object : ditto.ide.CodeHost {
-                override val root: toolkit.files.FilePath get() = dir.filePath
-                override val sourceDirectory: toolkit.files.FilePath? get() = null
-                override val log: ditto.ide.CodeLog = object : ditto.ide.CodeLog {
-                    override fun info(message: String) = Unit
-                    override fun warning(message: String) = Unit
-                    override fun error(message: String, failure: Throwable?) = Unit
-                }
-                override fun show(document: ditto.ide.CodeDocument) = Unit
-                override val projectFind: ditto.ide.ProjectFindState = ditto.ide.ProjectFindState({ dir.filePath }, { emptyMap() }, { null })
-            })
-            try {
+            inDocuments { dir, documents ->
                 val file = dir.resolve("README.md").also { Files.writeString(it, "# Notes\n") }
                 val document = checkNotNull(documents.openFile(file.filePath))
                 assertEquals(DocumentMode.Split, document.modes?.mode, "opens side by side")
-            } finally {
-                documents.close()
-                dir.toFile().deleteRecursively()
             }
         } finally {
             opens.choose(opens.default)
+        }
+    }
+
+    private fun inDocuments(test: (java.nio.file.Path, ditto.ide.CodeDocuments) -> Unit) {
+        val dir = Files.createTempDirectory("ditto-language-pages")
+        val documents = ditto.ide.CodeDocuments(object : ditto.ide.CodeHost {
+            override val root: toolkit.files.FilePath get() = dir.filePath
+            override val sourceDirectory: toolkit.files.FilePath? get() = null
+            override val log: ditto.ide.CodeLog = object : ditto.ide.CodeLog {
+                override fun info(message: String) = Unit
+                override fun warning(message: String) = Unit
+                override fun error(message: String, failure: Throwable?) = Unit
+            }
+            override fun show(document: ditto.ide.CodeDocument) = Unit
+            override val projectFind: ditto.ide.ProjectFindState = ditto.ide.ProjectFindState({ dir.filePath }, { emptyMap() }, { null })
+        })
+        try {
+            test(dir, documents)
+        } finally {
+            documents.close()
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aPictureIsPastedIntoTheFileOrBesideItAsChosen() = inDocuments { dir, documents ->
+        fun picture(bytes: ByteArray, type: String = "image/png") = object : ditto.ide.code.CodeClipboard {
+            override var text: String? = null
+            override fun hasImage() = true
+            override fun image() = ditto.ide.code.ClipboardImage(type, bytes)
+        }
+        fun paste(document: ditto.ide.CodeDocument, clipboard: ditto.ide.code.CodeClipboard): String {
+            document.editor.setText("", ditto.ide.code.EditKind.OTHER)
+            document.editor.clipboard = clipboard
+            assertTrue(ditto.ide.code.CodeActions.paste(document.editor))
+            return document.editor.text
+        }
+        fun files() = dir.toFile().list().orEmpty().sorted()
+        val one = byteArrayOf(1, 2, 3)
+        val document = checkNotNull(documents.openFile(dir.resolve("My trip (1).md").also { Files.writeString(it, "") }.filePath))
+        val pictures = MarkdownModule.PICTURES
+        try {
+            assertEquals("![](data:image/png;base64,AQID)", paste(document, picture(one)), "in the file unless chosen otherwise")
+            assertEquals(listOf("My trip (1).md"), files())
+            pictures.choose("separate-files")
+            assertEquals("![](My%20trip%20%281%29-1.png)", paste(document, picture(one)))
+            assertTrue(Files.readAllBytes(dir.resolve("My trip (1)-1.png")).contentEquals(one))
+            assertEquals("![](My%20trip%20%281%29-2.png)", paste(document, picture(byteArrayOf(3, 2, 1))))
+            assertEquals("![](My%20trip%20%281%29-1.jpg)", paste(document, picture(one, "image/jpeg")))
+            assertEquals("![](My%20trip%20%281%29-1.png)", paste(document, picture(one)), "the same picture is kept once")
+            assertEquals(listOf("My trip (1)-1.jpg", "My trip (1)-1.png", "My trip (1)-2.png", "My trip (1).md"), files())
+            // One never saved has no place for a file yet.
+            val new = documents.untitled("Untitled.md", dir.resolve("Untitled.md").filePath)
+            assertEquals("![](data:image/png;base64,AQID)", paste(new, picture(one)))
+            assertEquals(4, files().size)
+        } finally {
+            pictures.choose(pictures.default)
         }
     }
 

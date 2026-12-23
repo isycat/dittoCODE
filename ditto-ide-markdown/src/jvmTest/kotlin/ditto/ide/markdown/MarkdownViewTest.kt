@@ -72,7 +72,7 @@ class MarkdownViewTest {
             var theme by mutableStateOf(themes.first())
             var starts by mutableStateOf(BlockStarts())
             val scene = OffScreenScene(400, 300, 1f) {
-                val context = remember(theme) { RenderContext(MarkdownLook.of(theme), theme, null, {}) }
+                val context = remember(theme) { RenderContext(MarkdownLook.of(theme), Page(theme, null, {})) }
                 Column {
                     blocks.forEachIndexed { index, block ->
                         TopBlock(index, starts, context.gapAbove(blocks.getOrNull(index - 1), block), 0f) { exact -> Block(block, context, Nest(), exact) }

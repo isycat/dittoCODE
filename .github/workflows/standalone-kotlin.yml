@@ -1,7 +1,7 @@
 name: Standalone Kotlin
 
 # Kotlin analysed with no JVM of ours (docs/k2-standalone.md): the compiler's native image on each system it is pinned for,
-# and, in a browser, the compiler inside OpenJDK's Wasm build. Run where what it checks changed: Macs are few.
+# and, in a browser, the compiler as WebAssembly. Run where what it checks changed: Macs are few.
 
 on:
     workflow_dispatch:
@@ -58,6 +58,13 @@ jobs:
               if: runner.os == 'Linux'
               run: |
                   ./gradlew :ditto-ide:browserK2
+                  ./gradlew --stop
                   python scripts/k2/browser.py
                   npm install --no-save --prefix build/k2-node playwright-core@1.56.1
                   NODE_PATH=build/k2-node/node_modules node scripts/k2/test-browser.cjs chrome
+
+            - uses: actions/upload-artifact@v4
+              if: runner.os == 'Linux'
+              with:
+                  name: browser-k2
+                  path: build/browser-k2

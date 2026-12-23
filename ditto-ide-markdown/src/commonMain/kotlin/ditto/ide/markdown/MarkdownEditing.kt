@@ -8,6 +8,7 @@ import ditto.ide.code.LanguageEditing
 import ditto.ide.code.ProseRegions
 import ditto.ide.code.SpellRegions
 import ditto.ide.code.CodeEditor.Replacement
+import toolkit.files.FilePath
 import toolkit.text.loc
 
 /**
@@ -29,7 +30,8 @@ internal object MarkdownEditing : LanguageEditing {
 
     override fun pasted(selected: String, text: String): String? = MarkdownPaste.link(selected, text)
 
-    override fun pastedImage(selected: String, image: ClipboardImage): String = MarkdownPaste.image(selected, image)
+    override fun pastedImage(selected: String, image: ClipboardImage, file: FilePath?): String =
+        MarkdownPaste.image(selected, image, file.takeIf { MarkdownModule.PICTURES.value == MarkdownModule.PICTURES_APART })
 
     /** Tab or Shift+Tab on list items moves them a list level; false where nothing there is one. */
     private fun lists(editor: CodeEditor, outdent: Boolean): Boolean {

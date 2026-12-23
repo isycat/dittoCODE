@@ -99,6 +99,7 @@ object LinkScanner {
                 else -> {
                     if (isIsoControl(c)) return !empty && parens == 0
                     scanner.next()
+                    scanner.nextWordCharacters()
                 }
             }
             empty = false

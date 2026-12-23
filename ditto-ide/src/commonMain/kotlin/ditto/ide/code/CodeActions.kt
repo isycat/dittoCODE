@@ -348,7 +348,7 @@ object CodeActions {
                 if (image != null) {
                     return editor.replaceEach(EditKind.PASTE) { selection ->
                         val selected = editor.buffer.text(selection.start, selection.end)
-                        editing.pastedImage(selected, image)?.let { Replacement(selection.start, selection.end, it) }
+                        editing.pastedImage(selected, image, editor.file())?.let { Replacement(selection.start, selection.end, it) }
                     }
                 }
             }

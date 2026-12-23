@@ -18,6 +18,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotl.interpreter)
             implementation(libs.kotl.stdlib)
+            implementation(libs.atomicfu)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

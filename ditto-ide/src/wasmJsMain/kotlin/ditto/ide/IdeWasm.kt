@@ -77,7 +77,7 @@ internal actual fun runningProduct(): String? = IdeSettings.DITTO_ID
 internal actual fun programHome(): FilePath? = FilePath.of("/dittocode")
 internal actual fun installDirectories(): List<FilePath> = emptyList()
 
-internal actual val interfaceThread: CoroutineDispatcher get() = Dispatchers.Main
+actual val interfaceThread: CoroutineDispatcher get() = Dispatchers.Main
 
 internal actual fun foundModules(): List<LanguageModule> = emptyList()
 

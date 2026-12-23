@@ -49,6 +49,7 @@ kotlin {
             api(project(":ditto-ide-makefile"))
             api(project(":ditto-ide-shell"))
             api(project(":ditto-ide-go"))
+            api(project(":ditto-ide-python"))
             api(project(":ditto-ide-java"))
             api(project(":ditto-ide-c"))
             api(project(":ditto-ide-cpp"))

@@ -21,10 +21,11 @@ internal class MarkdownLiveView(private val document: CodeDocument) : CodeDocume
     override fun Content(modifier: Modifier) {
         val panel = LocalCodePanel.current
         val editor = document.editor
+        val notebook = MarkdownModule.notebook(document).takeUnless { document.readOnly }
         MarkdownLive(
             editor, CodeThemes.current, modifier, base = document.file.parent, onLink = { link -> panel.documents.follow(document, link) },
-            focusRequester = panel.focus, takeKeys = panel.takeKeys, onKey = panel.onKey, spelling = panel.spelling, onContextMenu = panel.contextMenu,
-            overlay = { layout -> MarkdownBar(panel, layout) },
+            focusRequester = panel.focus, takeKeys = panel.takeKeys, onKey = { notebook?.key(it) == true || panel.onKey(it) }, onTyped = { notebook?.typed(it) }, spelling = panel.spelling, onContextMenu = panel.contextMenu,
+            overlay = { layout -> MarkdownBar(panel, layout) }, cells = notebook,
         )
     }
 }
@@ -41,7 +42,7 @@ internal class MarkdownPreviewView(private val document: CodeDocument) : CodeDoc
         val editor = document.editor
         // Read the revision so external changes re-render.
         editor.revision
-        MarkdownView(editor.text, CodeThemes.current, modifier, base = document.file.parent) { link -> panel.documents.follow(document, link) }
+        MarkdownView(editor.text, CodeThemes.current, modifier, base = document.file.parent, cells = MarkdownModule.notebook(document).takeUnless { document.readOnly }) { link -> panel.documents.follow(document, link) }
     }
 }
 
@@ -52,4 +53,3 @@ internal fun MarkdownBar(panel: CodePanel, layout: ditto.ide.code.CodeLayoutInfo
     val keys = panel.documents.host.keys
     MarkdownSelectionBar(document.editor, layout, panel.focus, MarkdownModule.bar(document), { keys?.of(document, MARKDOWN_BAR_KEYS, it) }) { keys?.of(document, MARKDOWN_KEYS, it.id) }
 }
-

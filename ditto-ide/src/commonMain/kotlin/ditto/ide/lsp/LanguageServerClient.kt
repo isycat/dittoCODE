@@ -47,8 +47,8 @@ import kotlinx.serialization.json.putJsonObject
 import toolkit.files.FilePath
 import toolkit.shell.ChildProcess
 
-/** One problem a language server (or the compiler it runs) reports in a file. */
-class Problem(val start: Place, val end: Place, val error: Boolean, val message: String, val source: String = "")
+/** One problem a language server (or the compiler it runs) reports in a file: the [code] is the rule it is of, where it says one. */
+class Problem(val start: Place, val end: Place, val error: Boolean, val message: String, val source: String = "", val code: String = "")
 
 /** A place in a file. */
 class Location(val file: FilePath, val place: Place)
@@ -436,7 +436,7 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
         val diagnostic = d.jsonObject
         val range = diagnostic["range"]!!.jsonObject
         val severity = (diagnostic["severity"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1
-        Problem(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), severity == 1, diagnostic["message"]!!.jsonPrimitive.content, (diagnostic["source"] as? JsonPrimitive)?.content.orEmpty())
+        Problem(LanguageServer.place(range["start"]!!), LanguageServer.place(range["end"]!!), severity == 1, diagnostic["message"]!!.jsonPrimitive.content, (diagnostic["source"] as? JsonPrimitive)?.content.orEmpty(), (diagnostic["code"] as? JsonPrimitive)?.contentOrNull.orEmpty())
     }
 
     /** [file]'s problems as shown: by default those it publishes and those it gives when asked, as VS Code shows both. */

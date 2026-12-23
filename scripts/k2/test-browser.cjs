@@ -7,12 +7,10 @@ const assert = require("node:assert/strict")
 const dir = path.resolve(__dirname, "../../build/browser-k2")
 const assets = new Set(fs.readdirSync(dir))
 const server = http.createServer((req, res) => {
-    res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
-    res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
     const name = req.url.slice(1)
     if (!name) {
         res.setHeader("content-type", "text/html")
-        res.end('<link rel="icon" href="data:,"><script src="openjdk21-web.js" data-coi="off"></script><script src="browser.js"></script>')
+        res.end('<link rel="icon" href="data:,"><script src="browser.js"></script>')
         return
     }
     if (!assets.has(name)) return res.writeHead(404).end()
@@ -29,6 +27,7 @@ server.listen(0, "127.0.0.1", async () => {
         page.on("console", m => console.log(m.text()))
         page.on("pageerror", e => console.error(e))
         await page.goto("http://127.0.0.1:" + server.address().port)
+        await page.evaluate(() => addEventListener("dittok2", event => globalThis.told = event.detail))
         const api = "package p\nfun twice(x: Int) = x * 2"
         async function ask(what, text, ...numbers) {
             const start = Date.now()
@@ -41,12 +40,20 @@ server.listen(0, "127.0.0.1", async () => {
         const use = "package p\n// 🌳\nval n: Int = twice(missing)"
         const found = await check(use)
         assert.deepEqual(found.map(d => d.slice(0, 5)), [[1, "UNRESOLVED_REFERENCE", true, use.indexOf("missing"), use.indexOf("missing") + 7]])
+        assert.deepEqual(await page.evaluate(() => globalThis.told), {ready: true})
         assert.deepEqual(await check(use.replace("missing", "2")), [])
         assert.equal((await check(use.replace("missing", "true")))[0][1], "ARGUMENT_TYPE_MISMATCH")
+        assert.deepEqual((await ask("check", use, 1)).map(d => d[1]), ["UNRESOLVED_REFERENCE"])
+        assert.deepEqual(await ask("check", use, 0), [])
         assert.ok((await check("package p\nfun incomplete(")).some(d => d[1] === "SYNTAX"))
         const list = "package p\nval all = listOf(twice(1)).fi"
         assert.ok((await ask("complete", list, 1, list.length - 2, list.length)).some(o => o[0] === "filter" && o[3] === "filter {  }"))
         assert.match((await ask("describe", list, 1, list.indexOf("twice")))[0], /^fun twice\(x: Int\)/)
+        // A deep expression has the compiler deep in its own calls, and code it can't manage is answered, not hung on.
+        assert.deepEqual(await check("package p\nval deep = " + "(".repeat(150) + "1" + ")".repeat(150)), [])
+        const long = "package p\nval sum = 1" + " + 1".repeat(3000)
+        console.log("3,000 terms:", String(await check(long)).slice(0, 100))
+        assert.deepEqual(await check(use.replace("missing", "2")), [])
     } catch (error) {
         console.error(error)
         process.exitCode = 1

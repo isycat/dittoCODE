@@ -64,7 +64,7 @@ interface CodeClipboard {
 
     companion object {
         /** The system's clipboard, or nothing where there is none, as on a machine without a display. */
-        val SYSTEM: CodeClipboard = systemClipboard
+        val SYSTEM: CodeClipboard get() = systemClipboard
     }
 }
 
@@ -328,6 +328,9 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
     internal var revealCentre = false
 
     var clipboard: CodeClipboard = CodeClipboard.SYSTEM
+
+    /** The file its text is; null for a text that has none (yet). */
+    var file: () -> toolkit.files.FilePath? = { null }
 
     /**
      * The commands ([CUT] and its kin) whose keys the host's keymap answers, rebindable there: the editor's
