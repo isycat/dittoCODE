@@ -65,6 +65,17 @@ class K2SessionTest {
         assertEquals(null, describe(text, "= listOf"))
     }
 
+    @Test
+    fun checksOneSourceAsItChecksAll() {
+        val files = listOf(api.first to api.second + "val a: Int = \"\"\n", "src/Use.kt" to "package p\nval n: Int = twice(missing)\nval s: String = a\nfun cut(")
+        val all = ask("check", files).map { it.jsonArray }
+        for (index in files.indices) {
+            val own = all.filter { it[0].jsonPrimitive.int == index }.map { it.toString() }.sorted()
+            assertTrue(own.isNotEmpty())
+            assertEquals(own, ask("check", files, index).map { it.toString() }.sorted())
+        }
+    }
+
     /** Offers and descriptions resolve parts of a file: a check after them still finds what the compiler finds, and nothing else. */
     @Test
     fun checksAreWholeAfterOffersAndDescriptions() {

@@ -34,7 +34,15 @@ private suspend fun ask(what: String, files: List<K2Source>, vararg numbers: Int
     return answer as? JsonArray ?: error("The Kotlin compiler failed: ${answer.jsonPrimitive.content}")
 }
 
+private fun JsonArray.problems(): List<K2Diagnostic> = map { item ->
+    val d = item.jsonArray
+    K2Diagnostic(d[0].jsonPrimitive.int, d[1].jsonPrimitive.content, d[2].jsonPrimitive.boolean,
+        d[3].jsonPrimitive.int, d[4].jsonPrimitive.int, d[5].jsonPrimitive.content)
+}
+
 private object BrowserAssistance : K2Assistance {
+    override suspend fun check(files: List<K2Source>, file: Int) = ask("check", files, file).problems()
+
     override suspend fun complete(files: List<K2Source>, file: Int, start: Int, end: Int) = ask("complete", files, file, start, end).map { item ->
         val offer = item.jsonArray
         val kind = when (val name = offer[1].jsonPrimitive.content) {
@@ -50,11 +58,5 @@ private object BrowserAssistance : K2Assistance {
 
 actual fun standaloneK2(): K2Diagnostics? {
     if (!installed()) return null
-    return K2Diagnostics(BrowserAssistance) { files ->
-        ask("check", files).map { item ->
-            val d = item.jsonArray
-            K2Diagnostic(d[0].jsonPrimitive.int, d[1].jsonPrimitive.content, d[2].jsonPrimitive.boolean,
-                d[3].jsonPrimitive.int, d[4].jsonPrimitive.int, d[5].jsonPrimitive.content)
-        }
-    }
+    return K2Diagnostics(BrowserAssistance) { files -> ask("check", files).problems() }
 }

@@ -28,35 +28,33 @@ with its sources and generated classes on return. Do not use a shared writable c
 
 ## Browser
 
-Run `./gradlew :ditto-ide:browserK2` and `python scripts/k2/browser.py` (Python 3.11+).
-Serve the generated `build/browser-k2` directory as same-origin static assets. The
-[prelinked OpenJDK 21 Wasm runtime](https://emscripten-forge.org/usage/java.html)
-needs HTTPS or localhost and these page headers for shared memory.
+The compiler runs in the page as WebAssembly: `browser.py` compiles the editor's embedded compiler ahead of time with
+GraalVM's Web Image (`native-image --tool:svm-wasm`), its Wasm JS standard library inside. Run
+`./gradlew :ditto-ide:browserK2` and `python scripts/k2/browser.py` (Python 3.12+, Linux x64, 11 GB of free memory, some
+5 minutes; it downloads GraalVM and Binaryen into `build/k2-tools`). Serve the generated `build/browser-k2`
+directory as same-origin static assets, `k2.wasm` compressed: 66 MB, 24 MB with gzip. It needs no page headers.
 
-```http
-Cross-Origin-Opener-Policy: same-origin
-Cross-Origin-Embedder-Policy: require-corp
-```
-
-Include the following before the editor bundle on pages that need Kotlin diagnostics.
+Include the following before the editor bundle on pages that need Kotlin.
 
 ```html
-<script src="/browser-k2/openjdk21-web.js" data-coi="off"></script>
 <script src="/browser-k2/browser.js"></script>
 ```
 
-The first check loads OpenJDK/Wasm, the editor's embedded compiler and its matching
-Wasm JS standard library. The page keeps one K2 session. Sources and results move
-through the runtime's in-memory pipes. No analysis server or source upload is involved.
-The page asks with `dittoK2(request)`: `["check", files]`, `["complete", files, file, start, end]`
-or `["describe", files, file, offset]`, each of `files` a `[path, text]` (`K2Session`).
-The compiler checks Wasm JS APIs, not JVM APIs. On a page without isolation the
-provider is unavailable. The staged directory is about 113 MB before HTTP compression: `browser.py`
-leaves in the class library only the modules the compiler loads, with the jlink of the JDK 21 it finds.
-Keep it out of the editor's initial bundle. `browser.py` stages the runtime's licences with
-it: serve them with the assets, and the compiler's with them. For a page built elsewhere,
-`browser.py <jars and stdlib.klib> <directory>` stages from and to other directories: kotl's
-`playground` takes the jars from the published `ditto-ide` that way.
+The first request loads the compiler, in a worker, which keeps one K2 session. No analysis server or source upload is
+involved. The page asks with `dittoK2(request)`: `["check", files]`, `["check", files, file]` for one of them alone,
+`["complete", files, file, start, end]` or `["describe", files, file, offset]`, each of `files` a `[path, text]` (`K2Session`).
+While it loads, the window gets `dittok2` events whose `detail` is `{loaded, size}` in bytes, `{ready: true}` or
+`{failed: why}`. The compiler checks Wasm JS APIs, not JVM APIs.
+
+The browser must have garbage collected WebAssembly, as Kotlin/Wasm itself needs: Chrome and Edge 119, Firefox 120 and
+Safari 18.2 or later. Without, `dittoK2` is not there and the provider is unavailable. Only Chromium is tested.
+A browser's stack is smaller than a JVM's: code nested some 80 lambdas, or 300 calls or operators in a row, deep is answered with a failure.
+
+`scripts/k2/image` holds what the image is made from: its entry point, what GraalVM's backend can't build replaced, the
+jars' locks taken out (one thread runs), and the reflection the compiler uses. After a new Kotlin version make the last again:
+run `BrowserK2` on GraalVM with `-agentlib:native-image-agent=config-output-dir=<directory>`, sending it some of every request.
+Oracle's terms for GraalVM let its output be given away free of charge, not sold: a paid product needs an image made with
+a GraalVM Community Edition that has the backend.
 
 ## Using the API
 
@@ -87,10 +85,15 @@ The goal is no compiler startup on editor launch, under 10 ms for an identical s
 and a warm edit within the editor's 300 ms Kotlin analysis pause. Measure cold and warm
 separately. On Windows the Kotlin/Native test calling the image measured 211 ms first,
 8.7 µs unchanged and 189 ms edited. The JVM caller measured 286 ms, 55 µs and 177 ms
-respectively. In headless Edge a two-source check took 12.7 s cold and subsequent
-edits took 45–117 ms. These are individual
-observations with local assets, excluding editor debounce. They do not predict large project
-or network performance. Browser cold start remains a limitation. The first
-completion loads some 5 s more, so `browser.js` asks for one as the page rests after its first
-answer. Reading classes ahead on other threads took a third off the start, but that JVM then hung
-at 3 of 5 starts: a contended lock is not always handed on. Keep one thread loading classes.
+respectively. These are individual
+observations, excluding editor debounce. They do not predict large project or network performance.
+
+The browser's, in headless Chromium with local assets on a 4 core Linux machine, beside the interpreted OpenJDK it replaced:
+
+| | WebAssembly | OpenJDK |
+|---|---|---|
+| Start and first answer | 2.8 s | 10 to 13 s |
+| Edit of two small files | 10 to 20 ms | 60 to 170 ms |
+| 872 lines, first check | 1.2 s | 11.9 s |
+| 1,339 lines, an edit | 0.7 s | 11.5 s |
+| Completion in those | 80 ms | 2.1 s |

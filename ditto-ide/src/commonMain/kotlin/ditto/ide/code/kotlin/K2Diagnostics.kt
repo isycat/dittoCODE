@@ -23,6 +23,9 @@ data class K2Diagnostic(
 
 /** What a compiler that stays running tells of [K2Source]s beside their problems. A source is named by its index. */
 interface K2Assistance {
+    /** The problems of one source alone, the others read for what it uses of them. */
+    suspend fun check(files: List<K2Source>, file: Int): List<K2Diagnostic>
+
     /** The offers for the word typed from [start] to [end]. */
     suspend fun complete(files: List<K2Source>, file: Int, start: Int, end: Int): List<CodeOffer>
 
@@ -39,23 +42,46 @@ class K2Diagnostics(private val compiler: K2Assistance? = null, private val anal
     private var previous = emptyList<K2Source>()
     private var result = emptyList<K2Diagnostic>()
 
+    /** Of the sources last checked one by one ([checkOne]), the problems of those asked for, by their index. */
+    private var single = emptyList<K2Source>()
+    private val singles = HashMap<Int, List<K2Diagnostic>>()
+
     suspend fun check(files: List<K2Source>): List<K2Diagnostic> {
         val snapshot = files.toList()
         return lock.withLock {
             currentCoroutineContext().ensureActive()
             if (snapshot != previous) {
-                require(snapshot.map { it.path }.toSet().size == snapshot.size)
-                val found = if (snapshot.isEmpty()) emptyList() else analyse(snapshot)
-                currentCoroutineContext().ensureActive()
-                for (d in found) {
-                    require(d.start >= 0 && d.end in d.start..snapshot[d.file].text.length)
-                }
+                val found = if (snapshot.isEmpty()) emptyList() else checked(snapshot) { analyse(snapshot) }
                 answered = snapshot.isNotEmpty() || answered
                 previous = snapshot
                 result = found.toList()
             }
             result.toList()
         }
+    }
+
+    /** The problems of [files]' [file], without checking the others where the compiler can: it is the one shown. */
+    private suspend fun checkOne(files: List<K2Source>, file: Int): List<K2Diagnostic> {
+        val compiler = compiler ?: return check(files).filter { it.file == file }
+        return lock.withLock {
+            currentCoroutineContext().ensureActive()
+            if (files != single) {
+                singles.clear()
+                single = files
+            }
+            singles[file] ?: checked(files) { compiler.check(files, file) }.also {
+                singles[file] = it
+                answered = true
+            }
+        }
+    }
+
+    private suspend fun checked(files: List<K2Source>, ask: suspend () -> List<K2Diagnostic>): List<K2Diagnostic> {
+        require(files.map { it.path }.toSet().size == files.size)
+        val found = ask()
+        currentCoroutineContext().ensureActive()
+        for (d in found) require(d.start >= 0 && d.end in d.start..files[d.file].text.length)
+        return found
     }
 
     /**
@@ -89,7 +115,7 @@ class K2Diagnostics(private val compiler: K2Assistance? = null, private val anal
 
         override suspend fun diagnostics(text: String): List<CodeMark> {
             val (buffers, index) = sources(text)
-            val found = check(buffers).filter { it.file == index }
+            val found = checkOne(buffers, index)
             if (found.isEmpty()) return emptyList()
             val starts = mutableListOf(0)
             text.forEachIndexed { index, c -> if (c == '\n') starts.add(index + 1) }

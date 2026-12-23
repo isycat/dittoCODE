@@ -1054,12 +1054,7 @@ class KotlinAnalysis(
         for (fir in firFiles) {
             val psi = (fir.source as? KtPsiSourceElement)?.psi as? KtFile ?: continue
             if (includeSyntax) {
-                val errors = org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(
-                    psi, org.jetbrains.kotlin.com.intellij.psi.PsiErrorElement::class.java,
-                )
-                for (error in errors) byFile.getOrPut(psi) { ArrayList() } += Diagnostic(
-                    "SYNTAX", org.jetbrains.kotlin.diagnostics.Severity.ERROR, listOf(error.textRange), error.errorDescription,
-                )
+                byFile.getOrPut(psi) { ArrayList() } += syntaxErrors(psi)
             }
             val reporter = DiagnosticsCollectorImpl()
             try {
@@ -1268,11 +1263,17 @@ class KotlinAnalysis(
 
         private const val MODULE = "ditto-editor"
 
+        /** Where [file]'s text is not Kotlin's grammar, as the parser says. */
+        internal fun syntaxErrors(file: KtFile): List<Diagnostic> =
+            org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(file, org.jetbrains.kotlin.com.intellij.psi.PsiErrorElement::class.java)
+                .map { Diagnostic("SYNTAX", org.jetbrains.kotlin.diagnostics.Severity.ERROR, listOf(it.textRange), it.errorDescription) }
+
         /** How many klibs are kept open at most, those last read. */
         private const val KLIBS_OPEN = 64
 
-        /** The threads a module's trees are built on ([buildFir]): a core is left for the interface. Ended once idle. */
-        private val treeBuilders = Runtime.getRuntime().availableProcessors().let { cores ->
+        /** The threads a module's trees are built on ([buildFir]): a core is left for the interface. Ended once idle. On the caller's where there is one core. */
+        private val treeBuilders: java.util.concurrent.Executor = Runtime.getRuntime().availableProcessors().let { cores ->
+            if (cores == 1) return@let java.util.concurrent.Executor(Runnable::run)
             val threads = (cores - 1).coerceIn(1, 6)
             java.util.concurrent.ThreadPoolExecutor(threads, threads, 10, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(), analysisThreads)
                 .apply { allowCoreThreadTimeOut(true) }
