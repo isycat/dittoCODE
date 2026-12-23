@@ -13,6 +13,7 @@ import ditto.ide.Bundled
 import ditto.ide.text
 import ditto.ide.Disk
 import ditto.ide.EditorSettings
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -104,15 +105,26 @@ object CodeThemes {
     @Volatile
     private var loaded = false
 
+    // When the themes were last looked for; null until they have been.
     @Volatile
-    private var lastFound = 0L
+    private var lastFound: Long? = null
+
+    // Whether a look for the themes is waiting or under way.
+    private val looking = AtomicBoolean(false)
+
+    // The languages code has been shown in, whatever the theme: those a change of theme makes ready before it shows.
+    private val shown = SharedSet<Language>()
+
+    /** Code in [language] is shown, or about to be. */
+    internal fun shows(language: Language) {
+        shown.add(language)
+    }
 
     /**
-     * At editor start: loads the saved theme choice (GitHub Dark Default if none), finds its font's faces, publishes it,
-     * then prepares every language's colouring under it and lists the available themes. If the theme cannot be loaded, code
-     * shows in ditto Dark. The languages in [first] (those of the files the program opens with) are made ready before the
-     * theme is published, and the rest after, one at a time, so the language of a file opened meanwhile comes next: until
-     * its language is ready, code shows plain.
+     * At editor start: loads the saved theme choice (GitHub Dark Default if none), finds its font's faces and publishes it.
+     * If the theme cannot be loaded, code shows in ditto Dark. The languages in [first] (those of the files the program
+     * opens with) are made ready before the theme is published; any other as code in it first shows, plain until it is.
+     * The themes to choose among are looked for only as they are shown ([refresh]).
      */
     fun ensureLoaded(first: Collection<Language> = emptyList()) {
         if (loaded) return
@@ -141,13 +153,11 @@ object CodeThemes {
         // Its font's faces found before the first view asks for them, off AWT's event thread (CodeFaces.find).
         runCatching { CodeFaces.find(withChosenFamily(theme?.font ?: DEFAULT_FONT).families) }
         if (theme != null) {
-            if (first.isNotEmpty()) colourReady(theme, first)
+            colourReady(theme, first)
             publish { chosen = theme; currentId = id; known = true }
-            for (language in Language.all - first.toSet()) colourReady(theme, listOf(language))
         } else {
             publish { known = true }
         }
-        look()
     }
 
     /**
@@ -171,19 +181,27 @@ object CodeThemes {
     }
 
     /**
-     * Makes every language's colouring under [theme] ready, its grammars read and compiled ([TextMateWarmup]), so a code
-     * editor shows in it coloured from its first frame, never plain or in the theme before.
+     * Makes the colouring under [theme] of the languages shown so far, and of those in [first], ready, their grammars read
+     * and compiled ([TextMateWarmup]), so code open in them goes to it coloured, never plain or in the theme before.
      */
-    private fun colourReady(theme: CodeTheme, languages: Collection<Language> = Language.all) {
+    private fun colourReady(theme: CodeTheme, first: Collection<Language> = emptyList()) {
         val textMate = theme.textMate
+        val languages = Language.all.filter { it in shown || it in first }
+        if (languages.isEmpty()) return
         for (language in languages) if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.readyLexer()
         TextMateWarmup.settle()
     }
 
     /** Looks for the themes to choose among again, where the last look was a while ago; [found] changes once it has. */
     fun refresh() {
-        if (pending.load() > 0 || nanoTime() - lastFound < REFRESH_NANOS) return
-        later { look() }
+        if (lastFound?.let { nanoTime() - it < REFRESH_NANOS } == true || !looking.compareAndSet(false, true)) return
+        later {
+            try {
+                look()
+            } finally {
+                looking.store(false)
+            }
+        }
     }
 
     /** Finds the themes, and shows them; a look that failed counts as one, so a menu open does not ask again at once. */
@@ -198,8 +216,8 @@ object CodeThemes {
     }
 
     /**
-     * Draws code in [choice] from now on, and keeps the choice, once it and every language's colouring under it are made
-     * ready, so open code changes theme once, coloured; [onFailure] where it cannot be.
+     * Draws code in [choice] from now on, and keeps the choice, once it and the colouring under it of the languages shown
+     * are made ready, so open code changes theme once, coloured; [onFailure] where it cannot be.
      */
     fun choose(choice: Choice, onFailure: (Throwable) -> Unit = {}) = later {
         runCatching { choice.load() }.onSuccess { theme ->
