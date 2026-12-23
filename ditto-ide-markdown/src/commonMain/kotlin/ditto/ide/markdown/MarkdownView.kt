@@ -177,6 +177,8 @@ fun MarkdownView(
     modifier: Modifier = Modifier,
     base: FilePath? = null,
     state: MarkdownViewState = remember { MarkdownViewState() },
+    /** What runs its code blocks and keeps what they did, where they can run. */
+    cells: Notebook? = null,
     onLink: (String) -> Unit = {},
 ) {
     val look = remember(theme) { MarkdownLook.of(theme) }
@@ -193,7 +195,7 @@ fun MarkdownView(
     val follow = remember(onLink) {
         { link: String -> footnoteTarget(currentBlocks, link)?.let { (index, _) -> scope.launch { list.animateScrollToItem(index) } } ?: onLink(link); Unit }
     }
-    val context = remember(look, theme, base, follow, state) { RenderContext(look, theme, base, follow, sections = state.sections) }
+    val context = remember(look, theme, base, follow, state, cells) { RenderContext(look, theme, base, follow, sections = state.sections, cells = cells) }
     // Where each block begins, at fractions of a pixel, as the blocks before it were laid out: each is drawn from the
     // whole pixel nearest, so code lines of 19.72 px do not lose a pixel every few lines as whole-pixel blocks would.
     val starts = remember(document) { BlockStarts() }
@@ -360,6 +362,8 @@ internal class RenderContext(
     private val cache: WeakKeyMap<Node, Margins> = WeakKeyMap(),
     /** The preview's sections opened and closed by hand, by their keys. */
     private val sections: MutableMap<String, Boolean> = mutableStateMapOf(),
+    /** What runs the document's code blocks and keeps what they did, where they can run. */
+    val cells: Notebook? = null,
 ) {
     /** Whether [details] is open: as it was last clicked, else as its tag says; in the live view also with a caret in it. */
     fun isOpen(details: HtmlDetails): Boolean = if (live != null) live.state.isOpen(details, live.entry.shift) else sections[details.key] ?: details.open
@@ -370,13 +374,13 @@ internal class RenderContext(
     }
 
     /** A copy for rendering [block] of the live view (shares the margin cache). */
-    fun inBlock(block: LiveBlock): RenderContext = RenderContext(look, theme, base, onLink, block, cache, sections)
+    fun inBlock(block: LiveBlock): RenderContext = RenderContext(look, theme, base, onLink, block, cache, sections, cells)
 
     /** A copy rendering in [look] (shares the margin cache). */
-    fun withLook(look: MarkdownLook): RenderContext = RenderContext(look, theme, base, onLink, live, cache, sections)
+    fun withLook(look: MarkdownLook): RenderContext = RenderContext(look, theme, base, onLink, live, cache, sections, cells)
 
     /** A copy rendering as the preview does, as no live block (shares the margin cache). */
-    fun withoutLive(): RenderContext = if (live == null) this else RenderContext(look, theme, base, onLink, null, cache, sections)
+    fun withoutLive(): RenderContext = if (live == null) this else RenderContext(look, theme, base, onLink, null, cache, sections, cells)
 
     fun margins(node: Node, nest: Nest): Margins = cache.getOrPut(node) {
         // GitHub's: blocks keep 1rem below them and nothing above; headings 1.5rem above.
@@ -979,7 +983,7 @@ private fun Bullet(depth: Int, colour: Color) {
 }
 
 @Composable
-private fun CodeBlock(node: Node, literal: String, info: String, context: RenderContext, exact: Exact) {
+private fun CodeBlock(node: Node, literal: String, info: String, context: RenderContext, exact: Exact, corner: (@Composable (Modifier) -> Unit)? = null) {
     val look = context.look
     // Coloured like the code editor colours the fence's language, once its lexer is ready. In the live view the fences
     // are shown while a caret is in the block.
@@ -1033,6 +1037,8 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
             )
         }
         CopyButton(literal.removeSuffix("\n"), look, context.live?.state?.editor?.clipboard ?: ditto.ide.code.CodeClipboard.SYSTEM, Modifier.align(Alignment.TopEnd))
+        // What runs it, left of its copy button.
+        corner?.invoke(Modifier.align(Alignment.TopEnd).padding(end = CORNER_BUTTON.dp))
         if (sideways.maxValue > 0) {
             HorizontalScrollbar(
                 rememberScrollbarAdapter(sideways),
@@ -1099,8 +1105,14 @@ private const val LONGEST_AHEAD = 1 shl 20
 @Composable
 private fun FencedBlock(node: FencedCodeBlock, context: RenderContext, exact: Exact) {
     val info = node.language
-    val view = remember(info) { blockView(info) }
     val live = context.live
+    // A block its language can run runs: found once for the block, by the word its fence names.
+    val notebook = context.cells
+    if (notebook != null && remember(info) { Notebook.runnerOf(info) != null }) {
+        Cell(node, notebook, context, exact)
+        return
+    }
+    val view = remember(info) { blockView(info) }
     val source by if (view == null || live == null) remember { mutableStateOf(false) } else remember(node, live.entry) { derivedStateOf { live.state.showsSource(node, live.entry.shift) } }
     if (view == null || source) {
         CodeBlock(node, node.literal, info, context, exact)
@@ -1149,8 +1161,61 @@ private fun FencedBlock(node: FencedCodeBlock, context: RenderContext, exact: Ex
     }
 }
 
+/** How far a button in a code block's corner stands from the next: the copy button's 32 px inside 8 px. */
+private const val CORNER_BUTTON = 40
+
+/**
+ * A block that runs ([Notebook]): its code as any block's, edited where the document is; what runs it in its corner
+ * while the pointer is over it or a caret in it, and always once the document was run; under it what it printed and
+ * gave. As tall as both, exactly.
+ */
+@Composable
+private fun Cell(node: FencedCodeBlock, notebook: Notebook, context: RenderContext, exact: Exact) {
+    val live = context.live
+    // Where its fence starts in the document's text as it stands: its block's own offsets, moved with the text before it.
+    val offset = (startOf(node) ?: 0) + (live?.entry?.shift ?: 0)
+    val code = remember(node) { Exact() }
+    var hovered by remember { mutableStateOf(false) }
+    val caretIn by if (live == null) remember { mutableStateOf(false) } else remember(node, live.entry) { derivedStateOf { node in live.state.revealedIn(node, live.entry.shift) } }
+    // The block its keys run: this one, while a caret is in it.
+    if (caretIn) {
+        androidx.compose.runtime.DisposableEffect(notebook, offset) {
+            notebook.caret = offset
+            onDispose { if (notebook.caret == offset) notebook.caret = null }
+        }
+    }
+    androidx.compose.ui.layout.Layout(
+        content = {
+            CodeBlock(node, node.literal, node.language, context, code) { RunButton(notebook, offset, hovered || caretIn, context.look, it) }
+            RunResult(notebook, offset, node.literal, context.look, context.theme, Modifier)
+        },
+        modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    when (awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).type) {
+                        PointerEventType.Enter -> hovered = true
+                        PointerEventType.Exit -> hovered = false
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        // Its code stands where the block does, to the fraction of a pixel.
+        code.origin = exact.origin
+        val block = measurables[0].measure(loose)
+        val result = measurables.getOrNull(1)?.measure(loose)
+        val below = result?.height ?: 0
+        exact.height = code.heightOr(block.height) + below / density
+        layout(constraints.maxWidth, block.height + below) {
+            block.place(0, 0)
+            result?.place(0, block.height)
+        }
+    }
+}
+
 /** The language a fence's info string names: by its id, as `kotlin`, or by its files' extension, as `kt`. */
-private fun languageOf(info: String): Language? {
+internal fun languageOf(info: String): Language? {
     if (info.isBlank()) return null
     val name = info.lowercase()
     return Language.all.firstOrNull { it.id == name } ?: Language.forFile("x.$name").takeIf { it !== Language.PLAIN }

@@ -49,6 +49,8 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(project(":ditto-ide-testing"))
+            // kotl's blocks run, as a program with both modules runs them.
+            implementation(project(":ditto-ide-kotlin"))
             implementation(libs.compose.ui.test)
             implementation(libs.kotlinx.serialization.json)
             runtimeOnly(libs.skiko.windows)

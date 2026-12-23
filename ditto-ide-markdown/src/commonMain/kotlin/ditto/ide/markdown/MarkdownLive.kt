@@ -125,6 +125,8 @@ fun MarkdownLive(
     onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null,
     /** Drawn over the view, given where its text is, as a code view's is. */
     overlay: @Composable (ditto.ide.code.CodeLayoutInfo) -> Unit = {},
+    /** What runs its code blocks and keeps what they did, where they can run. */
+    cells: Notebook? = null,
 ) {
     val look = remember(theme) { MarkdownLook.of(theme) }
     val state = remember(editor) { LiveState(editor) }
@@ -146,7 +148,7 @@ fun MarkdownLive(
     val entries = remember(revision, state.expansions) { state.reparse() }
     val gap by remember(entries) { derivedStateOf { state.gapAt() } }
     val items = remember(entries, gap) { state.itemsWith(gap) }
-    val context = remember(look, theme, base, onLink) { RenderContext(look, theme, base, onLink) }
+    val context = remember(look, theme, base, onLink, cells) { RenderContext(look, theme, base, onLink, cells = cells) }
     val starts = remember { BlockStarts() }
 
     // Caret blink while focused; any edit or move restarts it visible.

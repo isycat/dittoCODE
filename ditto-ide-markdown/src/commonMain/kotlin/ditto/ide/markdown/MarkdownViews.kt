@@ -21,10 +21,11 @@ internal class MarkdownLiveView(private val document: CodeDocument) : CodeDocume
     override fun Content(modifier: Modifier) {
         val panel = LocalCodePanel.current
         val editor = document.editor
+        val cells = notebookOf(document)
         MarkdownLive(
             editor, CodeThemes.current, modifier, base = document.file.parent, onLink = { link -> panel.documents.follow(document, link) },
             focusRequester = panel.focus, takeKeys = panel.takeKeys, onKey = panel.onKey, spelling = panel.spelling, onContextMenu = panel.contextMenu,
-            overlay = { layout -> MarkdownBar(panel, layout) },
+            overlay = { layout -> MarkdownBar(panel, layout) }, cells = cells,
         )
     }
 }
@@ -41,7 +42,8 @@ internal class MarkdownPreviewView(private val document: CodeDocument) : CodeDoc
         val editor = document.editor
         // Read the revision so external changes re-render.
         editor.revision
-        MarkdownView(editor.text, CodeThemes.current, modifier, base = document.file.parent) { link -> panel.documents.follow(document, link) }
+        val cells = notebookOf(document)
+        MarkdownView(editor.text, CodeThemes.current, modifier, base = document.file.parent, cells = cells) { link -> panel.documents.follow(document, link) }
     }
 }
 
@@ -53,3 +55,15 @@ internal fun MarkdownBar(panel: CodePanel, layout: ditto.ide.code.CodeLayoutInfo
     MarkdownSelectionBar(document.editor, layout, panel.focus, MarkdownModule.bar(document), { keys?.of(document, MARKDOWN_BAR_KEYS, it) }) { keys?.of(document, MARKDOWN_KEYS, it.id) }
 }
 
+
+/** [document] as a notebook, its runs started from the view that shows it and ended with it. */
+@Composable
+private fun notebookOf(document: CodeDocument): Notebook {
+    val notebook = MarkdownModule.notebook(document)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.DisposableEffect(notebook, scope) {
+        notebook.scope = scope
+        onDispose { if (notebook.scope === scope) notebook.scope = null }
+    }
+    return notebook
+}
