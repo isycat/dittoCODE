@@ -27,7 +27,7 @@ These rules apply to every change, by people and agents alike. Read this file be
   branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
 - The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...) before
   pushing, then Build (`.github/workflows/build.yml`) on the pushed commit: every test, and the packaged program started,
-  on Linux and Windows (on macOS only its rust-analyzer so far). Look at your commit's run, and fix or revert at once what it breaks. The repository is
+  on Linux, Windows and macOS (the program is started there from host 0.35.0 on). Look at your commit's run, and fix or revert at once what it breaks. The repository is
   public, so GitHub's standard runners are free: use those only, never larger ones. Its jobs are
   `./gradlew <tasks> -Pditto.system=<system> -Pditto.part=<jvm|native>`, to run one of them yourself. The Windows job keeps
   its `ditto-ide.exe`, with its commit and SHA-256, as the run's artifact `ditto-ide-windows`.

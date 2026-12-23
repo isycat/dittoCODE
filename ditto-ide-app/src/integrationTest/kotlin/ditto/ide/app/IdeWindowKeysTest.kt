@@ -167,7 +167,11 @@ class IdeWindowKeysTest {
             onAwt { canvas.press(KeyEvent.VK_1, ditto.ide.code.COMMAND_MASK) }
             waitFor("Ctrl+1 heard by the text") { document.editor.text == "A game\n# Snow\n" }
             // Quick search open, a word typed into its field, then Ctrl+1 there: the field's key, never the text's.
-            onAwt { canvas.press(KeyEvent.VK_SPACE, InputEvent.ALT_DOWN_MASK, ' ') }
+            // Alt+Space opens it, which macOS types a space of its own with; Cmd+K does there.
+            onAwt {
+                if (ditto.ide.code.onMac) canvas.press(KeyEvent.VK_K, ditto.ide.code.COMMAND_MASK)
+                else canvas.press(KeyEvent.VK_SPACE, InputEvent.ALT_DOWN_MASK, ' ')
+            }
             Thread.sleep(300)
             onAwt { "snow".forEach { canvas.press(KeyEvent.getExtendedKeyCodeForChar(it.code), 0, it) } }
             Thread.sleep(300)

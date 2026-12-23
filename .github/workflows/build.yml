@@ -60,7 +60,7 @@ jobs:
             tasks: ${{ inputs.tasks || matrix.tasks }}
             only: ${{ inputs.only || '' }}
 
-    # On macOS, once the others have passed: GitHub gives five Macs at once, for every repository and every publish,
+    # The same on macOS once the others have passed: GitHub gives five Macs at once, for every repository and every publish,
     # and a run that had failed already waited for one, holding back the newer push behind it.
     mac:
         name: ${{ matrix.system }} ${{ matrix.part }}
@@ -71,7 +71,11 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    # The rust-analyzer it ships, over a Cargo fixture.
+                    # The JVM's unit and integration tests and every module's checks.
+                    - { os: macos-latest, system: macos, part: jvm, tasks: 'build integrationTest -Pditto.part=jvm' }
+                    # The native target's tests; its program is linked where it is packaged.
+                    - { os: macos-latest, system: macos, part: native, tasks: 'build -Pditto.part=native -Pkotlin.native.disableCompilerDaemon=true --max-workers=2 -x :ditto-ide-program:linkReleaseExecutableMacosArm64' }
+                    # The rust-analyzer it ships, over a Cargo fixture (the whole package once it is on host 0.35.0).
                     - { os: macos-latest, system: macos, part: rust-analyzer, tasks: ':ditto-ide-app:smokeRustAnalyzer' }
         uses: ./.github/workflows/check.yml
         permissions:
