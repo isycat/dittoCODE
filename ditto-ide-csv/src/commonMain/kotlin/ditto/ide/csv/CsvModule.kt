@@ -102,7 +102,7 @@ internal class TableDocumentView(private val document: CodeDocument, private val
             TableView(table, CodeThemes.current, Modifier.weight(1f), focusRequester = panel.focus, takeKeys = panel.takeKeys) { event ->
                 // Saving is the document's; every other key is the table's, the text's own keys being for its source.
                 val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
-                if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S && !document.untitled) {
+                if (event.type == KeyEventType.KeyDown && control && !event.isShiftPressed && event.key == Key.S && !document.asksWhere) {
                     panel.documents.saveSoon(document)
                     true
                 } else {
