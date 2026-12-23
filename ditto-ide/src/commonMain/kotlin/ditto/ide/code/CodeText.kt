@@ -159,6 +159,13 @@ object BundledFonts : SynchronizedObject() {
         }
         provider
     }
+
+    /** The bytes of [family]'s face, [bold] and [italic] as said, for a text layout that takes fonts as files; null where the IDE does not carry it. */
+    fun bytes(family: String, bold: Boolean, italic: Boolean): ByteArray? {
+        val name = files.keys.firstOrNull { it.equals(family, ignoreCase = true) } ?: return null
+        // Regular, italic, bold, bold italic, as each family's files are listed.
+        return Bundled.bytes("fonts/" + files.getValue(name)[(if (bold) 2 else 0) + (if (italic) 1 else 0)])
+    }
 }
 
 /** A hint drawn in a line before the text at [column]: a parameter's name before its argument. */

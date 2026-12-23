@@ -85,7 +85,7 @@ class MarkdownLook(
             val background = theme.palette.background
             val foreground = colour("editor.foreground") ?: theme.style(DefaultKeys.TEXT).foreground ?: theme.palette.foreground
             val bodyName = CssText.installed(BODY_FAMILIES) ?: CssText.generic(SANS_SERIF)
-            val keyName = CssText.installed(MONO_FAMILIES) ?: CssText.generic(MONOSPACE)
+            val keyName = CssText.installed(MONO_FAMILIES) ?: CssText.monospace()
             val codeName = CssText.installed(theme.font?.families.orEmpty().filter { it !in GENERIC }) ?: keyName
             return MarkdownLook(
                 dark = dark,
@@ -138,8 +138,23 @@ class MarkdownLook(
         /** [name] as a family with its regular, semibold and bold faces, upright and italic, and its medium one upright (an alert's title). */
         @OptIn(ExperimentalTextApi::class)
         private fun family(name: String): FontFamily {
+            if (CssText.installed(listOf(name)) == null) carried(name)?.let { return it }
             val weights = listOf(FontWeight.Normal, FontWeight.SemiBold, FontWeight.Bold)
             return FontFamily(weights.flatMap { listOf(SystemFont(name, it, FontStyle.Normal), SystemFont(name, it, FontStyle.Italic)) } + SystemFont(name, FontWeight.Medium, FontStyle.Normal))
+        }
+
+        /** [name] as a family of the faces the IDE carries for it, where the system has no such family; null where it carries none. */
+        private fun carried(name: String): FontFamily? {
+            if (ditto.ide.code.BundledFonts.bytes(name, bold = false, italic = false) == null) return null
+            val fonts = listOf(FontWeight.Normal to false, FontWeight.Medium to false, FontWeight.SemiBold to true, FontWeight.Bold to true).flatMap { (weight, bold) ->
+                listOf(FontStyle.Normal, FontStyle.Italic).mapNotNull { style ->
+                    val italic = style == FontStyle.Italic
+                    ditto.ide.code.BundledFonts.bytes(name, bold, italic)?.let { bytes ->
+                        androidx.compose.ui.text.platform.Font("$name ${weight.weight} $italic", bytes, weight, style)
+                    }
+                }
+            }
+            return FontFamily(fonts)
         }
 
         /** A CSS colour as themes write it: `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`. */
