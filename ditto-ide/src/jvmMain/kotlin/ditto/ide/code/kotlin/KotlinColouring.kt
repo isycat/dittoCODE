@@ -70,7 +70,7 @@ object KotlinColouring {
     /** Analyses each open file again whose [hostArguments] differ from those its last analysis was made with. On any thread. */
     fun hostArgumentsChanged() {
         executor.execute { beyond.clear() }
-        ditto.ide.gradle.GradleBuilds.revision++
+        ditto.ide.gradle.GradleBuilds.changed()
     }
 
     private fun hostArgumentsOf(file: Path): List<String> = if (ditto.ide.gradle.GradleBuilds.scriptOf(file) != null) emptyList() else hostArguments(file)

@@ -1,14 +1,9 @@
 package ditto.ide.textmate
 
-import kotlin.concurrent.Volatile
-import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.snapshots.Snapshot
 import ditto.ide.code.SharedSet
+import ditto.ide.code.SharedState
 import ditto.ide.code.WorkThread
 import ditto.ide.awaitFirstPicture
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
 
 /**
  * Makes TextMate colouring ready off the interface's thread, a language at a time as a code editor first asks for it,
@@ -21,11 +16,10 @@ import kotlinx.atomicfu.locks.synchronized
 object TextMateWarmup {
     private val worker = WorkThread("ditto-ide-textmate")
 
-    private val ready = SharedCount()
+    private val ready = SharedState(0)
 
     /**
-     * Counts the languages made ready, so a code editor showing a stand-in looks again. Compose state, read on the
-     * interface's thread.
+     * Counts the languages made ready, so a code editor showing a stand-in looks again ([SharedState]).
      */
     val readyCount: Int get() = ready.value
 
@@ -62,7 +56,7 @@ object TextMateWarmup {
             // What failed here fails again where the editor reads the language, which then shows it plain.
         } finally {
             done()
-            ready.add()
+            ready.update { it + 1 }
         }
     }
 
@@ -243,31 +237,5 @@ class ReadyGrammars(private val grammar: (String) -> Grammar?) {
         if (language in ready) return true
         if (asked.add(language)) TextMateWarmup.warm(language, { grammar(language) }) { ready.add(language) }
         return false
-    }
-}
-
-/**
- * A count any thread adds to and the interface reads as Compose state. The state is made by the interface's thread at
- * its first read, never by the thread that adds: Compose state made on another thread while the interface composes is
- * newer than the snapshot it composes in, and reading it there throws.
- */
-internal class SharedCount {
-    private val lock = SynchronizedObject()
-
-    private var count = 0
-
-    @Volatile
-    private var shown: MutableIntState? = null
-
-    /** The count, as Compose state: read on the interface's thread, what reads it reads again once it is added to. */
-    val value: Int
-        get() = (shown ?: synchronized(lock) { shown ?: mutableIntStateOf(count).also { shown = it } }).intValue
-
-    /** Adds one, from any thread. */
-    fun add() {
-        var now = 0
-        val state = synchronized(lock) { now = ++count; shown }
-        // Read by no one yet, there is no one to tell: the first read starts from the count.
-        if (state != null) Snapshot.withMutableSnapshot { state.intValue = now }
     }
 }
