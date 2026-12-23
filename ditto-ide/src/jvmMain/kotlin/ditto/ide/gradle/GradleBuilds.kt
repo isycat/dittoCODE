@@ -81,6 +81,9 @@ object GradleBuilds {
             internal set
         @Volatile var failure: String? = null
             internal set
+        /** Whether [failure] is of the tasks run after the build was read ([GradleModel.made]), its model being the newest. */
+        @Volatile var madeInPart = false
+            internal set
         /** Whether Gradle is making (or is to make) the files its model names as made by its tasks ([GradleModel.made]). */
         val making: Boolean get() = makes.get() > 0
         // The makes asked for and not yet done.
@@ -340,6 +343,7 @@ object GradleBuilds {
             val read = GradleSync.read(build.root, cancel)
             val model = if (before != null && read.buildFiles == build.model?.buildFiles && read.buildCode == build.model?.buildCode) read.withFingerprint(before) else read
             build.failure = null
+            build.madeInPart = false
             build.failedScripts = emptyList()
             writeCache(build.root, model)
             publish(build, model)
@@ -348,6 +352,7 @@ object GradleBuilds {
             make(build, model)
         } catch (failure: Exception) {
             // The model before stays: a build broken while edited is analysed as it last built.
+            build.madeInPart = false
             build.failure = failure.message ?: failure.toString()
             build.failedScripts = (failure as? GradleSync.GradleFailure)?.scripts.orEmpty()
             revision++
@@ -374,7 +379,9 @@ object GradleBuilds {
             try {
                 GradleSync.make(build.root, tasks, cancel)
                 build.failure = null
+                build.madeInPart = false
             } catch (failure: Exception) {
+                build.madeInPart = true
                 build.failure = failure.message ?: failure.toString()
             } finally {
                 stop.cancel(false)

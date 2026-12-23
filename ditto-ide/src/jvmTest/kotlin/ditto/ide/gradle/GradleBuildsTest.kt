@@ -373,6 +373,23 @@ class GradleBuildsTest {
         assertEquals(emptyList(), errorsIn(file, text, root.resolve("src")))
     }
 
+    /** A build read whose task generating code fails: said as that, not as a build that could not be read. */
+    @Test
+    fun aTaskThatFailsToMakeCodeIsNotABuildThatCannotBeRead() = runBlocking {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"game\"\n")
+        write("build.gradle.kts", "plugins { java }\nval generate = tasks.register(\"generate\") {\n    outputs.dir(layout.buildDirectory.dir(\"made\"))\n" +
+            "    doLast { error(\"no code today\") }\n}\nsourceSets.main { java.srcDir(generate) }\n")
+        val file = write("src/main/java/acme/Use.java", "package acme;\n\nclass Use {}\n").toRealPath()
+        val read = assertNotNull(GradleBuilds.buildOf(file))
+        awaitThat("the task to fail", limitSeconds = 300) { read.failure != null && !read.making }
+        assertNotNull(read.model, "the build is read")
+        val said = assertNotNull(ProjectBuilds.failureOf(file.parent))
+        assertTrue(said.startsWith("Gradle could not make all the files the code is compiled against: "), said)
+    }
+
     @Test
     fun aBuildNotReadAnalysesAFileWithItsOwnProjectsCodeAlone() = runBlocking {
         write("settings.gradle.kts", "rootProject.name = \"game\"\ninclude(\"app\", \"lib\")\n")
