@@ -97,8 +97,6 @@ abstract class TestRuns : BuildService<BuildServiceParameters.None>
 val testRuns = gradle.sharedServices.registerIfAbsent("testRuns", TestRuns::class) { maxParallelUsages = 2 }
 
 subprojects {
-    // Where the program is packaged, the JVM's work waits for the native compiles, then runs beside the native link.
-    tasks.matching { it.name == "compileKotlinJvm" || it.name == "nativeLibrary" }.configureEach { mustRunAfter(":ditto-ide-app:nativeCompiles") }
     tasks.withType<AbstractTestTask>().configureEach { usesService(testRuns) }
     // The browser's tests, where a module says nothing of its own (its karma.config.d), wait as long as a busy machine takes.
     val karma = rootDir.resolve("karma.config.d")
