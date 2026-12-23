@@ -8,10 +8,12 @@ import ditto.ide.AsyncDiagnostics
 import ditto.ide.CodeOffer
 import ditto.ide.code.CodeMark
 import ditto.ide.code.Place
+import ditto.ide.ioDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** One standalone Kotlin source module, in memory. Paths identify buffers, never files to open. */
 data class K2Source(val path: String, val text: String)
@@ -95,21 +97,27 @@ class K2Diagnostics(private val compiler: K2Assistance? = null, private val anal
         fun buffers() = documents.documents.filter { it.name.endsWith(".kt") }.let {
             if (document in it) it else it + document
         }
+        val neighbours = KotlinNeighbours()
         return forEditor(assistance, { buffers().map { it.file to it.editor.revision } }) { text ->
             val open = buffers()
-            open.map { K2Source(it.file.text, if (it === document) text else it.editor.text) } to open.indexOf(document)
+            val sources = open.map { K2Source(it.file.text, if (it === document) text else it.editor.text) }
+            val names = sources.mapTo(HashSet()) { it.path }
+            val (file, directory) = document.file to documents.host.sourceDirectory
+            // One no file is made of yet has none beside it.
+            val closed = if (document.untitled) emptyList() else withContext(ioDispatcher) { neighbours.of(file, directory) }
+            sources + closed.filter { it.path !in names } to open.indexOf(document)
         }
     }
 
     private fun forEditor(
-        assistance: CodeIntelligence, revisions: () -> Any?, sources: (String) -> Pair<List<K2Source>, Int>,
+        assistance: CodeIntelligence, revisions: () -> Any?, sources: suspend (String) -> Pair<List<K2Source>, Int>,
     ): CodeIntelligence {
         val checked = Checked(assistance, revisions, sources)
         return if (compiler == null) checked else Assisted(checked, compiler, sources)
     }
 
     private inner class Checked(
-        assistance: CodeIntelligence, private val revisions: () -> Any?, private val sources: (String) -> Pair<List<K2Source>, Int>,
+        assistance: CodeIntelligence, private val revisions: () -> Any?, private val sources: suspend (String) -> Pair<List<K2Source>, Int>,
     ) : CodeIntelligence by assistance, AsyncDiagnostics {
         override fun dependencies() = revisions()
 
@@ -129,7 +137,7 @@ class K2Diagnostics(private val compiler: K2Assistance? = null, private val anal
     }
 
     private inner class Assisted(
-        checked: Checked, private val compiler: K2Assistance, private val sources: (String) -> Pair<List<K2Source>, Int>,
+        checked: Checked, private val compiler: K2Assistance, private val sources: suspend (String) -> Pair<List<K2Source>, Int>,
     ) : CodeIntelligence by checked, AsyncDiagnostics by checked, AsyncAssistance {
         override val answers get() = answered
 

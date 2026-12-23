@@ -22,6 +22,13 @@ GRAALVM = ("https://download.oracle.com/graalvm/25/archive/graalvm-jdk-25.0.4_li
 BINARYEN = ("https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz",
             "e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe")
 ENTRY = "ditto.ide.code.kotlin.WebK2"
+# Takes a number of a class the image starts with none given (at-build-time.txt).
+NUMBERED = "org.jetbrains.kotlin.fir.analysis.diagnostics.FirComposedDiagnosticRendererFactoryKt"
+# GraalVM's loader reads the whole module before compiling it: replaced, so the worker compiles it as it downloads.
+LOADER = ("""    const file = await runtime.fetchData(wasmPath);
+    const result = await WebAssembly.instantiate(file, wasmImports);
+""", """    const result = {instance: await WebAssembly.instantiate(config.wasm_module, wasmImports)};
+""")
 
 
 def tool(name, source):
@@ -62,13 +69,18 @@ jars = os.pathsep.join(map(str, sorted((work / "jars").iterdir())))
 run(graal / "bin/javac", "-proc:none", "-nowarn", "-d", work / "classes", "--add-modules", "org.graalvm.nativeimage,org.graalvm.webimage.api",
     "-cp", f"{graal / 'lib/svm/builder/svm.jar'}{os.pathsep}{jars}", *sorted((here / "ditto").rglob("*.java")))
 shutil.copyfile(here / "reachability-metadata.json", work / "metadata/reachability-metadata.json")
+ready = [line for line in (here / "at-build-time.txt").read_text().splitlines() if not line.startswith("#")]
 run(graal / "bin/native-image", "--tool:svm-wasm", "-Ob", "-cp", f"{work / 'classes'}{os.pathsep}{jars}",
-    f"-Dditto.k2.stdlib={libs / 'stdlib.klib'}", f"--initialize-at-build-time={ENTRY}",
+    f"-Dditto.k2.stdlib={libs / 'stdlib.klib'}", f"--initialize-at-build-time={','.join([ENTRY, *ready])}", f"--initialize-at-run-time={NUMBERED}",
     "-H:+UnlockExperimentalVMOptions", f"-H:ConfigurationFileDirectories={work / 'metadata'}", "-H:-AutoRunVM", ENTRY, "k2", cwd=work)
 
 shutil.rmtree(out, ignore_errors=True)
 (out / "licences").mkdir(parents=True)
-shutil.copyfile(work / "k2.js", out / "k2.js")
+script = (work / "k2.js").read_text()
+if script.count(LOADER[0]) != 1:
+    raise SystemExit("GraalVM's loader has changed: see LOADER")
+(out / "k2.js").write_text(script.replace(*LOADER).replace(
+    'const wasmPath = config.wasm_path || runtime.getCurrentFile() + ".wasm";\n', ""))
 wasm = (work / "k2.js.wasm").read_bytes()
 (out / "k2.wasm").write_bytes(wasm)
 for name in ("browser.js", "worker.js"):
