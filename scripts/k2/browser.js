@@ -3,7 +3,7 @@
 (() => {
     const base = new URL(".", document.currentScript.src)
     if (!crossOriginIsolated || !globalThis.OpenJDK21) return
-    let boot, pending, failed, timer
+    let boot, pending, failed, timer, warming
     const queue = []
     function fail(error) {
         clearTimeout(timer)
@@ -35,8 +35,17 @@
             })
         })
     }
+    // The first completion costs seconds of loading. Asked once here, as the page rests after the first answer.
+    function warm() {
+        const word = "val warm = listOf(1).fi"
+        globalThis.dittoK2(JSON.stringify(["complete", [["Warm.kt", word]], 0, word.length - 2, word.length])).catch(() => {})
+    }
     function pump() {
-        if (failed || pending || !queue.length) return
+        if (failed || pending) return
+        if (!queue.length) {
+            warming ??= setTimeout(warm, 1000)
+            return
+        }
         pending = queue.shift()
         timer = setTimeout(() => fail(Error("K2 stopped responding")), 120000)
         boot ??= start()

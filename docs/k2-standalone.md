@@ -90,4 +90,7 @@ separately. On Windows the Kotlin/Native test calling the image measured 211 ms 
 respectively. In headless Edge a two-source check took 12.7 s cold and subsequent
 edits took 45–117 ms. These are individual
 observations with local assets, excluding editor debounce. They do not predict large project
-or network performance. Browser cold start remains a limitation.
+or network performance. Browser cold start remains a limitation. The first
+completion loads some 5 s more, so `browser.js` asks for one as the page rests after its first
+answer. Reading classes ahead on other threads took a third off the start, but that JVM then hung
+at 3 of 5 starts: a contended lock is not always handed on. Keep one thread loading classes.
