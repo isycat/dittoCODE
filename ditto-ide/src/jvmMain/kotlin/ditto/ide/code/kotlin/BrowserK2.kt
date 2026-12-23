@@ -2,18 +2,54 @@ package ditto.ide.code.kotlin
 
 import ditto.ide.gradle.GradleModel
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.serialization.json.*
 import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.fir.analysis.diagnostics.FirDiagnosticRenderers
 import org.jetbrains.kotlin.psi.KtDeclaration
 
-/** Entry point inside OpenJDK/Wasm. No disk project or network, just the page's in-memory buffers. */
+/**
+ * Entry point inside OpenJDK/Wasm. No disk project or network, just the page's in-memory buffers. Its arguments are the
+ * libraries, and a `.txt` of the classes the compiler loads as it starts (scripts/k2/browser.py), which are read ahead.
+ */
 object BrowserK2 {
+    /** Threads reading classes ahead of the compiler's own. More made it no faster on 4 processors. */
+    private const val READERS = 2
+    private const val CLASSES_AT_ONCE = 16
+
     @JvmStatic
     fun main(args: Array<String>) {
-        K2Session(args.map(::File)).use { session ->
+        val (classes, libraries) = args.map(::File).partition { it.extension == "txt" }
+        classes.forEach(::readAhead)
+        K2Session(libraries).use { session ->
             val input = System.`in`.bufferedReader(Charsets.UTF_8)
             while (true) println("K2 " + session.answer(input.readLine() ?: break))
+        }
+    }
+
+    /**
+     * Loads the classes [list] names, in its order, beside the compiler as it starts: this JVM only interprets, and
+     * loading them was a third of its start. None is initialised, so nothing of the compiler runs off its own thread.
+     */
+    private fun readAhead(list: File) {
+        val names = list.readLines()
+        val next = AtomicInteger()
+        repeat(READERS) {
+            thread(isDaemon = true, name = "Classes read ahead") {
+                while (true) {
+                    val from = next.getAndAdd(CLASSES_AT_ONCE)
+                    if (from >= names.size) break
+                    for (name in names.subList(from, minOf(from + CLASSES_AT_ONCE, names.size))) {
+                        // One that is missing is only not read ahead: the compiler says so itself where it needs it.
+                        try {
+                            Class.forName(name, false, BrowserK2::class.java.classLoader)
+                        } catch (_: ClassNotFoundException) {
+                        } catch (_: LinkageError) {
+                        }
+                    }
+                }
+            }
         }
     }
 }

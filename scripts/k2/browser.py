@@ -53,6 +53,24 @@ def trim():
     data.write_bytes(gzip.compress(bytes(packed), 9, mtime=0))
 
 
+def classes_loaded(jars):
+    """The compiler's classes in the order this JVM loads them for a check, a completion and a description."""
+    source = [["Main.kt", "package p\nfun twice(n: Int) = n * 2\nval all = listOf(twice(1)).fi"]]
+    word = source[0][1].rindex("fi")
+    requests = [["check", source], ["complete", source, 0, word, word + 2], ["describe", source, 0, source[0][1].rindex("twice")]]
+    with tempfile.TemporaryDirectory() as scratch:
+        loaded = Path(scratch) / "loaded"
+        answers = subprocess.run(
+            [tool("java"), "-Xshare:off", f"-XX:DumpLoadedClassList={loaded}", "-Djava.awt.headless=true",
+             "-cp", os.pathsep.join(str(libs / jar) for jar in jars), "ditto.ide.code.kotlin.BrowserK2", str(libs / "stdlib.klib")],
+            input="".join(json.dumps(request) + "\n" for request in requests), stdout=subprocess.PIPE, text=True, check=True, timeout=120).stdout
+        if '"filter"' not in answers:
+            raise SystemExit(f"The compiler did not answer as it should: {answers[:500]}")
+        names = [line.split()[0].replace("/", ".") for line in loaded.read_text().splitlines() if line[:1] not in "#@"]
+    # The JDK's own come from its image, and those made as the program runs are nowhere to be read.
+    return [name for name in dict.fromkeys(names) if not name.startswith(("java.", "javax.", "jdk.", "sun.")) and "$$Lambda" not in name]
+
+
 if not (libs / "stdlib.klib").is_file():
     raise SystemExit(f"{libs} has no stdlib.klib: run :ditto-ide:browserK2 first")
 shutil.rmtree(out, ignore_errors=True)
@@ -77,5 +95,7 @@ trim()
 for file in libs.iterdir():
     shutil.copyfile(file, out / file.name)
 shutil.copyfile(Path(__file__).with_name("browser.js"), out / "browser.js")
-(out / "jars.json").write_text(json.dumps(sorted(file.name for file in libs.glob("*.jar"))))
+jars = sorted(file.name for file in libs.glob("*.jar"))
+(out / "jars.json").write_text(json.dumps(jars))
+(out / "classes.txt").write_text("\n".join(classes_loaded(jars)))
 print(out)

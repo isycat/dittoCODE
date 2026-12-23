@@ -87,7 +87,10 @@ The goal is no compiler startup on editor launch, under 10 ms for an identical s
 and a warm edit within the editor's 300 ms Kotlin analysis pause. Measure cold and warm
 separately. On Windows the Kotlin/Native test calling the image measured 211 ms first,
 8.7 µs unchanged and 189 ms edited. The JVM caller measured 286 ms, 55 µs and 177 ms
-respectively. In headless Edge a two-source check took 12.7 s cold and subsequent
-edits took 45–117 ms. These are individual
-observations with local assets, excluding editor debounce. They do not predict large project
-or network performance. Browser cold start remains a limitation.
+respectively. In headless Chromium on 4 processors a two-source check took 8.3 s cold (13.0 s
+before the classes were read ahead, medians of three) and subsequent edits took 60–120 ms. These
+are individual observations with local assets, excluding editor debounce. They do not predict
+large project or network performance. Browser cold start remains a limitation: the JVM there only
+interprets. `browser.py` lists the classes a start loads, and two threads load them beside the
+compiler. The first completion loads some 4 s more, so `browser.js` asks for one as the page rests
+after its first answer. A class data archive would save more, but this JVM cannot map one.
