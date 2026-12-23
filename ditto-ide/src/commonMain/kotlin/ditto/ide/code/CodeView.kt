@@ -767,9 +767,11 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             else -> {
                 val place = placeAt(point)
                 val at = caretRect(place)
+                // The character pointed at: over its right half, the nearest caret place is the one after it.
+                val under = if (point.x < at.left && place.column > 0) Place(place.line, place.column - 1) else place
                 // On the text itself, not past the line's end: every problem there, whether the view or the highlighter
                 // draws its squiggle.
-                val on = if (point.x > at.left + faces.cell) emptyList() else marks.on(place.line, place.line).filter { it.start <= place && place <= it.end && !(place == it.end && it.end != it.start) }
+                val on = if (point.x > at.left + faces.cell) emptyList() else marks.on(place.line, place.line).filter { if (it.end == it.start) place == it.start else under in it.start..<it.end }
                 said(on)?.let { words ->
                     // From the place pointed at, under its line; under the problem's last line where it runs on past
                     // it, as IntelliJ's HoverPopupContext places its popup.
