@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import ditto.ide.code.TableSort
 import toolkit.text.loc
 import toolkit.ui.Checkbox
 import toolkit.ui.EditorPopup

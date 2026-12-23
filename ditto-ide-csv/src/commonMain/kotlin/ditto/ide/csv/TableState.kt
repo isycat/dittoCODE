@@ -13,7 +13,9 @@ import ditto.ide.code.EditKind
 import ditto.ide.code.FindQuery
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
+import ditto.ide.code.TableSort
 import ditto.ide.code.Unicode
+import ditto.ide.code.clicked
 import ditto.ide.csv.DelimitedLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -69,21 +71,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
      * tables sort by several columns.
      */
     fun sortBy(column: Int, adding: Boolean = false) {
-        val at = sort.indexOfFirst { it.column == column }
-        val now = sort.getOrNull(at)
-        if (!adding) {
-            sort = when {
-                now == null || sort.size > 1 -> listOf(TableSort(column, descending = false))
-                !now.descending -> listOf(TableSort(column, descending = true))
-                else -> emptyList()
-            }
-            return
-        }
-        sort = when {
-            now == null -> sort + TableSort(column, descending = false)
-            !now.descending -> sort.toMutableList().also { it[at] = TableSort(column, descending = true) }
-            else -> sort.filterIndexed { i, _ -> i != at }
-        }
+        sort = sort.clicked(column, adding)
     }
 
     /** What each column's filter field holds, by column. */

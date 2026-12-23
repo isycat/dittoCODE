@@ -2,6 +2,7 @@ package ditto.ide.csv
 
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.FindQuery
+import ditto.ide.code.TableSort
 import ditto.ide.code.TextBuffer
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test

@@ -498,7 +498,11 @@ internal class LiveState(
         return caretsAt(shift).any { caret -> caret in from..to && generateSequence(tags.firstChild) { it.next }.none { caret in (startOf(it) ?: -1)..(endOf(it) ?: -2) } }
     }
 
+    /** How the tables show: sorted, or a page of one. */
+    val tables = TablesShown()
+
     private fun changed(change: ditto.ide.code.TextChange) {
+        tables.changed(change, editor.buffer.offsetOf(change.start))
         if (toggled.isNotEmpty()) {
             val at = editor.buffer.offsetOf(change.start)
             val delta = change.insertedLength - change.removedLength
@@ -1097,7 +1101,7 @@ internal class LiveState(
 
     /**
      * The leaf that draws a caret at [offset]: the leaf containing it, else (hidden markup such as a list marker or a
-     * table bar) the next leaf, else the previous one.
+     * table bar) the next leaf, else the previous one; null in a table's row that another page shows.
      */
     fun ownerOf(offset: Int): Leaf? {
         val leaves = ordered()
@@ -1115,6 +1119,8 @@ internal class LiveState(
         if (found >= 0 && offset <= leaves[found].end) return leaves[found]
         // Spaces typed at a line's end lie past its leaf (the parser trims them): the caret is still at that line's end.
         if (found >= 0 && onlyBlanks(leaves[found].end, offset)) return leaves[found]
+        // In a table's row that another page shows, no leaf draws it.
+        if (tables.hiding(offset) != null) return null
         return leaves.getOrNull(found + 1) ?: leaves.getOrNull(found)
     }
 
@@ -1223,7 +1229,7 @@ internal class LiveState(
         pointerAt = point
         val link = if (ctrlHeld && point != null) linkSpanAt(point) else null
         if (link?.first !== hoveredLink?.first || link?.second !== hoveredLink?.second) hoveredLink = link
-        pointerIcon = if (link != null) PointerIcon.Hand else PointerIcon.Text
+        pointerIcon = if (link != null || (point != null && tables.onArrow)) PointerIcon.Hand else PointerIcon.Text
     }
 
     /** Follows [link]: a footnote's reference and its back-link put the caret at each other; any other is [onLink]'s. */
@@ -1251,6 +1257,15 @@ internal class LiveState(
         val offset = buffer.offsetOf(editor.primary.caret)
         val index = itemIndexOf(offset)
         if (index < 0) return
+        tables.hiding(offset)?.let { table ->
+            table.turnTo(offset)
+            scope.launch {
+                // Its page is composed in the next frame, and laid out by the one after.
+                repeat(2) { withFrameNanos { } }
+                reveal()
+            }
+            return
+        }
         val visible = list.layoutInfo.visibleItemsInfo
         val leaf = ownerOf(offset)
         val view = root?.size?.height?.toFloat() ?: return
@@ -1314,12 +1329,17 @@ internal class LiveState(
     }
 
     override fun step(buffer: TextBuffer, place: Place, rows: Int, x: Int): Place {
+        val offset = buffer.offsetOf(place)
+        tables.hiding(offset)?.let { table -> return buffer.placeOf(table.rowsFrom(offset, if (rows > 0) 1 else -1) ?: table.rowsFrom(offset, 0) ?: offset) }
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).step(buffer, place, rows, 0)
         val all = rows()
         var current = all.firstOrNull { it.leaf === leaf && it.line == leaf.hits.lineOf(display) } ?: return LineRows(buffer).step(buffer, place, rows, 0)
         val down = rows > 0
         repeat(abs(rows)) {
             val band = if (down) all.filter { it.top >= current.bottom - 0.5f } else all.filter { it.bottom <= current.top + 0.5f }
+            // From the last row a page of a table shows, or its first, to the next page or the one before.
+            val over = tables.holding(current.leaf.node)?.overThePage(current.leaf.node, down)
+            if (over != null && band.none { it.leaf === current.leaf }) return buffer.placeOf(over)
             if (band.isEmpty()) {
                 // No rendered row further: go to the text's end or start, or step one source line if blocks beyond
                 // are not composed.
@@ -1362,6 +1382,7 @@ internal class LiveState(
     }
 
     override fun home(buffer: TextBuffer, place: Place): Place {
+        buffer.offsetOf(place).let { offset -> tables.hiding(offset)?.rowsFrom(offset, 0) }?.let { return buffer.placeOf(it) }
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).home(buffer, place)
         val line = leaf.hits.lineOf(display)
         val start = leaf.toSource(leaf.hits.starts.getOrElse(line) { 0 }, after = true)
@@ -1372,6 +1393,7 @@ internal class LiveState(
     }
 
     override fun end(buffer: TextBuffer, place: Place): Place {
+        buffer.offsetOf(place).let { offset -> tables.hiding(offset)?.endAt(offset) }?.let { return buffer.placeOf(it) }
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).end(buffer, place)
         val line = leaf.hits.lineOf(display)
         return buffer.placeOf(leaf.toSource(leaf.hits.ends.getOrElse(line) { leaf.length }))
@@ -1390,7 +1412,9 @@ internal class LiveState(
                 if (source > offset && leaf.toDisplay(source) > display) return buffer.placeOf(source)
                 next++
             }
-            val after = leaves.getOrNull(leaves.indexOf(leaf) + 1) ?: return null
+            val table = tables.holding(leaf.node)
+            table?.beside(leaf.node, right = true)?.let { return buffer.placeOf(it) }
+            val after = (if (table != null) leaves.firstOrNull { it.start > table.to } else leaves.getOrNull(leaves.indexOf(leaf) + 1)) ?: return null
             return buffer.placeOf(after.toSource(0, after = true))
         } else {
             var next = display - 1
@@ -1409,7 +1433,9 @@ internal class LiveState(
             // At the start of a section's summary, into its tags, which then show.
             val head = leaf.node.parent as? DetailsHead
             if (head != null && head.firstChild === leaf.node && offset > 0) return buffer.placeOf(offset - 1)
-            val before = leaves.getOrNull(leaves.indexOf(leaf) - 1) ?: return null
+            val table = tables.holding(leaf.node)
+            table?.beside(leaf.node, right = false)?.let { return buffer.placeOf(it) }
+            val before = (if (table != null) leaves.lastOrNull { it.end < table.from } else leaves.getOrNull(leaves.indexOf(leaf) - 1)) ?: return null
             return buffer.placeOf(before.toSource(before.length))
         }
     }

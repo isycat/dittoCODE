@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -691,7 +692,7 @@ private fun Summary(node: HtmlDetails, open: Boolean, context: RenderContext, ex
 }
 
 /** Calls [action] for a press here, which goes no further. */
-private fun Modifier.pressed(key: Any, action: () -> Unit): Modifier = pointerInput(key, action) {
+internal fun Modifier.pressed(key: Any, action: () -> Unit): Modifier = pointerInput(key, action) {
     awaitPointerEventScope {
         while (true) {
             val event = awaitPointerEvent()
@@ -713,7 +714,7 @@ private const val ALERT_X = 16f
 private const val ALERT_Y = 8f
 private const val ALERT_ICON = 24f
 
-private fun bodyStyle(look: MarkdownLook) = TextStyle(
+internal fun bodyStyle(look: MarkdownLook) = TextStyle(
     color = look.foreground,
     fontFamily = look.body,
     fontSize = look.fontSize.sp,
@@ -1237,13 +1238,13 @@ private fun codeText(node: Node, literal: String, language: Language?, context: 
 }
 
 /** Where a table's lines stand, as it was last laid out: between its rows and between its columns. */
-private class TableLines {
+internal class TableLines {
     var rows = IntArray(0)
     var columns = IntArray(0)
 }
 
 /** GitHub's table cells' padding: 13 px either side, 6 px above and below. */
-private const val CELL_X = 13f
+internal const val CELL_X = 13f
 private const val CELL_Y = 6f
 
 /**
@@ -1253,7 +1254,15 @@ private const val CELL_Y = 6f
 @Composable
 private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
     val look = context.look
-    val rows = children(table).flatMap { section -> children(section).filterIsInstance<TableRow>().map { row -> section to row } }
+    val live = context.live
+    // Sorted, or a page of it, in the live view alone.
+    val shown = live?.let { remember(table, it.entry) { it.state.tables.of(table, it.entry) } }
+    if (shown != null) DisposableEffect(shown) {
+        live.state.tables.drawn(shown)
+        onDispose { live.state.tables.gone(shown) }
+    }
+    val rows = if (shown?.differs == true) children(table.firstChild!!).filterIsInstance<TableRow>().map { table.firstChild!! to it } + shown.rows().map { it.parent!! to it }
+    else children(table).flatMap { section -> children(section).filterIsInstance<TableRow>().map { row -> section to row } }
     val columns = rows.maxOfOrNull { (_, row) -> children(row).size } ?: 0
     val cells = rows.flatMap { (section, row) ->
         children(row).filterIsInstance<TableCell>().map { cell ->
@@ -1269,12 +1278,13 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
         }
     }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val builts = remember(table, look) { cells.map { (cell, _) -> InlineBuilder(context).build(cell) } }
+    val builts = remember(rows, look) { cells.map { (cell, _) -> InlineBuilder(context).build(cell) } }
     val pictures = pictureWidths(builts)
     // The head's one row first: the body's rows count from 1, the second, fourth... striped.
     val headRows = rows.count { (section, _) -> section is TableHead }
-    TableGrid(
-        columns, exact, look, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
+    val arrows = shown?.let { remember(it, look, measurer) { TableArrows(it, live.state.tables, look, measurer) } }
+    val grid: @Composable (Exact) -> Unit = { exact -> TableGrid(
+        columns, exact, look, arrows = arrows, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
         widths = { pad ->
             val most = IntArray(cells.size)
             val least = IntArray(cells.size)
@@ -1292,6 +1302,13 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
             val cellContext = if (cell.sourceSpans.isEmpty()) context.withoutLive() else context
             Box(Modifier.then(ExactData(cellExact)).padding(horizontal = CELL_X.dp, vertical = CELL_Y.dp)) { Inline(cell, cellContext, style, cellExact, extra = 2 * CELL_Y, inset = CELL_Y) }
         }
+    } }
+    if (shown?.long != true) return grid(exact)
+    Column(FloatArray(2), exact, Modifier.fillMaxWidth()) {
+        val gridExact = remember { Exact() }
+        Box(Modifier.fillMaxWidth().then(ExactData(gridExact))) { grid(gridExact) }
+        val pagesExact = remember { Exact().apply { height = PAGES_HEIGHT } }
+        Box(Modifier.fillMaxWidth().height(PAGES_HEIGHT.dp).then(ExactData(pagesExact))) { TablePages(shown, look) }
     }
 }
 
@@ -1459,7 +1476,7 @@ private fun blockWidths(block: Node, built: BuiltInline?, style: TextStyle, cont
  * rows [striped] tells, GitHub's `tr:nth-child(2n)`, stand on the code blocks' colour, GitHub's muted background.
  */
 @Composable
-private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, striped: (row: Int) -> Boolean, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
+private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, arrows: TableArrows? = null, striped: (row: Int) -> Boolean, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
     val drawn = remember { TableLines() }
     val sideways = rememberScrollState()
     val room = remember { IntArray(1) }
@@ -1475,11 +1492,12 @@ private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, striped: (
         ) {
             Layout(
                 content = content,
-                modifier = Modifier.drawBehind {
+                modifier = (if (arrows == null) Modifier else Modifier.sorts(arrows, drawn)).drawBehind {
                     val one = 1.dp.toPx()
                     for (r in 0 until drawn.rows.size - 1) if (striped(r)) drawRect(look.codeBlockBackground, Offset(0f, drawn.rows[r].toFloat()), Size(size.width, (drawn.rows[r + 1] - drawn.rows[r]).toFloat()))
                     for (y in drawn.rows) drawRect(look.rule, Offset(0f, y.toFloat()), Size(size.width, one))
                     for (x in drawn.columns) drawRect(look.rule, Offset(x.toFloat(), 0f), Size(one, size.height))
+                    arrows?.draw(this, drawn)
                 },
             ) { measurables, _ ->
                 val line = 1.dp.toPx()
