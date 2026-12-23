@@ -10,8 +10,7 @@ import subprocess
 import sys
 
 REPOSITORY = "isycat/dittoCODE"
-# The page's branch until its browser target is on dev.
-REFS = ["refs/heads/dev", "refs/heads/rbt/project-thread-u9aeq1"]
+REFS = ["refs/heads/dev"]
 POOL, PROVIDER, ACCOUNT = "github", "dittocode-page", "dittocode-page"
 
 
