@@ -104,7 +104,7 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
          */
         private val found = SharedMap<List<String>, Found>()
 
-        /** The faces [families] give: the first installed or carried by the IDE, else the fallbacks. Any thread; one finds, the others wait for it. */
+        /** The faces [families] give: the first installed or carried by the IDE, else the fallbacks, else the first the IDE carries. Any thread; one finds, the others wait for it. */
         fun find(families: List<String>): Found = found.getOrPut(families.toList(), ::look)
 
         private fun look(families: List<String>): Found {
@@ -115,6 +115,10 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
                     ?: BundledFonts.manager(name)?.let { bundled -> bundled.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, bundled) } }
             }
                 ?: FALLBACK.firstNotNullOfOrNull { name -> system.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, system) } }
+                // A system with no monospaced font of those (a browser's page has no system fonts at all): one the IDE carries.
+                ?: BundledFonts.families.firstNotNullOfOrNull { name ->
+                    BundledFonts.manager(name)?.let { bundled -> bundled.matchFamilyStyle(name, FontStyle.NORMAL)?.let { Triple(name, it, bundled) } }
+                }
                 ?: Triple("", system.legacyMakeTypeface("", FontStyle.NORMAL) ?: Typeface.makeEmpty(), system)
             fun styled(style: FontStyle): Typeface? = manager.matchFamilyStyle(family, style)
                 ?.takeIf { it.fontStyle.weight.value >= style.weight.value - 100 && (it.fontStyle.slant != FontStyle.NORMAL.slant) == (style.slant != FontStyle.NORMAL.slant) }
