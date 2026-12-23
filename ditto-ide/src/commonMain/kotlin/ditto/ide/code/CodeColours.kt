@@ -13,6 +13,9 @@ object CodeColours {
     /** [code] coloured line by line by [language]'s lexer in [theme], or plain where none is known or ready. */
     fun of(code: String, language: Language?, theme: CodeTheme): AnnotatedString {
         if (language == null) return AnnotatedString(code)
+        CodeThemes.shows(language)
+        // Waiting for the theme chosen, code shows plain, as in an editor.
+        if (theme === Themes.AWAITED) return AnnotatedString(code)
         val textMate = theme.textMate
         val lexer = (if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.readyLexer()) ?: return AnnotatedString(code)
         val styled = lexer as? StyledLexer

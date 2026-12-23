@@ -151,6 +151,7 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
 
     /** The lexer [theme] colours the language with, or null where it is not ready yet. */
     private fun lexerFor(theme: CodeTheme?): Lexer? {
+        CodeThemes.shows(language)
         if (theme === Themes.AWAITED) return null
         val textMate = theme?.textMate
         return if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.documentLexer(buffer) ?: language.readyLexer()

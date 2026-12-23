@@ -9,7 +9,6 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.utf16CodePoint
 import toolkit.appshell.keys.KeyChord
 import toolkit.appshell.keys.code
 
@@ -97,7 +96,7 @@ object CodeKeys {
 
     /** Inserts the character [event] types into [editor], telling [onTyped]; false where it types none or [editor] is read-only. */
     private fun typeText(editor: CodeEditor, event: KeyEvent, onTyped: (String) -> Unit): Boolean {
-        val code = event.utf16CodePoint
+        val code = event.typedCodePoint
         val shortcut = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed ||
             (!ditto.ide.Disk.mac && event.isAltPressed && !event.isCtrlPressed && !event.altGraph)
         if (code < 32 || code in 0x7F..0x9F || code in 0xFFF0..0xFFFF || shortcut || editor.readOnly) return false

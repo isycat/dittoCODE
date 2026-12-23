@@ -1,6 +1,9 @@
 package ditto.ide.code
 
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.dom.domEventOrNull
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.utf16CodePoint
 import kotlinx.atomicfu.locks.ReentrantLock
 import org.jetbrains.skia.shaper.IcuBidiRunIterator
 import kotlin.time.TimeSource
@@ -27,6 +30,21 @@ internal actual val systemClipboard: CodeClipboard = object : CodeClipboard {
 internal actual val KeyEvent.millis: Long get() = started.elapsedNow().inWholeMilliseconds
 internal actual val KeyEvent.altGraph: Boolean get() = false
 internal actual val typesOnKeyDown: Boolean = true
+
+/** The browser names a key by the character it types, and by a word (`F12`, `Dead`) where it types none. */
+@OptIn(ExperimentalComposeUiApi::class)
+actual val KeyEvent.typedCodePoint: Int
+    get() {
+        val name = (domEventOrNull ?: return utf16CodePoint).key
+        return when {
+            name.length == 1 -> name[0].code
+            // One character past the 16-bit ones, as an emoji.
+            name.length == 2 && name[0].isHighSurrogate() && name[1].isLowSurrogate() ->
+                0x10000 + ((name[0].code - 0xD800) shl 10) + (name[1].code - 0xDC00)
+            else -> 0
+        }
+    }
+
 internal actual fun warn(message: String) = println("ditto.ide: $message")
 internal actual fun installSystemSpelling() = Unit
 internal actual val shaperUsesUtf8: Boolean = true

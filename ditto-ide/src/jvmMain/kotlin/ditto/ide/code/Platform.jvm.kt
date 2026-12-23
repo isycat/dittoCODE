@@ -1,6 +1,7 @@
 package ditto.ide.code
 
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.utf16CodePoint
 import toolkit.ui.spell.installSystem
 
 actual fun nanoTime(): Long = System.nanoTime()
@@ -53,6 +54,7 @@ internal actual val KeyEvent.millis: Long
 internal actual val KeyEvent.altGraph: Boolean
     get() = (nativeKeyEvent as? java.awt.event.KeyEvent)?.isAltGraphDown == true
 
+actual val KeyEvent.typedCodePoint: Int get() = utf16CodePoint
 internal actual val typesOnKeyDown: Boolean = false
 
 internal actual fun warn(message: String) {

@@ -145,7 +145,10 @@ class NotebookProgramTest {
             }
         } finally {
             onInterface { drawn.close() }
+            scene = null
         }
+        // A tab no longer shown saves its text in the background: its file is written before its directory is deleted.
+        until("the text saved") { !tab.document.dirty }
     }
 
     private companion object {

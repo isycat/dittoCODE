@@ -2,6 +2,7 @@ package ditto.ide.csv
 
 import ditto.ide.code.codePointText
 import ditto.ide.code.nanoTime
+import ditto.ide.code.typedCodePoint
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
@@ -50,7 +51,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -577,7 +577,7 @@ private fun tableKey(state: TableState, event: KeyEvent, page: Int, work: Corout
         event.isAltPressed -> return false
         else -> {
             // A character typed starts typing into the cell, over what it held, as spreadsheets do.
-            val code = event.utf16CodePoint
+            val code = event.typedCodePoint
             if (code < 32 || code in 0x7F..0x9F) return false
             state.startEditing(codePointText(code))
         }
