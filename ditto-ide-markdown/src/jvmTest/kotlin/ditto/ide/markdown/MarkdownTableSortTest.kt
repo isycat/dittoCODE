@@ -2,6 +2,7 @@ package ditto.ide.markdown
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import ditto.commonmark.ext.gfm.tables.TableBlock
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
 import ditto.ide.code.CodeTheme
@@ -152,6 +153,8 @@ class MarkdownTableSortTest {
         state.away = true
         scene.move(1f, 1f); scene.frames(3)
         val before = pixels()
+        // A table nobody sorted has nothing made for it.
+        assertEquals(null, state.entries.firstNotNullOf { entry -> (entry.node as? TableBlock)?.let { state.tables.of(it, entry) to true } }.first)
         rect("Size").let { scene.move(it.left, it.center.y) }
         assertNotEquals(before, pixels())
         scene.move(1f, 1f)

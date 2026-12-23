@@ -567,6 +567,9 @@ internal class LiveState(
     private var nextId = 0L
 
     private val leaves = ArrayList<Leaf>()
+
+    // The header cells of the tables, whose arrows sort them.
+    private val heads = ArrayList<Leaf>()
     private var sorted: List<Leaf>? = null
     private var sortedFor = -1L
 
@@ -1115,11 +1118,13 @@ internal class LiveState(
 
     fun register(leaf: Leaf) {
         leaves += leaf
+        if (TablesShown.sorts(leaf.node)) heads += leaf
         sorted = null
     }
 
     fun unregister(leaf: Leaf) {
         leaves -= leaf
+        if (leaf.node is TableCell) heads -= leaf
         sorted = null
     }
 
@@ -1258,13 +1263,36 @@ internal class LiveState(
         hovering(pointerAt)
     }
 
+    /** The header cell at a view point, its padding too, and whether the point is on its arrow, at its right. */
+    private fun headAt(point: Offset): Pair<Leaf, Boolean>? {
+        if (heads.isEmpty()) return null
+        val root = root ?: return null
+        val info = list.layoutInfo
+        // Only the block under the point is asked: its heads are few.
+        val item = info.visibleItemsInfo.firstOrNull { (point.y - info.beforeContentPadding).let { y -> y >= it.offset && y < it.offset + it.size } } ?: return null
+        val entry = items.getOrNull(item.index) ?: return null
+        val padX = CELL_X * density
+        val padY = CELL_Y * density
+        for (leaf in heads) {
+            if (leaf.block.entry !== entry) continue
+            val coordinates = leaf.coordinates?.takeIf { it.isAttached } ?: continue
+            val local = coordinates.localPositionOf(root, point)
+            if (local.y < -padY || local.y > coordinates.size.height + padY || local.x < -padX || local.x > coordinates.size.width + padX) continue
+            return leaf to (local.x >= coordinates.size.width)
+        }
+        return null
+    }
+
     /** The pointer at [point] (null: gone from the view): what it looks like there, and the link it shows. */
     private fun hovering(point: Offset?) {
         pointerAt = point
         if (assist != null || problem != null) problem = point?.let(::placeAt)?.let { assist?.problemAt(it) }
         val link = if (ctrlHeld && point != null) linkSpanAt(point) else null
         if (link?.first !== hoveredLink?.first || link?.second !== hoveredLink?.second) hoveredLink = link
-        pointerIcon = if (link != null || (point != null && tables.onArrow)) PointerIcon.Hand else PointerIcon.Text
+        val head = point?.let(::headAt)
+        tables.hovered = head?.first?.node
+        tables.onArrow = head?.second == true
+        pointerIcon = if (link != null || tables.onArrow) PointerIcon.Hand else PointerIcon.Text
     }
 
     /** Follows [link]: a footnote's reference and its back-link put the caret at each other; any other is [onLink]'s. */
@@ -1528,6 +1556,12 @@ internal class LiveState(
                         continue
                     }
                     if (change.isConsumed || !event.buttons.isPrimaryPressed) continue
+                    val head = headAt(change.position)
+                    if (head != null && head.second) {
+                        tables.sortBy(head.first.node, head.first.block.entry, adding = event.keyboardModifiers.pointerShift)
+                        change.consume()
+                        continue
+                    }
                     away = false
                     focus.requestFocus()
                     val point = change.position

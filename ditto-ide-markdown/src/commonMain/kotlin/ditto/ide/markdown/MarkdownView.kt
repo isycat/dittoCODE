@@ -1284,7 +1284,7 @@ internal class TableLines {
 
 /** GitHub's table cells' padding: 13 px either side, 6 px above and below. */
 internal const val CELL_X = 13f
-private const val CELL_Y = 6f
+internal const val CELL_Y = 6f
 
 /**
  * A table as GitHub draws one: as wide as its content, each column as wide as its widest cell, cells padded 6 by 13 px
@@ -1295,7 +1295,7 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
     val look = context.look
     val live = context.live
     // Sorted, or a page of it, in the live view alone.
-    val shown = live?.let { remember(table, it.entry) { it.state.tables.of(table, it.entry) } }
+    val shown = live?.let { remember(table, it.entry, it.state.tables.version) { it.state.tables.of(table, it.entry) } }
     if (shown != null) DisposableEffect(shown) {
         live.state.tables.drawn(shown)
         onDispose { live.state.tables.gone(shown) }
@@ -1317,13 +1317,29 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
         }
     }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val builts = remember(rows, look) { cells.map { (cell, _) -> InlineBuilder(context).build(cell) } }
+    val builts = remember(table, look, if (shown == null) null else rows) { cells.map { (cell, _) -> InlineBuilder(context).build(cell) } }
     val pictures = pictureWidths(builts)
     // The head's one row first: the body's rows count from 1, the second, fourth... striped.
     val headRows = rows.count { (section, _) -> section is TableHead }
-    val arrows = shown?.let { remember(it, look, measurer) { TableArrows(it, live.state.tables, look, measurer) } }
-    val grid: @Composable (Exact) -> Unit = { exact -> TableGrid(
-        columns, exact, look, arrows = arrows, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
+    val long = shown?.long == true
+    if (long) Column(FloatArray(2), exact, Modifier.fillMaxWidth()) {
+        val gridExact = remember { Exact() }
+        Box(Modifier.fillMaxWidth().then(ExactData(gridExact))) { TableCells(table, shown, cells, builts, pictures, headRows, columns, measurer, context, gridExact) }
+        val pagesExact = remember { Exact().apply { height = PAGES_HEIGHT } }
+        Box(Modifier.fillMaxWidth().height(PAGES_HEIGHT.dp).then(ExactData(pagesExact))) { TablePages(shown!!, look) }
+    } else TableCells(table, shown, cells, builts, pictures, headRows, columns, measurer, context, exact)
+}
+
+/** The grid of [Table]: its [cells] shown, the first [headRows] rows its header's, [builts] and [pictures] what they hold. */
+@Composable
+private fun TableCells(
+    table: TableBlock, shown: TableShown?, cells: List<Pair<TableCell, TextStyle>>, builts: List<BuiltInline>, pictures: List<IntArray>,
+    headRows: Int, columns: Int, measurer: androidx.compose.ui.text.TextMeasurer, context: RenderContext, exact: Exact,
+) {
+    val look = context.look
+    val tables = context.live?.state?.tables
+    TableGrid(
+        columns, exact, look, over = { lines -> if (tables != null) drawArrows(table, shown, tables, lines, look, measurer) }, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
         widths = { pad ->
             val most = IntArray(cells.size)
             val least = IntArray(cells.size)
@@ -1341,13 +1357,6 @@ private fun Table(table: TableBlock, context: RenderContext, exact: Exact) {
             val cellContext = if (cell.sourceSpans.isEmpty()) context.withoutLive() else context
             Box(Modifier.then(ExactData(cellExact)).padding(horizontal = CELL_X.dp, vertical = CELL_Y.dp)) { Inline(cell, cellContext, style, cellExact, extra = 2 * CELL_Y, inset = CELL_Y) }
         }
-    } }
-    if (shown?.long != true) return grid(exact)
-    Column(FloatArray(2), exact, Modifier.fillMaxWidth()) {
-        val gridExact = remember { Exact() }
-        Box(Modifier.fillMaxWidth().then(ExactData(gridExact))) { grid(gridExact) }
-        val pagesExact = remember { Exact().apply { height = PAGES_HEIGHT } }
-        Box(Modifier.fillMaxWidth().height(PAGES_HEIGHT.dp).then(ExactData(pagesExact))) { TablePages(shown, look) }
     }
 }
 
@@ -1515,7 +1524,7 @@ private fun blockWidths(block: Node, built: BuiltInline?, style: TextStyle, cont
  * rows [striped] tells, GitHub's `tr:nth-child(2n)`, stand on the code blocks' colour, GitHub's muted background.
  */
 @Composable
-private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, arrows: TableArrows? = null, striped: (row: Int) -> Boolean, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
+private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, over: DrawScope.(TableLines) -> Unit = {}, striped: (row: Int) -> Boolean, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
     val drawn = remember { TableLines() }
     val sideways = rememberScrollState()
     val room = remember { IntArray(1) }
@@ -1531,12 +1540,12 @@ private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, arrows: Ta
         ) {
             Layout(
                 content = content,
-                modifier = (if (arrows == null) Modifier else Modifier.sorts(arrows, drawn)).drawBehind {
+                modifier = Modifier.drawBehind {
                     val one = 1.dp.toPx()
                     for (r in 0 until drawn.rows.size - 1) if (striped(r)) drawRect(look.codeBlockBackground, Offset(0f, drawn.rows[r].toFloat()), Size(size.width, (drawn.rows[r + 1] - drawn.rows[r]).toFloat()))
                     for (y in drawn.rows) drawRect(look.rule, Offset(0f, y.toFloat()), Size(size.width, one))
                     for (x in drawn.columns) drawRect(look.rule, Offset(x.toFloat(), 0f), Size(one, size.height))
-                    arrows?.draw(this, drawn)
+                    over(drawn)
                 },
             ) { measurables, _ ->
                 val line = 1.dp.toPx()

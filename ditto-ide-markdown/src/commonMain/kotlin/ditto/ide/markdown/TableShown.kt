@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import ditto.commonmark.ext.gfm.tables.TableBlock
 import ditto.commonmark.ext.gfm.tables.TableBody
 import ditto.commonmark.ext.gfm.tables.TableCell
+import ditto.commonmark.ext.gfm.tables.TableHead
 import ditto.commonmark.ext.gfm.tables.TableRow
 import ditto.commonmark.node.Code
 import ditto.commonmark.node.HardLineBreak
@@ -22,8 +23,8 @@ import ditto.ide.code.compare
 
 /**
  * How the live view shows one Markdown table: its rows sorted by the columns whose arrows were clicked, a long one a
- * page at a time. The view's alone: the text, and its undo steps, know nothing of it. A table takes no order and no
- * list of rows until it is sorted or paged.
+ * page at a time. The view's alone: the text, and its undo steps, know nothing of it. Made for a table once it is
+ * sorted, or long enough for pages: any other costs nothing more.
  */
 @Stable
 internal class TableShown(private val tables: TablesShown) {
@@ -218,22 +219,35 @@ internal class TablesShown {
     private val kept = ArrayList<TableShown>()
     private val drawn = ArrayList<TableShown>()
 
-    /** Whether the pointer is on a column's arrow, which a click sorts by. */
+    /** Grows as a table is first sorted or paged, so its view asks for how it shows. */
+    var version by mutableIntStateOf(0)
+        private set
+
+    /** The header cell the pointer is on, whose arrow shows; and whether it is on the arrow, which a click sorts by. */
+    var hovered: Node? by mutableStateOf(null)
     var onArrow = false
 
-    /** How [table], in [entry], shows: as it was left, or as written. */
-    fun of(table: TableBlock, entry: TopEntry): TableShown {
+    /** How [table], in [entry], shows; null for one to show as written. */
+    fun of(table: TableBlock, entry: TopEntry): TableShown? {
+        if (kept.isEmpty() && !holds(table, TableShown.LONG + 1)) return null
         val start = (startOf(table) ?: 0) + entry.shift
-        return (kept.firstOrNull { it.start == start } ?: TableShown(this)).also {
-            it.start = start
-            it.read(table, entry)
-        }
+        val shown = kept.firstOrNull { it.start == start } ?: if (holds(table, TableShown.LONG + 1)) TableShown(this) else return null
+        shown.read(table, entry)
+        return shown
+    }
+
+    /** Sorts the table of the header cell [head], in [entry], by its column, as a click on its arrow does. */
+    fun sortBy(head: Node, entry: TopEntry, adding: Boolean) {
+        val table = head.parent?.parent?.parent as? TableBlock ?: return
+        val shown = drawn.firstOrNull { it.has(head) } ?: TableShown(this).also { it.read(table, entry) }
+        shown.sortBy(generateSequence(head.previous) { it.previous }.count(), adding)
     }
 
     fun keep(shown: TableShown) {
         if (shown in kept) return
         shown.start = shown.from
         kept += shown
+        version++
     }
 
     fun drawn(shown: TableShown) {
@@ -252,6 +266,19 @@ internal class TablesShown {
 
     /** The table at [offset], where its rows show in another way than the text has them. */
     fun at(offset: Int): TableShown? = drawn.firstOrNull { it.differs && offset in it.from..it.to }
+
+    companion object {
+        /** Whether [cell] is a header's, of a table with rows to sort. */
+        fun sorts(cell: Node): Boolean = cell is TableCell && cell.parent?.parent.let { it is TableHead && holds(it.parent as TableBlock, 2) }
+
+        /** Whether [table] has [count] rows under its header, or more. */
+        private fun holds(table: TableBlock, count: Int): Boolean {
+            var row = table.firstChild?.next?.firstChild
+            var left = count
+            while (row != null && --left > 0) row = row.next
+            return row != null
+        }
+    }
 
     /** Follows a [change] of the text at [at]: a table keeps how it shows while its first line stands, wherever it moves. */
     fun changed(change: TextChange, at: Int) {

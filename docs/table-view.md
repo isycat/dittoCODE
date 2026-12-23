@@ -126,3 +126,5 @@ well as in output blocks". Only the live view does this; Preview and Source show
 3. Neither touches the text or its undo steps (`TableShown.kt`). Cells are edited as they show: Tab, Enter and the
    arrows go to the next row shown, and a row stays where it is as it is typed in, until the arrow is clicked again.
 4. A selection over several rows is still the text's: in a sorted table it holds the rows written between its ends.
+5. A table nobody sorts costs what it did before (12-23, JVM, 80 small tables and 6 of 45 rows, before and after by
+   turns): opening, typing and scrolling take the same time, and allocate under 1% more, about what two runs differ by.
