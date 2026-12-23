@@ -255,6 +255,9 @@ jobs:
                   python3 scripts/publication-check.py absent build/publication-manifest.txt build/stage "$REPO_URL"
                   python3 scripts/publication-check.py keeps build/publication-manifest.txt build/stage "$REPO_URL" scripts/allowed-losses.txt
 
+            - name: Every Linux library in the stage loads on every Linux it is for
+              run: python3 scripts/glibc-check.py build/stage
+
             - name: A program taking the staged modules, their test fixtures, sources and JDK parameter names, compiles against them
               run: ./gradlew -p consumer-check "-Pstage=$GITHUB_WORKSPACE/build/stage" "-Pversion=$VERSION" consumerCheck
 
