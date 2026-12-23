@@ -95,6 +95,18 @@ class KotlRunnerTest {
         assertEquals("Stopped", runs[0].error?.message)
     }
 
+    /** Past the bounds kotl's sandbox has of its own: a million steps, 64 KB printed, 16 MB held. */
+    @Test
+    fun aLongRunIsBoundedByItsTimeAndMemoryAlone() {
+        val long = run("var i = 0\nwhile (i < 1100000) { i++ }\ni").single()
+        assertNull(long.error?.message)
+        assertEquals("1100000", (long.value as? BlockValue.Text)?.text)
+        val much = run("for (i in 1..2000) println(\"" + "x".repeat(99) + "\")").single()
+        assertNull(much.error?.message)
+        assertEquals(200_000, much.output.length)
+        assertEquals("Stopped: it printed more than 1 MB", run("while (true) println(\"" + "x".repeat(999) + "\")").single().error?.message)
+    }
+
     @Test
     fun aBlockWithoutALastNewlineKeepsTheNextOnItsOwnLines() {
         val runs = run("val a = 1", "val b = a + 1\nval c = nothingNamedThis")

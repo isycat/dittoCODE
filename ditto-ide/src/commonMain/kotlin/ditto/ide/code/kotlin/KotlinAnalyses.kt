@@ -34,7 +34,7 @@ interface KotlinAnalyses {
     /** What the last analysis of [file] as [text] gave, kept on disk (StoredMarks); null where none is kept of that text. */
     suspend fun stored(file: String, text: String): KotlinStored?
 
-    /** Whether what is read of document [document]'s build now differs from what its last analysis was made with. */
+    /** Whether what is read of document [document]'s build now, or the host's compiler arguments for it, differ from what its last analysis was made with. */
     suspend fun buildChanged(document: Long): Boolean
 
     /** Returns once any build was read anew after [revision] (0 at first): the revision read then. */
