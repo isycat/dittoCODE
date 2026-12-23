@@ -1,6 +1,6 @@
 package ditto.ide.gradle
 
-import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.flow.update
 import org.gradle.tooling.GradleConnector
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -48,13 +48,14 @@ object GradleBuilds {
     }
 
     /** Counts the models given (on any thread), which what reads them follows to read them again. */
-    var revision: Long
-        get() = counted.longValue
-        internal set(value) {
-            counted.longValue = value
-            given.value = value
-        }
-    private val counted = mutableLongStateOf(0)
+    val revision: Long get() = counted.value
+    private val counted = ditto.ide.code.SharedState(0L)
+
+    /** Counts one more: a model given, or anything else the open files are analysed again for. On any thread. */
+    internal fun changed() {
+        val now = counted.update { it + 1 }
+        given.update { maxOf(it, now) }
+    }
     private val given = kotlinx.coroutines.flow.MutableStateFlow(0L)
 
     /** [revision] followed without Compose's snapshots, which a JVM with no window (the native program's) never applies. */
@@ -376,7 +377,7 @@ object GradleBuilds {
             build.madeInPart = false
             build.failure = failure.message ?: failure.toString()
             build.failedScripts = (failure as? GradleSync.GradleFailure)?.scripts.orEmpty()
-            revision++
+            changed()
         } finally {
             stop.cancel(false)
             build.syncing = false
@@ -393,7 +394,7 @@ object GradleBuilds {
         val tasks = model.made.map { it.task }.distinct()
         if (tasks.isEmpty() || !reads) return
         build.makes.incrementAndGet()
-        revision++
+        changed()
         maker.execute {
             val cancel = GradleConnector.newCancellationTokenSource()
             val stop = executorTimer.schedule({ cancel.cancel() }, SYNC_MINUTES, TimeUnit.MINUTES)
@@ -409,7 +410,7 @@ object GradleBuilds {
                 build.made++
                 build.makes.decrementAndGet()
                 // The same model given again, so what was analysed without the files is analysed with them.
-                build.model?.let { publish(build, it.withFingerprint(it.fingerprint)) } ?: revision++
+                build.model?.let { publish(build, it.withFingerprint(it.fingerprint)) } ?: changed()
             }
         }
     }
@@ -429,7 +430,7 @@ object GradleBuilds {
         build.model = model
         // The builds it includes (and its buildSrc) are read too: its code compiles against theirs (producerOf).
         for (dir in model.buildCode) Path.of(dir).takeIf { rootOf(it) == it }?.let(::build)
-        revision++
+        changed()
     }
 
     /**

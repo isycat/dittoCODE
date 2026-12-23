@@ -20,6 +20,7 @@ import ditto.commonmark.node.SoftLineBreak
 import ditto.commonmark.node.SourceSpan
 import ditto.commonmark.node.StrongEmphasis
 import ditto.commonmark.node.Text
+import ditto.ide.code.SpellRegions
 
 /**
  * A collapsible section (`<details>`) as GitHub reads one: its [head], the Markdown and HTML between its tags, and its
@@ -261,7 +262,7 @@ internal object DetailsReader {
             done.node.sourceSpans = html.spans(done.start, at)
         }
         var at = from
-        for (tag in TAG.findAll(text.substring(from, to))) {
+        for (tag in TAG.findAll(SpellRegions.upToLast(text.substring(from, to), '>'))) {
             val start = from + tag.range.first
             val end = from + tag.range.last + 1
             if (start < at) continue

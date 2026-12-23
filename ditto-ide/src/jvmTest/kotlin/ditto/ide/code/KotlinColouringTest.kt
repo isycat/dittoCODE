@@ -119,7 +119,7 @@ class KotlinColouringTest {
         try {
             awaitThat("the analysis", step = { Snapshot.sendApplyNotifications() }) { analyses == 1 }
             // As a model another build was given counts it (GradleBuilds.publish).
-            ditto.ide.gradle.GradleBuilds.revision++
+            ditto.ide.gradle.GradleBuilds.changed()
             repeat(40) { Snapshot.sendApplyNotifications(); kotlinx.coroutines.delay(50) }
             assertEquals(1, analyses, "another build's model analyses nothing")
         } finally {
