@@ -89,7 +89,7 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
             folds.clear()
             field = value
             indent = CodeActions.guessIndent(buffer, value.indent)
-            recolour()
+            recolour(colouredFor)
         }
 
     /**
@@ -136,7 +136,7 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
             val made = if (standingIn) TextMateWarmup.readyCount else seenReady
             if (made != seenReady) {
                 seenReady = made
-                if (lexerFor(theme) != null) recolour()
+                if (lexerFor(theme) != null) recolour(theme)
             }
             return
         }
@@ -146,11 +146,12 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
             styleRevision++
             return
         }
-        recolour()
+        recolour(before?.takeIf { it !== Themes.AWAITED })
     }
 
     /** The lexer [theme] colours the language with, or null where it is not ready yet. */
     private fun lexerFor(theme: CodeTheme?): Lexer? {
+        if (theme === Themes.AWAITED) return null
         val textMate = theme?.textMate
         return if (textMate != null && textMate.colours(language)) textMate.readyLexer(language) else language.documentLexer(buffer) ?: language.readyLexer()
     }
@@ -193,12 +194,14 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
     // The language the highlighter reads as.
     private var highlightedAs: Language = language
 
-    private fun recolour() {
+    /** Colours the text anew for [colouredFor], where it showed in [before]'s colours till now; null where it showed in none. */
+    private fun recolour(before: CodeTheme?) {
         seenReady = TextMateWarmup.readyCount
         val lexer = lexerFor(colouredFor)
         standingIn = lexer == null
-        // Waiting on a theme's grammar, the text keeps the colours it had rather than show plain, as on a change of theme.
-        if (lexer == null && highlightedAs === language && highlighter.lexer !== PlainLexer) {
+        // Waiting on a theme's grammar, the text keeps the colours it had rather than show plain, as on a change of theme;
+        // not at the first theme, before which it had none.
+        if (lexer == null && before != null && highlightedAs === language && highlighter.lexer !== PlainLexer) {
             styleRevision++
             return
         }
