@@ -197,6 +197,20 @@ class PublicationTest(unittest.TestCase):
             self.assertIn(f"<version>{listed}</version>", merged)
             self.assertNotIn(f"<version>{left}</version>", merged)
 
+    def test_a_fix_of_an_older_version_is_not_named_the_newest(self):
+        def held(latest, release):
+            return f"<metadata><versioning><latest>{latest}</latest><release>{release}</release><versions><version>{release}</version></versions></versioning></metadata>".encode()
+        for latest, release, version, newest, newest_release in (
+            ("1.2.0-SNAPSHOT", "1.1.0", "1.1.1", "1.2.0-SNAPSHOT", "1.1.1"),
+            ("1.2.0", "1.2.0", "1.1.1", "1.2.0", "1.2.0"),
+            ("1.2.0-SNAPSHOT", "1.1.1", "1.2.0", "1.2.0", "1.2.0"),
+            ("1.9.0", "1.9.0", "1.10.0", "1.10.0", "1.10.0"),
+        ):
+            merged = check.merged_metadata(held(latest, release), held(latest, release), version).decode()
+            self.assertIn(f"<version>{version}</version>", merged)
+            self.assertIn(f"<latest>{newest}</latest>", merged)
+            self.assertIn(f"<release>{newest_release}</release>", merged)
+
     def test_the_file_moves_past_a_release_and_a_released_number_has_no_snapshot(self):
         properties = self.write(os.path.join(self.directory, "gradle.properties"), "a=b\nversion=1.2.0-SNAPSHOT\n")
         self.assert_passes("next_version", properties, "1.1.3")
