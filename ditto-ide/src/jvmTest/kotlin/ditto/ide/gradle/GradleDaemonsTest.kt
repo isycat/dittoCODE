@@ -1,62 +1,127 @@
 package ditto.ide.gradle
 
+import ditto.ide.CodeDocument
+import ditto.ide.CodeDocuments
+import ditto.ide.CodeHost
+import ditto.ide.CodeLog
+import ditto.ide.ProjectFindState
+import toolkit.files.FilePath
+import toolkit.files.filePath
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Alone: stopping the daemons stops every daemon this process started, those of a Gradle test running beside it too. */
+/**
+ * The Gradle daemons the IDE's reads start, beside the person's. Alone: stopping the daemons stops every daemon this
+ * process started, those of a Gradle test running beside it too.
+ */
 @org.junit.jupiter.api.parallel.Isolated
 class GradleDaemonsTest {
+    private val dir = Files.createTempDirectory("ditto-gradle-daemons").toRealPath()
+    private val persons = ArrayList<ProcessHandle>()
+
+    @org.junit.jupiter.api.AfterEach
+    fun cleanUp() {
+        GradleBuilds.reads = false
+        GradleBuilds.stopDaemons()
+        persons.forEach { it.destroy() }
+        dir.toFile().deleteRecursively()
+    }
+
+    /** A build that says which daemon configured it last. Idle expiry must outlast the test: an idle exit would pass for a stop. */
+    private fun build(): Path = dir.resolve("game").also { root ->
+        val wrapper = Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText()
+        root.resolve("gradle/wrapper").createDirectories().resolve("gradle-wrapper.properties").writeText(wrapper)
+        root.resolve("gradle.properties").writeText("org.gradle.daemon.idletimeout=120000\norg.gradle.jvmargs=-Xmx256m\n")
+        root.resolve("settings.gradle.kts").writeText("rootProject.name = \"game\"\njava.io.File(settingsDir, \"daemon.pid\").writeText(ProcessHandle.current().pid().toString())\n")
+        root.resolve("build.gradle.kts").writeText("tasks.register(\"slow\") { doLast { file(\"slow.begun\").writeText(\"\"); Thread.sleep(4_000) } }\n")
+    }
+
+    private fun daemonOf(root: Path): ProcessHandle = ProcessHandle.of(root.resolve("daemon.pid").toFile().readText().trim().toLong()).orElseThrow()
+
+    private fun read(root: Path): ProcessHandle {
+        GradleSync.read(root, org.gradle.tooling.GradleConnector.newCancellationTokenSource())
+        return daemonOf(root)
+    }
+
+    /** Runs [task] of [root] from a terminal: the repository's own wrapper, in a process of its own. */
+    private fun terminal(root: Path, task: String): Process {
+        val repository = Path.of(System.getProperty("user.dir")).parent
+        val gradlew = repository.resolve(if (System.getProperty("os.name").startsWith("Windows")) "gradlew.bat" else "gradlew").toString()
+        return ProcessBuilder(gradlew, "-q", "-p", root.toString(), task).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+    }
+
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.nanoTime() + 30_000_000_000L
+        while (!done()) {
+            assertTrue(System.nanoTime() < end, what)
+            Thread.sleep(100)
+        }
+    }
+
     /**
-     * The daemon a read started stops as the IDE ends ([GradleBuilds.stopDaemons]); one the person started (here a
-     * build run from a terminal, its daemon with another heap than the read's build asks for, which a read would
-     * otherwise use) keeps running.
+     * A terminal's build of the same project, asking for the same Java and heap, is never given the daemon a read started,
+     * idle beside it, nor a read the terminal's: so stopping the reads' daemon ([GradleBuilds.stopDaemons]) leaves the
+     * terminal's running, in the middle of a build too. A read after starts a daemon again, which stops as before.
      */
     @Test
-    fun theDaemonsTheReadsStartedStopAsTheIdeEndsAndThePersonsKeepRunning() {
-        val dir = Files.createTempDirectory("ditto-gradle-daemons")
-        val wrapper = java.nio.file.Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText()
-        fun build(name: String, options: String): java.nio.file.Path = dir.resolve(name).also { root ->
-            root.resolve("gradle/wrapper").createDirectories().resolve("gradle-wrapper.properties").writeText(wrapper)
-            // Idle expiry must outlast the other build and both stop assertions. Otherwise an idle exit can
-            // impersonate an IDE stop or kill the terminal daemon before we check that it survived.
-            root.resolve("gradle.properties").writeText("org.gradle.daemon.idletimeout=120000\norg.gradle.jvmargs=$options\n")
-            root.resolve("settings.gradle.kts").writeText("rootProject.name = \"$name\"\njava.io.File(settingsDir, \"daemon.pid\").writeText(ProcessHandle.current().pid().toString())\n")
-        }
-        fun daemonOf(root: java.nio.file.Path): ProcessHandle = ProcessHandle.of(root.resolve("daemon.pid").toFile().readText().trim().toLong()).orElseThrow()
-        val persons = build("persons", "-Xmx320m")
-        val ides = build("ides", "-Xmx256m")
-        var person: ProcessHandle? = null
-        try {
-            // Started from a terminal: the repository's own wrapper, in a process of its own (the Tooling API stops
-            // every daemon its own process started).
-            val repository = java.nio.file.Path.of(System.getProperty("user.dir")).parent
-            val gradlew = repository.resolve(if (System.getProperty("os.name").startsWith("Windows")) "gradlew.bat" else "gradlew").toString()
-            val terminal = ProcessBuilder(gradlew, "-q", "-p", persons.toString(), "help").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
-            assertEquals(0, terminal.waitFor(), "the person's build ran")
-            person = daemonOf(persons)
-            GradleSync.read(ides, org.gradle.tooling.GradleConnector.newCancellationTokenSource())
-            val ide = daemonOf(ides)
-            assertTrue(ide.pid() != person.pid(), "the read started its own daemon")
-            GradleBuilds.stopDaemons()
-            val until = System.nanoTime() + 30_000_000_000L
-            while (ide.isAlive && System.nanoTime() < until) Thread.sleep(100)
-            assertTrue(!ide.isAlive, "the read's daemon stopped")
-            assertTrue(person.isAlive, "the person's daemon keeps running")
-            // A host that closed a project reads the next one: a read starts a daemon again, which stops as before.
-            GradleSync.read(ides, org.gradle.tooling.GradleConnector.newCancellationTokenSource())
-            val again = daemonOf(ides)
-            assertTrue(again.isAlive && again.pid() != ide.pid(), "a read after the stop starts a daemon again")
-            GradleBuilds.stopDaemons()
-            val until2 = System.nanoTime() + 30_000_000_000L
-            while (again.isAlive && System.nanoTime() < until2) Thread.sleep(100)
-            assertTrue(!again.isAlive, "it stops too")
-        } finally {
-            person?.destroy()
-            dir.toFile().deleteRecursively()
-        }
+    fun noOtherBuildIsGivenTheReadsDaemonWhichAloneStops() {
+        val root = build()
+        val ours = read(root)
+        assertEquals(0, terminal(root, "help").waitFor(), "the terminal's build ran")
+        val person = daemonOf(root).also(persons::add)
+        assertTrue(person.pid() != ours.pid(), "the terminal's build has a daemon of its own, the read's idle beside it")
+        assertEquals(ours.pid(), read(root).pid(), "a read uses the reads' daemon, the terminal's idle beside it")
+        val building = terminal(root, "slow")
+        until("the terminal's build is at work") { Files.exists(root.resolve("slow.begun")) }
+        assertEquals(person.pid(), daemonOf(root).pid())
+        GradleBuilds.stopDaemons()
+        until("the reads' daemon stopped") { !ours.isAlive }
+        assertEquals(0, building.waitFor(), "the terminal's build ended well")
+        assertTrue(person.isAlive, "the terminal's daemon keeps running")
+        val again = read(root)
+        assertTrue(again.isAlive && again.pid() != ours.pid() && again.pid() != person.pid(), "a read after the stop starts a daemon again")
+        GradleBuilds.stopDaemons()
+        until("it stops too") { !again.isAlive }
+    }
+
+    /** The reads' daemon stops as a host closes the last of its documents, without the host asking, and none is started after. */
+    @Test
+    fun theDaemonStopsAsTheLastDocumentsClose() {
+        val root = build()
+        fun documents() = CodeDocuments(object : CodeHost {
+            override val root: FilePath get() = dir.filePath
+            override val sourceDirectory: FilePath? get() = null
+            override val log: CodeLog = object : CodeLog {
+                override fun info(message: String) = Unit
+                override fun warning(message: String) = Unit
+                override fun error(message: String, failure: Throwable?) = Unit
+            }
+            override fun show(document: CodeDocument) = Unit
+            override val projectFind: ProjectFindState = ProjectFindState({ dir.filePath }, { emptyMap() }, { null })
+        })
+        val first = documents()
+        val second = documents()
+        GradleBuilds.reads = true
+        val code = root.resolve("src/Main.kt")
+        GradleBuilds.buildOf(code)
+        assertTrue(GradleBuilds.awaitIdle(300_000), "the build is read")
+        assertEquals(null, GradleBuilds.buildOf(code)?.failure)
+        val ours = daemonOf(root)
+        first.close()
+        first.close()
+        Thread.sleep(1_000)
+        assertTrue(ours.isAlive, "other documents are open")
+        val reads = GradleBuilds.syncs.get()
+        second.close()
+        until("the daemon stopped with the last documents") { !ours.isAlive }
+        // A build file changed with the project closed is nobody's to read.
+        root.resolve("build.gradle.kts").toFile().appendText("// changed\n")
+        GradleBuilds.checkNow()
+        assertEquals(reads, GradleBuilds.syncs.get(), "nothing is read after")
     }
 }

@@ -36,6 +36,9 @@ internal actual object LanguageServices {
 
     actual fun symbolsOf(root: FilePath): SymbolSource? = ProjectSymbols.of(root)
 
+    actual fun documentsOpened() = ditto.ide.gradle.GradleBuilds.documentsOpened()
+
+    actual fun documentsClosed() = ditto.ide.gradle.GradleBuilds.documentsClosed()
 
     actual fun learnProjectWords(root: FilePath) {
         toolkit.ui.spell.SpellChecking.learnProject(root.path, runCatching { KotlinColouring.classpath() }.getOrDefault(emptyList()))

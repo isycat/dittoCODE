@@ -63,6 +63,8 @@ internal actual object LanguageServices {
     actual fun dialectName(fileName: String): String? = null
     actual fun learnProjectWords(root: FilePath) = Unit
     actual fun symbolsOf(root: FilePath): SymbolSource? = null
+    actual fun documentsOpened() = Unit
+    actual fun documentsClosed() = Unit
 }
 
 internal actual fun openOutside(link: String): Boolean = false

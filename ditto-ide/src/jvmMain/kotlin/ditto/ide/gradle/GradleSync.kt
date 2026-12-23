@@ -12,8 +12,8 @@ import kotlin.io.path.isDirectory
  * Reads a build's [GradleModel] from Gradle through its Tooling API, as IntelliJ IDEA's Gradle import does: the IDE's
  * own model, given by an init script (each project's source sets, multiplatform ones with what they depend on, and each
  * compilation's classpath and the projects it uses, every configuration resolved leniently on its own) and the Kotlin DSL's
- * scripts model (each build script's classpath and imports). Gradle runs in its daemon, out of the IDE's process, with the
- * build's own Gradle (its wrapper's). Blocking: called on [GradleBuilds]' thread only.
+ * scripts model (each build script's classpath and imports). Gradle runs in a daemon of the IDE's own kind ([ownDaemon]),
+ * out of the IDE's process, with the build's own Gradle (its wrapper's). Blocking: called on [GradleBuilds]' thread only.
  */
 internal object GradleSync {
     /** A build's root and the Gradle it is read with (its wrapper's distribution, or the installation a terminal runs). */
@@ -27,10 +27,31 @@ internal object GradleSync {
     private val connections = java.util.concurrent.ConcurrentHashMap<Connected, Pair<GradleConnector, org.gradle.tooling.ProjectConnection>>()
 
     /**
-     * Stops the daemons the reads started, as the IDE ends: those a terminal (or another program) started, which a read
-     * only used, keep running. Any read still running is cancelled. Not from a shutdown hook: the Tooling API refuses then.
+     * The arguments that keep a run in a daemon no terminal's or other program's build is given, and that is given none
+     * of theirs: Gradle hands an idle daemon to any build that asks for one like it, whoever started it, and stopping it
+     * then stops their build. A daemon of low priority is unlike the ones they ask for, and leaves the processor to the
+     * person at work. Left idle, by a program that was killed too, it ends after [IDLE_MINUTES], not Gradle's three
+     * hours, unless the build of [root] says how long itself.
      */
-    fun stopDaemons() {
+    private fun ownDaemon(root: Path): List<String> =
+        listOf("-Dorg.gradle.priority=low") + if (names(root, "org.gradle.daemon.idletimeout")) emptyList() else listOf("-Dorg.gradle.daemon.idletimeout=${IDLE_MINUTES * 60_000}")
+
+    private const val IDLE_MINUTES = 10
+
+    /** Whether the `gradle.properties` Gradle reads for [root], the build's or the Gradle user home's, names [property]. */
+    private fun names(root: Path, property: String, environment: Map<String, String> = System.getenv()): Boolean {
+        val userHome = environment["GRADLE_USER_HOME"]?.let(::File) ?: File(System.getProperty("user.home"), ".gradle")
+        return listOf(root.resolve("gradle.properties").toFile(), File(userHome, "gradle.properties")).any { file ->
+            file.isFile && runCatching { java.util.Properties().apply { file.reader().use(::load) }.getProperty(property) }.getOrNull() != null
+        }
+    }
+
+    /**
+     * Stops the daemons the runs started, as the IDE ends, each once idle: a build someone gave it all the same (one that
+     * asks for low priority too) ends first. Any run of the IDE's is cancelled. Not from a shutdown hook: the Tooling API
+     * refuses then.
+     */
+    fun stopDaemons() = synchronized(connections) {
         for (key in connections.keys.toList()) connections.remove(key)?.let { (connector, _) -> runCatching { connector.disconnect() } }
     }
 
@@ -38,46 +59,51 @@ internal object GradleSync {
      * The connection [root] is run through: its Gradle, its own wrapper's (which the Tooling API takes by itself); else,
      * for a build inside another's directory (a buildSrc, an included build, an example), the wrapper of the nearest
      * directory above that has one, as the repository runs it; else the `gradle` on the PATH, as a terminal at it runs.
+     * Fails where the run is no longer [wanted], asked as no [stopDaemons] is at work: none starts a daemon after it.
      */
-    private fun connection(root: Path): org.gradle.tooling.ProjectConnection {
+    private fun connection(root: Path, wanted: () -> Boolean): org.gradle.tooling.ProjectConnection {
         val wrapper = wrapperAbove(root)
         val gradle: Any? = if (wrapper != null) wrapperDistribution(wrapper) else terminalGradle(root, toolkit.shell.PersonsEnvironment.of())
-        return connections.computeIfAbsent(Connected(root, gradle)) {
-            val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
-            if (wrapper != null) { if (wrapper != root && gradle is java.net.URI) connector.useDistribution(gradle) }
-            else if (gradle is File) connector.useInstallation(gradle)
-            connector to connector.connect()
-        }.second
+        return synchronized(connections) {
+            check(wanted()) { "The build is no longer open" }
+            connections.computeIfAbsent(Connected(root, gradle)) {
+                val connector = GradleConnector.newConnector().forProjectDirectory(root.toFile())
+                if (wrapper != null) { if (wrapper != root && gradle is java.net.URI) connector.useDistribution(gradle) }
+                else if (gradle is File) connector.useInstallation(gradle)
+                connector to connector.connect()
+            }.second
+        }
     }
 
     /** The Java [root] is run with, as [terminalJava] finds it: a buildSrc runs with the Java of the build around it. */
     private fun javaOf(root: Path): File? = terminalJava(if (GradleBuilds.isBuildSrc(root)) root.parent else root)
 
     /**
-     * Runs [tasks] of [root] (paths, `:project:task`), as `./gradlew <tasks>` in a terminal at it runs them, in a Gradle
-     * daemon of low priority (`org.gradle.priority`: a daemon of its own) on half the processors, as the person works
-     * meanwhile; one task failing leaves the others run. [cancel] stops it. Throws where Gradle fails.
+     * Runs [tasks] of [root] (paths, `:project:task`), as `./gradlew <tasks>` in a terminal at it runs them, in the
+     * daemon the reads run in ([ownDaemon]), on half the processors, as the person works meanwhile; one task failing
+     * leaves the others run. [cancel] stops it. Throws where Gradle fails, or the run is not [wanted] as it begins.
      */
-    fun make(root: Path, tasks: List<String>, cancel: CancellationTokenSource) {
+    fun make(root: Path, tasks: List<String>, cancel: CancellationTokenSource, wanted: () -> Boolean = { true }) {
         val output = ByteArrayOutputStream()
         val java = javaOf(root)
         val workers = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
         try {
-            connection(root).newBuild().forTasks(*tasks.toTypedArray())
+            connection(root, wanted).newBuild().forTasks(*tasks.toTypedArray())
                 .withCancellationToken(cancel.token())
                 .apply { if (java != null) setJavaHome(java) }
                 .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
                 .setStandardOutput(output).setStandardError(output)
-                .withArguments("-Dorg.gradle.priority=low", "--max-workers=$workers", "--continue")
+                .withArguments(ownDaemon(root) + listOf("--max-workers=$workers", "--continue"))
                 .run()
         } catch (failure: Exception) {
             throw GradleFailure(failure, output)
         }
     }
 
-    /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails. */
-    fun read(root: Path, cancel: CancellationTokenSource): GradleModel {
-        val connection = connection(root)
+    /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails, or the read is not [wanted] as it begins. */
+    fun read(root: Path, cancel: CancellationTokenSource, wanted: () -> Boolean = { true }): GradleModel {
+        val connection = connection(root, wanted)
+        val own = ownDaemon(root)
         val output = ByteArrayOutputStream()
         val java = javaOf(root)
         fun <T> model(type: Class<T>, vararg arguments: String): T = connection.model(type)
@@ -86,7 +112,7 @@ internal object GradleSync {
             // Gradle runs as from a terminal at the project, with nothing of the IDE's launcher.
             .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
             .setStandardOutput(output).setStandardError(output)
-            .withArguments(*arguments)
+            .withArguments(own + arguments)
             .get()
         // One Gradle run: the IDE's own model, asked of each project (its source sets, multiplatform ones too, each
         // configuration resolved alone), the builds the build includes, and the classpath of every script, as the
@@ -96,7 +122,7 @@ internal object GradleSync {
                 .apply { if (java != null) setJavaHome(java) }
                 .setEnvironmentVariables(toolkit.shell.PersonsEnvironment.of())
                 .setStandardOutput(output).setStandardError(output)
-                .withArguments("--init-script", initScript(root).path)
+                .withArguments(own + listOf("--init-script", initScript(root).path))
                 .run()
         }
         val read = ide.getOrElse { failure ->
@@ -154,10 +180,7 @@ internal object GradleSync {
      * not accept: a library made for a newer Java fails to resolve on an older one.
      */
     internal fun terminalJava(root: Path, environment: Map<String, String> = System.getenv()): File? {
-        val userHome = environment["GRADLE_USER_HOME"]?.let(::File) ?: File(System.getProperty("user.home"), ".gradle")
-        val named = listOf(root.resolve("gradle.properties").toFile(), File(userHome, "gradle.properties")).any { file ->
-            file.isFile && runCatching { java.util.Properties().apply { file.reader().use(::load) }.getProperty("org.gradle.java.home") }.getOrNull() != null
-        }
+        val named = names(root, "org.gradle.java.home", environment)
         // A build naming the Java its daemon runs on (`gradle/gradle-daemon-jvm.properties`) has Gradle choose it.
         if (named || root.resolve("gradle").resolve("gradle-daemon-jvm.properties").toFile().isFile) return null
         environment["JAVA_HOME"]?.takeIf { it.isNotBlank() }?.let { home -> File(home).takeIf { it.isDirectory } }?.let { return it }
