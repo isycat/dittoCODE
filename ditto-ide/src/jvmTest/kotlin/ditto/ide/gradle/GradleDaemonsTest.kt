@@ -9,6 +9,7 @@ import toolkit.files.FilePath
 import toolkit.files.filePath
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 import kotlin.test.Test
@@ -93,19 +94,8 @@ class GradleDaemonsTest {
     @Test
     fun theDaemonStopsAsTheLastDocumentsClose() {
         val root = build()
-        fun documents() = CodeDocuments(object : CodeHost {
-            override val root: FilePath get() = dir.filePath
-            override val sourceDirectory: FilePath? get() = null
-            override val log: CodeLog = object : CodeLog {
-                override fun info(message: String) = Unit
-                override fun warning(message: String) = Unit
-                override fun error(message: String, failure: Throwable?) = Unit
-            }
-            override fun show(document: CodeDocument) = Unit
-            override val projectFind: ProjectFindState = ProjectFindState({ dir.filePath }, { emptyMap() }, { null })
-        })
-        val first = documents()
-        val second = documents()
+        val first = documents(dir)
+        val second = documents(dir)
         GradleBuilds.reads = true
         val code = root.resolve("src/Main.kt")
         GradleBuilds.buildOf(code)
@@ -123,5 +113,63 @@ class GradleDaemonsTest {
         root.resolve("build.gradle.kts").toFile().appendText("// changed\n")
         GradleBuilds.checkNow()
         assertEquals(reads, GradleBuilds.syncs.get(), "nothing is read after")
+    }
+
+    /**
+     * A program that closes its documents and ends at once, in a process of its own: its daemon ends, though nobody is left
+     * to wait for it, and the terminal's daemon of the same project keeps running.
+     */
+    @Test
+    fun theDaemonEndsWithItsProgramAndTheTerminalsStays() {
+        val root = build()
+        assertEquals(0, terminal(root, "help").waitFor(), "the terminal's build ran")
+        val person = daemonOf(root).also(persons::add)
+        // In a file: the class path is longer than a command line may be on Windows.
+        val arguments = dir.resolve("arguments").also { file ->
+            fun quoted(text: String) = "\"" + text.replace("\\", "\\\\") + "\""
+            file.writeText(listOf("-cp", quoted(System.getProperty("java.class.path")), ReadingProgram::class.java.name, quoted(root.toString())).joinToString("\n"))
+        }
+        val output = dir.resolve("program.txt").toFile()
+        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val program = ProcessBuilder(java, "@$arguments").redirectErrorStream(true).redirectOutput(output).start()
+        assertTrue(program.waitFor(300, TimeUnit.SECONDS), "the program ended")
+        assertEquals(0, program.exitValue(), output.readText())
+        val ours = root.resolve("ours.pid").toFile().readText().toLong()
+        assertTrue(ours != person.pid(), "the program's daemon is its own")
+        until("the program's daemon ended with it") { !ProcessHandle.of(ours).map { it.isAlive }.orElse(false) }
+        assertTrue(person.isAlive, "the terminal's daemon keeps running")
+        assertEquals(0, terminal(root, "help").waitFor(), "and builds")
+        assertEquals(person.pid(), daemonOf(root).pid(), "in the same daemon")
+    }
+}
+
+private fun documents(dir: Path) = CodeDocuments(object : CodeHost {
+    override val root: FilePath get() = dir.filePath
+    override val sourceDirectory: FilePath? get() = null
+    override val log: CodeLog = object : CodeLog {
+        override fun info(message: String) = Unit
+        override fun warning(message: String) = Unit
+        override fun error(message: String, failure: Throwable?) = Unit
+    }
+    override fun show(document: CodeDocument) = Unit
+    override val projectFind: ProjectFindState = ProjectFindState({ dir.filePath }, { emptyMap() }, { null })
+})
+
+/** A program that has a build read as it shows a file of it, notes the daemon's process, closes its documents and ends at once. */
+internal object ReadingProgram {
+    @JvmStatic
+    fun main(arguments: Array<String>) {
+        val root = Path.of(arguments.single())
+        val documents = documents(root)
+        GradleBuilds.reads = true
+        val code = root.resolve("src/Main.kt")
+        GradleBuilds.buildOf(code)
+        check(GradleBuilds.awaitIdle(240_000)) { "the build is not read" }
+        GradleBuilds.buildOf(code)?.failure?.let { error("the build is not read: $it") }
+        val pid = root.resolve("daemon.pid").toFile().readText().trim()
+        check(ProcessHandle.of(pid.toLong()).orElseThrow().isAlive)
+        root.resolve("ours.pid").writeText(pid)
+        documents.close()
+        kotlin.system.exitProcess(0)
     }
 }
