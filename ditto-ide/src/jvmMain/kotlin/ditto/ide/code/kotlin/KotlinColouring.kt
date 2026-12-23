@@ -57,6 +57,24 @@ object KotlinColouring {
     @Volatile
     var hostUnderBuild = false
 
+    /**
+     * The compiler arguments, as `kotlinc` takes them, the host compiles [file][Path] with where it compiles it itself, so
+     * the file is analysed in the same Kotlin (`-language-version`, `-api-version`): none by default. They come after the
+     * arguments its build gives, if any, so they win over the same ones there. Not asked for a Gradle build script, which
+     * Gradle compiles. Asked at each analysis, on any thread, so it answers from what it knows already. A host whose
+     * answer changes says so ([hostArgumentsChanged]).
+     */
+    @Volatile
+    var hostArguments: (file: Path) -> List<String> = { emptyList() }
+
+    /** Analyses each open file again whose [hostArguments] differ from those its last analysis was made with. On any thread. */
+    fun hostArgumentsChanged() {
+        executor.execute { beyond.clear() }
+        ditto.ide.gradle.GradleBuilds.revision++
+    }
+
+    private fun hostArgumentsOf(file: Path): List<String> = if (ditto.ide.gradle.GradleBuilds.scriptOf(file) != null) emptyList() else hostArguments(file)
+
     /** What a file is analysed against: its libraries, and for a Gradle build script, the Kotlin DSL's imports. */
     private data class Environment(
         val classpath: List<java.io.File>, val gradleScripts: List<String>? = null, val multiplatform: Boolean = false, val javaSources: List<java.io.File> = emptyList(),
@@ -67,7 +85,7 @@ object KotlinColouring {
         val platform: ditto.ide.gradle.GradleModel.Platform = ditto.ide.gradle.GradleModel.Platform.JVM,
         /** The opt-in requirements the code is compiled with. */
         val optIns: List<String> = emptyList(),
-        /** The compiler arguments the code is compiled with ([ditto.ide.gradle.GradleModel.SourceSet.arguments]). */
+        /** The compiler arguments the code is compiled with: its build's ([ditto.ide.gradle.GradleModel.SourceSet.arguments]), then the host's ([hostArguments]). */
         val arguments: List<String> = emptyList(),
         /** How many times its build made the files of [classpath] its tasks make (GradleBuilds.madeFor): read again after each. */
         val made: Long = 0,
@@ -112,7 +130,7 @@ object KotlinColouring {
         // The plugins it is compiled with, and those that give declarations to the classes of the modules it is read with.
         val with = model?.sourceSets.orEmpty().associateBy { it.id }.let { sets -> (set?.sees.orEmpty() + set?.friends.orEmpty()).mapNotNull(sets::get) } + dependents
         val plugins = (set?.compilerPlugins.orEmpty() + with.flatMap { CompilerPlugins.declaring(it.compilerPlugins) }).distinct()
-        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = plugins, platform = platform, optIns = set?.optIns.orEmpty(), arguments = set?.arguments.orEmpty(), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0, scripts = platform.jvm && ScriptTemplates.isScript(file.fileName.toString()))
+        return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = plugins, platform = platform, optIns = set?.optIns.orEmpty(), arguments = set?.arguments.orEmpty() + hostArgumentsOf(file), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0, scripts = platform.jvm && ScriptTemplates.isScript(file.fileName.toString()))
     }
 
     /**
@@ -272,6 +290,8 @@ object KotlinColouring {
         val lines: List<IntArray?>, val problems: List<Problem>, val hints: List<KotlinParameterHints.Hint> = emptyList(),
         /** What was read of the file's build as it was analysed ([ditto.ide.gradle.GradleBuilds.readOf]). */
         val read: Pair<ditto.ide.gradle.GradleModel?, String?>? = null,
+        /** The arguments the host gave for it ([hostArguments]). */
+        val hostArguments: List<String> = emptyList(),
     )
 
     /**
@@ -343,8 +363,11 @@ object KotlinColouring {
     var lastMillis = 0L
         private set
 
-    /** Each document followed ([KotlinAnalyses]): its file, and what was read of its build as its last analysis was made. */
-    private class Followed(val file: Path, @Volatile var read: java.util.Optional<Pair<ditto.ide.gradle.GradleModel?, String?>>? = null)
+    /** Each document followed ([KotlinAnalyses]): its file, and what was read of its build and the host's arguments as its last analysis was made. */
+    private class Followed(
+        val file: Path, @Volatile var read: java.util.Optional<Pair<ditto.ide.gradle.GradleModel?, String?>>? = null,
+        @Volatile var hostArguments: List<String> = emptyList(),
+    )
 
     // The documents followed, by their id; the environments are freed [RELEASE_SECONDS] after the last is forgotten.
     private val documents = java.util.concurrent.ConcurrentHashMap<Long, Followed>()
@@ -363,7 +386,10 @@ object KotlinColouring {
         // Queued behind it at its turn, this is run once it is done, or was cancelled before it began.
         waitsIn(colouringWaits) { executor.execute { colourings.decrementAndGet() } }
         val colouring = withContext(dispatcher) { colour(document, file, text, sourceDirectory, open, stop = { !isActive }) }
-        documents[document]?.read = java.util.Optional.ofNullable(colouring.read)
+        documents[document]?.let {
+            it.hostArguments = colouring.hostArguments
+            it.read = java.util.Optional.ofNullable(colouring.read)
+        }
         return KotlinAnalysed(
             KotlinLines(colouring.lines),
             colouring.problems.map { KotlinProblem(it.start, it.end, it.error, it.message, it.key) },
@@ -383,11 +409,12 @@ object KotlinColouring {
         return withContext(kotlinx.coroutines.Dispatchers.IO) { storedNow(target, text) }
     }
 
-    /** Whether what is read of document [document]'s build now differs from what its last analysis was made with. */
+    /** Whether what is read of document [document]'s build now, or the host's arguments for it, differ from what its last analysis was made with. */
     suspend fun buildChanged(document: Long): Boolean {
         val followed = documents[document] ?: return true
-        val read = withContext(kotlinx.coroutines.Dispatchers.IO) { ditto.ide.gradle.GradleBuilds.readOf(followed.file) }
-        return followed.read != java.util.Optional.ofNullable(read)
+        return withContext(kotlinx.coroutines.Dispatchers.IO) {
+            followed.read != java.util.Optional.ofNullable(ditto.ide.gradle.GradleBuilds.readOf(followed.file)) || followed.hostArguments != hostArgumentsOf(followed.file)
+        }
     }
 
     /** Returns once any build was read anew after [revision]: the revision read then. */
@@ -1439,6 +1466,8 @@ object KotlinColouring {
         release?.cancel(false)
         val target = file.toAbsolutePath().normalize()
         val read = ditto.ide.gradle.GradleBuilds.readOf(target)
+        // Before the analysis asks for them: a change in between is noticed as one.
+        val given = hostArgumentsOf(target)
         val (sources, sourcePaths) = moduleSources(target, sourceDirectory, open)
         val environment = libraries(target, sources)
         val analysis = analysisFor(environment)
@@ -1461,7 +1490,7 @@ object KotlinColouring {
             val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
             keep(target, text) { kept -> KotlinStored(KotlinLines(calm), hints.map { KotlinHint(it.offset, it.text) }, kept?.counts) }
         }
-        return Colouring(lines, problems, hints, read)
+        return Colouring(lines, problems, hints, read, given)
     }
 
     /** What is kept of [target] as [text]; null where nothing is of that text. On any thread. */

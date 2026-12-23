@@ -1074,16 +1074,20 @@ class KotlinAnalysis(
         return files.map { byFile[it].orEmpty() }
     }
 
-    /** [arguments] without a language or API version later than this compiler's own: code of a later Kotlin is read as the latest it knows. */
+    /**
+     * [arguments] with the last language and API version they name, as `kotlinc` reads them, without one later than this
+     * compiler's own: code of a later Kotlin is read as the latest it knows.
+     */
     private fun read(arguments: List<String>): List<String> {
         val out = ArrayList<String>()
+        val versions = LinkedHashMap<String, String>()
         var i = 0
         while (i < arguments.size) {
             val argument = arguments[i++]
             if (argument != "-language-version" && argument != "-api-version") { out += argument; continue }
-            val version = arguments.getOrNull(i++) ?: break
-            if (LanguageVersion.fromVersionString(version)?.isStable == true) { out += argument; out += version }
+            versions[argument] = arguments.getOrNull(i++) ?: break
         }
+        for ((argument, version) in versions) if (LanguageVersion.fromVersionString(version)?.isStable == true) { out += argument; out += version }
         return out
     }
 
