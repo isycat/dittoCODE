@@ -40,6 +40,30 @@ class StartThemesTest {
     }
 
     @Test
+    fun aLanguageNamedAheadIsColouredInItsFirstFileUnderEachThemeChosen() {
+        CodeThemes.ensureLoaded()
+        CodeThemes.settle()
+        val was = CodeThemes.currentId
+        val named = Language.forFile("a.yaml")
+        CodeThemes.readyAhead(listOf(named))
+        settleAhead()
+        try {
+            CodeThemes.choose(CodeThemes.choices().first { it.id == "ditto:one-dark-pro" })
+            settleAhead()
+            val first = editor("a.yaml", "a: 1 # one\n")
+            first.colourFor(CodeThemes.current)
+            assertFalse(first.standingIn, "the first file shows coloured at once")
+            first.close()
+        } finally {
+            CodeThemes.choose(assertNotNull(CodeThemes.choices().firstOrNull { it.id == was }))
+            settleAhead()
+        }
+    }
+
+    /** Waits for the languages named ahead too: each is a task that adds the next. */
+    private fun settleAhead() = repeat(4) { CodeThemes.settle() }
+
+    @Test
     fun theThemeListIsWholeOnceShown() {
         CodeThemes.ensureLoaded()
         // Asked for while the theme kept is still being read.

@@ -226,6 +226,10 @@ from the archive and 12,690 from jars.
 - 12-23 (CODE-26): a start makes ready only the languages it shows and lists no other program's themes. Processor time
   of a start on a JSON file, Linux, medians of 3: the JVM program 4.6 s to 2.5 s; the native one 1.8 s to 1.5 s (its
   "before" a build some hours older). Not measured on Windows or macOS.
+- 12-23 (CODE-29): a language's first file shows plain until the language is ready. The native program's start, Linux, 4
+  cores, one run each: 0.03 to 0.15 s after its text shows (JSON, Rust, Kotlin, YAML, CSS). A program that knows what its
+  person opens names those languages with `CodeThemes.readyAhead`; each costs its making ready at every start.
+  dittoCODE names none, as it can't know the next file's language.
 - Start to analysed is mostly the JVM compiling the Kotlin compiler as it runs: 28 to 50 s of processor time in a first
   analysis of 7 to 14 s. On 4 cores in the cloud (12-22), a file never opened, the JVM part alone: a small module's
   file 9.6 s to 7.6 s with its module's files read side by side and the class cache trained on a large file (both with
