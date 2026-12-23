@@ -370,7 +370,7 @@ class KotlinAnalysis(
     private fun jvmLibraries(configuration: CompilerConfiguration, roots: JvmClasspath): Libraries {
         librarySessions++
         val list = JvmFrontendPipelinePhase.createLibraryListForJvm(MODULE, configuration, emptyList())
-        val session = FirJvmSessionFactory.createLibrarySession(
+        val session = SharedLibraries.session(
             sharedLibrarySession, list.moduleDataProvider, extensionRegistrars, configuration.languageVersionSettings,
             jvmContext(configuration, roots),
         )
