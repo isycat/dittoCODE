@@ -22,11 +22,54 @@ internal object MarkdownTableFormat {
         val multiColumnHyphenLine = "(?:\\|? *:?-+:? *\\|)" + "(?: *:?-+:? *\\|)*" + "(?: *:?-+:? *\\|?)"
         val singleColumnHyphenLine = "(?:\\| *:?-+:? *\\|)"
         val hyphenLine = "[ \\t]*(?:$multiColumnHyphenLine|$singleColumnHyphenLine)[ \\t]*"
-        Regex("$contentLine$lineBreak$hyphenLine(?:$lineBreak$contentLine)*")
+        Regex("$contentLine$lineBreak$hyphenLine")
     }
 
-    // A row: at a line's start (as JavaScript's multiline `^` and `$` take one), past its white space, to its end.
-    private val ROW = Regex("(?<![^\\n\\r\\u2028\\u2029])$SPACE*($NOT_SPACE$ANY*)(?![^\\n\\r\\u2028\\u2029])")
+    private const val LINE_ENDS = "\n\r\u2028\u2029"
+
+    /**
+     * Where each table of [text] stands: its two first lines as [TABLE] takes them, then each line with a pipe. Only
+     * lines with a pipe that a line starting as a delimiter row follows are asked, and only from their start: searched for
+     * in the whole text, the pattern reads each line to its end from each of its characters.
+     */
+    internal fun tables(text: String): List<IntRange> {
+        fun lineEnd(from: Int): Int = text.indexOfAny(charArrayOf('\n', '\r', '\u2028', '\u2029'), from).let { if (it < 0) text.length else it }
+        // Past the line break at [at], or -1 where none is.
+        fun pastBreak(at: Int): Int = if (text.startsWith("\n", at)) at + 1 else if (text.startsWith("\r\n", at)) at + 2 else -1
+        fun piped(from: Int, to: Int): Boolean = text.indexOf('|', from).let { it in from until to }
+        val out = ArrayList<IntRange>()
+        var at = 0
+        // The pipe at or after [at], looked for again only once passed.
+        var pipe = text.indexOf('|')
+        while (pipe >= 0) {
+            val end = lineEnd(at)
+            val next = pastBreak(end)
+            val candidate = pipe < end && next >= 0 && run {
+                var i = next
+                while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
+                i < text.length && (text[i] == '|' || text[i] == '-' || text[i] == ':')
+            }
+            val head = if (candidate) TABLE.matchAt(text, at) else null
+            if (head == null) {
+                at = end + 1
+            } else {
+                var last = head.range.last + 1
+                while (true) {
+                    val row = pastBreak(last)
+                    if (row < 0) break
+                    val rowEnd = lineEnd(row)
+                    if (!piped(row, rowEnd)) break
+                    last = rowEnd
+                }
+                out += at until last
+                at = last
+            }
+            if (at > text.length) break
+            if (pipe < at) pipe = text.indexOf('|', at)
+        }
+        return out
+    }
+
     private val INDENT = Regex("^($SPACE*)$NOT_SPACE")
     private val DOUBLE_WIDTH = Regex("[\\u3000-\\u9fff\\uac00-\\ud7af\\uff01-\\uff60]")
 
@@ -36,9 +79,9 @@ internal object MarkdownTableFormat {
         val eol = if ("\r\n" in text) "\r\n" else "\n"
         val out = StringBuilder(text.length + text.length / 8)
         var at = 0
-        for (table in TABLE.findAll(text)) {
-            out.append(text, at, table.range.first).append(formatTable(table.value, eol))
-            at = table.range.last + 1
+        for (table in tables(text)) {
+            out.append(text, at, table.first).append(formatTable(text.substring(table), eol))
+            at = table.last + 1
         }
         out.append(text, at, text.length).toString()
     }
@@ -50,7 +93,8 @@ internal object MarkdownTableFormat {
         val delimiterRow = 1
         // The first line's indent, kept as so many spaces (tableFormatter.normalizeIndentation is off).
         val indentation = " ".repeat(INDENT.find(text)?.groupValues?.get(1)?.length ?: 0)
-        val rows = ROW.findAll(text).map { jsTrim(it.groupValues[1]) }.toList()
+        // The lines, as JavaScript's multiline `^` and `$` take them, that are not white space alone.
+        val rows = text.split(*LINE_ENDS.toCharArray()).map(::jsTrim).filter { it.isNotEmpty() }
         // Each column's width, as JavaScript holds it: null where none was counted (undefined), NAN where a width was
         // taken from one that was not (Math.max(undefined, 5)).
         val widths = ArrayList<Int?>()

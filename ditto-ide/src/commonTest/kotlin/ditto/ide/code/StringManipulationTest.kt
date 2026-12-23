@@ -6,6 +6,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 /**
  * Each family of string manipulation, on texts with several selections: written with `‸` for each caret and `«` `»`
@@ -143,6 +145,46 @@ class StringManipulationTest {
         check("decrement-numbers", "v = ‸0", "v = ‸-1")
         check("increment-numbers", "«99999999999999999999»", "«100000000000000000000»")
         assertFalse(StringManipulation.command("increment-numbers")!!.applies(editor("no ‸number")))
+    }
+
+    /** The number at each caret, against the pattern that says what a number is. */
+    @Test
+    fun theNumberAtTheCaretIsThePatterns() {
+        val pattern = Regex("""(?<![\p{L}\p{N}_])-?\d+|\d+""")
+        val pieces = listOf("-", "-", "1", "07", "9", " ", "a", "_", "é", "²", ".")
+        val random = Random(32)
+        repeat(3000) {
+            val line = List(random.nextInt(1, 8)) { pieces.random(random) }.joinToString("")
+            val all = pattern.findAll(line).toList()
+            for (column in 0..line.length) {
+                val editor = CodeEditor(line, Language.PLAIN).also { it.select(listOf(Selection(Place(0, column)))) }
+                val number = all.firstOrNull { column >= it.range.first && column <= it.range.last + 1 }
+                val command = StringManipulation.command("increment-numbers")!!
+                assertEquals(number != null, command.applies(editor), "$line at $column")
+                if (number == null) continue
+                command.run(editor)
+                val text = editor.buffer.line(0)
+                assertEquals(line.substring(0, number.range.first), text.take(number.range.first), "$line at $column")
+                assertEquals((number.value.toInt() + 1), text.substring(number.range.first, text.length - (line.length - number.range.last - 1)).toInt(), "$line at $column")
+            }
+        }
+    }
+
+    /** Every key asks whether the number commands apply: in a line of 200,000 characters that took minutes natively. */
+    @Test
+    fun aVeryLongLineIsNotSearchedForTheNumberAtTheCaret() {
+        val editor = CodeEditor("word ".repeat(40_000) + "41", Language.PLAIN)
+        val command = StringManipulation.command("increment-numbers")!!
+        val took = measureTime {
+            editor.select(listOf(Selection(Place(0, 100_000))))
+            repeat(100) { assertFalse(command.applies(editor)) }
+            editor.select(listOf(Selection(Place(0, 200_002))))
+            assertTrue(command.run(editor))
+            editor.select(listOf(Selection(Place(0, 0), Place(0, 200_002))))
+            assertTrue(command.run(editor))
+        }
+        assertTrue(editor.buffer.line(0).endsWith(" 43"))
+        assertTrue(took < 5.seconds, "took $took")
     }
 
     @Test

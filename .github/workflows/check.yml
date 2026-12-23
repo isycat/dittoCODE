@@ -69,6 +69,11 @@ jobs:
                   fi
                   ./gradlew ${{ inputs.tasks }} -Pditto.system=${{ inputs.system }} --continue
 
+            # The JVM's library among them, as Publish takes it from the same task.
+            - name: The Linux program and its libraries load on every Linux it is for
+              if: inputs.system == 'linux' && inputs.part == 'package'
+              run: python3 scripts/glibc-check.py ditto-ide-app/build/native-image ditto-ide-app/build/package-native
+
             # What a person installs: this commit's program for Windows, to take once the whole run has passed.
             - name: The Windows program's commit and SHA-256
               if: inputs.system == 'windows' && inputs.part == 'package'

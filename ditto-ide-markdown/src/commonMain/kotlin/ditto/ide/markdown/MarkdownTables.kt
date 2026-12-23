@@ -22,14 +22,38 @@ import toolkit.text.loc
 object MarkdownTables {
     enum class Key { NEXT, PREVIOUS, DOWN }
 
-    private val DELIMITER = Regex("""^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$""")
+    private val DELIMITER_CELL = Regex(""":?-+:?""")
 
-    // What holds a table in a quote or a list item, before the row itself: quote marks, and the item's marker before its header.
-    private val QUOTES = Regex("""^[ \t]*(?:>[ \t]*)*""")
-    private val MARKERS = Regex("""^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))[ \t]*)*""")
-
-    /** How much of [line] comes before its row; a table's [header] may stand after a list item's marker. */
-    private fun outside(line: String, header: Boolean = false): Int = (if (header) MARKERS else QUOTES).find(line)?.value?.length ?: 0
+    /**
+     * How much of [line] comes before its row, where a quote or a list item holds the table: quote marks, and before a
+     * table's [header] a list item's marker with white space after it. Read by hand, as is a delimiter row: a pattern
+     * that repeats a group goes a call deeper for each, and thousands of them end a native program.
+     */
+    internal fun outside(line: String, header: Boolean = false): Int {
+        fun blank(from: Int): Int {
+            var i = from
+            while (i < line.length && (line[i] == ' ' || line[i] == '\t')) i++
+            return i
+        }
+        var at = blank(0)
+        while (at < line.length) {
+            var end = at
+            when {
+                line[at] == '>' -> { at = blank(at + 1); continue }
+                !header -> return at
+                line[at] == '-' || line[at] == '*' || line[at] == '+' -> end++
+                else -> {
+                    while (end < line.length && line[end] in '0'..'9') end++
+                    if (end - at !in 1..9 || end >= line.length || line[end] != '.' && line[end] != ')') return at
+                    end++
+                }
+            }
+            val next = blank(end)
+            if (next == end) return at
+            at = next
+        }
+        return at
+    }
 
     /** Whether [line] has a pipe between two cells at [at]: one after a backslash is a cell's text. */
     private fun wall(line: String, at: Int): Boolean = line[at] == '|' && (at == 0 || line[at - 1] != '\\')
@@ -75,7 +99,14 @@ object MarkdownTables {
         return header..last
     }
 
-    private fun delimits(line: String): Boolean = line.substring(outside(line)).let { it.contains('-') && DELIMITER.matches(it) }
+    private fun delimits(line: String): Boolean = delimiterRow(line.substring(outside(line)))
+
+    /** Whether [row] is a table's delimiter row: `---`, `:--:` in each cell, with or without a pipe at either end. */
+    internal fun delimiterRow(row: String): Boolean {
+        if ('-' !in row) return false
+        fun space(c: Char) = c == ' ' || c in '\t'..'\r'
+        return row.trim(::space).removePrefix("|").removeSuffix("|").split('|').all { DELIMITER_CELL.matches(it.trim(::space)) }
+    }
 
     fun key(editor: CodeEditor, key: Key): Boolean {
         if (editor.selections.size != 1) return false
