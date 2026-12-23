@@ -64,7 +64,7 @@ interface CodeClipboard {
 
     companion object {
         /** The system's clipboard, or nothing where there is none, as on a machine without a display. */
-        val SYSTEM: CodeClipboard = systemClipboard
+        val SYSTEM: CodeClipboard get() = systemClipboard
     }
 }
 
