@@ -51,7 +51,8 @@ through the runtime's in-memory pipes. No analysis server or source upload is in
 The page asks with `dittoK2(request)`: `["check", files]`, `["complete", files, file, start, end]`
 or `["describe", files, file, offset]`, each of `files` a `[path, text]` (`K2Session`).
 The compiler checks Wasm JS APIs, not JVM APIs. On a page without isolation the
-provider is unavailable. The staged directory is about 151 MB before HTTP compression.
+provider is unavailable. The staged directory is about 113 MB before HTTP compression: `browser.py`
+leaves in the class library only the modules the compiler loads, with the jlink of the JDK 21 it finds.
 Keep it out of the editor's initial bundle. `browser.py` stages the runtime's licences with
 it: serve them with the assets, as `scripts/site.py` does with the compiler's.
 
