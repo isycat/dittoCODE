@@ -83,6 +83,8 @@ internal fun TextLines(
             inlineContent[range.item]?.let { AnnotatedString.Range<Placeholder>(it.placeholder, range.start, range.end) }
         }
     }
+    val laidLines = remember(measurer) { LaidLines() }
+    val composed = remember { ArrayList<ComposedLine>() }
     val hits = leaf?.hits
     // The live view's text with no links and no inline objects but [blank] ones (room that draws nothing, as inline
     // code's padding): each line laid out here and drawn by this layout, as a line's own text would draw it, with no
@@ -118,17 +120,6 @@ internal fun TextLines(
         val wraps = softWrap && width != Constraints.Infinity
         val indent = (firstLine * density).roundToInt()
         val plain = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
-        // The lines of the text from [from] on, laid out [room] pixels wide, as offsets into the whole text.
-        fun linesFrom(from: Int, room: Int): List<Pair<Int, Int>> {
-            val part = if (from == 0) text else text.subSequence(from, text.length)
-            val laid = measurer.measure(
-                part, plain, TextOverflow.Clip, softWrap,
-                placeholders = if (from == 0) placeholders else placeholders.filter { it.start >= from }.map { it.copy(start = it.start - from, end = it.end - from) },
-                constraints = if (wraps) Constraints(maxWidth = room.coerceAtLeast(1)) else Constraints(),
-                density = this,
-            )
-            return (0 until laid.lineCount).map { line -> from + laid.getLineStart(line) to from + laid.getLineEnd(line, visibleEnd = false) }
-        }
         // An inline object (padding, a picture) is no space, whatever text stands for it.
         val objects = placeholders.mapTo(HashSet()) { it.start }
         fun space(at: Int) = at !in objects && text[at].isWhitespace() && text[at] != '\n'
@@ -136,33 +127,14 @@ internal fun TextLines(
         fun breaks(at: Int) = at == text.length || (at > 0 && space(at - 1) && kept?.invoke(at) != true)
         // Each line keeps the spaces it ends with, as a browser's does: typed at the end, they move the caret on; a
         // line break the text holds is not the line's.
-        val lines = ArrayList<Pair<Int, Int>>()
-        var laid = linesFrom(0, if (wraps) width - indent else width)
-        var k = 0
-        while (k < laid.size) {
-            val (start, end) = laid[k]
-            val next = laid.getOrNull(k + 1)?.first
-            val held = end > start && text[end - 1] == '\n'
-            if (next == null || held || !wraps || kept?.invoke(next) != true) {
-                lines += start to if (held) end - 1 else end
-                k++
-                // The first line laid out at its own width, the rest at the box's.
-                if (k == 1 && indent != 0 && next != null && wraps) {
-                    laid = linesFrom(next, width)
-                    k = 0
-                }
-                continue
-            }
-            // A break a browser would not make: back to the last space on the line, else on to the first after.
-            val back = (next - 1 downTo start + 1).firstOrNull(::breaks)
-            val at = back ?: (next + 1..text.length).first { breaks(it) || text[it - 1] == '\n' }
-            val newline = at > 0 && at < text.length && text[at - 1] == '\n'
-            lines += start to if (newline) at - 1 else at
-            if (at >= text.length) break
-            laid = linesFrom(at, width)
-            k = 0
+        laidLines.begin(LaidLines.Setting(style, families, density, fontScale, width, indent, wraps, softWrap), text, placeholders)
+        val lines = laidLines.lines(kept, ::breaks) { part, held, wrap ->
+            measurer.measure(
+                part, plain, TextOverflow.Clip, softWrap, placeholders = held,
+                constraints = if (wrap != null) Constraints(maxWidth = wrap.coerceAtLeast(1)) else Constraints(), density = this,
+            )
         }
-        if (lines.isEmpty()) lines += 0 to 0
+        val known = Array(lines.size) { laidLines.drawn(lines[it].first, lines[it].second) }
         val visibleEnds = IntArray(lines.size) { i ->
             var end = lines[i].second
             while (end > lines[i].first && space(end - 1)) end--
@@ -178,6 +150,11 @@ internal fun TextLines(
             // Each line as Line lays it out: on its own, unwrapped, with no line height or alignment of its own.
             val lineStyle = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, textAlign = TextAlign.Unspecified)
             for ((index, line) in lines.withIndex()) {
+                known[index]?.layout?.let {
+                    laidOut[index] = it
+                    hits?.layouts?.set(index, it)
+                    continue
+                }
                 // The line's own inline objects, as its text's would take them.
                 val held = placeholders.filter { it.start >= line.first && it.end <= line.second }.map { it.copy(start = it.start - line.first, end = it.end - line.first) }
                 val layout = measurer.measure(text.subSequence(line.first, line.second), lineStyle, TextOverflow.Clip, softWrap = false, placeholders = held, constraints = Constraints(), density = this)
@@ -188,18 +165,26 @@ internal fun TextLines(
             heights = IntArray(lines.size) { laidOut[it]!!.size.height }
 
         } else {
+            while (composed.size < lines.size) composed += ComposedLine()
+            for ((index, line) in lines.withIndex()) composed[index].drawnWith(line.first, decorate)
             placeables = subcompose(Unit) {
-                for ((index, line) in lines.withIndex()) Line(text, line.first, line.second, style, inlineContent, decorate) {
-                    laidOut[index] = it
-                    hits?.layouts?.set(index, it)
-                }
+                for ((index, line) in lines.withIndex()) Line(text.subSequence(line.first, line.second), style, inlineContent, composed[index])
             }.map { it.measure(Constraints()) }
+            for (index in lines.indices) {
+                laidOut[index] = composed[index].layout
+                hits?.layouts?.set(index, composed[index].layout)
+            }
             widths = IntArray(placeables.size) { placeables[it].width }
             heights = IntArray(placeables.size) { placeables[it].height }
         }
         // Where each line's glyphs stand in it, as Skia draws them.
         val scale = density * fontScale
-        firsts = IntArray(lines.size) { i -> CssText.glyphBaseline(text, lines[i].first, lines[i].second, style, families, placeholders, scale) }
+        firsts = IntArray(lines.size) { i ->
+            val (start, end) = lines[i]
+            val first = known[i]?.first ?: CssText.glyphBaseline(text, start, end, style, families, placeholders, scale)
+            laidLines.keep(start, end, if (drawsLines) laidOut[i] else null, first)
+            first
+        }
         // A line whose picture reaches over its glyphs has its baseline below the picture.
         for (i in lines.indices) {
             val layout = laidOut[i] ?: continue
@@ -302,28 +287,42 @@ private class DrawnLines(
     val decorate: DrawScope.(TextLayoutResult, Int) -> Unit,
 )
 
-/** One line of [text], from [start] to [end], drawn on its own with what [decorate] draws behind it. */
+/**
+ * What a composed [Line] keeps from one layout of its text to the next. What it gives the line's own text stays the same
+ * object, so a line with the text it had is not laid out again.
+ */
+private class ComposedLine {
+    /** The line's last layout, read where the lines are placed, which a change of it is part of. */
+    var layout: TextLayoutResult? = null
+        private set
+    private var drawn by mutableStateOf<TextLayoutResult?>(null)
+    private var start by mutableStateOf(0)
+    private var decorate by mutableStateOf<DrawScope.(TextLayoutResult, Int) -> Unit>({ _, _ -> })
+
+    /** The line starts at [start] in the whole text, [decorate] draws behind it. */
+    fun drawnWith(start: Int, decorate: DrawScope.(TextLayoutResult, Int) -> Unit) {
+        this.start = start
+        this.decorate = decorate
+    }
+
+    val laidOut: (TextLayoutResult) -> Unit = {
+        layout = it
+        drawn = it
+    }
+
+    val modifier: Modifier = Modifier.drawBehind { drawn?.let { decorate(it, start) } }
+}
+
+/** One line's [text], drawn on its own with what [line] draws behind it. */
 @Composable
-private fun Line(
-    text: AnnotatedString,
-    start: Int,
-    end: Int,
-    style: TextStyle,
-    inlineContent: Map<String, InlineTextContent>,
-    decorate: DrawScope.(TextLayoutResult, Int) -> Unit,
-    laidOut: (TextLayoutResult) -> Unit,
-) {
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+private fun Line(text: AnnotatedString, style: TextStyle, inlineContent: Map<String, InlineTextContent>, line: ComposedLine) {
     BasicText(
-        text.subSequence(start, end),
+        text,
         style = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, textAlign = TextAlign.Unspecified),
         softWrap = false,
         inlineContent = inlineContent,
-        onTextLayout = {
-            layout = it
-            laidOut(it)
-        },
-        modifier = Modifier.drawBehind { layout?.let { decorate(it, start) } },
+        onTextLayout = line.laidOut,
+        modifier = line.modifier,
     )
 }
 

@@ -444,6 +444,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + interfaceThread)
     val log: CodeLog get() = host.log
 
+    private var closed = false
+
+    init {
+        LanguageServices.documentsOpened()
+    }
+
     val documents = mutableStateListOf<CodeDocument>()
 
     /** Standalone Kotlin buffers in this host share one compiler snapshot. */
@@ -605,8 +611,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /**
      * [file]'s document, opened and shown in front, or the one open; null where it is not text, or too large. Opened
-     * [readOnly], it is read and not edited: a library's source always is, however it is opened. A file the host keeps
-     * from view ([CodeHost.keptFromView]) does not open.
+     * [readOnly], it is read and not edited: a library's source always is, however it is opened, and so is a source a
+     * program gives from its memory ([GivenSources]). A file the host keeps from view ([CodeHost.keptFromView]) does not
+     * open.
      */
     fun openFile(file: FilePath, readOnly: Boolean = LanguageServices.isLibrarySource(file), takeKeys: Boolean = true): CodeDocument? {
         val wanted = file
@@ -621,12 +628,13 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 return null
             }
             val stamp = Stamp.of(wanted)
-            val read = decode(Disk.bytes(wanted) ?: return null) ?: return null
+            val read = decode(bytesOf(wanted) ?: return null) ?: return null
             OpenTrail.step("read and decoded (${read.text.length} characters)", wanted.name)
             val root = host.root
-            val path = if (wanted.startsWith(root)) wanted.relativeTo(root) else displayPath(wanted)
+            val given = GivenSources.isPlace(wanted)
+            val path = if (given) GivenSources.shownName(wanted) else if (wanted.startsWith(root)) wanted.relativeTo(root) else displayPath(wanted)
             // Its text as read is what is saved: the lines of one are those of the other, `\r\n` or not.
-            CodeDocument(this, path, read.text, read.text, wanted, read.encoding, readOnly = readOnly).also {
+            CodeDocument(this, path, read.text, read.text, wanted, read.encoding, readOnly = readOnly || given).also {
                 it.prepare()
                 documents += it
                 watched[it] = stamp
@@ -950,7 +958,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             /** No file there. */
             val GONE = Stamp(-1, -1)
 
-            fun of(file: FilePath): Stamp = if (Disk.exists(file)) Stamp(Disk.modified(file), Disk.size(file)) else GONE
+            fun of(file: FilePath): Stamp = GivenSources.of(file)?.let { Stamp(it.change, it.text.length.toLong()) } ?: if (Disk.exists(file)) Stamp(Disk.modified(file), Disk.size(file)) else GONE
         }
     }
 
@@ -981,6 +989,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 val now = Stamp.of(file)
                 if (now == stamp) continue
                 if (now == Stamp.GONE) {
+                    // A source taken back was no file: its text stays in its tab.
+                    if (GivenSources.isPlace(file)) continue
                     gone += Triple(document, file, stamp)
                     continue
                 }
@@ -989,7 +999,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                     if (stamp == Stamp.GONE) work.launch { found(document) }
                     continue
                 }
-                val bytes = Disk.bytes(file) ?: continue
+                val bytes = bytesOf(file) ?: continue
                 if (Stamp.of(file) != now) continue
                 watched.replace(document, stamp, now)
                 val read = decode(bytes)
@@ -1049,6 +1059,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         work.cancel()
         poller.cancel()
         for (each in kept.values) (each as? AutoCloseable)?.close()
+        if (!closed) LanguageServices.documentsClosed()
+        closed = true
     }
 
     companion object {
@@ -1075,8 +1087,11 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             return if (size > most) "${size shr 20} MB, larger than the ${most shr 20} MB the code editor opens" else null
         }
 
+        /** [file]'s bytes, or those of the source a program gives there ([GivenSources]); null where neither is. */
+        private fun bytesOf(file: FilePath): ByteArray? = GivenSources.text(file)?.encodeToByteArray() ?: Disk.bytes(file)
+
         /** [file]'s text, where it is text and can be read. */
-        fun decodeFile(file: FilePath): String? = Disk.bytes(file)?.let { decode(it)?.text }
+        fun decodeFile(file: FilePath): String? = bytesOf(file)?.let { decode(it)?.text }
 
         /**
          * [bytes] as text, and how they were written: UTF-16 where they begin with its byte-order mark, else UTF-8 (a

@@ -15,6 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.await
 import kotlinx.coroutines.launch
 import org.khronos.webgl.Int8Array
+import toolkit.files.BrowserFileStore
+import toolkit.files.ComputerDirectories
+import toolkit.files.DirectoryHandleStore
 import toolkit.files.FilePath
 import toolkit.files.FileStore
 import toolkit.files.Preferences
@@ -32,7 +35,30 @@ private const val EDITOR_FILES = "ditto/ide/"
 /** A page's host: the origin's files as the page holds them ([PageFiles]), so the host and the editors read the same. */
 private object PageHost : BrowserHost() {
     override val files: FileStore get() = PageFiles
+
+    /** The person's own directories, under the page's files: [PageFiles] writes behind into them. */
+    override val computer: ComputerDirectories = ComputerDirectories(BrowserFileStore)
+
+    /** A directory picked is read into the page, where the editors find its files at once. */
+    override suspend fun mount(name: String, directory: DirectoryHandleStore): FilePath = super.mount(name, directory).also { PageFiles.take(it) }
+
+    /** After a reload a directory is read once the person lets the page into it again. */
+    override suspend fun allow(path: FilePath): Boolean {
+        if (!super.allow(path)) return false
+        val directory = computer.mounted().firstOrNull { path.startsWith(it) }
+        if (directory != null && directory !in PageFiles.taken) PageFiles.take(directory)
+        return true
+    }
+
+    /** Has the directories of earlier visits listed, and what another program changed in one read as the person comes back to the page. */
+    suspend fun start() {
+        PageFiles.behind = computer
+        for (directory in computer.mounted()) PageFiles.expect(directory)
+        whenBack { CoroutineScope(Dispatchers.Main).launch { for (directory in PageFiles.taken.toList()) runCatching { PageFiles.take(directory) } } }
+    }
 }
+
+private fun whenBack(work: () -> Unit): Unit = js("window.addEventListener('focus', () => work())")
 
 /**
  * dittoCODE as a page on the host's browser frame: the same program, modules and Preferences as the native one. Its
@@ -61,6 +87,7 @@ private suspend fun start() {
     toolkit.ui.spell.useSpellLists(spellLists(shipped))
     // What the host says as it runs and its work files are nothing the editors read.
     PageFiles.load { it == FilePath.of("/tmp") || it.name == "logs" }
+    PageHost.start()
     val firstVisit = Sample.keep(shipped)
     val icon = shipped["icons/dittocode.png"]?.let(::painter)
     val mark = shipped["icons/dittocode-mark.png"]?.let(::painter)

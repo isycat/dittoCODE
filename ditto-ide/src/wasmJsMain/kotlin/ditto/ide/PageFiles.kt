@@ -27,7 +27,10 @@ object PageFiles : FileStore {
     var failed: (String) -> Unit = {}
 
     private class Directory(val entries: MutableMap<String, Any> = LinkedHashMap())
-    private class File(var bytes: ByteArray, var modified: Long)
+    /** A file's bytes, or null with its [size] where the page holds none of them (see [take]). */
+    private class File(var bytes: ByteArray?, var modified: Long, val unread: Long = 0) {
+        val size: Long get() = bytes?.size?.toLong() ?: unread
+    }
 
     private val root = Directory()
     private val writing = CoroutineScope(Dispatchers.Main)
@@ -48,6 +51,52 @@ object PageFiles : FileStore {
         root.entries.clear()
         read(ROOT, root)
     }
+
+    /**
+     * Reads the directory [at] behind into the page: a directory of the person's computer, as it is now. Called again it
+     * reads only what changed since (by a file's time and size), so what another program wrote there is seen. Its `.git`
+     * and the browser's half written files (`.crswap`) are left out, and a file past [LARGEST], or past [MOST] in all,
+     * is listed and cannot be read: a page's memory holds no more.
+     */
+    suspend fun take(at: FilePath) {
+        last?.join()
+        var held = 0L
+        suspend fun read(from: FilePath, before: Directory?): Directory {
+            val now = Directory()
+            for (entry in behind.entries(from)) {
+                val name = entry.path.name
+                if (name == ".git" || name.endsWith(".crswap")) continue
+                val was = before?.entries?.get(name)
+                now.entries[name] = when {
+                    entry.kind == FileKind.DIRECTORY -> read(entry.path, was as? Directory)
+                    was is File && was.modified == entry.modified && was.bytes?.size?.toLong() == entry.size -> was.also { held += entry.size }
+                    entry.size > LARGEST || held + entry.size > MOST -> File(null, entry.modified, entry.size)
+                    else -> File(behind.read(entry.path), entry.modified).also { held += entry.size }
+                }
+            }
+            return now
+        }
+        // What the page writes while this reads is newer than what was read of it: then it is read once more.
+        while (true) {
+            val before = last
+            held = 0
+            val read = read(at, find(at) as? Directory)
+            if (last === before) {
+                directories(at.parent ?: ROOT).entries[at.name] = read
+                break
+            }
+            last?.join()
+        }
+        taken += at
+    }
+
+    /** Has [directory], one a [take] may read later, listed as a directory with nothing in it yet. */
+    fun expect(directory: FilePath) {
+        directories(directory)
+    }
+
+    /** The directories [take] has read, each read again by a later [take]. */
+    val taken: MutableSet<FilePath> = LinkedHashSet()
 
     private fun find(path: FilePath): Any? {
         var at: Any = root
@@ -100,7 +149,7 @@ object PageFiles : FileStore {
 
     fun entriesNow(directory: FilePath): List<FileEntry> = (find(directory) as? Directory)?.entries.orEmpty().map { (name, held) ->
         val path = directory.resolve(name)
-        if (held is File) FileEntry(path, FileKind.FILE, held.bytes.size.toLong(), held.modified) else FileEntry(path, FileKind.DIRECTORY, 0, 0)
+        if (held is File) FileEntry(path, FileKind.FILE, held.size, held.modified) else FileEntry(path, FileKind.DIRECTORY, 0, 0)
     }
 
     fun writeNow(file: FilePath, bytes: ByteArray): Deferred<Unit> {
@@ -158,7 +207,7 @@ object PageFiles : FileStore {
 
     override suspend fun move(from: FilePath, to: FilePath) = moveNow(from, to).await()
 
-    override suspend fun size(file: FilePath): Long? = bytesNow(file)?.size?.toLong()
+    override suspend fun size(file: FilePath): Long? = (find(file) as? File)?.size
 
     override suspend fun modified(path: FilePath): Long? = modifiedNow(path)
 
@@ -177,6 +226,10 @@ object PageFiles : FileStore {
     override fun appending(file: FilePath): Appending = behind.appending(file)
 
     private val ROOT = FilePath.of("/")
+
+    /** The largest file of the person's computer the page holds, and how much of one directory in all, in bytes. */
+    private const val LARGEST = 16L shl 20
+    private const val MOST = 512L shl 20
 }
 
 private fun now(): Double = js("Date.now()")

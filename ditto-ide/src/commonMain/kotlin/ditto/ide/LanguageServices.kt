@@ -23,6 +23,11 @@ internal expect object LanguageServices {
     /** The declarations of the project in [root], for Go to Symbol; null where no language here finds them. */
     fun symbolsOf(root: FilePath): SymbolSource?
 
+    /** A host's [CodeDocuments] were made. */
+    fun documentsOpened()
+
+    /** A host's [CodeDocuments] closed: what the tools keep running for them ends with the last. */
+    fun documentsClosed()
 }
 
 /** Opens [link] (a web page, a mail) in the person's own program for it: whether it opened. */

@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
@@ -196,8 +197,10 @@ fun MarkdownView(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val currentBlocks by androidx.compose.runtime.rememberUpdatedState(blocks)
     // A footnote's reference and its back-link scroll to each other; any other link is the host's to follow.
-    val follow = remember(onLink) {
-        { link: String -> footnoteTarget(currentBlocks, link)?.let { (index, _) -> scope.launch { list.animateScrollToItem(index) } } ?: onLink(link); Unit }
+    // The same function whatever the host's, which may be a new one at each key: every block is given it.
+    val currentOnLink by androidx.compose.runtime.rememberUpdatedState(onLink)
+    val follow = remember {
+        { link: String -> footnoteTarget(currentBlocks, link)?.let { (index, _) -> scope.launch { list.animateScrollToItem(index) } } ?: currentOnLink(link); Unit }
     }
     // Asked once here, not by each block: until a block is run, none does anything for it.
     val ran = cells?.started == true
@@ -2128,6 +2131,11 @@ internal fun startOf(node: Node?): Int? = node?.sourceSpans?.firstOrNull()?.inpu
 /** Source end offset of [node]. */
 internal fun endOf(node: Node?): Int? = node?.sourceSpans?.lastOrNull()?.let { it.inputIndex + it.length } ?: node?.lastChild?.let(::endOf)
 
+/** Follows a link to [destination]. Two for the same are equal, so a line with a link stays as it is laid out when its paragraph is built again. */
+private data class Follows(val destination: String, val onLink: (String) -> Unit) : LinkInteractionListener {
+    override fun onClick(link: LinkAnnotation) = onLink(destination)
+}
+
 /**
  * Builds a block's inline content: styled text, code and key boxes, images. In the live view it also builds the
  * [SourceMap], shows the markup of [revealed] nodes in the markup colour, and records links instead of attaching
@@ -2222,7 +2230,7 @@ private class InlineBuilder(
      */
     private fun AnnotatedString.Builder.jump(destination: String, content: AnnotatedString.Builder.() -> Unit) {
         if (live == null) {
-            withLink(LinkAnnotation.Clickable(destination) { context.onLink(destination) }) { underlined(content) }
+            withLink(LinkAnnotation.Clickable(destination, linkInteractionListener = Follows(destination, context.onLink))) { underlined(content) }
         } else {
             val start = length
             underlined(content)
@@ -2338,7 +2346,7 @@ private class InlineBuilder(
             is Link -> {
                 val destination = node.destination
                 if (live == null) {
-                    withLink(LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = look.link))) { context.onLink(destination) }) {
+                    withLink(LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = look.link)), Follows(destination, context.onLink))) {
                         underlined { children(node).forEach { inline(it) } }
                     }
                 } else {

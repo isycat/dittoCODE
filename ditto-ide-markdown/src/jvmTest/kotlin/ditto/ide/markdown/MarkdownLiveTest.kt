@@ -264,6 +264,44 @@ class MarkdownLiveTest {
         return editor to scene
     }
 
+    /** Lines a key did not change are taken over from before it: what is drawn is what a view opened on the text draws. */
+    @Test
+    fun anEditedParagraphIsDrawnAsOneJustOpened() {
+        warm()
+        val run = "**small** and *seven* [birds fox](https://example.com/seven/54) `brown_brown()` while https://example.org/a/long/address/of/many/parts watch <kbd>Ctrl</kbd> the lazy dog "
+        var text = run.repeat(9).trim() + "\n\n| a | b |\n|---|---|\n| ${run.repeat(3).trim()} | short |\n"
+        val (editor, scene) = live(text, 0)
+        val read = MarkdownViewState()
+        val shown = androidx.compose.runtime.mutableStateOf(text)
+        val preview = CodeScene(CodeEditor("", MarkdownLanguage), green, 900, 700, content = { _: FocusRequester -> MarkdownView(shown.value, green, Modifier, state = read) })
+        scene.use {
+            preview.use {
+                val places = listOf(0, 30, text.indexOf("`brown", 300) + 3, text.indexOf("address", 600), text.indexOf("| **small") + 4, text.indexOf("lazy", 900))
+                for ((step, place) in places.withIndex()) for (typed in listOf("x", " wide", "")) {
+                    editor.selectOne(editor.buffer.placeOf(place))
+                    if (typed.isEmpty()) scene.key(VK_BACK_SPACE) else scene.type(typed)
+                    text = editor.text
+                    shown.value = text
+                    preview.renderUntil("the preview read") { read.readText == text }
+                    val caret = editor.buffer.offsetOf(editor.primary.caret)
+                    scene.frames(3)
+                    preview.frames(3)
+                    val (_, opened) = live(text, caret)
+                    val openedRead = MarkdownViewState()
+                    val openedPreview = CodeScene(CodeEditor("", MarkdownLanguage), green, 900, 700, content = { _: FocusRequester -> MarkdownView(text, green, Modifier, state = openedRead) })
+                    opened.use {
+                        openedPreview.use {
+                            openedPreview.renderUntil("the preview read") { openedRead.readText == text }
+                            openedPreview.frames(3)
+                            assertEquals(null, differingRows(opened.render(), scene.render()), "rows of the live view that differ, step $step, \"$typed\" typed")
+                            assertEquals(null, differingRows(openedPreview.render(), preview.render()), "rows of the preview that differ, step $step, \"$typed\" typed")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun escapePutsTheCaretAwayAndEveryLineRendersUntilAKeyBringsItBack() {
         val text = "# Notes\n\nA **bold** word and a [link](https://example.com).\n"
