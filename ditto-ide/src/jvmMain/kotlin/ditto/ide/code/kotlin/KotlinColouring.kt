@@ -922,15 +922,15 @@ object KotlinColouring {
      * its libraries are known: a count then would be wrong. To any other question ([ahead]) it gives way too, and goes on
      * once that is answered, with the modules and bodies resolved so far.
      */
-    suspend fun usageCounts(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, within: IntRange? = null): List<KotlinUsageCount>? {
+    suspend fun usageCounts(file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, within: IntRange? = null, quick: Boolean = false): List<KotlinUsageCount>? {
         val counting = Counting()
         try {
             while (true) {
-                val counted = usageCounts(file, text, sourceDirectory, open, within, counting) ?: continue
+                val counted = usageCounts(file, text, sourceDirectory, open, within, quick, counting) ?: continue
                 return counted.orElse(null)
             }
         } finally {
-            if (counting.elsewhere.isNotEmpty()) withContext(kotlinx.coroutines.NonCancellable + dispatcher) { counting.elsewhere.values.forEach(KotlinAnalysis::close) }
+            counting.elsewhere.values.forEach { it.ended = true }
         }
     }
 
@@ -945,13 +945,54 @@ object KotlinColouring {
         /** What the texts declare ([KotlinAnalysis.declaredText]), once read. */
         var declared: List<String>? = null
 
-        /** The analyses of other platforms being counted. */
-        val elsewhere = HashMap<ditto.ide.gradle.GradleModel.Platform, KotlinAnalysis>()
+        /** The counts being made in other platforms' code. */
+        val elsewhere = HashMap<ditto.ide.gradle.GradleModel.Platform, Elsewhere>()
     }
+
+    /**
+     * A count in another platform's code, whose uses are [from] these texts: by a compiler of its own, on a thread of its
+     * own ([elsewhereThread]), beside the analysis' thread and without a hold on it. Once [ended] it stops, its count of no use.
+     */
+    private class Elsewhere(val from: List<String>, count: (stop: () -> Boolean) -> List<KotlinUsageCount>) {
+        @Volatile
+        var ended = false
+
+        private val counted = java.util.concurrent.CompletableFuture.supplyAsync({ count { ended } }, elsewhereThread)
+
+        /** Its counts, waited for until [stop]. */
+        fun await(stop: () -> Boolean): List<KotlinUsageCount> {
+            while (true) {
+                if (stop()) throw java.util.concurrent.CancellationException("the count was stopped")
+                try {
+                    return counted.get(WAIT_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } catch (_: java.util.concurrent.TimeoutException) {
+                } catch (failed: java.util.concurrent.ExecutionException) {
+                    throw failed.cause ?: failed
+                }
+            }
+        }
+    }
+
+    /** How long a wait for another platform's count goes on before it looks whether to stop. */
+    private const val WAIT_MILLIS = 20L
+
+    /** The thread other platforms' code is counted on, one platform after the other: each has a compiler's libraries in memory. Ended once idle. */
+    private val elsewhereThread = java.util.concurrent.ThreadPoolExecutor(1, 1, 10, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(), analysisThreads)
+        .apply { allowCoreThreadTimeOut(true) }
+
+    /** Whether few of [sources] hold the name of [declaration], and nothing else calls it: the code that may use it is soon resolved. */
+    private fun isQuick(declaration: org.jetbrains.kotlin.psi.KtNamedDeclaration, sources: List<KotlinAnalysis.Source>): Boolean {
+        val name = declaration.name!!
+        var left = QUICK_FILES
+        return !KotlinMentions.isConvention(name) && sources.none { name in it.text && --left < 0 }
+    }
+
+    /** How many files at most hold a name whose uses are counted before the others'. */
+    private const val QUICK_FILES = 64
 
     /** The counts of [usageCounts], empty where it gives none, null where it gave way to a question, to go on with [counting]. */
     private suspend fun usageCounts(
-        file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, within: IntRange?, counting: Counting,
+        file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, within: IntRange?, quick: Boolean, counting: Counting,
     ): java.util.Optional<List<KotlinUsageCount>>? =
         withContext(dispatcher) {
             val job = coroutineContext[kotlinx.coroutines.Job]
@@ -964,6 +1005,7 @@ object KotlinColouring {
             val declarations = KotlinUsages.counted(parsed).ifEmpty { return@withContext java.util.Optional.of(emptyList()) }
             val outside = BooleanArray(declarations.size) { KotlinUsages.isSeenOutside(declarations[it]) }
             val asked = BooleanArray(declarations.size) { outside[it] && (within == null || declarations[it].nameIdentifier!!.textRange.startOffset in within) }
+            if (quick) for (i in asked.indices) if (asked[i] && !isQuick(declarations[i], others)) asked[i] = false
             val stop = { job?.isActive == false || colouringWaits.get() > 0 || questions.get() > 0 }
             try {
                 // Only the module's own code, and the multiplatform code it gives the `actual`s of, can use its declarations:
@@ -1019,7 +1061,9 @@ object KotlinColouring {
         val declared = counting.declared ?: sources.map { if (it.module == null) analysis.declaredText(it) else it.text }.also { counting.declared = it }
         val elsewhere = counting.elsewhere
         val sum = IntArray(asked.size)
-        for (seen in listOf(set) + seenBy(set, model)) {
+        // Those of the other platforms are begun first, and go on beside the count on this thread.
+        val counted = ArrayList<() -> Beyond>()
+        for (seen in seenBy(set, model) + set) {
             if (stop()) throw java.util.concurrent.CancellationException("the count was stopped")
             val (others, paths) = moduleSources(target, sourceDirectory, open, withKotlin = true, usedIn = all::mayBeIn, set = seen)
             val uses = usesOwn(others, paths, seen)
@@ -1028,24 +1072,36 @@ object KotlinColouring {
             val from = declared + with.filterIndexed { i, _ -> uses[i] }.map { it.text }
             val kept = beyond[target to seen.platform]?.takeIf { it.from == from } ?: Beyond(from, arrayOfNulls<Int>(asked.size)).also { beyond[target to seen.platform] = it }
             fun left(of: BooleanArray) = asked.indices.filterTo(HashSet()) { of[it] && kept.counts[it] == null }
-            fun count(by: KotlinAnalysis, of: Set<Int>) {
-                val mentions = KotlinUsages.countedMentions(parsed, of::contains) ?: return
-                val counts = KotlinUsages.counts(by.analyseMentions(with, mentions, within = uses::get, stop = stop), 0, uses::get)
+            fun count(by: KotlinAnalysis, mentions: KotlinMentions, stop: () -> Boolean) = KotlinUsages.counts(by.analyseMentions(with, mentions, within = uses::get, stop = stop), 0, uses::get)
+            val of = left(asked)
+            val mentions = KotlinUsages.countedMentions(parsed, of::contains)
+            if (mentions == null) { for (i in of) kept.counts[i] = 0; counted += { kept }; continue }
+            if (seen === set) {
+                val counts = count(analysis, mentions, stop)
                 for (i in of) kept.counts[i] = counts[i].count
+                counted += { kept }
+                continue
             }
-            if (seen === set) count(analysis, left(asked))
-            else {
-                // Another platform's compiler is made for the count alone, where its code may use them, and then counts all
-                // the file's: making it is most of the work. The file's own analysis stays as it is, with what it keeps.
-                val of = left(asked)
-                val mentions = KotlinUsages.countedMentions(parsed, of::contains)
-                if (mentions != null && (seen.platform in elsewhere || analysis.mayMention(with, mentions, uses::get))) {
-                    count(elsewhere.getOrPut(seen.platform) { newAnalysis(libraries(target, others, seen)) }, left(outside))
-                    elsewhere.remove(seen.platform)?.close()
-                } else for (i in of) kept.counts[i] = 0
+            // Another platform's compiler is made for the count alone, where its code may use them, and then counts all
+            // the file's: making it is most of the work. The file's own analysis stays as it is, with what it keeps.
+            val begun = elsewhere[seen.platform]?.takeIf { it.from == from } ?: if (!analysis.mayMention(with, mentions, uses::get)) null else {
+                elsewhere[seen.platform]?.ended = true
+                val every = KotlinUsages.countedMentions(parsed, left(outside)::contains)!!
+                val environment = libraries(target, others, seen)
+                Elsewhere(from) { ended ->
+                    if (ended()) throw java.util.concurrent.CancellationException("the count was stopped")
+                    newAnalysis(environment).use { count(it, every, ended) }
+                }.also { elsewhere[seen.platform] = it }
             }
-            for (i in asked.indices) sum[i] += kept.counts[i] ?: 0
+            if (begun == null) { for (i in of) kept.counts[i] = 0; counted += { kept }; continue }
+            counted += {
+                val counts = begun.await(stop)
+                for (i in left(outside)) kept.counts[i] = counts[i].count
+                elsewhere.remove(seen.platform, begun)
+                kept
+            }
         }
+        for (one in counted) one().let { kept -> for (i in asked.indices) sum[i] += kept.counts[i] ?: 0 }
         return sum
     }
 

@@ -56,14 +56,16 @@ internal class KotlinQueries(
     fun Run(listing: () -> Boolean) {
         // The usages of the file's declarations across the module, counted once the text and its colours have settled,
         // as IntelliJ's code vision counts them: giving way to colouring, the counts given last kept in place meanwhile.
-        // Those in sight first, as the rest of a large file's can take many times as long.
+        // Those in sight first, as the rest of a large file's can take many times as long; and of them, those few files
+        // name, as `text` or `start` can take many times as long as all others.
         if (!document.readOnly) LaunchedEffect(editor, document.file) {
             snapshotFlow { editor.revision to KotlinFollow.analysed }.collectLatest { (revision, _) ->
                 delay(KotlinFollow.PAUSE_MILLIS)
                 val text = editor.text
-                for (within in listOfNotNull(shown()) + null) {
+                val shown = shown()
+                for ((within, quick) in listOfNotNull(shown?.let { it to true }, shown?.let { it to false }, null to false)) {
                     val counted = try {
-                        analyses.usageCounts(file, text, sources, documents.openKotlinTexts(), within)
+                        analyses.usageCounts(file, text, sources, documents.openKotlinTexts(), within, quick)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {

@@ -206,6 +206,10 @@ from the archive and 12,690 from jars.
   stays within the 2 GB the IDE's JVM may use, where it ran out at the tenth. Their counts are the same as before; Find
   Usages and rename now also find what overrides the same declaration in modules that don't use the asked one, and the
   uses of a property that a private constructor declares.
+- 12-23 (IDE-164): of the visible declarations, those few files name are counted first: CodeEditor.kt's `start`, `end`,
+  `empty` and `text` take most of its time. Other platforms' code is counted on a thread beside the JVM's. CodeEditor.kt's
+  first counts come 21 s after the hints, before 44 to 49 s; all the visible ones after 38 s. The counts of 13 files in a
+  row are the same as before.
 
 ## Open
 
@@ -217,7 +221,7 @@ from the archive and 12,690 from jars.
 - Usage counts take in the tests, the projects and the other platforms' code that can use a file (before 12-22 evening,
   only its own source set, so they were too low). The first count of a file many projects use is slow for it, 7 to 9 s
   after the hints against a target of 1 s: the code that can use the file is resolved for the first time then. For
-  CodeEditor.kt, which nearly every part of the editor uses, it is about 40 s. The counts
+  CodeEditor.kt, which nearly every part of the editor uses, it is about 21 s. The counts
   kept with an unchanged file show at once meanwhile.
 - Start to analysed is mostly the JVM compiling the Kotlin compiler as it runs: 28 to 50 s of processor time in a first
   analysis of 7 to 14 s. On 4 cores in the cloud (12-22), a file never opened, the JVM part alone: a small module's
