@@ -37,3 +37,12 @@ fun ideDocuments(session: EditorSession, preferences: Preferences? = session.hom
         newMakesDocument = true, worksWhereOpened = true, directoryOf = ::ideDirectoryOf,
     )
 }
+
+/**
+ * Where the reports filed from the IDE say they came from: the [product]'s id ([DittoCodeBrand.ID]), which its dittoSPACE
+ * project is named by, and not its program's (`ide`), which names none. Set before the host's window opens, which names
+ * the program itself where nothing is set. [name] is what the person reads, and [version] the build.
+ */
+fun reportAs(product: String, name: String, version: String, documents: HostDocuments) {
+    toolkit.bugs.BugFiling.source = toolkit.bugs.BugSource(product, version, name, project = { documents.front?.file?.text })
+}
