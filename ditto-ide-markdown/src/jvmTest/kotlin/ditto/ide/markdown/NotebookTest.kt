@@ -515,6 +515,73 @@ Last line.
         assertEquals(listOf(8, 5, 1), lines, "from the text to the output to the code")
     }
 
+    /** One pixel of [colour], as a PNG. */
+    private fun png(colour: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(java.awt.image.BufferedImage(40, 30, java.awt.image.BufferedImage.TYPE_INT_RGB).also { image -> repeat(1200) { image.setRGB(it % 40, it / 40, colour) } }, "png", out)
+        return java.util.Base64.getEncoder().encodeToString(out.toByteArray())
+    }
+
+    private fun draws(picture: String) = "import base64\nclass Photo:\n    def _repr_png_(self): return base64.b64decode('$picture')\nprint('drawn')\nPhoto()\n"
+
+    private fun python() = listOf("python3", "python").any { ditto.ide.code.findProgram(it) != null }
+
+    /** What [test] chooses in the preferences, kept nowhere. */
+    private fun choosing(test: () -> Unit) {
+        val before = ditto.ide.IdeSettings.current
+        val dir = java.nio.file.Files.createTempDirectory("ditto-notebook")
+        ditto.ide.IdeSettings.current = ditto.ide.CodeEditorSettings(inDitto = true, toolkit.files.Preferences(dir.resolve("editor")), dir.filePath, dir.filePath)
+        try {
+            test()
+        } finally {
+            ditto.ide.IdeSettings.current = before
+        }
+    }
+
+    @Test
+    fun aPictureABlockDrewIsWrittenIntoTheFile() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(python())
+        val red = png(0xE03020)
+        inProgram("```python\n${draws(red)}```\n") { scene, document, _ ->
+            scene.caret("print(")
+            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.until("```\n\n<!-- output -->\n```\ndrawn\n```\n\n![](data:image/png;base64,$red)\n<!-- /output -->\n")
+            scene.renderUntil("the picture") { pixels(scene.render()).sumOf { row -> row.count { it and 0xFFFFFF == 0xE03020 } } == 1200 }
+            val text = document.editor.text
+            assertEquals(1, Notebook.fences(text).size)
+        }
+    }
+
+    @Test
+    fun aPictureInAFileOfItsOwnIsWrittenOverByItsBlocksNextRun() = choosing {
+        org.junit.jupiter.api.Assumptions.assumeTrue(python())
+        val (red, blue) = listOf(png(0xE03020), png(0x3050E0))
+        MarkdownModule.PICTURES.choose(MarkdownModule.PICTURES_APART)
+        inProgram("```python\n${draws(red)}```\n") { scene, document, _ ->
+            fun file(name: String) = document.file.parent!!.resolve(name).let(ditto.ide.Disk::bytes)?.let { java.util.Base64.getEncoder().encodeToString(it) }
+            fun count(colour: Int) = pixels(scene.render()).sumOf { row -> row.count { it and 0xFFFFFF == colour } }
+            scene.caret("print(")
+            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.until("```\n\n![](notes-1.png)\n<!-- /output -->\n")
+            assertEquals(red, file("notes-1.png"))
+            scene.renderUntil("the red picture") { count(0xE03020) == 1200 }
+            val text = document.editor.text
+            onUi { document.editor.setText(text.replace(red, blue), EditKind.OTHER) }
+            scene.caret("print(")
+            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.renderUntil("the blue picture", limitSeconds = 30) { count(0x3050E0) == 1200 }
+            assertEquals(text.replace(red, blue), document.editor.text)
+            assertEquals(blue, file("notes-1.png"))
+            assertNull(file("notes-2.png"))
+            // One the document names elsewhere too stays as it is.
+            onUi { document.editor.setText(document.editor.text.replace(blue, red) + "\n![](notes-1.png)\n", EditKind.OTHER) }
+            scene.caret("print(")
+            scene.key(VK_ENTER, CTRL_DOWN_MASK)
+            scene.until("![](notes-2.png)\n<!-- /output -->")
+            assertEquals(blue, file("notes-1.png"))
+        }
+    }
+
     /** The middle of the line holding [code], in the scene. */
     private fun CodeScene.y(code: String): Float = onUi { (editor.keyboardIn as LiveState).let { live -> live.caretRect(editor.buffer.placeOf(editor.text.indexOf(code)))!!.center.y + live.root!!.positionInRoot().y } }
 

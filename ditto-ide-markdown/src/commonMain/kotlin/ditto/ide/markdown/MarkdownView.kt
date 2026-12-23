@@ -1463,7 +1463,7 @@ private fun Padded(exact: Exact, start: Float, end: Float, y: Float, below: Floa
 @Composable
 private fun pictureWidths(builts: List<BuiltInline>): List<IntArray> = builts.mapIndexed { index, built ->
     val widths = built.images.entries.map { (id, image) ->
-        key(index, id) { produceState(Pictures.kept(image), image.path, image.url) { value = Pictures.read(image) } }
+        key(index, id) { produceState(Pictures.kept(image), image.path, image.url, Pictures.changes) { value = Pictures.read(image) } }
     }
     IntArray(widths.size) { widths[it].value?.first?.width ?: 0 }
 }
@@ -1764,7 +1764,7 @@ private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, I
     val pictures = built.images.mapValues { (id, image) ->
         // Each picture takes the room of its own size once it is read, a 1 sp mark until then; one read before takes
         // its room in the first frame, so a block drawn again (as each edit does) never lays out without it.
-        val picture by key(id) { produceState(Pictures.kept(image), image.path, image.url) { value = Pictures.read(image) } }
+        val picture by key(id) { produceState(Pictures.kept(image), image.path, image.url, Pictures.changes) { value = Pictures.read(image) } }
         // An animated one shows each frame its time, round and round, for as long as it is on the screen. Only the
         // drawing reads the frame: a new frame is drawn again, the text is not composed or laid out again.
         val shown = picture?.first
@@ -2071,6 +2071,16 @@ internal object Pictures {
         kept.remove(key)?.takeIf { it !== picture }?.release()
         kept[key] = picture
         if (kept.size > 64) kept.keys.first().let { kept.remove(it)!!.release() }
+    }
+
+    /** How many pictures' files were written over ([rewritten]): what shows one reads it again. */
+    var changes by mutableIntStateOf(0)
+        private set
+
+    /** [file] holds another picture now. */
+    fun rewritten(file: FilePath) {
+        synchronized(lock) { kept.remove(file)?.release() }
+        changes++
     }
 
     /** The picture of [ref] where it was read already, null where not. */
@@ -2475,7 +2485,7 @@ private fun decodeDataImage(uri: String): ByteArray? {
 }
 
 /** [text] with its `%xx` escapes read as UTF-8 bytes, as Java's URLDecoder reads them; null where an escape is not two hex digits or the bytes are not UTF-8. */
-private fun percentDecoded(text: String): String? {
+internal fun percentDecoded(text: String): String? {
     if ('%' !in text) return text
     val bytes = ArrayList<Byte>(text.length)
     var i = 0

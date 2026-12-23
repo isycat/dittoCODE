@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import ditto.commonmark.node.FencedCodeBlock
 import ditto.commonmark.node.Node
 import ditto.ide.BlockError
+import ditto.ide.BlockPicture
 import ditto.ide.BlockRun
 import ditto.ide.CodeRunner
 import ditto.ide.LanguageModule
@@ -45,6 +46,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import toolkit.files.FilePath
 import toolkit.text.loc
 
 /**
@@ -138,6 +140,7 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
         stop()
         val text = editor.text
         val revision = editor.revision
+        val directory = editor.file()?.parent
         val stop = RunStop().also { this.stop = it }
         started = true
         assisted().completion.close()
@@ -147,7 +150,7 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
             if (target != null && next != null) found.getOrNull(target + 1)?.let { next(Place(editor.buffer.placeOf(it.start).line + 1, 0)) }
             // Read before it is first typed in, so no key waits for it.
             launch(Dispatchers.Default) { found.map { it.word }.distinct().forEach { runnerOf(it)?.intelligence?.complete("", 0, 0) } }
-            val work = async(Dispatchers.Default) { runBlocks(found, target, stop) }
+            val work = async(Dispatchers.Default) { runBlocks(found, target, stop, directory) }
             try {
                 if (withTimeoutOrNull(SHOWN_AFTER_MS) { work.join() } == null && this@Notebook.stop === stop) running = true
                 val ran = work.await()
@@ -163,13 +166,13 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
     }
 
     /** Runs the blocks of [found] that running its block [target] takes, or all of them where it is null, and says what each did; null for one not run. */
-    private fun runBlocks(found: List<Fence>, target: Int?, stop: RunStop): Array<BlockRun?> {
+    private fun runBlocks(found: List<Fence>, target: Int?, stop: RunStop, directory: FilePath?): Array<BlockRun?> {
         val runs = arrayOfNulls<BlockRun>(found.size)
         if (target == -1) return runs
         for (word in if (target != null) listOf(found[target].word) else found.map { it.word }.distinct()) {
             val runner = runnerOf(word) ?: continue
             val group = found.indices.filter { found[it].word == word && (target == null || it <= target) }
-            val results = runner.run(group.map { found[it].code }, stop)
+            val results = runner.run(group.map { found[it].code }, stop, directory)
             group.forEachIndexed { index, fence -> runs[fence] = results.getOrNull(index) }
         }
         // The block asked for says why it did nothing, where the one that failed may be out of sight.
@@ -197,9 +200,9 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
             // What each line of the block stands behind, in a list or a quote.
             val opening = text.substring(text.lastIndexOf('\n', fence.start - 1) + 1, fence.start)
             val before = opening.map { if (it == '>' || it == '\t') it else ' ' }.joinToString("")
-            val lines = NotebookOutput.write(run)
-            val put = lines.joinToString("\n") { if (it.isEmpty()) before.trimEnd() else before + it }.removePrefix(before)
             val old = fence.output
+            val lines = NotebookOutput.write(run, pictures(text, old))
+            val put = lines.joinToString("\n") { if (it.isEmpty()) before.trimEnd() else before + it }.removePrefix(before)
             when {
                 old == null -> if (lines.isNotEmpty()) {
                     val closing = if (fence.closed) "" else "\n" + before + text.substring(fence.start).takeWhile { it == text[fence.start] }
@@ -230,7 +233,27 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
         )
     }
 
+    /**
+     * How a picture a block drew is written in place of its output [old] in [text]: into the text, or, where that is chosen,
+     * as a file beside the document, over the one its block had there if nothing else in the document names that.
+     */
+    private fun pictures(text: String, old: IntRange?): (BlockPicture) -> String {
+        val document = editor.file()?.takeIf { MarkdownModule.PICTURES.value == MarkdownModule.PICTURES_APART }
+        val had = ArrayDeque<String>()
+        if (document != null && old != null) for (link in PICTURE.findAll(text.substring(old.first, old.last))) {
+            val address = link.groupValues[1]
+            if (text.indexOf("($address)") == text.lastIndexOf("($address)")) percentDecoded(address)?.let { had += it }
+        }
+        return { picture ->
+            document?.let { MarkdownPaste.besides(picture.mimeType, picture.bytes, it, listOfNotNull(had.removeFirstOrNull())) }?.let { MarkdownPaste.link("", it) }
+                ?: MarkdownPaste.inFile("", picture.mimeType, picture.bytes)
+        }
+    }
+
     companion object {
+        /** A picture that is a file beside the document. */
+        private val PICTURE = Regex("""!\[]\(([^()\s:/\\]+)\)""")
+
         /** What runs blocks whose fence names [word]; null where nothing does. */
         fun runnerOf(word: String): CodeRunner? {
             if (word.isEmpty()) return null

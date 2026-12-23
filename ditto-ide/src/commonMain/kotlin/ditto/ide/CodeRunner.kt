@@ -1,6 +1,7 @@
 package ditto.ide
 
 import kotlinx.atomicfu.atomic
+import toolkit.files.FilePath
 
 /**
  * Runs a language's code a block at a time, the blocks of one document together as one program (a notebook's cells):
@@ -20,9 +21,10 @@ interface CodeRunner {
     /**
      * Runs [blocks] in order as one program and says what each did, one [BlockRun] for each of [blocks]. A block that
      * fails ends the run: those after it did not run ([BlockRun.ran] false). Called off the interface's thread, one run
-     * at a time; [stop] ends it as soon as may be.
+     * at a time; [stop] ends it as soon as may be. Code that reaches files finds them from [directory], its document's,
+     * null where it has none yet.
      */
-    fun run(blocks: List<String>, stop: RunStop): List<BlockRun>
+    fun run(blocks: List<String>, stop: RunStop, directory: FilePath? = null): List<BlockRun>
 }
 
 /** Ends a run from any thread ([stop]); the runner hears it at once ([onStop]), also where it was stopped before it began. */
@@ -46,9 +48,15 @@ class RunStop {
 
 /**
  * What one block of a run did: what it printed ([output]), what its last statement gave where that is a value
- * ([value]), and why it failed where it did ([error]); [ran] false where the run ended before it.
+ * ([value]), the [pictures] it drew, and why it failed where it did ([error]); [ran] false where the run ended before it.
  */
-class BlockRun(val output: String = "", val value: BlockValue? = null, val error: BlockError? = null, val ran: Boolean = true)
+class BlockRun(
+    val output: String = "", val value: BlockValue? = null, val error: BlockError? = null, val ran: Boolean = true,
+    val pictures: List<BlockPicture> = emptyList(),
+)
+
+/** A picture a block drew (a chart), as a file of [mimeType] holds it. */
+class BlockPicture(val mimeType: String, val bytes: ByteArray)
 
 /** What a block's last statement gave, by how it is shown. */
 sealed interface BlockValue {

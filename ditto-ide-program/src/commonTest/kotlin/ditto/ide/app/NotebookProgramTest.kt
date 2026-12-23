@@ -18,6 +18,7 @@ import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.HostExtensions
 import ditto.ide.Disk
 import ditto.ide.code.CodeThemes
+import ditto.ide.code.findProgram
 import ditto.ide.markdown.MarkdownModule
 import ditto.ide.module.IdeModule
 import ditto.ide.module.IdeTab
@@ -133,6 +134,15 @@ class NotebookProgramTest {
             click(BAR_X, BAR_Y)
             until("every block run from the bar") { output("7") in editor.text }
             assertTrue(output("42") in editor.text && output("one\n43") in editor.text, editor.text)
+
+            // Python's, by the machine's own Python where it has one.
+            if (listOf("python3", "python").any { findProgram(it) != null }) {
+                onInterface { editor.setText(PYTHON, ditto.ide.code.EditKind.OTHER) }
+                frames(3)
+                click(BAR_X, BAR_Y)
+                until("Python's blocks run from the bar") { !notebook.running && Regex("<!-- /output").findAll(editor.text).count() == 2 }
+                assertEquals(PYTHON.replace("km\n```\n", "km\n```" + output("walked\n12")).replace("1 / 0\n```\n", "1 / 0\n```\n\n<!-- output -->\n> [!CAUTION]\n> Error, line 2: ZeroDivisionError: division by zero\n<!-- /output -->\n"), editor.text)
+            }
         } finally {
             onInterface { drawn.close() }
         }
@@ -140,6 +150,8 @@ class NotebookProgramTest {
 
     private companion object {
         const val TEXT = "```kotl\nval a = 42\na\n```\n\n```kotl\nprintln(\"one\")\nprintln(a + 1)\n```\n\n```kotl\nvar i = 0\nwhile (true) { i++ }\n```\n\nThe end.\n"
+
+        const val PYTHON = "```python\nkm = 5 + 7\nprint('walked')\nkm\n```\n\n```python\nkm += 1\n1 / 0\n```\n"
 
         /** Run's place in the first block's corner; Run all's, and Stop's, in the bar over the document. */
         const val RUN_X = 1104f

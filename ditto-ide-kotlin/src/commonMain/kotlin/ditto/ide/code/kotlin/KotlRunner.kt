@@ -59,7 +59,7 @@ object KotlRunner : CodeRunner {
         }
     }
 
-    override fun run(blocks: List<String>, stop: RunStop): List<BlockRun> = synchronized(lock) {
+    override fun run(blocks: List<String>, stop: RunStop, directory: toolkit.files.FilePath?): List<BlockRun> = synchronized(lock) {
         // A block that does not check (a mistyped name) fails alone: those before it run as the script they are.
         var count = blocks.size
         var failed: BlockError? = null

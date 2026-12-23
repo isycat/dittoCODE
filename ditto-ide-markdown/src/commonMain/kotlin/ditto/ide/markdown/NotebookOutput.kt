@@ -4,6 +4,7 @@ import ditto.commonmark.node.FencedCodeBlock
 import ditto.commonmark.node.HtmlBlock
 import ditto.commonmark.node.Node
 import ditto.ide.BlockError
+import ditto.ide.BlockPicture
 import ditto.ide.BlockRun
 import ditto.ide.BlockValue
 
@@ -39,8 +40,10 @@ internal object NotebookOutput {
 
     private fun marks(node: Node, comment: String) = node is HtmlBlock && node.literal.trim() == comment
 
-    /** The lines that keep what [run] did; none where it did nothing there is to show. */
-    fun write(run: BlockRun): List<String> {
+    private fun inFile(picture: BlockPicture) = MarkdownPaste.inFile("", picture.mimeType, picture.bytes)
+
+    /** The lines that keep what [run] did, each picture as [picture] writes it; none where it did nothing there is to show. */
+    fun write(run: BlockRun, picture: (BlockPicture) -> String = ::inFile): List<String> {
         val value = run.value
         val texts = listOfNotNull(
             run.output.trimEnd('\n').ifEmpty { null },
@@ -53,6 +56,7 @@ internal object NotebookOutput {
                 is BlockValue.Markdown -> markdown(value.text)
                 else -> null
             },
+            run.pictures.takeIf { it.isNotEmpty() }?.map(picture)?.reduce { above, below -> above + "\n\n" + below }?.split('\n'),
             run.error?.let(::note),
         )
         return if (parts.isEmpty()) emptyList() else listOf(OPEN) + parts.reduce { above, below -> above + "" + below } + CLOSE

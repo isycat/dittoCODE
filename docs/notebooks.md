@@ -5,7 +5,7 @@ block of it is run. What a block did is saved in the file under it, as Org mode 
 
 ## What the person sees
 
-- A code block whose language can run (today ` ```kotl `) shows a Run button in its top right corner, left of the copy
+- A code block whose language can run (` ```kotl `, ` ```python `) shows a Run button in its top right corner, left of the copy
   button, while the pointer is over the block or a caret is in it. Nothing runs by itself.
 - Run runs that block with the blocks of the same language above it, as one program, top to bottom. So a block uses
   what the blocks above declare, and a result always matches the text it ran from.
@@ -20,13 +20,26 @@ block of it is run. What a block did is saved in the file under it, as Org mode 
   list of pairs, is a table of two columns. A list of numbers or texts stays text.
 - `markdown("...")` gives a value that shows as the Markdown it is where a block ends with it. Only blocks have it: it is
   not kotl's (`KotlBlocks`).
+- A picture a block gave or drew is a picture in the document: in the file as base64 data, which GitHub does not show,
+  or in a file beside it (Preferences, Markdown, Pictures). A block writes over the file its last run made, unless the
+  document names that file elsewhere too.
 - A block whose program failed above it says so instead of showing nothing.
 - Ctrl+Enter runs the caret's block; Shift+Enter runs it and puts the caret in the next one at once. Both are heard only while
   the caret is in a block that can run, in the live view or the source with the preview beside it: anywhere else they
   stay Markdown's own.
-- Once the document was run, its blocks are checked and completed as kotl files are, each knowing what the blocks above
+- Once the document was run, its kotl blocks are checked and completed as kotl files are, each knowing what the blocks above
   it declare: a problem is underlined and says what it is under the pointer, the completion list opens as a word is
   typed. Ctrl+Space in a block asks for completion before any run too.
+
+## Python
+
+- The Python is the `.venv` or `venv` of the document's directory or of the nearest one above it, else `python3`,
+  `python` (on Windows also `py`) on the PATH, 3.8 or newer. Where there is none the block's output says so.
+- It starts in the document's directory, so `open("trips.csv")` is the file beside the document. It is an ordinary
+  program with all the person's rights: it runs only when asked to, and Stop ends it.
+- The value of the last expression shows, unless it ends in `;`. A pandas or polars frame, a dict, and a list of dicts,
+  dataclasses or named tuples are tables; an object with `_repr_markdown_`, `_repr_png_` or `_repr_jpeg_` is that.
+- The matplotlib figures a block leaves open are its pictures, so `plt.show()` is not needed.
 
 ## An output in the file
 
@@ -77,11 +90,13 @@ panel against dev (120 blocks, JVM, median of 10): open 73.1 ms and 2,985 KB (de
 - `ditto.ide.code.kotlin.KotlRunner` (ditto-ide-kotlin): kotl in this process, sandboxed, 30 s, 256 MB, 1 MB of output.
   The blocks are checked as one script, whose statements it runs one after another, so what is printed and given
   meanwhile is known to be their block's.
+- `ditto.ide.python.PythonRunner` (ditto-ide-python): starts Python with `PYTHON_DRIVER` and the blocks on its input, and
+  reads a line of JSON for each block as it ends. What the blocks print goes to a file of the driver's, never among
+  those lines.
 - `ditto.ide.markdown.Notebook` (ditto-ide-markdown): finds the blocks, runs them and writes what they did
   (`NotebookOutput`) into the document; its Run button is in the corner of Markdown's own code block.
 
 ## Not done yet
 
-Pictures and charts as results, kept where Preferences, Markdown, Pictures says (in the file as base64, which GitHub does
-not show, or in files beside it), as pasted pictures are already. Also a variables view; adding a block between blocks; other languages' runners; export.
-Other languages run programs on the person's machine and are not contained, so they must never run unasked.
+A variables view; adding a block between blocks; completion and problems in Python; other languages' runners; export.
+kotl has no pictures to give.

@@ -3,7 +3,6 @@ package ditto.ide.markdown
 import ditto.ide.Disk
 import ditto.ide.code.ClipboardImage
 import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 import toolkit.files.FilePath
 
 /** What pasting a link, image address, or clipboard image does in a Markdown editor, as VS Code, Typora and Obsidian do. */
@@ -50,26 +49,39 @@ object MarkdownPaste {
      * [image] as Markdown names one: inline in base64 (`![alt](data:image/...;base64,...)`), or, for one to be kept
      * [beside] the document's file, by the name of the file it was written to there. Inline too where that can't be written.
      */
-    @OptIn(ExperimentalEncodingApi::class)
     fun image(selected: String, image: ClipboardImage, beside: FilePath?): String {
         val alt = altText(selected)
-        beside?.let { document -> written(image, document) }?.let { return "![$alt](${address(it.name)})" }
-        val encoded = Base64.encode(image.bytes)
-        return "![$alt](data:${image.mimeType};base64,$encoded)"
+        beside?.let { document -> besides(image.mimeType, image.bytes, document) }?.let { return link(alt, it) }
+        return inFile(alt, image.mimeType, image.bytes)
     }
 
-    /** The file beside [document], named after it, that holds [image]: one that holds it already, or a new one; null where none can be written. */
-    private fun written(image: ClipboardImage, document: FilePath): FilePath? = runCatching {
+    /** A picture written into the text itself. */
+    fun inFile(alt: String, mimeType: String, bytes: ByteArray): String = "![$alt](data:$mimeType;base64,${Base64.encode(bytes)})"
+
+    /** A picture that is [file], beside its document. */
+    fun link(alt: String, file: FilePath): String = "![$alt](${address(file.name)})"
+
+    /** The file beside [document], named after it, that holds the picture of [bytes]: one of the names
+     * [instead], written over, one that holds it already, or a new one; null where none can be written. */
+    fun besides(mimeType: String, bytes: ByteArray, document: FilePath, instead: List<String> = emptyList()): FilePath? = runCatching {
         val directory = document.parent ?: return null
         val name = document.name.substringBeforeLast('.')
-        val type = image.mimeType.substringAfter('/').substringBefore('+').lowercase().let { if (it == "jpeg") "jpg" else it }
+        val type = mimeType.substringAfter('/').substringBefore('+').lowercase().let { if (it == "jpeg") "jpg" else it }
+        instead.firstOrNull { it.endsWith(".$type") && it.startsWith("$name-") && '/' !in it && '\\' !in it }?.let { mine ->
+            val file = directory.resolve(mine)
+            if (!Disk.bytes(file).contentEquals(bytes)) {
+                Disk.writeWhole(file) { out -> out(bytes) }
+                Pictures.rewritten(file)
+            }
+            return file
+        }
         for (number in 1..Int.MAX_VALUE) {
             val file = directory.resolve("$name-$number.$type")
             if (!Disk.exists(file)) {
-                Disk.writeWhole(file) { out -> out(image.bytes) }
+                Disk.writeWhole(file) { out -> out(bytes) }
                 return file
             }
-            if (Disk.size(file) == image.bytes.size.toLong() && Disk.bytes(file).contentEquals(image.bytes)) return file
+            if (Disk.size(file) == bytes.size.toLong() && Disk.bytes(file).contentEquals(bytes)) return file
         }
         null
     }.getOrNull()
