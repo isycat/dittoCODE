@@ -7,6 +7,7 @@ import ditto.commonmark.node.HtmlInline
 import ditto.commonmark.node.Node
 import ditto.commonmark.node.Paragraph
 import ditto.commonmark.node.Text as TextNode
+import ditto.ide.code.SpellRegions
 
 /**
  * An HTML table whose cells hold Markdown, as GitHub reads one: the HTML blocks that open and close it and every block
@@ -99,7 +100,7 @@ internal object HtmlTables {
             }
             val html = member.literal
             var at = 0
-            for (tag in TAG.findAll(html)) {
+            for (tag in TAG.findAll(SpellRegions.upToLast(html, '>'))) {
                 text.append(html, at, tag.range.first)
                 at = tag.range.last + 1
                 val closing = tag.groupValues[1] == "/"
@@ -141,7 +142,7 @@ internal object HtmlTables {
             val literal = ENTITY.replace(collapsed.substring(at, until)) { Html5Entities.entityToString(it.value) }
             paragraph.appendChild(TextNode(literal))
         }
-        for (tag in TAG.findAll(collapsed)) {
+        for (tag in TAG.findAll(SpellRegions.upToLast(collapsed, '>'))) {
             text(tag.range.first)
             paragraph.appendChild(HtmlInline().apply { literal = tag.value })
             at = tag.range.last + 1
