@@ -37,7 +37,12 @@ class KotlinCompiledAsTest {
     fun codeIsReadInItsOwnLanguageVersion() {
         val source = listOf(KotlinAnalysis.Source("A.kt", "class Buffer {\n    val items: List<String>\n        field = mutableListOf()\n    fun add(item: String) { items.add(item) }\n}\n"))
         assertEquals(emptyList(), errors(listOf("-language-version", "9.0", "-api-version", "9.0"), source))
-        assertEquals(false, errors(listOf("-language-version", "2.2", "-api-version", "2.2"), source).isEmpty())
+        val early = listOf("-language-version", "2.2", "-api-version", "2.2")
+        val late = listOf("-language-version", "9.0", "-api-version", "9.0")
+        assertEquals(false, errors(early, source).isEmpty())
+        // A host's arguments come after the build's (KotlinColouring.hostArguments): the last of each counts.
+        assertEquals(false, errors(late + early, source).isEmpty())
+        assertEquals(emptyList(), errors(early + late, source))
     }
 
     /** A library's inline function is inlined into code for its Java version or a later one, not an earlier one, as the code's build says. */
