@@ -16,6 +16,8 @@ jobs:
               with:
                   java-version: '25'
                   distribution: 'temurin'
+            - shell: bash
+              run: .github/scripts/windows-opengl.sh
             - name: The program
               shell: bash
               env:

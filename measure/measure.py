@@ -52,7 +52,7 @@ def run(name, files, secs, opts="", wait_gradle=False):
                 for l in open(f, encoding="utf-8", errors="replace").read().splitlines()[:22]: print("   vm", l[:200])
     except Exception as e: print("   failed", e)
     sys.stdout.flush(); subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True); time.sleep(3)
-run("prime", [root, md, kt], 1200, wait_gradle=True)
+run("prime", [root, md, kt], 700, wait_gradle=True)
 for line in open("measure/runs.txt").read().splitlines():
     if line.strip():
         name, secs, which, *o = line.split(None, 3)

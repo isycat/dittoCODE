@@ -1,5 +1,5 @@
-base1 100 kt
+base1 80 kt
 md 15 md
-ratio10 100 kt -XX:MaxHeapFreeRatio=10 -XX:MinHeapFreeRatio=5
-both 100 kt -XX:MaxHeapFreeRatio=10 -XX:MinHeapFreeRatio=5 -XX:+UseCompactObjectHeaders
-base2 100 kt
+ratio 80 kt -XX:MaxHeapFreeRatio=10 -XX:MinHeapFreeRatio=5
+both 80 kt -XX:MaxHeapFreeRatio=10 -XX:MinHeapFreeRatio=5 -XX:+UseCompactObjectHeaders
+base2 80 kt
