@@ -158,8 +158,8 @@ class NotebookProgramTest {
 
         /** Run's place in the first block's corner; Run all's, and Stop's, in the bar over the document. */
         const val RUN_X = 1104f
-        const val FIRST_BLOCK_Y = 92f
-        const val BAR_X = 1160f
-        const val BAR_Y = 18f
+        const val FIRST_BLOCK_Y = 56f
+        const val BAR_X = 655f
+        const val BAR_Y = 841f
     }
 }

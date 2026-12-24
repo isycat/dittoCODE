@@ -90,6 +90,13 @@ abstract class LanguageModule(vararg languages: Language) {
     /** The largest file named [fileName] it opens, where that is not the editor's own ([CodeDocuments.MAX_BYTES]); null where it is. */
     open fun largestFile(fileName: String): Long? = null
 
+    /**
+     * What floats over [document] in the middle of its foot, whichever way it shows: its own tools, in a [DocumentBar]
+     * (Markdown's Run all); nothing by default.
+     */
+    @Composable
+    open fun Floating(document: CodeDocument) {}
+
     /** What the bar over [document] shows at its right end, after its views' tools (a table's separator). */
     @Composable
     open fun RowScope.BarEnd(document: CodeDocument) {}

@@ -79,33 +79,7 @@ class NotebookTest {
         assertTrue(with.contentDeepEquals(before) || with.contentDeepEquals(after), "not a pixel differs before a block is run")
     }
 
-    /** The document as the program shows it, its bar and its keys (the defaults) with it. */
-    private fun inProgram(text: String, height: Int = 800, test: (CodeScene, CodeDocument, Notebook) -> Unit) {
-        val directory = Files.createTempDirectory("ditto-notebook")
-        val documents = CodeDocuments(object : CodeHost {
-            override val root: FilePath get() = directory.filePath
-            override val sourceDirectory: FilePath? get() = null
-            override val log: CodeLog = object : CodeLog {
-                override fun info(message: String) = Unit
-                override fun warning(message: String) = Unit
-                override fun error(message: String, failure: Throwable?) = Unit
-            }
-            override fun show(document: CodeDocument) = Unit
-            override val projectFind: ProjectFindState = ProjectFindState({ directory.filePath }, { emptyMap() }, { null })
-            override val keys = DocumentKeys({ null }) { action, chord -> chord in action.defaults }
-        })
-        try {
-            val document = assertNotNull(documents.openFile(directory.resolve("notes.md").also { it.writeText(text) }.filePath))
-            CodeScene(document.editor, theme, 900, height, content = { CodeDocumentPanel(documents, document) }).use { scene ->
-                onUi { document.takeKeyboard() }
-                scene.frames(3)
-                test(scene, document, MarkdownModule.notebook(document))
-            }
-        } finally {
-            onUi { documents.close() }
-            directory.toFile().deleteRecursively()
-        }
-    }
+    private fun inProgram(text: String, height: Int = 800, test: (CodeScene, CodeDocument, Notebook) -> Unit) = markdownInProgram(text, height, test)
 
     private fun CodeScene.caret(at: String, plus: Int = 0) {
         onUi { editor.selectOne(editor.buffer.placeOf(editor.text.indexOf(at) + plus)) }
@@ -546,8 +520,8 @@ Last line.
             assertEquals(listOf("budget", "costs", "byName", "total", "note", "left"), notebook.variables.getValue("kotl").map { it.name })
             scene.frames(3)
             val closed = drawn()
-            scene.click(BAR_BUTTON - 90, BAR_Y)
-            scene.move(450f, 700f)
+            scene.click(VARIABLES, BAR_Y)
+            scene.move(60f, 300f)
             scene.frames(5)
             save(scene, scene.render(), "notebook-variables")
             val open = drawn()
@@ -557,8 +531,8 @@ Last line.
             scene.renderUntil("Escape closed it", limitSeconds = 10) { different(drawn(), closed) < 3_000 }
             // The button closes it as it opened it.
             for (opens in listOf(true, false)) {
-                scene.click(BAR_BUTTON - 90, BAR_Y)
-                scene.move(450f, 700f)
+                scene.click(VARIABLES, BAR_Y)
+                scene.move(60f, 300f)
                 scene.renderUntil(if (opens) "it opened" else "it closed", limitSeconds = 10) { different(drawn(), closed) > 10_000 == opens }
                 scene.frames(10)
                 assertEquals(opens, different(drawn(), closed) > 10_000)
@@ -569,7 +543,9 @@ Last line.
             scene.key(VK_ENTER, COMMAND_MASK)
             scene.until(output("1"))
             assertTrue(notebook.variables.isEmpty())
-            scene.click(BAR_BUTTON, BAR_Y)
+            // Drawn without it, so Run all is where it stands alone.
+            scene.frames(3)
+            scene.click(ALONE, BAR_Y)
             scene.frames(10)
             scene.type("x")
             assertTrue("xprintln" in document.editor.text, "the text has the keys after Run all")
@@ -647,9 +623,11 @@ Last line.
     private fun CodeScene.y(code: String): Float = onUi { (editor.keyboardIn as LiveState).let { live -> live.caretRect(editor.buffer.placeOf(editor.text.indexOf(code)))!!.center.y + live.root!!.positionInRoot().y } }
 
     private companion object {
-        /** Run all's place in the bar over the document, and Stop's. */
-        const val BAR_BUTTON = 860f
-        const val BAR_Y = 18f
+        /** Run all's and Stop's place in the bar over the foot of a document 800 high, beside Variables and on its own. */
+        const val BAR_BUTTON = 505f
+        const val ALONE = 450f
+        const val VARIABLES = 400f
+        const val BAR_Y = 741f
     }
 }
 
@@ -677,3 +655,31 @@ println("Total: ${'$'}total kr")
 total / 3
 ```
 """
+
+/** The document as the program shows it, its bar and its keys (the defaults) with it. */
+internal fun markdownInProgram(text: String, height: Int = 800, test: (CodeScene, CodeDocument, Notebook) -> Unit) {
+    val directory = Files.createTempDirectory("ditto-notebook")
+    val documents = CodeDocuments(object : CodeHost {
+        override val root: FilePath get() = directory.filePath
+        override val sourceDirectory: FilePath? get() = null
+        override val log: CodeLog = object : CodeLog {
+            override fun info(message: String) = Unit
+            override fun warning(message: String) = Unit
+            override fun error(message: String, failure: Throwable?) = Unit
+        }
+        override fun show(document: CodeDocument) = Unit
+        override val projectFind: ProjectFindState = ProjectFindState({ directory.filePath }, { emptyMap() }, { null })
+        override val keys = DocumentKeys({ null }) { action, chord -> chord in action.defaults }
+    })
+    try {
+        val document = assertNotNull(documents.openFile(directory.resolve("notes.md").also { it.writeText(text) }.filePath))
+        CodeScene(document.editor, Themes.DITTO_DARK, 900, height, content = { CodeDocumentPanel(documents, document) }).use { scene ->
+            onUi { document.takeKeyboard() }
+            scene.frames(3)
+            test(scene, document, MarkdownModule.notebook(document))
+        }
+    } finally {
+        onUi { documents.close() }
+        directory.toFile().deleteRecursively()
+    }
+}

@@ -142,8 +142,8 @@ class CodeScene(
 
     /** A click at [x], [y] in the view's pixels. */
     fun click(x: Float, y: Float) {
-        onUi { scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true)) }
-        onUi { scene.sendPointerEvent(PointerEventType.Release, Offset(x, y)) }
+        onUi { scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), buttons = androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = true), button = androidx.compose.ui.input.pointer.PointerButton.Primary) }
+        onUi { scene.sendPointerEvent(PointerEventType.Release, Offset(x, y), button = androidx.compose.ui.input.pointer.PointerButton.Primary) }
     }
 
     /**

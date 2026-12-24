@@ -57,7 +57,7 @@ import toolkit.text.loc
  * ([started]); until then its blocks do nothing for it, so a document never run costs what it did without this
  * (NotebookCostTest).
  */
-class Notebook(private val editor: CodeEditor) : AutoCloseable {
+class Notebook(internal val editor: CodeEditor) : AutoCloseable {
     /**
      * A block that can run, as the text has it: the word its fence names, its code, and where it starts and ends;
      * whether its fence is [closed], and where the [output] under it stands.

@@ -2,12 +2,13 @@ package ditto.ide
 
 import toolkit.appshell.keys.chordOf
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import com.isycat.editormodule.ui.DocumentModeBar
 import com.isycat.editormodule.ui.DocumentModeContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -1169,7 +1170,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 /**
  * A text file open: its code, and where the caret is. Its tab names it and marks it unsaved, and Ctrl+S saves it, so
  * no bar above it says so again; a document whose language shows it other ways too (Markdown live or rendered, a
- * table) has one, the host's, for which shows.
+ * table) has a [DocumentSwitch] floating over it for which shows.
  */
 @Composable
 fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier: Modifier = Modifier) {
@@ -1294,15 +1295,21 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         }
         val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request)
         CompositionLocalProvider(LocalCodePanel provides panel) {
-            if (modes != null) DocumentModeBar(modes) { module?.run { BarEnd(document) } }
+            // The tools of a view and of its document that have no place over it yet: no height where there are none.
+            if (modes != null) Row(Modifier.fillMaxWidth().background(Theme.colors.window).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                modes.shownView?.run { Tools() }
+                module?.run { BarEnd(document) }
+            }
+            val switching = rememberResting()
+            val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
             if (searchable && (modes == null || modes.sourceShown)) FindBar(find, editor) { focus.requestFocus() }
             ProjectFindPopup(documents.projectFind)
             FindUsagesPopup(documents.usages)
             documents.symbols?.let { GoToSymbolPopup(it) }
             FileStructurePopup(documents.structure)
-            val source: @Composable (Modifier) -> Unit = { sourceModifier ->
+            val source: @Composable (Modifier) -> Unit = { sourceModifier -> Box(sourceModifier) {
                 CodeView(
-                    editor, CodeThemes.current, sourceModifier, marks = shown, hints = marks.hints, stripes = marks.stripes,
+                    editor, CodeThemes.current, Modifier.fillMaxSize(), marks = shown, hints = marks.hints, stripes = marks.stripes,
                     visions = marks.visions, onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
                     bulb = analysis?.bulb, onBulb = { analysis?.onBulb() }, onBlur = { analysis?.onBlur() }, focusRequester = focus, takeKeys = takeKeys,
                     onKey = { event -> analysis?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
@@ -1313,8 +1320,14 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     linkAt = analysis?.linkAt,
                     onContextMenu = spellMenu::request,
                 ) { layout -> analysis?.Popups(layout) }
+                // Beside a preview it stays with the source.
+                switch(Modifier.align(Alignment.TopEnd))
+            } }
+            if (modes == null) source(Modifier.weight(1f)) else Box(Modifier.weight(1f)) {
+                DocumentModeContent(modes, Modifier.fillMaxSize(), source)
+                if (!modes.sourceShown) switch(Modifier.align(Alignment.TopEnd))
+                module?.let { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { it.Floating(document) } }
             }
-            if (modes != null) DocumentModeContent(modes, Modifier.weight(1f), source) else source(Modifier.weight(1f))
         val caret = editor.primary.caret
         Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (shownView?.Status() != true) Label("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)

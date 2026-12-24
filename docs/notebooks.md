@@ -9,7 +9,7 @@ block of it is run. What a block did is saved in the file under it, as Org mode 
   button, while the pointer is over the block or a caret is in it. Nothing runs by itself.
 - Run runs that block with the blocks of the same language above it, as one program, top to bottom. So a block uses
   what the blocks above declare, and a result always matches the text it ran from.
-- From the first run on, every runnable block keeps its Run button, the bar over the document has Run all (Stop while
+- From the first run on, every runnable block keeps its Run button, a bar at the foot of the text has Run all (Stop while
   a run is under way). Once the run ends, what a block printed, then the value of its last statement, or its error with
   its line, is written under it in the document (below), one step to undo. Text typed during the run stays, and a block
   whose code is another by then gets nothing.
