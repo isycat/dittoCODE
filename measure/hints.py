@@ -28,6 +28,15 @@ def end(p): subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture
 programs = [l.split() for l in open("measure/hints.txt") if l.strip()]
 exes = {n: os.path.abspath(f"exe-{n}/ditto-ide.exe") for n, _ in programs}
 for n, e in exes.items(): assert os.path.isfile(e), glob.glob(f"exe-{n}/**", recursive=True)
+def shot(name):
+    c = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; "
+         "$g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.X,$b.Y,0,0,$i.Size); $m=New-Object IO.MemoryStream; $i.Save($m,[System.Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())")
+    print(f"SHOT {name} " + subprocess.run(["powershell", "-NoProfile", "-Command", c], capture_output=True, text=True).stdout.strip(), flush=True)
+if os.path.exists("measure/hints-look.txt"):
+    p = start(list(exes.values())[0]); time.sleep(45); ps = procs(); ids = {int(q[0]) for q in ps if q[1] == "ditto-ide.exe"}
+    _, h, rect = window(ids); print("window", h, rect.left, rect.top, rect.right, rect.bottom, "foreground", u.GetForegroundWindow(), ids); shot("before")
+    print("set", u.SetForegroundWindow(h)); u.SetCursorPos((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2); u.mouse_event(2, 0, 0, 0, 0); u.mouse_event(4, 0, 0, 0, 0); time.sleep(.5)
+    print("foreground", u.GetForegroundWindow()); key(0x23); key(0x20); key(0xBF); key(0xBF); key(0x41); time.sleep(1); shot("typed"); key(0x11, 0x53); time.sleep(3); shot("saved"); end(p); sys.exit()
 p = start(exes[programs[0][0]]); t = time.time(); seen = False
 while time.time() - t < 700:
     time.sleep(5); g = any("GradleDaemon" in q[2] for q in procs()); seen = seen or g
