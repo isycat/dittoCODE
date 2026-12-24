@@ -22,7 +22,8 @@ jdk, suffix = Path(os.environ["JAVA_HOME"]), ".exe" if platform.system() == "Win
 # In the environment: a Windows command line has no room for the class path.
 environment = {**os.environ, "TRIAL_JDK": str(jdk), "CLASSPATH": os.pathsep.join((here / "build/image/lists/classpath").read_text().splitlines())}
 environment.setdefault("TRIAL_PLACES", "8")
-java, native = [jdk / f"bin/java{suffix}", "-Xmx2g", "ditto.ide.trial.MainKt"], [here / f"build/program/analysis{suffix}"]
+# More than the program gives it: some of the questions here end in OutOfMemoryError at 2 GB (CODE-53).
+java, native = [jdk / f"bin/java{suffix}", "-Xmx4g", "ditto.ide.trial.MainKt"], [here / f"build/program/analysis{suffix}"]
 if sys.argv[1:2] == ["model"]:
     raise SystemExit(subprocess.run([*map(str, java), *sys.argv[1:]], env=environment).returncode)
 files = [str(Path(file).resolve()) for file in sys.argv[1:]] or [str(here.parent / line) for line in (here / "compare-files.txt").read_text().splitlines()]

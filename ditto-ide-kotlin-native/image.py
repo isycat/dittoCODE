@@ -33,7 +33,9 @@ def run(program, *arguments):
 
 
 shutil.rmtree(work, ignore_errors=True)
-(work / "classes").mkdir(parents=True)
+work.mkdir(parents=True)
+# What GraalVM has to know of dittoCODE's own part: ktlint has the compiler make its logger from a class.
+shutil.copytree(image / "resources", work / "classes")
 # Gradle's Tooling API loads a build's own Gradle from its distribution as it runs, which only Java can: it stays there.
 found = [jar for jar in map(Path, (here / "build/image/lists/classpath").read_text().splitlines()) if not jar.name.startswith("gradle-tooling-api")]
 # com.isycat:kotlin-compiler-multiplatform: what GraalVM has to know of the Kotlin compiler.

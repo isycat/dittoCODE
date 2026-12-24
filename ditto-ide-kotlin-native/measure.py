@@ -42,10 +42,10 @@ programs = {"Java": [java, *options, f"-XX:AOTCache={cache}", MAIN], "native": [
 runs, file = int(sys.argv[1]), str(Path(sys.argv[2]).resolve())
 
 
-def bench(program):
+def bench(program, hints):
     """Each step's name, its time in ms (the first's from the process' start) and the process' own memory after it."""
     start = time.perf_counter()
-    process = subprocess.Popen([*map(str, program), "bench", file, "5"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environment, text=True)
+    process = subprocess.Popen([*map(str, program), "bench", file, "5"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**environment, "TRIAL_HINTS": str(hints)}, text=True)
     own, found = psutil.Process(process.pid), []
     for line in process.stdout:
         what, took, *_ = line.rstrip("\n").split("\t")
@@ -62,7 +62,10 @@ print(f"class cache {cache.stat().st_size / 1e6:.0f} MB, native program {program
 results = {kind: [] for kind in programs}
 for _ in range(runs):
     for kind, program in programs.items():
-        results[kind].append(bench(program))
+        results[kind].append(bench(program, here / f"build/hints-{kind}.txt"))
+    java_hints, native_hints = ((here / f"build/hints-{kind}.txt").read_text(encoding="utf-8").splitlines() for kind in programs)
+    if java_hints != native_hints:
+        print("HINTS DIFFER", *[line for line in java_hints if line not in native_hints][:12], "--", *[line for line in native_hints if line not in java_hints][:12], sep="\n  ")
 print(f"{'':44}" + "".join(f"{kind + ' ms':>12}{'own MB':>9}" for kind in programs))
 for step in range(len(results["Java"][0])):
     row = f"{results['Java'][0][step][0]:44}"
@@ -70,6 +73,6 @@ for step in range(len(results["Java"][0])):
         row += "".join(f"{statistics.median(run[step][of] for run in results[kind]):{width}.0f}" for of, width in ((1, 12), (2, 9)))
     print(row)
 for kind in programs:
-    print(kind, [[round(step[1]) for step in run] for run in results[kind]])
+    print(kind, sorted({run[1][0] for run in results[kind]}), [[round(step[1]) for step in run] for run in results[kind]])
 if any([s[0] for s in results["Java"][0]] != [s[0] for s in run] for kind in programs for run in results[kind]):
     print("THE ANSWERS DIFFER", [[s[0] for s in results[kind][0]] for kind in programs])
