@@ -40,6 +40,7 @@ import toolkit.files.systemFiles
 import toolkit.ui.EditorTheme
 import toolkit.ui.LocalColors
 import toolkit.ui.Theme
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
@@ -48,7 +49,7 @@ import kotlin.time.TimeSource
 
 /**
  * dittoCODE's views drawn on the CPU at a set size, by the JVM program's code and by the native program's: the start page,
- * the files, a file of each kind, each view of a Markdown file, and the Preferences pages. The pictures go to the build's
+ * the files, a file of each kind, pictures, each view of a Markdown file, and the Preferences pages. The pictures go to the build's
  * `pictures/<target>/`, and `:ditto-ide-program:nativePictures` checks that the two are the same pixels. Kotlin's and Rust's
  * colours that come from their analysis are not in them: it runs beside the program, on both (KotlinAnalysesBridgeTest).
  */
@@ -108,6 +109,8 @@ class ViewPicturesTest {
             Disk.createDirectories(dir.resolve(name).parent!!)
             Disk.write(dir.resolve(name), text)
         }
+        Disk.createDirectories(dir.resolve("pictures"))
+        for ((name, bytes) in PICTURES) runBlocking { systemFiles.write(dir.resolve(name), bytes) }
         onInterface { host.openDirectory(dir) }
         for (name in FILES.keys) {
             onInterface { host.preview(dir.resolve(name)) }
@@ -119,6 +122,12 @@ class ViewPicturesTest {
                 onInterface { modes.choose(mode) }
                 picture("${tab.title}-${index + 1}") { tab.Content(Modifier.fillMaxSize()) }
             }
+        }
+        for (name in PICTURES.keys) {
+            onInterface { host.preview(dir.resolve(name)) }
+            until("$name opened") { host.front?.title == name.substringAfterLast('/') }
+            val tab = host.front!!
+            picture(tab.title) { tab.Content(Modifier.fillMaxSize()) }
         }
         val place = object : PanelPlace {
             override val documents: DocumentContext get() = host.documentContext
@@ -191,6 +200,14 @@ class ViewPicturesTest {
     private companion object {
         /** How many frames in a row, 5 ms and more apart, show the same before a view is taken as drawn whole. */
         const val STILL = 40
+
+        /** A picture with nothing drawn around a full and a half see-through bar, and a file that is named as one and is none. */
+        val PICTURES = linkedMapOf(
+            "pictures/oak.png" to Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAASElEQVR42u3PQQkAIBAAQbtaxAZm8W8pE5wV/BwcMgMbYFsDAODZ7BGZGTBgwIABAwYMVB7Y64zMDBgwYMCAAQMGKg8AAHzkAhZGiButGMwTAAAAAElFTkSuQmCC",
+            ),
+            "pictures/torn.png" to "no picture".encodeToByteArray(),
+        )
 
         val FILES = linkedMapOf(
             "README.md" to """
