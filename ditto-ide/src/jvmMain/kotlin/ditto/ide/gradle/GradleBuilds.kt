@@ -312,8 +312,8 @@ object GradleBuilds {
         // Its kept model is being read, where the file is the first of the build to open: looked at again at the next check.
         if (build.kept.count > 0) return
         if (analysing() && System.nanoTime() - since < TimeUnit.SECONDS.toNanos(PUT_OFF_SECONDS)) return
-        // Gradle is at work making files, on a thread of its own: a run beside it starts a second daemon, where the one at
-        // work waits, warm, for the next read once it is done. Looked at again at the next check.
+        // Gradle is at work making files, on a thread of its own: a run beside it starts a second daemon. Looked at again
+        // once they are made ([make]).
         if (builds.values.any { it.making }) return
         build.shownAt = null
         // One never read is being read, or cannot be.
@@ -362,6 +362,8 @@ object GradleBuilds {
             // not built yet, a build directory cleaned).
             if (force && model.made.any { !Files.exists(Path.of(it.file)) }) {
                 if (putOff(build)) return
+                // Read first where one of its files is open: its next change then never meets a Gradle that only makes files.
+                warm(build)
                 make(build, model)
             }
             build.putOffAt = null
@@ -453,6 +455,7 @@ object GradleBuilds {
                 build.makes.decrementAndGet()
                 // The same model given again, so what was analysed without the files is analysed with them.
                 build.model?.let { publish(build, it.withFingerprint(it.fingerprint)) } ?: changed()
+                executor.execute { for (shown in builds.values) runCatching { warm(shown) } }
             }
         }
     }
