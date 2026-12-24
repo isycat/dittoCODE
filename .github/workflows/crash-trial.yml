@@ -1,0 +1,44 @@
+name: Crash trial
+
+# Only on this branch: whether unsaved text outlives an error of the interface (EDITOR-70), with programs built to fail on purpose.
+on:
+    push:
+        branches: [ 'rbt/project-thread-u9aeq1' ]
+        paths: [ '.github/crash-trial/**' ]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    windows:
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - name: OpenGL
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - name: The program
+              shell: bash
+              env: { GH_TOKEN: '${{ github.token }}' }
+              run: gh run download "$(cat .github/crash-trial/windows.txt)" -n ditto-ide-windows -D "$RUNNER_TEMP/program"
+            - name: Failed and started again
+              shell: powershell
+              run: .github/crash-trial/crash.ps1 "$env:RUNNER_TEMP\program\ditto-ide.exe"
+    linux:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - run: sudo apt-get update && sudo apt-get install -y xvfb xdotool imagemagick libegl1 libegl-mesa0
+            - name: The program
+              env: { GH_TOKEN: '${{ github.token }}' }
+              run: gh run download "$(cat .github/crash-trial/linux.txt)" -n ditto-ide-linux -D "$RUNNER_TEMP/program"
+            - name: Failed and started again
+              run: |
+                  program="$(find "$RUNNER_TEMP/program" -type f -name ditto-ide | head -1)"; chmod +x "$program"
+                  xvfb-run -a -s "-screen 0 1280x800x24" python3 .github/crash-trial/crash.py "$program"
+            - name: Pictures
+              if: always()
+              run: for name in typed failed again offered; do [ -f /tmp/$name.png ] || continue; echo "PICTURE $name begin"; convert /tmp/$name.png -quality 80 jpg:- | base64 -w 4000 | sed 's/^/PIC /'; echo "PICTURE $name end"; done
