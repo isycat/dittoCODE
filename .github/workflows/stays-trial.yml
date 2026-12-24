@@ -1,0 +1,29 @@
+name: Stays trial
+
+# Only on this branch: whether the program's window comes and stays, of the programs two Build runs made.
+on:
+    push:
+        branches: [ 'rbt/project-thread-u9aeq1' ]
+        paths: [ '.github/stays-trial/**' ]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    stays:
+        strategy: { fail-fast: false, matrix: { machine: [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 ] } }
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - name: OpenGL
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - name: The programs
+              shell: bash
+              env: { GH_TOKEN: '${{ github.token }}' }
+              run: for which in before after; do gh run download "$(cat .github/stays-trial/$which.txt)" -n ditto-ide-windows -D "$RUNNER_TEMP/$which"; cat "$RUNNER_TEMP/$which/commit.txt"; done
+            - name: Whether it stays
+              shell: powershell
+              run: .github/stays-trial/stays.ps1
