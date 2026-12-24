@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +31,7 @@ import com.isycat.editormodule.Command
 import ditto.ide.Disk
 import ditto.ide.DittoParts
 import ditto.ide.FileMark
+import ditto.ide.code.FileLanguages
 import ditto.ide.gradle.CodeRoot
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
@@ -81,15 +81,18 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
     // What shows: dotfiles, git-ignored files, and naturally ignored build directories hidden until the eye's menu shows them.
     val visibility = remember(dir) { TreeVisibility(dir) }
     val tree = remember(dir) {
-        TreeRows { shown -> rows(dir, shown, visibility::within, isIgnoredDir = visibility::isNaturallyIgnored, sourceRoot = workspace::sourceRootOf) }
+        TreeRows { shown ->
+            rows(dir, shown, visibility::within, isIgnoredDir = visibility::isNaturallyIgnored, sourceRoot = workspace::sourceRootOf)
+                .map { if (it.directory) it else it.copy(mark = FileMark.of(it.path)) }
+        }
     }
     // A name typed that is made or left: its row goes with the rows read after it, so what it made takes its place at once.
     var named by remember { mutableStateOf<Naming?>(null) }
     LaunchedEffect(tree) {
         // The builds made before the flow's first snapshot, which cannot read state another thread makes after it (TEST-27).
         val builds = ditto.ide.gradle.ProjectBuilds.also { it.revision }
-        // Read again as the build's model comes, which says where its source roots are.
-        tree.follow({ TreeRows.Ask(open.toList(), listOf(refresh, builds.revision, visibility.choice, named)) }) {
+        // Read again as the build's model comes, which says where its source roots are, and as a file is set to another language.
+        tree.follow({ TreeRows.Ask(open.toList(), listOf(refresh, builds.revision, visibility.choice, named, FileLanguages.shared.choices)) }) {
             if (named != null && naming === named) naming = null
         }
     }
@@ -144,17 +147,15 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
     val pending = naming
     val byPath = remember(rows) { rows.associateBy { it.path } }
     val opened = open.toSet()
-    // Read as state: a file set to another language shows as it is.
-    val marks = remember(rows) { derivedStateOf { rows.map { if (it.directory) null else FileMark.of(it.path) } } }.value
-    val items = remember(rows, marks, opened, pending) {
+    val items = remember(rows, opened, pending) {
         buildList {
             // A new name's row goes first in its directory, as IntelliJ's and VS Code's do.
             fun made(at: FilePath, depth: Int) {
                 if (pending != null && pending.renaming == null && pending.dir == at) add(pending.item(depth))
             }
             made(dir, 0)
-            rows.forEachIndexed { at, row ->
-                add(row.item(marks[at], row.path in opened))
+            rows.forEach { row ->
+                add(row.item(row.path in opened))
                 if (row.directory) made(row.path, row.depth + 1)
             }
         }
@@ -225,9 +226,9 @@ private class Naming(val dir: FilePath, val directory: Boolean, val renaming: Fi
 /**
  * A row of the tree: a file or directory, how deep it lies, and what it shows as: its name, or for a package holding nothing
  * but one package, the names down to the last such, joined by dots, [path] being that last directory. A source root's row
- * says which it is ([root]): its icon is a source or a test directory's.
+ * says which it is ([root]): its icon is a source or a test directory's. A file's icon is its [mark].
  */
-data class TreeRow(val path: FilePath, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name, val root: CodeRoot? = null)
+data class TreeRow(val path: FilePath, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name, val root: CodeRoot? = null, val mark: FileMark? = null)
 
 /**
  * The rows a file tree shows, read by [read] off the interface's thread: a disk that is slow to answer (a network drive, a
@@ -303,7 +304,7 @@ fun rows(
     return out
 }
 
-private fun TreeRow.item(mark: FileMark?, opened: Boolean): TreeItem<Any> = TreeItem(
+private fun TreeRow.item(opened: Boolean): TreeItem<Any> = TreeItem(
     path, label, depth,
     icon = when {
         mark != null -> mark.icon

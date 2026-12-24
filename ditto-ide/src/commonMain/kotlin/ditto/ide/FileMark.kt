@@ -9,7 +9,7 @@ import toolkit.files.FilePath
 import toolkit.ui.Icons
 
 /** What a kind of file is known by where files are listed: its [icon] in its [color], which no theme changes. */
-class FileMark(val icon: ImageVector, val color: Color = Color.Unspecified) {
+data class FileMark(val icon: ImageVector, val color: Color = Color.Unspecified) {
     companion object {
         /** Code, in a language that says nothing else. */
         val Code: FileMark by lazy { FileMark(DittoIcons.Code, Color(0xFFB79BFF)) }
