@@ -220,24 +220,6 @@ val rustAnalyzerAssets = mapOf(
 )
 val rustAnalyzerProgram = if (ditto.gradle.Packaging.TARGET_OS.startsWith("Windows")) "rust-analyzer.exe" else "rust-analyzer"
 
-// Optional browser-local K2. Only the analysis jars, never the desktop rendering or native libraries.
-val browserStdlib = configurations.create("browserStdlib") { isCanBeConsumed = false }
-dependencies {
-    browserStdlib("org.jetbrains.kotlin:kotlin-stdlib-wasm-js:${libs.versions.embedded.kotlin.get()}@klib")
-}
-tasks.register<Sync>("browserK2") {
-    val main = kotlin.jvm().compilations.getByName("main")
-    from(tasks.named("jvmJar"))
-    from(main.runtimeDependencyFiles) {
-        include("kotlin-compiler-embeddable-*.jar", "kotlin-stdlib-*.jar", "kotlin-reflect-*.jar",
-            "kotlin-script-runtime-*.jar", "kotlin-scripting-*.jar", "kotlin-assignment-*.jar",
-            "kotlin-sam-with-*.jar", "kotlin-serialization-*.jar", "kotlinx-coroutines-core-jvm-*.jar", "annotations-*.jar",
-            "kotlinx-serialization-core-jvm-*.jar", "kotlinx-serialization-json-jvm-*.jar")
-    }
-    from(browserStdlib) { rename { "stdlib.klib" } }
-    into(layout.buildDirectory.dir("browser-k2-libs"))
-}
-
 val rustAnalyzer by tasks.registering {
     description = "Fetches the rust-analyzer release dittoCODE ships, for this platform, into build/rust-analyzer."
     val os = ditto.gradle.Packaging.TARGET_OS
@@ -324,10 +306,6 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 // one thread at about one core (12-02: 178 s of processor time in 277 s).
 tasks.named<Test>("jvmTest") {
     useJUnitPlatform()
-    // The library a page's Kotlin is analysed with (K2SessionTest).
-    val wasmStdlib: FileCollection = browserStdlib
-    inputs.files(wasmStdlib).withPropertyName("wasmStdlib").withNormalizer(ClasspathNormalizer::class.java)
-    doFirst { systemProperty("ditto.ide.wasmStdlib", wasmStdlib.singleFile.absolutePath) }
     // UnicodeTablesTest reads Java's canonical combining classes, which java.base keeps to itself.
     jvmArgs("--add-exports=java.base/jdk.internal.icu.lang=ALL-UNNAMED")
 }

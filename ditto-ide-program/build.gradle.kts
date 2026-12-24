@@ -215,12 +215,15 @@ val webFonts: Configuration by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
 }
+// Kotlin's compiler as WebAssembly (isycat/kotlin-compiler-multiplatform), which the page loads for its first Kotlin file.
+val webKotlin: Configuration by configurations.creating { isCanBeConsumed = false }
 dependencies {
+    webKotlin(libs.kotlin.compiler.browser)
     webSkiko("org.jetbrains.skiko:skiko-wasm-js:${libs.versions.skiko.get()}:skiko-runtime")
     webFonts("com.isycat:toolkit-widgets-wasm-js:${libs.versions.editor.module.host.get()}:page")
 }
 /** [jars]' files, unpacked, those [select] takes: through the build's archive service, which a configuration-cached build keeps. */
-fun unpacked(jars: Configuration, select: PatternFilterable.() -> Unit): FileCollection {
+fun unpacked(jars: Configuration, select: PatternFilterable.() -> Unit = {}): FileCollection {
     val archives = objects.newInstance<BesideOperations>().archives
     return files(jars.elements.map { held -> held.map { archives.zipTree(it.asFile).matching(select) } })
 }
@@ -272,9 +275,7 @@ val webApp by tasks.registering(Sync::class) {
     from(webFiles)
     from(rootProject.file("ditto-ide-app/src/main/resources/ditto/ide/app")) { include("dittocode.png") }
     from(layout.projectDirectory.dir("src/web"))
-    // Kotlin's compiler for the page, where scripts/k2/browser.py has made it (build/browser-k2): the page asks for it
-    // and goes without where it is not there.
-    from(rootProject.layout.buildDirectory.dir("browser-k2")) { into("browser-k2") }
+    from(unpacked(webKotlin)) { into("browser-k2") }
     into(layout.buildDirectory.dir("web"))
     // What the page fetches before it starts, with each file's size, so its loading note counts what has arrived of all.
     val sizes = listOf("ditto-ide.wasm", "skiko.wasm", "ditto-ide-files.tar")
