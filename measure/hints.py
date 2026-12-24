@@ -8,9 +8,10 @@ def marks():
     fs = [f for f in glob.glob(root + "/.dittocode/cache/kotlin-marks/*") if len(os.path.basename(f)) == 32]
     return max((os.stat(f).st_mtime_ns for f in fs), default=0)
 def key(*vks):
-    for v in vks: u.keybd_event(v, 0, 0, 0)
-    for v in reversed(vks): u.keybd_event(v, 0, 2, 0)
-    time.sleep(.03)
+    # With the scan code a keyboard sends, and as an extended key where it is one (End), else shortcuts are not known.
+    ext = lambda v: 1 if v == 0x23 else 0
+    for v in vks: u.keybd_event(v, u.MapVirtualKeyW(v, 0), ext(v), 0); time.sleep(.01)
+    for v in reversed(vks): u.keybd_event(v, u.MapVirtualKeyW(v, 0), ext(v) | 2, 0); time.sleep(.01)
 def window(pids):
     best = []
     @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
@@ -36,7 +37,7 @@ if os.path.exists("measure/hints-look.txt"):
     p = start(list(exes.values())[0]); time.sleep(45); ps = procs(); ids = {int(q[0]) for q in ps if q[1] == "ditto-ide.exe"}
     _, h, rect = window(ids); print("window", h, rect.left, rect.top, rect.right, rect.bottom, "foreground", u.GetForegroundWindow(), ids); shot("before")
     print("set", u.SetForegroundWindow(h)); u.SetCursorPos((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2); u.mouse_event(2, 0, 0, 0, 0); u.mouse_event(4, 0, 0, 0, 0); time.sleep(.5)
-    print("foreground", u.GetForegroundWindow()); key(0x23); key(0x20); key(0xBF); key(0xBF); key(0x41); time.sleep(1); shot("typed"); key(0x11, 0x53); time.sleep(3); shot("saved"); end(p); sys.exit()
+    print("foreground", u.GetForegroundWindow()); key(0x23); key(0x20); key(0xBF); key(0xBF); key(0x41); time.sleep(1); shot("typed"); key(0x11, 0x53); time.sleep(3); shot("saved"); print("DIFF", subprocess.run(["git", "diff", "--", K], capture_output=True, text=True).stdout[-300:]); end(p)
 p = start(exes[programs[0][0]]); t = time.time(); seen = False
 while time.time() - t < 700:
     time.sleep(5); g = any("GradleDaemon" in q[2] for q in procs()); seen = seen or g
