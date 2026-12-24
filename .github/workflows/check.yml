@@ -96,6 +96,15 @@ jobs:
                   # The program is compressed already.
                   compression-level: 0
 
+            # Only on this branch: the Linux and macOS programs, for the memory trial.
+            - uses: actions/upload-artifact@v4
+              if: inputs.system != 'windows' && inputs.part == 'package'
+              with:
+                  name: ditto-ide-${{ inputs.system }}
+                  path: ditto-ide-app/build/package-native
+                  if-no-files-found: error
+                  retention-days: 5
+
             - name: Failed tests' output
               if: failure()
               shell: bash
