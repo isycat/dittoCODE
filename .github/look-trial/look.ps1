@@ -19,7 +19,7 @@ public static class Win {
   struct R { public int L, T, Rt, B; }
   static string Class(IntPtr w) { var s = new StringBuilder(200); GetClassName(w, s, 200); return s.ToString(); }
   static uint Process(IntPtr w) { uint p; GetWindowThreadProcessId(w, out p); return p; }
-  public static IntPtr Main() { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { if (Class(w) == "ComposeNativeWindow" && IsWindowVisible(w)) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
+  public static IntPtr Window() { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { if (Class(w) == "ComposeNativeWindow" && IsWindowVisible(w)) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
   public static string All(IntPtr main) { var all = new StringBuilder(); EnumWindows((w, l) => { if (Process(w) == Process(main) && IsWindowVisible(w)) { R r; GetWindowRect(w, out r); var t = new StringBuilder(200); GetWindowText(w, t, 200); all.Append(Class(w) + " '" + t + "' " + r.L + "," + r.T + " " + (r.Rt - r.L) + "x" + (r.B - r.T) + "; "); } return true; }, IntPtr.Zero); return all.ToString(); }
   public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); }
   public static void Button(uint f) { mouse_event(f, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80); }
@@ -34,8 +34,8 @@ function Picture($name) {
   $t = [Convert]::ToBase64String($m.ToArray()); "PICTURE $name begin"; for ($i = 0; $i -lt $t.Length; $i += 4000) { "PIC " + $t.Substring($i, [Math]::Min(4000, $t.Length - $i)) }; "PICTURE $name end"
 }
 Start-Process $program -ArgumentList "`"$dir\Notes.txt`""
-for ($i = 0; $i -lt 300 -and [Win]::Main() -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
-Start-Sleep 6; $main = [Win]::Main(); [Win]::MoveWindow($main, 0, 0, 900, 700, $true) | Out-Null; Start-Sleep 1; [Win]::SetForegroundWindow($main) | Out-Null; Start-Sleep 1
+for ($i = 0; $i -lt 300 -and [Win]::Window() -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
+Start-Sleep 6; $main = [Win]::Window(); [Win]::MoveWindow($main, 0, 0, 900, 700, $true) | Out-Null; Start-Sleep 1; [Win]::SetForegroundWindow($main) | Out-Null; Start-Sleep 1
 foreach ($line in Get-Content "$PSScriptRoot\steps.txt") {
   $w = $line -split ' '
   switch ($w[0]) {
