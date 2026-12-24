@@ -2,7 +2,7 @@ name: Measure memory
 on:
     push:
         branches: [ rbt/project-thread-gapo7o ]
-        paths: [ "measure/**", ".github/workflows/measure-memory.yml" ]
+        paths: [ "measure/run*", "measure/measure.py", ".github/workflows/measure-memory.yml" ]
 permissions:
     contents: read
     actions: read
