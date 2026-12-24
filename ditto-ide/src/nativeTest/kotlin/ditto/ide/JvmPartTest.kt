@@ -7,6 +7,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.runBlocking
 import platform.posix.getenv
+import toolkit.files.FilePath
 import toolkit.files.Product
 import toolkit.files.programDirectory
 import toolkit.files.systemFiles
@@ -67,7 +68,8 @@ class JvmPartTest {
         runBlocking {
             val analysed = analyses.colour(1, file.text, text, dir.text, emptyList())
             assertEquals(listOf("Unresolved reference 'missing'."), analysed.problems.filter { it.error }.map { it.message })
-            assertEquals(other.text, analyses.definition(1, file.text, text, text.indexOf("Box)"), dir.text, emptyList())?.file)
+            // The JVM names files its system's way, with backslashes on Windows: the same file all the same.
+            assertEquals(other, analyses.definition(1, file.text, text, text.indexOf("Box)"), dir.text, emptyList())?.file?.let(FilePath::of))
             assertEquals("Box", analyses.uses(file.text, text, text.indexOf("Box)"), dir.text, emptyList(), exact = false, conventions = false)?.name)
             val typed = text.replace("max(box.size, min(1, missing))", "box.si")
             val at = typed.indexOf("box.si") + "box.si".length
