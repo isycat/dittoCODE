@@ -87,10 +87,12 @@ val desktopPackage = ditto.gradle.Packaging.TARGET_OS.let { os ->
  * its high mark. It starts at 1 GB, of which only what is written to is taken: from Java's own 1/64 of the memory, a
  * first Kotlin analysis spends seconds collecting and growing it. Object headers take 8 bytes, not 12 (JEP 519): a
  * Kotlin analysis is millions of small objects. The class cache is mapped at the address it was made for: moved to a
- * random one, Java's default, every page of it is written to, about 100 MB of the process's own. On Linux, what C's
- * allocator holds free is given back too (glibc keeps it, thread by thread; the option does nothing elsewhere). The
- * desktop's own package is open to a plugin's editor, which draws in the native program's window: here, for every
- * start, as the JVM takes its class cache only with the module options the cache was made with.
+ * random one, Java's default, every page of it is written to, about 100 MB of the process's own. That gives up
+ * address randomisation for Java's own class data; to have it back, take out `-XX:ArchiveRelocationMode=0` and
+ * `-XX:+UnlockDiagnosticVMOptions`. On Linux, what C's allocator holds free is given back too (glibc keeps it,
+ * thread by thread; the option does nothing elsewhere). The desktop's own package is open to a plugin's editor,
+ * which draws in the native program's window: here, for every start, as the JVM takes its class cache only with the
+ * module options the cache was made with.
  */
 val ideJavaOptions = listOf(
     "--enable-native-access=ALL-UNNAMED", "--add-exports=java.desktop/$desktopPackage=ALL-UNNAMED", "-Xmx2g",
