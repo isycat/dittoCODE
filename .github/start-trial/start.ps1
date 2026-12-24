@@ -10,7 +10,7 @@ public static class Win {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
-  public static string All(uint process) { var all = new StringBuilder(); EnumWindows((w, l) => { uint p; GetWindowThreadProcessId(w, out p); if (p == process) { var t = new StringBuilder(200); GetWindowText(w, t, 200); R r; GetWindowRect(w, out r); all.Append(Class(w) + " '" + t + "' " + (IsWindowVisible(w) ? "seen " : "hidden ") + r + "; "); } return true; }, IntPtr.Zero); return all.ToString(); }
+  public static string All() { var all = new StringBuilder(); EnumWindows((w, l) => { if (IsWindowVisible(w) || Class(w).StartsWith("Compose")) { var t = new StringBuilder(200); GetWindowText(w, t, 200); R r; GetWindowRect(w, out r); all.Append(Class(w) + " '" + t + "' " + (IsWindowVisible(w) ? "seen " : "hidden ") + r + "; "); } return true; }, IntPtr.Zero); return all.ToString(); }
   public static uint Process(IntPtr w) { uint p; GetWindowThreadProcessId(w, out p); return p; }
   static string Class(IntPtr w) { var s = new StringBuilder(200); GetClassName(w, s, 200); return s.ToString(); }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out R r);
@@ -36,6 +36,7 @@ function Once($which, $count) {
   Start-Process "$env:RUNNER_TEMP\$which\ditto-ide.exe" -ArgumentList "`"$dir\Notes.txt`""
   $main = [Win]::Wait([IntPtr]::Zero, 60000); $shown = $watch.ElapsedMilliseconds
   if ($main -eq [IntPtr]::Zero) { "RESULT $which ${count}: no window; processes: $((Get-Process ditto* | ForEach-Object { $_.Name }) -join ', ')"; Picture "$which-$count"; return }
+  if ($count -eq 0) { foreach ($second in 1..20) { Start-Sleep 1; "RESULT $which second ${second}: $((Get-Process ditto* | ForEach-Object { "$($_.Name) $($_.Id)" }) -join ', '); window $([Win]::Of([IntPtr]::Zero))" } }
   Start-Sleep 5
   [Win]::MoveWindow($main, 0, 0, 900, 700, $true) | Out-Null; Start-Sleep 1
   [Win]::SetForegroundWindow($main) | Out-Null; Start-Sleep 1
@@ -43,7 +44,7 @@ function Once($which, $count) {
   $watch.Restart(); [System.Windows.Forms.SendKeys]::SendWait('^,')
   $dialog = [Win]::Wait($main, 8000); $opened = $watch.ElapsedMilliseconds
   $m = New-Object Win+R; $d = New-Object Win+R; [Win]::GetWindowRect($main, [ref]$m) | Out-Null
-  if ($dialog -eq [IntPtr]::Zero) { "RESULT $which ${count}: window after $shown ms; no Preferences (in front: $front): $([Win]::All([Win]::Process($main)))"; Picture "$which-$count" }
+  if ($dialog -eq [IntPtr]::Zero) { "RESULT $which ${count}: window after $shown ms; no Preferences (in front: $front): $([Win]::All())"; Picture "$which-$count" }
   else {
     Start-Sleep 1; [Win]::GetWindowRect($dialog, [ref]$d) | Out-Null
     "RESULT $which ${count}: window after $shown ms, Preferences after $opened ms; window $m, Preferences $d; middles apart $((($d.L + $d.Rt) - ($m.L + $m.Rt)) / 2), $((($d.T + $d.B) - ($m.T + $m.B)) / 2)"
@@ -57,4 +58,5 @@ function Once($which, $count) {
   Start-Sleep 3
 }
 "screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
-foreach ($count in 0..6) { Once 'before' $count; Once 'after' $count }
+foreach ($count in 0..6) { foreach ($which in 'after', 'before') { try { Once $which $count } catch { "RESULT $which ${count}: $_ at $($_.InvocationInfo.ScriptLineNumber)"; Get-Process ditto* | Stop-Process -Force } } }
+Get-ChildItem "$env:USERPROFILE\.dittocode\crashes" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "RESULT crash $($_.FullName)"; Get-Content $_.FullName -TotalCount 40 | ForEach-Object { "CRASH $_" } }
