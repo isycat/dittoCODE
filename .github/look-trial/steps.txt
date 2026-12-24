@@ -1,11 +1,8 @@
 click 876 60
 click 667 60
-click 80 100
-drag 215 20 960 400
-click 300 300
-key typed in it
-shot typed-out
-click 1000 20
-shot tab-window-closed
-click 876 20
-shot main-window-closed
+click 600 300
+click 560 20
+shot search-open
+key {ESC}
+key zz
+shot typed-after-search
