@@ -10,7 +10,7 @@ public static class Win {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
-  public static string All(uint process) { var all = new StringBuilder(); EnumWindows((w, l) => { uint p; GetWindowThreadProcessId(w, out p); if (p == process) { var t = new StringBuilder(200); GetWindowText(w, t, 200); R r; GetWindowRect(w, out r); all.Append(Class(w) + " '" + t + "' " + (IsWindowVisible(w) ? "seen " : "hidden ") + r + "; "); } return true; }, IntPtr.Zero); return all.ToString(); }
+  public static string All() { var all = new StringBuilder(); EnumWindows((w, l) => { if (Class(w).StartsWith("Compose") || Class(w).StartsWith("#")) { var t = new StringBuilder(200); GetWindowText(w, t, 200); R r; GetWindowRect(w, out r); all.Append(Class(w) + " '" + t + "' " + (IsWindowVisible(w) ? "seen " : "hidden ") + r + "; "); } return true; }, IntPtr.Zero); return all.ToString(); }
   static string Class(IntPtr w) { var s = new StringBuilder(200); GetClassName(w, s, 200); return s.ToString(); }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out R r);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int cx, int cy, bool b);
@@ -18,9 +18,9 @@ public static class Win {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr a, IntPtr b);
   public struct R { public int L, T, Rt, B; public override string ToString() { return L + "," + T + " to " + Rt + "," + B; } }
-  // The visible window of [process] of Compose that is not [other] and is large enough to be one.
-  public static IntPtr Of(uint process, IntPtr other) { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { uint p; GetWindowThreadProcessId(w, out p); R r; if (p == process && w != other && Class(w) == "ComposeNativeWindow" && IsWindowVisible(w) && GetWindowRect(w, out r) && r.Rt - r.L > 200 && r.B - r.T > 100) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
-  public static IntPtr Wait(uint process, IntPtr other, int ms) { var end = DateTime.UtcNow.AddMilliseconds(ms); while (DateTime.UtcNow < end) { var w = Of(process, other); if (w != IntPtr.Zero) return w; System.Threading.Thread.Sleep(2); } return IntPtr.Zero; }
+  // The visible window of Compose's, the programs' alone here, that is not [other] and is large enough to be one.
+  public static IntPtr Of(IntPtr other) { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { R r; if (w != other && Class(w) == "ComposeNativeWindow" && IsWindowVisible(w) && GetWindowRect(w, out r) && r.Rt - r.L > 200 && r.B - r.T > 100) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
+  public static IntPtr Wait(IntPtr other, int ms) { var end = DateTime.UtcNow.AddMilliseconds(ms); while (DateTime.UtcNow < end) { var w = Of(other); if (w != IntPtr.Zero) return w; System.Threading.Thread.Sleep(2); } return IntPtr.Zero; }
 }
 '@
 $dir = 'C:\start trial'; New-Item -ItemType Directory -Force $dir | Out-Null; Set-Content "$dir\Notes.txt" "Text.`n"
@@ -32,18 +32,18 @@ function Picture($name) {
 }
 function Once($which, $count) {
   $watch = [Diagnostics.Stopwatch]::StartNew()
-  $process = Start-Process "$env:RUNNER_TEMP\$which\ditto-ide.exe" -ArgumentList "`"$dir\Notes.txt`"" -PassThru
-  $main = [Win]::Wait($process.Id, [IntPtr]::Zero, 60000); $shown = $watch.ElapsedMilliseconds
-  if ($main -eq [IntPtr]::Zero) { "RESULT $which ${count}: no window; ended: $($process.HasExited)"; Picture "$which-$count"; return }
-  "RESULT $which ${count}: at first $([Win]::All($process.Id))"
+  Start-Process "$env:RUNNER_TEMP\$which\ditto-ide.exe" -ArgumentList "`"$dir\Notes.txt`""
+  $main = [Win]::Wait([IntPtr]::Zero, 60000); $shown = $watch.ElapsedMilliseconds
+  if ($main -eq [IntPtr]::Zero) { "RESULT $which ${count}: no window; processes: $((Get-Process ditto* | ForEach-Object { $_.Name }) -join ', ')"; Picture "$which-$count"; return }
+  "RESULT $which ${count}: at first $([Win]::All())"
   Start-Sleep 5
   [Win]::MoveWindow($main, 0, 0, 900, 700, $true) | Out-Null; Start-Sleep 1
   [Win]::SetForegroundWindow($main) | Out-Null; Start-Sleep 1
   $front = [Win]::GetForegroundWindow() -eq $main
   $watch.Restart(); [System.Windows.Forms.SendKeys]::SendWait('^,')
-  $dialog = [Win]::Wait($process.Id, $main, 8000); $opened = $watch.ElapsedMilliseconds
+  $dialog = [Win]::Wait($main, 8000); $opened = $watch.ElapsedMilliseconds
   $m = New-Object Win+R; $d = New-Object Win+R; [Win]::GetWindowRect($main, [ref]$m) | Out-Null
-  if ($dialog -eq [IntPtr]::Zero) { "RESULT $which ${count}: window after $shown ms; no Preferences (in front: $front): $([Win]::All($process.Id))"; Picture "$which-$count" }
+  if ($dialog -eq [IntPtr]::Zero) { "RESULT $which ${count}: window after $shown ms; no Preferences (in front: $front): $([Win]::All())"; Picture "$which-$count" }
   else {
     Start-Sleep 1; [Win]::GetWindowRect($dialog, [ref]$d) | Out-Null
     "RESULT $which ${count}: window after $shown ms, Preferences after $opened ms; window $m, Preferences $d; middles apart $((($d.L + $d.Rt) - ($m.L + $m.Rt)) / 2), $((($d.T + $d.B) - ($m.T + $m.B)) / 2)"
@@ -52,8 +52,9 @@ function Once($which, $count) {
   # Closed as by its own buttons: one that is killed says so at the next start.
   if ($dialog -ne [IntPtr]::Zero) { [Win]::PostMessage($dialog, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; Start-Sleep 1 }
   [Win]::PostMessage($main, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-  if (-not $process.WaitForExit(10000)) { "RESULT $which ${count}: did not close"; Picture "$which-$count-open"; Stop-Process -Id $process.Id -Force }
-  Start-Sleep 1
+  for ($i = 0; $i -lt 100 -and [Win]::Of([IntPtr]::Zero) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
+  if ([Win]::Of([IntPtr]::Zero) -ne [IntPtr]::Zero) { "RESULT $which ${count}: did not close"; Picture "$which-$count-open"; Get-Process ditto-ide* | Stop-Process -Force }
+  Start-Sleep 3
 }
 "screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
 foreach ($count in 0..1) { Once 'before' $count; Once 'after' $count }
