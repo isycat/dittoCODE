@@ -15,6 +15,7 @@ import ditto.ide.code.FormatterNames
 import ditto.ide.code.Language
 import ditto.ide.code.jvmFormatter
 import ditto.ide.code.kotlin.KotlIntelligence
+import ditto.ide.code.kotlin.KotlinDialectFiles
 import ditto.ide.code.languages.KotlinLanguage
 import kotlinx.coroutines.CoroutineScope
 
@@ -35,12 +36,18 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
     // kotl runs in this process; Kotlin itself does not run here.
     override fun runner(language: Language, name: String): ditto.ide.CodeRunner? = if (name == "kotl") ditto.ide.code.kotlin.KotlRunner else null
 
-    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis {
+    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? {
         KotlinDocumentAnalysis.create(document, documents, scope, marks)?.let { return it }
-        val local = KotlIntelligence(document.name)
+        val local = localIntelligence(document.name) ?: return null
         val compiler = if (document.name.endsWith(".kt")) documents.standaloneK2 else null
         return CodeIntelligenceAnalysis(compiler?.forDocument(document, documents, local) ?: local, document.editor, marks)
     }
+
+    /**
+     * What this process says itself of a file named [name], where Kotlin's compiler runs nowhere: kotl's analyser; null for
+     * a program's dialect, whose own library that doesn't know, so it would mark sound code as wrong.
+     */
+    internal fun localIntelligence(name: String): KotlIntelligence? = if (KotlinDialectFiles.of(name) != null) null else KotlIntelligence(name)
 }
 
 class KotlinModules : ditto.ide.LanguageModules {
