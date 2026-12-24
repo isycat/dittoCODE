@@ -33,13 +33,10 @@ def shot(name):
     c = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; "
          "$g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.X,$b.Y,0,0,$i.Size); $m=New-Object IO.MemoryStream; $i.Save($m,[System.Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())")
     print(f"SHOT {name} " + subprocess.run(["powershell", "-NoProfile", "-Command", c], capture_output=True, text=True).stdout.strip(), flush=True)
-if os.path.exists("measure/hints-look.txt"):
-    p = start(list(exes.values())[0]); time.sleep(45); ps = procs(); ids = {int(q[0]) for q in ps if q[1] == "ditto-ide.exe"}
-    _, h, rect = window(ids); print("window", h, rect.left, rect.top, rect.right, rect.bottom, "foreground", u.GetForegroundWindow(), ids); shot("before")
-    print("set", u.SetForegroundWindow(h)); u.SetCursorPos((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2); u.mouse_event(2, 0, 0, 0, 0); u.mouse_event(4, 0, 0, 0, 0); time.sleep(.5)
-    print("foreground", u.GetForegroundWindow()); key(0x23); key(0x20); key(0xBF); key(0xBF); key(0x41); time.sleep(1); shot("typed"); key(0x11, 0x53); time.sleep(3); shot("saved"); print("DIFF", subprocess.run(["git", "diff", "--", K], capture_output=True, text=True).stdout[-300:]); end(p)
+LOOK = os.path.exists("measure/hints-look.txt")
+if LOOK: KEYS, ROUNDS, PAUSE = 1, 1, 8
 p = start(exes[programs[0][0]]); t = time.time(); seen = False
-while time.time() - t < 700:
+while time.time() - t < (40 if LOOK else 700):
     time.sleep(5); g = any("GradleDaemon" in q[2] for q in procs()); seen = seen or g
     if p.poll() is not None: sys.exit("the program ended by itself")
     if seen and not g: break
@@ -49,12 +46,15 @@ for r in range(ROUNDS):
     for n in (list(exes) if r % 2 == 0 else list(reversed(exes))):
         p = start(exes[n]); time.sleep(50)
         _, h, rect = window({int(q[0]) for q in procs() if q[1] == "ditto-ide.exe"}); u.SetForegroundWindow(h)
+        print('window', rect.left, rect.top, rect.right, rect.bottom, 'in front', u.GetForegroundWindow() == h, flush=True)
+        if LOOK: shot(n + '-before')
         u.SetCursorPos((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2); u.mouse_event(2, 0, 0, 0, 0); u.mouse_event(4, 0, 0, 0, 0); time.sleep(.5)
         key(0x23); key(0x20); key(0xBF); key(0xBF); time.sleep(PAUSE); out = []
         for _ in range(KEYS):
             m = marks(); t = time.time(); key(0x41); key(0x11, 0x53)
             while marks() == m and time.time() - t < 30: time.sleep(.004)
             out.append(round((time.time() - t) * 1000)); time.sleep(PAUSE)
+        if LOOK: shot(n + '-after')
         changed = subprocess.run(["git", "diff", "--", K], capture_output=True, text=True).stdout
         print(n, "ms:", out, "| edited:", [l for l in changed.splitlines() if l.startswith("+") and not l.startswith("+++")][:2], flush=True); got[n] += out; end(p)
 for n, v in got.items(): print("==", n, "median", statistics.median(v), "of", len(v), "from", min(v), "to", max(v))
