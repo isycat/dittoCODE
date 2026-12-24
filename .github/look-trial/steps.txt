@@ -77,3 +77,20 @@ key p
 shot table-replace
 key {ESC}
 shot table-again
+click 519 58
+click 380 115
+key l
+key a
+key m
+key p
+shot table-filter
+key ^a
+key {DEL}
+click 519 58
+click 405 89
+click 394 89
+key l
+key a
+key m
+key p
+shot table-values
