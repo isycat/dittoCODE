@@ -284,7 +284,7 @@ internal fun TouchActionBar(state: CodeViewState) {
                         }
                     }
                 }
-                action("Select All".loc) {
+                action("Select all".loc) {
                     CodeActions.selectAll(editor)
                     state.showSelectionHandles = true
                     state.showTouchMenu = true

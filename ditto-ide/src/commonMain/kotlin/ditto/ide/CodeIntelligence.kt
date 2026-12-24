@@ -1,18 +1,9 @@
 package ditto.ide
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,11 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -60,10 +48,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import toolkit.text.loc
-import toolkit.ui.Label
-import toolkit.ui.Metrics
-import toolkit.ui.Theme
-import toolkit.ui.rememberHover
 import kotlin.math.max
 import kotlin.math.min
 
@@ -321,96 +305,24 @@ class CodeAssistantCompletion(
     fun Popup(layout: CodeLayoutInfo) {
         val now = open ?: return
         val under = layout.caretRect(now.starts)
-        val colors = Theme.colors
         val compact = layout.visibleHeight < 360f
-        val maxRows = if (compact) 5 else COMPLETION_ROWS
-        val rowHeight = if (compact) 32.dp else 24.dp
-        val first = (now.chosen - maxRows + 1).coerceAtLeast(0)
-        val items = now.offers
+        val rows = if (compact) 5 else COMPLETION_ROWS
+        val items = remember(now.offers) { now.offers.map { offer -> symbolMark(offer.kind).let { (letter, tint) -> CompletionItem(offer.text, letter, tint, offer.detail) } } }
+        val foot = if (items.size > rows) "{at} of {count}".loc("at" to now.chosen + 1, "count" to items.size) else ""
 
         Layout(
             content = {
-                Column(
-                    Modifier
-                        .clip(RoundedCornerShape(Metrics.radius))
-                        .background(colors.panelRaised)
-                        .border(1.dp, colors.borderStrong, RoundedCornerShape(Metrics.radius))
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                }
+                // The view lies under it, on the one surface: a press beside the rows is not the text's.
+                Box(
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) event.changes.forEach { it.consume() }
                             }
                         }
-                        .padding(vertical = 3.dp),
-                ) {
-                    for ((index, offer) in items.withIndex().drop(first).take(maxRows)) {
-                        val (letter, tint) = symbolMark(offer.kind)
-                        val hover = rememberHover()
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(rowHeight)
-                                .background(if (index == now.chosen) colors.selection else if (hover.hovered) colors.hover else Color.Transparent)
-                                .hoverable(hover.source)
-                                .pointerInput(index, offer) {
-                                    awaitPointerEventScope {
-                                        var downAt: Offset? = null
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull() ?: continue
-                                            when (event.type) {
-                                                PointerEventType.Press -> {
-                                                    downAt = change.position
-                                                    open?.let { cur ->
-                                                        if (index in cur.offers.indices && cur.chosen != index) {
-                                                            open = Open(cur.offers, cur.starts, cur.revision, cur.caret, index, cur.asked)
-                                                        }
-                                                    }
-                                                    change.consume()
-                                                }
-                                                PointerEventType.Release -> {
-                                                    val start = downAt
-                                                    downAt = null
-                                                    change.consume()
-                                                    if (start != null && (change.position - start).getDistance() < 24f * density) {
-                                                        accept(offer)
-                                                    }
-                                                }
-                                                PointerEventType.Exit -> if (!change.pressed) downAt = null
-                                            }
-                                        }
-                                    }
-                                }
-                                .padding(horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(tint.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Label(letter, style = Theme.type.small, color = tint)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Label(offer.text, style = Theme.type.mono, color = colors.text, maxLines = 1)
-                            if (offer.detail.isNotEmpty()) {
-                                Spacer(Modifier.width(10.dp))
-                                Label(offer.detail, Modifier.weight(1f), style = Theme.type.small, color = colors.textMuted, maxLines = 1)
-                            }
-                        }
-                    }
-                    if (items.size > maxRows) {
-                        Label(
-                            "{at} of {count}".loc("at" to now.chosen + 1, "count" to items.size),
-                            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = Theme.type.small,
-                            color = colors.textMuted,
-                        )
-                    }
-                }
+                    },
+                ) { CompletionList(items, now.chosen, editor.typedFrom(now.starts), 420.dp, rows, foot) { accept(now.offers[it]) } }
             },
         ) { measurables, constraints ->
             val margin = 8.dp.roundToPx()

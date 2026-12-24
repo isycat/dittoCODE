@@ -5,6 +5,7 @@ import ditto.ide.code.kotlin.KotlinSymbolKind
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
@@ -175,9 +176,10 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
         val now = open
+        val items = remember(now?.offers) { now?.offers.orEmpty().map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.text, letter, tint, offer.detail) } } }
         CompletionPopup(layout, now?.starts ?: awaited.starts ?: return, now?.let {
             {
-                CompletionList(now.offers.map { offer -> mark(offer.kind).let { (letter, tint) -> CompletionItem(offer.text, letter, tint, offer.detail) } }, now.chosen) { accept(now.offers[it]) }
+                CompletionList(items, now.chosen, editor.typedFrom(now.starts)) { accept(now.offers[it]) }
             }
         })
     }

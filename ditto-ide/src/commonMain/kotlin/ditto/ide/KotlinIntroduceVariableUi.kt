@@ -6,24 +6,16 @@ import ditto.ide.code.kotlin.KotlinIntroduced
 import ditto.ide.code.kotlin.KotlinIntroduceOptions
 import ditto.ide.code.kotlin.KotlinIntroduceCandidate
 import ditto.ide.code.kotlin.KotlinTypeWriting
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -48,10 +40,11 @@ import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinAnalyses
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
-import toolkit.ui.Label
-import toolkit.ui.Metrics
-import toolkit.ui.Theme
-import toolkit.ui.rememberHover
+import com.isycat.compose.ditto.Checkbox
+import com.isycat.compose.ditto.MenuChoices
+import com.isycat.compose.ditto.MenuHeading
+import com.isycat.compose.ditto.MenuItem
+import com.isycat.compose.ditto.MenuNote
 
 /**
  * Introduce variable for Kotlin, as IntelliJ's Ctrl+Alt+V ([KotlinIntroduceVariable]): with nothing selected, the
@@ -483,7 +476,7 @@ class KotlinIntroduceVariableUi(
                 androidx.compose.runtime.SideEffect { close() }
                 return
             }
-            EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
+            PopupAt(layout, now.at) {
                 ChoiceList(now.title, now.items, now.chosen, onHover = { if (it != now.chosen) { choice = now.moved(it); preview() } }, onPick = ::pick)
             }
             return
@@ -501,30 +494,34 @@ class KotlinIntroduceVariableUi(
         // The choices above the declaration's line, as IntelliJ's balloon, so that they cover none of the uses; under
         // the names suggested where the line is at the top.
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val height = with(density) { (options.size * 24 + 8).dp.toPx() }
+        val height = with(density) { (options.size * 32 + 8).dp.toPx() }
         val above = under.top - height - 2
-        if (suggestions) EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
+        val names = with(density) { (now.suggestions.size * 32 + 8).dp.toPx() }
+        // Each on its side of the line, where both have room there; else in one list.
+        val apart = above >= 0 && (!suggestions || under.bottom + 2 + names <= layout.visibleHeight)
+        if (suggestions) PopupAt(layout, at) {
             Column {
                 ChoiceList(null, now.suggestions, now.chosen, onHover = {}, onPick = ::choose)
-                if (options.isNotEmpty() && above < 0) Options(options, Modifier.padding(top = 3.dp))
+                if (options.isNotEmpty() && !apart) Options(options, Modifier.padding(top = 3.dp))
             }
         }
-        if (options.isNotEmpty() && (above >= 0 || !suggestions)) {
+        if (options.isNotEmpty() && (apart || !suggestions)) {
             val y = if (above >= 0) above else under.bottom + 2
             EditorPopup(offset = IntOffset(under.left.toInt(), y.toInt())) { Options(options, Modifier) }
         }
     }
 }
 
-/** The choices made while the name is typed, each ticked or not with its keys; a click toggles one. */
+/** The choices made while the name is typed, each ticked or not with its keys; a press toggles one. */
 @Composable
-private fun Options(options: List<Pair<Triple<String, String, Boolean>, () -> Unit>>, modifier: Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(Metrics.radius)).background(Theme.colors.panelRaised)
-            .border(1.dp, Theme.colors.borderStrong, RoundedCornerShape(Metrics.radius)).padding(vertical = 3.dp),
-    ) {
-        for ((option, toggle) in options) OptionRow(option.first, option.second, option.third, toggle)
-    }
+private fun Options(options: List<Pair<Triple<String, String, Boolean>, () -> Unit>>, modifier: Modifier) = DittoParts {
+    MenuChoices(
+        options.map { (option, toggle) ->
+            val (label, keys, ticked) = option
+            MenuItem(label, keys = keys, picture = { Checkbox(ticked, { toggle() }, label) }, onClick = toggle)
+        },
+        lit = -1, modifier,
+    )
 }
 
 /**
@@ -547,46 +544,15 @@ object IntroduceVariableChoices {
     fun chooseType(value: Boolean) = WITH_TYPE.choose(value)
 }
 
-/** A choice made while the name is typed: ticked or not, its [keys] beside it; a click [onToggle]s it. */
-@Composable
-private fun OptionRow(label: String, keys: String, ticked: Boolean, onToggle: () -> Unit) {
-    val colors = Theme.colors
-    Row(
-        Modifier.widthIn(min = 200.dp).height(24.dp).clickable { onToggle() }.padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        toolkit.ui.Checkbox(ticked, { onToggle() })
-        Label(label, Modifier.padding(start = 6.dp), style = Theme.type.body, color = colors.text, maxLines = 1)
-        Label(keys, Modifier.padding(start = 16.dp), style = Theme.type.small, color = colors.textMuted, maxLines = 1)
-    }
-}
-
 /**
- * [items] under [title] (none above names suggested) and the [notes] that explain them, [chosen] marked; the pointer
- * over one calls [onHover], a click [onPick]. The refactorings' lists share it.
+ * [items] under [title] (none above names suggested) and the [notes] that explain them, [chosen] lit; the pointer over one
+ * calls [onHover], a press [onPick]. The refactorings' lists share it.
  */
 @Composable
 internal fun ChoiceList(title: String?, items: List<String>, chosen: Int, onHover: (Int) -> Unit, onPick: (Int) -> Unit, notes: List<String> = emptyList()) {
-    val colors = Theme.colors
-    Column(
-        Modifier.widthIn(min = 200.dp, max = 560.dp).clip(RoundedCornerShape(Metrics.radius)).background(colors.panelRaised)
-            .border(1.dp, colors.borderStrong, RoundedCornerShape(Metrics.radius)).padding(vertical = 3.dp),
-    ) {
-        if (title != null) Label(title, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = Theme.type.small, color = colors.textMuted, maxLines = 1)
-        for (note in notes) Label(note, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = Theme.type.body, color = colors.text, maxLines = 3)
-        for ((index, item) in items.withIndex()) {
-            val hover = rememberHover()
-            if (hover.hovered) androidx.compose.runtime.LaunchedEffect(Unit) { onHover(index) }
-            Row(
-                Modifier.fillMaxWidth().height(24.dp)
-                    .background(if (index == chosen) colors.selection else if (hover.hovered) colors.hover else Color.Transparent)
-                    .hoverable(hover.source)
-                    .clickable(hover.source, indication = null) { onPick(index) }
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Label(item, style = Theme.type.body, color = colors.text, maxLines = 1)
-            }
-        }
+    val pick by rememberUpdatedState(onPick)
+    val entries = remember(title, items, notes) {
+        listOfNotNull(title?.let(::MenuHeading)) + notes.map(::MenuNote) + items.mapIndexed { index, item -> MenuItem(item) { pick(index) } }
     }
+    DittoParts { MenuChoices(entries, chosen, Modifier.widthIn(max = 560.dp), onHover) }
 }

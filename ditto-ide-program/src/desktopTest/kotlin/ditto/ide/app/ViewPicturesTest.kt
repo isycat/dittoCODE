@@ -11,6 +11,11 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import com.isycat.editormodule.Log
 import com.isycat.editormodule.extension.DocumentContext
@@ -19,6 +24,8 @@ import com.isycat.editormodule.host.HostDialogs
 import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.HostExtensions
 import com.isycat.editormodule.host.HostPlatform
+import ditto.ide.CompletionItem
+import ditto.ide.CompletionList
 import ditto.ide.Disk
 import ditto.ide.DiskFailure
 import ditto.ide.ProjectFindContent
@@ -140,6 +147,10 @@ class ViewPicturesTest {
             code.Content(Modifier.fillMaxSize())
             LaunchedEffect(Unit) { code.document.commands.find!!(true) }
         }
+        onInterface { code.document.editor.selectOne(Place(4, 16), Place(4, 16)) }
+        picture("menu", rightPress = Offset(400f, 60f)) { code.Content(Modifier.fillMaxSize()) }
+        val offers = List(20) { CompletionItem("height$it", if (it % 3 == 0) "p" else "f", if (it % 3 == 0) Color(0xFFE5C07B) else Color(0xFF61AFEF), if (it % 3 == 0) "Int" else "(of: Tree, at: Int): Double") }
+        picture("suggestions", width = 480) { CompletionList(offers, 1, "he") {} }
         val everywhere = ProjectFindState({ dir }, { emptyMap() }, { null })
         onInterface { everywhere.open("oak") }
         runBlocking { everywhere.search() }
@@ -180,8 +191,8 @@ class ViewPicturesTest {
         }
     }
 
-    /** Draws [content] until it stays as it is, what it reads and colours off the interface's thread come, and keeps the picture. */
-    private fun picture(name: String, width: Int = 1200, content: @Composable () -> Unit) {
+    /** Draws [content] until it stays as it is, a menu open where a [rightPress] was made, what it reads and colours off the interface's thread come, and keeps the picture. */
+    private fun picture(name: String, width: Int = 1200, rightPress: Offset? = null, content: @Composable () -> Unit) {
         // Has the keyboard, which a view of code takes as it opens: its caret would blink, in one picture shown and in another not.
         val elsewhere = FocusRequester()
         val scene = onInterface {
@@ -205,6 +216,12 @@ class ViewPicturesTest {
                 }
             }
             var image = frame()
+            if (rightPress != null) onInterface {
+                scene.sendPointerEvent(PointerEventType.Move, rightPress)
+                for (type in listOf(PointerEventType.Press, PointerEventType.Release)) {
+                    scene.sendPointerEvent(type, rightPress, buttons = PointerButtons(isSecondaryPressed = type == PointerEventType.Press), button = PointerButton.Secondary)
+                }
+            }
             var shown = pixels(image)
             var same = 0
             var drawn = 0

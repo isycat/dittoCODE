@@ -38,4 +38,32 @@ class CompletionPopupTest {
             assertNotEquals(empty, shown(), "the list in the next frame")
         }
     }
+
+    /** Under the line where the window has room, else over it, and never on it. */
+    @Test
+    fun theOffersNeverCoverTheLine() {
+        for ((line, over) in listOf(2 to false, 27 to true)) {
+            val editor = CodeEditor(List(30) { "args." }.joinToString("\n"), ditto.ide.code.languages.KotlinLanguage)
+            var layout by mutableStateOf<CodeLayoutInfo?>(null)
+            var offers by mutableStateOf<List<CompletionItem>?>(null)
+            CodeScene(editor, width = 700, height = 520, content = { focus ->
+                CodeView(editor, Themes.DITTO_DARK, focusRequester = focus) { layout = it }
+                layout?.let { at -> CompletionPopup(at, Place(line, 5), offers?.let { { CompletionList(it, 0) {} } }) }
+            }).use { scene ->
+                fun pixels() = scene.render().use { image -> Bitmap.makeFromImage(image).use { bits -> List(520) { bits.getColor(300, it) } } }
+                repeat(3) { pixels() }
+                val empty = pixels()
+                offers = List(8) { CompletionItem("offer$it", "f", Color.White, "") }
+                repeat(3) { pixels() }
+                val with = pixels()
+                val at = layout!!.caretRect(Place(line, 5))
+                val rows = at.top.toInt()..<at.bottom.toInt()
+                val drawn = (if (over) 0..<rows.first else rows.last + 1..<520).count { empty[it] != with[it] }
+                assert(drawn > 8 * 32) { "line $line: $drawn rows of the box where it should be" }
+                // Its shadow falls on the line, its ground doesn't.
+                val ground = with[if (over) rows.first - 20 else rows.last + 60]
+                assert(rows.none { with[it] == ground }) { "line $line is covered" }
+            }
+        }
+    }
 }
