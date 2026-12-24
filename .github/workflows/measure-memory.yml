@@ -23,7 +23,7 @@ jobs:
               run: |
                   gh run download "$(cat measure/run.txt)" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D exe
                   find exe -type f | head
-                  curl -sSfLo vmmap.zip https://download.sysinternals.com/files/VMMap.zip && unzip -q vmmap.zip -d vmmap && ls vmmap
+                  curl -sSfLo vmmap.zip https://download.sysinternals.com/files/VMMap.zip && mkdir vmmap && /c/Windows/System32/tar.exe -xf vmmap.zip -C vmmap && ls vmmap
             - name: Measure
               shell: bash
               run: python measure/measure.py
