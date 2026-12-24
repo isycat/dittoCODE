@@ -41,9 +41,24 @@ internal object GradleSync {
      * hours, unless the build of [root] says how long itself.
      */
     private fun ownDaemon(root: Path): List<String> =
-        listOf("-Dorg.gradle.priority=low") + if (propertyOf(root, IDLE_PROPERTY) != null) emptyList() else listOf("-D$IDLE_PROPERTY=${IDLE_MINUTES * 60_000}")
+        listOf("-Dorg.gradle.priority=low") +
+            (if (propertyOf(root, IDLE_PROPERTY) != null) emptyList() else listOf("-D$IDLE_PROPERTY=${IDLE_MINUTES * 60_000}")) +
+            givingBack(propertyOf(root, JVM_ARGUMENTS_PROPERTY))
 
-    private const val IDLE_MINUTES = 10
+    /**
+     * Has the daemon give the heap a run no longer needs back to the system as it waits for the next: Java collects an
+     * idle program's heap, and shrinks it, only where told to, so a daemon given 2.5 GB kept 1.5 of them. Before the
+     * build's own [jvmArguments], which win over them; a Java that knows one of these not (before 12) passes it over.
+     * Nothing where the build names none: Gradle's own are then kept, whose heap is small.
+     */
+    internal fun givingBack(jvmArguments: String?): List<String> =
+        if (jvmArguments.isNullOrBlank()) emptyList() else listOf("-D$JVM_ARGUMENTS_PROPERTY=$GIVE_BACK ${jvmArguments.trim()}")
+
+    private const val GIVE_BACK = "-XX:+IgnoreUnrecognizedVMOptions -XX:G1PeriodicGCInterval=10000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30"
+
+    private const val JVM_ARGUMENTS_PROPERTY = "org.gradle.jvmargs"
+
+    private const val IDLE_MINUTES = 3
 
     /** How long a daemon of [root] lives idle, in milliseconds: as the build or the person says, else [IDLE_MINUTES]. */
     private fun idleMillis(root: Path): Long =

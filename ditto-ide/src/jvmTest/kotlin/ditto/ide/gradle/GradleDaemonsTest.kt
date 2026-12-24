@@ -118,6 +118,27 @@ class GradleDaemonsTest {
         until("it stopped") { !again.isAlive }
     }
 
+    /**
+     * The reads' daemon gives its heap back as it waits, with the heap its build asks for, and the build's own arguments
+     * come last, so they win; one that names none keeps Gradle's own.
+     */
+    @Test
+    fun theDaemonIsToldToGiveItsHeapBack() {
+        assertEquals(emptyList(), GradleSync.givingBack(null))
+        val given = GradleSync.givingBack("-Xmx256m -XX:MaxHeapFreeRatio=50").single()
+        assertTrue(given.startsWith("-Dorg.gradle.jvmargs=") && given.endsWith(" -Xmx256m -XX:MaxHeapFreeRatio=50"), given)
+        val root = build()
+        root.resolve("build.gradle.kts").toFile().appendText(
+            "java.io.File(projectDir, \"daemon.args\").writeText(java.lang.management.ManagementFactory.getRuntimeMXBean().inputArguments.joinToString(\"\\n\"))\n",
+        )
+        val ours = read(root)
+        val arguments = root.resolve("daemon.args").toFile().readLines()
+        assertTrue("-Xmx256m" in arguments && arguments.any { it.startsWith("-XX:G1PeriodicGCInterval=") }, arguments.joinToString(" "))
+        assertEquals(ours.pid(), read(root).pid(), "the next read uses the same daemon")
+        GradleBuilds.stopDaemons()
+        until("it stops") { !ours.isAlive }
+    }
+
     /** The files of a Gradle distribution this process has open, where the system says (Linux). */
     private fun openGradleFiles(): Set<String> = java.io.File("/proc/self/fd").listFiles().orEmpty()
         .mapNotNull { runCatching { Files.readSymbolicLink(it.toPath()).toString() }.getOrNull() }
