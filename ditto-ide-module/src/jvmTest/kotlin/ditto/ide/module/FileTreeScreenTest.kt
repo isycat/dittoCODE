@@ -34,7 +34,6 @@ class FileTreeScreenTest {
 
     private fun shown(test: CodeScene.() -> Unit) =
         CodeScene(CodeEditor("", Language.PLAIN), width = 400, height = 600, content = { FileTree(host.files) { deleting += it } }).use { scene ->
-            scene.frames(5)
             scene.test()
         }
 
@@ -45,7 +44,17 @@ class FileTreeScreenTest {
         settle()
     }
 
-    /** Has what a press or a key began take its place: rows read off the interface's thread, a field given the keys. */
+    /** Draws until [count] rows show: they are read off the interface's thread, and on a slow disk come late. */
+    private fun CodeScene.rowsShow(count: Int) = renderUntil("$count rows") {
+        val picture = render().use { org.jetbrains.skia.Bitmap.makeFromImage(it) }
+        fun drawn(row: Int): Boolean {
+            val y = row * 29 + 14
+            return (0 until 200).any { x -> picture.getColor(x, y) != picture.getColor(0, 590) }
+        }
+        try { drawn(count - 1) && !drawn(count) } finally { picture.close() }
+    }
+
+    /** Has what a press or a key began take its place, as a field given the keys. */
     private fun CodeScene.settle() = repeat(15) {
         Thread.sleep(10)
         frames(1)
@@ -59,9 +68,12 @@ class FileTreeScreenTest {
         write("a/c.txt")
         write("d.txt")
         shown {
+            rowsShow(2)
             row(0)
             // a opens: b lies under it.
-            renderUntil("b opened by a press on its row") { row(1); front == "b.txt" }
+            rowsShow(4)
+            row(1)
+            assertEquals("b.txt", front)
             assertTrue(onUi { host.previews(host.front!!) }, "a press previews")
             frames(3)
             tap(KeyEvent.VK_DOWN)
@@ -74,6 +86,7 @@ class FileTreeScreenTest {
             // To a, folded by Left, and past it to d.
             tap(KeyEvent.VK_LEFT)
             tap(KeyEvent.VK_LEFT)
+            rowsShow(2)
             tap(KeyEvent.VK_DOWN)
             tap(KeyEvent.VK_ENTER, '\n')
             assertEquals("d.txt", front)
@@ -85,6 +98,7 @@ class FileTreeScreenTest {
         write("a.txt")
         write("b.txt")
         shown {
+            rowsShow(2)
             row(0)
             settle()
             tap(KeyEvent.VK_F2)
@@ -99,8 +113,8 @@ class FileTreeScreenTest {
             tap(KeyEvent.VK_ESCAPE)
             assertTrue(Disk.exists(dir.resolve("b.txt")))
             // The keys are the tree's again.
-            tap(KeyEvent.VK_DELETE, '\u007f')
-            assertEquals(listOf("b.txt"), deleting.map { it.name })
+            renderUntil("Delete heard by the tree") { tap(KeyEvent.VK_DELETE, '\u007f'); deleting.isNotEmpty() }
+            assertEquals("b.txt", deleting.first().name)
         }
     }
 }
