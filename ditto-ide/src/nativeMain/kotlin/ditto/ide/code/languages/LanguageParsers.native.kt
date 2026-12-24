@@ -12,7 +12,10 @@ actual object LanguageParsers {
     // The JVM is never booted just to ask whether folding exists: only when a fold pass actually runs off-thread.
     private val folding: LanguageFolding? by lazy { jvmPart.service(LanguageFoldingCodec, LanguageFoldingCodec.IMPLEMENTATION) }
 
-    actual val kotlinFolding: FoldingProvider? by lazy { if (jvmPart.carried) JvmFolding("kotlin") { folding } else null }
+    private val kotlin = JvmFolding("kotlin") { folding }
+
+    // Asked each time: the program may give its JVM part after Kotlin was first read.
+    actual val kotlinFolding: FoldingProvider? get() = if (jvmPart.carried) kotlin else null
 
     actual val kotlinDialectExtensions: List<String> get() = emptyList()
 

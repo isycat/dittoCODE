@@ -69,6 +69,7 @@ it from a language server with no Kotlin.
 | Settings: a page under Preferences ▸ Code, Format on save, its own choices (IDE-152) | `LanguageModule.formatting`, `settings` (`LanguageSetting.Toggle`, `Choice`) | all: Format on save where a formatter, Kotlin's Introduce Variable choices, Markdown's first view, CSV's table | `contributes.configuration` |
 | Library sources opened read-only | library sources | Kotlin | none |
 | Dialects (an embedding program's Kotlin) | `KotlinDialectFiles` (names and extensions, given as any program starts), `KotlinDialect` (its analysis, on the JVM's class path) (module API) | Kotlin | none |
+| The JVM a native program that embeds the editor already runs beside itself, for Kotlin's analysis, folding, formatting, symbols and Gradle | `configureEditorRuntime(jvm)` (native API) | Kotlin | none |
 | Sources an embedding program gives from its memory, on no disk: imports, going to definitions, a dialect's module | `GivenSources` (module API) | Kotlin's dialects, Slang (not slangd's problems) | none |
 | Refactoring status in the status row | status | Kotlin | none |
 
