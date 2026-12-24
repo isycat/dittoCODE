@@ -41,7 +41,7 @@ function Begin($what) {
   Start-Sleep 6; $w = [Win]::Window(); [Win]::MoveWindow($w, 0, 0, 1000, 700, $true) | Out-Null; Start-Sleep 1; [Win]::SetForegroundWindow($w) | Out-Null; Start-Sleep 1
   "RESULT ${what}: window $w"
 }
-function Kept { Get-ChildItem "$env:USERPROFILE\.dittocode" -Recurse -File | Where-Object { $_.FullName -match 'recovery|crash' } | ForEach-Object { "RESULT kept: $($_.FullName) $($_.Length), holds the text: $([bool](Select-String -LiteralPath $_.FullName -SimpleMatch 'typed and never saved' -Quiet))" } }
+function Kept { Get-ChildItem "$env:USERPROFILE\.dittocode" -Recurse -File | Where-Object { $_.FullName -match 'recovery|crash' } | ForEach-Object { "RESULT kept: $($_.FullName) $($_.Length), holds the text: $(try { [IO.File]::ReadAllText($_.FullName).Contains('typed and never saved') } catch { 'in use' })" } }
 Begin 'first start'
 [System.Windows.Forms.SendKeys]::SendWait('^n'); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('typed and never saved'); Start-Sleep 1; Picture 'typed'
 Start-Sleep 75; Kept
