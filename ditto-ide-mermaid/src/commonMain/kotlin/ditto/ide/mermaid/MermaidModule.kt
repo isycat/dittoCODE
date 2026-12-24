@@ -2,12 +2,15 @@ package ditto.ide.mermaid
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.isycat.compose.ditto.DittoIcons
 import com.isycat.editormodule.ui.DocumentMode
 import com.isycat.editormodule.ui.DocumentModes
 import ditto.ide.CodeBlockView
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocumentView
+import ditto.ide.FileMark
 import ditto.ide.LanguageModule
 import ditto.ide.LocalCodePanel
 import ditto.ide.code.CodeTheme
@@ -32,6 +35,7 @@ object MermaidLanguage : Language("mermaid", "Mermaid", "mmd", "mermaid") {
 /** Mermaid: its files with the diagram beside them as they are typed, and its blocks in Markdown drawn as GitHub draws them. */
 object MermaidModule : LanguageModule(MermaidLanguage) {
     override val icon: ImageVector get() = Icons.Eye
+    override val mark: FileMark get() = FileMark(DittoIcons.AccountTree, Color(0xFF8BD06A))
     override val grammars: List<String> get() = listOf("mermaid")
 
     /** How long a file's opening waits at most for the diagrams it shows, so they are there with it. */

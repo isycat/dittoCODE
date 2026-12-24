@@ -30,6 +30,9 @@ abstract class LanguageModule(vararg languages: Language) {
     /** Its Preferences page's icon. */
     open val icon: ImageVector get() = Icons.Code
 
+    /** What its files are known by in the file tree. */
+    open val mark: FileMark get() = FileMark.Code
+
     /** What its default formatter does, said under Format on save on its page: its formatter's name; null where it has none. */
     open val formatting: SourceText? get() = languages.firstNotNullOfOrNull { formatter(it) }?.let { "Formatted with ${it.name}" }
 

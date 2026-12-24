@@ -7,6 +7,7 @@ import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
 import ditto.ide.DocumentAnalysis
 import ditto.ide.DocumentMarks
+import ditto.ide.FileMark
 import ditto.ide.LanguageModule
 import ditto.ide.TomlAnalysis
 import ditto.ide.StructureNode
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 /** TOML: checked against its schema, completed, a version catalog's references followed; formatted by Taplo, outlined by its tables and keys. */
 object TomlModule : LanguageModule(TomlLanguage) {
     override val icon: ImageVector get() = Icons.Data
+    override val mark: FileMark get() = FileMark.Data
     override val formatting: SourceText get() = "Formatted with Taplo"
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis = TomlAnalysis(document, documents, marks)
     override fun formatter(language: Language): CodeFormat.Formatter? = TomlFormat.takeIf { it.available }
