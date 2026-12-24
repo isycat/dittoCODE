@@ -74,10 +74,12 @@ internal object GradleSync {
 
     private const val IDLE_PROPERTY = "org.gradle.daemon.idletimeout"
 
+    /** The directory Gradle keeps the person's settings and what it downloads in. */
+    internal fun userHome(environment: Map<String, String> = System.getenv()): File = environment["GRADLE_USER_HOME"]?.let(::File) ?: File(System.getProperty("user.home"), ".gradle")
+
     /** [property] as the `gradle.properties` Gradle reads for [root] says: the Gradle user home's, which wins, else the build's; null where neither names it. */
     private fun propertyOf(root: Path, property: String, environment: Map<String, String> = System.getenv()): String? {
-        val userHome = environment["GRADLE_USER_HOME"]?.let(::File) ?: File(System.getProperty("user.home"), ".gradle")
-        return listOf(File(userHome, "gradle.properties"), root.resolve("gradle.properties").toFile()).firstNotNullOfOrNull { file ->
+        return listOf(File(userHome(environment), "gradle.properties"), root.resolve("gradle.properties").toFile()).firstNotNullOfOrNull { file ->
             if (file.isFile) runCatching { java.util.Properties().apply { file.reader().use(::load) }.getProperty(property) }.getOrNull() else null
         }
     }

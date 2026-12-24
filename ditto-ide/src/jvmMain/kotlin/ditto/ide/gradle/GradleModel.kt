@@ -60,7 +60,7 @@ class GradleModel(
         val filters: List<Filter>,
         /** Its project's directory. */
         val directory: String,
-        /** The options of the compiler plugins its compilation's Kotlin is compiled with, `<id>:<key>=<value>`, and the ids of those with none. */
+        /** The options of the compiler plugins its compilation's Kotlin is compiled with, `<id>:<key>=<value>`. */
         val compilerPlugins: List<String>,
         /** What its compilation compiles for: its [classpath] is a JVM classpath, else klibs. */
         val platform: Platform = Platform.JVM,
@@ -83,6 +83,8 @@ class GradleModel(
         val javaRelease: Int = 0,
         /** The arguments its Java is compiled with that change what compiles (`--enable-preview`, `--add-exports`, ...). */
         val javaArgs: List<String> = emptyList(),
+        /** The files the compiler plugins its compilation's Kotlin is compiled with are loaded from. */
+        val pluginClasspath: List<String> = emptyList(),
     ) {
         /**
          * This set as one of another build's sets is named among the analysed build's: its id and the ids it names
@@ -92,7 +94,7 @@ class GradleModel(
             fun of(id: String) = "$root|$id"
             return SourceSet(
                 of(id), module, multiplatform, roots, resources, classpath, friendsClasspath, friends.map(::of), sees.map(::of), dependsOn.map(::of),
-                filters, directory, compilerPlugins, platform, optIns, test, makes, arguments, javaRelease, javaArgs,
+                filters, directory, compilerPlugins, platform, optIns, test, makes, arguments, javaRelease, javaArgs, pluginClasspath,
             )
         }
 
@@ -262,6 +264,7 @@ class GradleModel(
             out.strings(set.arguments)
             out.writeInt(set.javaRelease)
             out.strings(set.javaArgs)
+            out.strings(set.pluginClasspath)
             out.writeInt(set.filters.size)
             for (filter in set.filters) {
                 out.writeUTF(filter.root)
@@ -313,7 +316,7 @@ class GradleModel(
 
     companion object {
         /** The version of [write]'s format: a model written in another is read again from Gradle. */
-        private const val FORMAT = 15
+        private const val FORMAT = 16
 
         /** The model [write] wrote, or null where it was written in another format. */
         fun read(input: DataInputStream): GradleModel? {
@@ -335,6 +338,7 @@ class GradleModel(
                     arguments = input.strings(),
                     javaRelease = input.readInt(),
                     javaArgs = input.strings(),
+                    pluginClasspath = input.strings(),
                     filters = List(input.readInt()) { Filter(input.readUTF(), input.readUTF(), Patterns(input.strings(), input.strings())) },
                 )
             }

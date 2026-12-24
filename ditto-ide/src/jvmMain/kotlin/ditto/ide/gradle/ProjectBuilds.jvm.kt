@@ -18,7 +18,7 @@ actual object ProjectBuilds {
 
     actual suspend fun javaContext(file: FilePath): String? = JavaContexts.of(file.path)
 
-    // Else what the build could not resolve, read with the rest of it: its code is analysed without it.
+    // Else what the build could not resolve, read with the rest of it, or a compiler plugin of it that does not run here: its code is analysed without it.
     actual fun failureOf(dir: FilePath): String? = failureOf(dir.path)
 
     internal fun failureOf(dir: java.nio.file.Path): String? {
@@ -28,6 +28,7 @@ actual object ProjectBuilds {
             "$why: ${it.lineSequence().first()}"
         }
             ?: build?.model?.failures?.firstOrNull()?.let { "Gradle could not resolve all of ${it.lineSequence().first()}" }
+            ?: build?.model?.let(ditto.ide.code.kotlin.CompilerPlugins::leftOutOf)
     }
 }
 

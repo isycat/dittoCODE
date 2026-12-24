@@ -29,11 +29,19 @@ internal object IdeModelText {
         val uses = ArrayList<Pair<String, String>>()
         val makes = ArrayList<String>()
         val sees = ArrayList<String>()
+        /** The options of the compiler plugins its Kotlin is compiled with (`plugin` lines), and the files they are loaded from (`pluginClasspath` lines). */
         val plugins = ArrayList<String>()
+        val pluginClasspath = ArrayList<String>()
         /** The arguments its Kotlin is compiled with (`argument` lines). */
         val arguments = ArrayList<String>()
         /** The files of its classpath, and the directories of its code, that a task makes of what is no code of the build's (`make` lines). */
         val made = ArrayList<GradleModel.Made>()
+        /**
+         * Its compiler plugins' options, and the files they are loaded from: as its compile task has them, then those its
+         * build gives the compiler as arguments (`-P plugin:<id>:<key>=<value>`, `-Xplugin=<files>`).
+         */
+        val pluginOptions: List<String> get() = (plugins + arguments.zipWithNext().filter { it.first == "-P" }.flatMap { it.second.split(',') }.map { it.removePrefix("plugin:") }).distinct()
+        val pluginFiles: List<String> get() = (pluginClasspath + arguments.filter { it.startsWith(PLUGIN) }.flatMap { it.removePrefix(PLUGIN).split(',') }).distinct()
         /** Whether it compiles tests (a `tests` line). */
         var tests = false
         /** The Java version and arguments its Java is compiled with (a `javac` line). */
@@ -46,6 +54,9 @@ internal object IdeModelText {
         /** What it compiles for, where the IDE analyses it: the JVM, a Kotlin/Native target, wasm. */
         val analysed: GradleModel.Platform? get() = if (jvm) GradleModel.Platform.JVM else target
     }
+
+    /** The compiler's argument that names files its plugins are loaded from. */
+    private const val PLUGIN = "-Xplugin="
 
     /** The source sets [text] names, the build scripts of its projects, and the configurations that failed with why. */
     class Read(val sourceSets: List<GradleModel.SourceSet>, val scripts: List<String>, val failures: List<String>, val made: List<GradleModel.Made> = emptyList(), val included: List<GradleModel.Included> = emptyList())
@@ -79,6 +90,7 @@ internal object IdeModelText {
                 "makes" -> compilation()?.makes?.add(fields[3])
                 "sees" -> compilation()?.sees?.add(fields[3])
                 "plugin" -> compilation()?.plugins?.add(fields[3])
+                "pluginClasspath" -> compilation()?.pluginClasspath?.add(fields[3])
                 "argument" -> compilation()?.arguments?.add(fields[3])
                 "make" -> compilation()?.made?.add(GradleModel.Made(fields[3], fields.getOrElse(4) { "" }))
                 "tests" -> compilation()?.tests = true
@@ -132,7 +144,7 @@ internal object IdeModelText {
                 id(project, set.name), project.path, set.multiplatform, set.roots, set.resources, compilation.classpath.distinct(),
                 // What its friends are compiled against, which their code is read with where it is read with this set's.
                 seen.flatMap { it.classpath }.distinct() - compilation.classpath.toSet(),
-                friends, sees, set.dependsOn.filter { it in compilation.sets }.map { id(project, it) }, set.filters, project.directory, compilation.plugins.distinct(),
+                friends, sees, set.dependsOn.filter { it in compilation.sets }.map { id(project, it) }, set.filters, project.directory, compilation.pluginOptions,
                 platform, set.optIns.distinct(),
                 // A test set: compiled in test compilations alone (commonTest in each target's test).
                 test = project.compilations.values.filter { set.name in it.sets }.all { it.tests },
@@ -140,6 +152,7 @@ internal object IdeModelText {
                 arguments = compilation.arguments,
                 javaRelease = compilation.javaRelease,
                 javaArgs = compilation.javaArgs,
+                pluginClasspath = compilation.pluginFiles,
             )
         }
         return Read(sets, projects.values.flatMap { it.scripts }, failures, byTasks.values.toList(), included.values.toList())

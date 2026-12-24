@@ -121,4 +121,22 @@ class IdeModelTextTest {
         assertEquals(listOf("-language-version", "2.4"), read.sourceSets.single().arguments)
         assertEquals(listOf(":a:names" to "/b/a/build/names"), read.made.map { it.task to it.file })
     }
+
+    /** A set's compiler plugins are those its compile task has and those its build names as the compiler's arguments do. */
+    @Test
+    fun compilerPluginsAreTheCompileTasksAndTheArguments() {
+        val text = listOf(
+            "project\t:a\t/b/a",
+            "set\t:a\tmain\tsingle\t/b/a/src/main/kotlin\t",
+            "compilation\t:a\tmain\tjvm\tmain",
+            "plugin\t:a\tmain\torg.jetbrains.kotlin.allopen:annotation=a.Open",
+            "pluginClasspath\t:a\tmain\t/repository/allopen.jar",
+            "argument\t:a\tmain\t-P",
+            "argument\t:a\tmain\tplugin:one:key=1,plugin:two:key=2",
+            "argument\t:a\tmain\t-Xplugin=/b/one.jar,/b/two.jar",
+        ).joinToString("\n")
+        val set = IdeModelText.read(text).sourceSets.single()
+        assertEquals(listOf("org.jetbrains.kotlin.allopen:annotation=a.Open", "one:key=1", "two:key=2"), set.compilerPlugins)
+        assertEquals(listOf("/repository/allopen.jar", "/b/one.jar", "/b/two.jar"), set.pluginClasspath)
+    }
 }

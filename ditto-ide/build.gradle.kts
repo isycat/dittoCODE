@@ -97,8 +97,14 @@ kotlin {
             implementation(libs.gradle.tooling.api)
             implementation(libs.kotlin.sam.with.receiver.compiler)
             implementation(libs.kotlin.assignment.compiler)
-            // The declarations serialization's plugin gives a `@Serializable` class (`serializer()`), which code names.
+            // Kotlin's own compiler plugins that code is resolved or checked with, at the analysis' version, in place of a
+            // build's own, which fits its compiler (ditto.ide.code.kotlin.CompilerPlugins). Any other is loaded as built.
             implementation(libs.kotlin.serialization.compiler)
+            implementation(libs.kotlin.compose.compiler)
+            implementation(libs.kotlin.allopen.compiler)
+            implementation(libs.kotlin.noarg.compiler)
+            implementation(libs.kotlin.lombok.compiler)
+            implementation(libs.kotlin.parcelize.compiler)
             // Kotlin formatted by ktlint (MIT), the Kotlin standard formatter: Reformat Code, and on save where chosen.
             implementation(libs.ktlint.rule.engine)
             implementation(libs.ktlint.ruleset.standard)
@@ -256,6 +262,10 @@ val rustAnalyzer by tasks.registering {
     }
 }
 
+/** Compose's compiler plugin as a build of this repository's Kotlin has it, which is not the analysis' version: what CompilerPluginsTest gives the analysis. */
+val composePluginOfBuild by configurations.creating { isTransitive = false }
+dependencies { composePluginOfBuild(libs.kotlin.compose.compiler.built) }
+
 tasks.withType<Test>().configureEach {
     // Resolved before the tests run, so they find the sources in the cache rather than download them.
     inputs.files(stdlibSources).withPropertyName("stdlibSources").withNormalizer(ClasspathNormalizer::class.java)
@@ -274,6 +284,11 @@ tasks.withType<Test>().configureEach {
     systemProperty("ditto.ide.rustAnalyzer", layout.buildDirectory.file("rust-analyzer/$rustAnalyzerProgram").get().asFile.absolutePath)
     // The editor's tips and previews open off the screen: a test never shows anything on the screen of whoever uses the machine.
     systemProperty("toolkit.offScreen", "true")
+    if (name == "jvmTest") {
+        inputs.files(composePluginOfBuild).withNormalizer(ClasspathNormalizer::class.java)
+        val plugin = composePluginOfBuild.elements
+        jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dditto.ide.composePlugin=${plugin.get().single().asFile.absolutePath}") }
+    }
     // As the editor runs: AWT without Java2D's Direct3D pipeline.
     systemProperty("sun.java2d.d3d", "false")
     // Where tests write what they drew, to look at: none unless asked (-Pditto.ide.captures=<directory>).

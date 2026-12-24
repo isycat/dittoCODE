@@ -129,17 +129,14 @@ import org.jetbrains.kotlin.wasm.config.wasmTarget
  * [gradleScripts]: where given, the environment reads Kotlin build scripts as Gradle compiles them, with these implicit
  * imports (the Kotlin DSL's, which Gradle gives with each script's classpath): [GradleScriptDefinitions].
  */
-/**
- * [compilerPlugins]: the options of the compiler plugins the code is compiled with (`<id>:<key>=<value>`), as its
- * compiler is given them: [CompilerPlugins].
- */
+/** [compilerPlugins]: the compiler plugins the code is compiled with, as its compiler is given them: [CompilerPlugins]. */
 /**
  * [javaSources]: the directories of the Java code compiled with the Kotlin (a Gradle source set's `src/main/java`), whose
  * classes Kotlin code resolves to as the compiler reads them from their sources, every file's every top-level class.
  */
 class KotlinAnalysis(
     val classpath: List<File>, features: Set<LanguageFeature> = emptySet(), gradleScripts: List<String>? = null, javaSources: List<File> = emptyList(),
-    compilerPlugins: List<String> = emptyList(),
+    private val compilerPlugins: Plugins = Plugins.NONE,
     /** What the analysed module's code compiles against, where its modules' libraries ([Module.classpath]) are also in [classpath]. */
     private val moduleClasspath: List<File>? = null,
     /**
@@ -157,8 +154,17 @@ class KotlinAnalysis(
     /** The compiler arguments the code is compiled with, as `kotlinc` takes them: its language version, its Java version, its features. */
     arguments: List<String> = emptyList(),
 ) : AutoCloseable {
+    /** Compiler plugins: the files they are loaded from, and their options (`<id>:<key>=<value>`). */
+    data class Plugins(val classpath: List<File>, val options: List<String>) {
+        companion object {
+            val NONE = Plugins(emptyList(), emptyList())
+        }
+    }
+
     private val javaDirectories = javaSources
     private val disposable: Disposable = Disposer.newDisposable("ditto Kotlin analysis")
+    /** What the code is compiled with but its build's plugins, over which other modules' own are loaded ([registrarsOf]). */
+    private val withoutPlugins: CompilerConfiguration
     @OptIn(ExperimentalCompilerApi::class)
     private val configuration = CompilerConfiguration.create(messageCollector = MessageCollector.NONE).apply {
         put(CommonConfigurationKeys.MODULE_NAME, MODULE)
@@ -170,7 +176,6 @@ class KotlinAnalysis(
             // Klib code sees no JDK: its libraries are read from klibs alone (klibSessions).
             put(JVMConfigurationKeys.NO_JDK, true)
             if (platform.kind == GradleModel.Platform.WASM) put(WasmConfigurationKeys.WASM_TARGET, if (platform.target == "wasi") WasmTarget.WASI else WasmTarget.JS)
-            CompilerPlugins.configure(this, compilerPlugins)
             return@apply
         }
         // The Java version its build compiles it for, which its inlined code may not be newer than; the IDE's own where none is said.
@@ -186,7 +191,9 @@ class KotlinAnalysis(
         add(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, ScriptingK2CompilerPluginRegistrar())
         if (gradleScripts != null) GradleScriptDefinitions.configure(this, gradleScripts)
         else if (scripts) ScriptTemplates.definitions(classpath).takeIf { it.isNotEmpty() }?.let { put(org.jetbrains.kotlin.scripting.configuration.ScriptingConfigurationKeys.SCRIPT_DEFINITIONS, it) }
-        CompilerPlugins.configure(this, compilerPlugins)
+    }.also { made ->
+        withoutPlugins = made.copy()
+        check(CompilerPlugins.load(compilerPlugins, made, disposable)) { "the compiler could not load ${compilerPlugins.classpath}" }
     }
     // The compiler's own environment, which its K2 pipeline makes too, though the class is named part of K1's API.
     @OptIn(K1Deprecation::class, CoreEnvironmentDeprecation::class)
@@ -329,6 +336,15 @@ class KotlinAnalysis(
     private val rootName = Name.special("<$MODULE>")
     private val extensionRegistrars = configuration.getCompilerExtensions(FirExtensionRegistrar)
 
+    /** What the code of modules compiled with other plugins than the analysed one's is read with, by those plugins. */
+    private val otherRegistrars = HashMap<Plugins, List<FirExtensionRegistrar>>()
+
+    /** The compiler's extensions [module]'s code is read with: its own plugins' ([Module.compilerPlugins]). */
+    private fun registrarsOf(module: Module): List<FirExtensionRegistrar> {
+        val plugins = module.compilerPlugins?.takeIf { it != compilerPlugins } ?: return extensionRegistrars
+        return otherRegistrars.getOrPut(plugins) { CompilerPlugins.extensionsOf(plugins, extensionRegistrars, withoutPlugins, disposable) }
+    }
+
     /** The compiler's session factory for klib code: Kotlin/Native's or wasm's; null for the JVM's. */
     private val klibFactory: AbstractFirKlibSessionFactory<*>? = when (platform.kind) {
         GradleModel.Platform.NATIVE -> FirNativeSessionFactory
@@ -422,7 +438,7 @@ class KotlinAnalysis(
      */
     private fun sourceSession(
         dependencies: List<FirSession> = emptyList(), name: Name = rootName, friends: List<FirSession> = emptyList(), dependsOn: List<FirSession> = emptyList(),
-        libraries: Libraries = this.libraries,
+        libraries: Libraries = this.libraries, extensionRegistrars: List<FirExtensionRegistrar> = this.extensionRegistrars,
     ): FirSession {
         val list = libraries.list
         val moduleData = FirSourceModuleData(
@@ -490,6 +506,8 @@ class KotlinAnalysis(
          * its build keeps from its users: declarations there, of a name a library has too, are not what the code names.
          */
         val seen: Boolean = true,
+        /** The compiler plugins it is compiled with; null for the analysed module's. */
+        val compilerPlugins: Plugins? = null,
     ) {
         /** How the analysed module uses a module. */
         enum class Use {
@@ -702,6 +720,7 @@ class KotlinAnalysis(
     private class Made(
         val use: Module.Use?, val whole: Boolean, val texts: List<Pair<String, String>>, val over: List<FirSession>,
         val files: List<KtFile>, val fir: List<FirFile>, val session: FirSession, val scope: ScopeSession, val resolution: KotlinLazyResolution,
+        val plugins: Plugins?,
     ) {
         fun firOf(file: KtFile): FirFile = fir[files.indexOfFirst { it === file }]
 
@@ -737,6 +756,13 @@ class KotlinAnalysis(
         parsedLast.keys.removeIf { it.module in dependents }
         dependents = emptySet()
     }
+
+    /**
+     * Whether [failure], which an analysis ended with, came of one of its compiler plugins, now left out
+     * ([CompilerPlugins.leaveOutFailed]): the code is then analysed again, by an analysis made without it.
+     */
+    internal fun leaveOutFailed(failure: Throwable): Boolean =
+        failure !is java.util.concurrent.CancellationException && CompilerPlugins.leaveOutFailed(failure, listOf(compilerPlugins) + otherRegistrars.keys)
 
     /** What [analyse] gives; where the compiler fails on some code, what it left half resolved is not kept for the next analysis. */
     private inline fun <T> releasedOnFailure(analyse: () -> T): T = try {
@@ -791,13 +817,13 @@ class KotlinAnalysis(
             val texts = own.map { sources[it].name to sources[it].text }
             val over = dependencies + friends + dependsOn
             val built = lastMade[module.name]?.takeIf { kept ->
-                kept.use == module.use && (kept.whole || module !in whole) && kept.texts == texts && kept.over.size == over.size &&
+                kept.use == module.use && kept.plugins == module.compilerPlugins && (kept.whole || module !in whole) && kept.texts == texts && kept.over.size == over.size &&
                     kept.over.indices.all { kept.over[it] === over[it] }
             } ?: run {
                 lastMade.remove(module.name)
-                val session = sourceSession(dependencies, Name.special("<${module.name} of $MODULE>"), friends, dependsOn)
+                val session = sourceSession(dependencies, Name.special("<${module.name} of $MODULE>"), friends, dependsOn, extensionRegistrars = registrarsOf(module))
                 val files = own.map(parsed::get)
-                made(module.use, module in whole, texts, over, files, session, stop).also { lastMade[module.name] = it }
+                made(module.use, module in whole, texts, over, files, session, stop, module.compilerPlugins).also { lastMade[module.name] = it }
             }
             for ((j, i) in own.withIndex()) {
                 parsed[i] = built.files[j]
@@ -865,11 +891,11 @@ class KotlinAnalysis(
     }
 
     /** The module of [files] in [session], over the sessions [over]: its trees built, its declarations resolved. */
-    private fun made(use: Module.Use?, whole: Boolean, texts: List<Pair<String, String>>, over: List<FirSession>, files: List<KtFile>, session: FirSession, stop: () -> Boolean): Made {
+    private fun made(use: Module.Use?, whole: Boolean, texts: List<Pair<String, String>>, over: List<FirSession>, files: List<KtFile>, session: FirSession, stop: () -> Boolean, plugins: Plugins? = null): Made {
         KotlinFailures.of(session)
         val fir = buildFir(session, files, stop)
         val (scope, resolution) = resolveDeclarations(session, fir, stop)
-        return Made(use, whole, texts, over, files, fir, session, scope, resolution)
+        return Made(use, whole, texts, over, files, fir, session, scope, resolution, plugins)
     }
 
     /**
@@ -1057,7 +1083,7 @@ class KotlinAnalysis(
                 session.runCheckers(scopeSession, listOf(fir), reporter, MppCheckerKind.Common)
                 listOf(SingleModuleFrontendOutput(session, scopeSession, listOf(fir))).runPlatformCheckers(reporter)
             } catch (failure: Exception) {
-                if (failure is java.util.concurrent.CancellationException) throw failure
+                if (failure is java.util.concurrent.CancellationException || leaveOutFailed(failure)) throw failure
                 byFile.getOrPut(psi) { ArrayList() } += Diagnostic(FAILED, org.jetbrains.kotlin.diagnostics.Severity.ERROR, emptyList(), "the compiler failed checking it: ${failureText(failure)}")
             }
             for (diagnostic in reporter.diagnostics) {

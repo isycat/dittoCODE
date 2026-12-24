@@ -441,6 +441,32 @@ class GradleBuildsTest {
         usesInEverySourceSetAreCounted(root, affection)
     }
 
+    /**
+     * A build (`src/jvmTest/resources/gradle-builds/compiler-plugins`) whose code compiles by its compiler plugins alone:
+     * all-open on a multiplatform project's JVM and Kotlin/Native code, and a plugin the build makes itself, of a project
+     * of its own, with an option given as the compiler takes it. Each file is without an error, and nothing is left out.
+     */
+    @Test
+    fun aBuildsCompilerPluginsRunInItsAnalysis() {
+        GradleBuilds.reads = true
+        val fixture = Path.of(checkNotNull(javaClass.getResource("/gradle-builds/compiler-plugins/settings.gradle.kts")).toURI()).parent
+        Files.walk(fixture).use { files ->
+            for (file in files.filter(Files::isRegularFile).toList()) write(fixture.relativize(file).toString().replace('\\', '/'), file.toFile().readText().replace("KOTLIN", KOTLIN))
+        }
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        val root = build.toRealPath()
+        assertTrue(GradleBuilds.awaitIdle(300_000), "earlier builds settled")
+        val out = java.io.ByteArrayOutputStream()
+        val result = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(out), gradleMinutes = 5)
+        ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
+        assertEquals(emptyMap(), result.buildFailures, out.toString())
+        assertEquals(emptyMap(), result.unresolvedConfigurations, out.toString())
+        assertEquals(9, result.files.size, out.toString())
+        assertEquals(0, result.errors, out.toString())
+        assertEquals(null, ProjectBuilds.failureOf(root), out.toString())
+    }
+
     /** A declaration's uses are those of every source set of the build that can use it: tests, other projects, other platforms. */
     private fun usesInEverySourceSetAreCounted(root: Path, affection: Path) {
         write("shared/src/linuxX64Main/kotlin/demo/shared/Linux.kt", "package demo.shared\n\nfun linuxOnly() = Affection(3).current\n")
