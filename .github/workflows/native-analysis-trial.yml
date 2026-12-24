@@ -1,0 +1,77 @@
+name: Native analysis trial
+
+# The Kotlin analysis as native code, compared with itself on Java and timed (CODE-51, ditto-ide-kotlin-native).
+# On its branch alone.
+on:
+    push:
+        branches: [ rbt/project-thread-dyulgr ]
+
+permissions:
+    contents: read
+
+env:
+    TRIAL: ditto-ide-kotlin-native
+    CODE: ditto-ide/src/commonMain/kotlin/ditto/ide
+
+jobs:
+    profile:
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/cache@v4
+              id: cache
+              with:
+                  path: ditto-ide-kotlin-native/build/profile
+                  key: analysis-profile-${{ hashFiles('ditto-ide-kotlin-native/image*/**', 'ditto-ide-kotlin-native/src/**', 'gradle/libs.versions.toml') }}
+            - uses: actions/setup-java@v4
+              if: steps.cache.outputs.cache-hit != 'true'
+              with: { java-version: '21', distribution: 'temurin' }
+            - uses: gradle/actions/setup-gradle@v4
+              if: steps.cache.outputs.cache-hit != 'true'
+            - name: Record what the analysis does most
+              if: steps.cache.outputs.cache-hit != 'true'
+              run: |
+                  ./gradlew :$TRIAL:imageClassPath && ./gradlew --stop
+                  java -cp "$(paste -sd: $TRIAL/build/image/classpath)" ditto.ide.trial.MainKt model .
+                  python3 $TRIAL/image.py instrument
+                  mkdir -p $TRIAL/build/profile
+                  export TRIAL_JDK=$JAVA_HOME TRIAL_PLACES=6
+                  $TRIAL/build/program/analysis-instrumented -XX:ProfilesDumpFile=$PWD/$TRIAL/build/profile/bench.iprof bench $PWD/$CODE/code/CodeView.kt 3
+                  $TRIAL/build/program/analysis-instrumented -XX:ProfilesDumpFile=$PWD/$TRIAL/build/profile/check.iprof check - $PWD/$CODE/ParameterInfo.kt $PWD/ditto-ide-shell/build.gradle.kts $PWD/ditto-ide/src/linuxX64Main/kotlin/ditto/ide/Disk.linux.kt | tail -3
+            - uses: actions/upload-artifact@v4
+              with: { name: profile, path: ditto-ide-kotlin-native/build/profile, if-no-files-found: error, retention-days: 7 }
+
+    trial:
+        needs: profile
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ windows-latest, ubuntu-latest ]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 90
+        defaults: { run: { shell: bash } }
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with: { java-version: '21', distribution: 'temurin' }
+            - uses: actions/setup-python@v5
+              with: { python-version: '3.13' }
+            - uses: gradle/actions/setup-gradle@v4
+            - uses: actions/download-artifact@v4
+              with: { name: profile, path: ditto-ide-kotlin-native/build/profile }
+            - name: The analysis, and the build's model, read on Java
+              run: |
+                  ./gradlew :$TRIAL:imageClassPath && ./gradlew --stop
+                  python $TRIAL/compare.py model .
+            - name: Compile the analysis natively
+              run: python $TRIAL/image.py
+            - name: Time it beside Java
+              run: |
+                  pip install psutil
+                  python $TRIAL/measure.py 5 $CODE/code/CodeView.kt
+            - name: Every answer is Java's
+              run: python $TRIAL/compare.py
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with: { name: 'analysis-${{ matrix.os }}', path: ditto-ide-kotlin-native/build/program, retention-days: 7 }

@@ -1,0 +1,72 @@
+"""Compiles ditto-ide's Kotlin analysis with the Kotlin compiler to a native program, for the system this runs on:
+build/program/analysis. 10 GB of free memory and that system's C compiler.
+
+    ./gradlew :ditto-ide-kotlin-native:imageClassPath && ./gradlew --stop && python3 ditto-ide-kotlin-native/image.py [quick | instrument]
+
+With `quick`, in half the time, slower code, to look at answers alone. With `instrument`, the program writes a profile as it ends (-XX:ProfilesDumpFile=<file>); build/profile/*.iprof are
+what the next image is made with.
+"""
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+
+here = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(here))
+from graalvm import graalvm
+
+image, work, out = here / "image", here / "build/image/work", here / "build/program"
+MAIN = "ditto.ide.trial.MainKt"
+quick, instrument = "quick" in sys.argv[1:], "instrument" in sys.argv[1:]
+graal, windows = graalvm(), platform.system() == "Windows"
+
+
+def run(program, *arguments):
+    program = graal / "bin" / (program + (".cmd" if program == "native-image" else ".exe") if windows else program)
+    # Its failure says enough: the command itself is mostly the class path.
+    if subprocess.run(list(map(str, (program, *arguments))), cwd=work, env={**os.environ, "JAVA_HOME": str(graal)}).returncode:
+        raise SystemExit(f"{program.name} failed")
+
+
+shutil.rmtree(work, ignore_errors=True)
+for directory in ("classes", "read"):
+    (work / directory).mkdir(parents=True)
+# Gradle's Tooling API loads a build's own Gradle from its distribution as it runs, which only Java can: it stays there.
+found = [jar for jar in map(Path, (here / "build/image/classpath").read_text().splitlines()) if not jar.name.startswith("gradle-tooling-api")]
+classpath = os.pathsep.join(map(str, (work / "classes", *found)))
+run("javac", "-proc:none", "-d", work / "classes", "--add-modules", "org.graalvm.nativeimage", "-cp", classpath, *sorted((image / "ditto").rglob("*.java")))
+run("java", image / "Reflection.java", work / "read/reachability-metadata.json", *(jar for jar in found if jar.name.startswith("kotlin-") and "-compiler" in jar.name))
+# ktlint's classes as ditto-ide links them to this compiler, which it does as it runs on Java. First on the class path.
+(work / "linker").mkdir()
+run("javac", "-d", work / "linker", image / "Linked.java")
+(work / "manifest").write_text("Premain-Class: Linked\n")
+run("jar", "--create", "--file", work / "linker.jar", "--manifest", work / "manifest", "-C", work / "linker", ".")
+run("java", f"-javaagent:{work / 'linker.jar'}", "-cp", os.pathsep.join(map(str, (work / "linker.jar", *found))), "Linked", work / "classes",
+    *(jar for jar in found if jar.name.startswith("ktlint-")))
+metadata = [directory for directory in (image / "browser", image / "jvm", image / "ide", work / "read") if directory.is_dir()]
+options = [
+    "-march=compatibility", "-cp", classpath, "-H:+UnlockExperimentalVMOptions", "-H:+AllowJRTFileSystem", "-H:+ReportExceptionStackTraces",
+    f"-H:ConfigurationFileDirectories={','.join(map(str, metadata))}",
+    # As the compiler's own library has it: what a garbage collection finds dead at once is most of what is made.
+    "-R:MinHeapSize=1g", "-R:MaxNewSize=256m",
+]
+kind = ["--pgo-instrument"] if instrument else ["-Ob"] if quick else ["-O2"]
+profiles = sorted((here / "build/profile").glob("*.iprof")) if kind == ["-O2"] else []
+for profile in profiles:
+    # Without the call stacks sampled: the compiler calls itself hundreds of frames deep, inlining by them was still deciding
+    # after 18 minutes, and with their inner frames alone GraalVM failed. The counts of calls and branches stay.
+    recorded = json.loads(profile.read_text())
+    recorded["samplingProfiles"] = []
+    (work / profile.name).write_text(json.dumps(recorded, separators=(",", ":")))
+if profiles:
+    kind.append(f"--pgo={','.join(str(work / profile.name) for profile in profiles)}")
+name = "analysis-instrumented" if instrument else "analysis"
+run("native-image", *options, *kind, MAIN, "-o", name)
+out.mkdir(exist_ok=True)
+suffix = ".exe" if windows else ""
+shutil.copy2(work / (name + suffix), out / (name + suffix))
+print(out / (name + suffix), f"{(out / (name + suffix)).stat().st_size / 1e6:.1f} MB")
