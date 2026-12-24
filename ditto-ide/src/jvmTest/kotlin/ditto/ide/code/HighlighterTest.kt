@@ -2,6 +2,8 @@ package ditto.ide.code
 
 import ditto.ide.code.languages.JsonLanguage
 import ditto.ide.slang.SlangLanguage
+import ditto.ide.textmate.Grammars
+import ditto.ide.textmate.TextMateLexer
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -147,6 +149,55 @@ class HighlighterTest {
         val alone = Highlighter(TextBuffer(buffer.text), JsonLanguage.lexer())
         alone.readUpTo(buffer.lineCount - 1)
         for (line in 0 until buffer.lineCount) assertContentEquals(alone.tokens(line), highlighter.tokens(line), "line $line")
+    }
+
+    @Test
+    fun aLongLineOfATextMateGrammarChangedIsReadApartItsColoursMovedAlongMeanwhile() {
+        val grammars = Grammars.installed
+        val registry = grammars.registry(VsCodeThemes.bundled("Dark 2026")!!.textMateTheme())
+        val lexer = TextMateLexer(grammars.grammar(registry, "markdown")!!)
+        // Few spans, so a slow machine reads it well within the time a grammar gives one line, past which the rest stays plain.
+        val long = ("See **bold** and `code` at [a link](https://example.com/a). " + "words with nothing to colour ".repeat(18)).repeat(20)
+        val buffer = TextBuffer("# Title\n$long\n- after")
+        val highlighter = Highlighter(buffer, lexer)
+        val before = highlighter.tokens(1)
+        assertTrue(long.length > LaidLine.LONG_LINE && before.size > 300 && highlighter.linesRead == 2L, "read where it is asked for the first time, so it opens in its colours")
+        val at = long.length / 2 + 1
+        holdingLongLines(LongLines.reader) {
+            for (typed in 0 until 3) {
+                buffer.replace(Place(1, at + typed), Place(1, at + typed), "x")
+                val shown = highlighter.tokens(1)
+                assertEquals(2L, highlighter.linesRead, "the view's thread does not read it")
+                assertEquals(before.size, shown.size)
+                val moved = IntArray(before.size) { if (it % 3 != 2 && before[it] >= at) before[it] + typed + 1 else before[it] }
+                assertContentEquals(moved, shown, "what stood after the letter moves with it")
+            }
+            buffer.replace(Place(1, at), Place(1, at + 3), "")
+            assertContentEquals(before, highlighter.tokens(1), "taken out again, they stand as they stood")
+            buffer.replace(Place(1, 0), Place(1, 0), "**")
+        }
+        readAll(highlighter)
+        val alone = Highlighter(TextBuffer(buffer.text), lexer)
+        alone.readUpTo(2)
+        for (line in 0..2) assertContentEquals(alone.tokens(line), highlighter.tokens(line), "line $line")
+    }
+
+    @Test
+    fun oneGrammarReadFromSeveralThreadsReadsEachLineAsItWouldAlone() {
+        val grammars = Grammars.installed
+        fun lexer() = TextMateLexer(grammars.grammar(grammars.registry(VsCodeThemes.bundled("Dark 2026")!!.textMateTheme()), "markdown")!!)
+        val text = "# Title\n- a **bold** `code`\n```kotlin\nval a = \"b\"\n```\n> [link](https://example.com)\n<b>x</b>\n\n".repeat(60)
+        fun read(lexer: TextMateLexer): List<List<Int>> = Highlighter(TextBuffer(text), lexer).let { h ->
+            h.readUpTo(Int.MAX_VALUE)
+            List(text.count { it == '\n' }) { h.tokens(it).toList() }
+        }
+        val alone = read(lexer())
+        val shared = lexer()
+        val results = java.util.concurrent.ConcurrentLinkedQueue<List<List<Int>>>()
+        val threads = List(4) { kotlin.concurrent.thread { results += read(shared) } }
+        threads.forEach { it.join() }
+        assertEquals(4, results.size)
+        for (result in results) assertEquals(alone, result)
     }
 
     @Test

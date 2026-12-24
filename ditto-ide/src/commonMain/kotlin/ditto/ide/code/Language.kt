@@ -12,7 +12,7 @@ abstract class Language(
     vararg extensions: String,
 ) {
     /** Its files' extensions, lowercase, without the dot. */
-    val extensions: List<String> = extensions.toList()
+    open val extensions: List<String> = extensions.toList()
 
     /** Whole names its files go by whatever their extension, as `Makefile`; matched before any extension, as VS Code matches its `filenames`. */
     open val fileNames: List<String> get() = emptyList()

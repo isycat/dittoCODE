@@ -166,6 +166,11 @@ the paragraph out again to its end from every place a browser would not break a 
 time and takes over the lines a key did not change, but for those at a word longer than a line, which break by where a
 layout starts: they are laid out from the last start that has no say in it.
 
+In the split view the source beside it held the window as long again: its TextMate grammar read the whole changed line where it
+was drawn. A changed line past 10,000 characters is now read on the long lines' thread, its colours from before moving along
+with the text until it is, and the preview finds its inline objects' names once rather than once for each. Median of 40 keys, six
+runs over two such files (12-24, Linux, native): 65 to 84 ms (92 to 137 ms before).
+
 What remains, to reach the targets missed: typing against VS Code's 8 ms (the whole window is drawn each frame: IDE-77);
 YAML's first, cold fold pass (4.1 s beside the start's own work) and memory (YAML keeps 530 MB live against JSON's 360); problem checks past 11 MB of YAML and 18 MB of TOML (their trees take 40 and 25 bytes a
 character; a check that streams would take them to every size); Markdown Live view's

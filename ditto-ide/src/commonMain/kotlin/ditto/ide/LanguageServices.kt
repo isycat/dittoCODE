@@ -14,7 +14,7 @@ internal expect object LanguageServices {
     /** [file], an `.editorconfig`, was saved: the formatters read it again. */
     fun editorConfigSaved(file: FilePath)
 
-    /** The name of the Kotlin dialect a file named [fileName] is written in; null where it is none. */
+    /** The name of the Kotlin dialect on the class path a file named [fileName] is written in; null where it is none. */
     fun dialectName(fileName: String): String?
 
     /** Teaches the spell checker the words of the project in [root]: its names and its libraries' classes. Blocks. */

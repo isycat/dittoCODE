@@ -6,6 +6,7 @@ import ditto.ide.code.HighlightKey
 import ditto.ide.code.Language
 import ditto.ide.code.Lexer
 import ditto.ide.code.LineTokens
+import ditto.ide.code.kotlin.KotlinDialectFiles
 
 /**
  * Kotlin, coloured as IntelliJ IDEA's Kotlin plugin colours what its lexer reads
@@ -13,9 +14,15 @@ import ditto.ide.code.LineTokens
  * numbers, strings with their templates and escapes, comments and KDoc with its tags, and each operator and bracket
  * by its kind. Soft keywords (`override`, `data`), declarations, calls and properties are coloured by IntelliJ's
  * analysis of the code, not its lexer. Languages written in Kotlin's grammar under extensions of their own
- * ([ditto.ide.code.kotlin.KotlinDialect]) are read as it is.
+ * ([ditto.ide.code.kotlin.KotlinDialect], [KotlinDialectFiles]) are read as it is.
  */
-object KotlinLanguage : Language("kotlin", "Kotlin", *(listOf("kt", "kts", "kotl") + LanguageParsers.kotlinDialectExtensions).distinct().toTypedArray()) {
+object KotlinLanguage : Language("kotlin", "Kotlin", "kt", "kts", "kotl") {
+    private val withFound = (super.extensions + LanguageParsers.kotlinDialectExtensions).distinct()
+
+    // Asked anew each time: a program may give its dialects after this language is first read.
+    override val extensions: List<String>
+        get() = KotlinDialectFiles.all.let { given -> if (given.isEmpty()) withFound else (withFound + given.flatMap { it.extensions }).distinct() }
+
     override val folding: FoldingProvider? get() = LanguageParsers.kotlinFolding
 
     val KEYWORD = ditto.ide.code.kotlin.kotlinKeyword

@@ -120,6 +120,13 @@ interface Lexer {
      */
     val concurrent: Boolean get() = false
 
+    /**
+     * Whether a very long line that changed may be read again on a thread of its own, the view showing its colours from
+     * before the change meanwhile: for a lexer whose [line] may be called from any thread, but reads one line at a
+     * time, as a TextMate grammar does. Lines never read before are read where they are asked for.
+     */
+    val rereadsApart: Boolean get() = concurrent
+
     /** Reads [line], begun in [state], writing its spans to [out]; returns the state the next line begins in. */
     fun line(line: String, state: Any, out: LineTokens): Any
 }
@@ -139,6 +146,21 @@ interface StyledLexer : Lexer {
 
     /** [code] with the semantic token class [semanticClass]'s style laid over it ([SemanticTokenClasses]); [code] where this lexer lays none. */
     fun over(code: Int, semanticClass: Int): Int = code
+}
+
+/**
+ * [spans] (`[start, end, code]` triples) as they stand once columns [from] to [to] of their line became [from] to [end]:
+ * those after the edit moved by what it added or took away, one it falls in or ends at growing or shrinking with it,
+ * and one it took away left empty, so each keeps its index.
+ */
+internal fun movedSpans(spans: IntArray, from: Int, to: Int, end: Int): IntArray {
+    val out = spans.copyOf()
+    for (i in out.indices step 3) {
+        val start = if (out[i] >= to) out[i] - to + end else minOf(out[i], from)
+        out[i] = start
+        out[i + 1] = maxOf(start, if (out[i + 1] >= to) out[i + 1] - to + end else minOf(out[i + 1], from))
+    }
+    return out
 }
 
 /**
@@ -429,7 +451,8 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
             // A line too long to read in a frame is read on a thread of its own: until it is, it shows what it last had,
             // and so do the lines after it, as they begin where it ends. Asked for with no deadline, it is read here,
             // or waited for where its reading has begun.
-            val long = text.length > LaidLine.LONG_LINE && lexer.concurrent && !lexer.documentWide
+            val apart = lexer.concurrent || lexer.rereadsApart && stale[i] != null
+            val long = text.length > LaidLine.LONG_LINE && apart && !lexer.documentWide
             val read = if (!long) null else reading?.takeIf { it.text === text && it.begin == state }
                 ?: if (deadline == Long.MAX_VALUE) {
                     // Read here: what the reading thread was given for this line stands no longer.
@@ -702,7 +725,8 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         if (delta > 0) table.insert(first + removed, delta) else if (delta < 0) table.remove(first + added, -delta)
         check(table.size == count) { "the highlighter's lines and the text's do not agree" }
         for (column in CHANGED_COLUMNS) table.clear(column, first, first + added)
-        for (j in 0 until added) stale[first + j] = before[minOf(j, removed - 1)]
+        if (removed == 1 && added == 1) stale[first] = before[0]?.let { moved(it, change) }
+        else for (j in 0 until added) stale[first + j] = before[minOf(j, removed - 1)]
         moveMarks(change, first, firstMarks, lastMarks)
         if (overlay.isNotEmpty() || searched.isNotEmpty() || linked != null) {
             overlay = HashMap()
@@ -738,6 +762,14 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                 }
             }
         }
+    }
+
+    /** A line's [spans] moved along with [change] inside it, without those it took away. */
+    private fun moved(spans: IntArray, change: TextChange): IntArray {
+        val moved = movedSpans(spans, change.start.column, change.oldEnd.column, change.newEnd.column)
+        val out = LineTokens()
+        for (i in moved.indices step 3) out.add(moved[i], moved[i + 1], moved[i + 2])
+        return out.toArray()
     }
 
     /**

@@ -77,8 +77,8 @@ kotlin {
             implementation(libs.toolkit.crash)
         }
         nativeMain.dependencies {
-            // Kotlin's analysis in the JVM the program starts inside itself (KotlinAnalyses).
-            implementation(libs.editor.module.bridge)
+            // Kotlin's analysis in the JVM the program starts inside itself (KotlinAnalyses), which it may give (configureEditorRuntime).
+            api(libs.editor.module.bridge)
         }
         jvmMain.dependencies {
             // The services a host in another runtime calls (KotlinChecks), implemented here (JvmKotlinChecks).
