@@ -53,6 +53,21 @@ class DocumentSwitchTest {
         assertTrue((0 until 24).any { y -> (60 until 160).any { x -> picture.getColor(x, y) != picture.getColor(400, y) } }, "the first line lies beside the switch")
     }
 
+    @Test
+    fun eachNameSaysWhatItShowsUnderThePointer() = markdownInProgram(text) { scene, _, _ ->
+        // Under the switch, over the empty foot of the heading's line and the text after it.
+        fun under(): List<Int> = Bitmap.makeFromImage(scene.render()).let { map -> (52 until 84).flatMap { y -> (560 until 880).map { x -> map.getColor(x, y) } } }
+        for ((x, name) in listOf(LIVE to "live", SOURCE to "source", SPLIT to "split", PREVIEW to "preview")) {
+            scene.move(100f, 400f)
+            scene.frames(30)
+            val without = under()
+            scene.move(x - 1, Y)
+            scene.move(x, Y)
+            scene.renderUntil("$name's tip", limitSeconds = 10) { under().zip(without).count { (a, b) -> a != b } > 1000 }
+            System.getProperty("ditto.ide.captures")?.let { scene.save(scene.render(), java.nio.file.Path.of(it).resolve("switch-tip-$name.png")) }
+        }
+    }
+
     private companion object {
         const val LIVE = 664f
         const val SOURCE = 715f

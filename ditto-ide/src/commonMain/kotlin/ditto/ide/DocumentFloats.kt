@@ -76,11 +76,11 @@ fun DocumentBar(tools: @Composable RowScope.() -> Unit) = DittoParts {
 @Composable
 internal fun DocumentSwitch(modes: DocumentModes, resting: Resting, chosen: () -> Unit) = DittoParts {
     val choices = modes.order.map { mode ->
-        Choice(mode, when (mode) {
-            DocumentMode.Source -> "Source".loc
-            DocumentMode.Split -> "Split".loc
-            is DocumentMode.View -> mode.view.name
-        })
+        when (mode) {
+            DocumentMode.Source -> Choice<DocumentMode>(mode, "Source".loc, tip = modes.sourceTip ?: "Edit it as it is written".loc)
+            DocumentMode.Split -> Choice<DocumentMode>(mode, "Split".loc, tip = "Edit it as it is written, with its preview beside".loc)
+            is DocumentMode.View -> Choice<DocumentMode>(mode, mode.view.name, tip = mode.view.tip)
+        }
     }
     ViewSwitch(choices, modes.mode, { modes.choose(it); chosen() }, Modifier.resting(resting))
 }
