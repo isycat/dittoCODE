@@ -192,12 +192,14 @@ object KotlinColouring {
         KotlinOccurrences.forget()
         analyses.values.forEach(KotlinAnalysis::close)
         analyses.clear()
+        latest.clear()
         beyond.clear()
         read.clear()
     }
 
     /** The analysis over what [file] is analysed against, made the first time one is needed. */
-    private fun analysisFor(file: Path, sources: List<KotlinAnalysis.Source>): KotlinAnalysis = analysisFor(libraries(file, sources))
+    private fun analysisFor(file: Path, sources: List<KotlinAnalysis.Source>): KotlinAnalysis =
+        analysisFor(libraries(file, sources)).also { latest[file] = it }
 
     /** The analysis over [environment], made the first time one is needed. */
     private fun analysisFor(environment: Environment): KotlinAnalysis = environment.let { environment ->
@@ -215,9 +217,29 @@ object KotlinColouring {
         val usage = memory?.usage ?: return
         if (usage.max <= 0 || usage.used < usage.max * SHORT_OF_MEMORY) return
         val freed = analyses.values.filter { one -> one !== used && kept.values.none { it.analysis === one } }
-        analyses.values.removeAll(freed.toSet())
+        free(freed)
+    }
+
+    /**
+     * Frees the environments every file has left for another, as its build's model came or changed: none is analysed
+     * against them again, and each holds its libraries, up to 160 MB. Those of files closed since are kept.
+     */
+    private fun freeLeft() = free(analyses.values.filter { one -> latest.values.none { it === one } && kept.values.none { it.analysis === one } })
+
+    private fun free(freed: List<KotlinAnalysis>) {
+        if (freed.isEmpty()) return
+        val all = freed.toSet()
+        analyses.values.removeAll(all)
+        latest.values.removeAll(all)
+        KotlinOccurrences.forget()
         freed.forEach(KotlinAnalysis::close)
     }
+
+    // What each file was last analysed against ([freeLeft]). On the analysis thread.
+    private val latest = HashMap<Path, KotlinAnalysis>()
+
+    /** How many compiler environments are held now, for tests. */
+    internal fun environments(): Int = executor.submit<Int> { analyses.size }.get()
 
     /** The part of the heap that holds what lives long: the rest is mostly garbage, whatever is kept. */
     private val memory = java.lang.management.ManagementFactory.getMemoryPoolMXBeans().firstOrNull { it.type == java.lang.management.MemoryType.HEAP && it.isUsageThresholdSupported }
@@ -248,6 +270,7 @@ object KotlinColouring {
             if (size <= MOST_ENVIRONMENTS) return false
             val freed = eldest.value
             kept.values.removeIf { it.analysis === freed }
+            latest.values.removeIf { it === freed }
             KotlinOccurrences.forget()
                 freed.close()
             return true
@@ -1494,6 +1517,8 @@ object KotlinColouring {
             diagnostic.ranges.map { Problem(it.startOffset, it.endOffset, diagnostic.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR, diagnostic.message, KotlinColours.diagnosticKey(diagnostic)) }
         }
         kept[document] = Kept(text, resolved, resolved.others.zip(sourcePaths).toMap(), analysis)
+        latest[target] = analysis
+        freeLeft()
         lastMillis = (System.nanoTime() - started) / 1_000_000
         // Read here, off the interface's thread, with the rest of the analysis, so drawing only draws.
         val hints = (runCatching { KotlinParameterHints.of(resolved) }.getOrDefault(emptyList()) + runCatching { KotlinParameterHints.types(resolved) }.getOrDefault(emptyList())).sortedBy { it.offset }
