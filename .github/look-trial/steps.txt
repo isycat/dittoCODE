@@ -1,0 +1,17 @@
+shot start
+click 19 20
+shot menu
+click 60 394
+shot view
+key {ESC}
+key {ESC}
+move 160 45
+shot over-panel
+right 100 45
+shot panel-menu
+key {ESC}
+right 170 20
+shot tab-menu
+key {ESC}
+drag 190 20 960 400
+shot tab-out

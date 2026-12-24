@@ -1,5 +1,5 @@
-# Starts each program anew, as on a machine that never had it, and says whether its window came and was still there after
-# ten seconds; where not, how the process ended and what Windows noted.
+# Starts each program anew, as on a machine that never had it, and says whether its window came, was still there after
+# ten seconds and answered; where not, how the process ended and what Windows noted.
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text;
 public static class Win {
@@ -7,6 +7,11 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint f, uint ms, out IntPtr r);
+  // Whether [w]'s thread answers within three seconds.
+  public static bool Answers(IntPtr w) { IntPtr r; return SendMessageTimeout(w, 0, IntPtr.Zero, IntPtr.Zero, 0, 3000, out r) != IntPtr.Zero; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
+  public static string Title(IntPtr w) { var s = new StringBuilder(200); GetWindowText(w, s, 200); return s.ToString(); }
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr a, IntPtr b);
   public static IntPtr Of() { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { var s = new StringBuilder(200); GetClassName(w, s, 200); if (s.ToString() == "ComposeNativeWindow" && IsWindowVisible(w)) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
 }
@@ -24,6 +29,9 @@ foreach ($count in 1..5) { foreach ($which in 'after', 'before') {
     Start-Sleep -Milliseconds 20
   }
   $well = $came -ge 0 -and $gone -lt 0
+  # A window that is there but frozen: its thread answers nothing, or it never got as far as naming what it opened.
+  $answers = $well -and [Win]::Answers([Win]::Of()); $title = [Win]::Title([Win]::Of())
+  if ($well -and (-not $answers -or $title -notlike 'plants*')) { "RESULT $which ${count}: FROZEN, answers: $answers, title '$title'" }
   "RESULT $which ${count}: $(if ($well) { 'stays' } else { 'MISSING' }), window after $came ms, gone after $gone ms"
   if (-not $well) {
     "RESULT $which ${count}: processes $((Get-Process ditto* | ForEach-Object { "$($_.Name) $($_.Id)" }) -join ', '); started one ended: $($process.HasExited) $($process.ExitCode)"
