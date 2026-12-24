@@ -7,7 +7,7 @@ program, minutes = sys.argv[1], float(sys.argv[2])
 where = os.path.expanduser("~/memory trial")
 os.makedirs(where, exist_ok=True)
 with open(f"{where}/data.json", "w") as f:
-    f.write("[\n" + ",\n".join(f'  {{ "id": {n}, "name": "item {n}", "note": "the words of row {n}, long enough to be laid out", "on": true }}' for n in range(3000)) + "\n]\n")
+    f.write("[\n" + ",\n".join(f'  {{ "id": {n}, "name": "item {n}", "note": "the words of row {n}, long enough to be laid out {n * 7919 % 100003} and {n * 104729 % 1000003} times, no two the same", "on": true }}' for n in range(30000)) + "\n]\n")
 
 
 def xdo(*args):
@@ -47,15 +47,22 @@ subprocess.run(["import", "-window", "root", "/tmp/first.png"])
 begin = time.time()
 told = -30.0
 rounds = 0
+pages = 0
 while time.time() - begin < minutes * 60:
     if time.time() - begin - told >= 30:
         told = time.time() - begin
         print(f"RESULT {told:5.0f} s, {rounds} rounds: " + ", ".join(f"{pid} {mb} MB" for pid, mb in held()), flush=True)
     text = "quick brown fox jumps over it"
     xdo("type", "--delay", "8", text)
+    if rounds == 1:
+        subprocess.run(["import", "-window", "root", "/tmp/typed.png"])
     xdo("key", "--delay", "8", "--repeat", str(len(text)), "BackSpace")
-    xdo("key", "--delay", "25", "--repeat", "20", "Next")
-    xdo("key", "--delay", "25", "--repeat", "20", "Prior")
+    # On through the whole file, each page's lines new ones; back to its start after its end.
+    xdo("key", "--delay", "16", "--repeat", "120", "Next")
+    pages += 120
+    if pages >= 660:
+        pages = 0
+        xdo("key", "ctrl+Home")
     rounds += 1
 print(f"RESULT end, {rounds} rounds: " + ", ".join(f"{pid} {mb} MB" for pid, mb in held()), flush=True)
 subprocess.run(["import", "-window", "root", "/tmp/last.png"])

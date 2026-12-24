@@ -27,4 +27,4 @@ jobs:
                   xvfb-run -a -s "-screen 0 1280x800x24" python3 .github/memory-trial/memory.py "$program" 12
             - name: Pictures
               if: always()
-              run: for name in first last; do [ -f /tmp/$name.png ] || continue; echo "PICTURE $name begin"; convert /tmp/$name.png -quality 80 jpg:- | base64 -w 4000 | sed 's/^/PIC /'; echo "PICTURE $name end"; done
+              run: for name in first typed last; do [ -f /tmp/$name.png ] || continue; echo "PICTURE $name begin"; convert /tmp/$name.png -quality 80 jpg:- | base64 -w 4000 | sed 's/^/PIC /'; echo "PICTURE $name end"; done
