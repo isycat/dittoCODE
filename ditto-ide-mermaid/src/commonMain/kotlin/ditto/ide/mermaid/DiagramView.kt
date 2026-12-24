@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -51,14 +53,20 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
+import com.isycat.compose.ditto.Button as PartButton
+import com.isycat.compose.ditto.ButtonKind
+import com.isycat.compose.ditto.DittoIcons
+import com.isycat.compose.ditto.IconButton
+import com.isycat.compose.ditto.Side
 import ditto.ide.Disk
+import ditto.ide.DocumentBar
 import ditto.ide.code.CodeTheme
-import toolkit.text.loc
-import toolkit.ui.wheelNotches
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import toolkit.text.loc
+import toolkit.ui.wheelNotches
 
 /** How far a diagram is zoomed in and moved from where it stands of itself, about the view's middle, as GitHub's viewer has it. */
 @Stable
@@ -167,7 +175,7 @@ internal fun DiagramBlock(
 
 /**
  * The diagram [text] is, over a whole view: in its middle, at its own size or scaled down to fit; the wheel zooms where
- * the pointer is and a drag moves it; the buttons show while the pointer is over it. Text that is no diagram (one being typed) keeps the last, under what is wrong.
+ * the pointer is and a drag moves it, as a bar at its foot does. Text that is no diagram (one being typed) keeps the last, under what is wrong.
  */
 @Composable
 internal fun DiagramFile(text: String, theme: CodeTheme, onLink: (String) -> Unit, modifier: Modifier) {
@@ -190,16 +198,32 @@ internal fun DiagramFile(text: String, theme: CodeTheme, onLink: (String) -> Uni
         }
     }
     val place = remember { DiagramPlace() }
-    var pointed by remember { mutableStateOf(false) }
-    Box(modifier.fillMaxSize().pointed { pointed = it }.background(theme.palette.background).clipToBounds()) {
+    Box(modifier.fillMaxSize().background(theme.palette.background).clipToBounds()) {
         picture?.let { drawn ->
             Canvas(drawn, place, onLink, onEdit = null, wheel = true) { size, density ->
-                val scale = min(density, min(size.width / drawn.width, size.height / drawn.height))
+                val scale = fitting(drawn, size, density)
                 Standing(Offset((size.width - drawn.width * scale) / 2, (size.height - drawn.height * scale) / 2), scale)
             }
-            if (pointed) Buttons(place, theme, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { ZoomBar(place, drawn) }
         }
         failed?.let { Failure(it, theme, Modifier.align(Alignment.TopStart).fillMaxWidth().padding(16.dp)) }
+    }
+}
+
+/** How large [picture] stands in a view of [size]: at its own size, or scaled down to fit. */
+private fun fitting(picture: SvgPicture, size: Size, density: Float): Float = min(density, min(size.width / picture.width, size.height / picture.height))
+
+/** The bar over a diagram's file: zoom out, how large [picture] is drawn, which puts it back as it stood, and zoom in. */
+@Composable
+private fun ZoomBar(place: DiagramPlace, picture: SvgPicture) {
+    val density = LocalDensity.current.density
+    val percent by remember(place, picture, density) {
+        derivedStateOf { if (place.size == IntSize.Zero) 100 else (fitting(picture, place.size.toSize(), density) * place.zoom / density * 100).roundToInt() }
+    }
+    DocumentBar {
+        IconButton(DittoIcons.Remove, "Zoom out".loc, { place.zoomTo(place.zoom - ZOOM_STEP) }, tipSide = Side.Above)
+        PartButton("$percent%", place::reset, kind = ButtonKind.Text, tip = "Reset".loc)
+        IconButton(DittoIcons.Add, "Zoom in".loc, { place.zoomTo(place.zoom + ZOOM_STEP) }, tipSide = Side.Above)
     }
 }
 
@@ -293,7 +317,7 @@ private fun Failure(failed: Diagram.Failed, theme: CodeTheme, modifier: Modifier
     ) { BasicText(text, style = TextStyle(color = theme.palette.foreground, fontSize = 14.sp, lineHeight = 21.sp)) }
 }
 
-/** The buttons over a diagram, there only while the pointer is over it: zoom out, reset, zoom in. */
+/** The buttons over a diagram among text, there only while the pointer is over it: zoom out, reset, zoom in. */
 @Composable
 private fun Buttons(place: DiagramPlace, theme: CodeTheme, modifier: Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(GAP.dp)) {
