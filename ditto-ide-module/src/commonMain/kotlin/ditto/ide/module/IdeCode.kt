@@ -269,7 +269,17 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     override fun crashCopy(): com.isycat.editormodule.extension.DocumentSnapshot? = CodeSnapshot(document.contents()) {}
 
     @Composable
-    override fun Content(modifier: Modifier) = CodeDocumentPanel(code.documents, document, modifier)
+    override fun Content(modifier: Modifier) {
+        // Only in the crash trial's program: the interface fails once this file is there.
+        val failing = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            val told = ditto.ide.Disk.home.resolve("fail on purpose")
+            while (!ditto.ide.Disk.exists(told)) kotlinx.coroutines.delay(100)
+            failing.value = true
+        }
+        if (failing.value) error("on purpose")
+        CodeDocumentPanel(code.documents, document, modifier)
+    }
 
     override fun close() {
         document.close()
