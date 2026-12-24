@@ -129,7 +129,8 @@ class KotlinColouringTest {
 
     /**
      * A file the host compiles itself is analysed with the host's compiler arguments, in its Kotlin; an open file whose
-     * arguments changed is analysed again, and one whose arguments stayed is not.
+     * arguments changed is analysed again, and one whose arguments stayed is not. The compiler's environment no file is
+     * analysed with any longer is let go of.
      */
     @Test
     fun aFileIsAnalysedWithTheHostsCompilerArguments() = runBlocking {
@@ -143,11 +144,14 @@ class KotlinColouringTest {
         suspend fun analysed(times: Int) = awaitThat("analysis $times", step = { Snapshot.sendApplyNotifications() }) { errors.getValue("Hosted.kt").size == times && errors.getValue("Other.kt").isNotEmpty() }
         try {
             analysed(1)
+            val environments = ArrayList<Int>()
             for ((times, version) in listOf(2 to "2.2", 3 to null)) {
                 KotlinColouring.hostArguments = { if (version != null && it.endsWith("Hosted.kt")) listOf("-language-version", version, "-api-version", version) else emptyList() }
                 KotlinColouring.hostArgumentsChanged()
                 analysed(times)
+                environments += KotlinColouring.environments()
             }
+            assertEquals(1, environments[0] - environments[1], "the arguments' own environment is let go of with them: $environments")
             repeat(40) { Snapshot.sendApplyNotifications(); kotlinx.coroutines.delay(50) }
             assertEquals(mapOf("Hosted.kt" to listOf(false, true, false), "Other.kt" to listOf(false)), errors.toMap(), "whether each analysis found errors")
         } finally {

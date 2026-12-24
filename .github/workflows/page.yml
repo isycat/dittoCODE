@@ -43,21 +43,6 @@ jobs:
               with:
                   cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
 
-            # Kotlin's compiler for the page, made again only where what it is made of changed (some 9 minutes).
-            - uses: actions/cache@v4
-              if: steps.target.outputs.there
-              id: k2
-              with:
-                  path: build/browser-k2
-                  key: browser-k2-${{ hashFiles('scripts/k2/**', 'gradle/libs.versions.toml', 'ditto-ide/build.gradle.kts', 'ditto-ide/src/**/K2*.kt', 'ditto-ide/src/**/BrowserK2.kt', 'ditto-ide/src/jvmMain/kotlin/ditto/ide/code/kotlin/KotlinAnalysis.kt', 'ditto-ide/src/jvmMain/kotlin/ditto/ide/code/kotlin/KotlinCompletions.kt') }}
-
-            - name: Kotlin's compiler as WebAssembly
-              if: steps.target.outputs.there && steps.k2.outputs.cache-hit != 'true'
-              run: |
-                  ./gradlew :ditto-ide:browserK2
-                  ./gradlew --stop
-                  python3 scripts/k2/browser.py
-
             - name: The page
               if: steps.target.outputs.there
               run: |

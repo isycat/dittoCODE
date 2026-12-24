@@ -107,6 +107,8 @@ object GradleBuilds {
         @Volatile internal var syncs = 0
         // When Gradle's run for it was first put off for an analysis ([putOff]), in nanoseconds; null where none is.
         @Volatile internal var putOffAt: Long? = null
+        // When a file it is read from was last shown and no daemon was started for it yet ([warm]), in nanoseconds.
+        @Volatile internal var shownAt: Long? = null
         // Open once the kept model has been read (or found missing): milliseconds after the build is first asked for.
         internal val kept = java.util.concurrent.CountDownLatch(1)
     }
@@ -247,6 +249,7 @@ object GradleBuilds {
     }
 
     init {
+        ditto.ide.HeapRest.start()
         executor.scheduleWithFixedDelay(::checkAll, CHECK_SECONDS, CHECK_SECONDS, TimeUnit.SECONDS)
     }
 
@@ -291,11 +294,41 @@ object GradleBuilds {
      */
     internal fun checkNow() = executor.submit(::checkAll).get()
 
+    /** A person has [file], one its build is read from, open in front ([ProjectBuilds.buildFileShown]). */
+    internal fun shown(file: Path) {
+        GradleSync.edited = true
+        val build = buildOf(file) ?: return
+        build.shownAt = System.nanoTime()
+        executor.execute { runCatching { warm(build) } }
+    }
+
+    /**
+     * Where a file of [build] was shown and no daemon waits for its next read, starts one and has it read the build, which
+     * is what makes it quick: the classes a read runs are then loaded and compiled. What it read is let go of, the build
+     * being as it was. An analysis at work goes first, as before any run of Gradle's ([putOff]).
+     */
+    private fun warm(build: Build) {
+        val since = build.shownAt ?: return
+        if (analysing() && System.nanoTime() - since < TimeUnit.SECONDS.toNanos(PUT_OFF_SECONDS)) return
+        build.shownAt = null
+        // One never read is being read, or cannot be.
+        if (!reads || build.forgotten || build.model == null || GradleSync.waits(build.root)) return
+        val cancel = GradleConnector.newCancellationTokenSource()
+        val stop = executorTimer.schedule({ cancel.cancel() }, SYNC_MINUTES, TimeUnit.MINUTES)
+        try {
+            GradleSync.read(build.root, cancel) { reads && !build.forgotten }
+        } catch (_: Exception) {
+            // Said as the build is read for a change.
+        } finally {
+            stop.cancel(false)
+        }
+    }
+
     /** Looks at every build's files, reading a build again whose files changed. */
     private fun checkAll() {
         if (!readsFrom.isDone) return
         GradleSync.freeIdle()
-        for (build in builds.values) runCatching { check(build, force = false) }
+        for (build in builds.values) runCatching { check(build, force = false); warm(build) }
     }
 
     /**
@@ -328,6 +361,8 @@ object GradleBuilds {
             build.putOffAt = null
             return
         }
+        // Looked at before, and other files now.
+        if (model != null && !force) GradleSync.edited = true
         if (model != null && putOff(build)) return
         build.putOffAt = null
         sync(build)

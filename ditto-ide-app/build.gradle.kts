@@ -82,12 +82,12 @@ val desktopPackage = ditto.gradle.Packaging.TARGET_OS.let { os ->
 
 /**
  * The Java options dittoCODE's JVM runs with, the JVM program's and the one the native program starts for its analysis
- * alike: native access for its libraries; a heap of at most 2 GB, given back to the system once idle (G1's periodic
- * collection, JEP 346), not kept at its high mark: a 100 MB file's editor holds about 1 GB after a key, as VS Code does,
- * not 1.7. It starts at 1 GB, of which only what is written to is taken: from Java's own 1/64 of the memory, a first
- * Kotlin analysis spends seconds collecting and growing it. The desktop's own package is open to a plugin's editor,
- * which draws in the native program's window: here, for every start, as the JVM takes its class cache only with the
- * module options the cache was made with.
+ * alike: native access for its libraries; a heap of at most 2 GB, given back to the system seconds after the work that
+ * filled it (ditto.ide.HeapRest, which takes over from G1's periodic collection, JEP 346), not kept at its high mark. It
+ * starts at 1 GB, of which only what is written to is taken: from Java's own 1/64 of the memory, a first Kotlin
+ * analysis spends seconds collecting and growing it. The desktop's own package is open to a plugin's editor, which
+ * draws in the native program's window: here, for every start, as the JVM takes its class cache only with the module
+ * options the cache was made with.
  */
 val ideJavaOptions = listOf(
     "--enable-native-access=ALL-UNNAMED", "--add-exports=java.desktop/$desktopPackage=ALL-UNNAMED", "-Xmx2g",

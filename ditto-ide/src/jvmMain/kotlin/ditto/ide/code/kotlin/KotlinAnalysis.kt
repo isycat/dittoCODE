@@ -1037,10 +1037,8 @@ class KotlinAnalysis(
      * every body resolved, the common and the JVM's checks run over all of them. Each source's diagnostics, in [sources]'
      * order; empty for a dependency's. What a check of a whole project counts ([KotlinColouring.problemsOf]).
      */
-    fun checkModule(sources: List<Source>): List<List<Diagnostic>> = checkModule(sources, includeSyntax = false)
-
     @Synchronized
-    internal fun checkModule(sources: List<Source>, includeSyntax: Boolean): List<List<Diagnostic>> {
+    fun checkModule(sources: List<Source>): List<List<Diagnostic>> {
         val whole = wholeModules(sources) { false }
         val files = parsedAll(sources, whole)
         if (lastOwn?.isInParts() == true) lastOwn = null
@@ -1053,9 +1051,6 @@ class KotlinAnalysis(
         // Each file checked on its own, as the editor checks it: one the compiler fails on is that file's failure.
         for (fir in firFiles) {
             val psi = (fir.source as? KtPsiSourceElement)?.psi as? KtFile ?: continue
-            if (includeSyntax) {
-                byFile.getOrPut(psi) { ArrayList() } += syntaxErrors(psi)
-            }
             val reporter = DiagnosticsCollectorImpl()
             try {
                 module.resolution.inherited(fir)
@@ -1267,17 +1262,11 @@ class KotlinAnalysis(
 
         private const val MODULE = "ditto-editor"
 
-        /** Where [file]'s text is not Kotlin's grammar, as the parser says. */
-        internal fun syntaxErrors(file: KtFile): List<Diagnostic> =
-            org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(file, org.jetbrains.kotlin.com.intellij.psi.PsiErrorElement::class.java)
-                .map { Diagnostic("SYNTAX", org.jetbrains.kotlin.diagnostics.Severity.ERROR, listOf(it.textRange), it.errorDescription) }
-
         /** How many klibs are kept open at most, those last read. */
         private const val KLIBS_OPEN = 64
 
-        /** The threads a module's trees are built on ([buildFir]): a core is left for the interface. Ended once idle. On the caller's where there is one core. */
-        private val treeBuilders: java.util.concurrent.Executor = Runtime.getRuntime().availableProcessors().let { cores ->
-            if (cores == 1) return@let java.util.concurrent.Executor(Runnable::run)
+        /** The threads a module's trees are built on ([buildFir]): a core is left for the interface. Ended once idle. */
+        private val treeBuilders = Runtime.getRuntime().availableProcessors().let { cores ->
             val threads = (cores - 1).coerceIn(1, 6)
             java.util.concurrent.ThreadPoolExecutor(threads, threads, 10, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(), analysisThreads)
                 .apply { allowCoreThreadTimeOut(true) }

@@ -37,17 +37,40 @@ internal object GradleSync {
      * The arguments that keep a run in a daemon no terminal's or other program's build is given, and that is given none
      * of theirs: Gradle hands an idle daemon to any build that asks for one like it, whoever started it, and stopping it
      * then stops their build. A daemon of low priority is unlike the ones they ask for, and leaves the processor to the
-     * person at work. Left idle, by a program that was killed too, it ends after [IDLE_MINUTES], not Gradle's three
-     * hours, unless the build of [root] says how long itself.
+     * person at work. Left idle, by a program that was killed too, it ends after [EDITED_IDLE_MINUTES], not Gradle's three
+     * hours (while the program runs, [freeIdle] stops it sooner), unless the build of [root] says how long itself.
      */
     private fun ownDaemon(root: Path): List<String> =
-        listOf("-Dorg.gradle.priority=low") + if (propertyOf(root, IDLE_PROPERTY) != null) emptyList() else listOf("-D$IDLE_PROPERTY=${IDLE_MINUTES * 60_000}")
+        listOf("-Dorg.gradle.priority=low") +
+            (if (propertyOf(root, IDLE_PROPERTY) != null) emptyList() else listOf("-D$IDLE_PROPERTY=${EDITED_IDLE_MINUTES * 60_000}")) +
+            givingBack(propertyOf(root, JVM_ARGUMENTS_PROPERTY))
 
-    private const val IDLE_MINUTES = 10
+    /**
+     * Has the daemon give the heap a run no longer needs back to the system as it waits for the next: Java collects an
+     * idle program's heap, and shrinks it, only where told to, so a daemon given 2.5 GB kept 1.5 of them. Before the
+     * build's own [jvmArguments], which win over them; a Java that knows one of these not (before 12) passes it over.
+     * Nothing where the build names none: Gradle's own are then kept, whose heap is small.
+     */
+    internal fun givingBack(jvmArguments: String?): List<String> =
+        if (jvmArguments.isNullOrBlank()) emptyList() else listOf("-D$JVM_ARGUMENTS_PROPERTY=$GIVE_BACK ${jvmArguments.trim()}")
 
-    /** How long a daemon of [root] lives idle, in milliseconds: as the build or the person says, else [IDLE_MINUTES]. */
-    private fun idleMillis(root: Path): Long =
-        propertyOf(root, IDLE_PROPERTY)?.trim()?.toLongOrNull() ?: (IDLE_MINUTES * 60_000L)
+    private const val GIVE_BACK = "-XX:+IgnoreUnrecognizedVMOptions -XX:G1PeriodicGCInterval=10000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30"
+
+    private const val JVM_ARGUMENTS_PROPERTY = "org.gradle.jvmargs"
+
+    /** How long a daemon waits for another run: an idle one holds hundreds of megabytes, and most projects are read once as they open. */
+    private const val IDLE_MINUTES = 1
+
+    /** The same once a build is [edited]: the next change is likely near, and a daemon started for it takes half a minute more. */
+    private const val EDITED_IDLE_MINUTES = 10
+
+    /** Whether a person has had a build's files open, or changed them. */
+    @Volatile
+    var edited = false
+
+    /** How long a daemon of [root] is left idle, in milliseconds: as the build or the person says, else [IDLE_MINUTES], or [EDITED_IDLE_MINUTES]. */
+    internal fun idleMillis(root: Path): Long =
+        propertyOf(root, IDLE_PROPERTY)?.trim()?.toLongOrNull() ?: ((if (edited) EDITED_IDLE_MINUTES else IDLE_MINUTES) * 60_000L)
 
     private const val IDLE_PROPERTY = "org.gradle.daemon.idletimeout"
 
@@ -73,16 +96,19 @@ internal object GradleSync {
     private var tooling: Tooling? = null
     private var running = 0
 
-    // When a daemon the runs started has ended by itself at the latest, by System.nanoTime. Guarded by [connections].
-    private var idleUntil = System.nanoTime()
+    // When each build's last run ended, by System.nanoTime. Guarded by [connections].
+    private val ended = HashMap<Path, Long>()
 
     /**
      * Stops what is left of the daemons, and frees Gradle's classes, once no run was made for as long as a daemon lives
      * idle: there is none left to stop by then, and Gradle's classes take tens of megabytes. The next run loads them again.
      */
     fun freeIdle(now: Long = System.nanoTime()) = synchronized(connections) {
-        if (tooling != null && running == 0 && now - idleUntil >= 0) stopDaemons()
+        if (tooling != null && running == 0 && ended.all { (root, at) -> now - at >= idleMillis(root) * 1_000_000 }) stopDaemons()
     }
+
+    /** Whether a daemon that ran [root] still waits for its next run, as far as is known here. */
+    fun waits(root: Path): Boolean = synchronized(connections) { ended[root]?.let { System.nanoTime() - it < idleMillis(root) * 1_000_000 } == true }
 
     /** Whether Gradle's classes are in memory. */
     internal val loaded: Boolean get() = synchronized(connections) { tooling != null }
@@ -92,7 +118,7 @@ internal object GradleSync {
         if (running > 0 || connections.isNotEmpty()) return
         tooling?.let { runCatching { it.close() } }
         tooling = null
-        idleUntil = System.nanoTime()
+        ended.clear()
     }
 
     /**
@@ -137,10 +163,9 @@ internal object GradleSync {
         try {
             return run(connection)
         } finally {
-            val idle = System.nanoTime() + idleMillis(root) * 1_000_000
             synchronized(connections) {
                 running--
-                if (idle - idleUntil > 0) idleUntil = idle
+                ended[root] = System.nanoTime()
                 // Stopped while it ran: what it held is freed now.
                 freeGradle()
             }

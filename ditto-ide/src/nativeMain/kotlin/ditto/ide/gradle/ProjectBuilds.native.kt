@@ -14,7 +14,8 @@ import toolkit.files.FilePath
 
 /**
  * Builds are read in the JVM the program starts inside itself ([BuildModels]), from the first build opened on: what the
- * file tree asks is answered from what was last read there, and [revision] moves as more is read.
+ * file tree asks is answered from what was last read there, and [revision] moves as more is read. A directory in no
+ * build starts no JVM.
  */
 actual object ProjectBuilds {
     private val models: BuildModels? by lazy { jvmPart.service(BuildModelsCodec, BuildModelsCodec.IMPLEMENTATION) }
@@ -50,6 +51,11 @@ actual object ProjectBuilds {
         }
     }
 
+    actual fun buildFileShown(file: FilePath) {
+        if (!jvmPart.carried) return
+        scope.launch { if (inBuild(file)) models?.buildFileShown(file.text) }
+    }
+
     // The model as read now, then the revision that shows it.
     private suspend fun taken(service: BuildModels) {
         roots = service.codeRoots().entries.associate { (dir, test) -> FilePath.of(dir) to if (test) CodeRoot.TEST else CodeRoot.SOURCE }
@@ -72,8 +78,9 @@ actual object ProjectBuilds {
             if (dir in failures) return failures[dir]
             // Asked for the first time: answered as the model is read, from now on.
             failures[dir] = null
+            // No build is opened, so none is read, and the JVM is not started to say so: a build opened later says it ([taken]).
+            if (opened.isEmpty()) return null
         }
-        if (!jvmPart.carried) return null
         scope.launch {
             val service = models ?: return@launch
             val failure = service.failureOf(dir.text)

@@ -12,6 +12,8 @@ actual object ProjectBuilds {
     // Its model is read as the file tree first asks for its source roots.
     actual fun opened(dir: FilePath) = ditto.ide.code.kotlin.KotlinParsing.prepare()
 
+    actual fun buildFileShown(file: FilePath) = GradleBuilds.shown(file.path)
+
     actual val revision: Long get() = GradleBuilds.revision
 
     actual suspend fun javaContext(file: FilePath): String? = JavaContexts.of(file.path)
@@ -36,6 +38,8 @@ class JvmBuildModels : BuildModels {
         ditto.ide.code.kotlin.KotlinParsing.prepare()
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { GradleBuilds.buildOf(path) }
     }
+
+    override suspend fun buildFileShown(file: String) = GradleBuilds.shown(java.nio.file.Path.of(file))
 
     override suspend fun next(revision: Long): Long = GradleBuilds.revisions.first { it > revision }
 

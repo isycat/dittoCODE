@@ -15,6 +15,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -44,6 +45,19 @@ class JvmPartTest {
             for (entry in systemFiles.entries(dir)) systemFiles.delete(entry.path)
             systemFiles.delete(dir)
         }
+    }
+
+    /** Why a build could not be read is asked of every directory opened: one in no build starts no JVM, which takes hundreds of megabytes. */
+    @Test
+    fun aDirectoryInNoBuildStartsNoJvm() {
+        Disk.makeDirectories(app)
+        Disk.write(cfg, "[Application]\napp.classpath=none.jar\n")
+        jvmPart = JvmPart(JvmBeside("embedder"))
+        assertTrue(jvmPart.carried)
+        assertNull(ditto.ide.gradle.ProjectBuilds.failureOf(dir))
+        // What it would ask is asked on another thread.
+        runBlocking { kotlinx.coroutines.delay(300) }
+        assertFalse(jvmPart.asked)
     }
 
     @Test

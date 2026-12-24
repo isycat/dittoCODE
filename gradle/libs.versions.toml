@@ -11,17 +11,20 @@ joni = "2.2.1"
 atomicfu = "0.28.0"
 kotlin = "2.4.21"
 kotl = "0.1.0"
+# Kotlin's compiler for a page (https://github.com/isycat/kotlin-compiler-multiplatform).
+browser-kotlin = "0.1.0"
 kotlinx-coroutines = "1.10.2"
 kotlinx-serialization = "1.9.0"
 ktlint = "1.8.0"
 skiko = "0.156.1"
 slf4j = "2.0.17"
 # The editor module host and its toolkit (https://github.com/isycat/ditto-editor-module-host).
-editor-module-host = "0.40.0-SNAPSHOT"
+editor-module-host = "0.41.0-SNAPSHOT"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "embedded-kotlin" }
+kotlin-compiler-browser = { module = "com.isycat:kotlin-compiler-multiplatform-browser", version.ref = "browser-kotlin" }
 kotlin-scripting-compiler = { module = "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable", version.ref = "embedded-kotlin" }
 kotlin-sam-with-receiver-compiler = { module = "org.jetbrains.kotlin:kotlin-sam-with-receiver-compiler-plugin-embeddable", version.ref = "embedded-kotlin" }
 kotlin-serialization-compiler = { module = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable", version.ref = "embedded-kotlin" }

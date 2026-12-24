@@ -20,6 +20,12 @@ expect object ProjectBuilds {
     /** The build [dir] is in opened: the Kotlin parser made ready ahead of the first file of it the person opens. */
     fun opened(dir: FilePath)
 
+    /**
+     * A person has [file], one a build is read from ([isBuildFile]), open in front: what reads its build is started
+     * where it isn't running, so a change to the file is read as soon as one that follows another.
+     */
+    fun buildFileShown(file: FilePath)
+
     /** Counts the builds' models read, as state: what shows them reads it to show them again. */
     val revision: Long
 
@@ -33,6 +39,10 @@ expect object ProjectBuilds {
     fun failureOf(dir: FilePath): String?
 }
 
+/** Whether a file called [name] is one Gradle reads a build from: a script, a version catalog, the properties. */
+fun isBuildFile(name: String): Boolean =
+    name.endsWith(".gradle.kts") || name.endsWith(".gradle") || name == "gradle.properties" || ditto.ide.toml.TomlCatalog.isCatalog(name)
+
 /** Gradle's settings scripts: a directory with one is a build's root, as Gradle 9 finds one (a build script alone is none). */
 val GRADLE_SETTINGS = listOf("settings.gradle.kts", "settings.gradle")
 
@@ -43,6 +53,9 @@ val GRADLE_SETTINGS = listOf("settings.gradle.kts", "settings.gradle")
 interface BuildModels {
     /** The build [dir] is in opened: read, and the Kotlin parser made ready. */
     suspend fun open(dir: String)
+
+    /** [ProjectBuilds.buildFileShown] of [file]. */
+    suspend fun buildFileShown(file: String)
 
     /** Waits until the builds' models have been read past [revision]; the revision then. */
     suspend fun next(revision: Long): Long
@@ -60,7 +73,7 @@ interface BuildModels {
 /** [BuildModels]' calls as messages. */
 object BuildModelsCodec : com.isycat.editormodule.services.ServiceCodec<BuildModels> {
     override val id = "ditto.ide.gradle.BuildModels"
-    override val version = 2
+    override val version = 3
 
     /** The JVM's implementation. */
     const val IMPLEMENTATION = "ditto.ide.gradle.JvmBuildModels"
@@ -70,9 +83,12 @@ object BuildModelsCodec : com.isycat.editormodule.services.ServiceCodec<BuildMod
     private const val CODE_ROOTS = 2
     private const val FAILURE = 3
     private const val JAVA_CONTEXT = 4
+    private const val BUILD_FILE_SHOWN = 5
 
     override fun client(calls: com.isycat.editormodule.services.ServiceCalls): BuildModels = object : BuildModels {
         override suspend fun open(dir: String) = calls.call(OPEN, { string(dir) }) { }
+
+        override suspend fun buildFileShown(file: String) = calls.call(BUILD_FILE_SHOWN, { string(file) }) { }
 
         override suspend fun next(revision: Long) = calls.call(NEXT, { long(revision) }) { long() }
 
@@ -96,6 +112,7 @@ object BuildModelsCodec : com.isycat.editormodule.services.ServiceCodec<BuildMod
             Unit
         }
         JAVA_CONTEXT -> reply.string(service.javaContext(request.string()))
+        BUILD_FILE_SHOWN -> service.buildFileShown(request.string())
         else -> error("$id has no call $method")
     }
 }

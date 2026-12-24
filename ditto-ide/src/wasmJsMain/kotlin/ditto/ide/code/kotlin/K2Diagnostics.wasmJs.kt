@@ -15,7 +15,7 @@ private fun installed(): Boolean = js("typeof globalThis.dittoK2 === 'function'"
 private fun askInBrowser(request: String): Promise<JsString> = js("globalThis.dittoK2(request)")
 private fun cancelRequest(reply: Promise<JsString>): Unit = js("reply.cancel()")
 
-/** What the page's compiler (scripts/k2/browser.js) answers [what] of [files] with; a failure is a string. */
+/** What the page's compiler (isycat/kotlin-compiler-multiplatform) answers [what] of [files] with; a failure is a string. */
 private suspend fun ask(what: String, files: List<K2Source>, vararg numbers: Int): JsonArray {
     val request = buildJsonArray {
         add(what)
