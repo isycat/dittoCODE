@@ -36,7 +36,7 @@ options = ["-Xmx2g", "-XX:InitialHeapSize=1g", "-XX:MinHeapSize=64m", "-XX:+UseG
            "-XX:ArchiveRelocationMode=0", *(["-XX:+UnlockExperimentalVMOptions", "-XX:TrimNativeHeapInterval=5000"] if linux else [])]
 # Named in the environment: a Windows command line has no room for the class path.
 environment = {k: v for k, v in os.environ.items() if k not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS")}
-environment.update(TRIAL_JDK=os.environ["JAVA_HOME"], CLASSPATH=os.pathsep.join((here / "build/image/classpath").read_text().splitlines()))
+environment.update(TRIAL_JDK=os.environ["JAVA_HOME"], CLASSPATH=os.pathsep.join((here / "build/image/lists/classpath").read_text().splitlines()))
 cache = here / "build/analysis.aot"
 programs = {"Java": [java, *options, f"-XX:AOTCache={cache}", MAIN], "native": [here / f"build/program/analysis{suffix}"]}
 runs, file = int(sys.argv[1]), str(Path(sys.argv[2]).resolve())

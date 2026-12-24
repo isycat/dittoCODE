@@ -106,12 +106,11 @@ private fun check(replies: File?, files: List<String>) = runBlocking(Dispatchers
                 (action.choice?.actions ?: listOf(action)).forEach { analyses.change(it.id) }
             }
         }
-        for (at in names.filterIndexed { i, _ -> i % 10 == 5 }) {
+        // Of a name declared in the file, as one asks. Inlining is asked of a function's own names: of others it can hold every module at
+        // once, which is more than Java's 2 GB.
+        for (at in places(text, Regex("""(?<=\b(?:val|fun|class|object|interface) )[A-Za-z_]\w*"""), (most / 8).coerceAtLeast(1))) {
             ask("$name uses $at") { analyses.uses(file, text, at, null, emptyList(), false, true) }
             ask("$name implementations $at") { analyses.implementations(file, text, at, null, emptyList()) }
-            ask("$name inline $at") {
-                if (analyses.inlineOffer(file, text, at, null, emptyList())?.choices?.isNotEmpty() == true) analyses.inline(file, text, at, 0, null, emptyList())
-            }
             ask("$name introduce $at") {
                 analyses.introduceCandidates(file, text, at, at, null, emptyList()).candidates.firstOrNull()?.let {
                     analyses.introduceVariable(file, text, it.range, 0, ditto.ide.code.kotlin.KotlinIntroduceOptions(), null, emptyList())
@@ -121,6 +120,11 @@ private fun check(replies: File?, files: List<String>) = runBlocking(Dispatchers
                 analyses.extractCandidates(file, text, at, at, null, emptyList()).candidates.firstOrNull()?.let {
                     analyses.extractFunction(file, text, it.range, 0, null, emptyList())
                 }
+            }
+        }
+        for (at in places(text, Regex("""(?<=\n {8}val )\w+"""), 1)) {
+            ask("$name inline $at") {
+                if (analyses.inlineOffer(file, text, at, null, emptyList())?.choices?.isNotEmpty() == true) analyses.inline(file, text, at, 0, null, emptyList())
             }
         }
         for (at in places(text, Regex("""(?<=\w\()"""), 6)) ask("$name parameters $at") { analyses.parameterInfo(file, text, at, null, emptyList()) }
@@ -159,4 +163,8 @@ private fun bench(file: String, edits: Int) = runBlocking(Dispatchers.Default) {
     from = System.nanoTime()
     Thread.sleep(15_000)
     say("at rest", from)
+    // As HeapRest does on Java once nothing is asked for a while; natively it isn't started (HotSpot's options say when).
+    from = System.nanoTime()
+    System.gc()
+    say("after a whole collection", from)
 }

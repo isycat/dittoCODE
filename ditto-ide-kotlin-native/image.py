@@ -33,13 +33,13 @@ def run(program, *arguments):
 
 
 shutil.rmtree(work, ignore_errors=True)
-for directory in ("classes", "read"):
-    (work / directory).mkdir(parents=True)
+(work / "classes").mkdir(parents=True)
 # Gradle's Tooling API loads a build's own Gradle from its distribution as it runs, which only Java can: it stays there.
-found = [jar for jar in map(Path, (here / "build/image/classpath").read_text().splitlines()) if not jar.name.startswith("gradle-tooling-api")]
+found = [jar for jar in map(Path, (here / "build/image/lists/classpath").read_text().splitlines()) if not jar.name.startswith("gradle-tooling-api")]
+# com.isycat:kotlin-compiler-multiplatform: what GraalVM has to know of the Kotlin compiler.
+found += map(Path, (here / "build/image/lists/settings").read_text().splitlines())
 classpath = os.pathsep.join(map(str, (work / "classes", *found)))
 run("javac", "-proc:none", "-d", work / "classes", "--add-modules", "org.graalvm.nativeimage", "-cp", classpath, *sorted((image / "ditto").rglob("*.java")))
-run("java", image / "Reflection.java", work / "read/reachability-metadata.json", *(jar for jar in found if jar.name.startswith("kotlin-") and "-compiler" in jar.name))
 # ktlint's classes as ditto-ide links them to this compiler, which it does as it runs on Java. First on the class path.
 (work / "linker").mkdir()
 run("javac", "-d", work / "linker", image / "Linked.java")
@@ -47,12 +47,12 @@ run("javac", "-d", work / "linker", image / "Linked.java")
 run("jar", "--create", "--file", work / "linker.jar", "--manifest", work / "manifest", "-C", work / "linker", ".")
 run("java", f"-javaagent:{work / 'linker.jar'}", "-cp", os.pathsep.join(map(str, (work / "linker.jar", *found))), "Linked", work / "classes",
     *(jar for jar in found if jar.name.startswith("ktlint-")))
-metadata = [directory for directory in (image / "browser", image / "jvm", image / "ide", work / "read") if directory.is_dir()]
 options = [
     "-march=compatibility", "-cp", classpath, "-H:+UnlockExperimentalVMOptions", "-H:+AllowJRTFileSystem", "-H:+ReportExceptionStackTraces",
-    f"-H:ConfigurationFileDirectories={','.join(map(str, metadata))}",
     # As the compiler's own library has it: what a garbage collection finds dead at once is most of what is made.
     "-R:MinHeapSize=1g", "-R:MaxNewSize=256m",
+    # As much as the program gives Java.
+    "-R:MaxHeapSize=2g",
 ]
 kind = ["--pgo-instrument"] if instrument else ["-Ob"] if quick else ["-O2"]
 profiles = sorted((here / "build/profile").glob("*.iprof")) if kind == ["-O2"] else []
@@ -65,7 +65,9 @@ for profile in profiles:
 if profiles:
     kind.append(f"--pgo={','.join(str(work / profile.name) for profile in profiles)}")
 name = "analysis-instrumented" if instrument else "analysis"
-run("native-image", *options, *kind, MAIN, "-o", name)
+# From a file: native-image is a .cmd on Windows, whose command line has no room for the class path.
+(work / "options").write_text("\n".join('"' + str(option).replace("\\", "\\\\") + '"' for option in (*options, *kind, MAIN, "-o", name)))
+run("native-image", f"@{work / 'options'}")
 out.mkdir(exist_ok=True)
 suffix = ".exe" if windows else ""
 shutil.copy2(work / (name + suffix), out / (name + suffix))
