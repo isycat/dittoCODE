@@ -202,7 +202,10 @@ fun CodeView(
      * whole. Ctrl held over one shows it as a link, as over a name [linkable] says goes somewhere; null for none.
      */
     linkAt: ((Place) -> Pair<Place, Place>?)? = null,
-    /** Told of a right click on the code, the place under it and the point in the window, for a menu to open there. */
+    /**
+     * Told of a right click on the code, the place under it and the point in the window, for a menu to open there: none
+     * opens by itself. The editor's own menu is [ditto.ide.EditorMenuState.request], drawn by [ditto.ide.EditorMenu].
+     */
     onContextMenu: ((Place, androidx.compose.ui.unit.IntOffset) -> Unit)? = null,
     overlay: @Composable (CodeLayoutInfo) -> Unit = {},
 ) {

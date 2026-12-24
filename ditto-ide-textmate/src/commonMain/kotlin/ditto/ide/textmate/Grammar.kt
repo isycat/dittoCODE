@@ -43,6 +43,9 @@ class Grammar internal constructor(
     private val embedded = embeddedLanguages.entries.sortedByDescending { it.key }
     private val basicAttributes = HashMap<String, BasicScopeAttributes>()
 
+    // Rules are compiled as lines ask for them and states are marked as they are read, so one line is read at a time.
+    private val reading = SynchronizedObject()
+
     val theme: TextMateTheme get() = registry.theme
 
     fun getRule(id: Int): Rule = rules[id]!!
@@ -113,8 +116,11 @@ class Grammar internal constructor(
         for (matcher in matchers) out += Injection(selector, matcher.matcher, ruleId, matcher.priority)
     }
 
-    /** Reads [line] from [previous] (null for the first line), giving its tokens' starts and styles, and the state after. */
-    fun tokenizeLine(line: String, previous: StateStack?, timeLimitMillis: Long = 0): LineResult {
+    /**
+     * Reads [line] from [previous] (null for the first line), giving its tokens' starts and styles, and the state after.
+     * May be called from any thread: a line asked for while another is read waits for it.
+     */
+    fun tokenizeLine(line: String, previous: StateStack?, timeLimitMillis: Long = 0): LineResult = synchronized(reading) {
         if (rootId == -1) {
             @Suppress("UNCHECKED_CAST")
             rootId = RuleFactory.compiledRuleId((grammar["repository"] as Map<String, Any?>)["\$self"]!!, this, grammar["repository"] as Map<String, Any?>)
@@ -138,14 +144,14 @@ class Grammar internal constructor(
         val onig = OnigString(text)
         val tokens = LineTokens(text)
         val result = Tokenizer(this).tokenize(onig, first, 0, state, tokens, true, timeLimitMillis)
-        return LineResult(tokens.binaryResult(result.stack, text.length), result.stack, result.stoppedEarly)
+        LineResult(tokens.binaryResult(result.stack, text.length), result.stack, result.stoppedEarly)
     }
 
     /**
      * Reads [line] as [tokenizeLine] does, giving each token's start and the scopes in force over it, and whether it took
      * longer than [timeLimitMillis] (0 for no limit) and stopped.
      */
-    fun tokenizeLineScopes(line: String, previous: StateStack?, timeLimitMillis: Long = 0): ScopedLine {
+    fun tokenizeLineScopes(line: String, previous: StateStack?, timeLimitMillis: Long = 0): ScopedLine = synchronized(reading) {
         // The rules are compiled as the first line is read.
         if (rootId == -1) tokenizeLine("", null)
         val first = previous == null || previous === StateStack.NULL
@@ -153,7 +159,7 @@ class Grammar internal constructor(
         val text = line + "\n"
         val tokens = LineTokens(text, withScopes = true)
         val result = Tokenizer(this).tokenize(OnigString(text), first, 0, state, tokens, true, timeLimitMillis)
-        return ScopedLine(tokens.scopedResult(result.stack, text.length), result.stack, result.stoppedEarly)
+        ScopedLine(tokens.scopedResult(result.stack, text.length), result.stack, result.stoppedEarly)
     }
 
     /** A line's tokens, each its start and the scopes in force over it, the state the next begins in, and whether it stopped short. */

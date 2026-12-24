@@ -3,7 +3,6 @@
 // jar, called through JNI, with QuickJS (ditto-ide-quickjs's C sources, compiled by the crate's build.rs) in it too; on each
 // native target a static one, called through C and linked into the program.
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
-import org.jetbrains.kotlin.konan.target.AppleConfigurables
 import org.jetbrains.kotlin.konan.target.GccConfigurables
 import org.jetbrains.kotlin.konan.target.HostManager
 import org.jetbrains.kotlin.konan.target.KonanTarget
@@ -38,7 +37,7 @@ val pinnedRust by tasks.registering(Exec::class) {
 val konanDistribution: Provider<String> = providers.provider {
     val host = when {
         HostManager.hostIsMingw -> "windows-x86_64"
-        HostManager.hostIsMac -> "macos-aarch64"
+        HostManager.hostIsMac -> if (HostManager.host == KonanTarget.MACOS_ARM64) "macos-aarch64" else "macos-x86_64"
         else -> "linux-x86_64"
     }
     providers.gradleProperty("kotlin.native.home").orNull
@@ -166,19 +165,22 @@ abstract class RustLibrary @Inject constructor(private val exec: ExecOperations)
 
     /** Builds the library [kind] says (Cargo's own arguments) and returns the directory it is in. */
     protected fun build(vararg kind: String): File {
-        val platform = PlatformManager(konanHome.get()).let { it.platform(it.targetByName(konanTarget.get())) }
-        val target = when (platform.target) {
-            KonanTarget.LINUX_X64 -> "x86_64-unknown-linux-gnu"
-            KonanTarget.MINGW_X64 -> "x86_64-pc-windows-gnu"
-            KonanTarget.MACOS_ARM64 -> "aarch64-apple-darwin"
-            else -> error("no Rust target for ${platform.target}")
+        val target = when (konanTarget.get()) {
+            KonanTarget.LINUX_X64.name -> "x86_64-unknown-linux-gnu"
+            KonanTarget.MINGW_X64.name -> "x86_64-pc-windows-gnu"
+            KonanTarget.MACOS_ARM64.name -> "aarch64-apple-darwin"
+            // An Intel Mac's JVM library, which Publish makes there; the native program is not made for one.
+            KonanTarget.MACOS_X64.name -> "x86_64-apple-darwin"
+            else -> error("no Rust target for ${konanTarget.get()}")
         }
         val command = mutableListOf(cargo.get(), "rustc", "--release", "--locked", "--lib", "--target", target, "--target-dir", targetDirectory.get().asFile.path)
         val environment = HashMap<String, String>()
         // Linux' and Windows' are linked by Kotlin/Native's clang against the system libraries it brings along, as the program is:
         // a library asks for the glibc it was linked with, and made on Ubuntu 26.04 it loaded nowhere older (CODE-30).
-        val tools = platform.configurables
-        if (tools !is AppleConfigurables) {
+        // A Mac's by its own linker, for which Kotlin/Native is not asked.
+        if (!target.endsWith("-apple-darwin")) {
+            val platform = PlatformManager(konanHome.get()).let { it.platform(it.targetByName(konanTarget.get())) }
+            val tools = platform.configurables
             platform.downloadDependencies()
             val bin = "${tools.absoluteLlvmHome}/bin".replace('\\', '/')
             val exe = if (HostManager.hostIsMingw) ".exe" else ""
@@ -236,6 +238,7 @@ abstract class RustSharedLibrary @Inject constructor(exec: ExecOperations) : Rus
             KonanTarget.LINUX_X64.name -> Triple("linux-x86_64", "libditto_ide.so", "libditto-ide.so")
             KonanTarget.MINGW_X64.name -> Triple("windows-x86_64", "ditto_ide.dll", "ditto-ide.dll")
             KonanTarget.MACOS_ARM64.name -> Triple("macos-aarch64", "libditto_ide.dylib", "libditto-ide.dylib")
+            KonanTarget.MACOS_X64.name -> Triple("macos-x86_64", "libditto_ide.dylib", "libditto-ide.dylib")
             else -> error("no JVM library for ${konanTarget.get()}")
         }
         val dir = outputDir.get().asFile.resolve("ditto/ide/native/$platform").apply { deleteRecursively(); mkdirs() }

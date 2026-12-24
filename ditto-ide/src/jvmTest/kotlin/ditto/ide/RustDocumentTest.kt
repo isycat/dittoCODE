@@ -23,6 +23,9 @@ class RustDocumentTest {
     private lateinit var dir: Path
     private lateinit var documents: CodeDocuments
 
+    /** What the editor told its log. */
+    private val told = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     @BeforeEach
     fun fixture() {
         Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
@@ -34,7 +37,7 @@ class RustDocumentTest {
             override val root: FilePath get() = dir.filePath
             override val sourceDirectory: FilePath? get() = null
             override val log: CodeLog = object : CodeLog {
-                override fun info(message: String) = Unit
+                override fun info(message: String) { told += message }
                 override fun warning(message: String) = Unit
                 override fun error(message: String, failure: Throwable?) = Unit
             }
@@ -173,6 +176,8 @@ class RustDocumentTest {
             scene.renderAsWorkComes("renamed", said = notes) {
                 document.editor.buffer.line(at.line).contains(newName) && done()
             }
+            // Only then are its edits, here and on disk, made one step to undo: said in the log once they are.
+            scene.renderUntil("one step to undo") { told.any { it.startsWith("Renamed ") && " to $newName in " in it } }
         }
     }
 

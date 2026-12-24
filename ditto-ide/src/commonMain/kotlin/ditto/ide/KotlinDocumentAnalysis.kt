@@ -32,7 +32,9 @@ class KotlinDocumentAnalysis internal constructor(
     private val marks: DocumentMarks,
 ) : DocumentAnalysis {
     companion object {
-        fun dialectName(fileName: String): String? = LanguageServices.dialectName(fileName)
+        /** The name of the Kotlin dialect a file named [fileName] is written in, as the class path or the program gives it; null where it is none. */
+        fun dialectName(fileName: String): String? =
+            LanguageServices.dialectName(fileName) ?: ditto.ide.code.kotlin.KotlinDialectFiles.of(fileName)?.displayName
 
         fun create(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? =
             ditto.ide.code.kotlin.kotlinAnalyses?.let { KotlinDocumentAnalysis(it, document, documents, scope, marks) }

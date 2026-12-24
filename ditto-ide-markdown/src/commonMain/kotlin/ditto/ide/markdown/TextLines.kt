@@ -78,10 +78,10 @@ internal fun TextLines(
     overhangs: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
-    val placeholders = remember(text, inlineContent) {
-        text.getStringAnnotations(INLINE_CONTENT_TAG, 0, text.length).mapNotNull { range ->
-            inlineContent[range.item]?.let { AnnotatedString.Range<Placeholder>(it.placeholder, range.start, range.end) }
-        }
+    // The text's inline objects, and the name of each in [inlineContent].
+    val (placeholders, names) = remember(text, inlineContent) {
+        val objects = text.getStringAnnotations(INLINE_CONTENT_TAG, 0, text.length).filter { it.item in inlineContent }
+        objects.map { AnnotatedString.Range<Placeholder>(inlineContent.getValue(it.item).placeholder, it.start, it.end) } to objects.map { it.item }
     }
     val laidLines = remember(measurer) { LaidLines() }
     val composed = remember { ArrayList<ComposedLine>() }
@@ -116,7 +116,7 @@ internal fun TextLines(
         // Content wider than the line is drawn as wide as the line, its height following.
         val room = if (width == Constraints.Infinity) Float.MAX_VALUE else width.toFloat()
         val inlineContent = inlineContent.mapValues { (_, content) -> fitted(content, room, density, fontScale) }
-        val placeholders = placeholders.map { range -> range.copy(item = inlineContent[text.getStringAnnotations(INLINE_CONTENT_TAG, range.start, range.end).first().item]?.placeholder ?: range.item) }
+        val placeholders = placeholders.mapIndexed { i, range -> range.copy(item = inlineContent.getValue(names[i]).placeholder) }
         val wraps = softWrap && width != Constraints.Infinity
         val indent = (firstLine * density).roundToInt()
         val plain = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
@@ -204,8 +204,8 @@ internal fun TextLines(
         val count = lines.size
         // How far each line's pictures reach over its baseline, on which they stand (CSS pixels).
         val pictures = FloatArray(count)
-        for (range in placeholders) {
-            if (text.getStringAnnotations(INLINE_CONTENT_TAG, range.start, range.end).firstOrNull()?.item in blank) continue
+        for ((i, range) in placeholders.withIndex()) {
+            if (names[i] in blank) continue
             val placeholder = range.item
             if (placeholder.placeholderVerticalAlign != PlaceholderVerticalAlign.AboveBaseline || !placeholder.height.isSp) continue
             val line = lines.indexOfFirst { range.start >= it.first && range.start < it.second }

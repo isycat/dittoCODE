@@ -120,6 +120,13 @@ interface Lexer {
      */
     val concurrent: Boolean get() = false
 
+    /**
+     * Whether a very long line that changed may be read again on a thread of its own, the view showing its colours from
+     * before the change meanwhile: for a lexer whose [line] may be called from any thread, but reads one line at a
+     * time, as a TextMate grammar does. Lines never read before are read where they are asked for.
+     */
+    val rereadsApart: Boolean get() = concurrent
+
     /** Reads [line], begun in [state], writing its spans to [out]; returns the state the next line begins in. */
     fun line(line: String, state: Any, out: LineTokens): Any
 }
@@ -429,7 +436,8 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
             // A line too long to read in a frame is read on a thread of its own: until it is, it shows what it last had,
             // and so do the lines after it, as they begin where it ends. Asked for with no deadline, it is read here,
             // or waited for where its reading has begun.
-            val long = text.length > LaidLine.LONG_LINE && lexer.concurrent && !lexer.documentWide
+            val apart = lexer.concurrent || lexer.rereadsApart && stale[i] != null
+            val long = text.length > LaidLine.LONG_LINE && apart && !lexer.documentWide
             val read = if (!long) null else reading?.takeIf { it.text === text && it.begin == state }
                 ?: if (deadline == Long.MAX_VALUE) {
                     // Read here: what the reading thread was given for this line stands no longer.
@@ -702,7 +710,8 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         if (delta > 0) table.insert(first + removed, delta) else if (delta < 0) table.remove(first + added, -delta)
         check(table.size == count) { "the highlighter's lines and the text's do not agree" }
         for (column in CHANGED_COLUMNS) table.clear(column, first, first + added)
-        for (j in 0 until added) stale[first + j] = before[minOf(j, removed - 1)]
+        if (removed == 1 && added == 1) stale[first] = before[0]?.let { moved(it, change) }
+        else for (j in 0 until added) stale[first + j] = before[minOf(j, removed - 1)]
         moveMarks(change, first, firstMarks, lastMarks)
         if (overlay.isNotEmpty() || searched.isNotEmpty() || linked != null) {
             overlay = HashMap()
@@ -738,6 +747,20 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
                 }
             }
         }
+    }
+
+    /** A line's [spans] moved along with [change] inside it: those after it by what it added or took away, one it falls in or ends at growing with it. */
+    private fun moved(spans: IntArray, change: TextChange): IntArray {
+        val from = change.start.column
+        val to = change.oldEnd.column
+        val end = change.newEnd.column
+        val out = LineTokens()
+        for (i in spans.indices step 3) {
+            val s = spans[i]
+            val e = spans[i + 1]
+            out.add(if (s >= to) s - to + end else minOf(s, from), if (e >= to) e - to + end else minOf(e, from), spans[i + 2])
+        }
+        return out.toArray()
     }
 
     /**

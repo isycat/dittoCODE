@@ -11,10 +11,12 @@ import ditto.ide.DocumentMarks
 import ditto.ide.KotlinDocumentAnalysis
 import ditto.ide.LanguageModule
 import ditto.ide.code.CodeFormat
+import ditto.ide.code.CodeMark
 import ditto.ide.code.FormatterNames
 import ditto.ide.code.Language
 import ditto.ide.code.jvmFormatter
 import ditto.ide.code.kotlin.KotlIntelligence
+import ditto.ide.code.kotlin.KotlinDialectFiles
 import ditto.ide.code.languages.KotlinLanguage
 import kotlinx.coroutines.CoroutineScope
 
@@ -30,17 +32,34 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
     // A dialect's file (an embedding program's Kotlin) is named by its own language, and read as Kotlin.
     override fun nameIn(language: Language, fileName: String): String =
         KotlinDocumentAnalysis.dialectName(fileName)
-            ?: if (fileName.substringAfterLast('.', "").equals("kotl", ignoreCase = true)) "kotl" else language.displayName
+            ?: if (isKotl(fileName)) "kotl" else language.displayName
 
     // kotl runs in this process; Kotlin itself does not run here.
     override fun runner(language: Language, name: String): ditto.ide.CodeRunner? = if (name == "kotl") ditto.ide.code.kotlin.KotlRunner else null
 
-    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis {
+    override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? {
         KotlinDocumentAnalysis.create(document, documents, scope, marks)?.let { return it }
-        val local = KotlIntelligence(document.name)
+        val local = localIntelligence(document.name) ?: return null
         val compiler = if (document.name.endsWith(".kt")) documents.standaloneK2 else null
         return CodeIntelligenceAnalysis(compiler?.forDocument(document, documents, local) ?: local, document.editor, marks)
     }
+
+    /**
+     * What this process says itself of a file named [name], where Kotlin's compiler runs nowhere: kotl's analyser, whose
+     * mistakes are a kotl script's alone. It reads less than Kotlin (no imports, for one), so of a Kotlin file it says
+     * only offers and signatures; and nothing (null) of a program's dialect, whose own library it doesn't know.
+     */
+    internal fun localIntelligence(name: String): CodeIntelligence? = when {
+        KotlinDialectFiles.of(name) != null -> null
+        isKotl(name) -> KotlIntelligence(name)
+        else -> WithoutProblems(KotlIntelligence(name))
+    }
+
+    private class WithoutProblems(private val analyser: CodeIntelligence) : CodeIntelligence by analyser {
+        override fun diagnose(text: String): List<CodeMark> = emptyList()
+    }
+
+    private fun isKotl(name: String) = name.substringAfterLast('.', "").equals("kotl", ignoreCase = true)
 }
 
 class KotlinModules : ditto.ide.LanguageModules {
