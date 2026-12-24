@@ -14,7 +14,7 @@ class ScrollLaneTest {
     private val width = 700
     private val height = 300
 
-    private fun Image.at(x: Int, y: Int): Int = Bitmap.makeFromImage(this).getColor(x, y)
+    private fun Image.at(x: Int, y: Int): Int = Bitmap.makeFromImage(this).use { it.getColor(x, y) }
 
     private fun near(expected: Int, drawn: Int): Boolean = (0..24 step 8).all { kotlin.math.abs((expected shr it and 0xFF) - (drawn shr it and 0xFF)) <= 2 }
 

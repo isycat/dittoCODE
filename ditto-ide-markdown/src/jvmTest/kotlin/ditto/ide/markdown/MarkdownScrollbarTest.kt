@@ -10,6 +10,7 @@ import ditto.ide.code.CodeTheme
 import ditto.ide.code.Place
 import ditto.ide.code.ScrollLane
 import ditto.ide.code.VsCodeThemes
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import org.junit.jupiter.api.Test
 import kotlin.io.path.readText
@@ -29,17 +30,12 @@ class MarkdownScrollbarTest {
     private val width = 900
     private val height = 500
 
-    /** The colour at [x], [y] of [image]. */
-    private fun Image.at(x: Int, y: Int): Int {
-        val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(this)
-        return bitmap.getColor(x, y)
-    }
-
     /** The top of the thumb in [image], found down the lane's middle: the first pixel there not the background's. */
     private fun thumbTop(image: Image): Int {
         val x = width - (ScrollLane.WIDTH / 2).toInt()
         val background = MarkdownLook.of(green).background.toArgb()
-        return (0 until height).firstOrNull { image.at(x, it) != background } ?: -1
+        // The picture's pixels are copied once and given back at once: a copy for each pixel read took this process 4 GB.
+        return Bitmap.makeFromImage(image).use { drawn -> (0 until height).firstOrNull { drawn.getColor(x, it) != background } ?: -1 }
     }
 
     @Test
