@@ -1,0 +1,28 @@
+name: Start trial
+
+# Only on this branch: the start and the place of a dialog, of the programs two Build runs made (EDITOR-48, 49, 50).
+on:
+    push:
+        branches: [ 'rbt/project-thread-u9aeq1' ]
+        paths: [ '.github/start-trial/**' ]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    start:
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - name: OpenGL
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - name: The programs
+              shell: bash
+              env: { GH_TOKEN: '${{ github.token }}' }
+              run: for which in before after; do gh run download "$(cat .github/start-trial/$which.txt)" -n ditto-ide-windows -D "$RUNNER_TEMP/$which"; cat "$RUNNER_TEMP/$which/commit.txt"; done
+            - name: Start and dialog
+              shell: powershell
+              run: .github/start-trial/start.ps1

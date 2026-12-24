@@ -1,0 +1,49 @@
+# Starts the two programs in turn, five times each after one start apart: when each shows its window, when Preferences shows
+# after its key, and how far its middle is from the middle of the window it opens from.
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class Win {
+  delegate bool Each(IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out R r);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int cx, int cy, bool b);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  public struct R { public int L, T, Rt, B; public override string ToString() { return L + "," + T + " to " + Rt + "," + B; } }
+  // The visible window of [process] that is not [other] and is large enough to be one.
+  public static IntPtr Of(uint process, IntPtr other) { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { uint p; GetWindowThreadProcessId(w, out p); R r; if (p == process && w != other && IsWindowVisible(w) && GetWindowRect(w, out r) && r.Rt - r.L > 200 && r.B - r.T > 100) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
+  public static IntPtr Wait(uint process, IntPtr other, int ms) { var end = DateTime.UtcNow.AddMilliseconds(ms); while (DateTime.UtcNow < end) { var w = Of(process, other); if (w != IntPtr.Zero) return w; System.Threading.Thread.Sleep(2); } return IntPtr.Zero; }
+}
+'@
+$dir = 'C:\start trial'; New-Item -ItemType Directory -Force $dir | Out-Null; Set-Content "$dir\Notes.txt" "Text.`n"
+function Picture($name) {
+  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  $g = [System.Drawing.Graphics]::FromImage($p); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $m = New-Object System.IO.MemoryStream
+  $s = New-Object System.Drawing.Bitmap $p, ([int]($b.Width * 0.7)), ([int]($b.Height * 0.7)); $s.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  $t = [Convert]::ToBase64String($m.ToArray()); "PICTURE $name begin"; for ($i = 0; $i -lt $t.Length; $i += 4000) { "PIC " + $t.Substring($i, [Math]::Min(4000, $t.Length - $i)) }; "PICTURE $name end"
+}
+function Once($which, $count) {
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  $process = Start-Process "$env:RUNNER_TEMP\$which\ditto-ide.exe" -ArgumentList "`"$dir\Notes.txt`"" -PassThru
+  $main = [Win]::Wait($process.Id, [IntPtr]::Zero, 60000); $shown = $watch.ElapsedMilliseconds
+  if ($main -eq [IntPtr]::Zero) { "RESULT $which ${count}: no window; ended: $($process.HasExited)"; Picture "$which-$count"; return }
+  Start-Sleep 5
+  [Win]::MoveWindow($main, 0, 0, 900, 700, $true) | Out-Null; Start-Sleep 1
+  [Win]::SetForegroundWindow($main) | Out-Null; Start-Sleep 1
+  $front = [Win]::GetForegroundWindow() -eq $main
+  $watch.Restart(); [System.Windows.Forms.SendKeys]::SendWait('^,')
+  $dialog = [Win]::Wait($process.Id, $main, 8000); $opened = $watch.ElapsedMilliseconds
+  $m = New-Object Win+R; $d = New-Object Win+R; [Win]::GetWindowRect($main, [ref]$m) | Out-Null
+  if ($dialog -eq [IntPtr]::Zero) { "RESULT $which ${count}: window after $shown ms; no Preferences (in front: $front)"; Picture "$which-$count" }
+  else {
+    Start-Sleep 1; [Win]::GetWindowRect($dialog, [ref]$d) | Out-Null
+    "RESULT $which ${count}: window after $shown ms, Preferences after $opened ms; window $m, Preferences $d; middles apart $((($d.L + $d.Rt) - ($m.L + $m.Rt)) / 2), $((($d.T + $d.B) - ($m.T + $m.B)) / 2)"
+    if ($count -eq 5) { Picture "$which-$count" }
+  }
+  Stop-Process -Id $process.Id -Force; Start-Sleep 1
+}
+"screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+foreach ($count in 0..5) { Once 'before' $count; Once 'after' $count }
