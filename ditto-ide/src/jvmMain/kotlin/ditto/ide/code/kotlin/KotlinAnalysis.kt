@@ -192,7 +192,8 @@ class KotlinAnalysis(
         if (gradleScripts != null) GradleScriptDefinitions.configure(this, gradleScripts)
         else if (scripts) ScriptTemplates.definitions(classpath).takeIf { it.isNotEmpty() }?.let { put(org.jetbrains.kotlin.scripting.configuration.ScriptingConfigurationKeys.SCRIPT_DEFINITIONS, it) }
     }.also { made ->
-        withoutPlugins = made.copy()
+        // Gradle's own for its scripts are none of a module's they are read with, whose build names those it has.
+        withoutPlugins = made.copy().apply { if (platform.jvm) put(CompilerPluginRegistrar.COMPILER_PLUGIN_REGISTRARS, arrayListOf(ScriptingK2CompilerPluginRegistrar())) }
         check(CompilerPlugins.load(compilerPlugins, made, disposable)) { "the compiler could not load ${compilerPlugins.classpath}" }
     }
     // The compiler's own environment, which its K2 pipeline makes too, though the class is named part of K1's API.
