@@ -61,10 +61,10 @@ internal object GradleSync {
     /** How long a daemon waits for another run: an idle one holds hundreds of megabytes, and most projects are read once as they open. */
     private const val IDLE_MINUTES = 1
 
-    /** The same once a build was [edited]: the next change is likely near, and a daemon started for it takes half a minute more. */
+    /** The same once a build is [edited]: the next change is likely near, and a daemon started for it takes half a minute more. */
     private const val EDITED_IDLE_MINUTES = 10
 
-    /** Whether a build's files changed since it was opened. */
+    /** Whether a person has had a build's files open, or changed them. */
     @Volatile
     var edited = false
 
@@ -96,16 +96,19 @@ internal object GradleSync {
     private var tooling: Tooling? = null
     private var running = 0
 
-    // When a daemon the runs started has ended by itself at the latest, by System.nanoTime. Guarded by [connections].
-    private var idleUntil = System.nanoTime()
+    // When each build's last run ended, by System.nanoTime. Guarded by [connections].
+    private val ended = HashMap<Path, Long>()
 
     /**
      * Stops what is left of the daemons, and frees Gradle's classes, once no run was made for as long as a daemon lives
      * idle: there is none left to stop by then, and Gradle's classes take tens of megabytes. The next run loads them again.
      */
     fun freeIdle(now: Long = System.nanoTime()) = synchronized(connections) {
-        if (tooling != null && running == 0 && now - idleUntil >= 0) stopDaemons()
+        if (tooling != null && running == 0 && ended.all { (root, at) -> now - at >= idleMillis(root) * 1_000_000 }) stopDaemons()
     }
+
+    /** Whether a daemon that ran [root] still waits for its next run, as far as is known here. */
+    fun waits(root: Path): Boolean = synchronized(connections) { ended[root]?.let { System.nanoTime() - it < idleMillis(root) * 1_000_000 } == true }
 
     /** Whether Gradle's classes are in memory. */
     internal val loaded: Boolean get() = synchronized(connections) { tooling != null }
@@ -115,7 +118,7 @@ internal object GradleSync {
         if (running > 0 || connections.isNotEmpty()) return
         tooling?.let { runCatching { it.close() } }
         tooling = null
-        idleUntil = System.nanoTime()
+        ended.clear()
     }
 
     /**
@@ -160,10 +163,9 @@ internal object GradleSync {
         try {
             return run(connection)
         } finally {
-            val idle = System.nanoTime() + idleMillis(root) * 1_000_000
             synchronized(connections) {
                 running--
-                if (idle - idleUntil > 0) idleUntil = idle
+                ended[root] = System.nanoTime()
                 // Stopped while it ran: what it held is freed now.
                 freeGradle()
             }

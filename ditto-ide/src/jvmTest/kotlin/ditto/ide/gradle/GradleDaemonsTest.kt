@@ -134,6 +134,43 @@ class GradleDaemonsTest {
         }
     }
 
+    /** A build file shown has a daemon started and warmed by a read, where none waits, so the first change is read as quickly as the next. */
+    @Test
+    fun aBuildFileShownStartsTheDaemonItsNextReadUses() {
+        val root = build()
+        val edited = GradleSync.edited
+        try {
+            GradleBuilds.reads = true
+            val script = root.resolve("build.gradle.kts")
+            GradleBuilds.buildOf(script)
+            assertTrue(GradleBuilds.awaitIdle(120_000), "the build is read")
+            val first = daemonOf(root)
+            GradleBuilds.stopDaemons()
+            until("it stopped") { !first.isAlive }
+            GradleBuilds.shown(script)
+            assertTrue(GradleBuilds.awaitIdle(120_000))
+            val warm = daemonOf(root)
+            assertTrue(warm.isAlive && warm.pid() != first.pid(), "a daemon waits as the file is shown")
+            root.resolve("daemon.pid").toFile().delete()
+            GradleBuilds.shown(script)
+            assertTrue(GradleBuilds.awaitIdle(120_000))
+            assertTrue(!Files.exists(root.resolve("daemon.pid")), "where one waits, nothing is run")
+            script.toFile().appendText("// changed\n")
+            GradleBuilds.checkNow()
+            assertTrue(GradleBuilds.awaitIdle(120_000))
+            assertEquals(warm.pid(), daemonOf(root).pid(), "the change is read by it")
+        } finally {
+            GradleSync.edited = edited
+            GradleBuilds.forget()
+        }
+    }
+
+    @Test
+    fun buildFilesAreKnownByName() {
+        for (name in listOf("build.gradle.kts", "settings.gradle", "gradle.properties", "libs.versions.toml")) assertTrue(isBuildFile(name), name)
+        for (name in listOf("Main.kt", "main.kts", "Cargo.toml", "local.properties")) assertTrue(!isBuildFile(name), name)
+    }
+
     /**
      * The reads' daemon gives its heap back as it waits, with the heap its build asks for, and the build's own arguments
      * come last, so they win; one that names none keeps Gradle's own.

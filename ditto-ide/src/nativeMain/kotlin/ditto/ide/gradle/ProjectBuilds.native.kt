@@ -51,6 +51,11 @@ actual object ProjectBuilds {
         }
     }
 
+    actual fun buildFileShown(file: FilePath) {
+        if (!jvmPart.carried) return
+        scope.launch { if (inBuild(file)) models?.buildFileShown(file.text) }
+    }
+
     // The model as read now, then the revision that shows it.
     private suspend fun taken(service: BuildModels) {
         roots = service.codeRoots().entries.associate { (dir, test) -> FilePath.of(dir) to if (test) CodeRoot.TEST else CodeRoot.SOURCE }

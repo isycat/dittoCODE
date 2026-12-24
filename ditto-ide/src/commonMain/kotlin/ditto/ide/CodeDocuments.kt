@@ -480,7 +480,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         host.kept(document)
         // Another file coming forward leaves the one before as it is: saved, where saving goes by itself.
         front?.takeIf { it !== document }?.let(::autoSave)
+        if (front !== document) buildFileShown(document)
         front = document
+    }
+
+    private fun buildFileShown(document: CodeDocument) {
+        if (!document.readOnly && ditto.ide.gradle.isBuildFile(document.file.name)) ditto.ide.gradle.ProjectBuilds.buildFileShown(document.file)
     }
 
     /** Each document's wait for the files to be left alone, which a change starts anew. */
@@ -638,6 +643,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 it.prepare()
                 documents += it
                 watched[it] = stamp
+                buildFileShown(it)
             }
         }
         OpenTrail.step("document made", wanted.name)
