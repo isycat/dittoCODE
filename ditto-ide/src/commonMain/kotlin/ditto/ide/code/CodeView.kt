@@ -2154,7 +2154,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val total = scrollTotal()
         if (total <= viewHeight) return
         val (y, thumb) = thumb()
-        ScrollLane.drawThumb(skia, paint, viewWidth, y, thumb, density, ScrollLane.thumbColour(palette, thumbLit))
+        ScrollLane.drawThumb(skia, paint, viewWidth, y, thumb, density, palette, thumbLit)
         // Under the problems' ticks, as IntelliJ's error stripe lays the uses of the name at the caret under them.
         val document = total - viewHeight + lineHeight
         for (stripe in stripes) {

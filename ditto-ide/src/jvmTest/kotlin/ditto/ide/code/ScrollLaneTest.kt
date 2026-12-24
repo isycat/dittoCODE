@@ -19,11 +19,11 @@ class ScrollLaneTest {
     private fun near(expected: Int, drawn: Int): Boolean = (0..24 step 8).all { kotlin.math.abs((expected shr it and 0xFF) - (drawn shr it and 0xFF)) <= 2 }
 
     /**
-     * The thumb in the theme's scrollbar colours, as VS Code draws its slider: at rest, brighter under the pointer, and
-     * held while dragged (12-15: the 14% of the text's colour it was drawn in could not be seen).
+     * The thumb as the ditto design standard has it, whatever theme colours the code: thin at rest, wider and brighter
+     * under the pointer, seen on what it lies over (12-15: the 14% of the text's colour it was drawn in could not be).
      */
     @Test
-    fun theThumbIsDrawnInTheThemesColoursAtRestUnderThePointerAndHeld() {
+    fun theThumbIsThinAtRestAndWiderAndBrighterUnderThePointer() {
         val editor = CodeEditor((0 until 400).joinToString("\n") { "val name$it = $it" }, Language.PLAIN)
         val theme = Themes.DITTO_DARK
         val palette = theme.palette
@@ -34,9 +34,12 @@ class ScrollLaneTest {
             val background = Color(scene.render().at(width - ScrollLane.WIDTH.toInt() + 1, 8))
             fun at() = scene.render().at(x, 8)
             assertTrue(near(ScrollLane.thumbColour(palette, ScrollLane.REST).compositeOver(background).toArgb(), at()), "at rest")
+            val beside = x + ScrollLane.THUMB.toInt() / 2 + 1
+            assertTrue(near(background.toArgb(), scene.render().at(beside, 20)) || near(palette.background.toArgb(), scene.render().at(beside, 20)), "thin at rest")
             scene.move(x.toFloat(), 8f)
             scene.render()
             assertTrue(near(ScrollLane.thumbColour(palette, ScrollLane.HOVER).compositeOver(background).toArgb(), at()), "under the pointer")
+            assertTrue(near(ScrollLane.thumbColour(palette, ScrollLane.HOVER).toArgb(), scene.render().at(beside, 20)), "wider under the pointer")
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("scrollbar-thumb-hover.png")) }
             scene.move(10f, 100f)
             scene.render()

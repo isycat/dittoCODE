@@ -1,10 +1,13 @@
 package ditto.ide.code
 
+import androidx.compose.foundation.ScrollbarStyle
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.RRect
@@ -13,15 +16,20 @@ import kotlin.math.max
 
 /**
  * The vertical scrollbar every long view of a document draws over its right edge (the code view, Markdown's live view
- * and preview), so they look and work alike: a lane [WIDTH] wide, a thumb as tall as the view's share of the whole, and a
- * tick at each place marked, as IntelliJ's error stripe and VS Code's overview ruler show them. Sizes are in dp.
+ * and preview), so they look and work alike, the ditto design standard's scrollbar: a lane [WIDTH] wide, a thumb as tall as
+ * the view's share of the whole, wider under the pointer, and a tick across the lane at each place marked, as IntelliJ's
+ * error stripe and VS Code's overview ruler show them. Sizes are in dp.
  */
 object ScrollLane {
     /** The lane's width. */
     const val WIDTH = 12f
 
     /** The thumb's least height. */
-    const val LEAST_THUMB = 20f
+    const val LEAST_THUMB = 28f
+
+    /** The thumb's width at rest, and under the pointer or held. */
+    const val THUMB = 6f
+    const val THUMB_LIT = 10f
 
     /** How far round a tick a point is on it, above and below its top. */
     const val TICK_REACH_ABOVE = 3f
@@ -46,13 +54,12 @@ object ScrollLane {
     /** Whether the point at [y] is on the tick whose top is [top]. */
     fun onTick(y: Float, top: Float, density: Float): Boolean = y >= top - TICK_REACH_ABOVE * density && y <= top + TICK_REACH_BELOW * density
 
-    // VS Code's scrollbarSlider defaults, dark and light: at rest, under the pointer, held.
-    val DARK_THUMB = Color(0x66797979)
-    val DARK_THUMB_HOVER = Color(0xB3646464)
-    val DARK_THUMB_ACTIVE = Color(0x66BFBFBF)
-    val LIGHT_THUMB = Color(0x66646464)
-    val LIGHT_THUMB_HOVER = Color(0xB3646464)
-    val LIGHT_THUMB_ACTIVE = Color(0x99000000)
+    // The interface's own colours, the standard's `outline` and `on-surface-variant`, on dark code and on light: a code
+    // theme colours the text alone.
+    private val DARK_THUMB = Color(0xFF7E7C96)
+    private val DARK_THUMB_LIT = Color(0xFFA9A7C1)
+    private val LIGHT_THUMB = Color(0xFF79767F)
+    private val LIGHT_THUMB_LIT = Color(0xFF48454F)
 
     /** How the thumb is lit: at rest, under the pointer, held. */
     const val REST = 0
@@ -61,29 +68,32 @@ object ScrollLane {
 
     /**
      * The least contrast the thumb has with the code's background, at rest, under the pointer and held: WCAG's 3:1 for
-     * what a control shows (1.4.11), more as it is lit. VS Code's own grey at 40% is 1.66:1 on a dark background, which
-     * could not be seen (12-15); a theme's colour too faint is brought up to it, one that reaches it is drawn as it is.
-     * Measured on the lighter of what lies under it (the caret's line over the code: 2.74:1 at first, 12-15).
+     * what a control shows (1.4.11), more as it is lit. On a theme's own background, where that is shown, the colour is
+     * brought up to it; one that reaches it is drawn as it is. Measured on the lighter of what lies under it (the caret's
+     * line over the code).
      */
     private val LEAST_CONTRAST = floatArrayOf(3f, 4f, 5f)
 
-    /** The thumb's colour lit as [lit] ([REST], [HOVER], [HELD]) in [palette], seen against its background. */
+    /** The thumb's colour lit as [lit] ([REST], [HOVER], [HELD]) over code in [palette], seen against its background. */
     fun thumbColour(palette: EditorPalette, lit: Int): Color {
-        val theme = when (lit) {
-            HELD -> palette.scrollThumbActive
-            HOVER -> palette.scrollThumbHover
-            else -> palette.scrollThumb
-        }
+        val dark = palette.background.luminance() < 0.5f
+        val thumb = if (lit == REST) { if (dark) DARK_THUMB else LIGHT_THUMB } else { if (dark) DARK_THUMB_LIT else LIGHT_THUMB_LIT }
         // Against what lies under it that is nearest its own colour: the code's background, or the caret's line, whose
         // highlight runs under the lane.
         val line = palette.caretRow.compositeOver(palette.background)
-        val under = if (palette.background.luminance() < 0.5f) {
+        val under = if (dark) {
             if (line.luminance() > palette.background.luminance()) line else palette.background
         } else {
             if (line.luminance() < palette.background.luminance()) line else palette.background
         }
-        return seen(theme.compositeOver(palette.background), under, LEAST_CONTRAST[lit.coerceIn(REST, HELD)])
+        return seen(thumb, under, LEAST_CONTRAST[lit.coerceIn(REST, HELD)])
     }
+
+    /** How Compose's own scrollbars look like it, as what scrolls sideways in a document has: over code in [palette]. */
+    fun style(palette: EditorPalette): ScrollbarStyle = ScrollbarStyle(
+        minimalHeight = LEAST_THUMB.dp, thickness = THUMB.dp, shape = RoundedCornerShape((THUMB / 2).dp), hoverDurationMillis = 120,
+        unhoverColor = thumbColour(palette, REST), hoverColor = thumbColour(palette, HOVER),
+    )
 
     /** [colour] over [background], or that moved toward white on a dark background (black on a light) until it stands out [contrast] to 1. */
     fun seen(colour: Color, background: Color, contrast: Float): Color {
@@ -106,17 +116,17 @@ object ScrollLane {
         return (max(la, lb) + 0.05f) / (kotlin.math.min(la, lb) + 0.05f)
     }
 
-    /** The thumb, its top [top] and [height] tall, in a lane whose right edge is [right], in [colour]. */
-    fun drawThumb(canvas: Canvas, paint: Paint, right: Float, top: Float, height: Float, density: Float, colour: Color) {
-        paint.color = colour.toArgb()
-        val x = right - WIDTH * density
-        canvas.drawRRect(RRect.makeLTRB(x + 2f * density, top, right - 2f * density, top + height, 3f * density), paint)
+    /** The thumb, lit as [lit], its top [top] and [height] tall, in a lane whose right edge is [right], over code in [palette]. */
+    fun drawThumb(canvas: Canvas, paint: Paint, right: Float, top: Float, height: Float, density: Float, palette: EditorPalette, lit: Int) {
+        paint.color = thumbColour(palette, lit).toArgb()
+        val half = (if (lit == REST) THUMB else THUMB_LIT) / 2 * density
+        val middle = right - WIDTH / 2 * density
+        canvas.drawRRect(RRect.makeLTRB(middle - half, top, middle + half, top + height, half), paint)
     }
 
-    /** A tick in [colour] with its top at [top], in a lane whose right edge is [right]. */
+    /** A tick in [colour] with its top at [top], across a lane whose right edge is [right]. */
     fun drawTick(canvas: Canvas, paint: Paint, right: Float, top: Float, density: Float, colour: Color) {
         paint.color = colour.toArgb()
-        val x = right - WIDTH * density
-        canvas.drawRect(Rect.makeLTRB(x + 3f * density, top, right - 3f * density, top + 2f * density), paint)
+        canvas.drawRect(Rect.makeLTRB(right - WIDTH * density, top, right, top + 2f * density), paint)
     }
 }
