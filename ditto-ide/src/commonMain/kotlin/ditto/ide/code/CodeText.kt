@@ -493,8 +493,8 @@ class LaidLine(
      * This long line's layout made over for [text]: this line's text with the [removed] characters from [column] put in
      * place of by [inserted] ones, as a key does. The pieces before the edit stand as they are and those after it move
      * along with it, each with its shaped text, which this layout gives up (it shapes them again where it is drawn
-     * again); only those the edit touched are cut again, and shaped as they show. A pass over the pieces, not over the
-     * text or its tokens. Their colours stay with the text they were read for until it is read again. Null where that
+     * again); only those the edit touched are cut again, and shaped as they show. A pass over the pieces and the tokens, not
+     * over the text. Their colours and underlines move with the text they were read for until it is read again. Null where that
      * cannot be done: a line with hints, or an edit by a tab or between faces.
      */
     internal fun edited(text: String, column: Int, removed: Int, inserted: Int, progress: (() -> Unit)?): LaidLine? {
@@ -537,7 +537,7 @@ class LaidLine(
         } finally {
             lock.unlock()
         }
-        return LaidLine(text, tokens, out.toTypedArray(), x, hints, faces, styles).also { it.shapeAway(progress) }
+        return LaidLine(text, movedSpans(tokens, column, column + removed, column + inserted), out.toTypedArray(), x, hints, faces, styles).also { it.shapeAway(progress) }
     }
 
     /**

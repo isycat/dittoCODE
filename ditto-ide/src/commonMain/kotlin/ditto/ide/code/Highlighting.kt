@@ -149,6 +149,21 @@ interface StyledLexer : Lexer {
 }
 
 /**
+ * [spans] (`[start, end, code]` triples) as they stand once columns [from] to [to] of their line became [from] to [end]:
+ * those after the edit moved by what it added or took away, one it falls in or ends at growing or shrinking with it,
+ * and one it took away left empty, so each keeps its index.
+ */
+internal fun movedSpans(spans: IntArray, from: Int, to: Int, end: Int): IntArray {
+    val out = spans.copyOf()
+    for (i in out.indices step 3) {
+        val start = if (out[i] >= to) out[i] - to + end else minOf(out[i], from)
+        out[i] = start
+        out[i + 1] = maxOf(start, if (out[i + 1] >= to) out[i + 1] - to + end else minOf(out[i + 1], from))
+    }
+    return out
+}
+
+/**
  * The coloured spans of each line of [buffer], as [lexer] reads them, worked out as they are asked for and kept: a change
  * re-reads only from its line on, and only as far as the states lines begin in come out otherwise than they did; past
  * there, the lines read before the change stand without being looked at again.
@@ -749,17 +764,11 @@ class Highlighter(private val buffer: TextBuffer, val lexer: Lexer) : AutoClosea
         }
     }
 
-    /** A line's [spans] moved along with [change] inside it: those after it by what it added or took away, one it falls in or ends at growing with it. */
+    /** A line's [spans] moved along with [change] inside it, without those it took away. */
     private fun moved(spans: IntArray, change: TextChange): IntArray {
-        val from = change.start.column
-        val to = change.oldEnd.column
-        val end = change.newEnd.column
+        val moved = movedSpans(spans, change.start.column, change.oldEnd.column, change.newEnd.column)
         val out = LineTokens()
-        for (i in spans.indices step 3) {
-            val s = spans[i]
-            val e = spans[i + 1]
-            out.add(if (s >= to) s - to + end else minOf(s, from), if (e >= to) e - to + end else minOf(e, from), spans[i + 2])
-        }
+        for (i in moved.indices step 3) out.add(moved[i], moved[i + 1], moved[i + 2])
         return out.toArray()
     }
 
