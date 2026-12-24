@@ -127,7 +127,11 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 interface BesideOperations {
     @get:javax.inject.Inject val files: FileSystemOperations
 }
-val ideFiles = rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }
+val ideFiles: FileCollection = files(
+    rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory },
+    // The ditto parts' fonts.
+    files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") },
+)
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
     binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
         val executable = this

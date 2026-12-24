@@ -100,7 +100,11 @@ interface BesideOperations {
     @get:javax.inject.Inject val archives: ArchiveOperations
 }
 // The editor's files beside the program (ditto/ide: grammars, themes, notices), its own and each language module's.
-val ideFiles = rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }
+val ideFiles: FileCollection = files(
+    rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory },
+    // The ditto parts' fonts.
+    files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") },
+)
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
     // The program, and its tests, which draw its views (ViewPicturesTest).
     binaries.matching { it is org.jetbrains.kotlin.gradle.plugin.mpp.AbstractExecutable }.configureEach {

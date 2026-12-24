@@ -18,6 +18,8 @@ What ditto-ide carries in its own resources has its notice beside it:
   fonts/Monaspace*.otf        Monaspace Neon, Argon, Xenon, Radon and Krypton v1.400 (githubnext/monaspace, SIL Open Font
                               License 1.1, Copyright 2023 GitHub, Reserved Font Name "Monaspace"; licence in
                               fonts/Monaspace.LICENSE.txt)
+  ditto-fonts/*.ttf           in a native program and a page, and on the JVM in com.isycat.compose:compose-lib-ditto's jar: Roboto Flex,
+                              JetBrains Mono and Source Code Pro (SIL Open Font License 1.1; licences beside them)
   icons/*Bulb*.svg            IntelliJ IDEA's light bulbs (Apache 2.0; see below)
   icons/find/*.svg            IntelliJ IDEA's find bar icons (Apache 2.0; see below)
   textmate/onig.LICENSE.txt   Oniguruma as vscode-oniguruma builds it (MIT, Copyright (c) Microsoft Corporation;

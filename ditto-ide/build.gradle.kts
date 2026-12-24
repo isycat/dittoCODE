@@ -52,6 +52,8 @@ kotlin {
             api(libs.toolkit.app.shell)
             // The widgets and theme the code views draw with.
             api(libs.toolkit.widgets)
+            // The ditto design standard's parts, which what stands inside a document is made of (DittoParts).
+            api(libs.compose.lib.ditto)
             // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
             api(project(":ditto-ide-textmate"))
             // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
@@ -338,6 +340,27 @@ val timingBudgets by tasks.registering(Test::class) {
 // compiles into each system's library, as compose-native's own shared code does, never as metadata of its own.
 tasks.matching { it.name == "compileComposeNativeMainKotlinMetadata" }.configureEach { enabled = false }
 
+// The fonts the ditto parts write in, from their library's jar, where the JVM reads them: `ditto-fonts/` in this directory,
+// which every native program and page carries among the IDE's files (DittoParts).
+val partFontsJar: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    partFontsJar("com.isycat.compose:compose-lib-ditto-jvm:${libs.versions.ditto.parts.get()}")
+}
+interface JarFiles {
+    @get:javax.inject.Inject val archives: ArchiveOperations
+}
+val partFonts by tasks.registering(Sync::class) {
+    description = "Unpacks the ditto parts' fonts, for the programs that read them as files."
+    val archives = objects.newInstance<JarFiles>().archives
+    from(partFontsJar.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("ditto-fonts/**") }
+    into(layout.buildDirectory.dir("part-fonts"))
+}
+// The browser's tests are served them too (karma.config.d).
+tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach { inputs.files(partFonts).withPropertyName("partFonts") }
+
 // Natively the IDE reads its files (ditto/ide) from beside its executable (Bundled), as the program carries them: each
 // native test executable gets them beside it too.
 interface BesideOperations {
@@ -349,9 +372,9 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
         val executable = this
         linkTaskProvider.configure {
             val directory = executable.outputDirectory
-            val files = bundled
+            val files = files(bundled, partFonts)
             val operations = objects.newInstance<BesideOperations>()
-            inputs.dir(files)
+            inputs.files(files)
             doLast {
                 operations.files.sync {
                     from(files)
