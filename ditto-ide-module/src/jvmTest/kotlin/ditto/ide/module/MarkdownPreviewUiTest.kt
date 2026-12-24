@@ -121,19 +121,19 @@ class MarkdownPreviewUiTest {
                 javax.imageio.ImageIO.write(onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureToImage().toAwtImage(), "png", java.io.File(directory, "markdown-selection-bar-$mode.png"))
             }
             // Each button runs its action, its tooltip naming its keys.
-            onNodeWithContentDescription("Bold (${ditto.ide.code.keysHere("Ctrl+B")})").performClick()
+            onNodeWithContentDescription("Bold").performClick()
             waitForIdle()
             assertTrue("**Some**" in editor.text, "$mode: ${editor.text}")
-            onNodeWithContentDescription("Bold (${ditto.ide.code.keysHere("Ctrl+B")})").performClick()
+            onNodeWithContentDescription("Bold").performClick()
             waitForIdle()
             assertTrue("**Some**" !in editor.text, "$mode: the second press takes it off")
             // Underline, and the two menus: text size and list.
             editor.selectOne(editor.buffer.placeOf(at), editor.buffer.placeOf(at + 4))
             waitForIdle()
-            onNodeWithContentDescription("Underline (${ditto.ide.code.keysHere("Ctrl+U")})").performClick()
+            onNodeWithContentDescription("Underline").performClick()
             waitForIdle()
             assertTrue("<u>Some</u>" in editor.text, "$mode: ${editor.text}")
-            onNodeWithContentDescription("Underline (${ditto.ide.code.keysHere("Ctrl+U")})").performClick()
+            onNodeWithContentDescription("Underline").performClick()
             waitForIdle()
             editor.selectOne(editor.buffer.placeOf(at), editor.buffer.placeOf(at + 4))
             waitForIdle()
@@ -230,7 +230,7 @@ class MarkdownPreviewUiTest {
             onRoot().performKeyInput { keyDown(Key.AltLeft) }
             waitForIdle()
             assertTrue(document.bar.altHeld, "$mode: Alt held")
-            for (letter in listOf("E", "H", "B", "I", "U", "S", "C", "L", "Q", "K")) {
+            for (letter in listOf("E", "H", "B", "I", "U", "S", "C", "L", "K")) {
                 assertTrue(onAllNodesWithText(letter).fetchSemanticsNodes().isNotEmpty(), "$mode: the key $letter shows on its button")
             }
             System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->

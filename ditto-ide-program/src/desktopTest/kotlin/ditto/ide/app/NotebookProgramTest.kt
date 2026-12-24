@@ -157,8 +157,8 @@ class NotebookProgramTest {
         const val PYTHON = "```python\nkm = 5 + 7\nprint('walked')\nkm\n```\n\n```python\nkm += 1\n1 / 0\n```\n"
 
         /** Run's place in the first block's corner; Run all's, and Stop's, in the bar over the document. */
-        const val RUN_X = 1104f
-        const val FIRST_BLOCK_Y = 56f
+        const val RUN_X = 1128f
+        const val FIRST_BLOCK_Y = 50f
         const val BAR_X = 655f
         const val BAR_Y = 841f
     }

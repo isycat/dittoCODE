@@ -167,19 +167,19 @@ class NotebookTest {
         scene.move(300f, block)
         scene.frames(2)
         val over = pixels(scene.render())
-        val rows = differ(still, over, 780..830)
+        val rows = differ(still, over, 816..838)
         assertTrue(rows.isNotEmpty() && rows.all { it > block - 24 && it < block + 40 }, "the button shows on this block alone: rows $rows")
         val run = (rows.first() + rows.last()) / 2f
-        scene.move(805f, run)
+        scene.move(828f, run)
         scene.frames(2)
-        scene.click(805f, run)
+        scene.click(828f, run)
         scene.until(output("second\n42"))
         // From the first run on every block that can run shows it.
         scene.move(300f, 795f)
         scene.frames(3)
         val ran = pixels(scene.render())
         val first = scene.y("val a = 20")
-        assertTrue(differ(still, ran, 780..830).any { it > first - 24 && it < first + 40 })
+        assertTrue(differ(still, ran, 816..838).any { it > first - 24 && it < first + 40 })
     }
 
     @Test
@@ -187,7 +187,7 @@ class NotebookTest {
         scene.caret("Text 1.")
         scene.move(300f, 400f)
         scene.frames(3)
-        val strip = 780..830
+        val strip = 816..838
         repeat(12) {
             scene.wheel(1f, 300f, 400f)
             scene.frames(3)
