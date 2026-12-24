@@ -1,9 +1,79 @@
 click 876 60
 click 667 60
 click 600 300
+click 560 24
+key {ESC}
+key z
+key z
+shot typed-after-search
+key ^r
+click 450 89
+key l
+key a
+key m
+key p
+shot replace
+key {ESC}
 key ^f
 key l
 key a
 key m
 key p
-shot find-typed
+shot find
+key {ESC}
+click 560 24
+key l
+key a
+key m
+key p
+shot quick-search
+key {ESC}
+key ^+f
+key l
+key a
+key m
+key p
+shot find-in-files
+key {TAB}
+key {TAB}
+key {TAB}
+key {TAB}
+key l
+key a
+key m
+key p
+shot file-mask
+key {ESC}
+click 60 128
+click 600 400
+key ^{F12}
+key l
+key a
+key m
+key p
+shot file-structure
+key {ESC}
+key ^%+n
+key l
+key a
+key m
+key p
+shot go-to-symbol
+key {ESC}
+click 60 104
+shot table
+click 400 180
+key ^r
+key l
+key a
+key m
+key p
+shot table-search
+click 500 120
+key l
+key a
+key m
+key p
+shot table-replace
+key {ESC}
+shot table-again

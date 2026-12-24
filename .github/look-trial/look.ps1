@@ -29,7 +29,7 @@ public static class Win {
 }
 '@
 $dir = 'C:\look trial\plants'; New-Item -ItemType Directory -Force "$dir\trees" | Out-Null
-Set-Content "$dir\Notes.txt" "Text.`n"; Set-Content "$dir\trees\Oak.kt" "class Oak {`n    fun leaves() = 3`n}`n"; Set-Content "$dir\Plants.md" "# Plants`n`nGreen.`n"
+Set-Content "$dir\Notes.txt" "Text.`n"; Set-Content "$dir\trees\Oak.kt" "class Oak {`n    fun leaves() = 3`n}`n"; Set-Content "$dir\Planets.csv" "name,moons`nEarth,1`nMars,2`nJupiter,95`n"; Set-Content "$dir\Plants.md" "# Plants`n`nGreen.`n"
 function Picture($name) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($p); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $m = New-Object System.IO.MemoryStream; $p.Save($m, [System.Drawing.Imaging.ImageFormat]::Png)
