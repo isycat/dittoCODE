@@ -14,3 +14,12 @@ click 80 100
 shot second-tab
 drag 215 20 960 400
 shot tab-out
+shot tab-out-later
+key ^+f
+key Green
+shot find
+move 450 460
+shot find-over
+right 420 460
+shot find-menu
+key {ESC}
