@@ -25,7 +25,14 @@ def procs():
     return [l.split("|", 2) for l in o.splitlines() if l.count("|") >= 2]
 def start(exe):
     subprocess.run(["git", "checkout", "-q", "--", K]); return subprocess.Popen([exe, root, kt], env=clean, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-def end(p): subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True); time.sleep(3)
+def end(p):
+    # Closed as a person closes it: killed, its next start shows a box over the editor.
+    w_ = window({int(q[0]) for q in procs() if q[1] == "ditto-ide.exe"})
+    if w_: u.PostMessageW(w_[1], 0x10, 0, 0)
+    t = time.time()
+    while p.poll() is None and time.time() - t < 25: time.sleep(.5)
+    if p.poll() is None: print("not closed, killed", flush=True); subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+    time.sleep(3)
 programs = [l.split() for l in open("measure/hints.txt") if l.strip()]
 exes = {n: os.path.abspath(f"exe-{n}/ditto-ide.exe") for n, _ in programs}
 for n, e in exes.items(): assert os.path.isfile(e), glob.glob(f"exe-{n}/**", recursive=True)
@@ -48,12 +55,14 @@ for r in range(ROUNDS):
         _, h, rect = window({int(q[0]) for q in procs() if q[1] == "ditto-ide.exe"}); u.SetForegroundWindow(h)
         print('window', rect.left, rect.top, rect.right, rect.bottom, 'in front', u.GetForegroundWindow() == h, flush=True)
         if LOOK: shot(n + '-before')
+        key(0x1B); time.sleep(.5)
         u.SetCursorPos((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2); u.mouse_event(2, 0, 0, 0, 0); u.mouse_event(4, 0, 0, 0, 0); time.sleep(.5)
         key(0x23); key(0x20); key(0xBF); key(0xBF); time.sleep(PAUSE); out = []
         for _ in range(KEYS):
             m = marks(); t = time.time(); key(0x41); key(0x11, 0x53)
             while marks() == m and time.time() - t < 30: time.sleep(.004)
             out.append(round((time.time() - t) * 1000)); time.sleep(PAUSE)
+            if out[0] > 29000: shot(n + "-failed"); sys.exit("the first key was not analysed")
         if LOOK: shot(n + '-after')
         changed = subprocess.run(["git", "diff", "--", K], capture_output=True, text=True).stdout
         print(n, "ms:", out, "| edited:", [l for l in changed.splitlines() if l.startswith("+") and not l.startswith("+++")][:2], flush=True); got[n] += out; end(p)
