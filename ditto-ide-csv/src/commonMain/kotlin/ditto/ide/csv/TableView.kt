@@ -1,10 +1,11 @@
 package ditto.ide.csv
 
+import androidx.compose.foundation.gestures.Orientation
+import ditto.ide.code.LaneBar
+import ditto.ide.code.ScrollLane
 import ditto.ide.code.codePointText
 import ditto.ide.code.nanoTime
 import ditto.ide.code.typedCodePoint
-import androidx.compose.foundation.HorizontalScrollbar
-import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -440,13 +441,13 @@ fun TableView(
         }
         valueList?.let { list -> ValueList(state, list) { valueList = null; focusRequester.requestFocus() } }
         state.editing?.let { cell -> CellEditor(state, cell, layout, faces, theme, focusRequester) }
-        VerticalScrollbar(
+        LaneBar(
             remember(state) { TableScrollbar(state, vertical = true) }.also { it.update(rowCount * rowHeight + foot, bodyHeight, maxY) },
-            Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(top = (layout.top / density).dp, bottom = 10.dp).padding(horizontal = 1.dp),
+            Orientation.Vertical, theme.palette, Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(top = (layout.top / density).dp, bottom = ScrollLane.WIDTH.dp),
         )
-        HorizontalScrollbar(
+        LaneBar(
             remember(state) { TableScrollbar(state, vertical = false) }.also { it.update(layout.contentWidth + pad, bodyWidth, maxX) },
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = (gutter / density).dp, end = 10.dp).padding(vertical = 1.dp),
+            Orientation.Horizontal, theme.palette, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = (gutter / density).dp, end = ScrollLane.WIDTH.dp),
         )
     }
 }

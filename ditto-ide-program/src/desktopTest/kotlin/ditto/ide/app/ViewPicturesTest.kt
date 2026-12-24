@@ -283,6 +283,10 @@ class ViewPicturesTest {
             "Makefile" to "all: trees\n\ntrees: src/tree.c\n\tcc -o \$@ \$<\n",
             "build.sh" to "#!/bin/sh\nfor tree in oak fir; do\n  echo \"\$tree\" # its name\ndone\n",
             "notes.txt" to "Plain text, é ü 漢字 and 😀.\n\n\tA tab.\n",
+            // Longer and wider than the view: their scroll bars.
+            "long.txt" to (1..200).joinToString("\n", postfix = "\n") { "Line $it" },
+            "long.csv" to (0..90).joinToString("\n", postfix = "\n") { row -> (1..30).joinToString(",") { if (row == 0) "column $it" else "${row * it}" } },
+            "long.md" to "```json\n{ \"wide\": \"${"wide ".repeat(60)}\" }\n```\n\n" + (1..60).joinToString("\n\n", postfix = "\n") { "Paragraph $it" },
         )
     }
 }

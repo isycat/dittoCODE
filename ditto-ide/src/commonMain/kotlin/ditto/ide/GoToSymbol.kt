@@ -1,5 +1,7 @@
 package ditto.ide
 
+import androidx.compose.foundation.layout.fillMaxSize
+import com.isycat.compose.ditto.ScrollHints
 import toolkit.ui.middleButtonAutoScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -220,14 +222,19 @@ fun GoToSymbolContent(state: GoToSymbolState) {
         )
         Spacer(Modifier.height(6.dp))
         val list = rememberLazyListState()
-        LaunchedEffect(state.chosen, found) { if (found.isNotEmpty()) list.scrollToItem((state.chosen - GoToSymbolState.ROWS + 2).coerceAtLeast(0)) }
+        // The chosen row clear of the fade below it, two rows high.
+        LaunchedEffect(state.chosen, found) { if (found.isNotEmpty()) list.scrollToItem((state.chosen - GoToSymbolState.ROWS + 3).coerceAtLeast(0)) }
         Box(Modifier.fillMaxWidth().height((22 * GoToSymbolState.ROWS).dp)) {
             if (found.isEmpty() && state.query.isNotBlank() && !state.searching) {
                 Label("No symbols match".loc, Modifier.padding(6.dp), style = Theme.type.small, color = colors.textMuted)
             }
-            LazyColumn(Modifier.fillMaxWidth().middleButtonAutoScroll(list), state = list) {
-                itemsIndexed(found) { index, shown ->
-                    SymbolRow(shown, state.root, index == state.chosen) { state.go(shown.symbol) }
+            DittoParts {
+                ScrollHints(list, Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxWidth().middleButtonAutoScroll(list), state = list) {
+                        itemsIndexed(found) { index, shown ->
+                            SymbolRow(shown, state.root, index == state.chosen) { state.go(shown.symbol) }
+                        }
+                    }
                 }
             }
         }

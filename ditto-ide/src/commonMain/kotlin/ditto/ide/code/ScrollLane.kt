@@ -1,13 +1,10 @@
 package ditto.ide.code
 
-import androidx.compose.foundation.ScrollbarStyle
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.unit.dp
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.RRect
@@ -88,12 +85,6 @@ object ScrollLane {
         }
         return seen(thumb, under, LEAST_CONTRAST[lit.coerceIn(REST, HELD)])
     }
-
-    /** How Compose's own scrollbars look like it, as what scrolls sideways in a document has: over code in [palette]. */
-    fun style(palette: EditorPalette): ScrollbarStyle = ScrollbarStyle(
-        minimalHeight = LEAST_THUMB.dp, thickness = THUMB.dp, shape = RoundedCornerShape((THUMB / 2).dp), hoverDurationMillis = 120,
-        unhoverColor = thumbColour(palette, REST), hoverColor = thumbColour(palette, HOVER),
-    )
 
     /** [colour] over [background], or that moved toward white on a dark background (black on a light) until it stands out [contrast] to 1. */
     fun seen(colour: Color, background: Color, contrast: Float): Color {

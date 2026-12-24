@@ -1,9 +1,8 @@
 package ditto.ide.markdown
 
-import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -135,7 +134,8 @@ import ditto.ide.WeakKeyMap
 import ditto.ide.WebFetch
 import ditto.ide.code.CodeColours
 import ditto.ide.code.CodeTheme
-import ditto.ide.code.ScrollLane
+import ditto.ide.code.EditorPalette
+import ditto.ide.code.LaneBar
 import ditto.ide.code.Language
 import ditto.ide.code.LineTokens
 import ditto.ide.code.SelectableText
@@ -381,10 +381,7 @@ internal class Page(
     val notebook: Notebook? = null,
     /** Whether a block of it was run ([Notebook.started]): until then its blocks compose, lay out and draw as if none could. */
     val ran: Boolean = false,
-) {
-    /** The bar of what scrolls sideways in it, a long line of code or a wide table: as the document's own. */
-    val sidewaysBar: ScrollbarStyle by lazy(LazyThreadSafetyMode.NONE) { ScrollLane.style(theme.palette) }
-}
+)
 
 /** Shared rendering inputs: look, the view's [page]. In the live view, [live] is the block being rendered. */
 @androidx.compose.runtime.Stable
@@ -1069,11 +1066,10 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
             RunButton(notebook, remember(node, live?.entry) { offsetOf(node, live) }, Modifier.align(Alignment.TopEnd).padding(top = CORNER_INSET.dp, end = CORNER_NEXT.dp))
         }
         if (sideways.maxValue > 0) {
-            HorizontalScrollbar(
-                rememberScrollbarAdapter(sideways),
+            LaneBar(
+                rememberScrollbarAdapter(sideways), Orientation.Horizontal, context.page.theme.palette,
                 // Clear of the block's rounded corners.
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = (ROUNDING / 2).dp, end = (ROUNDING / 2).dp, bottom = 2.dp),
-                style = context.page.sidewaysBar,
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = (ROUNDING / 2).dp, end = (ROUNDING / 2).dp),
             )
         }
     }
@@ -1338,7 +1334,7 @@ private fun TableCells(
     val look = context.look
     val tables = context.live?.state?.tables
     TableGrid(
-        columns, exact, look, context.page.sidewaysBar, over = { lines -> if (tables != null) drawArrows(table, shown, tables, lines, look, measurer) }, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
+        columns, exact, look, context.page.theme.palette, over = { lines -> if (tables != null) drawArrows(table, shown, tables, lines, look, measurer) }, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
         widths = { pad ->
             val most = IntArray(cells.size)
             val least = IntArray(cells.size)
@@ -1379,7 +1375,7 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
     val grid = remember { Exact() }
     val gridBlock: @Composable () -> Unit = {
         TableGrid(
-            columns, grid, look, context.page.sidewaysBar, striped = { row -> table.rows.getOrNull(row)?.position?.rem(2) == 0 },
+            columns, grid, look, context.page.theme.palette, striped = { row -> table.rows.getOrNull(row)?.position?.rem(2) == 0 },
             widths = { pad ->
                 val most = IntArray(cells.size)
                 val least = IntArray(cells.size)
@@ -1523,7 +1519,7 @@ private fun blockWidths(block: Node, built: BuiltInline?, style: TextStyle, cont
  * rows [striped] tells, GitHub's `tr:nth-child(2n)`, stand on the code blocks' colour, GitHub's muted background.
  */
 @Composable
-private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, bar: ScrollbarStyle, over: DrawScope.(TableLines) -> Unit = {}, striped: (row: Int) -> Boolean, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
+private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, palette: EditorPalette, over: DrawScope.(TableLines) -> Unit = {}, striped: (row: Int) -> Boolean, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
     val drawn = remember { TableLines() }
     val sideways = rememberScrollState()
     val room = remember { IntArray(1) }
@@ -1610,7 +1606,7 @@ private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, bar: Scrol
             }
         }
         if (sideways.maxValue > 0) {
-            HorizontalScrollbar(rememberScrollbarAdapter(sideways), Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 2.dp), style = bar)
+            LaneBar(rememberScrollbarAdapter(sideways), Orientation.Horizontal, palette, Modifier.align(Alignment.BottomStart).fillMaxWidth())
         }
     }
 }
