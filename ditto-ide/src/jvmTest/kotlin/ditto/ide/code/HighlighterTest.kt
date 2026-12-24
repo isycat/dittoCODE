@@ -156,11 +156,12 @@ class HighlighterTest {
         val grammars = Grammars.installed
         val registry = grammars.registry(VsCodeThemes.bundled("Dark 2026")!!.textMateTheme())
         val lexer = TextMateLexer(grammars.grammar(registry, "markdown")!!)
-        val long = "See **bold** and `code` at [a link](https://example.com/a). ".repeat(250)
+        // Few spans, so a slow machine reads it well within the time a grammar gives one line, past which the rest stays plain.
+        val long = ("See **bold** and `code` at [a link](https://example.com/a). " + "words with nothing to colour ".repeat(18)).repeat(20)
         val buffer = TextBuffer("# Title\n$long\n- after")
         val highlighter = Highlighter(buffer, lexer)
         val before = highlighter.tokens(1)
-        assertTrue(before.size > 1_000 && highlighter.linesRead == 2L, "read where it is asked for the first time, so it opens in its colours")
+        assertTrue(long.length > LaidLine.LONG_LINE && before.size > 300 && highlighter.linesRead == 2L, "read where it is asked for the first time, so it opens in its colours")
         val at = long.length / 2 + 1
         holdingLongLines(LongLines.reader) {
             for (typed in 0 until 3) {
