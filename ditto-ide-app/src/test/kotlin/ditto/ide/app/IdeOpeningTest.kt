@@ -58,20 +58,31 @@ class IdeOpeningTest {
             // What holds the interface holds it every time; a machine busy elsewhere does so once. Each time a copy of its own,
             // of which nothing is known yet.
             val slowest = ArrayList<Long>()
-            while (slowest.size < 3 && slowest.none { it < 1_000 }) {
+            var edt: Thread? = null
+            javax.swing.SwingUtilities.invokeAndWait { edt = Thread.currentThread() }
+            var on = false
+            var frame = java.util.concurrent.ConcurrentLinkedQueue<Array<StackTraceElement>>()
+            kotlin.concurrent.thread(isDaemon = true) { while (true) { Thread.sleep(2); if (on) frame.add(edt!!.stackTrace) } }
+            while (slowest.size < 8) {
                 window.documents.openDirectory(small.filePath)
                 scene.frames(20)
                 val copy = copies.resolve("opening${slowest.size}")
                 directory.toFile().copyRecursively(copy.toFile())
                 window.documents.openDirectory(copy.toAbsolutePath().normalize().filePath)
                 var longest = 0L
+                var worst = emptyList<Array<StackTraceElement>>()
                 val started = System.nanoTime()
                 while (System.nanoTime() - started < 3_000_000_000L) {
                     val at = System.nanoTime()
+                    frame = java.util.concurrent.ConcurrentLinkedQueue(); on = true
                     scene.render().close()
+                    on = false
+                    if (System.nanoTime() - at > longest) worst = frame.toList()
                     longest = maxOf(longest, System.nanoTime() - at)
                 }
                 slowest += longest / 1_000_000
+                val cpu = java.lang.management.ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean
+                println("BIG ${longest / 1_000_000} ms, machine ${cpu.cpuLoad}, this ${cpu.processCpuLoad}; " + worst.map { it.firstOrNull().toString() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5) + worst.flatMap { st -> st.filter { "ditto" in it.className || "isycat" in it.className }.map { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber }.distinct() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.filter { "CodeScene" !in it.key && "UiThread" !in it.key }.take(14).joinToString("  ") { "${it.value} ${it.key}" })
             }
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-opened-pictures.png")) }
             assertEquals(emptyList(), failures.map { it.toString() }, "nothing failed while it opened")
