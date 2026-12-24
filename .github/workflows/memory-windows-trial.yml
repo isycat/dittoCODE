@@ -1,0 +1,29 @@
+name: Memory trial on Windows
+
+# Only on this branch: what paging through new lines makes the native Windows program hold (EDITOR-67).
+on:
+    push:
+        branches: [ 'rbt/project-thread-u9aeq1' ]
+        paths: [ '.github/memory-windows-trial/**' ]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    memory:
+        strategy: { fail-fast: false, matrix: { which: [ before, after ] } }
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - name: OpenGL
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - name: The programs
+              shell: bash
+              env: { GH_TOKEN: '${{ github.token }}' }
+              run: which=${{ matrix.which }}; gh run download "$(cat .github/memory-windows-trial/$which.txt)" -n ditto-ide-windows -D "$RUNNER_TEMP/$which"; cat "$RUNNER_TEMP/$which/commit.txt"
+            - name: Its pictures
+              shell: powershell
+              run: .github/memory-windows-trial/memory.ps1 "$env:RUNNER_TEMP\${{ matrix.which }}\ditto-ide.exe"
