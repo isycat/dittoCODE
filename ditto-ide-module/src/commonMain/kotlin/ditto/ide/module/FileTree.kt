@@ -145,18 +145,17 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
         }
     }
     val pending = naming
+    val byPath = remember(rows) { rows.associateBy { it.path } }
     val opened = open.toSet()
-    val read = tree.items
-    val items = remember(read, opened, pending) {
-        // As they were read, but while a name is typed or a directory just pressed is being read.
-        if (pending == null && read.opened == opened) read.all else buildList {
+    val items = remember(rows, opened, pending) {
+        buildList {
             // A new name's row goes first in its directory, as IntelliJ's and VS Code's do.
             fun made(at: FilePath, depth: Int) {
                 if (pending != null && pending.renaming == null && pending.dir == at) add(pending.item(depth))
             }
             made(dir, 0)
             rows.forEach { row ->
-                add(row.item(row.directory && row.path in opened))
+                add(row.item(row.path in opened))
                 if (row.directory) made(row.path, row.depth + 1)
             }
         }
@@ -193,12 +192,12 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
                         Modifier.fillMaxSize().padding(horizontal = 4.dp),
                         onOpen = { path, opens -> fold(path as FilePath, opens) },
                         // A second press soon after the first keeps a file's tab (ux-standards W13); a directory's own press has folded it.
-                        onEnter = { path -> tree.byPath[path]?.let { if (!it.directory) workspace.keep(it.path) } },
-                        onPress = { path -> tree.byPath[path]?.let { if (it.directory) fold(it.path, it.path !in open) else workspace.preview(it.path) } },
+                        onEnter = { path -> byPath[path]?.let { if (!it.directory) workspace.keep(it.path) } },
+                        onPress = { path -> byPath[path]?.let { if (it.directory) fold(it.path, it.path !in open) else workspace.preview(it.path) } },
                         onRename = { key, typed -> if (key is Naming) workspace.create(key.dir, typed, key.directory) else workspace.rename(key as FilePath, typed) },
                         onNaming = { next -> if (next != null) rename(next as FilePath) else naming?.let(::done) },
                         naming = pending?.let { it.renaming ?: it },
-                        menu = { key -> tree.byPath[key]?.let(::menu).orEmpty() },
+                        menu = { key -> byPath[key]?.let(::menu).orEmpty() },
                         files = true,
                         lazy = list,
                     )
@@ -239,17 +238,6 @@ internal class TreeRows(private val read: (open: List<FilePath>) -> List<TreeRow
     var shown: List<TreeRow> by mutableStateOf(emptyList())
         private set
 
-    /** The rows [shown], by what each is of. */
-    var byPath: Map<FilePath, TreeRow> = emptyMap()
-        private set
-
-    /** The rows [shown] as the tree draws them. */
-    var items: Items = Items(emptySet(), emptyList())
-        private set
-
-    /** The items of the rows read with the directories [opened]. */
-    class Items(val opened: Set<FilePath>, val all: List<TreeItem<Any>>)
-
     /** What a read is asked for: the directories [open], and what else ([since]) has it read again as it changes. */
     data class Ask(val open: List<FilePath>, val since: List<Any?>)
 
@@ -258,15 +246,8 @@ internal class TreeRows(private val read: (open: List<FilePath>) -> List<TreeRow
      * one more after it. [onRead] runs with each read's rows in place. Rows read as they were change nothing that shows.
      */
     suspend fun follow(ask: () -> Ask, onRead: () -> Unit) = snapshotFlow(ask).conflate().collect { asked ->
-        val (rows, paths, drawn) = withContext(ditto.ide.ioDispatcher) {
-            val rows = read(asked.open)
-            val opened = asked.open.toSet()
-            Triple(rows, rows.associateBy { it.path }, Items(opened, rows.map { it.item(it.directory && it.path in opened) }))
-        }
+        val rows = withContext(ditto.ide.ioDispatcher) { read(asked.open) }
         // Newer asks (a directory opened meanwhile) are read next; these rows are right for what was asked before.
-        byPath = paths
-        // The same rows opened alike are the same items still, and nothing is drawn again.
-        if (rows != shown || drawn.opened != items.opened) items = drawn
         shown = rows
         onRead()
     }
