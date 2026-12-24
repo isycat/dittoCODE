@@ -26,8 +26,10 @@ $before = [Win]::All() | ForEach-Object { $_.Handle }
 Start-Process "$env:RUNNER_TEMP\program\ditto-ide.exe" -ArgumentList "`"$dir\Notes.txt`""
 $main = $null
 for ($i = 0; $i -lt 60 -and -not $main; $i++) { Start-Sleep 1; $main = [Win]::All() | Where-Object { $before -notcontains $_.Handle -and $_.Title -and $_.Class -ne 'ConsoleWindowClass' } | Select-Object -First 1 }
-Start-Sleep 15
+"RESULT first window after $i s: $($main.Class) '$($main.Title)'"
+foreach ($second in 1..15) { Start-Sleep 1; "RESULT second ${second}: $((Get-Process ditto* | ForEach-Object { "$($_.Name) $($_.Id)" }) -join ', '); " + (([Win]::All() | Where-Object { $before -notcontains $_.Handle } | ForEach-Object { "$($_.Class) '$($_.Title)'" }) -join '; ') }
 $main = [Win]::All() | Where-Object { $before -notcontains $_.Handle -and $_.Title } | Select-Object -First 1
+if (-not $main) { "RESULT the window is gone" }
 "windows: " + (([Win]::All() | ForEach-Object { "$($_.Class) '$($_.Title)'" }) -join '; ')
 
 function Picture($name) {
@@ -56,3 +58,5 @@ Picture 'start'
 [System.Windows.Forms.SendKeys]::SendWait('^+s'); Said 'save-as'
 [Win]::SetForegroundWindow($main.Handle) | Out-Null; Start-Sleep 1
 [Win]::Click($main.Handle, 150, 20); Start-Sleep 2; Picture 'menu'; [Win]::Click($main.Handle, 220, 167); Said 'open-directory'
+Get-Process ditto* | ForEach-Object { "RESULT still there: $($_.Name) $($_.Id)" }
+Get-ChildItem "$env:USERPROFILE\.dittocode" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'crash|log' } | ForEach-Object { "RESULT file $($_.FullName) $($_.Length)"; Get-Content $_.FullName -TotalCount 60 | ForEach-Object { "CRASH $_" } }
