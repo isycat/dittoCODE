@@ -62,4 +62,9 @@ jobs:
               if: steps.target.outputs.there
               run: |
                   python3 scripts/page-deploy.py ditto-ide-program/build/web dittocode dittocode-da113
-                  curl -fsS --retry 5 --retry-all-errors https://dittocode-da113.web.app/loads.json | diff - ditto-ide-program/build/web/loads.json
+                  # Hosting can serve the page before for some seconds yet.
+                  for wait in 0 5 10 20 40; do
+                      sleep $wait
+                      if curl -fsS --retry 5 --retry-all-errors https://dittocode-da113.web.app/loads.json | diff - ditto-ide-program/build/web/loads.json; then exit 0; fi
+                  done
+                  exit 1
