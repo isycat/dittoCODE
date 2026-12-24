@@ -46,7 +46,7 @@ foreach ($line in Get-Content "$PSScriptRoot\steps.txt") {
     'move' { [Win]::Move($w[1], $w[2]) }
     'drag' { [Win]::Drag($w[1], $w[2], $w[3], $w[4]) }
     'key' { [System.Windows.Forms.SendKeys]::SendWait($line.Substring(4)) }
-    'shot' { "RESULT $($w[1]): $([Win]::All($main))"; Picture $w[1] }
+    'shot' { "RESULT $($w[1]): $([Win]::All($main)) processes $((Get-Process ditto-ide -ErrorAction SilentlyContinue).Count)"; Picture $w[1] }
     'logoff' {
       "RESULT may it end: $([Win]::Ask($main, 0x11, 0))"; "RESULT it ends: $([Win]::Ask($main, 0x16, 1))"; Start-Sleep 3
       "RESULT processes left: $((Get-Process ditto-ide -ErrorAction SilentlyContinue).Count)"
