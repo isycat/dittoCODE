@@ -235,8 +235,7 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     /** A document with a file writes it itself, as Save and closing its tab ask; whether its file then holds it all. */
     override suspend fun saveAndWait(): com.isycat.editormodule.extension.SaveOutcome = try {
         // Its text as it stood was written: what is typed meanwhile is the next save's.
-        val written = code.documents.saveSoon(document)?.await() ?: !dirty
-        if (!written) notSaved()
+        if (!code.documents.saveAndWait(document)) notSaved()
         else com.isycat.editormodule.extension.SaveOutcome.Saved
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled

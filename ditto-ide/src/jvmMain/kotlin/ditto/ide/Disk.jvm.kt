@@ -10,6 +10,7 @@ import kotlin.io.path.readText
 import toolkit.files.FilePath
 import toolkit.files.filePath
 import toolkit.files.path
+import toolkit.text.loc
 
 actual object Disk {
     actual fun text(file: FilePath): String? = file.path.takeIf { it.isRegularFile() }?.let { runCatching { it.readText() }.getOrNull() }
@@ -103,9 +104,16 @@ actual object Disk {
                 Files.deleteIfExists(temp)
             }
         } catch (failure: java.io.IOException) {
-            throw DiskFailure(failure.message, failure)
+            throw DiskFailure(why(failure), failure)
         }
     }
+
+    /** Why [failure] came, as the system said: Java's message for a refused file is its path alone. */
+    private fun why(failure: java.io.IOException): String = when (failure) {
+        is java.nio.file.AccessDeniedException -> "access is denied".loc
+        is java.nio.file.FileSystemException -> failure.reason ?: failure.message
+        else -> failure.message
+    } ?: failure::class.java.simpleName
 
     /** Whether the person may not write [file], or no one may, as `chmod a-w` says: an administrator may write that too, unasked. */
     private fun readOnly(file: java.nio.file.Path): Boolean = !Files.isWritable(file) ||
