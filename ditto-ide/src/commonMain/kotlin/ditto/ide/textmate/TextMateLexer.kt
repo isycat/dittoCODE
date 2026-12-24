@@ -24,6 +24,9 @@ class TextMateLexer(private val grammar: Grammar, private val maxLineLength: Int
 
     override val start: Any = StateStack.NULL
 
+    // The grammar reads one line at a time, whichever thread asks.
+    override val rereadsApart: Boolean get() = true
+
     override fun line(line: String, state: Any, out: LineTokens): Any {
         if (line.length >= maxLineLength) return state
         val result = grammar.tokenizeLine(line, state as StateStack, TIME_LIMIT)

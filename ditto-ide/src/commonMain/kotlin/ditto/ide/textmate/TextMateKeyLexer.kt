@@ -4,6 +4,8 @@ import ditto.ide.code.DefaultKeys
 import ditto.ide.code.HighlightKey
 import ditto.ide.code.Lexer
 import ditto.ide.code.LineTokens
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 /**
  * A language with no lexer of its own read through its TextMate grammar and coloured by kinds of text, as JetBrains
@@ -13,8 +15,12 @@ import ditto.ide.code.LineTokens
  */
 class TextMateKeyLexer(private val grammar: Grammar, private val maxLineLength: Int = 20_000) : Lexer {
     private val keys = HashMap<String, Int>()
+    private val keysLock = SynchronizedObject()
 
     override val start: Any = StateStack.NULL
+
+    // The grammar reads one line at a time, whichever thread asks.
+    override val rereadsApart: Boolean get() = true
 
     override fun line(line: String, state: Any, out: LineTokens): Any {
         // A line too long to read, or one that took too long, is left plain and keeps the state before it, as VS Code does.
@@ -25,7 +31,7 @@ class TextMateKeyLexer(private val grammar: Grammar, private val maxLineLength: 
         for ((index, token) in tokens.withIndex()) {
             val end = if (index + 1 < tokens.size) tokens[index + 1].first else line.length
             val scopes = token.second?.scopeNames().orEmpty()
-            val key = keys.getOrPut(scopes.joinToString(" ")) { keyFor(trimEmbedded(scopes))?.id ?: -1 }
+            val key = synchronized(keysLock) { keys.getOrPut(scopes.joinToString(" ")) { keyFor(trimEmbedded(scopes))?.id ?: -1 } }
             if (key >= 0) out.add(token.first, end, key)
         }
         return read.state
