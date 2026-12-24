@@ -1,8 +1,9 @@
 click 876 60
 click 667 60
 click 600 300
-click 560 20
-shot search-open
-key {ESC}
-key zz
-shot typed-after-search
+key ^f
+key l
+key a
+key m
+key p
+shot find-typed
