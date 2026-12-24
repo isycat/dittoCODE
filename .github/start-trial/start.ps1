@@ -8,13 +8,15 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
+  static string Class(IntPtr w) { var s = new StringBuilder(200); GetClassName(w, s, 200); return s.ToString(); }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out R r);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int cx, int cy, bool b);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   public struct R { public int L, T, Rt, B; public override string ToString() { return L + "," + T + " to " + Rt + "," + B; } }
-  // The visible window of [process] that is not [other] and is large enough to be one.
-  public static IntPtr Of(uint process, IntPtr other) { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { uint p; GetWindowThreadProcessId(w, out p); R r; if (p == process && w != other && IsWindowVisible(w) && GetWindowRect(w, out r) && r.Rt - r.L > 200 && r.B - r.T > 100) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
+  // The visible window of [process] that is not [other] nor its console and is large enough to be one.
+  public static IntPtr Of(uint process, IntPtr other) { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { uint p; GetWindowThreadProcessId(w, out p); R r; if (p == process && w != other && Class(w) != "ConsoleWindowClass" && IsWindowVisible(w) && GetWindowRect(w, out r) && r.Rt - r.L > 200 && r.B - r.T > 100) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
   public static IntPtr Wait(uint process, IntPtr other, int ms) { var end = DateTime.UtcNow.AddMilliseconds(ms); while (DateTime.UtcNow < end) { var w = Of(process, other); if (w != IntPtr.Zero) return w; System.Threading.Thread.Sleep(2); } return IntPtr.Zero; }
 }
 '@
