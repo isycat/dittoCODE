@@ -12,6 +12,7 @@ import ditto.ide.code.Place
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import toolkit.ui.EditorColors
+import toolkit.ui.EditorTheme
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
@@ -25,7 +26,7 @@ import kotlin.test.fail
  * dittoCODE's own colours ([DittoCodeBrand.colors]) hold on every surface of its window: no colour of the host's base
  * that dittoCODE sets its own for shows anywhere, in the start page, the window with code, its menu, quick search, Find
  * in Files, the save prompt and every Preferences page. The same surfaces drawn in the host's base do show those
- * colours, so a surface that drew no accent at all could not pass it.
+ * colours, so surfaces that drew none of them could not pass it.
  */
 class IdeColoursTest {
     private val directory = Files.createTempDirectory("ditto-ide-colours")
@@ -41,20 +42,20 @@ class IdeColoursTest {
         val own = DittoCodeBrand.colors
         // The host's colours dittoCODE replaces with its own: each must differ, or the test would ask nothing of it.
         val replaced = REPLACED.associateWith { it(base) }.filter { (field, colour) -> field(own) != colour }
-        assertTrue(replaced.size == REPLACED.size, "dittoCODE sets its own for every colour of the accent family")
+        assertTrue(replaced.size == REPLACED.size, "dittoCODE sets its own for every colour of its interface")
         val hostColours = replaced.values.map { it.toArgb() }.toSet()
         val ownColours = replaced.keys.map { it(own).toArgb() }.toSet()
 
         val inOwn = surfaces(own)
         val leftovers = inOwn.mapNotNull { (name, pixels) ->
-            pixels.filterKeys { it in hostColours }.takeIf { it.isNotEmpty() }?.let { "$name: " + it.entries.joinToString { (c, n) -> "#%06X ×%d".format(c and 0xFFFFFF, n) } }
+            pixels.filter { (colour, count) -> colour in hostColours && count >= DRAWN }.takeIf { it.isNotEmpty() }?.let { "$name: " + it.entries.joinToString { (c, n) -> "#%06X ×%d".format(c and 0xFFFFFF, n) } }
         }
         if (leftovers.isNotEmpty()) fail("the host's own colours show where dittoCODE sets its own:\n" + leftovers.joinToString("\n"))
-        assertTrue(inOwn.any { (_, pixels) -> pixels.keys.any { it in ownColours } }, "dittoCODE's own accent shows somewhere")
+        assertTrue(inOwn.any { (_, pixels) -> pixels.keys.any { it in ownColours } }, "dittoCODE's own colours show somewhere")
 
         // The control: drawn in the host's base, the same surfaces show its colours.
         val inBase = surfaces(base)
-        assertTrue(inBase.any { (_, pixels) -> pixels.keys.any { it in hostColours } }, "the surfaces draw the accent family at all")
+        assertTrue(inBase.any { (_, pixels) -> pixels.keys.any { it in hostColours } }, "the surfaces draw these colours at all")
     }
 
     /** Every surface drawn in [colors], each as how many pixels it drew in each colour. */
@@ -101,7 +102,7 @@ class IdeColoursTest {
         // The save prompt, as its dialog (a layer, natively) holds it.
         CodeScene(CodeEditor("", Language.PLAIN), width = 420, height = 150, content = {
             CompositionLocalProvider(toolkit.ui.LocalColors provides colors) {
-                toolkit.appshell.SavePromptBody(listOf("Game.kt"), {}, {}, {}, Modifier.fillMaxSize())
+                EditorTheme { toolkit.appshell.SavePromptBody(listOf("Game.kt"), {}, {}, {}, Modifier.fillMaxSize()) }
             }
         }).use { scene -> take("save-prompt", scene) }
 
@@ -111,7 +112,8 @@ class IdeColoursTest {
             for (page in pages) {
                 CodeScene(CodeEditor("", Language.PLAIN), width = 600, height = 530, content = {
                     CompositionLocalProvider(toolkit.ui.LocalColors provides colors) {
-                        toolkit.appshell.PreferencesContent(pages, page, Modifier.fillMaxSize()) {}
+                        // The theme within the colours, as each window of the host has it: its scrollbars take them.
+                        EditorTheme { toolkit.appshell.PreferencesContent(pages, page, Modifier.fillMaxSize()) {} }
                     }
                 }).use { scene -> take("preferences-${page.id}", scene) }
             }
@@ -131,8 +133,15 @@ class IdeColoursTest {
     }
 
     private companion object {
-        /** The base's accent family, which dittoCODE replaces with its own ([DittoCodeBrand.colors]). */
-        val REPLACED: List<(EditorColors) -> Color> = listOf({ it.accent }, { it.accentStrong }, { it.selection }, { it.focus })
+        /** The base's grounds, lines, text and accents, which dittoCODE replaces with its own ([DittoCodeBrand.colors]). */
+        val REPLACED: List<(EditorColors) -> Color> = listOf(
+            { it.window }, { it.panel }, { it.panelRaised }, { it.header }, { it.field }, { it.fieldHover }, { it.border }, { it.borderStrong },
+            { it.hover }, { it.pressed }, { it.text }, { it.textSecondary }, { it.textMuted }, { it.textDisabled },
+            { it.accent }, { it.accentStrong }, { it.selection }, { it.selectionInactive }, { it.focus },
+        )
+
+        /** Pixels of one colour from which it was drawn, not met by chance where a letter's edge blends into its ground. */
+        const val DRAWN = 10
 
         /** Where the window's menu opens from: its bar's left end. */
         const val MENU_X = 16f
