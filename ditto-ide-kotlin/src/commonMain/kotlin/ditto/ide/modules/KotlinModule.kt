@@ -11,6 +11,7 @@ import ditto.ide.DocumentMarks
 import ditto.ide.KotlinDocumentAnalysis
 import ditto.ide.LanguageModule
 import ditto.ide.code.CodeFormat
+import ditto.ide.code.CodeMark
 import ditto.ide.code.FormatterNames
 import ditto.ide.code.Language
 import ditto.ide.code.jvmFormatter
@@ -31,7 +32,7 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
     // A dialect's file (an embedding program's Kotlin) is named by its own language, and read as Kotlin.
     override fun nameIn(language: Language, fileName: String): String =
         KotlinDocumentAnalysis.dialectName(fileName)
-            ?: if (fileName.substringAfterLast('.', "").equals("kotl", ignoreCase = true)) "kotl" else language.displayName
+            ?: if (isKotl(fileName)) "kotl" else language.displayName
 
     // kotl runs in this process; Kotlin itself does not run here.
     override fun runner(language: Language, name: String): ditto.ide.CodeRunner? = if (name == "kotl") ditto.ide.code.kotlin.KotlRunner else null
@@ -44,10 +45,21 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
     }
 
     /**
-     * What this process says itself of a file named [name], where Kotlin's compiler runs nowhere: kotl's analyser; null for
-     * a program's dialect, whose own library that doesn't know, so it would mark sound code as wrong.
+     * What this process says itself of a file named [name], where Kotlin's compiler runs nowhere: kotl's analyser, whose
+     * mistakes are a kotl script's alone. It reads less than Kotlin (no imports, for one), so of a Kotlin file it says
+     * only offers and signatures; and nothing (null) of a program's dialect, whose own library it doesn't know.
      */
-    internal fun localIntelligence(name: String): KotlIntelligence? = if (KotlinDialectFiles.of(name) != null) null else KotlIntelligence(name)
+    internal fun localIntelligence(name: String): CodeIntelligence? = when {
+        KotlinDialectFiles.of(name) != null -> null
+        isKotl(name) -> KotlIntelligence(name)
+        else -> WithoutProblems(KotlIntelligence(name))
+    }
+
+    private class WithoutProblems(private val analyser: CodeIntelligence) : CodeIntelligence by analyser {
+        override fun diagnose(text: String): List<CodeMark> = emptyList()
+    }
+
+    private fun isKotl(name: String) = name.substringAfterLast('.', "").equals("kotl", ignoreCase = true)
 }
 
 class KotlinModules : ditto.ide.LanguageModules {

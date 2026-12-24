@@ -47,6 +47,18 @@ class KotlinDialectFilesTest {
     }
 
     @Test
+    fun kotlsAnalyserFindsNoMistakesInKotlinFiles() {
+        val kotlin = "package game\n\nimport moonlit.api.Asset\n\nclass Tour(val asset: Asset)\n"
+        assertTrue(assertNotNull(KotlinModule.localIntelligence("tour.kotl")).diagnose(kotlin).isNotEmpty(), "no Kotlin it can read")
+        for (name in listOf("Tour.kt", "build.gradle.kts", "Untitled-1")) {
+            val local = assertNotNull(KotlinModule.localIntelligence(name))
+            assertEquals(emptyList(), local.diagnose(kotlin), name)
+            assertTrue(local.complete("pr", 0, 2).any { it.text == "println" }, name)
+        }
+        assertTrue(assertNotNull(KotlinModule.localIntelligence("a.KOTL")).diagnose("val x = unknownSymbol + 1").isNotEmpty())
+    }
+
+    @Test
     fun anExtensionHasNoDot() {
         assertFailsWith<IllegalArgumentException> { KotlinDialectFiles("Ink", ".ink") }
         assertFailsWith<IllegalArgumentException> { KotlinDialectFiles("Ink") }
