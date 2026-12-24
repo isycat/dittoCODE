@@ -14,6 +14,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int cx, int cy, bool b);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr a, IntPtr b);
   public struct R { public int L, T, Rt, B; public override string ToString() { return L + "," + T + " to " + Rt + "," + B; } }
   // The visible window of [process] that is not [other] nor its console and is large enough to be one.
   public static IntPtr Of(uint process, IntPtr other) { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { uint p; GetWindowThreadProcessId(w, out p); R r; if (p == process && w != other && Class(w) != "ConsoleWindowClass" && IsWindowVisible(w) && GetWindowRect(w, out r) && r.Rt - r.L > 200 && r.B - r.T > 100) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
@@ -45,7 +46,11 @@ function Once($which, $count) {
     "RESULT $which ${count}: window after $shown ms, Preferences after $opened ms; window $m, Preferences $d; middles apart $((($d.L + $d.Rt) - ($m.L + $m.Rt)) / 2), $((($d.T + $d.B) - ($m.T + $m.B)) / 2)"
     if ($count -eq 5) { Picture "$which-$count" }
   }
-  Stop-Process -Id $process.Id -Force; Start-Sleep 1
+  # Closed as by its own buttons: one that is killed says so at the next start.
+  if ($dialog -ne [IntPtr]::Zero) { [Win]::PostMessage($dialog, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; Start-Sleep 1 }
+  [Win]::PostMessage($main, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+  if (-not $process.WaitForExit(10000)) { "RESULT $which ${count}: did not close"; Picture "$which-$count-open"; Stop-Process -Id $process.Id -Force }
+  Start-Sleep 1
 }
 "screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
 foreach ($count in 0..5) { Once 'before' $count; Once 'after' $count }
