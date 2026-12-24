@@ -1,4 +1,4 @@
-# Starts the two programs in turn, five times each after one start apart: when each shows its window, when Preferences shows
+# Starts the two programs in turn, six times each after one start apart: when each shows its window, when Preferences shows
 # after its key, and how far its middle is from the middle of the window it opens from.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
@@ -10,7 +10,8 @@ public static class Win {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
-  public static string All() { var all = new StringBuilder(); EnumWindows((w, l) => { if (Class(w).StartsWith("Compose") || Class(w).StartsWith("#")) { var t = new StringBuilder(200); GetWindowText(w, t, 200); R r; GetWindowRect(w, out r); all.Append(Class(w) + " '" + t + "' " + (IsWindowVisible(w) ? "seen " : "hidden ") + r + "; "); } return true; }, IntPtr.Zero); return all.ToString(); }
+  public static string All(uint process) { var all = new StringBuilder(); EnumWindows((w, l) => { uint p; GetWindowThreadProcessId(w, out p); if (p == process) { var t = new StringBuilder(200); GetWindowText(w, t, 200); R r; GetWindowRect(w, out r); all.Append(Class(w) + " '" + t + "' " + (IsWindowVisible(w) ? "seen " : "hidden ") + r + "; "); } return true; }, IntPtr.Zero); return all.ToString(); }
+  public static uint Process(IntPtr w) { uint p; GetWindowThreadProcessId(w, out p); return p; }
   static string Class(IntPtr w) { var s = new StringBuilder(200); GetClassName(w, s, 200); return s.ToString(); }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out R r);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int cx, int cy, bool b);
@@ -18,8 +19,8 @@ public static class Win {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr a, IntPtr b);
   public struct R { public int L, T, Rt, B; public override string ToString() { return L + "," + T + " to " + Rt + "," + B; } }
-  // The visible window of Compose's, the programs' alone here, that is not [other] and is large enough to be one.
-  public static IntPtr Of(IntPtr other) { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { R r; if (w != other && Class(w) == "ComposeNativeWindow" && IsWindowVisible(w) && GetWindowRect(w, out r) && r.Rt - r.L > 200 && r.B - r.T > 100) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
+  // The program's own window (Compose's class, no other program here has it), or with [other] that, one more of its process; large enough to be one.
+  public static IntPtr Of(IntPtr other) { IntPtr f = IntPtr.Zero; EnumWindows((w, l) => { R r; if ((other == IntPtr.Zero ? Class(w) == "ComposeNativeWindow" : w != other && Process(w) == Process(other) && !Class(w).Contains("ConsoleWindow")) && IsWindowVisible(w) && GetWindowRect(w, out r) && r.Rt - r.L > 200 && r.B - r.T > 100) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
   public static IntPtr Wait(IntPtr other, int ms) { var end = DateTime.UtcNow.AddMilliseconds(ms); while (DateTime.UtcNow < end) { var w = Of(other); if (w != IntPtr.Zero) return w; System.Threading.Thread.Sleep(2); } return IntPtr.Zero; }
 }
 '@
@@ -35,7 +36,6 @@ function Once($which, $count) {
   Start-Process "$env:RUNNER_TEMP\$which\ditto-ide.exe" -ArgumentList "`"$dir\Notes.txt`""
   $main = [Win]::Wait([IntPtr]::Zero, 60000); $shown = $watch.ElapsedMilliseconds
   if ($main -eq [IntPtr]::Zero) { "RESULT $which ${count}: no window; processes: $((Get-Process ditto* | ForEach-Object { $_.Name }) -join ', ')"; Picture "$which-$count"; return }
-  "RESULT $which ${count}: at first $([Win]::All())"
   Start-Sleep 5
   [Win]::MoveWindow($main, 0, 0, 900, 700, $true) | Out-Null; Start-Sleep 1
   [Win]::SetForegroundWindow($main) | Out-Null; Start-Sleep 1
@@ -43,11 +43,11 @@ function Once($which, $count) {
   $watch.Restart(); [System.Windows.Forms.SendKeys]::SendWait('^,')
   $dialog = [Win]::Wait($main, 8000); $opened = $watch.ElapsedMilliseconds
   $m = New-Object Win+R; $d = New-Object Win+R; [Win]::GetWindowRect($main, [ref]$m) | Out-Null
-  if ($dialog -eq [IntPtr]::Zero) { "RESULT $which ${count}: window after $shown ms; no Preferences (in front: $front): $([Win]::All())"; Picture "$which-$count" }
+  if ($dialog -eq [IntPtr]::Zero) { "RESULT $which ${count}: window after $shown ms; no Preferences (in front: $front): $([Win]::All([Win]::Process($main)))"; Picture "$which-$count" }
   else {
     Start-Sleep 1; [Win]::GetWindowRect($dialog, [ref]$d) | Out-Null
     "RESULT $which ${count}: window after $shown ms, Preferences after $opened ms; window $m, Preferences $d; middles apart $((($d.L + $d.Rt) - ($m.L + $m.Rt)) / 2), $((($d.T + $d.B) - ($m.T + $m.B)) / 2)"
-    if ($count -eq 1) { Picture "$which-$count" }
+    if ($count -eq 6) { Picture "$which-$count" }
   }
   # Closed as by its own buttons: one that is killed says so at the next start.
   if ($dialog -ne [IntPtr]::Zero) { [Win]::PostMessage($dialog, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; Start-Sleep 1 }
@@ -57,4 +57,4 @@ function Once($which, $count) {
   Start-Sleep 3
 }
 "screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
-foreach ($count in 0..1) { Once 'before' $count; Once 'after' $count }
+foreach ($count in 0..6) { Once 'before' $count; Once 'after' $count }
