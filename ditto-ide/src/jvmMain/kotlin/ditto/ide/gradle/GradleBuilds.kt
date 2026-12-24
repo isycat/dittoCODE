@@ -247,6 +247,7 @@ object GradleBuilds {
     }
 
     init {
+        ditto.ide.HeapRest.start()
         executor.scheduleWithFixedDelay(::checkAll, CHECK_SECONDS, CHECK_SECONDS, TimeUnit.SECONDS)
     }
 

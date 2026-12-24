@@ -1,0 +1,67 @@
+package ditto.ide
+
+import java.lang.management.ManagementFactory
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.deleteIfExists
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The heap given back once the work that filled it is done ([HeapRest]), each case in a JVM of its own, with the options it is started with. */
+class HeapRestTest {
+    @Test
+    fun theHeapIsGivenBackOnceTheWorkIsDone() {
+        val said = run("-Xmx1g", "-XX:InitialHeapSize=512m", "-XX:MinHeapSize=16m", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30")
+        assertEquals("given back, then left alone", said)
+    }
+
+    @Test
+    fun aHostsOwnJvmIsLeftAsItIs() = assertEquals("not followed", run("-Xmx1g", "-XX:+UseG1GC"))
+
+    private fun run(vararg options: String): String {
+        val arguments = Files.createTempFile("heap-rest", ".args")
+        val output = Files.createTempFile("heap-rest", ".txt")
+        try {
+            // In a file: the class path is longer than a command line may be on Windows.
+            Files.writeString(arguments, "-cp\n\"" + System.getProperty("java.class.path").replace("\\", "\\\\") + "\"\n")
+            val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+            val program = ProcessBuilder(listOf(java) + options + "@$arguments" + HeapRestProgram::class.java.name)
+                .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(output.toFile()).start()
+            assertTrue(program.waitFor(120, TimeUnit.SECONDS).also { if (!it) program.destroyForcibly() }, "the program ended")
+            return Files.readString(output).trim()
+        } finally {
+            arguments.deleteIfExists()
+            output.deleteIfExists()
+        }
+    }
+}
+
+/** Fills most of its heap, lets go of all but a little, and says what became of the heap. */
+internal object HeapRestProgram {
+    @JvmStatic
+    fun main(arguments: Array<String>) {
+        HeapRest.start()
+        // Small objects, as an analysis makes, so regions are left partly in use.
+        val kept = ArrayList<ByteArray>()
+        run {
+            val all = List(6_000_000) { ByteArray(80) }
+            for (i in all.indices step 100) kept += all[i]
+        }
+        val filled = Runtime.getRuntime().totalMemory()
+        val end = System.nanoTime() + 60_000_000_000L
+        if (Thread.getAllStackTraces().keys.none { it.name == "ditto heap rest" }) return println("not followed")
+        fun collections() = ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionCount }
+        // Small, and no longer collected: for longer than the options' own interval.
+        var seen = collections()
+        var since = System.nanoTime()
+        while (Runtime.getRuntime().totalMemory() > filled / 4 || System.nanoTime() - since < 7_000_000_000L) {
+            if (System.nanoTime() > end) return println("after a minute ${Runtime.getRuntime().totalMemory() shr 20} MB of ${filled shr 20}, last collected ${(System.nanoTime() - since) / 1_000_000} ms ago")
+            Thread.sleep(100)
+            collections().let { if (it != seen) { seen = it; since = System.nanoTime() } }
+        }
+        check(kept.size == 60_000)
+        println("given back, then left alone")
+    }
+}

@@ -355,6 +355,7 @@ object KotlinColouring {
 
     init {
         ditto.ide.gradle.GradleBuilds.analysing = { colourings.get() > 0 }
+        ditto.ide.HeapRest.start()
         ditto.ide.GivenSources.listen { ditto.ide.gradle.GradleBuilds.changed() }
     }
 
