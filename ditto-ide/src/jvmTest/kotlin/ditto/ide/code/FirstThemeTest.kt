@@ -1,5 +1,7 @@
 package ditto.ide.code
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -38,6 +40,27 @@ class FirstThemeTest {
         assertFalse(editor.standingIn)
         assertFalse(plain(editor, theme))
         editor.close()
+    }
+
+    @Test
+    fun aViewShowingTheFileIsToldOfALanguageSetOnItSoItAsksForItsColours() {
+        val theme = VsCodeThemes.theme(VsCodeThemes.githubDark(), name = "GitHub Dark Default", source = "test")
+        val editor = CodeEditor("a: 1 # one\n", Language.PLAIN)
+        editor.colourFor(theme)
+        var told = false
+        val view = SnapshotStateObserver { it() }
+        view.start()
+        try {
+            view.observeReads(Unit, { told = true }) { editor.colourFor(theme) }
+            editor.language = Language.forFile("a.yaml")
+            assertTrue(editor.standingIn)
+            Snapshot.sendApplyNotifications()
+            assertTrue(told, "nothing had the view ask again: the text would stay plain")
+        } finally {
+            view.stop()
+            view.clear()
+            editor.close()
+        }
     }
 
     @Test

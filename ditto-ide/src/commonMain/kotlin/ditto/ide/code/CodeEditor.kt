@@ -113,9 +113,10 @@ class CodeEditor(text: String, language: Language, val readOnly: Boolean = false
 
     /**
      * Whether the text shows plain while the lexer that colours it is made ready off the interface's thread, as a
-     * TextMate grammar is the first time; it is looked for again as each is made ready.
+     * TextMate grammar is the first time; it is looked for again as each is made ready. Compose state, so a view that
+     * shows the text in its colours asks for the new ones once a language whose lexer is not ready is set.
      */
-    var standingIn = false
+    var standingIn by mutableStateOf(false)
         private set
 
     /** The lexer that colours the text: the language's own unless one is given, as a VS Code theme's grammar is. */
