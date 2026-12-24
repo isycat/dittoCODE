@@ -3,15 +3,12 @@ click 667 60
 shot start
 click 158 20
 shot menu
-click 200 394
+click 200 420
 shot view
 key {ESC}
 key {ESC}
 right 100 300
 shot panel-menu
-key {ESC}
-right 215 20
-shot tab-menu
 key {ESC}
 click 80 100
 shot second-tab
