@@ -329,6 +329,8 @@ object GradleBuilds {
             build.putOffAt = null
             return
         }
+        // Looked at before, and other files now.
+        if (model != null && !force) GradleSync.edited = true
         if (model != null && putOff(build)) return
         build.putOffAt = null
         sync(build)

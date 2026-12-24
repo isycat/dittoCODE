@@ -37,12 +37,12 @@ internal object GradleSync {
      * The arguments that keep a run in a daemon no terminal's or other program's build is given, and that is given none
      * of theirs: Gradle hands an idle daemon to any build that asks for one like it, whoever started it, and stopping it
      * then stops their build. A daemon of low priority is unlike the ones they ask for, and leaves the processor to the
-     * person at work. Left idle, by a program that was killed too, it ends after [IDLE_MINUTES], not Gradle's three
-     * hours, unless the build of [root] says how long itself.
+     * person at work. Left idle, by a program that was killed too, it ends after [EDITED_IDLE_MINUTES], not Gradle's three
+     * hours (while the program runs, [freeIdle] stops it sooner), unless the build of [root] says how long itself.
      */
     private fun ownDaemon(root: Path): List<String> =
         listOf("-Dorg.gradle.priority=low") +
-            (if (propertyOf(root, IDLE_PROPERTY) != null) emptyList() else listOf("-D$IDLE_PROPERTY=${IDLE_MINUTES * 60_000}")) +
+            (if (propertyOf(root, IDLE_PROPERTY) != null) emptyList() else listOf("-D$IDLE_PROPERTY=${EDITED_IDLE_MINUTES * 60_000}")) +
             givingBack(propertyOf(root, JVM_ARGUMENTS_PROPERTY))
 
     /**
@@ -58,11 +58,19 @@ internal object GradleSync {
 
     private const val JVM_ARGUMENTS_PROPERTY = "org.gradle.jvmargs"
 
-    private const val IDLE_MINUTES = 3
+    /** How long a daemon waits for another run: an idle one holds hundreds of megabytes, and most projects are read once as they open. */
+    private const val IDLE_MINUTES = 1
 
-    /** How long a daemon of [root] lives idle, in milliseconds: as the build or the person says, else [IDLE_MINUTES]. */
-    private fun idleMillis(root: Path): Long =
-        propertyOf(root, IDLE_PROPERTY)?.trim()?.toLongOrNull() ?: (IDLE_MINUTES * 60_000L)
+    /** The same once a build was [edited]: the next change is likely near, and a daemon started for it takes half a minute more. */
+    private const val EDITED_IDLE_MINUTES = 10
+
+    /** Whether a build's files changed since it was opened. */
+    @Volatile
+    var edited = false
+
+    /** How long a daemon of [root] is left idle, in milliseconds: as the build or the person says, else [IDLE_MINUTES], or [EDITED_IDLE_MINUTES]. */
+    internal fun idleMillis(root: Path): Long =
+        propertyOf(root, IDLE_PROPERTY)?.trim()?.toLongOrNull() ?: ((if (edited) EDITED_IDLE_MINUTES else IDLE_MINUTES) * 60_000L)
 
     private const val IDLE_PROPERTY = "org.gradle.daemon.idletimeout"
 

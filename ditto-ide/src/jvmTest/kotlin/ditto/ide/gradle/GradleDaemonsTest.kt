@@ -118,6 +118,22 @@ class GradleDaemonsTest {
         until("it stopped") { !again.isAlive }
     }
 
+    /** A daemon waits a minute for the next read, ten once a build was edited, and as long as a build itself says. */
+    @Test
+    fun theDaemonWaitsLongerOnceABuildIsEdited() {
+        val root = dir.resolve("plain").createDirectories()
+        val edited = GradleSync.edited
+        try {
+            GradleSync.edited = false
+            assertEquals(60_000, GradleSync.idleMillis(root))
+            GradleSync.edited = true
+            assertEquals(600_000, GradleSync.idleMillis(root))
+            assertEquals(120_000, GradleSync.idleMillis(build()))
+        } finally {
+            GradleSync.edited = edited
+        }
+    }
+
     /**
      * The reads' daemon gives its heap back as it waits, with the heap its build asks for, and the build's own arguments
      * come last, so they win; one that names none keeps Gradle's own.
