@@ -16,7 +16,6 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -28,7 +27,6 @@ import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinAnalyses
 import toolkit.text.loc
-import toolkit.ui.EditorPopup
 
 /**
  * Extract function for Kotlin, as IntelliJ's Ctrl+Alt+M ([KotlinExtractFunction]): with nothing selected, the
@@ -268,7 +266,7 @@ class KotlinExtractFunctionUi(
         val at = starts.lastOrNull() ?: return
         val under = layout.caretRect(at)
         if (under.bottom < 0f || under.top > layout.visibleHeight) return
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
+        PopupAt(layout, at) {
             ChoiceList(null, now.suggestions, now.chosen, onHover = {}, onPick = ::choose)
         }
     }
