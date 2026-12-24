@@ -1,6 +1,5 @@
 package ditto.ide
 
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import ditto.ide.code.CodeFormat
@@ -100,9 +99,9 @@ abstract class LanguageModule(vararg languages: Language) {
     @Composable
     open fun Floating(document: CodeDocument) {}
 
-    /** What the bar over [document] shows at its right end, after its views' tools (a table's separator). */
+    /** What the status line shows of [document], before its encoding (a table's separator). */
     @Composable
-    open fun RowScope.BarEnd(document: CodeDocument) {}
+    open fun StatusEnd(document: CodeDocument) {}
 
     /** What the status bar calls [language] in a file named [fileName]: a dialect's own name where the file is one. */
     open fun nameIn(language: Language, fileName: String): String = language.displayName

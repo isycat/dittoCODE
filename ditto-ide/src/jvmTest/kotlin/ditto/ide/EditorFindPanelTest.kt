@@ -1,6 +1,6 @@
 package ditto.ide
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.runBlocking
@@ -19,8 +19,8 @@ import java.nio.file.Path
 import org.junit.jupiter.api.Test
 import kotlin.test.assertTrue
 
-/** The find bar drawn over the code with its matches, under a JetBrains scheme and a VS Code theme. */
-class FindBarTest {
+/** The find panel drawn over the code with its matches, under a JetBrains scheme and a VS Code theme. */
+class EditorFindPanelTest {
     private val themes = Path.of(System.getProperty("user.dir")).resolve("src/jvmTest/resources/themes")
 
     @Test
@@ -34,9 +34,9 @@ class FindBarTest {
             val editor = CodeEditor(text, Language.forFile("x.kt"))
             val find = FindState(editor)
             CodeScene(editor, theme, width = 1100, height = 520, content = { focus ->
-                Column(Modifier.fillMaxSize()) {
-                    FindBar(find, editor) { focus.requestFocus() }
-                    CodeView(editor, theme, Modifier.weight(1f), focusRequester = focus)
+                Box(Modifier.fillMaxSize()) {
+                    CodeView(editor, theme, Modifier.fillMaxSize(), focusRequester = focus)
+                    EditorFindPanel(find, editor) { focus.requestFocus() }
                 }
             }).use { scene ->
                 editor.selectOne(Place(18, 0))
@@ -50,7 +50,7 @@ class FindBarTest {
                 image = scene.render()
                 assertTrue(find.found.size > 10, "matches of 'selection': ${find.found.size}")
                 assertTrue(find.current >= 0)
-                CodeScene.captures?.let { scene.save(image, it.resolve("find-bar-$name.png")) }
+                CodeScene.captures?.let { scene.save(image, it.resolve("find-panel-$name.png")) }
             }
         }
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -20,9 +21,14 @@ import com.isycat.editormodule.host.HostExtensions
 import com.isycat.editormodule.host.HostPlatform
 import ditto.ide.Disk
 import ditto.ide.DiskFailure
+import ditto.ide.ProjectFindContent
+import ditto.ide.ProjectFindState
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Language
+import ditto.ide.code.Place
+import ditto.ide.code.TableSort
 import ditto.ide.code.Themes
+import ditto.ide.csv.CsvModule
 import ditto.ide.module.FilesPanel
 import ditto.ide.module.IdeModule
 import ditto.ide.module.IdeTab
@@ -49,7 +55,7 @@ import kotlin.time.TimeSource
 
 /**
  * dittoCODE's views drawn on the CPU at a set size, by the JVM program's code and by the native program's: the start page,
- * the files, a file of each kind, pictures, each view of a Markdown file, and the Preferences pages. The pictures go to the build's
+ * the files, a file of each kind, pictures, each view of a Markdown file, what floats over them, and the Preferences pages. The pictures go to the build's
  * `pictures/<target>/`, and `:ditto-ide-program:nativePictures` checks that the two are the same pixels. Kotlin's and Rust's
  * colours that come from their analysis are not in them: it runs beside the program, on both (KotlinAnalysesBridgeTest).
  */
@@ -113,9 +119,7 @@ class ViewPicturesTest {
         for ((name, bytes) in PICTURES) runBlocking { systemFiles.write(dir.resolve(name), bytes) }
         onInterface { host.openDirectory(dir) }
         for (name in FILES.keys) {
-            onInterface { host.preview(dir.resolve(name)) }
-            until("$name opened") { host.front?.title == name.substringAfterLast('/') }
-            val tab = host.front as IdeTab
+            val tab = opened(name)
             val modes = tab.document.modes
             if (modes == null) picture(tab.title) { tab.Content(Modifier.fillMaxSize()) }
             else modes.order.forEachIndexed { index, mode ->
@@ -129,10 +133,43 @@ class ViewPicturesTest {
             val tab = host.front!!
             picture(tab.title) { tab.Content(Modifier.fillMaxSize()) }
         }
+        // What floats over them: find in a file, find in every file, and a table's filters and its find.
+        val code = opened("src/Tree.java")
+        onInterface { code.document.editor.selectOne(Place(4, 16), Place(4, 21)) }
+        picture("find") {
+            code.Content(Modifier.fillMaxSize())
+            LaunchedEffect(Unit) { code.document.commands.find!!(true) }
+        }
+        val everywhere = ProjectFindState({ dir }, { emptyMap() }, { null })
+        onInterface { everywhere.open("oak") }
+        runBlocking { everywhere.search() }
+        // Out of its popup, which would keep the keyboard, whose caret blinks.
+        picture("find-in-files", width = 480) { ProjectFindContent(everywhere) }
+        val sheet = opened("data/trees.csv")
+        val table = CsvModule.table(sheet.document)!!
+        onInterface {
+            sheet.document.modes!!.run { choose(order.first()) }
+            table.sort = listOf(TableSort(1, descending = true))
+            table.filters[1] = ">=5"
+            table.filtering = true
+        }
+        picture("table-filter") { sheet.Content(Modifier.fillMaxSize()) }
+        onInterface {
+            table.showFind(true, replace = true)
+            table.find = table.find.copy(text = "oak")
+        }
+        picture("table-find") { sheet.Content(Modifier.fillMaxSize()) }
         val place = object : PanelPlace {
             override val documents: DocumentContext get() = host.documentContext
         }
         picture("files", width = 480) { FilesPanel.Content(place, Modifier.fillMaxSize()) }
+    }
+
+    /** The tab of the file [name], brought to the front. */
+    private fun opened(name: String): IdeTab {
+        onInterface { host.preview(dir.resolve(name)) }
+        until("$name opened") { host.front?.title == name.substringAfterLast('/') }
+        return host.front as IdeTab
     }
 
     private fun until(what: String, done: () -> Boolean) {

@@ -21,7 +21,6 @@ What ditto-ide carries in its own resources has its notice beside it:
   ditto-fonts/*.ttf           in a native program and a page, and on the JVM in com.isycat.compose:compose-lib-ditto's jar: Roboto Flex,
                               JetBrains Mono and Source Code Pro (SIL Open Font License 1.1; licences beside them)
   icons/*Bulb*.svg            IntelliJ IDEA's light bulbs (Apache 2.0; see below)
-  icons/find/*.svg            IntelliJ IDEA's find bar icons (Apache 2.0; see below)
   textmate/onig.LICENSE.txt   Oniguruma as vscode-oniguruma builds it (MIT, Copyright (c) Microsoft Corporation;
                               Oniguruma's own licence in onig.NOTICES.txt)
 
@@ -82,8 +81,7 @@ NOTICE file, which applies to it and to the colour schemes in schemes/, reads:
 ---------------------------------------------------------
 IntelliJ IDEA's Kotlin plugin and platform (intellij-community, tag idea/253.30387.90), parts ported to
 ditto.ide.code.kotlin (the element under the caret, exits, the Alt+Enter intentions), the platform's light bulb
-icons in icons/ (platform/icons/src/expui/codeInsight) and its find bar's icons in icons/find (platform/icons/src/expui
-inline, general and actions) - Apache License 2.0
+icons in icons/ (platform/icons/src/expui/codeInsight) - Apache License 2.0
 
 Copyright 2000-2025 JetBrains s.r.o. and contributors
 

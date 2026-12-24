@@ -30,9 +30,10 @@ Looks and UX:
 1. A sticky header row and a row-number column, as Excel and IntelliJ; a header detected from the first row, and
    switchable.
 2. Columns sized to their content from a sample, resized by dragging a header edge, fitted by double-clicking it.
-   Numbers right-aligned. The theme's colours, the IDE's code font.
+   Numbers right-aligned, their names too. The theme's colours, in the interface's letters at the code's size; what
+   filters a column is said under its name.
 3. Sort from the header: click cycles ascending, descending, as written; numbers sort as numbers, text naturally.
-4. Filter: a filter row with one field per column (contains; `=`, `!=`, `>`, `<`, `>=`, `<=` for numbers and exact
+4. Filter: a panel floating at the table's right with one field per column (contains; `=`, `!=`, `>`, `<`, `>=`, `<=` for numbers and exact
    values), and Find (Ctrl+F) over every cell with the code editor's options (match case, whole word, regex), its
    count, next and previous, and "only rows that match".
 5. Editing: typing, F2, Enter or a double click edits a cell; Enter or Tab commits, Esc cancels. The source is
@@ -40,9 +41,11 @@ Looks and UX:
    edit, shared with the source view. Delete clears the selected cells; Ctrl+C copies them as TSV, Ctrl+V pastes a
    block.
 6. Keyboard as a spreadsheet: arrows, Tab, Home/End, Ctrl+Home/End, Page Up/Down, Shift to extend.
-7. Table and Source switch from the document's bar (as Markdown's Source/Live/Preview), keeping the place: the cell
+7. Table and Source switch from the switch floating at the top right (as Markdown's Source/Live/Preview), keeping the place: the cell
    the caret is in, and the caret at the cell.
-8. The selection's count, and sum and average where it holds numbers, at the foot, as Excel.
+8. The selection's count, and sum and average where it holds numbers, over the foot, as Excel, beside what sorts and
+   filters the rows, each with a cross that ends it. The table's tools float under them; how its values are separated is
+   in the status line.
 9. RFC 4180 throughout: quoted fields, doubled quotes, line breaks inside quotes, ragged rows shown as they are.
 
 10. Sort by several columns: Shift+click on a column's sort arrow adds it after those sorted by (or turns it, or takes
@@ -89,19 +92,19 @@ What "good" means here:
    record, the filtered ones too, in the sort's order), "Delete the rows filtered out" (the file keeps the rows that
    show, in its own order), and both at once. The header stays first. After writing, the view shows the file as it now
    is, with nothing left to filter or sort. Under 2 s for 1 M rows, off the UI thread.
-3. Typed filters, in the filter row as now (no new chrome): plain text contains; `=`, `!=`, `>`, `<`, `>=`, `<=`;
+3. Typed filters, in the filter panel, each filtering as it is typed: plain text contains; `=`, `!=`, `>`, `<`, `>=`, `<=`;
    `!text` does not contain; `^text` begins with, `text$` ends with; `*` and `?` wildcards over the whole value;
    `/regex/`; `a..b` between (numbers where both are, else text); `=` alone empty, `!=` alone not empty; conditions
-   joined by `&` (and) and `|` (or, binding looser), quotes for a literal. A bad one says why in the field's tip, and
+   joined by `&` (and) and `|` (or, binding looser), quotes for a literal. A bad one says why under the field, and
    filters nothing.
-4. Value filters as Excel's: from a column's header (right-click, or the funnel shown on a filtered or hovered column),
+4. Value filters as Excel's: from a column's header (right-click, the funnel shown under the pointer, or what filters it under its name),
    a list of its distinct values with their counts in the rows the other columns' filters let through, searchable,
    with Select all and Clear; the list of 100 k distinct values opens in under 0.5 s and scrolls at frame rate.
 5. Quick filters from a cell's right-click: show only rows with this value, hide rows with this value; and Clear the
    column's filter, Clear every filter.
-6. A filtered column's header shows a funnel in the accent colour, as a sorted one shows its arrow; the status line
+6. A filtered column's header says by what in the accent colour, as a sorted one shows its arrow; the status line
    says "N of M rows".
-7. Search: Find (Ctrl+F) as now; the value list searchable; the filter row's text kept per column while the table is
+7. Search: Find (Ctrl+F) as now; the value list searchable; the filters' text kept per column while the table is
    open, put back on undoing a write.
 8. Speed: filtering 1 M rows by a compound condition under 1 s off the UI thread, typing in a filter never holding a
    frame; no change to scrolling, opening or editing times measured for IDE-36.

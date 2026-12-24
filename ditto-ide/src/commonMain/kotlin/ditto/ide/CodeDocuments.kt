@@ -1346,16 +1346,8 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         }
         val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request)
         CompositionLocalProvider(LocalCodePanel provides panel) {
-            // The tools of a view and of its document that have no place over it yet: no height where there are none.
-            if (modes != null) Row(Modifier.fillMaxWidth().background(Theme.colors.window).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                modes.shownView?.run { Tools() }
-                module?.run { BarEnd(document) }
-            }
             val switching = rememberResting()
             val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
-            if (searchable && (modes == null || modes.sourceShown)) FindBar(find, editor) { focus.requestFocus() }
-            ProjectFindPopup(documents.projectFind)
-            FindUsagesPopup(documents.usages)
             documents.symbols?.let { GoToSymbolPopup(it) }
             FileStructurePopup(documents.structure)
             val source: @Composable (Modifier) -> Unit = { sourceModifier -> Box(sourceModifier) {
@@ -1372,12 +1364,19 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     onContextMenu = spellMenu::request,
                 ) { layout -> analysis?.Popups(layout) }
                 // Beside a preview it stays with the source.
-                switch(Modifier.align(Alignment.TopEnd))
+                if (!find.visible) switch(Modifier.align(Alignment.TopEnd))
+                EditorFindPanel(find, editor) { focus.requestFocus() }
             } }
-            if (modes == null) source(Modifier.weight(1f)) else Box(Modifier.weight(1f)) {
-                DocumentModeContent(modes, Modifier.fillMaxSize(), source)
-                if (!modes.sourceShown) switch(Modifier.align(Alignment.TopEnd))
-                module?.let { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { it.Floating(document) } }
+            Box(Modifier.weight(1f)) {
+                if (modes == null) source(Modifier.fillMaxSize()) else {
+                    DocumentModeContent(modes, Modifier.fillMaxSize(), source)
+                    val view = modes.shownView as? CodeDocumentView
+                    if (!modes.sourceShown && view?.coversSwitch != true) switch(Modifier.align(Alignment.TopEnd))
+                    module?.let { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { it.Floating(document) } }
+                    view?.run { Floats() }
+                }
+                ProjectFindPopup(documents.projectFind)
+                FindUsagesPopup(documents.usages)
             }
         val caret = editor.primary.caret
         Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1389,6 +1388,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             }
             Spacer(Modifier.weight(1f))
             // Whether it is saved its tab's mark says (ux-standards W8).
+            module?.StatusEnd(document)
             Label(document.encoding.label, style = Theme.type.small, color = Theme.colors.textMuted)
             Spacer(Modifier.width(12.dp))
             Label(if (editor.buffer.lineSeparator == "\r\n") "CRLF" else "LF", style = Theme.type.small, color = Theme.colors.textMuted)

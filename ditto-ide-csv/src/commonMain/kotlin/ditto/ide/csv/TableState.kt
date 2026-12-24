@@ -119,8 +119,19 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         }
     }
 
-    /** Whether the filter fields show, one under each column's name. */
-    var filtering by mutableStateOf(false)
+    /** What [column] is filtered by, in words: what is typed for it and its value list; empty where nothing is, or it does not read. */
+    fun filterSaid(column: Int): String =
+        listOfNotNull(filters[column]?.let(CellFilter::said), valueFilters[column]?.takeUnless { it.all }?.said).joinToString(", ")
+
+    private var filterShown by mutableStateOf(false)
+
+    /** Whether the filter panel shows; find's stands in the same place, so one closes as the other opens. */
+    var filtering: Boolean
+        get() = filterShown
+        set(value) {
+            if (value) showFind(false)
+            filterShown = value
+        }
 
     var findShown by mutableStateOf(false)
         private set
@@ -140,7 +151,10 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
      * away and shows every row again.
      */
     fun showFind(shown: Boolean, replace: Boolean = false) {
-        if (shown) replacing = replace
+        if (shown) {
+            replacing = replace
+            filterShown = false
+        }
         if (shown == findShown) {
             if (shown) findOpened++
             return
@@ -207,13 +221,8 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     var fitted: IntArray by mutableStateOf(IntArray(0))
         private set
 
-    /** [column]'s width to fit, in characters: with room for its place in the sort where the rows sort by several columns. */
-    fun fittedChars(column: Int): Int {
-        val chars = fitted.getOrElse(column) { MIN_CHARS }
-        if (sort.size < 2) return chars
-        val at = sort.indexOfFirst { it.column == column }
-        return if (at < 0) chars else chars + (at + 1).toString().length
-    }
+    /** [column]'s width to fit, in digits. */
+    fun fittedChars(column: Int): Int = fitted.getOrElse(column) { MIN_CHARS }
 
     /** The source shows its columns in their colours, by the separator ([DelimitedLanguage]), unless another language was chosen for it. */
     private fun colourColumns() {
@@ -303,7 +312,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         for (record in 0 until minOf(index.size, SAMPLE)) {
             val values = index.values(record)
             for (c in 0 until minOf(values.size, widths.size)) {
-                // A name has room for the filter's funnel and the sort arrow beside it.
+                // A name has room for the sort arrow, its place and the filter's funnel beside it.
                 val shown = displayLength(values[c]) + if (record == 0 && header) NAME_ROOM else 0
                 if (shown > widths[c]) widths[c] = minOf(MAX_CHARS, shown)
             }
@@ -975,7 +984,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         const val SAMPLE = 200
 
         /** How many characters' room a column's name has beside it: the filter's funnel and the sort arrow. */
-        const val NAME_ROOM = 4
+        const val NAME_ROOM = 7
 
         /** How many replacements one edit makes field by field; more go as one change over their lines. */
         const val MERGE_FROM = 256
@@ -1031,11 +1040,18 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
         const val MIN_CHARS = 3
         const val MAX_CHARS = 48
 
-        /** How many characters wide [value] shows, wide (East Asian) characters as two. */
+        /** How wide [value] shows, in digits: as the interface's letters are, narrow and wide, rounded up. */
         fun displayLength(value: String): Int {
-            var n = 0
-            for (c in value) n += if (c.code in 0x1100..0xFFDC && Unicode.script(c.code) in WIDE_SCRIPTS) 2 else 1
-            return n
+            var tenths = 0
+            for (c in value) tenths += when (c) {
+                in "iljI|.,:;'!`" -> 5
+                in "ftr()[]{} -/\\\"" -> 7
+                in "mwMW@%" -> 17
+                in 'A'..'Z' -> 13
+                in '\u0000'..'\u10FF' -> 10
+                else -> if (Unicode.script(c.code) in WIDE_SCRIPTS) 18 else 12
+            }
+            return (tenths + 9) / 10
         }
 
         /** A column's letters as spreadsheets name it: A to Z, then AA. */

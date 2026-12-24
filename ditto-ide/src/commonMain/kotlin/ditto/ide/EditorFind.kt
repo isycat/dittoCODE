@@ -1,35 +1,18 @@
 package ditto.ide
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -38,21 +21,10 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import toolkit.text.loc
-import toolkit.ui.Button
-import toolkit.ui.Label
-import toolkit.ui.TextInput
-import toolkit.ui.Theme
-import toolkit.ui.Tip
-import toolkit.ui.rememberHover
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeFind
 import ditto.ide.code.EditKind
@@ -62,7 +34,7 @@ import ditto.ide.code.Place
 import ditto.ide.code.Selection
 
 /**
- * Find and replace in one editor, as IntelliJ's find bar works: Ctrl+F finds, Ctrl+R replaces too, the text selected
+ * Find and replace in one editor, with the keys of IntelliJ's find bar: Ctrl+F finds, Ctrl+R replaces too, the text selected
  * on one line as what to look for; each match shows as it is typed, the next one from where the search began selected;
  * Enter and F3 go to the next, Shift with them to the one before; Alt+C, Alt+W and Alt+X turn on matching case, whole
  * words and regular expressions; Alt+R replaces the selected match, Alt+A every one, as one step to undo; Escape closes.
@@ -86,20 +58,17 @@ class FindState(private val editor: CodeEditor) {
     /** Where the search began: a new query selects the first match from here, as the query is typed. */
     private var from = 0
 
-    val searchFocus = FocusRequester()
-    val replaceFocus = FocusRequester()
-
-    /** Counts the times the bar was opened, so its field takes the keyboard each time. */
+    /** Counts the times the panel was opened, so its field takes the keyboard each time. */
     var opened by mutableIntStateOf(0)
         private set
 
     /**
      * Whether [event] presses the keys the host's keymap gives the command [id] ([CodeEditor.FIND] and the others), for
-     * the bar's fields, which are not the editor; null where the host has no keymap, and the bar's own keys hold.
+     * the panel's fields, which are not the editor; null where the host has no keymap, and the panel's own keys hold.
      */
     var keys: ((id: String, event: KeyEvent) -> Boolean)? = null
 
-    /** Opens the bar (with the replace field where [replace]), what is selected on one line as what to look for. */
+    /** Opens the panel (with the replace field where [replace]), what is selected on one line as what to look for. */
     fun open(replace: Boolean) {
         val selection = editor.primary
         if (!selection.empty && selection.start.line == selection.end.line) query = query.copy(text = editor.selected(selection))
@@ -109,7 +78,7 @@ class FindState(private val editor: CodeEditor) {
         opened++
     }
 
-    /** Closes the bar; its matches go with it. */
+    /** Closes the panel; its matches go with it. */
     fun close() {
         visible = false
         editor.showFound(null)
@@ -231,7 +200,7 @@ class FindState(private val editor: CodeEditor) {
     }
 
     /**
-     * The bar's keys while the editor has the keyboard: Ctrl+F and Ctrl+R open it, F3 and Shift+F3 step through the
+     * The panel's keys while the editor has the keyboard: Ctrl+F and Ctrl+R open it, F3 and Shift+F3 step through the
      * matches, Escape closes it.
      */
     fun editorKey(event: KeyEvent): Boolean {
@@ -257,7 +226,7 @@ class FindState(private val editor: CodeEditor) {
     }
 
     /**
-     * Escape in the editor while the bar shows, with one caret: closes the bar, before the editor's own Escape (which
+     * Escape in the editor while the panel shows, with one caret: closes it, before the editor's own Escape (which
      * would only put the found match's selection away), as IntelliJ's.
      */
     fun escapeKey(event: KeyEvent): Boolean {
@@ -266,7 +235,7 @@ class FindState(private val editor: CodeEditor) {
         return true
     }
 
-    /** The bar's keys in its fields; [backToEditor] gives the editor the keyboard again. */
+    /** The panel's keys in its fields; [backToEditor] gives the editor the keyboard again. */
     internal fun fieldKey(event: KeyEvent, backToEditor: () -> Unit): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val alt = event.isAltPressed && !event.isCtrlPressed && !event.isMetaPressed
@@ -314,12 +283,11 @@ class FindState(private val editor: CodeEditor) {
 }
 
 /**
- * The find bar over an editor while [state] shows it: what to look for, with its case, words and regular expression
- * toggles, how many matches and which, the steps between them; and while replacing, what to put and the two replaces.
- * [backToEditor] gives the editor the keyboard again.
+ * Find and replace over an editor while [state] shows it, floating at the right of its code ([FindPanel]): it goes in the
+ * box the code fills, after it, and moves none of it. [backToEditor] gives the editor the keyboard again.
  */
 @Composable
-fun FindBar(state: FindState, editor: CodeEditor, backToEditor: () -> Unit) {
+fun BoxScope.EditorFindPanel(state: FindState, editor: CodeEditor, backToEditor: () -> Unit) {
     if (!state.visible) return
     // Searched again as the query or the text changes; a new query moves the selection to its first match.
     LaunchedEffect(state) {
@@ -329,110 +297,23 @@ fun FindBar(state: FindState, editor: CodeEditor, backToEditor: () -> Unit) {
             last = query
         }
     }
-    // Each Ctrl+F or Ctrl+R gives the search field the keyboard, its text selected to type over, as IntelliJ's does.
-    LaunchedEffect(state.opened) { state.searchFocus.requestFocus() }
-    val colors = Theme.colors
-    val icons = findIcons()
-    val keys = Modifier.onPreviewKeyEvent { state.fieldKey(it, backToEditor) }
-    Column(Modifier.fillMaxWidth().background(colors.header).padding(horizontal = 8.dp, vertical = 4.dp).then(keys)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(360.dp)) {
-                TextInput(
-                    state.query.text, { state.change(state.query.copy(text = it)) }, placeholder = "Search".loc, live = true,
-                    focusRequester = state.searchFocus, selection = androidx.compose.ui.text.TextRange(0, state.query.text.length),
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) { FindToggles(state.query, state::change) }
-                    },
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            val found = state.found
-            val count = when {
-                found.error != null -> "Bad regex"
-                state.query.text.isEmpty() -> ""
-                found.size == 0 -> "0 results"
-                state.current >= 0 -> "${state.current + 1}/${found.size}${if (found.more) "+" else ""}"
-                else -> "${found.size}${if (found.more) "+" else ""} results"
-            }
-            Label(count, style = Theme.type.small, color = if (found.error != null || (found.size == 0 && state.query.text.isNotEmpty())) colors.error else colors.textSecondary, maxLines = 1)
-            Spacer(Modifier.width(8.dp))
-            IconAction(icons.up, "Previous occurrence (Shift+Enter)".loc) { state.step(forward = false) }
-            IconAction(icons.down, "Next occurrence (Enter)".loc) { state.step(forward = true) }
-            Spacer(Modifier.weight(1f))
-            IconAction(icons.close, "Close (Escape)".loc) {
-                state.close()
-                backToEditor()
-            }
-        }
-        state.found.error?.let { error -> Label(error, style = Theme.type.small, color = colors.error, maxLines = 2) }
-        if (state.replacing) {
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(360.dp)) {
-                    TextInput(state.replacement, { state.replacement = it }, placeholder = "Replace".loc, live = true, focusRequester = state.replaceFocus)
-                }
-                Spacer(Modifier.width(10.dp))
-                Tip("Replace the selected match and go to the next (Alt+R)".loc) {
-                    Button("Replace".loc, enabled = !editor.readOnly && state.found.size > 0) { state.replaceOne() }
-                }
-                Spacer(Modifier.width(6.dp))
-                Tip("Replace every match, as one step to undo (Alt+A)".loc) {
-                    Button("Replace All".loc, enabled = !editor.readOnly && state.found.size > 0) { state.replaceAll() }
-                }
-            }
-        }
+    val found = state.found
+    val count = when {
+        state.query.text.isEmpty() -> ""
+        found.size == 0 -> "0 results"
+        state.current >= 0 -> "${state.current + 1}/${found.size}${if (found.more) "+" else ""}"
+        else -> "${found.size}${if (found.more) "+" else ""} results"
     }
-}
-
-class FindIcons(val matchCase: Painter, val words: Painter, val regex: Painter, val up: Painter, val down: Painter, val close: Painter)
-
-/** IntelliJ's find bar icons, its dark ones on a dark interface. */
-@Composable
-fun findIcons(): FindIcons {
-    val dark = Theme.colors.header.luminance() < 0.5f
-    val density = LocalDensity.current
-    return remember(dark, density) {
-        fun load(name: String) = svgPainter(Bundled.bytes("icons/find/$name${if (dark) "_dark" else ""}.svg")!!, density)
-        FindIcons(load("matchCase"), load("exactWords"), load("regex"), load("up"), load("down"), load("close"))
-    }
-}
-
-/** The search field's case, words and regular expression toggles, as IntelliJ's. */
-@Composable
-fun FindToggles(query: FindQuery, onChange: (FindQuery) -> Unit) {
-    val icons = findIcons()
-    Toggle(icons.matchCase, "Match case (Alt+C)".loc, query.matchCase) { onChange(query.copy(matchCase = !query.matchCase)) }
-    Toggle(icons.words, "Words (Alt+W)".loc, query.words) { onChange(query.copy(words = !query.words)) }
-    Toggle(icons.regex, "Regex (Alt+X)".loc, query.regex) { onChange(query.copy(regex = !query.regex)) }
-}
-
-/** A toggle in the search field, lit while on, as IntelliJ's are. */
-@Composable
-private fun Toggle(icon: Painter, tip: String, on: Boolean, onClick: () -> Unit) {
-    val colors = Theme.colors
-    val hover = rememberHover()
-    Tip(tip) {
-        Box(
-            Modifier.size(22.dp).clip(RoundedCornerShape(4.dp))
-                .background(if (on) colors.accent.copy(alpha = 0.25f) else if (hover.hovered) colors.hover else Color.Transparent)
-                .then(if (on) Modifier.border(1.dp, colors.accent, RoundedCornerShape(4.dp)) else Modifier)
-                .hoverable(hover.source).clickable(hover.source, indication = null, onClick = onClick)
-                .semantics { contentDescription = tip },
-            contentAlignment = Alignment.Center,
-        ) { Image(icon, null, Modifier.size(16.dp)) }
-    }
-}
-
-@Composable
-fun IconAction(icon: Painter, tip: String, onClick: () -> Unit) {
-    val colors = Theme.colors
-    val hover = rememberHover()
-    Tip(tip) {
-        Box(
-            Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).background(if (hover.hovered) colors.hover else Color.Transparent)
-                .hoverable(hover.source).clickable(hover.source, indication = null, onClick = onClick)
-                .semantics { contentDescription = tip },
-            contentAlignment = Alignment.Center,
-        ) { Image(icon, null, Modifier.size(16.dp)) }
-    }
+    FindPanel(
+        state.query, state::change, "Search".loc, state.opened, FindCount(count, none = found.size == 0, wrong = found.error),
+        onStep = state::step,
+        onClose = {
+            state.close()
+            backToEditor()
+        },
+        onKey = { state.fieldKey(it, backToEditor) },
+        modifier = Modifier.align(Alignment.TopEnd).padding(ACTION_PANEL_MARGIN).widthIn(max = ACTION_PANEL_WIDTH).fillMaxWidth(),
+        replacement = if (state.replacing) state.replacement else null, onReplacement = { state.replacement = it },
+        canReplace = !editor.readOnly && found.size > 0, onReplace = state::replaceOne, onReplaceAll = state::replaceAll,
+    )
 }
