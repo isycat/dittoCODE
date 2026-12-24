@@ -324,7 +324,7 @@ class MarkdownPreviewUiTest {
                     waitForIdle()
                     val spelled = onAllNodesWithText("Add to dictionary").fetchSemanticsNodes().isNotEmpty()
                     // The menu opened before the checker had read the text has no spelling rows: put it away and ask again.
-                    if (!spelled && onAllNodesWithText("Select All").fetchSemanticsNodes().isNotEmpty()) {
+                    if (!spelled && onAllNodesWithText("Select all").fetchSemanticsNodes().isNotEmpty()) {
                         onAllNodes(androidx.compose.ui.test.isRoot()).onLast().performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Escape) }
                         waitForIdle()
                     }

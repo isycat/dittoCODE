@@ -13,13 +13,11 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
 import ditto.ide.code.Selection
-import toolkit.ui.EditorPopup
 
 /**
  * Completion of the word at the caret, working as Kotlin's and Rust's do, for a language whose names its own reading
@@ -125,9 +123,8 @@ class WordCompletion(
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
         val now = open ?: return
-        val under = layout.caretRect(now.starts)
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            CompletionList(now.offers, now.chosen) { accept(now.offers[it]) }
+        PopupAt(layout, now.starts) {
+            CompletionList(now.offers, now.chosen, editor.typedFrom(now.starts)) { accept(now.offers[it]) }
         }
     }
 }

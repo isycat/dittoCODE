@@ -1,31 +1,16 @@
 package ditto.ide
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -36,17 +21,11 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import toolkit.ui.EditorPopup
-import toolkit.ui.Label
-import toolkit.ui.Metrics
-import toolkit.ui.Theme
-import toolkit.ui.rememberHover
 import ditto.ide.code.BulbKind
 import ditto.ide.code.CodeBulb
 import ditto.ide.code.CodeEditor
@@ -60,6 +39,9 @@ import ditto.ide.code.kotlin.KotlinAnalyses
 import ditto.ide.code.kotlin.KotlinFollow
 import ditto.ide.code.kotlin.KotlinActionKind
 import ditto.ide.code.kotlin.KotlinChanges
+import com.isycat.compose.ditto.MenuChoices
+import com.isycat.compose.ditto.MenuHeading
+import com.isycat.compose.ditto.MenuItem
 
 /**
  * What an [IntentionsUi] takes of a language: the actions at the caret and the edits each makes. Kotlin's are the Kotlin
@@ -253,8 +235,9 @@ class IntentionsUi<A : Any>(
             androidx.compose.runtime.SideEffect { close() }
             return
         }
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            IntentionRows(now.actions.map { IntentionRow(source.text(it), source.kind(it)) }, now.chosen, now.title) { apply(now.actions[it]) }
+        PopupAt(layout, now.at) {
+            val rows = remember(now.actions) { now.actions.map { IntentionRow(source.text(it), source.kind(it)) } }
+            IntentionRows(rows, now.chosen, now.title) { apply(now.actions[it]) }
         }
     }
 }
@@ -310,38 +293,16 @@ class IntentionRow(val text: String, val kind: BulbKind)
  */
 @Composable
 internal fun IntentionRows(actions: List<IntentionRow>, chosen: Int, title: String? = null, onApply: (Int) -> Unit) {
-    val colors = Theme.colors
-    val dark = colors.panelRaised.luminance() < 0.5f
     val density = LocalDensity.current
-    val icons = remember(dark, density) {
-        BulbKind.entries.associateWith { kind ->
-            val name = (if (kind == BulbKind.QUICK_FIX) "quickfixBulb" else "intentionBulb") + if (dark) "_dark" else ""
-            svgPainter(Bundled.bytes("icons/$name.svg")!!, density)
+    val icons = remember(density) {
+        BulbKind.entries.associateWith { kind -> svgPainter(Bundled.bytes("icons/${if (kind == BulbKind.QUICK_FIX) "quickfixBulb" else "intentionBulb"}_dark.svg")!!, density) }
+    }
+    val apply by rememberUpdatedState(onApply)
+    val entries = remember(actions, title, icons) {
+        listOfNotNull(title?.let(::MenuHeading)) + actions.mapIndexed { index, action ->
+            val bulb: (@Composable () -> Unit)? = if (title != null) null else ({ Image(icons.getValue(action.kind), contentDescription = null, Modifier.size(16.dp)) })
+            MenuItem(action.text, picture = bulb) { apply(index) }
         }
     }
-    Column(
-        Modifier.widthIn(min = 260.dp, max = 560.dp).clip(RoundedCornerShape(Metrics.radius)).background(colors.panelRaised)
-            .border(1.dp, colors.borderStrong, RoundedCornerShape(Metrics.radius)).padding(vertical = 3.dp),
-    ) {
-        if (title != null) {
-            Label(title, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = Theme.type.small, color = colors.textMuted, maxLines = 1)
-        }
-        for ((index, action) in actions.withIndex()) {
-            val hover = rememberHover()
-            Row(
-                Modifier.fillMaxWidth().height(24.dp)
-                    .background(if (index == chosen) colors.selection else if (hover.hovered) colors.hover else Color.Transparent)
-                    .hoverable(hover.source)
-                    .clickable(hover.source, indication = null) { onApply(index) }
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (title == null) {
-                    Image(icons.getValue(action.kind), contentDescription = null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                }
-                Label(action.text, style = Theme.type.body, color = colors.text, maxLines = 1)
-            }
-        }
-    }
+    DittoParts { MenuChoices(entries, chosen, Modifier.widthIn(max = 560.dp), least = 260.dp) }
 }

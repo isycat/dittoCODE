@@ -3,6 +3,7 @@ package ditto.ide
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
@@ -14,7 +15,6 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.EditKind
@@ -23,7 +23,6 @@ import ditto.ide.code.Place
 import ditto.ide.code.Selection
 import ditto.ide.toml.TomlCatalog
 import ditto.ide.toml.TomlSchema
-import toolkit.ui.EditorPopup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -160,9 +159,9 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
         val now = open ?: return
-        val under = layout.caretRect(now.starts)
-        EditorPopup(offset = IntOffset(under.left.toInt(), (under.bottom + 2).toInt())) {
-            CompletionList(now.offers.map { CompletionItem(it.label, now.letter, now.tint, it.detail) }, now.chosen) { accept(now.offers[it]) }
+        val items = remember(now.offers) { now.offers.map { CompletionItem(it.label, now.letter, now.tint, it.detail) } }
+        PopupAt(layout, now.starts) {
+            CompletionList(items, now.chosen, editor.typedFrom(now.starts)) { accept(now.offers[it]) }
         }
     }
 

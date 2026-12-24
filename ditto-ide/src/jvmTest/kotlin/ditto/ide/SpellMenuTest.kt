@@ -1,6 +1,7 @@
 package ditto.ide
 
 import androidx.compose.ui.unit.IntOffset
+import com.isycat.compose.ditto.MenuItem
 import kotlinx.coroutines.runBlocking
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Place
@@ -31,6 +32,9 @@ class SpellMenuTest {
     @AfterEach
     fun cleanUp() = SpellChecking.use(null)
 
+    /** The row named [text] of the menu open. */
+    private fun EditorMenuState.item(text: String) = items(open!!).filterIsInstance<MenuItem>().first { it.text == text }
+
     private fun opened(text: String): Triple<CodeEditor, SpellMarks, EditorMenuState> {
         val editor = CodeEditor(text, MarkdownLanguage)
         val marks = SpellMarks(editor)
@@ -44,16 +48,16 @@ class SpellMenuTest {
         menu.request(Place(0, 4), IntOffset(10, 20))
         assertNotNull(menu.open)
         runBlocking { menu.suggest() }
-        assertEquals(listOf("the", "tech", "ten", "Add to dictionary", "Ignore"), menu.items(menu.open!!).map { it.label }.take(5))
+        assertEquals(listOf("the", "tech", "ten", "Add to dictionary", "Ignore"), menu.items(menu.open!!).map { (it as? MenuItem)?.text }.take(5))
         menu.close()
         menu.request(Place(0, 7), IntOffset(0, 0))
         assertNotNull(menu.open, "the menu opens on anything")
         assertNull(menu.open!!.word, "cat is spelled rightly: no spelling rows")
-        assertEquals(listOf("Cut", "Copy", "Paste", "Select All", null, "Go to Definition", "Rename\u2026", null, "String Manipulation"), menu.items(menu.open!!).map { it.label })
-        assertEquals("Ctrl+X", menu.items(menu.open!!).first { it.label == "Cut" }.shortcut, "the keys come from the keymap")
+        assertEquals(listOf("Cut", "Copy", "Paste", "Select all", null, "Go to definition", "Rename\u2026", null, "String manipulation"), menu.items(menu.open!!).map { (it as? MenuItem)?.text })
+        assertEquals("Ctrl+X", menu.item("Cut").keys, "the keys come from the keymap")
         menu.request(Place(0, 12), IntOffset(0, 0))
         runBlocking { menu.suggest() }
-        assertEquals("No suggestions", menu.items(menu.open!!).first().label)
+        assertEquals("No suggestions", (menu.items(menu.open!!).first() as MenuItem).text)
     }
 
     @Test
@@ -73,24 +77,24 @@ class SpellMenuTest {
         val (editor, _, menu) = opened("a teh cat wrnog\n")
         editor.selectOne(Place(0, 2), Place(0, 5))
         menu.request(Place(0, 3), IntOffset(0, 0))
-        menu.items(menu.open!!).first { it.label == "Select All" }.action()
+        menu.item("Select all").onClick()
         assertEquals(Place(0, 0), editor.primary.start)
         editor.selectOne(Place(0, 2), Place(0, 5))
         menu.request(Place(0, 3), IntOffset(0, 0))
-        menu.items(menu.open!!).first { it.label == "Cut" }.action()
+        menu.item("Cut").onClick()
         assertEquals("a  cat wrnog\n", editor.text)
         // The code rows run the commands the views gave, the definition at the place clicked.
         val definitions = ArrayList<Place>()
         var renamed = 0
         val coded = EditorMenuState(editor, SpellMarks(editor), { CodeCommands(goToDefinition = { definitions += it }, rename = { renamed++ }) })
         coded.request(Place(0, 4), IntOffset(0, 0))
-        coded.items(coded.open!!).first { it.label == "Go to Definition" }.action()
-        coded.items(coded.open!!).first { it.label == "Rename\u2026" }.action()
+        coded.item("Go to definition").onClick()
+        coded.item("Rename\u2026").onClick()
         assertEquals(listOf(Place(0, 4)), definitions)
         assertEquals(1, renamed)
         val plain = EditorMenuState(editor, SpellMarks(editor))
         plain.request(Place(0, 0), IntOffset(0, 0))
-        assertEquals(listOf("Cut", "Copy", "Paste", "Select All", null, "String Manipulation"), plain.items(plain.open!!).map { it.label }, "no definition or rename where there are none")
+        assertEquals(listOf("Cut", "Copy", "Paste", "Select all", null, "String manipulation"), plain.items(plain.open!!).map { (it as? MenuItem)?.text }, "no definition or rename where there are none")
     }
 
     @Test
@@ -98,7 +102,7 @@ class SpellMenuTest {
         val (editor, marks, menu) = opened("a teh cat wrnog\n")
         menu.request(Place(0, 3), IntOffset(0, 0))
         runBlocking { menu.suggest() }
-        menu.items(menu.open!!).first { it.label == "the" }.action()
+        menu.item("the").onClick()
         assertEquals("a the cat wrnog\n", editor.text)
         assertEquals(Place(0, 5), editor.primary.caret)
         editor.undo.undo()
@@ -107,12 +111,12 @@ class SpellMenuTest {
         runBlocking { marks.read(SpellChecking.active!!, editor.revision) }
         menu.close()
         menu.request(Place(0, 3), IntOffset(0, 0))
-        menu.items(menu.open!!).first { it.label == "Add to dictionary" }.action()
+        menu.item("Add to dictionary").onClick()
         assertEquals(listOf("teh"), added)
         runBlocking { marks.read(SpellChecking.active!!, editor.revision) }
         assertEquals(listOf("wrnog"), marks.words.map { it.text })
         menu.request(Place(0, 11), IntOffset(0, 0))
-        menu.items(menu.open!!).first { it.label == "Ignore" }.action()
+        menu.item("Ignore").onClick()
         runBlocking { marks.read(SpellChecking.active!!, editor.revision) }
         assertEquals(emptyList(), marks.words)
     }
@@ -123,8 +127,8 @@ class SpellMenuTest {
         assertEquals(listOf("The"), marks.words.map { it.text })
         menu.request(Place(1, 13), IntOffset(0, 0))
         runBlocking { menu.suggest() }
-        assertEquals(listOf("Delete repeated word", null, "Cut"), menu.items(menu.open!!).map { it.label }.take(3))
-        menu.items(menu.open!!).first().action()
+        assertEquals(listOf("Delete repeated word", null, "Cut"), menu.items(menu.open!!).map { (it as? MenuItem)?.text }.take(3))
+        (menu.items(menu.open!!).first() as MenuItem).onClick()
         assertEquals("a cat\nsat on the mat\n", editor.text)
         assertEquals(Place(1, 10), editor.primary.caret)
         editor.undo.undo()

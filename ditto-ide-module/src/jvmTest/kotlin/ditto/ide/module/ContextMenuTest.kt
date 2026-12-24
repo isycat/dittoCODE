@@ -89,8 +89,8 @@ class ContextMenuTest {
             front = document
             waitForIdle()
             rightClickAt(Offset(200f, 200f))
-            val whole = listOf("Cut", "Copy", "Paste", "Select All").all { shown(it) }
-            if (shown("Select All")) onNodeWithText("Select All").performClick()
+            val whole = listOf("Cut", "Copy", "Paste", "Select all").all { shown(it) }
+            if (shown("Select all")) onNodeWithText("Select all").performClick()
             waitForIdle()
             !whole
         }
@@ -105,7 +105,7 @@ class ContextMenuTest {
         waitForIdle()
         rightClickAt(Offset(400f, 200f))
         assertTrue(document.editor.primary.caret.line > 0, "the click moved the caret")
-        onNodeWithText("Go to Definition").performClick()
+        onNodeWithText("Go to definition").performClick()
         waitForIdle()
         assertEquals(Place(0, "float3 ".length), document.editor.primary.caret)
     }
@@ -125,7 +125,7 @@ class ContextMenuTest {
         waitForIdle()
         rightClickAt(Offset(120f, 200f))
         assertTrue(listOf("Cut", "Copy", "Paste").all { shown(it) })
-        onNodeWithText("Go to Definition").performClick()
+        onNodeWithText("Go to definition").performClick()
         waitForIdle()
         assertEquals(editor.primary.caret, gone)
     }
