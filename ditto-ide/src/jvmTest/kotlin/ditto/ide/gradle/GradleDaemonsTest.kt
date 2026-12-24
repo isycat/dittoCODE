@@ -159,6 +159,19 @@ class GradleDaemonsTest {
             GradleBuilds.checkNow()
             assertTrue(GradleBuilds.awaitIdle(120_000))
             assertEquals(warm.pid(), daemonOf(root).pid(), "the change is read by it")
+            // The first file of its build to open, whose kept model is not read yet.
+            GradleBuilds.stopDaemons()
+            until("it stopped too") { !warm.isAlive }
+            GradleBuilds.forget()
+            root.resolve("daemon.pid").toFile().delete()
+            val read = java.util.concurrent.CountDownLatch(1)
+            val syncs = GradleBuilds.syncs.get()
+            GradleBuilds.keptReader.execute { read.await() }
+            GradleBuilds.shown(script)
+            GradleBuilds.checkNow()
+            read.countDown()
+            until("a daemon is started for it") { GradleBuilds.checkNow(); Files.exists(root.resolve("daemon.pid")) }
+            assertEquals(syncs, GradleBuilds.syncs.get(), "its kept model being current, only to be ready")
         } finally {
             GradleSync.edited = edited
             GradleBuilds.forget()

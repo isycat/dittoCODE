@@ -232,7 +232,7 @@ object GradleBuilds {
     private fun build(root: Path): Build = builds[root] ?: builds.computeIfAbsent(root) { made -> Build(made).also { keptReader.execute { load(it) } } }
 
     /** Reads the models kept on disk, apart from [executor], so a build's kept model never waits on another's Gradle run. */
-    private val keptReader = Executors.newSingleThreadExecutor { task ->
+    internal val keptReader = Executors.newSingleThreadExecutor { task ->
         Thread(task, "ditto Gradle models kept").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY
@@ -309,6 +309,8 @@ object GradleBuilds {
      */
     private fun warm(build: Build) {
         val since = build.shownAt ?: return
+        // Its kept model is being read, where the file is the first of the build to open: looked at again at the next check.
+        if (build.kept.count > 0) return
         if (analysing() && System.nanoTime() - since < TimeUnit.SECONDS.toNanos(PUT_OFF_SECONDS)) return
         build.shownAt = null
         // One never read is being read, or cannot be.
@@ -338,7 +340,8 @@ object GradleBuilds {
      * published, a repository then out of reach) may be there now, as no build file says.
      */
     private fun check(build: Build, force: Boolean) {
-        if (build.forgotten) return
+        // While its kept model is being read it is not known to need Gradle: looked at once it is ([load]).
+        if (build.forgotten || build.kept.count > 0) return
         // One put off is looked at again as it was first asked for.
         val force = force || build.putOffAt != null
         // A build whose directory is gone (deleted, or moved) is forgotten, never read: a Gradle run of nothing.
