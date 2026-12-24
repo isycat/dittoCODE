@@ -85,15 +85,18 @@ val desktopPackage = ditto.gradle.Packaging.TARGET_OS.let { os ->
  * alike: native access for its libraries; a heap of at most 2 GB, given back to the system seconds after the work that
  * filled it (ditto.ide.HeapRest, which takes over from G1's periodic collection, JEP 346), not kept at its high mark. It
  * starts at 1 GB, of which only what is written to is taken: from Java's own 1/64 of the memory, a first Kotlin
- * analysis spends seconds collecting and growing it. The desktop's own package is open to a plugin's editor, which
+ * analysis spends seconds collecting and growing it. Object headers take 8 bytes, not 12 (JEP 519): a Kotlin analysis is
+ * millions of small objects. On Linux, what C's allocator holds free is given back too (glibc keeps it, thread by
+ * thread; the option does nothing elsewhere). The desktop's own package is open to a plugin's editor, which
  * draws in the native program's window: here, for every start, as the JVM takes its class cache only with the module
  * options the cache was made with.
  */
 val ideJavaOptions = listOf(
     "--enable-native-access=ALL-UNNAMED", "--add-exports=java.desktop/$desktopPackage=ALL-UNNAMED", "-Xmx2g",
     "-XX:InitialHeapSize=1g", "-XX:MinHeapSize=64m",
-    "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
-)
+    "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=5", "-XX:MaxHeapFreeRatio=10",
+    "-XX:+UseCompactObjectHeaders",
+) + if (ditto.gradle.Packaging.TARGET_OS.startsWith("Linux")) listOf("-XX:+UnlockExperimentalVMOptions", "-XX:TrimNativeHeapInterval=5000") else emptyList()
 
 /** The modules of Java dittoCODE runs on: the desktop, and what the Kotlin compiler it analyses with reaches into. */
 val javaModules = listOf("java.se", "jdk.unsupported", "jdk.accessibility", "jdk.zipfs", "jdk.management", "jdk.crypto.ec")

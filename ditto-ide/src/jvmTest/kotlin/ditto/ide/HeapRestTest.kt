@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 class HeapRestTest {
     @Test
     fun theHeapIsGivenBackOnceTheWorkIsDone() {
-        val said = run("-Xmx1g", "-XX:InitialHeapSize=512m", "-XX:MinHeapSize=16m", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30")
+        val said = run("-Xmx1g", "-XX:InitialHeapSize=512m", "-XX:MinHeapSize=16m", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=5", "-XX:MaxHeapFreeRatio=10")
         assertEquals("given back, then left alone", said)
     }
 
