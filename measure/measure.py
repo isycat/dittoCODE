@@ -27,10 +27,13 @@ def run(name, files, secs, opts="", wait_gradle=False):
     seen = False
     while time.time() - t < secs:
         time.sleep(5)
+        if p.poll() is not None: break
         j = [q for q in procs() if "GradleDaemon" in q[4]]
         seen = seen or bool(j)
         if wait_gradle and seen and not j: break
     print(f"== {name} after {time.time()-t:.0f}s, gradle seen {seen}, exit {p.poll()}", flush=True)
+    if p.poll() is not None:
+        print(open(f"out/{name}.log", errors="replace").read()[-3000:], flush=True); sys.exit("the program ended by itself")
     try:
         for q in procs():
             print("  ", q[0], q[1], "private", q[2], "working set", q[3], "" if q[1] == "ditto-ide.exe" else q[4][:60])
