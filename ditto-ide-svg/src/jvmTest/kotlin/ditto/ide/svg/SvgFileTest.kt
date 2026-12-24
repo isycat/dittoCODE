@@ -80,7 +80,7 @@ class SvgFileTest {
         assertEquals(1f, drawn.picture.toPixelMap()[5, 5].green)
     }
 
-    private fun pixel(scene: CodeScene, x: Int, y: Int): Int = Bitmap.makeFromImage(scene.render()).getColor(x, y)
+    private fun pixel(scene: CodeScene, x: Int, y: Int): Int = Bitmap.makeFromImage(scene.render()).use { it.getColor(x, y) }
 
     @Test
     fun thePictureFollowsTheTextAndKeepsTheLastWhereItIsWrong() {
