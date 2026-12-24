@@ -172,6 +172,23 @@ class GradleDaemonsTest {
             read.countDown()
             until("a daemon is started for it") { GradleBuilds.checkNow(); Files.exists(root.resolve("daemon.pid")) }
             assertEquals(syncs, GradleBuilds.syncs.get(), "its kept model being current, only to be ready")
+            // Beside Gradle making files, none is started: that would be a second one.
+            assertTrue(GradleBuilds.awaitIdle(120_000))
+            val third = daemonOf(root)
+            GradleBuilds.stopDaemons()
+            until("it stopped as well") { !third.isAlive }
+            root.resolve("daemon.pid").toFile().delete()
+            val build = GradleBuilds.buildOf(script)!!
+            build.makes.incrementAndGet()
+            try {
+                GradleBuilds.shown(script)
+                GradleBuilds.checkNow()
+                assertTrue(!Files.exists(root.resolve("daemon.pid")), "none is started beside Gradle making files")
+            } finally {
+                build.makes.decrementAndGet()
+            }
+            GradleBuilds.checkNow()
+            assertTrue(Files.exists(root.resolve("daemon.pid")), "one is, once that is done and none waits")
         } finally {
             GradleSync.edited = edited
             GradleBuilds.forget()

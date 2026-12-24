@@ -312,6 +312,9 @@ object GradleBuilds {
         // Its kept model is being read, where the file is the first of the build to open: looked at again at the next check.
         if (build.kept.count > 0) return
         if (analysing() && System.nanoTime() - since < TimeUnit.SECONDS.toNanos(PUT_OFF_SECONDS)) return
+        // Gradle is at work making files, on a thread of its own: a run beside it starts a second daemon, where the one at
+        // work waits, warm, for the next read once it is done. Looked at again at the next check.
+        if (builds.values.any { it.making }) return
         build.shownAt = null
         // One never read is being read, or cannot be.
         if (!reads || build.forgotten || build.model == null || GradleSync.waits(build.root)) return
