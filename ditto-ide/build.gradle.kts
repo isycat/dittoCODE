@@ -356,7 +356,7 @@ val timingBudgets by tasks.registering(Test::class) {
 tasks.matching { it.name == "compileComposeNativeMainKotlinMetadata" }.configureEach { enabled = false }
 
 // The fonts the ditto parts write in, from their library's jar, where the JVM reads them: `ditto-fonts/` in this directory,
-// which every native program and page carries among the IDE's files (DittoParts).
+// which every native program and page carries beside itself, where the host reads them.
 val partFontsJar: Configuration by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
@@ -387,13 +387,19 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
         val executable = this
         linkTaskProvider.configure {
             val directory = executable.outputDirectory
-            val files = files(bundled, partFonts)
+            val files = files(bundled)
+            val fonts = files(partFonts)
             val operations = objects.newInstance<BesideOperations>()
             inputs.files(files)
+            inputs.files(fonts)
             doLast {
                 operations.files.sync {
                     from(files)
                     into(directory.resolve("ditto/ide"))
+                }
+                operations.files.copy {
+                    from(fonts)
+                    into(directory)
                 }
             }
         }

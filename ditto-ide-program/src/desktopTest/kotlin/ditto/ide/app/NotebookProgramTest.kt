@@ -1,7 +1,6 @@
 package ditto.ide.app
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -30,7 +29,6 @@ import toolkit.files.FilePath
 import toolkit.files.Product
 import toolkit.files.systemFiles
 import toolkit.ui.EditorTheme
-import toolkit.ui.LocalColors
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,7 +83,7 @@ class NotebookProgramTest {
         val notebook = MarkdownModule.notebook(tab.document)
         scene = onInterface {
             ImageComposeScene(1200, 900, Density(1f), sceneDispatcher) {
-                EditorTheme { CompositionLocalProvider(LocalColors provides program.colors!!) { tab.Content(Modifier.fillMaxSize()) } }
+                EditorTheme { tab.Content(Modifier.fillMaxSize()) }
             }
         }
         val drawn = scene

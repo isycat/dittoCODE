@@ -127,23 +127,27 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 interface BesideOperations {
     @get:javax.inject.Inject val files: FileSystemOperations
 }
-val ideFiles: FileCollection = files(
-    rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory },
-    // The ditto parts' fonts.
-    files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") },
-)
+val ideFiles: FileCollection = files(rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory })
+// The ditto design's fonts (ditto-fonts/), beside the program itself.
+val dittoFonts: FileCollection = files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") }
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
     binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
         val executable = this
         linkTaskProvider.configure {
             val directory = executable.outputDirectory
             val files = ideFiles
+            val fonts = dittoFonts
             val operations = objects.newInstance<BesideOperations>()
             inputs.files(files)
+            inputs.files(fonts)
             doLast {
                 operations.files.sync {
                     from(files)
                     into(directory.resolve("ditto/ide"))
+                }
+                operations.files.copy {
+                    from(fonts)
+                    into(directory)
                 }
             }
         }

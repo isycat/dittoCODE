@@ -143,7 +143,7 @@ class JvmPluginDocuments : JvmDocumentService() {
                 view.onKeyEvent = beforeKey
             }
         }
-        CompositionLocalProvider(LocalIdeProduct provides product, toolkit.ui.LocalColors provides checkNotNull(program.colors)) {
+        CompositionLocalProvider(LocalIdeProduct provides product) {
             EditorTheme {
                 Box(Modifier.fillMaxSize()) {
                     document.Content(Modifier.fillMaxSize())
