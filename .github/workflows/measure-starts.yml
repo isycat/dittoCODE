@@ -1,0 +1,44 @@
+name: Measure starts
+on:
+    push:
+        branches: [ rbt/project-thread-gapo7o ]
+        paths: [ "measure/starts*", ".github/workflows/measure-starts.yml" ]
+permissions:
+    contents: read
+    actions: read
+jobs:
+    windows:
+        runs-on: windows-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { beside: 1, copy: 1 }
+                    - { beside: 2, copy: 1 }
+                    - { beside: 2, copy: 2 }
+                    - { beside: 4, copy: 1 }
+                    - { beside: 4, copy: 2 }
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '25'
+                  distribution: 'temurin'
+            - shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - name: The programs
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  while read -r name run; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "exe-$name"; done < measure/starts.txt
+            - name: Time
+              shell: bash
+              run: python measure/starts.py 25 ${{ matrix.beside }}
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: hung-${{ matrix.beside }}-${{ matrix.copy }}
+                  path: out
+                  if-no-files-found: ignore
