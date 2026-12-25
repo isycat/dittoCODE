@@ -536,7 +536,7 @@ val nativeImage by tasks.registering(Sync::class) {
         // The ditto design's fonts (ditto-fonts/), beside the program.
         from(files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") })
         // Its mark, which the window wears (the host's iconBeside), the borderless title-bar mark, and the document icon beside it.
-        from(dittoCodeIcons) { include("dittocode.png", "dittocode-mark.png", "dittocode-small.png", "dittocode-mark-small.png", "dittocode-doc.ico") }
+        from(dittoCodeIcons) { include("dittocode.png", "dittocode-mark.png", "dittocode-doc.ico") }
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
             include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**")
             exclude("toolkit/ui/spell/**/*.class")
@@ -552,7 +552,7 @@ val nativeImage by tasks.registering(Sync::class) {
             if (mac) into(beside)
         }
         from(dittoCodeIcons) {
-            include("dittocode.png", "dittocode-mark.png", "dittocode-small.png", "dittocode-mark-small.png", "dittocode-doc.png")
+            include("dittocode.png", "dittocode-mark.png", "dittocode-doc.png")
             if (mac) into(beside)
         }
         // toolkit-keeper beside the program: what it starts ends once it has ended, however it ended.
@@ -594,6 +594,10 @@ val nativeImage by tasks.registering(Sync::class) {
         val beside = if (mac) "${bundle}Contents/MacOS/" else ""
         for (list in listOf("technical-words.txt", "vendor/cspell-words.txt.gz", "vendor/typos.txt.gz")) {
             check(destinationDir.resolve("${beside}toolkit/ui/spell/$list").isFile) { "the native program has no word list $list" }
+        }
+        // Without them its window wears no icon and it shows no logo.
+        for (icon in listOf("dittocode.png", "dittocode-mark.png")) {
+            check(destinationDir.resolve("$beside$icon").isFile) { "the native program has no picture $icon" }
         }
         // A bundle changed after jpackage signed it is signed again, ad hoc, or macOS will not start it.
         if (mac) {
@@ -644,8 +648,8 @@ interface SmokeExec {
 
 /**
  * The shipped program's smoke test: build/package-native's one file, as the person starts it, opens a Kotlin and a
- * Markdown file of a scratch project, with a home of its own, off the screen. It must draw, open each file and end by
- * itself, leave no crash report, and its JVM part must analyse the Kotlin (the marks it keeps in the project).
+ * Markdown file of a scratch project, with a home of its own, off the screen. It must draw, find its icon and
+ * logo, open each file and end by itself, leave no crash report, and its JVM part must analyse the Kotlin (the marks it keeps in the project).
  */
 val smokeIdeNative by tasks.registering {
     description = "Runs the program that ships: it opens a Kotlin and a Markdown file, off the screen."
@@ -688,6 +692,7 @@ val smokeIdeNative by tasks.registering {
             check(ended.exitValue == 0) { "the program ended with ${ended.exitValue}" }
             check("AOT cache" !in log) { "its JVM refused the class cache it ships with" }
             check("first frame composed" in log) { "the program drew no frame" }
+            check("its icon and its mark are beside it" in log) { "the program found no picture for its window or its title bar" }
             check(kept.any { it.name.startsWith("recent-files") && name in it.readText() }) { "$name did not open; it kept ${kept.map { it.relativeTo(home) }}" }
             val crashes = root.walkTopDown().filter { it.isFile && (it.extension == "dmp" || it.name.startsWith("hs_err") || "crash" in it.parentFile.name) }.toList()
             check(crashes.isEmpty()) { "it left crash reports: $crashes" }
