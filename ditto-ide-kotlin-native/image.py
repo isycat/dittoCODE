@@ -4,8 +4,9 @@ build/program/analysis. 10 GB of free memory and that system's C compiler.
     ./gradlew :ditto-ide-kotlin-native:imageClassPath && ./gradlew --stop && python3 ditto-ide-kotlin-native/image.py [library] [quick | instrument]
 
 With `library`, the library dittoCODE carries instead (build/program/libditto-analysis.so), whose functions are
-image/ditto/ide/image/AnalysisLibrary.java's. With `quick`, in half the time, slower code, to look at answers alone. With `instrument`, the program writes a profile as it ends (-XX:ProfilesDumpFile=<file>); build/profile/*.iprof are
-what the next image is made with.
+image/ditto/ide/image/AnalysisLibrary.java's. With `quick`, in half the time, slower code, to look at answers alone. With
+`instrument`, the program writes a profile as it ends (-XX:ProfilesDumpFile=<file>); build/profile/*.iprof are what the
+next image is made with.
 """
 import json
 import os

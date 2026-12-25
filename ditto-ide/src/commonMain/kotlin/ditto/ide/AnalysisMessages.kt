@@ -63,7 +63,7 @@ internal object AnalysisMessages {
  * The Gradle runs the analysis library asks for: Gradle's Tooling API loads each build's own Gradle, which only Java can.
  * The program takes each to the Java it carries ([GradleRunner]) and brings its answer back, reading neither.
  */
-interface GradleAsks {
+internal interface GradleAsks {
     /** Waits for the next run asked for. */
     suspend fun next(): Ask
 
@@ -73,7 +73,7 @@ interface GradleAsks {
     class Ask(val id: Long, val run: ByteArray)
 }
 
-object GradleAsksCodec : ServiceCodec<GradleAsks> {
+internal object GradleAsksCodec : ServiceCodec<GradleAsks> {
     override val id = "ditto.ide.GradleAsks"
     override val version = 1
 
@@ -95,11 +95,11 @@ object GradleAsksCodec : ServiceCodec<GradleAsks> {
 }
 
 /** Runs Gradle for the analysis library, in the Java the program carries: what is asked and answered are the library's own bytes. */
-interface GradleRunner {
+internal interface GradleRunner {
     suspend fun run(ask: ByteArray): ByteArray
 }
 
-object GradleRunnerCodec : ServiceCodec<GradleRunner> {
+internal object GradleRunnerCodec : ServiceCodec<GradleRunner> {
     override val id = "ditto.ide.GradleRunner"
     override val version = 1
 

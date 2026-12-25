@@ -28,7 +28,7 @@ REST = 40
 
 
 def marks():
-    return {f: f.stat().st_mtime_ns for f in (checkout / ".dittocode/cache/kotlin-marks").glob("*")}
+    return [file for file in (checkout / ".dittocode/cache/kotlin-marks").glob("*") if file.suffix != ".writing"]
 
 
 def tree(process):
@@ -48,11 +48,14 @@ def start(native, gradle=False):
         shutil.move(aside, library)
     if not native and library.exists():
         shutil.move(library, aside)
-    before, at = marks(), time.perf_counter()
+    # Hints equal to those kept are not written again: kept anew each time, each start has as much to do.
+    for kept in marks():
+        kept.unlink()
+    at = time.perf_counter()
     log = packaged.parent / f"program-{'native' if native else 'java'}.log"
     with log.open("w") as said:
         process = psutil.Popen([str(command), "--timed", str(checkout), str(file)], stdout=said, stderr=subprocess.STDOUT)
-    while marks() == before:
+    while not marks():
         if process.poll() is not None or time.perf_counter() - at > 300:
             raise SystemExit(f"no hints; the program {'ended with ' + str(process.poll()) if process.poll() is not None else 'runs'}\n{log.read_text(errors='replace')[-3000:]}")
         time.sleep(.02)

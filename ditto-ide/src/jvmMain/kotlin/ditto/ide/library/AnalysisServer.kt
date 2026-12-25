@@ -30,7 +30,7 @@ import kotlinx.coroutines.runBlocking
  * the thread that made it, and [cancel] for one the program no longer waits for. A call that needs what only Java can do
  * says so ([AnalysisMessages.NeedsJava]), and the program asks its Java from then on ([leave]).
  */
-object AnalysisServer {
+internal object AnalysisServer {
     private class Served<S : Any>(val codec: ServiceCodec<S>, service: () -> S) {
         private val service by lazy(service)
 

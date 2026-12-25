@@ -103,7 +103,7 @@ internal object AskedGradle : GradleRuns {
 }
 
 /** [GradleRunner] on the JVM, for a program whose analysis is a library beside it: Gradle run by its Tooling API ([GradleTooling]). */
-class JvmGradleRunner : GradleRunner {
+internal class JvmGradleRunner : GradleRunner {
     override suspend fun run(ask: ByteArray): ByteArray = withContext(Dispatchers.IO) {
         val asked = GradleAsk.of(ask)
         // Follows no build here, and frees what the runs hold once they are over.
