@@ -36,19 +36,17 @@ import toolkit.ui.rememberHover
 /**
  * The standalone IDE as a program on the editor-module host, the same on the JVM and natively: [name], working in a
  * directory (its files at the left, from the IDE module), Find in Files in its menu, [pages] in Preferences, and with no
- * directory open its start page, [logo] (drawn at the size it is given) beside [name] and [tagline], in [colors] over
- * the host's base.
+ * directory open its start page, [logo] (drawn at the size it is given) beside [name] and [tagline], in
+ * the host's colours, the ditto design's.
  */
 fun ideProgram(
     name: String,
     tagline: () -> String,
     logo: @Composable (Dp) -> Unit,
     pages: (HostDocuments) -> List<PreferencesPage> = { emptyList() },
-    colors: toolkit.ui.EditorColors = DittoCodeBrand.colors,
 ): EditorProgram = EditorProgram(
     id = "ide",
     name = name,
-    colors = colors,
     directories = true,
     showsWarnings = true,
     // No tab for the start: with a directory open the middle is bare, and with none open the start page is the window.

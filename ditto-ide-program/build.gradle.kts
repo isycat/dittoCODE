@@ -100,11 +100,9 @@ interface BesideOperations {
     @get:javax.inject.Inject val archives: ArchiveOperations
 }
 // The editor's files beside the program (ditto/ide: grammars, themes, notices), its own and each language module's.
-val ideFiles: FileCollection = files(
-    rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory },
-    // The ditto parts' fonts.
-    files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") },
-)
+val ideFiles: FileCollection = files(rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory })
+// The ditto design's fonts (ditto-fonts/), which the host reads from beside the program for the whole interface.
+val dittoFonts: FileCollection = files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") }
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
     // The program, and its tests, which draw its views (ViewPicturesTest).
     binaries.matching { it is org.jetbrains.kotlin.gradle.plugin.mpp.AbstractExecutable }.configureEach {
@@ -113,15 +111,18 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
             val directory = executable.outputDirectory
             val font = symbolsFont.elements.map { jars -> jars.map { it.asFile } }
             val files = ideFiles
+            val fonts = dittoFonts
             val operations = objects.newInstance<BesideOperations>()
             inputs.files(symbolsFont)
             inputs.files(files)
+            inputs.files(fonts)
             doLast {
                 operations.files.sync {
                     from(files)
                     into(directory.resolve("ditto/ide"))
                 }
                 operations.files.copy {
+                    from(fonts)
                     font.get().forEach {
                         from(operations.archives.zipTree(it)) {
                             include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**")

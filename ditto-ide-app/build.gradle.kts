@@ -533,8 +533,8 @@ val nativeImage by tasks.registering(Sync::class) {
         }
         // The editor's files, its own and each language module's, as the program's link puts them beside it.
         from(rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }) { into("ditto/ide") }
-        // The ditto parts' fonts, among them.
-        from(files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") }) { into("ditto/ide") }
+        // The ditto design's fonts (ditto-fonts/), beside the program.
+        from(files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") })
         // Its mark, which the window wears (the host's iconBeside), the borderless title-bar mark, and the document icon beside it.
         from(dittoCodeIcons) { include("dittocode.png", "dittocode-mark.png", "dittocode-doc.ico") }
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
