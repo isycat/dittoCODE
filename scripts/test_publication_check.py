@@ -238,6 +238,46 @@ class PublicationTest(unittest.TestCase):
         self.server.broken_reads["com/isycat/lib/maven-metadata.xml"] = 500
         self.assert_fails("not known", "keeps", self.manifest, self.stage, self.repo, self.allowed)
 
+    def released(self, version, *targets):
+        """lib as the repository has it at version, with each of targets."""
+        path = "com/isycat/lib"
+        variants = [{"name": "common", "files": [{"url": f"lib-{version}.jar"}]}]
+        variants += [{"name": t, "available-at": {"group": "com.isycat", "module": f"lib-{t}", "version": version}} for t in targets]
+        self.server.files[f"{path}/{version}/lib-{version}.module"] = json.dumps({"variants": variants}).encode()
+        self.versions = getattr(self, "versions", []) + [version]
+        listed = "".join(f"<version>{v}</version>" for v in self.versions)
+        self.server.files[f"{path}/maven-metadata.xml"] = f"<metadata><versioning><versions>{listed}</versions></versioning></metadata>".encode()
+
+    def test_a_release_keeps_what_the_one_before_it_offered(self):
+        self.released("0.8.0", "jvm", "linuxx64", "wasm-js")
+        self.released("0.9.0", "jvm", "linuxx64")
+        self.assert_fails("0.9.0 had target:-linuxx64", "keeps", self.manifest, self.stage, self.repo, self.allowed)
+        self.write(self.allowed, "lib target:-linuxx64  # on purpose\n")
+        self.assert_passes("keeps", self.manifest, self.stage, self.repo, self.allowed)
+
+    def test_no_file_is_asked_for_twice(self):
+        self.released("0.9.0", "jvm")
+        self.server.files["com/isycat/lib-jvm/maven-metadata.xml"] = self.server.files["com/isycat/lib/maven-metadata.xml"]
+        self.server.files["com/isycat/lib-jvm/0.9.0/lib-jvm-0.9.0.module"] = b'{"variants": []}'
+        self.assert_passes("keeps", self.manifest, self.stage, self.repo, self.allowed)
+        asked = [path for path, _, _ in self.server.asked]
+        self.assertIn("com/isycat/lib-jvm/0.9.0/lib-jvm-0.9.0.module", asked)
+        self.assertEqual(sorted(set(asked)), sorted(asked))
+
+    def test_a_snapshot_is_not_compared(self):
+        self.released("0.9.0", "jvm", "linuxx64")
+        self.write(self.manifest, "com.isycat:lib:1.0.0-SNAPSHOT\n")
+        self.assert_passes("keeps", self.manifest, self.stage, self.repo, self.allowed)
+        self.assertEqual([], self.server.asked)
+
+    def test_a_patch_of_an_older_line_keeps_what_its_line_offered_not_what_later_ones_added(self):
+        self.released("0.9.9", "jvm")
+        for minor in range(1, 11):
+            self.released(f"1.{minor}.0", "jvm", "linuxx64")
+        self.assert_passes("keeps", self.manifest, self.stage, self.repo, self.allowed)
+        self.released("0.9.10", "jvm", "wasm-js")
+        self.assert_fails("0.9.10 had target:-wasm-js", "keeps", self.manifest, self.stage, self.repo, self.allowed)
+
 
 if __name__ == "__main__":
     unittest.main(warnings="ignore")
