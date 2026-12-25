@@ -83,7 +83,7 @@ val desktopPackage = ditto.gradle.Packaging.TARGET_OS.let { os ->
 /**
  * The Java options dittoCODE's JVM runs with, the JVM program's and the one the native program starts for its
  * analysis alike: native access for its libraries; a heap of at most 2 GB, given back to the system seconds after
- * the work that filled it (ditto.ide.HeapRest, which takes over from G1's periodic collection, JEP 346), not kept at
+ * the work that filled it (ditto.ide.HeapRest, with G1's periodic collection, JEP 346), not kept at
  * its high mark. It starts at 1 GB, of which only what is written to is taken: from Java's own 1/64 of the memory, a
  * first Kotlin analysis spends seconds collecting and growing it. Object headers take 8 bytes, not 12 (JEP 519): a
  * Kotlin analysis is millions of small objects. The class cache is mapped at the address it was made for: moved to a
