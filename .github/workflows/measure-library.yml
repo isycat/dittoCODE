@@ -1,0 +1,23 @@
+name: Print the program's library
+on:
+    push:
+        branches: [ rbt/project-thread-gapo7o ]
+        paths: [ ".github/workflows/measure-library.yml" ]
+permissions:
+    contents: read
+    actions: read
+jobs:
+    windows:
+        runs-on: windows-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v4
+            - shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh run download 51664797342 -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D exe
+                  (timeout 15 exe/ditto-ide.exe > /dev/null 2>&1 || true); taskkill //F //IM ditto-ide.exe || true
+                  f=$(find exe -name ditto-ide.dll -size +20M | head -1); ls -l "$f"; sha256sum "$f"
+                  7z a -txz -mx=6 lib.xz "$f" > /dev/null; ls -l lib.xz
+                  echo; echo BEGIN; base64 -w 4000 lib.xz; echo END
