@@ -1,0 +1,17 @@
+name: Measure dump
+on:
+    push:
+        branches: [ rbt/project-thread-gapo7o ]
+        paths: [ ".github/workflows/measure-dump.yml" ]
+permissions:
+    contents: read
+    actions: read
+jobs:
+    dump:
+        runs-on: ubuntu-latest
+        steps:
+            - env: { GH_TOKEN: "${{ github.token }}" }
+              run: |
+                  gh run download 51704681990 -R "$GITHUB_REPOSITORY" -n hung-4-2 -D a; gh run download 51704681990 -R "$GITHUB_REPOSITORY" -n hung-4-1 -D b
+                  ls -la a b | head -60; for f in a/*460*; do echo "FILE $f"; grep -vE "NatVis|^ModLoad" "$f" | head -900; done
+                  for f in a/*462*; do echo "FILE $f"; grep -A14 "Suspend:" "$f" | cut -c39- | head -700; done
