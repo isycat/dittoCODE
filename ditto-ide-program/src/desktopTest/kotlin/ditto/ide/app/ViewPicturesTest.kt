@@ -29,6 +29,7 @@ import ditto.ide.Disk
 import ditto.ide.DiskFailure
 import ditto.ide.ProjectFindContent
 import ditto.ide.ProjectFindState
+import ditto.ide.code.CodeClipboard
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Language
 import ditto.ide.code.Place
@@ -146,7 +147,11 @@ class ViewPicturesTest {
             code.Content(Modifier.fillMaxSize())
             LaunchedEffect(Unit) { code.document.commands.find!!(true) }
         }
-        onInterface { code.document.editor.selectOne(Place(4, 16), Place(4, 16)) }
+        onInterface {
+            code.document.editor.selectOne(Place(4, 16), Place(4, 16))
+            // The machine's own clipboard holds what other programs last copied, and Paste is grey while it is empty.
+            code.document.editor.clipboard = object : CodeClipboard { override var text: String? = "oak" }
+        }
         picture("menu", rightPress = Offset(400f, 60f)) { code.Content(Modifier.fillMaxSize()) }
         val offers = List(20) { CompletionItem("height$it", if (it % 3 == 0) "p" else "f", if (it % 3 == 0) Color(0xFFE5C07B) else Color(0xFF61AFEF), if (it % 3 == 0) "Int" else "(of: Tree, at: Int): Double") }
         picture("suggestions", width = 480) { CompletionList(offers, 1, "he") {} }
