@@ -1,5 +1,7 @@
 package ditto.ide.code.rust
 
+import ditto.ide.tell
+import com.isycat.compose.ditto.Tone
 import ditto.ide.code.LanguageServer
 import ditto.ide.lsp.LanguageServerClient
 import ditto.ide.lsp.Lens
@@ -245,7 +247,7 @@ object RustAnalyzer {
         override suspend fun follow(server: LanguageServerClient, documents: ditto.ide.CodeDocuments) {
             val rust = server as? Server ?: return
             rust.cause.collect { found ->
-                if (found != null && rust.tell(found)) documents.log.warning("Cargo cannot build ${rust.root.name}: $found")
+                if (found != null && rust.tell(found)) documents.tell("Cargo cannot build ${rust.root.name}: $found", Tone.Failed)
             }
         }
     }

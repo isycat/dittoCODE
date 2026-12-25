@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import ditto.ide.code.BulbKind
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.Place
@@ -58,7 +59,7 @@ class ServerIntentionSource(
     suspend fun made(action: ditto.ide.lsp.CodeAction, text: String, caret: Place): Made? {
         val server = access.running(document.file) ?: return null
         val made = server.edits(action) ?: run {
-            documents.log.warning("${action.title}: ${server.kind.name} gives no edits for it")
+            documents.tell("${action.title}: ${server.kind.name} gives no edits for it", Tone.Failed)
             return null
         }
         for ((file, edits) in made) {
@@ -106,7 +107,7 @@ class ServerIntentionSource(
  * stop), that name is then renamed in place, as Kotlin's refactorings leave the name for the person to type.
  */
 class ServerRefactoring(
-    private val editor: CodeEditor, private val document: CodeDocument, private val scope: kotlinx.coroutines.CoroutineScope,
+    private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: kotlinx.coroutines.CoroutineScope,
     private val access: ServerAccess, private val source: ServerIntentionSource, private val rename: () -> Unit,
 ) {
     /**
@@ -124,7 +125,7 @@ class ServerRefactoring(
             val action = titles.firstNotNullOfOrNull { title -> offered.firstOrNull { it.title.startsWith(title) } }
             if (editor.revision != revision) return@launch
             if (action == null) {
-                editor.hint = nothing
+                documents.tellAt(editor, nothing, Tone.Quiet)
                 return@launch
             }
             val made = source.made(action, text, selection.caret) ?: return@launch
