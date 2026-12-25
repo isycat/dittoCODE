@@ -83,11 +83,19 @@ def directory(coord):
     return f"{group.replace('.', '/')}/{artifact}/{version}"
 
 
+def request(url, token, **more):
+    """A request that names this script (the host jars are served from turns urllib's own name away with 403). The token
+    is the repository's alone: it does not go along where the repository redirects a file to."""
+    req = urllib.request.Request(url, **more)
+    req.add_header("User-Agent", "publication-check")
+    if token:
+        req.add_unredirected_header("Authorization", "Bearer " + token)
+    return req
+
+
 def fetch(url, token, tries=1):
     for attempt in range(tries):
-        req = urllib.request.Request(url)
-        if token:
-            req.add_header("Authorization", "Bearer " + token)
+        req = request(url, token)
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.status, r.read()
@@ -400,8 +408,7 @@ def put(url, body, token):
     failure of the network or the server (5xx, 429) is tried again, four times in all, as a busy router or registry
     answers so for a moment."""
     for attempt in range(4):
-        req = urllib.request.Request(url, data=body, method="PUT")
-        req.add_header("Authorization", "Bearer " + token)
+        req = request(url, token, data=body, method="PUT")
         req.add_header("Content-Type", "application/octet-stream")
         try:
             with urllib.request.urlopen(req, timeout=120) as r:

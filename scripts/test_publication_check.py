@@ -24,6 +24,12 @@ class Repository(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.lstrip("/")
+        self.server.asked.append((path, self.headers.get("User-Agent"), self.headers.get("Authorization")))
+        if path in self.server.redirects:
+            self.send_response(302)
+            self.send_header("Location", self.server.redirects[path])
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         status = self.server.broken_reads.get(path)
         if status:
             return self.answer(status)
@@ -73,6 +79,7 @@ class PublicationTest(unittest.TestCase):
         self.write(self.manifest, f"{ROOT}\n{JVM}\n")
         self.publication()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Repository)
+        self.server.asked, self.server.redirects = [], {}
         self.server.files, self.server.puts, self.server.broken_reads = {}, [], {}
         self.server.refused, self.server.lost_answers = set(), set()
         self.server.lock = threading.Lock()
@@ -131,6 +138,13 @@ class PublicationTest(unittest.TestCase):
         self.assert_passes("absent", self.manifest, self.stage, self.repo)
         self.assert_passes("upload", self.manifest, self.stage, self.repo)
         self.assert_passes("remote", self.manifest, self.stage, self.repo)
+
+    def test_a_redirected_file_is_asked_for_by_name_and_without_the_token(self):
+        self.server.files["elsewhere"] = b"bytes"
+        url = "http://127.0.0.1:%d/" % self.server.server_port
+        self.server.redirects["a.jar"] = url + "elsewhere"
+        self.assertEqual(check.fetch(url + "a.jar", "secret"), (200, b"bytes"))
+        self.assertEqual(self.server.asked, [("a.jar", "publication-check", "Bearer secret"), ("elsewhere", "publication-check", None)])
 
     def test_publishes_everything_files_first_and_the_redirecting_root_after_what_it_leads_to(self):
         self.publish()
