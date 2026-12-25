@@ -189,6 +189,16 @@ class GradleDaemonsTest {
             }
             GradleBuilds.checkNow()
             assertTrue(Files.exists(root.resolve("daemon.pid")), "one is, once that is done and none waits")
+            // A daemon that only made files is not warm for a read yet, and is the one it is warmed in.
+            val fourth = daemonOf(root)
+            GradleBuilds.stopDaemons()
+            until("the fourth stopped") { !fourth.isAlive }
+            GradleSync.make(root, listOf("help"), org.gradle.tooling.GradleConnector.newCancellationTokenSource())
+            val maker = daemonOf(root)
+            root.resolve("daemon.pid").toFile().delete()
+            GradleBuilds.shown(script)
+            assertTrue(GradleBuilds.awaitIdle(120_000))
+            assertEquals(maker.pid(), daemonOf(root).pid(), "it is read in the daemon that made the files")
         } finally {
             GradleSync.edited = edited
             GradleBuilds.forget()

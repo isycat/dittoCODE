@@ -21,7 +21,7 @@ class IdePartsTest {
     /** dittoSPACE finds a report's project by the id it comes with: `dittocode`, where the program's own is `ide`. */
     @Test
     fun reportsNameDittoCodesProject() {
-        val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, {})
+        val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline)
         val before = BugFiling.source
         try {
             reportAs(DittoCodeBrand.ID, DittoCodeBrand.NAME, "test", ideDocuments(EditorSession(program, emptyList(), CoroutineScope(Dispatchers.Default), NoDialogs, SessionHome.NOTHING, {})))

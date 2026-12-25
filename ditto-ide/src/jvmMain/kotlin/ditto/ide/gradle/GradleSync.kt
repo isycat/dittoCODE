@@ -74,10 +74,12 @@ internal object GradleSync {
 
     private const val IDLE_PROPERTY = "org.gradle.daemon.idletimeout"
 
+    /** The directory Gradle keeps the person's settings and what it downloads in. */
+    internal fun userHome(environment: Map<String, String> = System.getenv()): File = environment["GRADLE_USER_HOME"]?.let(::File) ?: File(System.getProperty("user.home"), ".gradle")
+
     /** [property] as the `gradle.properties` Gradle reads for [root] says: the Gradle user home's, which wins, else the build's; null where neither names it. */
     private fun propertyOf(root: Path, property: String, environment: Map<String, String> = System.getenv()): String? {
-        val userHome = environment["GRADLE_USER_HOME"]?.let(::File) ?: File(System.getProperty("user.home"), ".gradle")
-        return listOf(File(userHome, "gradle.properties"), root.resolve("gradle.properties").toFile()).firstNotNullOfOrNull { file ->
+        return listOf(File(userHome(environment), "gradle.properties"), root.resolve("gradle.properties").toFile()).firstNotNullOfOrNull { file ->
             if (file.isFile) runCatching { java.util.Properties().apply { file.reader().use(::load) }.getProperty(property) }.getOrNull() else null
         }
     }
@@ -99,6 +101,9 @@ internal object GradleSync {
     // When each build's last run ended, by System.nanoTime. Guarded by [connections].
     private val ended = HashMap<Path, Long>()
 
+    // The same of each build's last read: a daemon that only ran tasks has yet to load what a read runs. Guarded by [connections].
+    private val readEnded = HashMap<Path, Long>()
+
     /**
      * Stops what is left of the daemons, and frees Gradle's classes, once no run was made for as long as a daemon lives
      * idle: there is none left to stop by then, and Gradle's classes take tens of megabytes. The next run loads them again.
@@ -107,8 +112,8 @@ internal object GradleSync {
         if (tooling != null && running == 0 && ended.all { (root, at) -> now - at >= idleMillis(root) * 1_000_000 }) stopDaemons()
     }
 
-    /** Whether a daemon that ran [root] still waits for its next run, as far as is known here. */
-    fun waits(root: Path): Boolean = synchronized(connections) { ended[root]?.let { System.nanoTime() - it < idleMillis(root) * 1_000_000 } == true }
+    /** Whether a daemon that read [root] still waits for its next read, as far as is known here. */
+    fun waits(root: Path): Boolean = synchronized(connections) { readEnded[root]?.let { System.nanoTime() - it < idleMillis(root) * 1_000_000 } == true }
 
     /** Whether Gradle's classes are in memory. */
     internal val loaded: Boolean get() = synchronized(connections) { tooling != null }
@@ -119,6 +124,7 @@ internal object GradleSync {
         tooling?.let { runCatching { it.close() } }
         tooling = null
         ended.clear()
+        readEnded.clear()
     }
 
     /**
@@ -201,7 +207,13 @@ internal object GradleSync {
 
     /** Reads [root]'s model; [cancel] stops Gradle where the model is no longer wanted. Throws where Gradle fails, or the read is not [wanted] as it begins. */
     fun read(root: Path, cancel: CancellationTokenSource, wanted: () -> Boolean = { true }): GradleModel =
-        connected(root, wanted) { read(root, it, cancel) }
+        connected(root, wanted) { connection ->
+            try {
+                read(root, connection, cancel)
+            } finally {
+                synchronized(connections) { readEnded[root] = System.nanoTime() }
+            }
+        }
 
     private fun read(root: Path, connection: org.gradle.tooling.ProjectConnection, cancel: CancellationTokenSource): GradleModel {
         val own = ownDaemon(root)

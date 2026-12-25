@@ -1,11 +1,14 @@
 package ditto.ide.html
 
+import androidx.compose.ui.graphics.Color
+import com.isycat.compose.ditto.DittoIcons
 import com.isycat.editormodule.ui.DocumentMode
 import com.isycat.editormodule.ui.DocumentModes
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
 import ditto.ide.DocumentAnalysis
 import ditto.ide.DocumentMarks
+import ditto.ide.FileMark
 import ditto.ide.LanguageModule
 import ditto.ide.ServerDocumentAnalysis
 import ditto.ide.code.CodeFormat
@@ -75,6 +78,7 @@ object HtmlLanguageServer : ServerKind {
 
 /** HTML's module: its language and grammar, its analysis from vscode-html-language-server, the project's prettier as its formatter, its pages drawn beside their source. */
 object HtmlModule : LanguageModule(HtmlLanguage) {
+    override val mark: FileMark get() = FileMark(DittoIcons.Html, Color(0xFFE88AC0))
     override val grammars: List<String> get() = listOf("html")
 
     private val SERVERS = LanguageServers(HtmlLanguageServer, "HTML analysis")

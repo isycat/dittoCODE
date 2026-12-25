@@ -8,6 +8,18 @@ plugins {
     id("com.isycat.native")
 }
 
+/** The build's version as the program says it, on its start page and in its About. */
+val programVersion by tasks.registering {
+    val version = project.version.toString()
+    val directory = layout.buildDirectory.dir("generated/version")
+    inputs.property("version", version)
+    outputs.dir(directory)
+    doLast {
+        directory.get().file("ditto/ide/app/DittoCodeVersion.kt").asFile.apply { parentFile.mkdirs() }
+            .writeText("package ditto.ide.app\n\ninternal const val DITTO_CODE_VERSION = \"$version\"\n")
+    }
+}
+
 kotlin {
     jvmToolchain(21)
     jvm()
@@ -53,23 +65,24 @@ kotlin {
     }
 
     sourceSets {
+        commonMain { kotlin.srcDir(programVersion) }
         commonMain.dependencies {
             api(project(":ditto-ide-module"))
             // Its image viewer, which a host embedding the code editors does not get.
             api(project(":ditto-ide-images"))
             api(libs.editor.module.host)
             api(libs.toolkit.app.shell)
+            // The start page every program on the host has.
+            implementation(libs.editor.module.frame)
         }
         nativeMain.dependencies {
             implementation(libs.editor.module.bridge)
-            implementation(libs.editor.module.frame)
             implementation(libs.toolkit.shell)
         }
         jvmMain.dependencies {
             implementation(libs.compose.foundation)
         }
         wasmJsMain.dependencies {
-            implementation(libs.editor.module.frame)
             implementation(libs.toolkit.widgets)
             implementation(libs.kotlinx.coroutines.core)
         }
@@ -100,7 +113,9 @@ interface BesideOperations {
     @get:javax.inject.Inject val archives: ArchiveOperations
 }
 // The editor's files beside the program (ditto/ide: grammars, themes, notices), its own and each language module's.
-val ideFiles = rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory }
+val ideFiles: FileCollection = files(rootProject.subprojects.map { it.file("src/jvmMain/resources/ditto/ide") }.filter { it.isDirectory })
+// The ditto design's fonts (ditto-fonts/), which the host reads from beside the program for the whole interface.
+val dittoFonts: FileCollection = files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") }
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
     // The program, and its tests, which draw its views (ViewPicturesTest).
     binaries.matching { it is org.jetbrains.kotlin.gradle.plugin.mpp.AbstractExecutable }.configureEach {
@@ -109,15 +124,18 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
             val directory = executable.outputDirectory
             val font = symbolsFont.elements.map { jars -> jars.map { it.asFile } }
             val files = ideFiles
+            val fonts = dittoFonts
             val operations = objects.newInstance<BesideOperations>()
             inputs.files(symbolsFont)
             inputs.files(files)
+            inputs.files(fonts)
             doLast {
                 operations.files.sync {
                     from(files)
                     into(directory.resolve("ditto/ide"))
                 }
                 operations.files.copy {
+                    from(fonts)
                     font.get().forEach {
                         from(operations.archives.zipTree(it)) {
                             include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**")
@@ -246,7 +264,7 @@ val webFiles by tasks.registering(Tar::class) {
     isReproducibleFileOrder = true
     from(ideFiles) { into("ditto/ide") }
     from(rootProject.file("ditto-ide-app/src/main/resources/ditto/ide/app")) {
-        include("dittocode.png", "dittocode-mark.png")
+        include("dittocode.png", "dittocode-mark.png", "dittocode-mark-small.png")
         into("icons")
     }
     // The word lists as the jar holds them, the packed ones unpacked by the page.

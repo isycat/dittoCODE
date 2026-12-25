@@ -1,5 +1,6 @@
 package ditto.ide
 
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.focus.FocusRequester
@@ -34,4 +35,11 @@ interface CodeDocumentView : DocumentView {
     /** The start of the status row while it shows, in place of the caret's line and column; false where it says nothing. */
     @Composable
     fun Status(): Boolean = false
+
+    /** Whether what floats over it ([Floats]) stands where the switch between the document's views does, which then goes. */
+    val coversSwitch: Boolean get() = false
+
+    /** What floats over it, and over the switch between the document's views, while it shows (a table's tools and its find). */
+    @Composable
+    fun BoxScope.Floats() {}
 }

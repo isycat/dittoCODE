@@ -1,8 +1,8 @@
 package ditto.ide.markdown
 
-import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +49,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.graphics.vector.toPath
+import com.isycat.compose.ditto.Checkbox
+import com.isycat.compose.ditto.DittoIcons
+import ditto.ide.DittoParts
+import androidx.compose.ui.focus.focusProperties
+import toolkit.text.loc
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -125,6 +134,8 @@ import ditto.ide.WeakKeyMap
 import ditto.ide.WebFetch
 import ditto.ide.code.CodeColours
 import ditto.ide.code.CodeTheme
+import ditto.ide.code.EditorPalette
+import ditto.ide.code.LaneBar
 import ditto.ide.code.Language
 import ditto.ide.code.LineTokens
 import ditto.ide.code.SelectableText
@@ -951,44 +962,25 @@ private fun Number(number: String, look: MarkdownLook, indent: Float, item: Exac
 }
 
 /**
- * A task checkbox, 13 px like a browser's, placed as GitHub places it in an item [indent] in: 1.4em left of the text
+ * A task's checkbox, the design's, placed as GitHub places its own in an item [indent] in: 1.4em left of the text
  * (`margin-left: -1.4em`), its middle half the text's x-height over the baseline with a quarter em below it
  * (`vertical-align: middle`, `margin-bottom: .25em`). In the live view a click calls [onToggle].
  */
 @Composable
 private fun TaskBox(checked: Boolean, look: MarkdownLook, indent: Float, onToggle: (() -> Unit)? = null) {
     val metrics = CssText.metrics(look.bodyFamilyName, look.fontSize)
-    val top = metrics.baseline(look.lineHeight) - metrics.xHeight / 2f - (13f + 0.25f * look.fontSize) / 2f
+    val top = metrics.baseline(look.lineHeight) - metrics.xHeight / 2f - (TASK_BOX + 0.25f * look.fontSize) / 2f
     val left = indent - 1.4f * look.fontSize
-    val clicks = if (onToggle == null) Modifier else Modifier
-        .pointerHoverIcon(PointerIcon.Default)
-        .pointerInput(onToggle) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent()
-                    if (event.type == PointerEventType.Press) {
-                        event.changes.forEach { it.consume() }
-                        onToggle()
-                    }
-                }
-            }
-        }
-    Box(Modifier.offset(left.dp, top.dp).width(13.dp).height(13.dp).then(clicks).drawBehind {
-        val radius = CornerRadius(2.dp.toPx())
-        if (checked) {
-            drawRoundRect(look.link, cornerRadius = radius)
-            val w = size.width
-            val tick = Path().apply {
-                moveTo(w * 0.22f, w * 0.52f)
-                lineTo(w * 0.42f, w * 0.72f)
-                lineTo(w * 0.78f, w * 0.3f)
-            }
-            drawPath(tick, look.background, style = Stroke(1.6.dp.toPx()))
-        } else {
-            insetStroke(look.foreground.copy(alpha = 0.6f), radius)
-        }
-    })
+    // Pressed by the mouse alone: the keys stay the text's.
+    Box(Modifier.offset(left.dp, top.dp).width(TASK_BOX.dp).height(TASK_BOX.dp).focusProperties { canFocus = false }) {
+        DittoParts { Checkbox(checked, { onToggle?.invoke() }, "Task box".loc, Modifier.pointerHoverIcon(PointerIcon.Default)) }
+        // Read, not edited: nothing to press, and nothing dimmed.
+        if (onToggle == null) Box(Modifier.matchParentSize().pointerInput(Unit) { })
+    }
 }
+
+/** A [Checkbox]'s side. */
+private const val TASK_BOX = 16f
 
 /** A rounded box's outline, a pixel wide, inside its bounds as a CSS border is. */
 private fun DrawScope.insetStroke(colour: Color, radius: CornerRadius) {
@@ -1071,13 +1063,13 @@ private fun CodeBlock(node: Node, literal: String, info: String, context: Render
         CopyIcon(corner, look, Modifier.align(Alignment.TopEnd))
         // What runs it, left of its copy button: while the pointer is over it or a caret in it, always once the document was run.
         if (notebook != null && (corner.over || fences || context.page.ran) && remember(info) { Notebook.runnerOf(info) != null }) {
-            RunButton(notebook, remember(node, live?.entry) { offsetOf(node, live) }, look, Modifier.align(Alignment.TopEnd).padding(end = CORNER_BUTTON.dp))
+            RunButton(notebook, remember(node, live?.entry) { offsetOf(node, live) }, Modifier.align(Alignment.TopEnd).padding(top = CORNER_INSET.dp, end = CORNER_NEXT.dp))
         }
         if (sideways.maxValue > 0) {
-            HorizontalScrollbar(
-                rememberScrollbarAdapter(sideways),
+            LaneBar(
+                rememberScrollbarAdapter(sideways), Orientation.Horizontal, context.page.theme.palette,
                 // Clear of the block's rounded corners.
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = (ROUNDING / 2).dp, end = (ROUNDING / 2).dp, bottom = 2.dp),
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = (ROUNDING / 2).dp, end = (ROUNDING / 2).dp),
             )
         }
     }
@@ -1342,7 +1334,7 @@ private fun TableCells(
     val look = context.look
     val tables = context.live?.state?.tables
     TableGrid(
-        columns, exact, look, over = { lines -> if (tables != null) drawArrows(table, shown, tables, lines, look, measurer) }, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
+        columns, exact, look, context.page.theme.palette, over = { lines -> if (tables != null) drawArrows(table, shown, tables, lines, look, measurer) }, striped = { row -> row >= headRows && (row - headRows + 1) % 2 == 0 },
         widths = { pad ->
             val most = IntArray(cells.size)
             val least = IntArray(cells.size)
@@ -1383,7 +1375,7 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
     val grid = remember { Exact() }
     val gridBlock: @Composable () -> Unit = {
         TableGrid(
-            columns, grid, look, striped = { row -> table.rows.getOrNull(row)?.position?.rem(2) == 0 },
+            columns, grid, look, context.page.theme.palette, striped = { row -> table.rows.getOrNull(row)?.position?.rem(2) == 0 },
             widths = { pad ->
                 val most = IntArray(cells.size)
                 val least = IntArray(cells.size)
@@ -1527,7 +1519,7 @@ private fun blockWidths(block: Node, built: BuiltInline?, style: TextStyle, cont
  * rows [striped] tells, GitHub's `tr:nth-child(2n)`, stand on the code blocks' colour, GitHub's muted background.
  */
 @Composable
-private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, over: DrawScope.(TableLines) -> Unit = {}, striped: (row: Int) -> Boolean, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
+private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, palette: EditorPalette, over: DrawScope.(TableLines) -> Unit = {}, striped: (row: Int) -> Boolean, widths: androidx.compose.ui.layout.MeasureScope.(pad: Int) -> Pair<IntArray, IntArray>, content: @Composable () -> Unit) {
     val drawn = remember { TableLines() }
     val sideways = rememberScrollState()
     val room = remember { IntArray(1) }
@@ -1614,7 +1606,7 @@ private fun TableGrid(columns: Int, exact: Exact, look: MarkdownLook, over: Draw
             }
         }
         if (sideways.maxValue > 0) {
-            HorizontalScrollbar(rememberScrollbarAdapter(sideways), Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 2.dp))
+            LaneBar(rememberScrollbarAdapter(sideways), Orientation.Horizontal, palette, Modifier.align(Alignment.BottomStart).fillMaxWidth())
         }
     }
 }
@@ -1985,10 +1977,11 @@ private class CornerHearingNode(var hearing: CornerHearing) : Modifier.Node(), a
     }
 }
 
-/** A corner button's side, how far it stands in from the block's corner, and how far from the next. */
-private const val CORNER_SIZE = 32
+/** A corner button's side, its icon's, how far it stands in from the block's corner, and how far in the next one starts: the design's small icon buttons. */
+private const val CORNER_SIZE = 20
+private const val CORNER_ICON = 14
 private const val CORNER_INSET = 8
-private const val CORNER_BUTTON = CORNER_INSET + CORNER_SIZE
+private const val CORNER_NEXT = CORNER_INSET + CORNER_SIZE + 2
 
 /** The copy button of a block shown as something other than code (a diagram), which hears the pointer itself. */
 @Composable
@@ -1998,9 +1991,9 @@ private fun CopyButton(code: String, look: MarkdownLook, clipboard: ditto.ide.co
 }
 
 /**
- * GitHub's copy button at a code block's top right: the copy octicon, 16 px, in a 32 px button 8 px in from the
- * corner, in the muted colour; under the pointer the button's background shows; a click copies the code ([CornerHearing]),
- * and the check octicon stands in the success colour for two seconds.
+ * The copy button at a code block's top right: the design's small icon button, drawn here as every code block has one and
+ * its parts (a tooltip, a press of its own) would cost each block. Under the pointer its ground shows; a click copies the
+ * code ([CornerHearing]), and a check stands in the success colour for two seconds.
  */
 @Composable
 private fun CopyIcon(corner: Corner, look: MarkdownLook, modifier: Modifier, hears: Modifier = Modifier) {
@@ -2018,9 +2011,9 @@ private fun CopyIcon(corner: Corner, look: MarkdownLook, modifier: Modifier, hea
             .semantics { contentDescription = "Copy" }
             .then(hears)
             .drawBehind {
-                if (corner.hovered) drawRoundRect(look.hover, cornerRadius = CornerRadius(ROUNDING.dp.toPx()))
-                val unit = 1.dp.toPx()
-                val inset = (size.width - 16 * unit) / 2
+                if (corner.hovered) drawRoundRect(look.hover, cornerRadius = CornerRadius(6.dp.toPx()))
+                val unit = CORNER_ICON.dp.toPx() / 960
+                val inset = (size.width - 960 * unit) / 2
                 translate(inset, inset) {
                     scale(unit, unit, pivot = Offset.Zero) {
                         drawPath(icon, if (copied) look.success else look.muted)
@@ -2030,14 +2023,14 @@ private fun CopyIcon(corner: Corner, look: MarkdownLook, modifier: Modifier, hea
     )
 }
 
-/** GitHub's octicons copy-16 and check-16 (MIT). */
-private val COPY_ICON by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(
-    "M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z" +
-        "M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z",
-).toPath() }
-private val CHECK_ICON by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(
-    "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z",
-).toPath() }
+private val COPY_ICON by lazy { outlineOf(DittoIcons.ContentCopy) }
+private val CHECK_ICON by lazy { outlineOf(DittoIcons.Check) }
+
+/** The outline of one of the design's icons, on its field of 960 each way. */
+private fun outlineOf(icon: ImageVector): Path {
+    val group = icon.root.first() as VectorGroup
+    return (group.first() as VectorPath).pathData.toPath().apply { translate(Offset(group.translationX, group.translationY)) }
+}
 
 /**
  * What stands in the text for an image: one character, as the layout counts an inline object as one. Longer text, as an

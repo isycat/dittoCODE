@@ -121,19 +121,19 @@ class MarkdownPreviewUiTest {
                 javax.imageio.ImageIO.write(onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureToImage().toAwtImage(), "png", java.io.File(directory, "markdown-selection-bar-$mode.png"))
             }
             // Each button runs its action, its tooltip naming its keys.
-            onNodeWithContentDescription("Bold (${ditto.ide.code.keysHere("Ctrl+B")})").performClick()
+            onNodeWithContentDescription("Bold").performClick()
             waitForIdle()
             assertTrue("**Some**" in editor.text, "$mode: ${editor.text}")
-            onNodeWithContentDescription("Bold (${ditto.ide.code.keysHere("Ctrl+B")})").performClick()
+            onNodeWithContentDescription("Bold").performClick()
             waitForIdle()
             assertTrue("**Some**" !in editor.text, "$mode: the second press takes it off")
             // Underline, and the two menus: text size and list.
             editor.selectOne(editor.buffer.placeOf(at), editor.buffer.placeOf(at + 4))
             waitForIdle()
-            onNodeWithContentDescription("Underline (${ditto.ide.code.keysHere("Ctrl+U")})").performClick()
+            onNodeWithContentDescription("Underline").performClick()
             waitForIdle()
             assertTrue("<u>Some</u>" in editor.text, "$mode: ${editor.text}")
-            onNodeWithContentDescription("Underline (${ditto.ide.code.keysHere("Ctrl+U")})").performClick()
+            onNodeWithContentDescription("Underline").performClick()
             waitForIdle()
             editor.selectOne(editor.buffer.placeOf(at), editor.buffer.placeOf(at + 4))
             waitForIdle()
@@ -230,7 +230,7 @@ class MarkdownPreviewUiTest {
             onRoot().performKeyInput { keyDown(Key.AltLeft) }
             waitForIdle()
             assertTrue(document.bar.altHeld, "$mode: Alt held")
-            for (letter in listOf("E", "H", "B", "I", "U", "S", "C", "L", "Q", "K")) {
+            for (letter in listOf("E", "H", "B", "I", "U", "S", "C", "L", "K")) {
                 assertTrue(onAllNodesWithText(letter).fetchSemanticsNodes().isNotEmpty(), "$mode: the key $letter shows on its button")
             }
             System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->
@@ -315,7 +315,7 @@ class MarkdownPreviewUiTest {
             setContent { EditorTheme { tab.Content(Modifier) } }
             waitForIdle()
             // On the first word, as the pictures show: Live's text starts at x 32 and Source's at 62, whatever the system's fonts are wide.
-            for ((mode, x, y) in listOf(Triple(MarkdownMode.LIVE, 42f, 61f), Triple(MarkdownMode.SOURCE, 72f, 44f))) {
+            for ((mode, x, y) in listOf(Triple(MarkdownMode.LIVE, 42f, 25f), Triple(MarkdownMode.SOURCE, 72f, 8f))) {
                 tab.document.markdownMode = mode
                 waitForIdle()
                 // Right-clicked until the checker has read the text (it does so once typing rests), when the menu opens.
@@ -324,7 +324,7 @@ class MarkdownPreviewUiTest {
                     waitForIdle()
                     val spelled = onAllNodesWithText("Add to dictionary").fetchSemanticsNodes().isNotEmpty()
                     // The menu opened before the checker had read the text has no spelling rows: put it away and ask again.
-                    if (!spelled && onAllNodesWithText("Select All").fetchSemanticsNodes().isNotEmpty()) {
+                    if (!spelled && onAllNodesWithText("Select all").fetchSemanticsNodes().isNotEmpty()) {
                         onAllNodes(androidx.compose.ui.test.isRoot()).onLast().performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Escape) }
                         waitForIdle()
                     }

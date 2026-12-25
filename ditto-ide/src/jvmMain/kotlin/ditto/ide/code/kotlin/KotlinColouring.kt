@@ -79,7 +79,7 @@ object KotlinColouring {
     /** What a file is analysed against: its libraries, and for a Gradle build script, the Kotlin DSL's imports. */
     private data class Environment(
         val classpath: List<java.io.File>, val gradleScripts: List<String>? = null, val multiplatform: Boolean = false, val javaSources: List<java.io.File> = emptyList(),
-        val compilerPlugins: List<String> = emptyList(),
+        val compilerPlugins: KotlinAnalysis.Plugins = KotlinAnalysis.Plugins.NONE,
         /** What the analysed code compiles against, where [classpath] also holds its modules' own libraries. */
         val moduleClasspath: List<java.io.File>? = null,
         /** What the code is compiled for: the JVM, else a Kotlin/Native target or wasm, whose [classpath] is klibs. */
@@ -128,9 +128,7 @@ object KotlinColouring {
         val dependents = set?.let { dependentsOf(it, model) }.orEmpty()
         val used = dependents.flatMap { of -> of.classpath - producedElsewhere(of, model).keys }.map { java.io.File(it).absoluteFile.normalize() }
         val all = (own + modules + used).distinct()
-        // The plugins it is compiled with, and those that give declarations to the classes of the modules it is read with.
-        val with = model?.sourceSets.orEmpty().associateBy { it.id }.let { sets -> (set?.sees.orEmpty() + set?.friends.orEmpty()).mapNotNull(sets::get) } + dependents
-        val plugins = (set?.compilerPlugins.orEmpty() + with.flatMap { CompilerPlugins.declaring(it.compilerPlugins) }).distinct()
+        val plugins = set?.let(CompilerPlugins::of) ?: KotlinAnalysis.Plugins.NONE
         return Environment(all, moduleClasspath = own.takeIf { all.size > it.size }, multiplatform = set != null && multiplatform(set, model), javaSources = set?.let { javaSources(it, model) }.orEmpty(), compilerPlugins = plugins, platform = platform, optIns = set?.optIns.orEmpty(), arguments = set?.arguments.orEmpty() + hostArgumentsOf(file), made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0, scripts = platform.jvm && ScriptTemplates.isScript(file.fileName.toString()))
     }
 
@@ -318,6 +316,8 @@ object KotlinColouring {
         val hostArguments: List<String> = emptyList(),
         /** Which change of the sources given from memory it was analysed with ([givenTo]). */
         val given: Long = 0,
+        /** How many compiler plugins were left out as it was analysed ([CompilerPlugins.leftOutCount]). */
+        val pluginsLeftOut: Int = 0,
     )
 
     /**
@@ -396,6 +396,8 @@ object KotlinColouring {
         val file: Path, @Volatile var read: java.util.Optional<Pair<ditto.ide.gradle.GradleModel?, String?>>? = null,
         @Volatile var hostArguments: List<String> = emptyList(),
         @Volatile var given: Long = 0,
+        /** How many compiler plugins were left out ([CompilerPlugins.leftOutCount]). */
+        @Volatile var pluginsLeftOut: Int = 0,
     )
 
     // The documents followed, by their id; the environments are freed [RELEASE_SECONDS] after the last is forgotten.
@@ -418,6 +420,7 @@ object KotlinColouring {
         documents[document]?.let {
             it.hostArguments = colouring.hostArguments
             it.given = colouring.given
+            it.pluginsLeftOut = colouring.pluginsLeftOut
             it.read = java.util.Optional.ofNullable(colouring.read)
         }
         return KotlinAnalysed(
@@ -443,7 +446,8 @@ object KotlinColouring {
     suspend fun buildChanged(document: Long): Boolean {
         val followed = documents[document] ?: return true
         return withContext(kotlinx.coroutines.Dispatchers.IO) {
-            followed.read != java.util.Optional.ofNullable(ditto.ide.gradle.GradleBuilds.readOf(followed.file)) || followed.hostArguments != hostArgumentsOf(followed.file) || followed.given != givenTo(followed.file)
+            followed.read != java.util.Optional.ofNullable(ditto.ide.gradle.GradleBuilds.readOf(followed.file)) || followed.hostArguments != hostArgumentsOf(followed.file) || followed.given != givenTo(followed.file) ||
+                followed.pluginsLeftOut != CompilerPlugins.leftOutCount
         }
     }
 
@@ -1089,6 +1093,9 @@ object KotlinColouring {
             } catch (stopped: java.util.concurrent.CancellationException) {
                 if (job?.isActive == false) throw stopped
                 if (colouringWaits.get() > 0) java.util.Optional.empty() else null
+            } catch (failure: Throwable) {
+                // Counted again without the compiler plugin it failed in.
+                if (analysis.leaveOutFailed(failure)) null else throw failure
             }
         }
 
@@ -1183,7 +1190,7 @@ object KotlinColouring {
         over(set, model).filter { it.platform != set.platform }.distinctBy { it.platform }.map { by ->
             ditto.ide.gradle.GradleModel.SourceSet(
                 set.id, set.module, set.multiplatform, set.roots, set.resources, by.classpath, by.friendsClasspath, set.friends, by.sees, set.dependsOn,
-                set.filters, set.directory, by.compilerPlugins, by.platform, set.optIns, set.test, set.makes, by.arguments,
+                set.filters, set.directory, by.compilerPlugins, by.platform, set.optIns, set.test, set.makes, by.arguments, pluginClasspath = by.pluginClasspath,
             )
         }
 
@@ -1276,21 +1283,29 @@ object KotlinColouring {
             for ((key, members) in modules) {
                 val started = System.nanoTime()
                 val target = members.first()
-                // A module the compiler fails on is counted as failing, each of its files with the failure; the rest go on.
-                try {
-                    val text = fileText(target) ?: continue
+                val text = fileText(target) ?: continue
+                fun check() {
                     val (sources, paths) = moduleSources(target, sourceDirectory, emptyMap())
                     val analysis = analysisFor(target, sources)
-                    if (key == target && members.size == 1) {
-                        val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = false)
-                        result[target] = problems(resolved?.diagnostics.orEmpty())
-                    } else {
-                        val all = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + sources
-                        val wanted = members.toHashSet()
-                        analysis.checkModule(all).zip(listOf(target) + paths).forEach { (diagnostics, path) -> if (path in wanted) result[path] = problems(diagnostics) }
-                        // Each module is checked once: its trees would be held beside the next one's.
-                        analysis.releaseModules(own = true)
+                    try {
+                        if (key == target && members.size == 1) {
+                            val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = false)
+                            result[target] = problems(resolved?.diagnostics.orEmpty())
+                        } else {
+                            val all = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + sources
+                            val wanted = members.toHashSet()
+                            analysis.checkModule(all).zip(listOf(target) + paths).forEach { (diagnostics, path) -> if (path in wanted) result[path] = problems(diagnostics) }
+                            // Each module is checked once: its trees would be held beside the next one's.
+                            analysis.releaseModules(own = true)
+                        }
+                    } catch (failure: Throwable) {
+                        // Checked again without the compiler plugin it failed in.
+                        if (analysis.leaveOutFailed(failure)) check() else throw failure
                     }
+                }
+                // A module the compiler fails on is counted as failing, each of its files with the failure; the rest go on.
+                try {
+                    check()
                 } catch (failure: Exception) {
                     // With where it failed, as a check's report is read to find why.
                     val cause = generateSequence(failure as Throwable) { it.cause }.last()
@@ -1362,6 +1377,7 @@ object KotlinColouring {
                 id, use, modules(of?.dependsOn, use), modules(compiledWith?.let(::seesOf), KotlinAnalysis.Module.Use.DEPENDENCY),
                 modules(compiledWith?.friends, KotlinAnalysis.Module.Use.FRIEND), of?.let(::classpathOf)?.map(::File),
                 seen = use != KotlinAnalysis.Module.Use.DEPENDENCY || id in seen,
+                compilerPlugins = if (use == KotlinAnalysis.Module.Use.DEPENDS_ON) null else of?.let(CompilerPlugins::of),
             ).also { modules[id] = it }
         }
         val roots = ArrayList<Triple<Path, ditto.ide.gradle.GradleModel.SourceSet, KotlinAnalysis.Module?>>()
@@ -1383,6 +1399,7 @@ object KotlinColouring {
             fun modules(ids: List<String>?, with: ditto.ide.gradle.GradleModel.SourceSet?) = ids.orEmpty().filter { it !in path && it != id }.map { using(it, with, path + id) }.distinct()
             KotlinAnalysis.Module(
                 id, KotlinAnalysis.Module.Use.DEPENDENT, modules(of?.dependsOn, with), modules(with?.let(::seesOf), null), modules(with?.friends, null), of?.let(::classpathOf)?.map(::File),
+                compilerPlugins = with?.let(CompilerPlugins::of),
             ).also { using[id] = it }
         }
         for (dependent in dependents) using(dependent.id, dependent, emptySet())
@@ -1505,12 +1522,17 @@ object KotlinColouring {
         // Before the analysis asks for them: a change in between is noticed as one.
         val arguments = hostArgumentsOf(target)
         val given = givenTo(target)
+        val pluginsLeftOut = CompilerPlugins.leftOutCount
         val (sources, sourcePaths) = moduleSources(target, sourceDirectory, open)
         val environment = libraries(target, sources)
         val analysis = analysisFor(environment)
         // A library's source, read only, is none of the module's: its dialects' code is not checked.
-        val resolved = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), stop = stop)
-            ?: error("the compiler gave no tree for ${target.fileName}")
+        val resolved = try {
+            analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checkDialects = !LibrarySources.isLibrarySource(target), stop = stop)
+        } catch (failure: Throwable) {
+            if (!analysis.leaveOutFailed(failure)) throw failure
+            return colour(document, file, text, sourceDirectory, open, stop)
+        } ?: error("the compiler gave no tree for ${target.fileName}")
         val waits = awaitsModel(target)
         val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { !waits }))
         val problems = if (waits) emptyList() else resolved.diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
@@ -1529,7 +1551,7 @@ object KotlinColouring {
             val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
             keep(target, text) { kept -> KotlinStored(KotlinLines(calm), hints.map { KotlinHint(it.offset, it.text) }, kept?.counts) }
         }
-        return Colouring(lines, problems, hints, read, arguments, given)
+        return Colouring(lines, problems, hints, read, arguments, given, pluginsLeftOut)
     }
 
     /** What is kept of [target] as [text]; null where nothing is of that text. On any thread. */

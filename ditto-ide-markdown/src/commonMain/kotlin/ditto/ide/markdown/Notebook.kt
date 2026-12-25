@@ -1,29 +1,19 @@
 package ditto.ide.markdown
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import com.isycat.compose.ditto.Ditto
+import com.isycat.compose.ditto.DittoIcons
+import com.isycat.compose.ditto.IconButton
+import com.isycat.compose.ditto.IconSize
 import ditto.commonmark.node.FencedCodeBlock
 import ditto.commonmark.node.Node
 import ditto.ide.BlockError
@@ -31,6 +21,7 @@ import ditto.ide.BlockPicture
 import ditto.ide.BlockRun
 import ditto.ide.BlockVariable
 import ditto.ide.CodeRunner
+import ditto.ide.DittoParts
 import ditto.ide.LanguageModule
 import ditto.ide.RunStop
 import ditto.ide.code.CodeEditor
@@ -57,7 +48,7 @@ import toolkit.text.loc
  * ([started]); until then its blocks do nothing for it, so a document never run costs what it did without this
  * (NotebookCostTest).
  */
-class Notebook(private val editor: CodeEditor) : AutoCloseable {
+class Notebook(internal val editor: CodeEditor) : AutoCloseable {
     /**
      * A block that can run, as the text has it: the word its fence names, its code, and where it starts and ends;
      * whether its fence is [closed], and where the [output] under it stands.
@@ -300,49 +291,13 @@ class Notebook(private val editor: CodeEditor) : AutoCloseable {
     }
 }
 
-/**
- * What runs the block at [offset], in its top right corner left of the copy button and as large. While a run is under
- * way it stops it.
- */
+/** What runs the block at [offset], beside its copy button. While a run is under way it stops it. Pressed by the mouse alone: the keys stay the text's, which has its own to run. */
 @Composable
-internal fun RunButton(notebook: Notebook, offset: () -> Int, look: MarkdownLook, modifier: Modifier) {
-    val running = notebook.running
-    var hovered by remember { mutableStateOf(false) }
-    val icon = if (running) STOP_ICON else RUN_ICON
-    androidx.compose.foundation.layout.Box(
-        modifier.padding(8.dp).width(32.dp).height(32.dp)
-            .pointerHoverIcon(PointerIcon.Default)
-            .semantics { contentDescription = if (running) "Stop" else "Run" }
-            .pointerInput(notebook, offset) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        when (event.type) {
-                            PointerEventType.Enter -> hovered = true
-                            PointerEventType.Exit -> hovered = false
-                            PointerEventType.Press -> {
-                                event.changes.forEach { it.consume() }
-                                if (notebook.running) notebook.stop() else notebook.run(offset())
-                            }
-                        }
-                    }
-                }
-            }
-            .drawBehind {
-                if (hovered) drawRoundRect(look.hover, cornerRadius = CornerRadius(6.dp.toPx()))
-                val unit = 1.dp.toPx()
-                val inset = (size.width - 16 * unit) / 2
-                translate(inset, inset) {
-                    scale(unit, unit, pivot = Offset.Zero) { drawPath(icon, look.muted) }
-                }
-            },
-    )
+internal fun RunButton(notebook: Notebook, offset: () -> Int, modifier: Modifier) {
+    Box(modifier.focusProperties { canFocus = false }.pointerHoverIcon(PointerIcon.Default)) {
+        DittoParts {
+            if (notebook.running) IconButton(DittoIcons.Stop, "Stop".loc, notebook::stop, size = IconSize.Small)
+            else IconButton(DittoIcons.PlayArrow, "Run".loc, { notebook.run(offset()) }, size = IconSize.Small, tint = Ditto.colors.success)
+        }
+    }
 }
-
-/** A triangle and a square, 16 px each, drawn for this. */
-private val RUN_ICON by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(
-    "M4 2.75v10.5a.75.75 0 0 0 1.16.63l8-5.25a.75.75 0 0 0 0-1.26l-8-5.25A.75.75 0 0 0 4 2.75Z",
-).toPath() }
-private val STOP_ICON by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(
-    "M4.25 3h7.5C12.44 3 13 3.56 13 4.25v7.5c0 .69-.56 1.25-1.25 1.25h-7.5C3.56 13 3 12.44 3 11.75v-7.5C3 3.56 3.56 3 4.25 3Z",
-).toPath() }

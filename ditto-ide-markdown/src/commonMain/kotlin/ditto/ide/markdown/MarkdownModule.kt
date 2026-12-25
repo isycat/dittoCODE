@@ -1,5 +1,6 @@
 package ditto.ide.markdown
 
+import androidx.compose.ui.graphics.Color
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
 import ditto.ide.DocumentAnalysis
@@ -12,6 +13,7 @@ import toolkit.text.SourceText
 import toolkit.ui.Icons
 import com.isycat.editormodule.ui.DocumentMode
 import com.isycat.editormodule.ui.DocumentModes
+import ditto.ide.FileMark
 import ditto.ide.StructureNode
 import ditto.ide.code.CodeFormat
 import ditto.ide.code.CodeThemes
@@ -23,11 +25,12 @@ import kotlinx.coroutines.CoroutineScope
 object MarkdownModule : LanguageModule(MarkdownLanguage) {
     override fun formatter(language: Language): CodeFormat.Formatter = MarkdownFormat
     override val icon: ImageVector get() = Icons.Text
+    override val mark: FileMark get() = FileMark(icon, Color(0xFF9AA0AE))
     override val formatting: SourceText get() = "Its tables laid out as Markdown All in One lays them out"
 
     /** How a Markdown file shows as it opens: [LIVE], its source, both side by side, or its preview. */
     val OPENS_IN = LanguageSetting.Choice(
-        "ide-markdown-opens-in", "Opens in", "How a Markdown file shows as it opens. The bar over it changes it for that file",
+        "ide-markdown-opens-in", "Opens in", "How a Markdown file shows as it opens. The switch over it changes it for that file",
         listOf(LIVE, SOURCE, SPLIT, PREVIEW), LIVE, { it }, { mode ->
             when (mode) {
                 LIVE -> "Live"
@@ -55,24 +58,12 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
     /** [document] as a notebook: what runs its code blocks, which holds nothing until one is run. */
     fun notebook(document: CodeDocument): Notebook = document.data(NOTEBOOK)
 
-    // Once a block of it ran: what its variables hold, all blocks at once, and the run under way stopped.
+    // Once a block of it ran, over the foot of whichever view shows: what its variables hold, and all its blocks at once
+    // where it still has any, or the run under way stopped.
     @androidx.compose.runtime.Composable
-    override fun androidx.compose.foundation.layout.RowScope.BarEnd(document: CodeDocument) {
+    override fun Floating(document: CodeDocument) {
         val notebook = notebook(document)
-        if (!notebook.started) return
-        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(1f))
-        VariablesButton(notebook, closed = document::takeKeyboard)
-        if (notebook.running) {
-            toolkit.ui.LabelledIconButton(Icons.Stop, "Stop".loc, "Stop the code that is running".loc) {
-                notebook.stop()
-                document.takeKeyboard()
-            }
-        } else {
-            toolkit.ui.LabelledIconButton(Icons.Play, "Run all".loc, "Run every code block, top to bottom".loc) {
-                notebook.run(null)
-                document.takeKeyboard()
-            }
-        }
+        if (notebook.started) RunBar(notebook, done = document::takeKeyboard)
     }
 
     // Live unless chosen otherwise (OPENS_IN), its source and its preview beside it a click away.
@@ -85,7 +76,7 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
             PREVIEW -> DocumentMode.View(preview)
             else -> DocumentMode.View(live)
         }
-        return DocumentModes(listOf(live, preview), initial, sourceTip = "Edit the Markdown as it is written".loc)
+        return DocumentModes(listOf(live, preview), initial, order = listOf(DocumentMode.View(live), DocumentMode.Source, DocumentMode.Split, DocumentMode.View(preview)), sourceTip = "Edit the Markdown as it is written".loc)
     }
 
     // A diagram's block is there with the text, at its height, not a moment after it.

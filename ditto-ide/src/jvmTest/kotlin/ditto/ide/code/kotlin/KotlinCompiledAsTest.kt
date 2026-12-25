@@ -59,11 +59,11 @@ class KotlinCompiledAsTest {
     fun aSerializableClassHasItsSerializer() {
         val serialization = jars.first { it.name.matches(Regex("""kotlinx-serialization-core-jvm-\d.*\.jar""")) }
         val source = listOf(KotlinAnalysis.Source("A.kt", "@kotlinx.serialization.Serializable\nclass Point(val x: Int)\n\nval written = Point.serializer().descriptor\n"))
-        fun names(plugins: List<String>) = KotlinAnalysis(listOf(stdlib, serialization), compilerPlugins = plugins).use { analysis ->
+        fun names(plugins: KotlinAnalysis.Plugins) = KotlinAnalysis(listOf(stdlib, serialization), compilerPlugins = plugins).use { analysis ->
             analysis.checkModule(source).first().filter { it.severity == Severity.ERROR }.map { it.name }
         }
-        assertEquals(emptyList(), names(listOf("org.jetbrains.kotlinx.serialization")))
-        assertEquals(listOf("UNRESOLVED_REFERENCE"), names(emptyList()))
+        assertEquals(emptyList(), names(KotlinAnalysis.Plugins(listOf(jars.first { it.name.startsWith("kotlin-serialization-compiler-plugin") }), emptyList())))
+        assertEquals(listOf("UNRESOLVED_REFERENCE"), names(KotlinAnalysis.Plugins.NONE))
     }
 }
 

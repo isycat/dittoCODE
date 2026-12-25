@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.isycat.editormodule.ui.DocumentMode
@@ -170,5 +171,26 @@ class LanguagePagesTest {
         onNodeWithText("CSV and TSV").performClick()
         waitForIdle()
         onNodeWithText("Opens as a table").assertExists()
+    }
+
+    @Test
+    fun theCodePageStandsByItselfInAProgramThatListsItItself() = runComposeUiTest {
+        setContent { EditorTheme { ditto.ide.CodeThemePage(Modifier.size(900.dp, 900.dp)) } }
+        for (setting in listOf("Theme", "Font", "Save after", "Check spelling", "Middle button")) onNodeWithText(setting).assertExists()
+        toolkit.ui.AutoSave.chooseIdle(toolkit.ui.AutoSave.IDLE_CHOICES.first { it != toolkit.ui.AutoSave.DEFAULT_IDLE_SECONDS })
+        waitForIdle()
+        onNodeWithText("Reset this page").performClick()
+        waitForIdle()
+        assertEquals(toolkit.ui.AutoSave.DEFAULT_IDLE_SECONDS, toolkit.ui.AutoSave.idleSeconds)
+    }
+
+    @Test
+    fun searchOverPreferencesFindsASettingOfTheCodePageAndOfALanguage() = runComposeUiTest {
+        val code = ditto.ide.codePage()
+        setContent { EditorTheme { PreferencesContent(listOf(code), code, Modifier.size(900.dp, 900.dp)) {} } }
+        onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("introduce variable")
+        waitForIdle()
+        onNodeWithText("Introduce variable with var").assertExists()
+        onNodeWithText("Middle button").assertDoesNotExist()
     }
 }

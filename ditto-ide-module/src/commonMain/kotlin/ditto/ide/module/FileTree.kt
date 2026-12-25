@@ -1,23 +1,9 @@
 package ditto.ide.module
 
-import toolkit.ui.middleButtonAutoScroll
-import ditto.ide.Disk
-import toolkit.files.FilePath
-import ditto.ide.gradle.CodeRoot
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,40 +14,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import ditto.ide.code.Language
-import toolkit.text.loc
-import toolkit.ui.Icon
-import toolkit.ui.Icons
-import toolkit.ui.Label
-import toolkit.ui.MenuItem
-import toolkit.ui.PopupMenu
-import toolkit.ui.TextInput
-import toolkit.ui.Theme
-import toolkit.ui.WindowPlace
-import toolkit.ui.awaitPress
-import toolkit.ui.rememberHover
-import toolkit.ui.windowPlace
-import kotlin.time.TimeSource
+import com.isycat.compose.ditto.ContextMenu
+import com.isycat.compose.ditto.DittoIcons
+import com.isycat.compose.ditto.MenuEntry
+import com.isycat.compose.ditto.MenuItem
+import com.isycat.compose.ditto.MenuLine
+import com.isycat.compose.ditto.ScrollHints
+import com.isycat.compose.ditto.Tree
+import com.isycat.compose.ditto.TreeItem
+import com.isycat.editormodule.Command
+import ditto.ide.Disk
+import ditto.ide.DittoParts
+import ditto.ide.FileMark
+import ditto.ide.code.FileLanguages
+import ditto.ide.gradle.CodeRoot
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
+import toolkit.files.FilePath
+import toolkit.text.loc
+import toolkit.ui.Theme
+import toolkit.ui.middleButtonAutoScroll
 
 /**
  * A directory's files as a tree, as IDEs show a project's: directories first, each opening and closing with a click, a file
@@ -72,7 +49,7 @@ import kotlinx.coroutines.withContext
  *
  * A right-click offers a new file or directory in the directory clicked (or the one the file clicked is in, or the top directory
  * clicked beside the rows), and renaming or deleting what was clicked; a name is typed in a row where it will go, Enter
- * making it, Escape leaving it. Deleting asks first, through [onDelete].
+ * making it, Escape leaving it. Each kind of file has its own icon and colour ([FileMark]). Deleting asks first, through [onDelete].
  */
 @Composable
 fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (FilePath) -> Unit) {
@@ -81,12 +58,8 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
     val open = remember(dir) { androidx.compose.runtime.mutableStateListOf(dir) }
     var refresh by remember { mutableStateOf(0) }
     var naming by remember { mutableStateOf<Naming?>(null) }
-    var menu by remember { mutableStateOf<TreeMenu?>(null) }
     // What a click picked, which F2 renames, Enter opens and Delete deletes (ux-standards K13) while the tree has the keys; the file in front, till one is clicked.
     var selected by remember(dir) { mutableStateOf<FilePath?>(null) }
-    val keys = remember { FocusRequester() }
-    var lastClick by remember { mutableStateOf<Pair<FilePath, TimeSource.Monotonic.ValueTimeMark>?>(null) }
-    val place = remember { WindowPlace() }
     // Read again now and then, so files other programs make or delete show.
     LaunchedEffect(dir) {
         while (true) {
@@ -108,15 +81,16 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
     // What shows: dotfiles, git-ignored files, and naturally ignored build directories hidden until the eye's menu shows them.
     val visibility = remember(dir) { TreeVisibility(dir) }
     val tree = remember(dir) {
-        TreeRows { shown -> rows(dir, shown, visibility::within, isIgnoredDir = visibility::isNaturallyIgnored, sourceRoot = workspace::sourceRootOf) }
+        TreeRows { shown ->
+            rows(dir, shown, visibility::within, isIgnoredDir = visibility::isNaturallyIgnored, sourceRoot = workspace::sourceRootOf)
+                .map { if (it.directory) it else it.copy(mark = FileMark.of(it.path)) }
+        }
     }
     // A name typed that is made or left: its row goes with the rows read after it, so what it made takes its place at once.
     var named by remember { mutableStateOf<Naming?>(null) }
     LaunchedEffect(tree) {
-        // The builds made before the flow's first snapshot, which cannot read state another thread makes after it (TEST-27).
-        val builds = ditto.ide.gradle.ProjectBuilds.also { it.revision }
-        // Read again as the build's model comes, which says where its source roots are.
-        tree.follow({ TreeRows.Ask(open.toList(), listOf(refresh, builds.revision, visibility.choice, named)) }) {
+        // Read again as the build's model comes, which says where its source roots are, and as a file is set to another language.
+        tree.follow({ TreeRows.Ask(open.toList(), listOf(refresh, ditto.ide.gradle.ProjectBuilds.revision, visibility.choice, named, FileLanguages.shared.choices)) }) {
             if (named != null && naming === named) naming = null
         }
     }
@@ -139,150 +113,121 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
             refresh++
         }
     }
+    fun rename(path: FilePath) {
+        naming = Naming(path.parent ?: dir, Disk.isDirectory(path), renaming = path)
+        refresh++
+    }
+    fun fold(directory: FilePath, opens: Boolean) {
+        if (opens) { if (directory !in open) open.add(directory) } else open.remove(directory)
+        refresh++
+    }
+    // What a right click on [row] offers, or beside the rows where null: in the top directory.
+    fun menu(row: TreeRow?): List<MenuEntry> {
+        val into = when {
+            row == null -> dir
+            row.directory -> row.path
+            else -> row.path.parent ?: dir
+        }
+        fun keys(command: Command) = workspace.label(command).orEmpty()
+        return buildList {
+            add(MenuItem("New file".loc, DittoIcons.NoteAdd) { startNaming(into, directory = false) })
+            add(MenuItem("New directory".loc, DittoIcons.CreateNewFolder) { startNaming(into, directory = true) })
+            add(MenuLine)
+            if (row != null) add(MenuItem("Copy".loc, DittoIcons.ContentCopy, keys(Command.COPY)) { FileClipboard.copy(listOf(row.path)) })
+            add(MenuItem("Paste".loc, DittoIcons.ContentPaste, keys(Command.PASTE), enabled = FileClipboard.paths().isNotEmpty()) { pasteInto(into) })
+            if (row != null) {
+                add(MenuLine)
+                add(MenuItem("Rename…".loc, DittoIcons.Edit, keys(Command.RENAME)) { rename(row.path) })
+                add(MenuItem("Delete".loc, DittoIcons.Delete, keys(Command.DELETE), deletes = true) { onDelete(row.path) })
+            }
+        }
+    }
+    val pending = naming
+    val opened = open.toSet()
+    val read = tree.items
+    val items = remember(read, opened, pending) {
+        // As they were read, but while a name is typed or a directory just pressed is being read.
+        if (pending == null && read.opened == opened) read.all else buildList {
+            // A new name's row goes first in its directory, as IntelliJ's and VS Code's do.
+            fun made(at: FilePath, depth: Int) {
+                if (pending != null && pending.renaming == null && pending.dir == at) add(pending.item(depth))
+            }
+            made(dir, 0)
+            rows.forEach { row ->
+                add(row.item(row.directory && row.path in opened))
+                if (row.directory) made(row.path, row.depth + 1)
+            }
+        }
+    }
     Box(
-        modifier.fillMaxSize().background(Theme.colors.panel).windowPlace(place)
-            .focusRequester(keys).focusable()
-            .onKeyEvent { event ->
+        modifier.fillMaxSize().background(Theme.colors.panel)
+            .onPreviewKeyEvent { event ->
                 // The keymap's file pane commands ([FileCommand]), on the file chosen; not while a name is being
                 // typed, whose keys reach its field.
-                if (event.type != KeyEventType.KeyDown || naming != null) return@onKeyEvent false
-                val command = workspace.commandOf(event) ?: return@onKeyEvent false
+                if (event.type != KeyEventType.KeyDown || naming != null) return@onPreviewKeyEvent false
+                val command = workspace.commandOf(event) ?: return@onPreviewKeyEvent false
                 val path = selected
                 when (command) {
                     FileCommand.PASTE -> pasteInto(path?.let { if (Disk.isDirectory(it)) it else it.parent } ?: dir)
-                    FileCommand.COPY -> FileClipboard.copy(listOf(path ?: return@onKeyEvent false))
-                    FileCommand.RENAME -> {
-                        if (path == null || path == dir) return@onKeyEvent false
-                        naming = Naming(path.parent ?: dir, Disk.isDirectory(path), renaming = path)
-                        refresh++
-                    }
-                    FileCommand.DELETE -> if (path != null && path != dir) onDelete(path) else return@onKeyEvent false
+                    FileCommand.COPY -> FileClipboard.copy(listOf(path ?: return@onPreviewKeyEvent false))
+                    FileCommand.RENAME -> if (path != null && path != dir) rename(path) else return@onPreviewKeyEvent false
+                    FileCommand.DELETE -> if (path != null && path != dir) onDelete(path) else return@onPreviewKeyEvent false
                     FileCommand.OPEN_CHOSEN -> {
-                        if (path == null) return@onKeyEvent false
+                        if (path == null) return@onPreviewKeyEvent false
                         // A file in its own tab (kept), a directory open or closed (K13b).
-                        if (Disk.isDirectory(path)) {
-                            if (!open.remove(path)) open.add(path)
-                            refresh++
-                        } else workspace.keep(path)
+                        if (Disk.isDirectory(path)) fold(path, path !in open) else workspace.keep(path)
                     }
                 }
                 true
-            }
-            .pointerInput(dir) {
-            awaitEachGesture {
-                val (event, down) = awaitPress()
-                // Beside the rows: the top directory's.
-                if (event.buttons.isSecondaryPressed) menu = TreeMenu(null, place.at(down.position))
-            }
-        },
+            },
     ) {
-        LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list) {
-            val pending = naming
-            // A new name's row goes first in its directory, as IntelliJ's and VS Code's do.
-            if (pending != null && pending.renaming == null && pending.dir == dir) item(key = "naming") { NameRow(pending, 0, workspace) { done(pending) } }
-            items(rows, key = { it.path.text }) { row ->
-                if (pending?.renaming == row.path) {
-                    NameRow(pending, row.depth, workspace) { done(pending) }
-                } else {
-                    TreeRow(row, row.path == selected, open.contains(row.path), onSecondary = { at -> selected = row.path; menu = TreeMenu(row, at) }) {
-                        selected = row.path
-                        keys.requestFocus()
-                        if (row.directory) {
-                            if (!open.remove(row.path)) open.add(row.path)
-                            refresh++
-                        } else {
-                            // A second click on the same file soon after the first keeps its tab (ux-standards W13).
-                            val before = lastClick
-                            lastClick = row.path to TimeSource.Monotonic.markNow()
-                            if (before != null && before.first == row.path && before.second.elapsedNow().inWholeMilliseconds < DOUBLE_CLICK_MS) workspace.keep(row.path) else workspace.preview(row.path)
-                        }
-                    }
-                }
-                if (pending != null && pending.renaming == null && row.directory && pending.dir == row.path) NameRow(pending, row.depth + 1, workspace) { done(pending) }
-            }
-        }
-        // Over the rows' top right, as VS Code's explorer has its actions.
-        visibility.Menu(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 6.dp))
-        menu?.let { shown ->
-            val row = shown.row
-            val into = when {
-                row == null -> dir
-                row.directory -> row.path
-                else -> row.path.parent ?: dir
-            }
-            val items = buildList {
-                add(MenuItem("New file".loc, icon = Icons.File) { startNaming(into, directory = false) })
-                add(MenuItem("New directory".loc, icon = Icons.Directory) { startNaming(into, directory = true) })
-                add(MenuItem.SEPARATOR)
-                if (row != null) add(MenuItem("Copy".loc, workspace.label(com.isycat.editormodule.Command.COPY), Icons.Copy) { FileClipboard.copy(listOf(row.path)) })
-                add(MenuItem("Paste".loc, workspace.label(com.isycat.editormodule.Command.PASTE), Icons.Paste, enabled = FileClipboard.paths().isNotEmpty()) { pasteInto(into) })
-                if (row != null) {
-                    add(MenuItem.SEPARATOR)
-                    add(MenuItem("Rename…".loc, workspace.label(com.isycat.editormodule.Command.RENAME), Icons.Rename) { naming = Naming(row.path.parent ?: dir, row.directory, renaming = row.path) })
-                    add(MenuItem("Delete".loc, workspace.label(com.isycat.editormodule.Command.DELETE), Icons.Trash) { onDelete(row.path) })
+        DittoParts {
+            ContextMenu({ menu(null) }, Modifier.fillMaxSize()) {
+                ScrollHints(list, Modifier.fillMaxSize().middleButtonAutoScroll(list)) {
+                    Tree<Any>(
+                        items, setOfNotNull(selected),
+                        // One file at a time, as every command here takes one: a run or a second one chosen changes nothing.
+                        onChoose = { if (it.size <= 1) selected = it.firstOrNull() as? FilePath },
+                        Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        onOpen = { path, opens -> fold(path as FilePath, opens) },
+                        // A second press soon after the first keeps a file's tab (ux-standards W13); a directory's own press has folded it.
+                        onEnter = { path -> tree.byPath[path]?.let { if (!it.directory) workspace.keep(it.path) } },
+                        onPress = { path -> tree.byPath[path]?.let { if (it.directory) fold(it.path, it.path !in open) else workspace.preview(it.path) } },
+                        onRename = { key, typed -> if (key is Naming) workspace.create(key.dir, typed, key.directory) else workspace.rename(key as FilePath, typed) },
+                        onNaming = { next -> if (next != null) rename(next as FilePath) else naming?.let(::done) },
+                        naming = pending?.let { it.renaming ?: it },
+                        menu = { key -> tree.byPath[key]?.let(::menu).orEmpty() },
+                        files = true,
+                        lazy = list,
+                    )
                 }
             }
-            PopupMenu(items, onDismiss = { menu = null }, at = shown.at)
+            // Over the rows' top right, as VS Code's explorer has its actions.
+            visibility.Menu(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 6.dp))
         }
     }
 }
 
-/** The most time between two clicks that make a double click. */
-private const val DOUBLE_CLICK_MS = 400L
+/**
+ * A name being typed: of a new file or directory in [dir], whose row it then is, or, where [renaming], the new name of that.
+ * Enter or leaving makes it, Escape leaves it.
+ */
+private class Naming(val dir: FilePath, val directory: Boolean, val renaming: FilePath? = null) {
+    fun item(depth: Int): TreeItem<Any> = TreeItem(
+        this, "", depth, if (directory) DittoIcons.Folder else DittoIcons.Description,
+        asks = if (directory) "Directory name".loc else "File name (a/b.kt makes directory a too)".loc,
+    )
 
-/** A name being typed: of a new file or directory in [dir], or, where [renaming], the new name of that. */
-private class Naming(val dir: FilePath, val directory: Boolean, val renaming: FilePath? = null)
-
-/** A right-click's menu: on [row], or beside the rows where null, at [at] in the window. */
-private class TreeMenu(val row: TreeRow?, val at: IntOffset)
-
-/** The row a name is typed in, where what it names will show: Enter makes it, Escape or a click elsewhere leaves it. */
-@Composable
-private fun NameRow(naming: Naming, depth: Int, workspace: IdeDirectory, onDone: () -> Unit) {
-    val focus = remember { FocusRequester() }
-    val start = naming.renaming?.name ?: ""
-    // Renaming, the name before its extension is picked, to type over, as IntelliJ picks it.
-    val picked = naming.renaming?.let { androidx.compose.ui.text.TextRange(0, if (naming.directory) start.length else start.lastIndexOf('.').takeIf { it > 0 } ?: start.length) }
-    var focused by remember { mutableStateOf(false) }
-    // Made once: Enter makes it, and the field, giving what was typed again as its focus leaves with the row, does not.
-    var made by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().height(24.dp).padding(start = (8 + depth * 14 + 14).dp, end = 8.dp)
-            // Left for elsewhere, the name typed is made (the field gives it as focus leaves), or with none, the row goes.
-            .onFocusChanged { if (focused && !it.hasFocus) onDone(); focused = it.hasFocus },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(if (naming.directory) Icons.Directory else Icons.File, size = 14.dp, tint = Theme.colors.textSecondary)
-        Spacer(Modifier.width(6.dp))
-        TextInput(
-            start,
-            onCommit = { typed ->
-                val renamed = naming.renaming
-                when {
-                    made -> return@TextInput
-                    typed.isBlank() -> {}
-                    renamed != null -> workspace.rename(renamed, typed)
-                    else -> workspace.create(naming.dir, typed, naming.directory)
-                }
-                made = true
-                onDone()
-            },
-            Modifier.weight(1f),
-            placeholder = if (naming.directory) "Directory name".loc else "File name (a/b.kt makes directory a too)".loc,
-            focusRequester = focus,
-            onEscape = onDone,
-            selection = picked,
-        )
-    }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // The row's key in the list: each naming's own.
+    override fun toString(): String = "naming ${hashCode()}"
 }
 
 /**
  * A row of the tree: a file or directory, how deep it lies, and what it shows as: its name, or for a package holding nothing
  * but one package, the names down to the last such, joined by dots, [path] being that last directory. A source root's row
- * says which it is ([root]): its icon is a source or a test directory's.
+ * says which it is ([root]): its icon is a source or a test directory's. A file's icon is its [mark].
  */
-data class TreeRow(val path: FilePath, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name, val root: CodeRoot? = null)
+data class TreeRow(val path: FilePath, val depth: Int, val directory: Boolean, val tooling: Boolean, val label: String = path.name, val root: CodeRoot? = null, val mark: FileMark? = null)
 
 /**
  * The rows a file tree shows, read by [read] off the interface's thread: a disk that is slow to answer (a network drive, a
@@ -292,6 +237,17 @@ internal class TreeRows(private val read: (open: List<FilePath>) -> List<TreeRow
     var shown: List<TreeRow> by mutableStateOf(emptyList())
         private set
 
+    /** The rows [shown], by what each is of. */
+    var byPath: Map<FilePath, TreeRow> = emptyMap()
+        private set
+
+    /** The rows [shown] as the tree draws them. */
+    var items: Items = Items(emptySet(), emptyList())
+        private set
+
+    /** The items of the rows read with the directories [opened]. */
+    class Items(val opened: Set<FilePath>, val all: List<TreeItem<Any>>)
+
     /** What a read is asked for: the directories [open], and what else ([since]) has it read again as it changes. */
     data class Ask(val open: List<FilePath>, val since: List<Any?>)
 
@@ -299,11 +255,23 @@ internal class TreeRows(private val read: (open: List<FilePath>) -> List<TreeRow
      * Reads the rows [ask] asks for, and again each time that changes, one read at a time: what changes during a read makes
      * one more after it. [onRead] runs with each read's rows in place. Rows read as they were change nothing that shows.
      */
-    suspend fun follow(ask: () -> Ask, onRead: () -> Unit) = snapshotFlow(ask).conflate().collect { asked ->
-        val rows = withContext(ditto.ide.ioDispatcher) { read(asked.open) }
-        // Newer asks (a directory opened meanwhile) are read next; these rows are right for what was asked before.
-        shown = rows
-        onRead()
+    suspend fun follow(ask: () -> Ask, onRead: () -> Unit) {
+        // Asked once outside the flow, so what it reads is there before the flow's first snapshot, which cannot read state
+        // that another thread makes after it: the languages chosen, first read as a file opens, beside this (CODE-56, TEST-27).
+        ask()
+        snapshotFlow(ask).conflate().collect { asked ->
+            val (rows, paths, drawn) = withContext(ditto.ide.ioDispatcher) {
+                val rows = read(asked.open)
+                val opened = asked.open.toSet()
+                Triple(rows, rows.associateBy { it.path }, Items(opened, rows.map { it.item(it.directory && it.path in opened) }))
+            }
+            // Newer asks (a directory opened meanwhile) are read next; these rows are right for what was asked before.
+            byPath = paths
+            // The same rows opened alike are the same items still, and nothing is drawn again.
+            if (rows != shown || drawn.opened != items.opened) items = drawn
+            shown = rows
+            onRead()
+        }
     }
 }
 
@@ -358,49 +326,15 @@ fun rows(
     return out
 }
 
-// A source root's and a test root's directory icons: the directory with a code mark or a check mark inside, in the
-// row's own tint (no colour of their own).
-private const val DIRECTORY = "M3 7.5A2 2 0 0 1 5 5.5h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
-private val SourceDirectory = Icons.line(DIRECTORY, "M10 10.5l-3 3 3 3", "M14 10.5l3 3-3 3")
-private val TestDirectory = Icons.line(DIRECTORY, "M8 13.6l2.7 2.7 5.4-5.4")
-
-@Composable
-private fun TreeRow(row: TreeRow, chosen: Boolean, expanded: Boolean, onSecondary: (IntOffset) -> Unit, onClick: () -> Unit) {
-    val colors = Theme.colors
-    val hover = rememberHover()
-    val place = remember { WindowPlace() }
-    Row(
-        Modifier.fillMaxWidth().height(24.dp)
-            .background(if (chosen) colors.selection else if (hover.hovered) colors.hover else Color.Transparent)
-            .hoverable(hover.source)
-            .windowPlace(place)
-            .pointerInput(row.path) {
-                awaitEachGesture {
-                    val (event, down) = awaitPress()
-                    if (event.buttons.isSecondaryPressed) {
-                        down.consume()
-                        onSecondary(place.at(down.position))
-                    } else if (event.buttons.isPrimaryPressed) {
-                        down.consume()
-                        onClick()
-                    }
-                }
-            }
-            .padding(start = (8 + row.depth * 14).dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(14.dp)) {
-            if (row.directory) Icon(if (expanded) Icons.ChevronDown else Icons.ChevronRight, size = 12.dp, tint = colors.textMuted)
-        }
-        val icon = when {
-            row.root == CodeRoot.SOURCE -> SourceDirectory
-            row.root == CodeRoot.TEST -> TestDirectory
-            row.directory -> Icons.Directory
-            ditto.ide.code.FileLanguages.shared.languageOf(row.path) !== Language.PLAIN -> Icons.Code
-            else -> Icons.File
-        }
-        Icon(icon, size = 14.dp, tint = if (row.tooling) colors.textDisabled else colors.textSecondary)
-        Spacer(Modifier.width(6.dp))
-        Label(row.label, style = Theme.type.body, color = if (row.tooling) colors.textMuted else colors.text, maxLines = 1)
-    }
-}
+private fun TreeRow.item(opened: Boolean): TreeItem<Any> = TreeItem(
+    path, label, depth,
+    icon = when {
+        mark != null -> mark.icon
+        root == CodeRoot.SOURCE -> DittoIcons.FolderCode
+        root == CodeRoot.TEST -> DittoIcons.FolderCheck
+        else -> DittoIcons.Folder
+    },
+    color = mark?.color ?: Color.Unspecified,
+    open = if (directory) opened else null,
+    suppressed = tooling,
+)

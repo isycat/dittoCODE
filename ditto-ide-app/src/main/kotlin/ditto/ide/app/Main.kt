@@ -145,12 +145,15 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     // The keys and modules made before the first composition starts: Compose state made on another thread while that
     // composition's snapshot is open cannot be read in it ("created after the snapshot was taken"), as on a busy machine.
     val made = parts.join()
-    toolkit.ui.host.runApplication {
+    // Where a failure of the interface ends it, what is unsaved is kept first, and offered back at the next start.
+    var running: HostDocuments? = null
+    toolkit.ui.host.runApplication(onFailure = { running?.let(::keepAfterFailure) }) {
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val state = androidx.compose.runtime.remember {
             if (timed) startStep("composition started")
             card.step(OPENING)
             ideSession(program, scope, made, home, onQuit = ::exitApplication).documents.also { s ->
+                running = s
                 reportAs(product.id, product.name, "desktop", s)
                 dir?.let { s.openDirectory(it.filePath) }
                 file?.let { s.open(it.filePath) }
@@ -228,6 +231,15 @@ fun runIde(args: Array<String>, product: IdeProduct) {
     kotlin.system.exitProcess(0)
 }
 
+/** Keeps what [documents] have unsaved as a failure ends the IDE, for [KEPT_WITHIN_MILLIS] at most. On AWT's event thread, which waits. */
+private fun keepAfterFailure(documents: HostDocuments) {
+    val kept = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(KEPT_WITHIN_MILLIS) { documents.keepAfterFailure() } }
+    if (kept == null) documents.log.warning("the unsaved work was not kept within $KEPT_WITHIN_MILLIS ms")
+}
+
+/** How long a failure's end waits for the unsaved work to be written. */
+private const val KEPT_WITHIN_MILLIS = 5_000L
+
 /**
  * Whatever ends the IDE is kept in a report, and shown as it next opens. A run off the screen is a check's, never the
  * person's, and keeps nothing of theirs (preferences, opening times): nor its end, which a check that stops it outright
@@ -303,9 +315,8 @@ private fun smoke(product: IdeProduct, dir: Path, picture: Path) {
         var scene: androidx.compose.ui.ImageComposeScene? = null
         javax.swing.SwingUtilities.invokeAndWait {
             scene = androidx.compose.ui.ImageComposeScene(1400, 900, androidx.compose.ui.unit.Density(1f), kotlinx.coroutines.Dispatchers.Swing) {
-                // The program's own colours over the host's base, as its frame provides them around its windows.
-                androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides product, toolkit.ui.LocalColors provides checkNotNull(program.colors)) {
-                    EditorTheme { HostScreen(documents, program, null, androidx.compose.ui.window.WindowState(), onSearch = {}) }
+                androidx.compose.runtime.CompositionLocalProvider(LocalIdeProduct provides product) {
+                    EditorTheme { HostScreen(documents, program, null, onSearch = {}) }
                 }
             }
         }

@@ -1,6 +1,5 @@
 package ditto.ide
 
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import ditto.ide.code.CodeFormat
@@ -29,6 +28,9 @@ abstract class LanguageModule(vararg languages: Language) {
 
     /** Its Preferences page's icon. */
     open val icon: ImageVector get() = Icons.Code
+
+    /** What its files are known by in the file tree. */
+    open val mark: FileMark get() = FileMark.Code
 
     /** What its default formatter does, said under Format on save on its page: its formatter's name; null where it has none. */
     open val formatting: SourceText? get() = languages.firstNotNullOfOrNull { formatter(it) }?.let { "Formatted with ${it.name}" }
@@ -90,9 +92,16 @@ abstract class LanguageModule(vararg languages: Language) {
     /** The largest file named [fileName] it opens, where that is not the editor's own ([CodeDocuments.MAX_BYTES]); null where it is. */
     open fun largestFile(fileName: String): Long? = null
 
-    /** What the bar over [document] shows at its right end, after its views' tools (a table's separator). */
+    /**
+     * What floats over [document] in the middle of its foot, whichever way it shows: its own tools, in a [DocumentBar]
+     * (Markdown's Run all); nothing by default.
+     */
     @Composable
-    open fun RowScope.BarEnd(document: CodeDocument) {}
+    open fun Floating(document: CodeDocument) {}
+
+    /** What the status line shows of [document], before its encoding (a table's separator). */
+    @Composable
+    open fun StatusEnd(document: CodeDocument) {}
 
     /** What the status bar calls [language] in a file named [fileName]: a dialect's own name where the file is one. */
     open fun nameIn(language: Language, fileName: String): String = language.displayName

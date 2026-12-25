@@ -1,19 +1,7 @@
 package ditto.ide
 
-import toolkit.ui.middleButtonAutoScroll
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +11,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -33,15 +20,9 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.ProjectFind
 import toolkit.text.loc
-import toolkit.ui.EditorPopup
-import toolkit.ui.Label
-import toolkit.ui.Separator
-import toolkit.ui.Theme
 import toolkit.files.FilePath
 import toolkit.files.shown
 
@@ -187,43 +168,20 @@ fun FindUsagesPopup(state: FindUsagesState) {
         onDispose { if (state.drawnBy === me) state.drawnBy = null }
     }
     if (state.drawnBy == null) SideEffect { if (state.drawnBy == null) state.drawnBy = me }
-    if (!state.visible || state.drawnBy !== me) return
-    EditorPopup(
-        onDismissRequest = state::close, alignment = Alignment.TopCenter, offset = IntOffset(0, 60), focusable = true,
-        onPreviewKeyEvent = state::key,
-    ) { FindUsagesContent(state) }
+    HitsPopup(state.visible && state.drawnBy === me, state::close, state::key) { FindUsagesContent(state, it) }
 }
 
 /** Find Usages' own content: the name, its uses and the chosen one in its file. */
 @Composable
-fun FindUsagesContent(state: FindUsagesState) {
+fun FindUsagesContent(state: FindUsagesState, modifier: Modifier = Modifier.fillMaxSize()) {
     LaunchedEffect(state.shown) { state.focus.requestFocus() }
-    val colors = Theme.colors
     val hits = state.hits
-    Column(
-        Modifier.size(900.dp, 640.dp).background(colors.panelRaised, RoundedCornerShape(8.dp))
-            .border(1.dp, colors.borderStrong, RoundedCornerShape(8.dp)).padding(10.dp)
-            .focusRequester(state.focus).focusable(),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Label(if (state.implementations) "Implementations of {name}".loc("name" to state.name) else "Usages of {name}".loc("name" to state.name), style = Theme.type.heading)
-            Spacer(Modifier.weight(1f))
-            val files = hits.distinctBy { it.file }.size
-            val count = if (state.implementations) "{count} implementation".loc(hits.size, "{count} implementations") else "{count} usage".loc(hits.size, "{count} usages")
-            Label("{usages} in {files}".loc("usages" to count, "files" to "{count} file".loc(files, "{count} files")), style = Theme.type.small, color = colors.textSecondary)
-        }
-        Spacer(Modifier.height(8.dp))
-        val list = rememberLazyListState()
-        LaunchedEffect(state.chosen, hits) { if (hits.isNotEmpty()) list.scrollToItem((state.chosen - 4).coerceAtLeast(0)) }
-        LazyColumn(Modifier.fillMaxWidth().weight(0.42f).middleButtonAutoScroll(list), state = list) {
-            itemsIndexed(hits) { index, hit ->
-                HitRow(hit, state.root, index == state.chosen, onChoose = { state.chosen = index }, openOnClick = true) { state.go(hit) }
-            }
-        }
-        Separator()
-        hits.getOrNull(state.chosen)?.let { hit ->
-            val text = remember(hit.file, hits) { state.textOf(hit.file) ?: hit.lineText }
-            HitPreview(hit, text, hits, state.root, Modifier.fillMaxWidth().weight(0.58f))
-        } ?: Spacer(Modifier.weight(0.58f))
-    }
+    val files = hits.distinctBy { it.file }.size
+    val count = if (state.implementations) "{count} implementation".loc(hits.size, "{count} implementations") else "{count} usage".loc(hits.size, "{count} usages")
+    HitsPanel(
+        if (state.implementations) "Implementations of {name}".loc("name" to state.name) else "Usages of {name}".loc("name" to state.name), null,
+        "{usages} in {files}".loc("usages" to count, "files" to "{count} file".loc(files, "{count} files")), false, hits, state.root, state.chosen,
+        { state.chosen = it }, onOpen = state::go, onClose = state::close, textOf = state::textOf,
+        modifier = modifier.focusRequester(state.focus).focusable(), openOnClick = true,
+    )
 }

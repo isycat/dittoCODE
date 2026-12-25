@@ -50,7 +50,9 @@ kotlin {
             api(libs.toolkit.files)
             // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
             api(libs.toolkit.app.shell)
-            // The widgets and theme the code views draw with.
+            // The widgets and theme the code views draw with, and with them the ditto design standard's parts
+            // (com.isycat.compose:compose-lib-ditto), which what stands inside a document is made of (DittoParts):
+            // at the version the host brings, never one of our own, so every program on a host has the same.
             api(libs.toolkit.widgets)
             // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
             api(project(":ditto-ide-textmate"))
@@ -95,8 +97,14 @@ kotlin {
             implementation(libs.gradle.tooling.api)
             implementation(libs.kotlin.sam.with.receiver.compiler)
             implementation(libs.kotlin.assignment.compiler)
-            // The declarations serialization's plugin gives a `@Serializable` class (`serializer()`), which code names.
+            // Kotlin's own compiler plugins that code is resolved or checked with, at the analysis' version, in place of a
+            // build's own, which fits its compiler (ditto.ide.code.kotlin.CompilerPlugins). Any other is loaded as built.
             implementation(libs.kotlin.serialization.compiler)
+            implementation(libs.kotlin.compose.compiler)
+            implementation(libs.kotlin.allopen.compiler)
+            implementation(libs.kotlin.noarg.compiler)
+            implementation(libs.kotlin.lombok.compiler)
+            implementation(libs.kotlin.parcelize.compiler)
             // Kotlin formatted by ktlint (MIT), the Kotlin standard formatter: Reformat Code, and on save where chosen.
             implementation(libs.ktlint.rule.engine)
             implementation(libs.ktlint.ruleset.standard)
@@ -254,6 +262,10 @@ val rustAnalyzer by tasks.registering {
     }
 }
 
+/** Compose's compiler plugin as a build of this repository's Kotlin has it, which is not the analysis' version: what CompilerPluginsTest gives the analysis. */
+val composePluginOfBuild by configurations.creating { isTransitive = false }
+dependencies { composePluginOfBuild(libs.kotlin.compose.compiler.built) }
+
 tasks.withType<Test>().configureEach {
     // Resolved before the tests run, so they find the sources in the cache rather than download them.
     inputs.files(stdlibSources).withPropertyName("stdlibSources").withNormalizer(ClasspathNormalizer::class.java)
@@ -272,6 +284,11 @@ tasks.withType<Test>().configureEach {
     systemProperty("ditto.ide.rustAnalyzer", layout.buildDirectory.file("rust-analyzer/$rustAnalyzerProgram").get().asFile.absolutePath)
     // The editor's tips and previews open off the screen: a test never shows anything on the screen of whoever uses the machine.
     systemProperty("toolkit.offScreen", "true")
+    if (name == "jvmTest") {
+        inputs.files(composePluginOfBuild).withNormalizer(ClasspathNormalizer::class.java)
+        val plugin = composePluginOfBuild.elements
+        jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dditto.ide.composePlugin=${plugin.get().single().asFile.absolutePath}") }
+    }
     // As the editor runs: AWT without Java2D's Direct3D pipeline.
     systemProperty("sun.java2d.d3d", "false")
     // Where tests write what they drew, to look at: none unless asked (-Pditto.ide.captures=<directory>).
@@ -338,6 +355,23 @@ val timingBudgets by tasks.registering(Test::class) {
 // compiles into each system's library, as compose-native's own shared code does, never as metadata of its own.
 tasks.matching { it.name == "compileComposeNativeMainKotlinMetadata" }.configureEach { enabled = false }
 
+// The fonts the ditto parts write in, from their library's jar as the host brings it, where the JVM reads them:
+// `ditto-fonts/` in this directory, which every native program and page carries beside itself, where the host reads them.
+val partFontsJar: FileCollection = configurations["jvmRuntimeClasspath"].incoming.artifactView {
+    componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier && it.module == "compose-lib-ditto-jvm" }
+}.files
+interface JarFiles {
+    @get:javax.inject.Inject val archives: ArchiveOperations
+}
+val partFonts by tasks.registering(Sync::class) {
+    description = "Unpacks the ditto parts' fonts, for the programs that read them as files."
+    val archives = objects.newInstance<JarFiles>().archives
+    from(partFontsJar.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) { include("ditto-fonts/**") }
+    into(layout.buildDirectory.dir("part-fonts"))
+}
+// The browser's tests are served them too (karma.config.d).
+tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach { inputs.files(partFonts).withPropertyName("partFonts") }
+
 // Natively the IDE reads its files (ditto/ide) from beside its executable (Bundled), as the program carries them: each
 // native test executable gets them beside it too.
 interface BesideOperations {
@@ -349,13 +383,19 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
         val executable = this
         linkTaskProvider.configure {
             val directory = executable.outputDirectory
-            val files = bundled
+            val files = files(bundled)
+            val fonts = files(partFonts)
             val operations = objects.newInstance<BesideOperations>()
-            inputs.dir(files)
+            inputs.files(files)
+            inputs.files(fonts)
             doLast {
                 operations.files.sync {
                     from(files)
                     into(directory.resolve("ditto/ide"))
+                }
+                operations.files.copy {
+                    from(fonts)
+                    into(directory)
                 }
             }
         }

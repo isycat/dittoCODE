@@ -79,18 +79,18 @@ class TableViewTest {
     }
 
     @Test
-    fun aClickOnAColumnsNameSortsByItAndRowsKeepTheirNumbers() {
+    fun aClickOnTheArrowBesideAColumnsNameSortsByItAndRowsKeepTheirNumbers() {
         val (state, scene) = scene("n\n3\n1\n2\n")
         scene.use {
             it.frames(3)
-            // The header's first column, past the row numbers.
-            it.click(60f, 8f)
+            // Before the name of a column of numbers, which stands at its right.
+            it.click(111f, 24f)
             it.renderUntil("rows sorted") { state.rows != null && !state.working }
             assertEquals(listOf(2, 3, 1), state.rows!!.order.toList())
-            it.click(60f, 8f)
+            it.click(111f, 24f)
             it.renderUntil("rows sorted down") { state.sort.singleOrNull()?.descending == true && !state.working }
             assertEquals(listOf(1, 3, 2), state.rows!!.order.toList())
-            it.click(60f, 8f)
+            it.click(111f, 24f)
             it.renderUntil("rows as written") { state.rows == null }
         }
     }
@@ -111,7 +111,7 @@ class TableViewTest {
     }
 
     @Test
-    fun aFilteredColumnShowsItsFunnelWhichOpensItsValueList() {
+    fun aFilteredColumnSaysWhatFiltersItUnderItsNameWhichOpensItsValueList() {
         val (state, scene) = scene("city,n\nOslo,1\nOsaka,2\nOslo,3\n")
         scene.use {
             it.frames(3)
@@ -119,12 +119,12 @@ class TableViewTest {
             state.filterValues(0, ValueFilter.only("Oslo"))
             it.renderUntil("rows filtered") { state.rows?.order?.toList() == listOf(1, 3) && !state.working }
             val filtered = org.jetbrains.skia.Bitmap.makeFromImage(it.render())
-            // The funnel: points in the header in the accent's blue, where none were before it filtered.
-            fun blue(colour: Int) = (colour and 0xFF) > 180 && (colour and 0xFF) > ((colour shr 16) and 0xFF) + 60
-            val header = 20
+            // What filters it: points in the header in the accent, where none were before.
+            fun blue(colour: Int) = (colour and 0xFF) > 180 && (colour and 0xFF) > ((colour shr 16) and 0xFF) + 40
+            val header = 48
             assertTrue((0 until header).none { y -> (0 until 300).any { x -> blue(plain.getColor(x, y)) } })
             val changed = (0 until header).flatMap { y -> (0 until 300).filter { x -> blue(filtered.getColor(x, y)) }.map { x -> x to y } }
-            assertTrue(changed.size > 10, "the funnel draws: ${changed.size} points changed")
+            assertTrue(changed.size > 10, "what filters it draws: ${changed.size} points changed")
             CodeScene.captures?.let { dir -> it.save(it.render(), dir.resolve("table-funnel.png")) }
             val x = changed.map { p -> p.first }.average().toFloat()
             val y = changed.map { p -> p.second }.average().toFloat()
@@ -133,11 +133,11 @@ class TableViewTest {
             CodeScene.captures?.let { dir -> it.save(it.render(), dir.resolve("table-value-list.png")) }
             val listed = org.jetbrains.skia.Bitmap.makeFromImage(it.render())
             val below = (60 until 200 step 2).sumOf { py -> (0 until 400 step 2).count { px -> listed.getColor(px, py) != filtered.getColor(px, py) } }
-            assertTrue(below > 500, "the value list shows under the funnel: $below points changed")
+            assertTrue(below > 500, "the value list shows under the name: $below points changed")
             // Escape closes it; the right-click's menu on a cell opens.
             it.key(VK_ESCAPE)
             it.frames(3)
-            it.rightClick(x - 40f, 40f)
+            it.rightClick(x, 64f)
             it.frames(5)
             CodeScene.captures?.let { dir -> it.save(it.render(), dir.resolve("table-cell-menu.png")) }
         }

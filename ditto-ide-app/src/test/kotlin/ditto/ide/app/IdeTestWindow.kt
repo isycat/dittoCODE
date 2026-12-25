@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.window.WindowState
 import com.isycat.editormodule.host.HostDialogs
 import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.SessionHome
@@ -62,18 +61,15 @@ internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_
     /** Whether quick search is open, as Alt+Space opens it. */
     var searching by mutableStateOf(false)
 
-    /** The colours the window draws in: the program's own over the host's base, as its frame provides them around it. */
-    var colors: toolkit.ui.EditorColors = checkNotNull(program.colors)
-
     /** The window's content with its key hook, as its window has them. */
     @Composable
     fun Content() {
         val search = { searching = true }
         // The window's keys, routed with its own text fields' ([com.isycat.editormodule.host.InputRouter]).
         val keys = androidx.compose.runtime.remember { com.isycat.editormodule.host.InputRouter(documents, toolkit.ui.TextFocus(), search) }
-        CompositionLocalProvider(LocalIdeProduct provides TestIde, toolkit.ui.LocalColors provides colors, toolkit.ui.LocalCommandFailures provides documents.log.failures, toolkit.ui.LocalTextFocus provides keys.text) {
+        CompositionLocalProvider(LocalIdeProduct provides TestIde, toolkit.ui.LocalCommandFailures provides documents.log.failures, toolkit.ui.LocalTextFocus provides keys.text) {
             Box(Modifier.onKeyEvent(hostKeys(keys))) {
-                HostScreen(documents, program, null, WindowState(), search, searching)
+                HostScreen(documents, program, null, search)
                 if (searching) toolkit.ui.QuickSearchLayer({ hostSearchables(documents, program, search) }, documents.log.failures) { searching = false }
                 toolkit.appshell.SavePrompt(documents.open, null)
             }

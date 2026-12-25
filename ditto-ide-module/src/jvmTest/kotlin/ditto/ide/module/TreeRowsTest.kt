@@ -56,6 +56,24 @@ class TreeRowsTest {
     }
 
     @Test
+    fun whatItAsksByIsMadeByAnotherThreadAsItIsFirstAsked() {
+        // As the languages chosen are, by the thread that opens a file while the tree first shows (CODE-56).
+        val late by lazy {
+            var made: androidx.compose.runtime.MutableState<Int>? = null
+            kotlin.concurrent.thread { made = mutableStateOf(0) }.join()
+            made!!
+        }
+        val tree = TreeRows { listOf(row("a${late.value}")) }
+        CodeScene(CodeEditor("", Language.PLAIN), content = {
+            LaunchedEffect(tree) { tree.follow({ TreeRows.Ask(emptyList(), listOf(late.value)) }) {} }
+        }).use { scene ->
+            scene.renderUntil("the rows") { tree.shown == listOf(row("a0")) }
+            onUi { late.value = 1 }
+            scene.renderUntil("the rows read again as it changes") { tree.shown == listOf(row("a1")) }
+        }
+    }
+
+    @Test
     fun rowsReadAgainAsTheyWereDrawNothing() {
         var again by mutableStateOf(0)
         var reads = 0

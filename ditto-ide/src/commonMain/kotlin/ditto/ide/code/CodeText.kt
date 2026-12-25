@@ -25,9 +25,15 @@ import kotlin.concurrent.atomics.atomicArrayOfNulls
  * The faces code is drawn in, at one size in pixels: regular, bold, italic and both, each the family's own where it has
  * one and made from the regular where it has none, as IDEs do; with the measures lines are laid out by.
  */
-class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolean, lineSpacing: Float, lineHeightPixels: Float?) : AutoCloseable {
+class CodeFaces private constructor(found: Found, val sizePx: Float, val ligatures: Boolean, lineSpacing: Float, lineHeightPixels: Float?, cellOf: String) : AutoCloseable {
+    constructor(families: List<String>, sizePx: Float, ligatures: Boolean, lineSpacing: Float, lineHeightPixels: Float?) :
+        this(find(families), sizePx, ligatures, lineSpacing, lineHeightPixels, " ")
+
     /** The family drawn with: the first of those asked for that is installed. */
-    val family: String
+    val family: String = found.family
+
+    /** The regular face, for a field that is typed in as these draw. */
+    val typeface: Typeface = found.regular
 
     private val regular: Font
     private val bold: Font
@@ -42,15 +48,13 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
     /** Where the baseline sits below a line's top, the spacing shared above and below as IDEs share it. */
     val baseline: Float
 
-    /** How wide one character cell is: a space's advance. */
+    /** How wide one character cell is: a space's advance, or a digit's in the interface's letters ([interfaceLetters]). */
     val cell: Float
 
     private val shaping: ShapingOptions = ShapingOptions.DEFAULT.withFeatures(if (ligatures) emptyArray() else NO_LIGATURES)
     private val shaper = CodeShaper()
 
     init {
-        val found = find(families)
-        family = found.family
         fun font(style: FontStyle, typeface: Typeface?): Font = Font(typeface ?: found.regular, sizePx).apply {
             edging = FontEdging.SUBPIXEL_ANTI_ALIAS
             hinting = FontHinting.SLIGHT
@@ -68,7 +72,7 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
         val natural = ascent + descent + metrics.leading
         lineHeight = lineHeightPixels ?: kotlin.math.ceil(natural * lineSpacing)
         baseline = kotlin.math.round((lineHeight - (ascent + descent)) / 2f + ascent)
-        cell = shaper.shape(" ", regular, shaping).use { it.width }
+        cell = shaper.shape(cellOf, regular, shaping).use { it.width }
     }
 
     fun font(bold: Boolean, italic: Boolean): Font = when {
@@ -128,6 +132,16 @@ class CodeFaces(families: List<String>, val sizePx: Float, val ligatures: Boolea
                 ?.takeIf { it.fontStyle.weight.value >= style.weight.value - 100 && (it.fontStyle.slant != FontStyle.NORMAL.slant) == (style.slant != FontStyle.NORMAL.slant) }
             return Found(family, face, styled(FontStyle.BOLD), styled(FontStyle.ITALIC), styled(FontStyle.BOLD_ITALIC))
         }
+
+        /** The ditto design standard's letters, semibold for bold: the font its parts write in; the system's where a program carries none. */
+        private val letters: Found by lazy {
+            val flex = Bundled.bytes("ditto-fonts/roboto-flex.ttf")?.let { FontMgr.default.makeFromData(org.jetbrains.skia.Data.makeFromBytes(it)) }
+            if (flex == null) find(emptyList())
+            else Found(flex.familyName, flex, flex.makeClone(org.jetbrains.skia.FontVariation("wght", 600f)), null, null)
+        }
+
+        /** What a table's cells are drawn in: the interface's letters, [sizePx] large. */
+        fun interfaceLetters(sizePx: Float) = CodeFaces(letters, sizePx, ligatures = true, lineSpacing = 1f, lineHeightPixels = null, cellOf = "0")
 
         /** The monospaced families tried when none asked for is installed, as Compose's own monospace finds one. */
         val FALLBACK = listOf("JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "SF Mono", "DejaVu Sans Mono", "Liberation Mono", "Courier New")

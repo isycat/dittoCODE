@@ -2,12 +2,13 @@ package ditto.ide
 
 import toolkit.appshell.keys.chordOf
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import com.isycat.editormodule.ui.DocumentModeBar
 import com.isycat.editormodule.ui.DocumentModeContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -113,9 +114,15 @@ class CodeDocument internal constructor(
     var missing by mutableStateOf(false)
         internal set
 
-    /** Why its last save wrote nothing, as the person reads it; null where it wrote. */
+    /**
+     * Why its last save wrote nothing, as the person reads it; null where it wrote. For whoever asked for that save and
+     * waited ([CodeDocuments.saveAndWait], [CodeDocuments.autoSaveAndWait]) to say; the log says it for any other.
+     */
     var notSaved: String? = null
         internal set
+
+    /** Whether [notSaved] was said, in the log or to whoever asked for the save. */
+    internal var saidNotSaved = false
 
     /** Whether Save asks where, as its host's Save as does: it was never saved, or its file is gone ([missing]). */
     val asksWhere: Boolean get() = untitled || missing && !readOnly
@@ -345,7 +352,7 @@ interface TextStore {
     /** [document]'s text changed: [bytes] as its file would hold it, or null where it is back to what is saved. */
     fun changed(document: CodeDocument, bytes: ByteArray?)
 
-    /** Saves [document]'s text: whether it was written. */
+    /** Saves [document]'s text: whether it was written. A [DiskFailure] says why it was not ([CodeDocument.notSaved]). */
     fun save(document: CodeDocument, bytes: ByteArray): Boolean
 
     /** [document] closed, its unsaved text with it. */
@@ -503,17 +510,18 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      */
     fun autoSave(document: CodeDocument, inBackground: Boolean) {
         idle.remove(document)?.cancel()
-        if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document, inBackground)
+        if (AutoSave.enabled && document.dirty && !document.readOnly && document in documents) write(document, inBackground, byItself = true)
     }
 
     /**
      * [autoSave], waited for without holding the interface's thread: written in the background, its document told, then
      * this returns whether its text as it stood was written (or needed no writing). Text typed meanwhile stays unsaved.
+     * Why it was not is the caller's to say ([CodeDocument.notSaved]): the log does not.
      */
     suspend fun autoSaveAndWait(document: CodeDocument): Boolean {
         idle.remove(document)?.cancel()
         if (!AutoSave.enabled || !document.dirty || document.readOnly || document !in documents) return !document.dirty
-        return write(document, inBackground = true)?.await() ?: !document.dirty
+        return write(document, inBackground = true, awaited = true)?.await() ?: !document.dirty
     }
 
     /** [autoSave] of every document open, written once it returns: before a game runs. */
@@ -736,7 +744,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * formatter lays it out first where Preferences ▸ Code says so, as one step that undoes on its own (here, waiting
      * for it, as closing and saving everything need the file written when this returns).
      */
-    fun save(document: CodeDocument) {
+    fun save(document: CodeDocument) = save(document, awaited = false)
+
+    private fun save(document: CodeDocument, awaited: Boolean) {
         if (!document.dirty || document.asksWhere) return
         formatterOnSave(document)?.let { formatter ->
             val text = document.editor.text
@@ -744,7 +754,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 .onSuccess { applyFormatted(document, text, it, CodeFormat.edits(text, it)) }
                 .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
         }
-        write(document)
+        write(document, awaited = awaited)
     }
 
     /**
@@ -752,19 +762,27 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * not wait (ktlint takes about half a second over a file it rewrites), then written. The work is the documents'
      * own, so it finishes when the panel goes (another tab brought forward meanwhile).
      */
-    fun saveSoon(document: CodeDocument): kotlinx.coroutines.Deferred<Boolean>? {
+    fun saveSoon(document: CodeDocument): kotlinx.coroutines.Deferred<Boolean>? = saveSoon(document, awaited = false)
+
+    /**
+     * [saveSoon], waited for without holding the interface's thread: whether its text as it stood was written (or needed
+     * no writing). Why it was not is the caller's to say ([CodeDocument.notSaved]): the log does not.
+     */
+    suspend fun saveAndWait(document: CodeDocument): Boolean = saveSoon(document, awaited = true)?.await() ?: !document.dirty
+
+    private fun saveSoon(document: CodeDocument, awaited: Boolean): kotlinx.coroutines.Deferred<Boolean>? {
         if (!document.dirty || document.asksWhere) return null
-        val formatter = formatterOnSave(document) ?: return write(document, inBackground = true)
+        val formatter = formatterOnSave(document) ?: return write(document, inBackground = true, awaited = awaited)
         val text = document.editor.text
         val revision = document.editor.revision
         return work.async {
             val formatted = formatter.formatOffThread(text, document.file, document.editor.indent)
             // Text typed meanwhile is formatted with the rest, as a save made now would.
-            if (document.editor.revision != revision) return@async save(document).let { !document.dirty }
+            if (document.editor.revision != revision) return@async save(document, awaited).let { !document.dirty }
             formatted
                 .onSuccess { (after, edits) -> applyFormatted(document, text, after, edits) }
                 .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
-            write(document, inBackground = true)?.await() ?: !document.dirty
+            write(document, inBackground = true, awaited = awaited)?.await() ?: !document.dirty
         }
     }
 
@@ -774,12 +792,13 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * Writes [document]'s text to its file, as the file was written: its lines taken here, then joined, encoded, checked
      * against the file and written [inBackground] where asked, as saving by itself is, so a huge file's save does not
      * hold the interface; a text typed meanwhile stays unsaved. One kept by a [TextStore] is written here, as its store
-     * asks. Writes of one document end in the order they began.
+     * asks. Writes of one document end in the order they began. Why one wrote nothing is said once: by whoever [awaited] it,
+     * else in the log ([failed]).
      */
-    private fun write(document: CodeDocument, inBackground: Boolean = false): kotlinx.coroutines.Deferred<Boolean>? {
+    private fun write(document: CodeDocument, inBackground: Boolean = false, awaited: Boolean = false, byItself: Boolean = false): kotlinx.coroutines.Deferred<Boolean>? {
         // One never saved, or whose file is gone, is written where the person chooses, as its host's Save as asks.
         if (!document.dirty || document.asksWhere) return null
-        if (document.store != null) return writeToStore(document).let { null }
+        if (document.store != null) return writeToStore(document, awaited, byItself).let { null }
         val buffer = document.editor.buffer
         val lines = buffer.snapshot()
         val length = buffer.length
@@ -789,7 +808,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val file = document.file
         val revision = document.editor.revision
         // Asked twice of one text, as the keyboard leaves its tab and the tab goes: the write under way is the one.
-        if (inBackground) underWay[document]?.let { if (it.of(revision, file, encoding, separator)) return it.ended }
+        if (inBackground) underWay[document]?.let { if (it.of(revision, file, encoding, separator)) return it.ended.also { _ -> if (awaited) it.asked.awaited = true } }
+        val asked = Asked(awaited)
         val save = document.beginSave()
         // Behind a write of it not yet ended, the file will hold what that one writes, not what is saved now.
         val behind = (writing[document] ?: 0) > 0
@@ -800,17 +820,16 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 onDisk.remove(document)
                 underWay.remove(document)
             }
-            document.notSaved = when (result) {
-                is Written.ChangedOnDisk -> "it changed on disk since it was opened".loc
-                is Written.Missing -> "its file was deleted or moved. Save again to choose where to write it".loc
-                is Written.Failed -> result.failure.message
-                is Written.Done -> null
-            }
             when (result) {
-                is Written.ChangedOnDisk -> log.warning("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change")
-                is Written.Missing -> wentMissing(document, file)
-                is Written.Failed -> log.error("Could not save ${document.path}: ${result.failure.message}", result.failure)
+                is Written.ChangedOnDisk -> failed(document, "it changed on disk since it was opened".loc, asked.awaited, byItself) {
+                    log.warning("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change")
+                }
+                is Written.Missing -> wentMissing(document, file, say = !asked.awaited)
+                is Written.Failed -> failed(document, result.failure.message, asked.awaited, byItself) {
+                    log.error("Could not save ${document.path}: ${result.failure.message}", result.failure)
+                }
                 is Written.Done -> {
+                    document.notSaved = null
                     if (result.encoding != encoding) {
                         log.warning("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8")
                         document.encoding = result.encoding
@@ -828,11 +847,33 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             val result = writeFile(document, file, lines, length, separator, encoding, if (behind) onDisk[document] ?: saved else saved)
             kotlinx.coroutines.withContext(interfaceThread) { written(result) }
             result is Written.Done
-        }.also { underWay[document] = UnderWay(revision, file, encoding, separator, it) }
+        }.also { underWay[document] = UnderWay(revision, file, encoding, separator, it, asked) }
     }
 
+    /**
+     * [document]'s save wrote nothing, and [why]: said by whoever [awaited] it, else in the log, by [say]. One [byItself]
+     * is said there once however often it is tried, and only once [SAY_MILLIS] went by with nobody else saying it: as the
+     * keyboard leaves a tab, its host saves it by itself too, and says how that ended.
+     */
+    private fun failed(document: CodeDocument, why: String?, awaited: Boolean, byItself: Boolean, say: () -> Unit) {
+        if (why != document.notSaved) document.saidNotSaved = false
+        document.notSaved = why
+        if (awaited || !byItself) {
+            document.saidNotSaved = true
+            if (!awaited) say()
+        } else if (!document.saidNotSaved) work.launch {
+            delay(SAY_MILLIS)
+            if (document.saidNotSaved || document.notSaved != why) return@launch
+            document.saidNotSaved = true
+            say()
+        }
+    }
+
+    /** Whether whoever asked for a write waits for how it ends, and says so itself. */
+    private class Asked(var awaited: Boolean)
+
     /** A write of a document in the background, not yet [ended]: of its text at [revision], to [file]. */
-    private class UnderWay(val revision: Long, val file: FilePath, val encoding: TextEncoding, val separator: String, val ended: kotlinx.coroutines.Deferred<Boolean>) {
+    private class UnderWay(val revision: Long, val file: FilePath, val encoding: TextEncoding, val separator: String, val ended: kotlinx.coroutines.Deferred<Boolean>, val asked: Asked) {
         fun of(revision: Long, file: FilePath, encoding: TextEncoding, separator: String): Boolean =
             ended.isActive && revision == this.revision && file == this.file && encoding == this.encoding && separator == this.separator
     }
@@ -880,14 +921,17 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private fun holds(file: FilePath, saved: SavedText, separator: String, encoding: TextEncoding): Boolean = Disk.holds(file, saved.lines, separator, encoding)
 
     /** Saves [document] through its store, on the interface's thread, as its store asks. */
-    private fun writeToStore(document: CodeDocument) {
+    private fun writeToStore(document: CodeDocument, awaited: Boolean, byItself: Boolean) {
         val bytes = bytesOf(document)
         try {
-            if (!document.store!!.save(document, bytes)) return
+            // One that says only that it did not write has said why itself.
+            val written = document.store!!.save(document, bytes)
+            document.notSaved = null
+            if (!written) return
             document.savedNow()
             log.info("Saved ${document.path}")
         } catch (failure: DiskFailure) {
-            log.error("Could not save ${document.path}: ${failure.message}", failure)
+            failed(document, failure.message, awaited, byItself) { log.error("Could not save ${document.path}: ${failure.message}", failure) }
         }
     }
 
@@ -1026,14 +1070,15 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     /** [document]'s [file] is gone: its text stays, and is written back only as the person says ([CodeDocument.missing]). */
-    private fun wentMissing(document: CodeDocument, file: FilePath) {
+    private fun wentMissing(document: CodeDocument, file: FilePath, say: Boolean = true) {
         if (document !in documents || document.file != file) return
         // Seen gone, so a file there again is a change, however it is stamped.
         watched.updateIfPresent(document) { Stamp.GONE }
         if (document.missing) return
         document.missing = true
+        document.notSaved = MISSING.loc
         idle.remove(document)?.cancel()
-        log.warning("${document.path} was deleted, renamed or moved by another program; its text stays open here, and Save asks where to write it")
+        if (say) log.warning("${document.path} was deleted, renamed or moved by another program; its text stays open here, and Save asks where to write it")
         host.missing(document)
     }
 
@@ -1041,6 +1086,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     private fun found(document: CodeDocument) {
         if (!document.missing) return
         document.missing = false
+        document.notSaved = null
         host.missing(document)
     }
 
@@ -1079,6 +1125,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
         /** How often files open that are no assets are looked at for a change on disk. */
         const val POLL_MILLIS = 1000L
+
+        /** How long a failure of saving by itself waits for somebody else to say it before the log does. */
+        const val SAY_MILLIS = 1000L
+
+        /** Why a document whose file is gone was not saved. */
+        private const val MISSING = "its file was deleted or moved. Save again to choose where to write it"
 
         /** How long a file has to be gone before its document says so. */
         const val GONE_MILLIS = 100L
@@ -1169,7 +1221,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 /**
  * A text file open: its code, and where the caret is. Its tab names it and marks it unsaved, and Ctrl+S saves it, so
  * no bar above it says so again; a document whose language shows it other ways too (Markdown live or rendered, a
- * table) has one, the host's, for which shows.
+ * table) has a [DocumentSwitch] floating over it for which shows.
  */
 @Composable
 fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier: Modifier = Modifier) {
@@ -1294,15 +1346,13 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         }
         val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request)
         CompositionLocalProvider(LocalCodePanel provides panel) {
-            if (modes != null) DocumentModeBar(modes) { module?.run { BarEnd(document) } }
-            if (searchable && (modes == null || modes.sourceShown)) FindBar(find, editor) { focus.requestFocus() }
-            ProjectFindPopup(documents.projectFind)
-            FindUsagesPopup(documents.usages)
+            val switching = rememberResting()
+            val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
             documents.symbols?.let { GoToSymbolPopup(it) }
             FileStructurePopup(documents.structure)
-            val source: @Composable (Modifier) -> Unit = { sourceModifier ->
+            val source: @Composable (Modifier) -> Unit = { sourceModifier -> Box(sourceModifier) {
                 CodeView(
-                    editor, CodeThemes.current, sourceModifier, marks = shown, hints = marks.hints, stripes = marks.stripes,
+                    editor, CodeThemes.current, Modifier.fillMaxSize(), marks = shown, hints = marks.hints, stripes = marks.stripes,
                     visions = marks.visions, onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
                     bulb = analysis?.bulb, onBulb = { analysis?.onBulb() }, onBlur = { analysis?.onBlur() }, focusRequester = focus, takeKeys = takeKeys,
                     onKey = { event -> analysis?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
@@ -1313,8 +1363,21 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     linkAt = analysis?.linkAt,
                     onContextMenu = spellMenu::request,
                 ) { layout -> analysis?.Popups(layout) }
+                // Beside a preview it stays with the source.
+                if (!find.visible) switch(Modifier.align(Alignment.TopEnd))
+                EditorFindPanel(find, editor) { focus.requestFocus() }
+            } }
+            Box(Modifier.weight(1f)) {
+                if (modes == null) source(Modifier.fillMaxSize()) else {
+                    DocumentModeContent(modes, Modifier.fillMaxSize(), choice = {}, source = source)
+                    val view = modes.shownView as? CodeDocumentView
+                    if (!modes.sourceShown && view?.coversSwitch != true) switch(Modifier.align(Alignment.TopEnd))
+                    module?.let { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { it.Floating(document) } }
+                    view?.run { Floats() }
+                }
+                ProjectFindPopup(documents.projectFind)
+                FindUsagesPopup(documents.usages)
             }
-            if (modes != null) DocumentModeContent(modes, Modifier.weight(1f), source) else source(Modifier.weight(1f))
         val caret = editor.primary.caret
         Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (shownView?.Status() != true) Label("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
@@ -1325,6 +1388,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             }
             Spacer(Modifier.weight(1f))
             // Whether it is saved its tab's mark says (ux-standards W8).
+            module?.StatusEnd(document)
             Label(document.encoding.label, style = Theme.type.small, color = Theme.colors.textMuted)
             Spacer(Modifier.width(12.dp))
             Label(if (editor.buffer.lineSeparator == "\r\n") "CRLF" else "LF", style = Theme.type.small, color = Theme.colors.textMuted)

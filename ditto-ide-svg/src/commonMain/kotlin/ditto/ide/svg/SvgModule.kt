@@ -7,6 +7,7 @@ import com.isycat.editormodule.ui.DocumentMode
 import com.isycat.editormodule.ui.DocumentModes
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocumentView
+import ditto.ide.FileMark
 import ditto.ide.LanguageModule
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.IndentFolding
@@ -40,6 +41,7 @@ object SvgLanguage : Language("svg", "SVG", "svg") {
 /** SVG: its source, and the picture it is beside it as it is typed. */
 object SvgModule : LanguageModule(SvgLanguage) {
     override val icon: ImageVector get() = Icons.Texture
+    override val mark: FileMark get() = FileMark.Picture
     override val grammars: List<String> get() = listOf("svg")
 
     override fun modes(document: CodeDocument): DocumentModes? =

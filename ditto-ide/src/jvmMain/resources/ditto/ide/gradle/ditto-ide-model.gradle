@@ -19,9 +19,10 @@
 //   uses <project> <compilation> <project used> <the used project's file it is compiled against>
 //   makes <project> <compilation> <file it makes: its classes' directories, its jar>
 //   sees <project> <compilation> <compilation whose internals it sees>
-//   plugin <project> <compilation> <a compiler plugin's option: <id>:<key>=<value>; or its id alone>
+//   plugin <project> <compilation> <a compiler plugin's option: <id>:<key>=<value>>
+//   pluginClasspath <project> <compilation> <a file its compiler plugins are loaded from>
 //   argument <project> <compilation> <a compiler argument that says how its Kotlin is read: -language-version, its value 2.4, -Xcontext-parameters>
-//   make <project> <compilation> <task> <a file on its classpath the task makes, not its code's: generated classes, a cinterop's klib; or a directory of its code the task generates>
+//   make <project> <compilation> <task> <a file on its classpath the task makes, not its code's: generated classes, a cinterop's klib, a compiler plugin's jar; or a directory of its code the task generates>
 //   failure <project> <configuration> <why>
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -197,18 +198,25 @@ class DittoIdeModelBuilder implements ToolingModelBuilder {
         compilation.hasProperty('associatedCompilations') ? compilation.associatedCompilations : compilation.associateWith
     }
 
-    // The options of the compiler plugins [compilation]'s Kotlin is compiled with, as its compile task gives them to the
-    // compiler: those of the Kotlin Gradle plugin's subplugins (kotlin-dsl's SAM-with-receiver and assignment, ...).
+    // The compiler plugins [compilation]'s Kotlin is compiled with, as its compile task gives them to the compiler: the
+    // files they are loaded from, each plugin the build applies among them, and their options.
     private static void plugins(Project project, Object compilation, String id, Closure line) {
         try {
-            // Every plugin applied to it, by its id: one with no options (serialization) is named nowhere else.
-            project.plugins.each { plugin ->
-                if (plugin.hasProperty('compilerPluginId') && plugin.respondsTo('isApplicable', compilation) && plugin.isApplicable(compilation)) line('plugin', project.path, id, plugin.compilerPluginId)
-            }
             def task = compileTask(project, compilation)
-            if (task == null || !task.hasProperty('pluginOptions')) return
-            task.pluginOptions.get().each { config ->
-                config.allOptions().each { plugin, options -> options.each { line('plugin', project.path, id, "${plugin}:${it.key}=${it.value}") } }
+            if (task == null) return
+            // Kotlin/Native's task names them its own way.
+            def options = task.hasProperty('pluginOptions') ? task.pluginOptions.get() : (task.hasProperty('compilerPluginOptions') ? [task.compilerPluginOptions] : [])
+            options.each { config ->
+                config.allOptions().each { plugin, given -> given.each { line('plugin', project.path, id, "${plugin}:${it.key}=${it.value}") } }
+            }
+            def classpath = task.hasProperty('pluginClasspath') ? task.pluginClasspath : (task.hasProperty('compilerPluginClasspath') ? task.compilerPluginClasspath : null)
+            if (classpath == null) return
+            def files = classpath.files*.absoluteFile
+            files.each { line('pluginClasspath', project.path, id, it.absolutePath) }
+            // A plugin the build makes itself: its jar, by the task that makes it, of this project, another or an included build's.
+            classpath.buildDependencies.getDependencies(null).each { maker ->
+                def path = maker.hasProperty('identityPath') ? maker.identityPath.toString() : maker.path
+                maker.outputs.files.files*.absoluteFile.each { if (it in files) line('make', project.path, id, path, it.absolutePath) }
             }
         } catch (Exception failure) {
             line('failure', project.path, "${id} compiler plugins", failure.message ?: failure.toString())

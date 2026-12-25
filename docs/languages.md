@@ -24,7 +24,7 @@ language from a sample written as its files are.
 | Plain text | none | none | none | no | none |
 
 Find (Ctrl+F), Replace, multiple carets, word and line commands, and spelling in comments and strings are the editor's
-own and the same in every language (`FindBarTest`, `CodeKeyCommandsTest`, `MultiCaretTest`, `SpellMarksTest`).
+own and the same in every language (`EditorFindPanelTest`, `CodeKeyCommandsTest`, `MultiCaretTest`, `SpellMarksTest`).
 
 ## Names: going to them, completing them, their errors
 

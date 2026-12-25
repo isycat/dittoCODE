@@ -5,11 +5,16 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import com.isycat.editormodule.Log
 import com.isycat.editormodule.extension.DocumentContext
@@ -18,11 +23,19 @@ import com.isycat.editormodule.host.HostDialogs
 import com.isycat.editormodule.host.HostDocuments
 import com.isycat.editormodule.host.HostExtensions
 import com.isycat.editormodule.host.HostPlatform
+import ditto.ide.CompletionItem
+import ditto.ide.CompletionList
 import ditto.ide.Disk
 import ditto.ide.DiskFailure
+import ditto.ide.ProjectFindContent
+import ditto.ide.ProjectFindState
+import ditto.ide.code.CodeClipboard
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Language
+import ditto.ide.code.Place
+import ditto.ide.code.TableSort
 import ditto.ide.code.Themes
+import ditto.ide.csv.CsvModule
 import ditto.ide.module.FilesPanel
 import ditto.ide.module.IdeModule
 import ditto.ide.module.IdeTab
@@ -38,8 +51,8 @@ import toolkit.files.FilePath
 import toolkit.files.Product
 import toolkit.files.systemFiles
 import toolkit.ui.EditorTheme
-import toolkit.ui.LocalColors
 import toolkit.ui.Theme
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.milliseconds
@@ -48,7 +61,7 @@ import kotlin.time.TimeSource
 
 /**
  * dittoCODE's views drawn on the CPU at a set size, by the JVM program's code and by the native program's: the start page,
- * the files, a file of each kind, each view of a Markdown file, and the Preferences pages. The pictures go to the build's
+ * the files, a file of each kind, pictures, each view of a Markdown file, what floats over them, and the Preferences pages. The pictures go to the build's
  * `pictures/<target>/`, and `:ditto-ide-program:nativePictures` checks that the two are the same pixels. Kotlin's and Rust's
  * colours that come from their analysis are not in them: it runs beside the program, on both (KotlinAnalysesBridgeTest).
  */
@@ -66,7 +79,7 @@ class ViewPicturesTest {
         override suspend fun saveFile(title: String, suggested: FilePath, patterns: List<String>, description: String): FilePath? = null
     }
 
-    private val program = ideProgram(DittoCodeBrand.NAME, { "A code editor" }, {})
+    private val program = ideProgram(DittoCodeBrand.NAME, { "A code editor" })
     private val host = onInterface {
         HostDocuments(
             DittoCodeBrand.NAME, HostExtensions.of(listOf(IdeModule(), ditto.ide.images.ImagesModule())), Log(), dialogs,
@@ -101,18 +114,19 @@ class ViewPicturesTest {
                 colouring == null || !colouring.colours(language) || colouring.readyLexer(language) != null
             }
         }
-        picture("start") { program.start(host) }
-        for (page in host.extensions.preferencesPages.flatMap { it.withPages }) picture("preferences-${page.id}") { page.content(Modifier.fillMaxSize()) }
+        picture("start") { checkNotNull(program.start)(host) }
+        val pages = host.extensions.preferencesPages
+        for (page in pages.flatMap { it.withPages }) picture("preferences-${page.id}") { toolkit.appshell.PreferencesContent(pages, page, Modifier.fillMaxSize()) {} }
 
         for ((name, text) in FILES) {
             Disk.createDirectories(dir.resolve(name).parent!!)
             Disk.write(dir.resolve(name), text)
         }
+        Disk.createDirectories(dir.resolve("pictures"))
+        for ((name, bytes) in PICTURES) runBlocking { systemFiles.write(dir.resolve(name), bytes) }
         onInterface { host.openDirectory(dir) }
         for (name in FILES.keys) {
-            onInterface { host.preview(dir.resolve(name)) }
-            until("$name opened") { host.front?.title == name.substringAfterLast('/') }
-            val tab = host.front as IdeTab
+            val tab = opened(name)
             val modes = tab.document.modes
             if (modes == null) picture(tab.title) { tab.Content(Modifier.fillMaxSize()) }
             else modes.order.forEachIndexed { index, mode ->
@@ -120,10 +134,57 @@ class ViewPicturesTest {
                 picture("${tab.title}-${index + 1}") { tab.Content(Modifier.fillMaxSize()) }
             }
         }
+        for (name in PICTURES.keys) {
+            onInterface { host.preview(dir.resolve(name)) }
+            until("$name opened") { host.front?.title == name.substringAfterLast('/') }
+            val tab = host.front!!
+            picture(tab.title) { tab.Content(Modifier.fillMaxSize()) }
+        }
+        // What floats over them: find in a file, find in every file, and a table's filters and its find.
+        val code = opened("src/Tree.java")
+        onInterface { code.document.editor.selectOne(Place(4, 16), Place(4, 21)) }
+        picture("find") {
+            code.Content(Modifier.fillMaxSize())
+            LaunchedEffect(Unit) { code.document.commands.find!!(true) }
+        }
+        onInterface {
+            code.document.editor.selectOne(Place(4, 16), Place(4, 16))
+            // The machine's own clipboard holds what other programs last copied, and Paste is grey while it is empty.
+            code.document.editor.clipboard = object : CodeClipboard { override var text: String? = "oak" }
+        }
+        picture("menu", rightPress = Offset(400f, 60f)) { code.Content(Modifier.fillMaxSize()) }
+        val offers = List(20) { CompletionItem("height$it", if (it % 3 == 0) "p" else "f", if (it % 3 == 0) Color(0xFFE5C07B) else Color(0xFF61AFEF), if (it % 3 == 0) "Int" else "(of: Tree, at: Int): Double") }
+        picture("suggestions", width = 480) { CompletionList(offers, 1, "he") {} }
+        val everywhere = ProjectFindState({ dir }, { emptyMap() }, { null })
+        onInterface { everywhere.open("oak") }
+        runBlocking { everywhere.search() }
+        // Out of its popup, which would keep the keyboard, whose caret blinks.
+        picture("find-in-files", width = 480) { ProjectFindContent(everywhere) }
+        val sheet = opened("data/trees.csv")
+        val table = CsvModule.table(sheet.document)!!
+        onInterface {
+            sheet.document.modes!!.run { choose(order.first()) }
+            table.sort = listOf(TableSort(1, descending = true))
+            table.filters[1] = ">=5"
+            table.filtering = true
+        }
+        picture("table-filter") { sheet.Content(Modifier.fillMaxSize()) }
+        onInterface {
+            table.showFind(true, replace = true)
+            table.find = table.find.copy(text = "oak")
+        }
+        picture("table-find") { sheet.Content(Modifier.fillMaxSize()) }
         val place = object : PanelPlace {
             override val documents: DocumentContext get() = host.documentContext
         }
         picture("files", width = 480) { FilesPanel.Content(place, Modifier.fillMaxSize()) }
+    }
+
+    /** The tab of the file [name], brought to the front. */
+    private fun opened(name: String): IdeTab {
+        onInterface { host.preview(dir.resolve(name)) }
+        until("$name opened") { host.front?.title == name.substringAfterLast('/') }
+        return host.front as IdeTab
     }
 
     private fun until(what: String, done: () -> Boolean) {
@@ -134,18 +195,18 @@ class ViewPicturesTest {
         }
     }
 
-    /** Draws [content] until it stays as it is, what it reads and colours off the interface's thread come, and keeps the picture. */
-    private fun picture(name: String, width: Int = 1200, content: @Composable () -> Unit) {
+    /** Draws [content] until it stays as it is, a menu open where a [rightPress] was made, what it reads and colours off the interface's thread come, and keeps the picture. */
+    private fun picture(name: String, width: Int = 1200, rightPress: Offset? = null, content: @Composable () -> Unit) {
         // Has the keyboard, which a view of code takes as it opens: its caret would blink, in one picture shown and in another not.
         val elsewhere = FocusRequester()
         val scene = onInterface {
             ImageComposeScene(width, 900, Density(1f), sceneDispatcher) {
-                EditorTheme { CompositionLocalProvider(LocalColors provides program.colors!!) {
+                EditorTheme {
                     Box(Modifier.fillMaxSize().background(Theme.colors.panel)) {
                         Box(Modifier.focusRequester(elsewhere).focusable())
                         content()
                     }
-                } }
+                }
             }
         }
         try {
@@ -159,6 +220,12 @@ class ViewPicturesTest {
                 }
             }
             var image = frame()
+            if (rightPress != null) onInterface {
+                scene.sendPointerEvent(PointerEventType.Move, rightPress)
+                for (type in listOf(PointerEventType.Press, PointerEventType.Release)) {
+                    scene.sendPointerEvent(type, rightPress, buttons = PointerButtons(isSecondaryPressed = type == PointerEventType.Press), button = PointerButton.Secondary)
+                }
+            }
             var shown = pixels(image)
             var same = 0
             var drawn = 0
@@ -191,6 +258,14 @@ class ViewPicturesTest {
     private companion object {
         /** How many frames in a row, 5 ms and more apart, show the same before a view is taken as drawn whole. */
         const val STILL = 40
+
+        /** A picture with nothing drawn around a full and a half see-through bar, and a file that is named as one and is none. */
+        val PICTURES = linkedMapOf(
+            "pictures/oak.png" to Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAASElEQVR42u3PQQkAIBAAQbtaxAZm8W8pE5wV/BwcMgMbYFsDAODZ7BGZGTBgwIABAwYMVB7Y64zMDBgwYMCAAQMGKg8AAHzkAhZGiButGMwTAAAAAElFTkSuQmCC",
+            ),
+            "pictures/torn.png" to "no picture".encodeToByteArray(),
+        )
 
         val FILES = linkedMapOf(
             "README.md" to """
@@ -229,6 +304,10 @@ class ViewPicturesTest {
             "Makefile" to "all: trees\n\ntrees: src/tree.c\n\tcc -o \$@ \$<\n",
             "build.sh" to "#!/bin/sh\nfor tree in oak fir; do\n  echo \"\$tree\" # its name\ndone\n",
             "notes.txt" to "Plain text, é ü 漢字 and 😀.\n\n\tA tab.\n",
+            // Longer and wider than the view: their scroll bars.
+            "long.txt" to (1..200).joinToString("\n", postfix = "\n") { "Line $it" },
+            "long.csv" to (0..90).joinToString("\n", postfix = "\n") { row -> (1..30).joinToString(",") { if (row == 0) "column $it" else "${row * it}" } },
+            "long.md" to "```json\n{ \"wide\": \"${"wide ".repeat(60)}\" }\n```\n\n" + (1..60).joinToString("\n\n", postfix = "\n") { "Paragraph $it" },
         )
     }
 }

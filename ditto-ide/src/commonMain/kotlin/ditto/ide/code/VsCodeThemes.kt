@@ -52,9 +52,6 @@ object VsCodeThemes {
             searchMatchCurrent = colour("editor.findMatchBackground") ?: Color(0xFF515C6A),
             searchMatchBorder = colour("editor.findMatchHighlightBorder"),
             searchMatchCurrentBorder = colour("editor.findMatchBorder"),
-            scrollThumb = colour("scrollbarSlider.background") ?: if (theme.dark) ScrollLane.DARK_THUMB else ScrollLane.LIGHT_THUMB,
-            scrollThumbHover = colour("scrollbarSlider.hoverBackground") ?: if (theme.dark) ScrollLane.DARK_THUMB_HOVER else ScrollLane.LIGHT_THUMB_HOVER,
-            scrollThumbActive = colour("scrollbarSlider.activeBackground") ?: if (theme.dark) ScrollLane.DARK_THUMB_ACTIVE else ScrollLane.LIGHT_THUMB_ACTIVE,
             searchMatchStripe = colour("editorOverviewRuler.findMatchForeground") ?: Color(0x7ED18616),
             // VS Code's fold colours (its defaults: placeholder #808080, the background its selection at 30%).
             foldedForeground = colour("editor.foldPlaceholderForeground") ?: Color(0xFF808080),

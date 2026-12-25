@@ -177,7 +177,7 @@ internal class MarkdownScrollbar(val list: LazyListState) {
         if (g.total <= g.view) return
         val palette = palette ?: return
         val (top, height) = ScrollLane.thumb(g.view, g.total, g.scrolled, density)
-        ScrollLane.drawThumb(canvas, paint, g.width, top, height, density, ScrollLane.thumbColour(palette, lit))
+        ScrollLane.drawThumb(canvas, paint, g.width, top, height, density, palette, lit)
         for (tick in ticks) ScrollLane.drawTick(canvas, paint, g.width, tickTop(tick, g), density, tick.colour)
     }
 

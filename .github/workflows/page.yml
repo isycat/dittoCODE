@@ -3,12 +3,14 @@ name: Page
 # Publishes https://dittocode.isy.cat: dittoCODE in the browser (ditto-ide-program's webApp), on Firebase Hosting.
 # Signed in to Google with the run's own token, no key stored (scripts/page-ci-setup.py).
 
+# HELD at the last commit on host 0.41.0, and not published by each push to dev: in a browser, host 0.43.0's title bar can
+# stop the page with an exception. Once dev is on 0.43.1, take out the checkout's `ref`, and have `on.push` be again
+#     branches: [ dev ]
+#     paths-ignore: [ "**.md", "LICENSE" ]
 on:
     push:
         branches: [ dev ]
-        paths-ignore:
-            - "**.md"
-            - "LICENSE"
+        paths: [ ".github/workflows/page.yml" ]
     workflow_dispatch:
 
 # A deploy is never cut short: while one runs, only the newest push waits.
@@ -25,6 +27,8 @@ jobs:
             id-token: write
         steps:
             - uses: actions/checkout@v4
+              with:
+                  ref: be99e778ac300d2f5ab556d1bf0f2a640096d01a
 
             - name: Whether this commit has the browser target
               id: target
@@ -62,4 +66,9 @@ jobs:
               if: steps.target.outputs.there
               run: |
                   python3 scripts/page-deploy.py ditto-ide-program/build/web dittocode dittocode-da113
-                  curl -fsS --retry 5 --retry-all-errors https://dittocode-da113.web.app/loads.json | diff - ditto-ide-program/build/web/loads.json
+                  # Hosting can serve the page before for some seconds yet.
+                  for wait in 0 5 10 20 40; do
+                      sleep $wait
+                      if curl -fsS --retry 5 --retry-all-errors https://dittocode-da113.web.app/loads.json | diff - ditto-ide-program/build/web/loads.json; then exit 0; fi
+                  done
+                  exit 1

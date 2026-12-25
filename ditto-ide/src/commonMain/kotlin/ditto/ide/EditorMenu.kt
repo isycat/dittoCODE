@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.Dispatchers
@@ -17,10 +18,16 @@ import ditto.ide.code.SpellMarks
 import ditto.ide.code.StringFamily
 import ditto.ide.code.StringManipulation
 import toolkit.text.loc
-import toolkit.ui.MenuItem
-import toolkit.ui.PopupMenu
+import toolkit.ui.CommandFailures
+import toolkit.ui.EditorPopup
+import toolkit.ui.LocalCommandFailures
+import toolkit.ui.runCommand
 import toolkit.ui.spell.SpellChecking
 import toolkit.ui.spell.SpellWord
+import com.isycat.compose.ditto.MenuContent
+import com.isycat.compose.ditto.MenuEntry
+import com.isycat.compose.ditto.MenuItem
+import com.isycat.compose.ditto.MenuLine
 
 /**
  * What the editor's menu and keys can do that its views know: a Kotlin name's definition, its usages, and renaming it.
@@ -54,7 +61,7 @@ class CodeCommands(
 /**
  * The right-click menu of the code editor, as IntelliJ's: a misspelled word's suggestions first (one choice replaces
  * the word, as one undo step), Add to dictionary (the system's user dictionary) and Ignore; then Cut, Copy, Paste and
- * Select All, in Kotlin Go to Definition, Find Usages, Rename, Introduce Variable, Extract Function and Inline, and String Manipulation's commands that apply, by family. [keys] gives the keys each command has in the keymap, which
+ * Select all, in Kotlin Go to definition, Find usages, Rename, Introduce variable, Extract function and Inline, and String manipulation's commands that apply, by family. [keys] gives the keys each command has in the keymap, which
  * the row shows. A right click outside the selection moves the caret there first, as every editor's does.
  */
 class EditorMenuState(
@@ -118,26 +125,26 @@ class EditorMenuState(
         editor.change(EditKind.REPLACE, listOf(CodeEditor.Replacement(from, buffer.placeOf(word.range.last + 1), "")), listOf(Selection(from)))
     }
 
-    internal fun items(open: Open): List<MenuItem> = buildList {
+    internal fun items(open: Open): List<MenuEntry> = buildList {
         val word = open.word
         if (word != null && repeated(word)) {
             // A word written twice running: the fix is deleting it, as Windows offers.
             add(MenuItem("Delete repeated word".loc) { deleteRepeated(word) })
-            add(MenuItem.SEPARATOR)
+            add(MenuLine)
         } else if (word != null) {
             val suggestions = open.suggestions.orEmpty()
             if (suggestions.isEmpty()) add(MenuItem("No suggestions".loc, enabled = false))
             for (suggestion in suggestions) add(MenuItem(suggestion) { replace(word, suggestion) })
             add(MenuItem("Add to dictionary".loc) { SpellChecking.session?.addToDictionary(word.text) })
             add(MenuItem("Ignore".loc) { SpellChecking.session?.ignore(word.text) })
-            add(MenuItem.SEPARATOR)
+            add(MenuLine)
         }
         val write = !editor.readOnly
-        add(MenuItem("Cut".loc, keys("cut"), enabled = write) { CodeActions.cut(editor) })
-        add(MenuItem("Copy".loc, keys("copy")) { CodeActions.copy(editor) })
+        add(MenuItem("Cut".loc, keys = keysOf("cut"), enabled = write) { CodeActions.cut(editor) })
+        add(MenuItem("Copy".loc, keys = keysOf("copy")) { CodeActions.copy(editor) })
         val canPaste = editor.clipboard.text != null || (editor.language.editing != null && editor.clipboard.hasImage())
-        add(MenuItem("Paste".loc, keys("paste"), enabled = write && canPaste) { CodeActions.paste(editor) })
-        add(MenuItem("Select All".loc, keys("select-all")) { CodeActions.selectAll(editor) })
+        add(MenuItem("Paste".loc, keys = keysOf("paste"), enabled = write && canPaste) { CodeActions.paste(editor) })
+        add(MenuItem("Select all".loc, keys = keysOf("select-all")) { CodeActions.selectAll(editor) })
         val here = commands()
         val definition = here.goToDefinition
         val rename = here.rename
@@ -146,26 +153,29 @@ class EditorMenuState(
         val introduce = here.introduceVariable
         val extract = here.extractFunction
         val inline = here.inline
-        if (definition != null || implementation != null || usages != null || here.expandMacro != null || rename != null || introduce != null || extract != null || inline != null) add(MenuItem.SEPARATOR)
-        if (definition != null) add(MenuItem("Go to Definition".loc, keys("go-to-definition")) { definition(open.place) })
-        if (implementation != null) add(MenuItem("Go to Implementation".loc, keys("go-to-implementation")) { implementation(open.place) })
-        if (usages != null) add(MenuItem("Find Usages".loc, keys("find-usages")) { usages(open.place) })
-        here.expandMacro?.let { expand -> add(MenuItem("Expand Macro".loc, null) { expand(open.place) }) }
-        if (rename != null) add(MenuItem("Rename…".loc, keys("rename"), enabled = write) { rename() })
-        if (introduce != null) add(MenuItem("Introduce Variable…".loc, keys("introduce-variable"), enabled = write) { introduce() })
-        if (extract != null) add(MenuItem("Extract Function…".loc, keys("extract-function"), enabled = write) { extract() })
-        if (inline != null) add(MenuItem("Inline…".loc, keys("inline"), enabled = write) { inline() })
+        if (definition != null || implementation != null || usages != null || here.expandMacro != null || rename != null || introduce != null || extract != null || inline != null) add(MenuLine)
+        if (definition != null) add(MenuItem("Go to definition".loc, keys = keysOf("go-to-definition")) { definition(open.place) })
+        if (implementation != null) add(MenuItem("Go to implementation".loc, keys = keysOf("go-to-implementation")) { implementation(open.place) })
+        if (usages != null) add(MenuItem("Find usages".loc, keys = keysOf("find-usages")) { usages(open.place) })
+        here.expandMacro?.let { expand -> add(MenuItem("Expand macro".loc) { expand(open.place) }) }
+        if (rename != null) add(MenuItem("Rename…".loc, keys = keysOf("rename"), enabled = write) { rename() })
+        if (introduce != null) add(MenuItem("Introduce variable…".loc, keys = keysOf("introduce-variable"), enabled = write) { introduce() })
+        if (extract != null) add(MenuItem("Extract function…".loc, keys = keysOf("extract-function"), enabled = write) { extract() })
+        if (inline != null) add(MenuItem("Inline…".loc, keys = keysOf("inline"), enabled = write) { inline() })
         if (write) {
-            add(MenuItem.SEPARATOR)
-            add(MenuItem("String Manipulation".loc, children = stringItems()))
+            add(MenuLine)
+            add(MenuItem("String manipulation".loc, submenu = ::stringItems))
         }
     }
+
+    /** The keys of the command [id] as the row shows them. */
+    private fun keysOf(id: String) = keys(id).orEmpty()
 
     /** String manipulation's commands by family, each family a submenu of those that apply here. */
     private fun stringItems(): List<MenuItem> = StringFamily.entries.mapNotNull { family ->
         val rows = StringManipulation.commands.filter { it.family == family && it.applies(editor) }
-            .map { command -> MenuItem(command.title.loc, keys(command.id), searchAs = command.title.loc) { command.run(editor) } }
-        if (rows.isEmpty()) null else MenuItem(family.title.loc, children = rows)
+            .map { command -> MenuItem(command.title.loc, keys = keysOf(command.id)) { command.run(editor) } }
+        if (rows.isEmpty()) null else MenuItem(family.title.loc, submenu = { rows })
     }
 
     private companion object {
@@ -179,5 +189,15 @@ fun EditorMenu(state: EditorMenuState) {
     val open = state.open ?: return
     LaunchedEffect(open.word) { state.suggest() }
     if (open.word != null && open.suggestions == null) return
-    PopupMenu(state.items(open), onDismiss = state::close, at = open.at)
+    val failures = LocalCommandFailures.current
+    val entries = remember(open, failures) { state.items(open).map { it.saying(failures) } }
+    EditorPopup(onDismissRequest = state::close, at = open.at, focusable = true) {
+        DittoParts { MenuContent(entries, onClose = state::close) }
+    }
 }
+
+/** This entry, whose command says so through [failures] where it fails, as the host's own menus do ([runCommand]). */
+private fun MenuEntry.saying(failures: CommandFailures?): MenuEntry = if (this !is MenuItem) this else MenuItem(
+    text, keys = keys, enabled = enabled, submenu = submenu?.let { inner -> { inner().map { it.saying(failures) } } },
+    onClick = { runCommand(text, failures, onClick) },
+)

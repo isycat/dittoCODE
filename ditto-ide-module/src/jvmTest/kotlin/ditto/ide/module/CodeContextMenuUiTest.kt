@@ -68,24 +68,24 @@ class CodeContextMenuUiTest {
         waitForIdle()
         waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Some bold text.").fetchSemanticsNodes().isNotEmpty() }
         // Where the line lies, as the pictures show: Live's text starts at x 52, Source's at 62.
-        for ((mode, x, y) in listOf(Triple(MarkdownMode.LIVE, 80f, 121f), Triple(MarkdownMode.SOURCE, 110f, 76f))) {
+        for ((mode, x, y) in listOf(Triple(MarkdownMode.LIVE, 80f, 85f), Triple(MarkdownMode.SOURCE, 110f, 40f))) {
             tab.document.markdownMode = mode
             waitForIdle()
             onAllNodes(isRoot()).onLast().performMouseInput { rightClick(Offset(x, y)) }
             waitForIdle()
-            for (row in listOf("Cut", "Copy", "Paste", "Select All")) assertTrue(onAllNodesWithText(row).fetchSemanticsNodes().isNotEmpty(), "$mode: $row is in the menu")
+            for (row in listOf("Cut", "Copy", "Paste", "Select all")) assertTrue(onAllNodesWithText(row).fetchSemanticsNodes().isNotEmpty(), "$mode: $row is in the menu")
             // The keys come from the keymap.
             for (keys in listOf("Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A")) assertTrue(onAllNodesWithText(keysHere(keys)).fetchSemanticsNodes().isNotEmpty(), "$mode: $keys is shown")
-            assertTrue(onAllNodesWithText("Go to Definition").fetchSemanticsNodes().isEmpty(), "$mode: nothing to go to in prose")
+            assertTrue(onAllNodesWithText("Go to definition").fetchSemanticsNodes().isEmpty(), "$mode: nothing to go to in prose")
             System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->
                 java.io.File(directory).mkdirs()
                 javax.imageio.ImageIO.write(onAllNodes(isRoot()).onLast().captureToImage().toAwtImage(), "png", java.io.File(directory, "code-context-menu-$mode.png"))
             }
-            onNodeWithText("Select All").performMouseInput { click() }
+            onNodeWithText("Select all").performMouseInput { click() }
             waitForIdle()
             assertEquals(editor.buffer.end, editor.primary.end, "$mode: Select All")
             assertEquals(ditto.ide.code.Place(0, 0), editor.primary.start)
-            assertTrue(onAllNodesWithText("Select All").fetchSemanticsNodes().isEmpty(), "$mode: the menu closes after a choice")
+            assertTrue(onAllNodesWithText("Select all").fetchSemanticsNodes().isEmpty(), "$mode: the menu closes after a choice")
             onAllNodes(isRoot()).onLast().performMouseInput { rightClick(Offset(x, y)) }
             waitForIdle()
             onNodeWithText("Copy").performMouseInput { click() }
@@ -114,7 +114,7 @@ class CodeContextMenuUiTest {
         waitForIdle()
         onAllNodes(isRoot()).onLast().performMouseInput { rightClick(Offset(172f, 108f)) }
         waitForIdle()
-        for (row in listOf("Cut", "Copy", "Paste", "Select All", "Go to Definition", "Rename\u2026")) {
+        for (row in listOf("Cut", "Copy", "Paste", "Select all", "Go to definition", "Rename\u2026")) {
             assertTrue(onAllNodesWithText(row).fetchSemanticsNodes().isNotEmpty(), "$row is in the menu")
         }
         for (keys in listOf("F12", "F2")) assertTrue(onAllNodesWithText(keys).fetchSemanticsNodes().isNotEmpty(), "$keys is shown, as the keymap has it")
@@ -145,7 +145,7 @@ class CodeContextMenuUiTest {
         assertEquals(2, editor.primary.caret.line, "the click is on the declaration's line: ${editor.primary.caret}")
         assertTrue(editor.primary.caret.column in 4..7, "and on its name: ${editor.primary.caret}")
         assertTrue(onAllNodesWithText(keysHere("Alt+F7")).fetchSemanticsNodes().isNotEmpty(), "Find Usages shows its keys, as the keymap has them")
-        onNodeWithText("Find Usages").performMouseInput { click() }
+        onNodeWithText("Find usages").performMouseInput { click() }
         // The uses are found off the interface's thread, where a machine's first Kotlin analysis takes its time.
         val listed = runCatching { waitUntil(timeoutMillis = 120_000) { onAllNodesWithText("Usages of use").fetchSemanticsNodes().isNotEmpty() } }
         assertTrue(listed.isSuccess, "the uses are listed; the caret at ${editor.primary.caret}, the hint '${editor.hint}', the log '${host.said}'")
@@ -217,14 +217,12 @@ class CodeContextMenuUiTest {
         waitForIdle()
         // Quick search finds them among the tab's commands, those that apply to the selection runnable.
         editor.selectOne(ditto.ide.code.Place(0, 0), ditto.ide.code.Place(0, 10))
-        val search = toolkit.ui.QuickSearchState(toolkit.appshell.keys.localSearchables(tab.keyActions, host.documents.settings.keymap))
-        search.type("camel")
-        val camel = assertNotNull(search.results.firstOrNull(), "quick search finds camelCase")
+        fun found(query: String) = toolkit.ui.search(toolkit.appshell.keys.localSearchables(tab.keyActions, host.documents.settings.keymap), query)
+        val camel = assertNotNull(found("camel").firstOrNull(), "quick search finds camelCase")
         assertEquals("To camelCase", camel.title)
         assertEquals("String manipulation", camel.detail)
         assertTrue(camel.enabled)
-        search.type("increment")
-        assertTrue(search.results.none { it.title == "Increment numbers" }, "no number here to increment, so not listed")
+        assertTrue(found("increment").none { it.title == "Increment numbers" }, "no number here to increment, so not listed")
         camel.run()
         waitForIdle()
         assertEquals("somePlain words here", editor.text.lines().first())
@@ -238,7 +236,7 @@ class CodeContextMenuUiTest {
         assertEquals(0, editor.primary.caret.line, "the click is on the first line")
         assertTrue(editor.primary.empty)
         // Each submenu opens as the pointer rests on it, or on a click.
-        onNodeWithText("String Manipulation").performMouseInput { moveTo(center) }
+        onNodeWithText("String manipulation").performMouseInput { moveTo(center) }
         waitUntil(timeoutMillis = 3_000) { onAllNodesWithText("Case").fetchSemanticsNodes().isNotEmpty() }
         for (family in listOf("Case", "Lines")) assertTrue(onAllNodesWithText(family).fetchSemanticsNodes().isNotEmpty(), "$family is a submenu")
         assertTrue(onAllNodesWithText("Escape").fetchSemanticsNodes().isEmpty(), "nothing is selected to escape")

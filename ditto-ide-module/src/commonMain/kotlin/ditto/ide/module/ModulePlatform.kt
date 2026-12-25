@@ -8,12 +8,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEvent
+import com.isycat.compose.ditto.Along
+import com.isycat.compose.ditto.DittoIcons
+import com.isycat.compose.ditto.IconButton
+import com.isycat.compose.ditto.Menu
+import com.isycat.compose.ditto.MenuItem
 import toolkit.files.FilePath
 import toolkit.text.loc
-import toolkit.ui.IconButton
-import toolkit.ui.Icons
-import toolkit.ui.MenuItem
-import toolkit.ui.PopupMenu
 
 /** The person's documents directory, else their home directory: where a file never saved is offered to go. */
 internal expect fun documentsDirectory(): FilePath
@@ -74,15 +75,14 @@ internal class TreeVisibility(
     fun Menu(modifier: Modifier) {
         var open by remember { mutableStateOf(false) }
         Box(modifier) {
-            IconButton(Icons.Eye, "What the files show".loc, selected = open) { open = true }
-            if (open) PopupMenu(
+            IconButton(DittoIcons.Visibility, "What the files show".loc, { open = true }, on = open)
+            if (open) Menu({ open = false }, along = Along.End) {
                 listOf(
                     MenuItem("Dotfiles".loc, checked = visibility.dotfiles) { visibility.showDotfiles(!visibility.dotfiles) },
                     MenuItem("Git-ignored files".loc, checked = visibility.ignored) { visibility.showIgnored(!visibility.ignored) },
                     MenuItem("Build & generated directories".loc, checked = naturalVisibility.shown) { naturalVisibility.show(!naturalVisibility.shown) },
-                ),
-                onDismiss = { open = false }, below = true,
-            )
+                )
+            }
         }
     }
 }
