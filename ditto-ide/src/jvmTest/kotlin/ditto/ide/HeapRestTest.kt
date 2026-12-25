@@ -31,17 +31,22 @@ class HeapRestTest {
     private fun run(vararg options: String): String {
         val arguments = Files.createTempFile("heap-rest", ".args")
         val output = Files.createTempFile("heap-rest", ".txt")
+        val collections = Files.createTempFile("heap-rest", ".gc")
         try {
             // In a file: the class path is longer than a command line may be on Windows.
             Files.writeString(arguments, "-cp\n\"" + System.getProperty("java.class.path").replace("\\", "\\\\") + "\"\n")
             val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
-            val program = ProcessBuilder(listOf(java) + options + "@$arguments" + HeapRestProgram::class.java.name)
+            val program = ProcessBuilder(listOf(java) + options + "-Xlog:gc:file=$collections" + "@$arguments" + HeapRestProgram::class.java.name)
                 .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(output.toFile()).start()
-            assertTrue(program.waitFor(120, TimeUnit.SECONDS).also { if (!it) program.destroyForcibly() }, "the program ended")
-            return Files.readString(output).trim().replace("\r\n", "\n")
+            assertTrue(program.waitFor(180, TimeUnit.SECONDS).also { if (!it) program.destroyForcibly() }, "the program ended")
+            val said = Files.readString(output).trim().replace("\r\n", "\n")
+            // Shown with a failure, which on a loaded machine its collections alone explain.
+            if ("minute" in said || "stopped " in said || "still " in said) println(Files.readString(collections))
+            return said
         } finally {
             arguments.deleteIfExists()
             output.deleteIfExists()
+            collections.deleteIfExists()
         }
     }
 }
@@ -62,19 +67,21 @@ internal object HeapRestProgram {
             for (i in all.indices step 100) kept += all[i]
         }
         val filled = Runtime.getRuntime().totalMemory()
-        val end = System.nanoTime() + 60_000_000_000L
         if (Thread.getAllStackTraces().keys.none { it.name == "ditto heap rest" }) return println("not followed")
         // Used for longer than it takes to rest, drawing as an editor does.
         if (System.getProperty("ditto.test.use") != null) {
             fun stops() = ManagementFactory.getGarbageCollectorMXBeans().single { "Old" in it.name }.collectionCount
             val before = stops()
-            repeat(180) { Thread.sleep(100); drawn = ByteArray(40_000) }
+            // By the clock: a sleep takes twice as long on macOS' machines.
+            val until = System.nanoTime() + 18_000_000_000L
+            while (System.nanoTime() < until) { Thread.sleep(100); drawn = ByteArray(40_000) }
             println(if (stops() == before) "not stopped in use" else "stopped ${stops() - before} times in use")
         }
         fun collections() = ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionCount }
         // Small, and no longer collected: for longer than the options' own interval.
         var seen = collections()
         var since = System.nanoTime()
+        val end = since + 60_000_000_000L
         while (Runtime.getRuntime().totalMemory() > filled / 4 || System.nanoTime() - since < 7_000_000_000L) {
             if (System.nanoTime() > end) return println("after a minute ${Runtime.getRuntime().totalMemory() shr 20} MB of ${filled shr 20}, last collected ${(System.nanoTime() - since) / 1_000_000} ms ago")
             Thread.sleep(100)
