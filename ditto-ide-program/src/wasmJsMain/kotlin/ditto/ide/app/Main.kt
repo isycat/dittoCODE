@@ -104,7 +104,7 @@ private suspend fun start() {
                     if (firstVisit) documents.openDirectory(Sample.DIRECTORY)
                 }
             },
-            titleBarIcon = mark ?: icon,
+            titleBarIcon = shipped["icons/dittocode-mark-small.png"]?.let(::painter) ?: mark ?: icon,
         )
     }
 }
