@@ -35,6 +35,7 @@ jobs:
         uses: ./.github/workflows/build-linux-windows.yml
         permissions:
             contents: read
+            actions: read
         with:
             only: ${{ inputs.only || '' }}
             tasks: ${{ inputs.tasks || '' }}
@@ -52,6 +53,7 @@ jobs:
         uses: ./.github/workflows/build-mac.yml
         permissions:
             contents: read
+            actions: read
         with:
             only: ${{ inputs.only || '' }}
             tasks: ${{ inputs.tasks || '' }}

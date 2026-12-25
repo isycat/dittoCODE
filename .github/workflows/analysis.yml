@@ -2,6 +2,9 @@ name: Native analysis
 
 # The Kotlin analysis compiled to native code, the library that ships in dittoCODE (ditto-ide-kotlin-native), for each of
 # [systems]: the artifact analysis-<system>, which the package part of Build puts into the program.
+#
+# What was made once is taken from the run that made it, by a name that says what it is made of. As an artifact, not in the
+# cache: the repository's caches outgrow their 10 GB within an hour of Builds, and these were dropped before the next one.
 on:
     workflow_call:
         inputs:
@@ -10,6 +13,9 @@ on:
 
 env:
     MODULE: ditto-ide-kotlin-native
+    GH_TOKEN: ${{ github.token }}
+    # The newest run of this repository's own, no fork's, that made the artifact $NAME; nothing where none did.
+    MADE_BY: '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty'
 
 jobs:
     # What the analysis does most, which the compile arranges its code by: the same counts serve every system and later
@@ -19,30 +25,38 @@ jobs:
         timeout-minutes: 45
         permissions:
             contents: read
+            actions: read
         steps:
             - uses: actions/checkout@v4
 
-            - name: The Kotlin compiler's version
-              id: kotlin
-              run: echo "version=$(sed -n 's/^kotlin *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+            - name: The run that recorded it for this compiler
+              id: kept
+              env:
+                  SOURCES: ${{ hashFiles('ditto-ide-kotlin-native/image.py', 'ditto-ide-kotlin-native/graalvm.py', 'ditto-ide-kotlin-native/image/**', 'ditto-ide-kotlin-native/src/**') }}
+              run: |
+                  NAME="analysis-profile-$(sed -n 's/^kotlin *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)-$SOURCES"
+                  echo "name=$NAME" >> "$GITHUB_OUTPUT"
+                  echo "run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq "$MADE_BY")" >> "$GITHUB_OUTPUT"
 
-            - uses: actions/cache@v4
-              id: cache
+            - uses: actions/download-artifact@v4
+              if: steps.kept.outputs.run != ''
               with:
+                  name: ${{ steps.kept.outputs.name }}
                   path: ditto-ide-kotlin-native/build/profile
-                  key: analysis-profile-${{ steps.kotlin.outputs.version }}-${{ hashFiles('ditto-ide-kotlin-native/image.py', 'ditto-ide-kotlin-native/graalvm.py', 'ditto-ide-kotlin-native/image/**', 'ditto-ide-kotlin-native/src/**') }}
+                  run-id: ${{ steps.kept.outputs.run }}
+                  github-token: ${{ github.token }}
 
             - uses: actions/setup-java@v4
-              if: steps.cache.outputs.cache-hit != 'true'
+              if: steps.kept.outputs.run == ''
               with:
                   java-version: '21'
                   distribution: 'temurin'
 
             - uses: gradle/actions/setup-gradle@v4
-              if: steps.cache.outputs.cache-hit != 'true'
+              if: steps.kept.outputs.run == ''
 
             - name: Record what the analysis does most
-              if: steps.cache.outputs.cache-hit != 'true'
+              if: steps.kept.outputs.run == ''
               run: |
                   ./gradlew :$MODULE:imageClassPath && ./gradlew --stop
                   java -cp "$(paste -sd: $MODULE/build/image/lists/classpath)" ditto.ide.trial.MainKt model .
@@ -53,6 +67,15 @@ jobs:
                   analysis="$MODULE/build/program/analysis-instrumented -XX:ProfilesDumpFile=$PWD/$MODULE/build/profile"
                   $analysis/bench.iprof bench $code/code/CodeView.kt 3
                   $analysis/check.iprof check - $code/ParameterInfo.kt $PWD/ditto-ide-shell/build.gradle.kts $PWD/ditto-ide/src/linuxX64Main/kotlin/ditto/ide/Disk.linux.kt | tail -3
+
+            - uses: actions/upload-artifact@v4
+              if: steps.kept.outputs.run == ''
+              with:
+                  name: ${{ steps.kept.outputs.name }}
+                  path: ditto-ide-kotlin-native/build/profile
+                  if-no-files-found: error
+                  overwrite: true
+                  retention-days: 90
 
             - uses: actions/upload-artifact@v4
               with:
@@ -72,6 +95,7 @@ jobs:
         timeout-minutes: 90
         permissions:
             contents: read
+            actions: read
         defaults:
             run:
                 shell: bash
@@ -88,10 +112,8 @@ jobs:
                   python-version: '3.13'
 
             - uses: gradle/actions/setup-gradle@v4
-              env:
-                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: analysis-${{ matrix.system }}
               with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+                  cache-read-only: true
 
             - uses: actions/download-artifact@v4
               with:
@@ -102,17 +124,21 @@ jobs:
               id: made
               run: |
                   ./gradlew :$MODULE:imageClassPath && ./gradlew --stop
-                  echo "of=$(python $MODULE/image.py inputs)" >> "$GITHUB_OUTPUT"
+                  NAME="analysis-${{ matrix.system }}-$(python $MODULE/image.py inputs)"
+                  echo "name=$NAME" >> "$GITHUB_OUTPUT"
+                  echo "run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq "$MADE_BY")" >> "$GITHUB_OUTPUT"
 
-            - uses: actions/cache@v4
-              id: cache
+            - uses: actions/download-artifact@v4
+              if: steps.made.outputs.run != ''
               with:
+                  name: ${{ steps.made.outputs.name }}
                   path: ditto-ide-kotlin-native/build/program
-                  key: analysis-${{ matrix.system }}-${{ steps.made.outputs.of }}
+                  run-id: ${{ steps.made.outputs.run }}
+                  github-token: ${{ github.token }}
 
             # Linked where glibc is 2.28, so it loads on every Linux with that or a newer one.
             - name: Compile it on the oldest Linux it is for
-              if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+              if: steps.made.outputs.run == '' && runner.os == 'Linux'
               run: |
                   docker run --rm -v "$HOME:$HOME" -w "$PWD" almalinux:8 bash -ec "
                       dnf install -y -q gcc zlib-devel python3.12
@@ -121,8 +147,17 @@ jobs:
                   python scripts/glibc-check.py $MODULE/build/program
 
             - name: Compile it
-              if: steps.cache.outputs.cache-hit != 'true' && runner.os != 'Linux'
+              if: steps.made.outputs.run == '' && runner.os != 'Linux'
               run: python $MODULE/image.py library
+
+            - uses: actions/upload-artifact@v4
+              if: steps.made.outputs.run == ''
+              with:
+                  name: ${{ steps.made.outputs.name }}
+                  path: ditto-ide-kotlin-native/build/program/*ditto-analysis.*
+                  if-no-files-found: error
+                  overwrite: true
+                  retention-days: 30
 
             - uses: actions/upload-artifact@v4
               with:
