@@ -136,6 +136,15 @@ private fun check(replies: File?, files: List<String>) = runBlocking(Dispatchers
     }
 }
 
+/** What inlining gives at [at] of [file], as a line. Its own function: GraalVM compiles no coroutine that waits in a `try` in a loop. */
+private suspend fun inlined(analyses: ditto.ide.code.kotlin.KotlinAnalyses, file: String, text: String, at: Int): String {
+    val offer = analyses.inlineOffer(file, text, at, null, emptyList())
+    if (offer == null || offer.why != null) return "none: ${offer?.why}"
+    val made = analyses.inline(file, text, at, 0, null, emptyList())
+    val files = made.files.toSortedMap().map { (path, new) -> "$path ${new.first.length} ${new.second.size} ${new.second.map { "${it.start}-${it.end} ${it.text}" }.hashCode()}" }
+    return "${offer.title}|${offer.marks.map { it.size }}|${made.why}|${made.conflict}|${files.joinToString(";")}"
+}
+
 /** What inlining gives at places of [files] (`path` or `path:offset`), in full: local values and declarations of each. */
 private fun inline(files: List<String>) = runBlocking(Dispatchers.Default) {
     GradleBuilds.reads = false
@@ -148,14 +157,7 @@ private fun inline(files: List<String>) = runBlocking(Dispatchers.Default) {
             ?: (places(text, Regex("""(?<=\n {8}val )\w+"""), most) + places(text, Regex("""(?<=(?:val|fun) )\w+(?=[(:])"""), most)).distinct()
         for (at in asked) {
             val from = System.nanoTime()
-            val said = try {
-                val offer = analyses.inlineOffer(file, text, at, null, emptyList())
-                if (offer != null && offer.why == null) "${offer.title}|${offer.marks.map { it.size }}|" + analyses.inline(file, text, at, 0, null, emptyList()).let { made ->
-                    "${made.why}|${made.conflict}|" + made.files.toSortedMap().map { (path, new) -> "$path ${new.first.length} ${new.first.hashCode()} ${new.second.size} ${new.second.map { "${it.start}-${it.end} ${it.text}" }.hashCode()}" }.joinToString(";")
-                } else "none: ${offer?.why}"
-            } catch (failure: Throwable) {
-                "failed ${failure::class.java.name}: ${failure.message?.lineSequence()?.first()}"
-            }
+            val said = runCatching { inlined(analyses, file, text, at) }.getOrElse { "failed ${it::class.java.name}: ${it.message?.lineSequence()?.first()}" }
             println("${file.substringAfterLast('/')}:$at\t${text.substring(at).takeWhile { it.isLetterOrDigit() }}\t${said.replace("\n", " ")}\t${since(from)}")
         }
     }

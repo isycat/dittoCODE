@@ -48,6 +48,8 @@ run("jar", "--create", "--file", work / "linker.jar", "--manifest", work / "mani
 run("java", f"-javaagent:{work / 'linker.jar'}", "-cp", os.pathsep.join(map(str, (work / "linker.jar", *found))), "Linked", work / "classes",
     *(jar for jar in found if jar.name.startswith("ktlint-")))
 options = [
+    # Else a program that needs a JDK is made where this fails, and passes for the native one.
+    "--no-fallback",
     "-march=compatibility", "-cp", classpath, "--features=ditto.ide.image.KtlintFeature", "-H:+UnlockExperimentalVMOptions", "-H:+AllowJRTFileSystem", "-H:+ReportExceptionStackTraces",
     # As the compiler's own library has it: what a garbage collection finds dead at once is most of what is made.
     "-R:MinHeapSize=1g", "-R:MaxNewSize=256m",
