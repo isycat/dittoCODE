@@ -36,11 +36,11 @@ class HeapRestTest {
             // In a file: the class path is longer than a command line may be on Windows.
             Files.writeString(arguments, "-cp\n\"" + System.getProperty("java.class.path").replace("\\", "\\\\") + "\"\n")
             val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
-            val program = ProcessBuilder(listOf(java) + options + "-Xlog:gc:file=$log" + "@$arguments" + HeapRestProgram::class.java.name)
+            val program = ProcessBuilder(listOf(java) + options + "-Xlog:gc*=info,gc+periodic=debug:file=$log" + "@$arguments" + HeapRestProgram::class.java.name)
                 .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(output.toFile()).start()
             assertTrue(program.waitFor(120, TimeUnit.SECONDS).also { if (!it) program.destroyForcibly() }, "the program ended")
             val said = Files.readString(output).trim().replace("\r\n", "\n")
-            println(said + "\n" + Files.readString(log))
+            println(said + "\n" + Files.readAllLines(log).filter { "Pause" in it || "eriodic" in it || "Concurrent Mark Cycle" in it || "Concurrent Cycle" in it }.joinToString("\n"))
             return said
         } finally {
             arguments.deleteIfExists()
@@ -73,15 +73,13 @@ internal object HeapRestProgram {
             val before = stops()
             repeat(180) { Thread.sleep(100); drawn = ByteArray(40_000) }
             println(if (stops() == before) "not stopped in use" else "stopped ${stops() - before} times in use")
-            System.err.println("x")
-            println("used for ${(60_000_000_000L - (end - System.nanoTime())) / 1_000_000} ms, ${ManagementFactory.getRuntimeMXBean().uptime} ms up")
         }
         fun collections() = ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionCount }
         // Small, and no longer collected: for longer than the options' own interval.
         var seen = collections()
         var since = System.nanoTime()
         while (Runtime.getRuntime().totalMemory() > filled / 4 || System.nanoTime() - since < 7_000_000_000L) {
-            if (System.nanoTime() > end) return println("after a minute ${Runtime.getRuntime().totalMemory() shr 20} MB of ${filled shr 20}, last collected ${(System.nanoTime() - since) / 1_000_000} ms ago")
+            if (System.nanoTime() > end) return println("after a minute ${Runtime.getRuntime().totalMemory() shr 20} MB of ${filled shr 20}, last collected ${(System.nanoTime() - since) / 1_000_000} ms ago, ${ManagementFactory.getRuntimeMXBean().uptime} ms up")
             Thread.sleep(100)
             collections().let { if (it != seen) { seen = it; since = System.nanoTime() } }
         }
