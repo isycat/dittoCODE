@@ -1,9 +1,37 @@
+key ^ 
+key p
+key l
+key a
+key n
+key e
+key t
+key s
+key {ENTER}
+key x
 key ^,
-shot preferences
 key {ESC}
-shot preferences-closed
+shot a-cell-notice
+key {ESC}
+shot b-again
+key {ESC}
+click 806 76
+shot c-notice-closed
+click 82 87
 key ^,
-click 500 600
 key {ESC}
-shot closed-after-click
+shot d-text-types-notice
+key ^ 
+key p
+key l
+key a
+key n
+key e
+key t
+key s
+key {ENTER}
+key y
+key ^,
+shot e-cell-types
+key {ESC}
+shot f-cell-types-closed
 close
