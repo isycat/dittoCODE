@@ -191,6 +191,12 @@ fun MarkdownLive(
             first = false
             withFrameNanos { }
             state.reveal()
+            // That frame's layout may still be the one before the caret moved: a table standing as its source, a section
+            // closed. Looked at once more after the next, without holding up a later move.
+            launch {
+                withFrameNanos { }
+                state.reveal()
+            }
         }
     }
     LaunchedEffect(state) {
