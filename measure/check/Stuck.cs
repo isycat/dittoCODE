@@ -27,24 +27,25 @@ public static class Stuck {
 
   // The program and the launcher that started it, which has windows of its own. [asked] is the window the check was talking to.
   public static string Record(string why, Process program, Process launcher, IntPtr asked, string dir) {
-    lock (one) { int n = ++number; var said = new StringBuilder("STUCK " + n + ": " + why + " at " + DateTime.Now.ToString("HH:mm:ss.fff") + "\n");
+    lock (one) { int n = ++number; var threads = new StringBuilder(); var said = new StringBuilder("STUCK " + n + ": " + why + " at " + DateTime.Now.ToString("HH:mm:ss.fff") + "\n");
       if (asked != IntPtr.Zero) said.Append("  asked window " + (IsWindow(asked) ? About(asked) : asked.ToInt64().ToString("x") + " is gone") + "\n");
       foreach (var p in new[] { program, launcher }) { if (p == null) continue; string name = p == program ? "program" : "launcher";
         try { p.Refresh(); if (p.HasExited) { said.Append("  " + name + " " + p.Id + " has ended, exit code " + p.ExitCode + "\n"); continue; }
           said.Append("  " + name + " " + p.Id + ", running " + (DateTime.Now - p.StartTime).TotalSeconds.ToString("0.0") + " s, processor " + p.TotalProcessorTime.TotalSeconds.ToString("0.00") + " s\n");
           said.Append("  " + Dump(p, Path.Combine(dir, "stuck-" + n + "-" + name + ".dmp")) + "\n");
           foreach (var h in Windows(p.Id)) { said.Append("  window " + About(h) + ", answers " + Answers(h, 300) + "\n"); EnumChildWindows(h, (c, l) => { said.Append("    child " + About(c) + "\n"); return true; }, IntPtr.Zero); }
-          foreach (ProcessThread t in p.Threads) { try { said.Append("  thread " + t.Id.ToString("x") + " " + t.ThreadState + (t.ThreadState == System.Diagnostics.ThreadState.Wait ? " " + t.WaitReason : "") + ", processor " + t.TotalProcessorTime.TotalMilliseconds.ToString("0") + " ms\n"); } catch (Exception) { } }
+          foreach (ProcessThread t in p.Threads) { try { threads.Append("  " + name + " thread " + t.Id.ToString("x") + " " + t.ThreadState + (t.ThreadState == System.Diagnostics.ThreadState.Wait ? " " + t.WaitReason : "") + ", processor " + t.TotalProcessorTime.TotalMilliseconds.ToString("0") + " ms\n"); } catch (Exception) { } }
         } catch (Exception e) { said.Append("  " + name + ": " + e.Message + "\n"); } }
-      var text = said.ToString(); File.WriteAllText(Path.Combine(dir, "stuck-" + n + ".txt"), text); return text; } }
+      File.WriteAllText(Path.Combine(dir, "stuck-" + n + ".txt"), said.ToString() + threads); return said.ToString(); } }
 
   // Asks every visible window of [p] once a second from a thread of its own, as the check itself can wait for a silent window for ever
-  // (PrintWindow does). Records up to three silences of [ms] and, 5 s after each, whether it still lasts, with a second dump to compare.
+  // (PrintWindow does). Records a silence of [ms] and, 5 s later, whether it still lasts, with a second dump to compare; a program still silent then
+  // is ended here, which lets the check go on. One that answers again is watched on, for three silences at most.
   public static void Watch(Process p, Process launcher, int ms, string dir) {
     var t = new Thread(() => { try { for (int silences = 0; silences < 3 && !p.HasExited; Thread.Sleep(1000)) {
       foreach (var h in Windows(p.Id)) { if (!IsWindowVisible(h) || Answers(h, (uint)ms) || !IsWindow(h) || p.HasExited) continue; silences++;
         Console.WriteLine(Record("no answer for " + ms + " ms", p, launcher, h, dir)); Thread.Sleep(5000); if (p.HasExited) return;
-        Console.WriteLine(Record(Answers(h, 1000) ? "answers again" : "still no answer", p, launcher, h, dir)); break; }
+        bool back = Answers(h, 1000); Console.WriteLine(Record(back ? "answers again" : "still no answer, ended by the check", p, launcher, h, dir)); if (!back) { p.Kill(); return; } break; }
     } } catch (Exception e) { Console.WriteLine("watch ended: " + e.Message); } });
     t.IsBackground = true; t.Start(); }
 }
