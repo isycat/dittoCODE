@@ -2,6 +2,8 @@ package ditto.ide.textmate
 
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlin.time.TimeSource
+
 /** Grammars by scope name, as VS Code's registry holds them, with the theme every grammar's tokens are styled by. */
 class Registry(var theme: TextMateTheme, private val load: (String) -> Map<String, Any?>?, private val injectionsOf: (String) -> List<String> = { emptyList() }) {
     private val raw = HashMap<String, Map<String, Any?>?>()
@@ -45,6 +47,9 @@ class Grammar internal constructor(
 
     // Rules are compiled as lines ask for them and states are marked as they are read, so one line is read at a time.
     private val reading = SynchronizedObject()
+
+    /** What a line's time is measured by. */
+    internal var clock: TimeSource = TimeSource.Monotonic
 
     val theme: TextMateTheme get() = registry.theme
 
@@ -143,7 +148,7 @@ class Grammar internal constructor(
         val text = line + "\n"
         val onig = OnigString(text)
         val tokens = LineTokens(text)
-        val result = Tokenizer(this).tokenize(onig, first, 0, state, tokens, true, timeLimitMillis)
+        val result = Tokenizer(this, clock).tokenize(onig, first, 0, state, tokens, true, timeLimitMillis)
         LineResult(tokens.binaryResult(result.stack, text.length), result.stack, result.stoppedEarly)
     }
 
@@ -158,7 +163,7 @@ class Grammar internal constructor(
         val state = if (first) initialState() else previous!!.also { it.reset() }
         val text = line + "\n"
         val tokens = LineTokens(text, withScopes = true)
-        val result = Tokenizer(this).tokenize(OnigString(text), first, 0, state, tokens, true, timeLimitMillis)
+        val result = Tokenizer(this, clock).tokenize(OnigString(text), first, 0, state, tokens, true, timeLimitMillis)
         ScopedLine(tokens.scopedResult(result.stack, text.length), result.stack, result.stoppedEarly)
     }
 

@@ -11,6 +11,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.isycat.compose.ditto.Setting
+import com.isycat.compose.ditto.SettingsPage
+import com.isycat.compose.ditto.SettingsPageBody
 import com.isycat.compose.ditto.SettingsSection
 import com.isycat.compose.ditto.settingWidth
 import kotlinx.coroutines.launch
@@ -34,10 +36,29 @@ import ditto.ide.code.MiddleButton
  * drawn in, the theme's own or one the IDE carries; saving and spelling. Each language's own settings are on its page
  * under this one ([languagePage]).
  */
-fun codePage(): PreferencesPage = PreferencesPage.of("Code", Icons.Code, "How code is coloured, saved and spell checked, in every project.", pages = languagePages()) {
-    // In a program that embeds the code editors: whose settings and keys they use, its own or dittoCODE's.
-    listOfNotNull(if (IdeSettings.inDitto) null else settingsSource(), themeSection(), savingSection(), spellingSection(), mouseSection())
+fun codePage(): PreferencesPage = PreferencesPage.of("Code", Icons.Code, CODE_ABOUT, pages = languagePages()) { codeSections() }
+
+/** [codePage]'s settings by themselves, for a program that lists its Code page itself; [codePage] is found by its Preferences' search too. */
+@Composable
+fun CodeThemePage(modifier: Modifier) {
+    val sections = codeSections()
+    DittoParts {
+        SettingsPageBody(
+            SettingsPage(
+                "code", "Code".loc, Icons.Code, sections, about = CODE_ABOUT.loc,
+                onReset = { for (section in sections) for (setting in section.settings) if (setting.default != null) setting.onDefault() },
+            ),
+            modifier,
+        )
+    }
 }
+
+private const val CODE_ABOUT = "How code is coloured, saved and spell checked, in every project."
+
+// In a program that embeds the code editors, first whose settings and keys they use, its own or dittoCODE's.
+@Composable
+private fun codeSections(): List<SettingsSection> =
+    listOfNotNull(if (IdeSettings.inDitto) null else settingsSource(), themeSection(), savingSection(), spellingSection(), mouseSection())
 
 /** A setting chosen from a list, as wide as every page has it; [default] is what it starts as, while it is another. */
 private fun <T> listed(name: String, about: String, default: String?, onDefault: () -> Unit, chosen: T, choices: List<T>, named: (T) -> String, choose: (T) -> Unit) =
