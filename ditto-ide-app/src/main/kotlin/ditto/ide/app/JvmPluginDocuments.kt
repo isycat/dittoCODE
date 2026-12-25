@@ -62,6 +62,8 @@ class JvmPluginDocuments : JvmDocumentService() {
 
     private val workspaces = mutableMapOf<FilePath?, Workspace>()
     override suspend fun read(file: FilePath, directory: FilePath?): EditorDocument {
+        // Loading it (a plant's model) can leave hundreds of megabytes, with no analysis after it to have them given back.
+        ditto.ide.HeapRest.start()
         val context = synchronized(workspaces) { workspaces.getOrPut(directory) { Workspace(directory) } }
         for (type in parts.extensions.typesFor(file)) {
             if (type.extensions.any { it.equals(file.extension, ignoreCase = true) }) {
