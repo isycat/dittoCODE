@@ -46,6 +46,7 @@ jobs:
         uses: ./.github/workflows/analysis.yml
         permissions:
             contents: read
+            actions: read
         with:
             systems: '[{ "os": "ubuntu-latest", "system": "linux" }, { "os": "windows-latest", "system": "windows" }]'
 

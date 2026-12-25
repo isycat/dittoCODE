@@ -38,6 +38,7 @@ jobs:
         uses: ./.github/workflows/analysis.yml
         permissions:
             contents: read
+            actions: read
         with:
             systems: '[{ "os": "macos-latest", "system": "macos" }]'
 
