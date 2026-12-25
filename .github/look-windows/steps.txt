@@ -1,19 +1,11 @@
 shot start
-key ^+f
-key l
-key e
-key a
-key v
-key e
-key s
-shot find-in-files
-key {ESC}
+click 806 76
 click 868 88
 click 600 300
 key a
 key b
 key c
-click 152 24
+click 187 24
 shot first-menu
 key {ESC}
 key ^ 
@@ -24,7 +16,6 @@ key n
 key e
 key t
 key s
-shot quick-search
 key {ENTER}
 key ^f
 key m
@@ -43,25 +34,14 @@ shot find-text
 key {ESC}
 key x
 shot typed-after
-click 82 145
-key ^f
-key g
-key r
-key e
-key e
-key n
-shot find-markdown
-key {ESC}
 key ^,
-click 110 74
+shot preferences
+key {ESC}
+shot preferences-closed
+key ^,
+click 110 76
 key t
 key a
 key b
-shot preferences
-key {ESC}
-key {ESC}
-shot preferences-closed
-right 330 24
-shot tab-menu
-key {ESC}
+shot preferences-search
 close

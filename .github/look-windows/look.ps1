@@ -37,7 +37,7 @@ function Picture($name) {
 }
 Start-Process $program -ArgumentList "`"$dir\Notes.txt`""
 for ($i = 0; $i -lt 300 -and [Win]::Window() -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }
-Start-Sleep 6; $main = [Win]::Window(); [Win]::MoveWindow($main, 0, 0, 900, 700, $true) | Out-Null; Start-Sleep 1; [Win]::SetForegroundWindow($main) | Out-Null; Start-Sleep 1
+Start-Sleep 6; $main = [Win]::Window(); "RESULT opened: $([Win]::All($main))"; Picture 'opened'; [Win]::MoveWindow($main, 0, 0, 900, 700, $true) | Out-Null; Start-Sleep 1; [Win]::SetForegroundWindow($main) | Out-Null; Start-Sleep 1
 foreach ($line in Get-Content "$PSScriptRoot\steps.txt") {
   $w = $line -split ' '
   switch ($w[0]) {

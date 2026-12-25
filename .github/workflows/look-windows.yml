@@ -12,6 +12,7 @@ permissions:
 
 jobs:
     look:
+        strategy: { fail-fast: false, matrix: { run: [ 51858259824, 51859914917 ] } }
         runs-on: windows-latest
         timeout-minutes: 15
         steps:
@@ -20,6 +21,6 @@ jobs:
               run: .github/scripts/windows-opengl.sh
             - shell: bash
               env: { GH_TOKEN: '${{ github.token }}' }
-              run: gh run download "$(cat .github/look-windows/run.txt)" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "$RUNNER_TEMP/program"; cat "$RUNNER_TEMP/program/commit.txt"
+              run: gh run download ${{ matrix.run }} -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "$RUNNER_TEMP/program"; cat "$RUNNER_TEMP/program/commit.txt"
             - shell: powershell
               run: .github/look-windows/look.ps1 "$env:RUNNER_TEMP\program\ditto-ide.exe"
