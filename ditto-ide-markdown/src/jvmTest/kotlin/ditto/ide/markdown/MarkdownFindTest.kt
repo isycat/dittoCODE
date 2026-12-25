@@ -6,6 +6,7 @@ import ditto.ide.code.FindQuery
 import ditto.ide.code.onUi
 import java.awt.event.KeyEvent.ALT_DOWN_MASK
 import java.awt.event.KeyEvent.CTRL_DOWN_MASK
+import java.awt.event.KeyEvent.META_DOWN_MASK
 import java.awt.event.KeyEvent.SHIFT_DOWN_MASK
 import java.awt.event.KeyEvent.VK_A
 import java.awt.event.KeyEvent.VK_ENTER
@@ -19,6 +20,8 @@ import kotlin.test.assertTrue
 
 /** Ctrl+F in Markdown's live view: the words as they show are found, wherever they stand, and stepped through. */
 class MarkdownFindTest {
+    // The default keys are Cmd's on macOS.
+    private val command = if (ditto.ide.Disk.mac) META_DOWN_MASK else CTRL_DOWN_MASK
     private val filler = (1..60).joinToString("") { "Line $it of filler.\n\n" }
     private val text = "# Pins\n\n" +
         "A **pine** needle here.\n\n" +
@@ -36,7 +39,7 @@ class MarkdownFindTest {
     }
 
     private fun CodeScene.find(document: CodeDocument, words: String) {
-        key(VK_F, CTRL_DOWN_MASK)
+        key(VK_F, command)
         frames(5)
         type(words)
         awaitSelected(document, words)
@@ -93,7 +96,7 @@ class MarkdownFindTest {
 
     @Test
     fun replaceAllLeavesAMatchWithMarkupInIt() = markdownInProgram(text) { scene, document, _ ->
-        scene.key(VK_R, CTRL_DOWN_MASK)
+        scene.key(VK_R, command)
         scene.frames(5)
         scene.type("needle")
         scene.awaitSelected(document, "needle")
