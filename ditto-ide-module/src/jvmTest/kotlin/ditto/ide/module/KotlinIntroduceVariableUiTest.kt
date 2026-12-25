@@ -184,6 +184,6 @@ class KotlinIntroduceVariableUiTest {
         assertNull(ui.choice)
         assertNull(ui.naming)
         assertEquals(before, document.text)
-        assertEquals("Cannot introduce a variable: cannot introduce expression of unit type", editor.hint)
+        assertEquals("Cannot introduce a variable: cannot introduce expression of unit type", host.documents.told(null)?.text)
     }
 }

@@ -156,7 +156,7 @@ class NotebookProgramTest {
 
         /** Run's place in the first block's corner; Run all's, and Stop's, in the bar over the document. */
         const val RUN_X = 1128f
-        const val FIRST_BLOCK_Y = 50f
+        const val FIRST_BLOCK_Y = 78f
         const val BAR_X = 655f
         const val BAR_Y = 841f
     }

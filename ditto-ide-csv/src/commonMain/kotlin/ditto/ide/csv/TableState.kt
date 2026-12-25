@@ -206,6 +206,15 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
     var scrollX by mutableFloatStateOf(0f)
     var scrollY by mutableFloatStateOf(0f)
 
+    /** Empty room over the header, scrolled away before the rows go under it, in pixels. */
+    internal var topRoom = 0f
+
+    /** How much of the rows is scrolled away under the header. */
+    internal val rowsFrom: Float get() = maxOf(0f, scrollY - topRoom)
+
+    /** Where the header stands. */
+    internal val headTop: Float get() = maxOf(0f, topRoom - scrollY)
+
     /** Widths the person gave columns by dragging their edges, in pixels, by column. */
     val widths = mutableStateMapOf<Int, Float>()
 
