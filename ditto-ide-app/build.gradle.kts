@@ -575,6 +575,14 @@ val nativeImage by tasks.registering(Sync::class) {
     // is refused: -Pditto.classCache=<ditto-ide.aot>.
     val classCache = if (across) providers.gradleProperty("ditto.classCache").orNull?.let { rootProject.file(it) } else null
     if (classCache != null) from(classCache) { into(appDirectory); rename { "ditto-ide.aot" } }
+    // Kotlin's analysis compiled natively (ditto-ide-kotlin-native), which then answers in Java's place, where a build is
+    // given it: -Pditto.ide.library=<file>. Without, Java answers.
+    providers.gradleProperty("ditto.ide.library").orNull?.let(rootProject::file)?.let { analysis ->
+        inputs.file(analysis).withPropertyName("analysisLibrary")
+        val named = if (windows) "ditto-analysis.dll" else if (mac) "libditto-analysis.dylib" else "libditto-analysis.so"
+        check(analysis.name == named) { "$analysis is not this system's $named" }
+        from(analysis) { into("$bundle$appDirectory") }
+    }
     into(layout.buildDirectory.dir("native-image"))
     // The JVM's class cache (ditto-ide.aot, ClassArchive) is refused where a jar's modified time differs from the one it
     // was made with, and a copy is written with the time it was copied at: the image's times are kept, to the nanosecond.

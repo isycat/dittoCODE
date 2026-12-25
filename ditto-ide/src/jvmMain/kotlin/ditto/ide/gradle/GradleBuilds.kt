@@ -50,16 +50,25 @@ object GradleBuilds {
     @Volatile
     var runs: GradleRuns = GradleTooling
 
+    /** Begins the checks made every [CHECK_SECONDS], as this object made does, where no build is followed: they free what Gradle's runs hold. */
+    internal fun follow() = Unit
+
     /** Counts the models given (on any thread), which what reads them follows to read them again. */
     val revision: Long get() = counted.value
-    private val counted = ditto.ide.code.SharedState(0L)
+
+    /**
+     * What revisions count from. The Java beside a native analysis is told to count from above all that one did, so that
+     * what waits for the next has it at once where that Java takes over ([ditto.ide.library.NeedsJava]).
+     */
+    internal val FIRST = java.lang.Long.getLong("ditto.ide.revisions", 0L)
+    private val counted = ditto.ide.code.SharedState(FIRST)
 
     /** Counts one more: a model given, or anything else the open files are analysed again for. On any thread. */
     internal fun changed() {
         val now = counted.update { it + 1 }
         given.update { maxOf(it, now) }
     }
-    private val given = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    private val given = kotlinx.coroutines.flow.MutableStateFlow(FIRST)
 
     /** [revision] followed without Compose's snapshots, which a JVM with no window (the native program's) never applies. */
     val revisions: kotlinx.coroutines.flow.StateFlow<Long> = given
