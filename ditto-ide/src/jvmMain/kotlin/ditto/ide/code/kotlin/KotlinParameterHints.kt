@@ -2,6 +2,7 @@
 
 package ditto.ide.code.kotlin
 
+import ditto.ide.code.warn
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
@@ -25,12 +26,12 @@ internal object KotlinParameterHints {
     fun of(resolved: KotlinAnalysis.Resolved): List<Hint> {
         val analysis = KotlinIntentions.Analysis(resolved)
         val out = ArrayList<Hint>()
-        for (call in resolved.file.collectDescendantsOfType<KtCallExpression>()) {
-            val arguments = call.valueArgumentList?.arguments?.takeIf { list -> list.any { !it.isNamed() && !it.isSpread && literal(it.getArgumentExpression()) } } ?: continue
-            val function = analysis.function(call) ?: continue
+        read(resolved.file.collectDescendantsOfType<KtCallExpression>()) { call ->
+            val arguments = call.valueArgumentList?.arguments?.takeIf { list -> list.any { !it.isNamed() && !it.isSpread && literal(it.getArgumentExpression()) } } ?: return@read
+            val function = analysis.function(call) ?: return@read
             // A JDK method's names are its source's; another Java method's, read from a class file, name nothing.
-            val names = analysis.resolved.parameterNames(function) ?: continue
-            val parameters = analysis.parameters(call) ?: continue
+            val names = analysis.resolved.parameterNames(function) ?: return@read
+            val parameters = analysis.parameters(call) ?: return@read
             for (argument in arguments) {
                 if (argument.isNamed() || argument.isSpread || argument is KtLambdaArgument || !literal(argument.getArgumentExpression())) continue
                 val parameter = parameters[argument]?.takeIf { !it.isVararg } ?: continue
@@ -51,16 +52,30 @@ internal object KotlinParameterHints {
         val analysis = KotlinIntentions.Analysis(resolved)
         val text = KotlinTypeText(resolved)
         val out = ArrayList<Hint>()
-        for (property in resolved.file.collectDescendantsOfType<org.jetbrains.kotlin.psi.KtProperty>()) {
-            if (property.typeReference != null) continue
-            val initializer = KtPsiUtil.safeDeparenthesize(property.initializer ?: continue) ?: continue
-            if (literal(initializer) || constructed(analysis, initializer)) continue
-            val type = with(KotlinIntentions) { analysis.declaredType(property) } ?: continue
-            if (type is org.jetbrains.kotlin.fir.types.ConeErrorType) continue
-            val name = property.nameIdentifier ?: continue
-            out += Hint(name.textRange.endOffset, ": " + runCatching { text.render(text.approximate(type)) }.getOrNull().orEmpty().ifEmpty { continue })
+        read(resolved.file.collectDescendantsOfType<org.jetbrains.kotlin.psi.KtProperty>()) { property ->
+            if (property.typeReference != null) return@read
+            val initializer = KtPsiUtil.safeDeparenthesize(property.initializer ?: return@read) ?: return@read
+            if (literal(initializer) || constructed(analysis, initializer)) return@read
+            val type = with(KotlinIntentions) { analysis.declaredType(property) } ?: return@read
+            if (type is org.jetbrains.kotlin.fir.types.ConeErrorType) return@read
+            val name = property.nameIdentifier ?: return@read
+            out += Hint(name.textRange.endOffset, ": " + text.render(text.approximate(type)).ifEmpty { return@read })
         }
         return out
+    }
+
+    /**
+     * [hint] of each of [elements]. One it fails on, as where a JDK source can't be read, goes without its hint, and the
+     * rest keep theirs; why is said once a file.
+     */
+    private inline fun <E : KtExpression> read(elements: List<E>, hint: (E) -> Unit) {
+        var said = false
+        for (element in elements) try {
+            hint(element)
+        } catch (failure: Throwable) {
+            if (!said) warn("a hint of ${element.containingFile.name} could not be read: ${failure.stackTraceToString()}")
+            said = true
+        }
     }
 
     /** Whether [e] is a call of a constructor, its class named there, as `Point(1, 2)` or `shapes.Point(1, 2)`. */

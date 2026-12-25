@@ -73,6 +73,23 @@ class ParameterHintsTest {
         }
     }
 
+    /** A JDK's source that can't be read costs that call's names alone, never the file's (CODE-51: all were gone, and nothing said so). */
+    @Test fun aSourceThatCantBeReadCostsItsOwnNamesAlone() {
+        val text = declarations + "fun f() { one(1); Thread.sleep(5); one(2) }\n"
+        val home = kotlin.io.path.createTempDirectory("ditto-jdk").toFile()
+        try {
+            val zip = java.io.File(home, "src.zip")
+            java.util.zip.ZipOutputStream(zip.outputStream()).use { it.putNextEntry(java.util.zip.ZipEntry("java.base/java/lang/Thread.java")); it.write("package java.lang;\n".toByteArray()) }
+            KotlinAnalysis(libraries()).use { analysis ->
+                val resolved = analysis.analyse(KotlinAnalysis.Source("Hints.kt", text), emptyList()) ?: error("no tree")
+                resolved.jdkNames = JdkParameterNames.of(home) { _, _ -> error("unreadable") }
+                assertEquals(listOf("value:", "value:"), KotlinParameterHints.of(resolved).map { it.text })
+            }
+        } finally {
+            home.deleteRecursively()
+        }
+    }
+
     companion object {
         /** Skips a test that reads the JDK's sources where the JDK running it has none (a container set up before them). */
         fun assumeJdkSources() = Assumptions.assumeTrue(
