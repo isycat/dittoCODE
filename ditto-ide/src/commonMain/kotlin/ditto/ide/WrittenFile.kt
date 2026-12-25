@@ -23,7 +23,7 @@ internal class WrittenFile(val file: FilePath, private val before: ByteArray, pr
             val kept = if (encoding.charset != TextCharset.UTF_8 && !encoding.charset.canEncode(out)) TextEncoding.UTF_8 else encoding
             val after = kept.encode(out)
             return runCatching { CodeDocuments.writeWhole(file, after) }
-                .onFailure { documents.tell("Could not write ${file.name}: ${it.message}", Tone.Failed, it) }
+                .onFailure { documents.tell("Could not write ${file.name}: ${it.message}", Tone.Failed, failure = it) }
                 .map { WrittenFile(file, before, after, title) }.getOrNull()
         }
     }

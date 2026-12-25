@@ -59,7 +59,7 @@ class ServerIntentionSource(
     suspend fun made(action: ditto.ide.lsp.CodeAction, text: String, caret: Place): Made? {
         val server = access.running(document.file) ?: return null
         val made = server.edits(action) ?: run {
-            documents.tell("${action.title}: ${server.kind.name} gives no edits for it", Tone.Failed)
+            documents.tell("${action.title}: ${server.kind.name} gives no edits for it", Tone.Failed, document)
             return null
         }
         for ((file, edits) in made) {
