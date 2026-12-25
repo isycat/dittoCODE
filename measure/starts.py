@@ -13,6 +13,9 @@ def windows():
         if u.IsWindowVisible(h) and r.right - r.left > 200: got[pid.value].append(h)
         return True
     u.EnumWindows(each, 0); return got
+def shot(name):
+    subprocess.run(["powershell", "-c", "Add-Type -A System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 1024,768; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save('shot.png')"])
+    import base64; print("PICTURE", name, base64.b64encode(open("shot.png", "rb").read()).decode() if os.path.exists("shot.png") else None, flush=True)
 class PE(ctypes.Structure):
     _fields_ = [("size", w.DWORD), ("usage", w.DWORD), ("pid", w.DWORD), ("heap", ctypes.c_size_t), ("mod", w.DWORD), ("threads", w.DWORD), ("parent", w.DWORD), ("pri", w.LONG), ("flags", w.DWORD), ("exe", ctypes.c_wchar * 260)]
 k = ctypes.WinDLL("kernel32"); k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
@@ -27,12 +30,12 @@ def tree(pid, c):
     return out
 def answers(h):
     r = ctypes.c_size_t(); return bool(u.SendMessageTimeoutW(h, 0, 0, 0, 2, 200, ctypes.byref(r)))
-os.makedirs("out", exist_ok=True); count = collections.Counter(); hung = collections.Counter(); unseen = collections.Counter(); n = 0
+os.makedirs("out", exist_ok=True); count = collections.Counter(); hung = collections.Counter(); unseen = collections.Counter(); n = 0; thrown = collections.Counter()
 class Start:
     def __init__(s, name):
         global n; n += 1; s.id = n; s.name = name; s.home = os.path.abspath(f"homes/{n}"); d = s.home + "/project"; os.makedirs(d + "/docs")
         for f, t in {"Notes.md": "# Notes\n\nSome **bold** text and `code`.\n\n- one\n- two\n", "a.json": "{}", "b.yaml": "a: 1", "c.kt": "val a = 1", "d.rs": "fn main() {}", "e.toml": "a = 1", "f.csv": "a,b\n1,2", "g.html": "<p>a", "h.py": "a = 1", "i.svg": "<svg/>", "docs/x.md": "# x"}.items(): open(d + "/" + f, "w").write(t)
-        files = [d, d + "/Notes.md"] if n % 4 >= 2 else [d + "/Notes.md"]; s.files = len(files)
+        files = [d, d + "/Notes.md"] if n % 8 >= 6 else [d + "/Notes.md"]; s.files = len(files)
         env = {q: v for q, v in os.environ.items() if q not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS")}; env.update(HOME=s.home, USERPROFILE=s.home)
         s.log = open(s.home + "/log", "w"); s.p = subprocess.Popen([exes[name], "--timed", *files], env=env, stdout=s.log, stderr=subprocess.STDOUT); s.t = time.time(); s.shown = None; s.good = None
     def step(s, ws, c):
@@ -40,7 +43,7 @@ class Start:
         now = time.time(); hs = [(q, h) for q in tree(s.p.pid, c) for h in ws.get(q, [])]
         if hs and s.shown is None: s.shown = s.good = now
         if hs and all(answers(h) for _, h in hs): s.good = time.time()
-        if s.shown and time.time() - s.good > 3:
+        if s.shown and time.time() - s.good > 8:
             hung[s.name] += 1; print(f"HUNG {s.name} start {s.id} files {s.files} window after {s.shown - s.t:.1f}s, silent since {s.good - s.t:.1f}s", flush=True)
             for pid in {q for q, _ in hs}:
                 if cdb:
@@ -50,6 +53,10 @@ class Start:
         if s.shown is None and now - s.t > 25: unseen[s.name] += 1; print(f"NO WINDOW {s.name} start {s.id} exit {s.p.poll()}", open(s.home + "/log", errors="replace").read()[-800:], flush=True); return True
         return False
     def end(s):
+        text = open(s.home + "/log", errors="replace").read()
+        if "xception" in text or "rror" in text:
+            thrown[s.name] += 1; print(f"THROWN {s.name} start {s.id} files {s.files}\n{text[:14000] if thrown[s.name] <= 6 else text[:600]}", flush=True)
+            if thrown[s.name] <= 2: shot(f"{s.name}-{s.id}")
         count[s.name] += 1; subprocess.run(["taskkill", "/F", "/T", "/PID", str(s.p.pid)], capture_output=True); s.log.close(); shutil.rmtree(s.home, ignore_errors=True)
 until = time.time() + minutes * 60; running = []; turn = 0; names = list(exes); said = time.time()
 while time.time() < until or running:
@@ -58,5 +65,5 @@ while time.time() < until or running:
     for s in list(running):
         if s.step(ws, c): s.end(); running.remove(s)
     time.sleep(.05)
-    if time.time() - said > 120: said = time.time(); print("so far", dict(count), "hung", dict(hung), "no window", dict(unseen), flush=True)
-print("==", dict(count), "hung", dict(hung), "no window", dict(unseen))
+    if time.time() - said > 120: said = time.time(); print("so far", dict(count), "hung", dict(hung), "thrown", dict(thrown), "no window", dict(unseen), flush=True)
+print("==", dict(count), "hung", dict(hung), "thrown", dict(thrown), "no window", dict(unseen))

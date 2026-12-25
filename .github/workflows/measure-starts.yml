@@ -13,9 +13,9 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - { beside: 1, copy: 1 }
-                    - { beside: 2, copy: 1 }
-                    - { beside: 2, copy: 2 }
+                    - { beside: 6, copy: 1 }
+                    - { beside: 4, copy: 3 }
+                    - { beside: 6, copy: 2 }
                     - { beside: 4, copy: 1 }
                     - { beside: 4, copy: 2 }
         timeout-minutes: 60
