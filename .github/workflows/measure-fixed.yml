@@ -1,0 +1,17 @@
+name: Package the fixed installed version
+on:
+    push:
+        branches: [ rbt/project-thread-gapo7o ]
+        paths: [ ".github/workflows/measure-fixed.yml" ]
+permissions:
+    contents: read
+jobs:
+    package:
+        uses: ./.github/workflows/check.yml
+        permissions:
+            contents: read
+        with:
+            os: windows-latest
+            system: windows
+            part: package
+            tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer'
