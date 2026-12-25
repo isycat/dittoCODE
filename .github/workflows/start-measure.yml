@@ -11,7 +11,7 @@ permissions:
 
 jobs:
     program:
-        strategy: { fail-fast: false, matrix: { include: [ { name: before, commit: be99e778 }, { name: after, commit: 583942d4 } ] } }
+        strategy: { fail-fast: false, matrix: { include: [ { name: before, commit: be99e778 }, { name: after, commit: ebaee00d } ] } }
         name: program ${{ matrix.name }}
         runs-on: ubuntu-latest
         timeout-minutes: 60
