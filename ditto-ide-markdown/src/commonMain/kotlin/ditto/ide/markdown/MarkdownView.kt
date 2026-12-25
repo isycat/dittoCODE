@@ -55,8 +55,10 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
 import com.isycat.compose.ditto.Checkbox
 import com.isycat.compose.ditto.DittoIcons
+import ditto.ide.BAR_ROOM
 import ditto.ide.DittoParts
 import androidx.compose.ui.focus.focusProperties
+import ditto.ide.LocalSwitchRoom
 import toolkit.text.loc
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -233,7 +235,7 @@ fun MarkdownView(
     }
     Box(modifier.background(look.background).markdownScrollbar(scrollbar)) {
         SelectableText {
-            LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list, contentPadding = PAGE_PADDING) {
+            LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list, contentPadding = pagePadding(ran)) {
                 itemsIndexed(blocks) { index, block ->
                     TopBlock(index, starts, context.gapAbove(seenBefore(index) { blocks.getOrNull(it) }, block), 0f) { exact -> Block(block, context, Nest(), exact) }
                 }
@@ -266,7 +268,15 @@ internal fun TopBlock(index: Int, starts: BlockStarts, above: Float, below: Floa
 }
 
 /** Room round the document, as GitHub's file view pads its `markdown-body`: 32 px each side. */
-internal val PAGE_PADDING = androidx.compose.foundation.layout.PaddingValues(32.dp)
+private val PAGE_PADDING = androidx.compose.foundation.layout.PaddingValues(32.dp)
+
+/** [PAGE_PADDING], and room for what floats over the document: the switch over its top, and [RunBar] over its foot once a block of it [ran]. */
+@Composable
+internal fun pagePadding(ran: Boolean): androidx.compose.foundation.layout.PaddingValues {
+    val top = LocalSwitchRoom.current
+    if (top <= 32.dp && !ran) return PAGE_PADDING
+    return remember(top, ran) { androidx.compose.foundation.layout.PaddingValues(start = 32.dp, top = maxOf(32.dp, top), end = 32.dp, bottom = if (ran) BAR_ROOM else 32.dp) }
+}
 
 /**
  * The gap above a top-level [block], [previous] the one before it: the margins between collapsed, none above the first

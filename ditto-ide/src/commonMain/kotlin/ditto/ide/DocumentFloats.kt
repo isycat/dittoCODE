@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -84,6 +85,18 @@ internal fun DocumentSwitch(modes: DocumentModes, resting: Resting, chosen: () -
     }
     ViewSwitch(choices, modes.mode, { modes.choose(it); chosen() }, Modifier.resting(resting))
 }
+
+/**
+ * The empty room over a document's first line where its [DocumentSwitch] floats, as tall as that with its margins: part of
+ * what scrolls, so the text starts clear of it. None where a view is drawn with no switch.
+ */
+val LocalSwitchRoom = staticCompositionLocalOf { 0.dp }
+
+/** The switch's height, and 12 over and under it. */
+internal val SWITCH_ROOM = 60.dp
+
+/** The empty room under a document's last line where a [DocumentBar] floats: its height, and 12 over and under it. */
+val BAR_ROOM = 70.dp
 
 private const val AT_REST = 0.5f
 

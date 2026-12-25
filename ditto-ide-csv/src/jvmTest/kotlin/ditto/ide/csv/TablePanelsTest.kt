@@ -72,6 +72,37 @@ class TablePanelsTest {
     }
 
     @Test
+    fun theTableStartsClearOfTheSwitchAndEndsClearOfItsTools() {
+        LanguageModule.install(listOf(CsvModule))
+        val file = directory.resolve("long.csv")
+        Files.writeString(file, trees + "Hazel,5,20,loam,2010-01-01\n".repeat(200))
+        val document = assertNotNull(documents.openFile(file.filePath))
+        val table = assertNotNull(CsvModule.table(document))
+        CodeScene(document.editor, width = 1100, height = 700) { CodeDocumentPanel(documents, document) }.use { scene ->
+            fun shown(name: String): Bitmap = scene.settled().let { image ->
+                System.getProperty("ditto.ide.captures")?.let { scene.save(image, Path.of(it).resolve("table-room-$name.png")) }
+                Bitmap.makeFromImage(image)
+            }
+            fun Bitmap.empty(xs: IntRange, ys: IntRange) = ys.all { y -> xs.all { x -> getColor(x, y) == getColor(xs.first, y) } }
+            val top = shown("top")
+            assertTrue(top.empty(0..700, 0..58), "nothing lies beside the switch")
+            assertTrue(!top.empty(70..700, 60..107), "the header stands under it")
+            // A press on a cell finds it under the room.
+            scene.click(90f, 60f + 48f + 32f * 1.5f)
+            scene.settled().close()
+            assertEquals(1, table.caret.row)
+            // Scrolled, the header stays at the top, and under the last row there is room for the tools.
+            scene.wheel(10_000f, 500f, 400f)
+            val end = shown("end")
+            assertTrue(!end.empty(70..700, 0..47), "the header stays at the top")
+            assertTrue(end.empty(0..400, 700 - 24 - 70..700 - 24 - 14), "the last row is clear of the tools")
+            onUi { table.select(Cell(0, 0)) }
+            val back = shown("back")
+            assertTrue(back.empty(0..700, 0..58), "at the first row the room shows again")
+        }
+    }
+
+    @Test
     fun neitherFindNorTheFiltersMoveTheTable() = shown { table, scene ->
         val before = left(scene.settled(), 650)
         scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)

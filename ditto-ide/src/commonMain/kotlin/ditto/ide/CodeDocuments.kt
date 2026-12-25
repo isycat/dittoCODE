@@ -1345,14 +1345,14 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             )
         }
         val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request)
-        CompositionLocalProvider(LocalCodePanel provides panel) {
+        CompositionLocalProvider(LocalCodePanel provides panel, LocalSwitchRoom provides if (modes != null) SWITCH_ROOM else 0.dp) {
             val switching = rememberResting()
             val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
             documents.symbols?.let { GoToSymbolPopup(it) }
             FileStructurePopup(documents.structure)
             val source: @Composable (Modifier) -> Unit = { sourceModifier -> Box(sourceModifier) {
                 CodeView(
-                    editor, CodeThemes.current, Modifier.fillMaxSize(), marks = shown, hints = marks.hints, stripes = marks.stripes,
+                    editor, CodeThemes.current, Modifier.fillMaxSize(), topRoom = LocalSwitchRoom.current, marks = shown, hints = marks.hints, stripes = marks.stripes,
                     visions = marks.visions, onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
                     bulb = analysis?.bulb, onBulb = { analysis?.onBulb() }, onBlur = { analysis?.onBlur() }, focusRequester = focus, takeKeys = takeKeys,
                     onKey = { event -> analysis?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },

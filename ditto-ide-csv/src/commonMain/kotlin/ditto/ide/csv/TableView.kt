@@ -1,6 +1,7 @@
 package ditto.ide.csv
 
 import androidx.compose.foundation.gestures.Orientation
+import ditto.ide.LocalSwitchRoom
 import ditto.ide.code.LaneBar
 import ditto.ide.code.ScrollLane
 import ditto.ide.code.codePointText
@@ -183,8 +184,14 @@ private class TableLayout(
     val icon: Float,
     /** Where each column begins, from the left of the cells, and one more for where the last ends. */
     val lefts: FloatArray,
+    /** Where the header stands: under the room over the table until that is scrolled away, then at the view's top. */
+    val head: Float,
 ) {
-    val top: Float get() = headerHeight
+    /** Where the rows show from, under the header. */
+    val top: Float get() = head + headerHeight
+
+    fun inHeader(y: Float): Boolean = y >= head && y < top
+
     val contentWidth: Float get() = lefts.last()
 
     fun columnAt(x: Float): Int {
@@ -215,6 +222,7 @@ fun TableView(
     onKey: (KeyEvent) -> Boolean = { false },
 ) {
     val density = LocalDensity.current.density
+    state.topRoom = LocalSwitchRoom.current.value * density
     // The interface's letters, at the size the code's are chosen in: 13 where the code is at its own 12.
     val scale = density * (theme.font ?: DEFAULT_FONT).size / DEFAULT_FONT.size
     val faces = remember(scale) { CodeFaces.interfaceLetters(13f * scale) }
@@ -237,17 +245,17 @@ fun TableView(
     val gutter = layout.gutter
     val pad = layout.pad
     val lefts = layout.lefts
-    val bodyHeight = max(0f, viewHeight - layout.top)
+    val bodyHeight = max(0f, viewHeight - layout.headerHeight)
     val bodyWidth = max(0f, viewWidth - gutter)
     // The tools over its foot leave the last rows clear once it is scrolled to its end.
     val foot = TABLE_FOOT.value * density
-    val maxY = max(0f, rowCount * rowHeight - bodyHeight + foot)
+    val maxY = max(0f, state.topRoom + rowCount * rowHeight - bodyHeight + foot)
     val maxX = max(0f, layout.contentWidth - bodyWidth + pad)
     if (state.scrollY > maxY) state.scrollY = maxY
     if (state.scrollX > maxX) state.scrollX = maxX
     // The rows in sight may hold more values than the sample did: the table widens to show them.
-    val firstShown = floor(state.scrollY / rowHeight).toInt().coerceAtLeast(0)
-    val lastShown = min(rowCount - 1, floor((state.scrollY + bodyHeight) / rowHeight).toInt())
+    val firstShown = floor(state.rowsFrom / rowHeight).toInt().coerceAtLeast(0)
+    val lastShown = min(rowCount - 1, floor((state.rowsFrom + bodyHeight) / rowHeight).toInt())
     LaunchedEffect(firstShown, lastShown, state.structure, state.editor.revision) { if (lastShown >= firstShown) state.seen(firstShown, lastShown) }
     var hovered by remember { mutableStateOf(-1) }
     var menu by remember { mutableStateOf<TableMenuAt?>(null) }
@@ -258,8 +266,9 @@ fun TableView(
     LaunchedEffect(state.reveals, viewHeight, viewWidth) {
         if (viewHeight == 0f) return@LaunchedEffect
         val top = state.caret.row * rowHeight
-        if (top < state.scrollY) state.scrollY = top
-        else if (top + rowHeight > state.scrollY + bodyHeight - foot) state.scrollY = (top + rowHeight - bodyHeight + foot).coerceIn(0f, maxY)
+        // At the first row the room over the table shows too.
+        if (top < state.rowsFrom) state.scrollY = if (state.caret.row == 0) 0f else state.topRoom + top
+        else if (state.topRoom + top + rowHeight > state.scrollY + bodyHeight - foot) state.scrollY = (state.topRoom + top + rowHeight - bodyHeight + foot).coerceIn(0f, maxY)
         val c = state.caret.column.coerceAtMost(columns - 1)
         val left = lefts[c]
         val right = lefts[c + 1]
@@ -281,7 +290,7 @@ fun TableView(
                     if (state.rowCount == 0) null else {
                         val c = state.caret.column.coerceIn(0, shown.lefts.size - 2)
                         val left = shown.gutter + shown.lefts[c] - state.scrollX
-                        val top = shown.top + state.caret.row * shown.rowHeight - state.scrollY
+                        val top = shown.top + state.caret.row * shown.rowHeight - state.rowsFrom
                         androidx.compose.ui.geometry.Rect(left, top, shown.gutter + shown.lefts[c + 1] - state.scrollX, top + shown.rowHeight)
                     }
                 }
@@ -289,7 +298,7 @@ fun TableView(
                 .onKeyEvent { event -> onKey(event) || tableKey(state, event, (bodyHeight / rowHeight).toInt().coerceAtLeast(1), work) }
                 .pointerHoverIcon(pointerIcon)
                 .windowPlace(place)
-                .pointerInput(state, layout.rowHeight, layout.gutter, layout.top) {
+                .pointerInput(state, layout.rowHeight, layout.gutter, layout.headerHeight) {
                     var dragging = false
                     var resizing = -1
                     var resizeFrom = 0f
@@ -318,7 +327,7 @@ fun TableView(
                                     } else if (dragging) {
                                         cellAt(state, shown, point)?.let { state.select(it, extend = true) }
                                     } else {
-                                        val inHeader = point.y < shown.headerHeight && point.x >= shown.gutter
+                                        val inHeader = shown.inHeader(point.y) && point.x >= shown.gutter
                                         pointerIcon = if (inHeader && edgeAt(state, shown, point.x) >= 0) widgetPlatform.acrossPointer else PointerIcon.Default
                                         hovered = if (inHeader) shown.columnAt(point.x - shown.gutter + state.scrollX) else -1
                                     }
@@ -328,7 +337,7 @@ fun TableView(
                                         // A right-click's menu: a column name's, or a cell's, the cell selected first where it is not.
                                         focusRequester.requestFocus()
                                         state.stopEditing(commit = true)
-                                        if (point.y < shown.headerHeight && point.x >= shown.gutter) {
+                                        if (shown.inHeader(point.y) && point.x >= shown.gutter) {
                                             menu = TableMenuAt(shown.columnAt(point.x - shown.gutter + state.scrollX), null, place.at(point))
                                         } else if (point.y >= shown.top) {
                                             cellAt(state, shown, point)?.let { cell ->
@@ -344,7 +353,7 @@ fun TableView(
                                     focusRequester.requestFocus()
                                     state.stopEditing(commit = true)
                                     val now = nanoTime() / 1_000_000
-                                    val edge = if (point.y < shown.headerHeight) edgeAt(state, shown, point.x) else -1
+                                    val edge = if (shown.inHeader(point.y)) edgeAt(state, shown, point.x) else -1
                                     if (edge >= 0) {
                                         if (now - lastClick < DOUBLE_CLICK_MS && lastCell == Cell(-1, edge)) {
                                             // A double click on a column's edge fits it to its values, as spreadsheets do.
@@ -360,13 +369,13 @@ fun TableView(
                                         change.consume()
                                         continue
                                     }
-                                    if (point.y < shown.headerHeight && point.x >= shown.gutter) {
+                                    if (shown.inHeader(point.y) && point.x >= shown.gutter) {
                                         val at = point.x - shown.gutter + state.scrollX
                                         val column = shown.columnAt(at)
                                         val head = headOf(state, column, shown, cache, smallCache)
-                                        if (at in head.funnel || (point.y > shown.headerHeight * 0.55f && state.filterSaid(column).isNotEmpty())) {
+                                        if (at in head.funnel || (point.y - shown.head > shown.headerHeight * 0.55f && state.filterSaid(column).isNotEmpty())) {
                                             // The funnel, or what the column is filtered by, opens its value list, under it.
-                                            valueList = ValueListAt(column, place.at(Offset(shown.gutter + shown.lefts[column] - state.scrollX, shown.headerHeight)))
+                                            valueList = ValueListAt(column, place.at(Offset(shown.gutter + shown.lefts[column] - state.scrollX, shown.top)))
                                         } else if (at in head.arrow) {
                                             // The arrow beside a name sorts by its column: up, down, then as written; Shift held adds it to the columns sorted by.
                                             state.sortBy(column, adding = event.keyboardModifiers.pointerShift)
@@ -382,7 +391,7 @@ fun TableView(
                                     if (point.y < shown.top) continue
                                     if (point.x < shown.gutter) {
                                         // A click on a row's number selects the row.
-                                        val row = ((point.y - shown.top + state.scrollY) / shown.rowHeight).toInt()
+                                        val row = ((point.y - shown.top + state.rowsFrom) / shown.rowHeight).toInt()
                                         if (row < state.rowCount) {
                                             if (event.keyboardModifiers.pointerShift) state.select(Cell(row, state.columns - 1), extend = true)
                                             else {
@@ -442,8 +451,8 @@ fun TableView(
         valueList?.let { list -> ValueList(state, list) { valueList = null; focusRequester.requestFocus() } }
         state.editing?.let { cell -> CellEditor(state, cell, layout, faces, theme, focusRequester) }
         LaneBar(
-            remember(state) { TableScrollbar(state, vertical = true) }.also { it.update(rowCount * rowHeight + foot, bodyHeight, maxY) },
-            Orientation.Vertical, theme.palette, Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(top = (layout.top / density).dp, bottom = ScrollLane.WIDTH.dp),
+            remember(state) { TableScrollbar(state, vertical = true) }.also { it.update(state.topRoom + rowCount * rowHeight + foot, bodyHeight, maxY) },
+            Orientation.Vertical, theme.palette, Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(top = (layout.headerHeight / density).dp, bottom = ScrollLane.WIDTH.dp),
         )
         LaneBar(
             remember(state) { TableScrollbar(state, vertical = false) }.also { it.update(layout.contentWidth + pad, bodyWidth, maxX) },
@@ -495,7 +504,7 @@ private fun currentLayout(state: TableState, faces: CodeFaces, scale: Float): Ta
     val lefts = FloatArray(state.columns + 1)
     for (c in 0 until state.columns) lefts[c + 1] = lefts[c] + (state.widths[c] ?: fittedWidth(state, c, faces, pad))
     val gutter = max(56f * scale, ceil(maxOf(1, state.index.size - state.headerRecords).toString().length * faces.cell + 28f * scale))
-    return TableLayout(ceil(32f * scale), ceil(48f * scale), gutter, pad, 14f * scale, lefts)
+    return TableLayout(ceil(32f * scale), ceil(48f * scale), gutter, pad, 14f * scale, lefts, state.headTop)
 }
 
 private fun scrollBy(state: TableState, dx: Float, dy: Float, maxX: Float, maxY: Float) {
@@ -506,7 +515,7 @@ private fun scrollBy(state: TableState, dx: Float, dy: Float, maxX: Float, maxY:
 /** The cell under [point], or null off the cells. */
 private fun cellAt(state: TableState, layout: TableLayout, point: Offset): Cell? {
     if (state.rowCount == 0) return null
-    val row = floor((point.y - layout.top + state.scrollY) / layout.rowHeight).toInt().coerceIn(0, state.rowCount - 1)
+    val row = floor((point.y - layout.top + state.rowsFrom) / layout.rowHeight).toInt().coerceIn(0, state.rowCount - 1)
     val column = layout.columnAt(max(0f, point.x - layout.gutter) + state.scrollX)
     return Cell(row, column)
 }
@@ -594,8 +603,8 @@ private fun DrawScope.drawTable(
     val rowCount = state.rowCount
     val rh = layout.rowHeight
     val scale = layout.icon / 14f
-    val firstRow = floor(state.scrollY / rh).toInt().coerceAtLeast(0)
-    val lastRow = min(rowCount - 1, floor((state.scrollY + height - layout.top) / rh).toInt())
+    val firstRow = floor(state.rowsFrom / rh).toInt().coerceAtLeast(0)
+    val lastRow = min(rowCount - 1, floor((state.rowsFrom + height - layout.top) / rh).toInt())
     val firstColumn = layout.columnAt(state.scrollX)
     val lastColumn = layout.columnAt(state.scrollX + width - layout.gutter)
     val rows = state.rows
@@ -612,7 +621,7 @@ private fun DrawScope.drawTable(
         val skia = canvas.skiaCanvas
         val x0 = layout.gutter - state.scrollX
         fun colX(c: Int) = x0 + layout.lefts[c.coerceIn(0, state.columns)]
-        fun rowY(r: Int) = layout.top + r * rh - state.scrollY
+        fun rowY(r: Int) = layout.top + r * rh - state.rowsFrom
 
         // Cells.
         skia.save()
@@ -664,8 +673,9 @@ private fun DrawScope.drawTable(
         }
         skia.restore()
 
-        // Header, staying at the top.
+        // Header, staying at the top once scrolled there.
         skia.save()
+        skia.translate(0f, layout.head)
         skia.clipRect(Rect.makeLTRB(layout.gutter, 0f, width, layout.headerHeight))
         for (c in firstColumn..lastColumn) {
             val head = headOf(state, c, layout, cache, smallCache)
@@ -815,7 +825,7 @@ private fun CellEditor(state: TableState, cell: Cell, layout: TableLayout, faces
     val palette = theme.palette
     val column = cell.column.coerceAtMost(state.columns - 1)
     val left = layout.gutter + layout.lefts[column] - state.scrollX
-    val top = layout.top + cell.row * layout.rowHeight - state.scrollY
+    val top = layout.top + cell.row * layout.rowHeight - state.rowsFrom
     val width = max(layout.lefts[column + 1] - layout.lefts[column], 12 * faces.cell)
     var hadFocus by remember(cell) { mutableStateOf(false) }
     // Keys typed before the field took the keyboard reach the table, which adds them to the text.
