@@ -2,8 +2,8 @@
 quarter of the processor, two versions at once. Each must answer, then close when asked; every thread's stack where not."""
 import os, sys, subprocess, time, ctypes, ctypes.wintypes as w, shutil, collections, glob, msvcrt
 here = os.path.dirname(os.path.abspath(__file__)); src = open(os.path.join(here, "starts.py")).read()
-minutes, slots = float(sys.argv[1]), int(sys.argv[2]); sys.argv = ["x", "0", "0"]
-exec(src[:src.index('os.makedirs("out"')]); os.makedirs("out", exist_ok=True); names = list(exes)
+asked = float(sys.argv[1]), int(sys.argv[2]); sys.argv = ["x", "0", "0"]
+exec(src[:src.index('os.makedirs("out"')]); os.makedirs("out", exist_ok=True); names = list(exes); minutes, slots = asked  # starts.py's own are read above
 k.CreateJobObjectW.restype = k.OpenProcess.restype = ctypes.c_void_p; u.CreateDesktopW.restype = ctypes.c_void_p
 DESK = "measure-starts"; desk = u.CreateDesktopW(DESK, None, None, 0, 0x10000000, None); print("desktop", bool(desk), bool(u.SetThreadDesktop(ctypes.c_void_p(desk))), flush=True)
 class SI(ctypes.Structure):

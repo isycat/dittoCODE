@@ -13,7 +13,6 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - { minutes: 2, slots: 1, copy: 1 }
                     - { minutes: 25, slots: 1, copy: 1 }
                     - { minutes: 25, slots: 2, copy: 1 }
                     - { minutes: 25, slots: 2, copy: 2 }
