@@ -536,7 +536,7 @@ val nativeImage by tasks.registering(Sync::class) {
         // The ditto design's fonts (ditto-fonts/), beside the program.
         from(files(project(":ditto-ide").layout.buildDirectory.dir("part-fonts")) { builtBy(":ditto-ide:partFonts") })
         // Its mark, which the window wears (the host's iconBeside), the borderless title-bar mark, and the document icon beside it.
-        from(dittoCodeIcons) { include("dittocode.png", "dittocode-mark.png", "dittocode-doc.ico") }
+        from(dittoCodeIcons) { include("dittocode.png", "dittocode-mark.png", "dittocode-small.png", "dittocode-mark-small.png", "dittocode-doc.ico") }
         from(nativeSymbolsFont.elements.map { jars -> jars.map { archives.zipTree(it.asFile) } }) {
             include("fonts/toolkit-symbols.ttf", "toolkit/ui/spell/**")
             exclude("toolkit/ui/spell/**/*.class")
@@ -552,7 +552,7 @@ val nativeImage by tasks.registering(Sync::class) {
             if (mac) into(beside)
         }
         from(dittoCodeIcons) {
-            include("dittocode.png", "dittocode-mark.png", "dittocode-doc.png")
+            include("dittocode.png", "dittocode-mark.png", "dittocode-small.png", "dittocode-mark-small.png", "dittocode-doc.png")
             if (mac) into(beside)
         }
         // toolkit-keeper beside the program: what it starts ends once it has ended, however it ended.

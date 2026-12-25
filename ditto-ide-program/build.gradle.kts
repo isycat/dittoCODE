@@ -264,7 +264,7 @@ val webFiles by tasks.registering(Tar::class) {
     isReproducibleFileOrder = true
     from(ideFiles) { into("ditto/ide") }
     from(rootProject.file("ditto-ide-app/src/main/resources/ditto/ide/app")) {
-        include("dittocode.png", "dittocode-mark.png")
+        include("dittocode.png", "dittocode-mark.png", "dittocode-mark-small.png")
         into("icons")
     }
     // The word lists as the jar holds them, the packed ones unpacked by the page.
