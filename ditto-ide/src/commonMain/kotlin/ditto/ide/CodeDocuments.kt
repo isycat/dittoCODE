@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import toolkit.appshell.keys.chordOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -116,13 +117,16 @@ class CodeDocument internal constructor(
 
     /**
      * Why its last save wrote nothing, as the person reads it; null where it wrote. For whoever asked for that save and
-     * waited ([CodeDocuments.saveAndWait], [CodeDocuments.autoSaveAndWait]) to say; the log says it for any other.
+     * waited ([CodeDocuments.saveAndWait], [CodeDocuments.autoSaveAndWait]) to say; the documents tell it for any other.
      */
     var notSaved: String? = null
         internal set
 
-    /** Whether [notSaved] was said, in the log or to whoever asked for the save. */
+    /** Whether [notSaved] was said, by the documents or to whoever asked for the save. */
     internal var saidNotSaved = false
+
+    /** What the documents told of its failed save, or of its file that went, while that is so. */
+    internal var toldNotSaved: CodeMessage? = null
 
     /** Whether Save asks where, as its host's Save as does: it was never saved, or its file is gone ([missing]). */
     val asksWhere: Boolean get() = untitled || missing && !readOnly
@@ -384,7 +388,7 @@ interface CodeHost {
 
     /**
      * Why the host keeps [file]'s source from view, where it does (as an engine keeps its own sensitive sources from
-     * those who turned showing them off): said in the log instead of opening it. Null, by default, where it opens.
+     * those who turned showing them off): told ([tell]) instead of opening it. Null, by default, where it opens.
      */
     fun keptFromView(file: FilePath): String? = null
 
@@ -399,6 +403,16 @@ interface CodeHost {
      * menus and selection bar write those keys. Null for a host with no keymap, whose editors answer their own keys.
      */
     val keys: DocumentKeys? get() = null
+
+    /**
+     * Shows the person [message], in place of the one told before it: whether it is shown. By default no message is, and
+     * what the documents say is in the [log], and at the caret where the person asked for something there. Called on any
+     * thread, as the log is.
+     */
+    fun tell(message: CodeMessage): Boolean = false
+
+    /** [message], told before, is no longer so: put away where it still shows. */
+    fun putAway(message: CodeMessage) {}
 }
 
 /**
@@ -633,11 +647,11 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         OpenTrail.step("open requested", wanted.name)
         val document = documents.firstOrNull { it.file == wanted } ?: run {
             host.keptFromView(wanted)?.let { why ->
-                log.info(why)
+                tell(why, Tone.Quiet)
                 return null
             }
             tooLarge(wanted)?.let {
-                log.warning("${wanted.name} is $it, so the code editor does not open it")
+                tell("${wanted.name} is $it, so the code editor does not open it", Tone.Failed)
                 return null
             }
             val stamp = Stamp.of(wanted)
@@ -733,7 +747,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val text = document.editor.buffer.saved
         val encoding = document.encoding
         if (encoding.charset != TextCharset.UTF_8 && !encoding.charset.canEncode(text)) {
-            log.warning("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8")
+            tell("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8", Tone.Warning)
             document.encoding = TextEncoding.UTF_8
         }
         return document.encoding.encode(text)
@@ -752,7 +766,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             val text = document.editor.text
             formatter.format(text, document.file, document.editor.indent)
                 .onSuccess { applyFormatted(document, text, it, CodeFormat.edits(text, it)) }
-                .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
+                .onFailure { tell("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}", Tone.Warning) }
         }
         write(document, awaited = awaited)
     }
@@ -781,7 +795,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             if (document.editor.revision != revision) return@async save(document, awaited).let { !document.dirty }
             formatted
                 .onSuccess { (after, edits) -> applyFormatted(document, text, after, edits) }
-                .onFailure { log.warning("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}") }
+                .onFailure { tell("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}", Tone.Warning) }
             write(document, inBackground = true, awaited = awaited)?.await() ?: !document.dirty
         }
     }
@@ -793,7 +807,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
      * against the file and written [inBackground] where asked, as saving by itself is, so a huge file's save does not
      * hold the interface; a text typed meanwhile stays unsaved. One kept by a [TextStore] is written here, as its store
      * asks. Writes of one document end in the order they began. Why one wrote nothing is said once: by whoever [awaited] it,
-     * else in the log ([failed]).
+     * else by the documents ([failed]).
      */
     private fun write(document: CodeDocument, inBackground: Boolean = false, awaited: Boolean = false, byItself: Boolean = false): kotlinx.coroutines.Deferred<Boolean>? {
         // One never saved, or whose file is gone, is written where the person chooses, as its host's Save as asks.
@@ -822,16 +836,17 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             }
             when (result) {
                 is Written.ChangedOnDisk -> failed(document, "it changed on disk since it was opened".loc, asked.awaited, byItself) {
-                    log.warning("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change")
+                    tell("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change", Tone.Warning)
                 }
                 is Written.Missing -> wentMissing(document, file, say = !asked.awaited)
                 is Written.Failed -> failed(document, result.failure.message, asked.awaited, byItself) {
-                    log.error("Could not save ${document.path}: ${result.failure.message}", result.failure)
+                    tell("Could not save ${document.path}: ${result.failure.message}", Tone.Failed, result.failure)
                 }
                 is Written.Done -> {
                     document.notSaved = null
+                    putAwayNotSaved(document)
                     if (result.encoding != encoding) {
-                        log.warning("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8")
+                        tell("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8", Tone.Warning)
                         document.encoding = result.encoding
                     }
                     document.savedAs(result.saved, save)
@@ -851,22 +866,29 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
     }
 
     /**
-     * [document]'s save wrote nothing, and [why]: said by whoever [awaited] it, else in the log, by [say]. One [byItself]
+     * [document]'s save wrote nothing, and [why]: said by whoever [awaited] it, else told by [say]. One [byItself]
      * is said there once however often it is tried, and only once [SAY_MILLIS] went by with nobody else saying it: as the
      * keyboard leaves a tab, its host saves it by itself too, and says how that ended.
      */
-    private fun failed(document: CodeDocument, why: String?, awaited: Boolean, byItself: Boolean, say: () -> Unit) {
+    private fun failed(document: CodeDocument, why: String?, awaited: Boolean, byItself: Boolean, say: () -> CodeMessage) {
         if (why != document.notSaved) document.saidNotSaved = false
         document.notSaved = why
         if (awaited || !byItself) {
             document.saidNotSaved = true
-            if (!awaited) say()
+            putAwayNotSaved(document)
+            if (!awaited) document.toldNotSaved = say()
         } else if (!document.saidNotSaved) work.launch {
             delay(SAY_MILLIS)
             if (document.saidNotSaved || document.notSaved != why) return@launch
             document.saidNotSaved = true
-            say()
+            document.toldNotSaved = say()
         }
+    }
+
+    /** Puts away what was told of [document]'s failed save: it was written, or whoever asked for it now says why not. */
+    private fun putAwayNotSaved(document: CodeDocument) {
+        document.toldNotSaved?.let(host::putAway)
+        document.toldNotSaved = null
     }
 
     /** Whether whoever asked for a write waits for how it ends, and says so itself. */
@@ -927,11 +949,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             // One that says only that it did not write has said why itself.
             val written = document.store!!.save(document, bytes)
             document.notSaved = null
+            putAwayNotSaved(document)
             if (!written) return
             document.savedNow()
             log.info("Saved ${document.path}")
         } catch (failure: DiskFailure) {
-            failed(document, failure.message, awaited, byItself) { log.error("Could not save ${document.path}: ${failure.message}", failure) }
+            failed(document, failure.message, awaited, byItself) { tell("Could not save ${document.path}: ${failure.message}", Tone.Failed, failure) }
         }
     }
 
@@ -954,8 +977,12 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val revision = document.editor.revision
         return work.launch {
             formatter.formatOffThread(text, document.file, document.editor.indent)
-                .onSuccess { (after, edits) -> if (document.editor.revision == revision) applyFormatted(document, text, after, edits) }
-                .onFailure { log.warning("${document.name} was not reformatted: ${formatter.reason(it)}") }
+                .onSuccess { (after, edits) ->
+                    if (document.editor.revision != revision) return@onSuccess
+                    applyFormatted(document, text, after, edits)
+                    tell("Formatted with ${formatter.name}", Tone.Good)
+                }
+                .onFailure { tell("${document.name} was not reformatted: ${formatter.reason(it)}", Tone.Failed) }
         }
     }
 
@@ -982,15 +1009,18 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val web = Regex("""^(https?|mailto):""", RegexOption.IGNORE_CASE)
         if (web.containsMatchIn(link)) {
             val opened = openOutside(link)
-            if (!opened) log.warning("Could not open $link")
+            if (!opened) tell("Could not open $link", Tone.Failed)
             return null
         }
         val target = formDecoded(link.substringBefore('#'))?.let { document.file.parent?.resolve(it) }
         if (target == null || !Disk.isFile(target)) {
-            log.warning("$link is not a file beside ${document.path}")
+            tell("$link is not a file beside ${document.path}", Tone.Failed)
             return null
         }
-        return openFile(target).also { if (it == null) log.warning("${target.name} is not text, so it did not open in the code editor") }
+        // One kept from view or too large is told so as it is asked for.
+        return openFile(target) ?: null.also {
+            if (host.keptFromView(target) == null && tooLarge(target) == null) tell("${target.name} is not text, so it did not open in the code editor", Tone.Failed)
+        }
     }
 
     /** Lets go of [document], dropping any text it has unsaved, as its tab closes. */
@@ -998,6 +1028,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (!documents.remove(document)) return
         idle.remove(document)?.cancel()
         if (front === document) front = null
+        putAwayNotSaved(document)
         watched.remove(document)
         document.store?.closed(document)
     }
@@ -1078,7 +1109,8 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         document.missing = true
         document.notSaved = MISSING.loc
         idle.remove(document)?.cancel()
-        if (say) log.warning("${document.path} was deleted, renamed or moved by another program; its text stays open here, and Save asks where to write it")
+        putAwayNotSaved(document)
+        if (say) document.toldNotSaved = tell("${document.path} was deleted, renamed or moved by another program; its text stays open here, and Save asks where to write it", Tone.Warning)
         host.missing(document)
     }
 
@@ -1087,6 +1119,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         if (!document.missing) return
         document.missing = false
         document.notSaved = null
+        putAwayNotSaved(document)
         host.missing(document)
     }
 

@@ -61,6 +61,7 @@ class KotlinRenameTest {
     fun shiftF6RenamesHereAsTypedAndEnterInTheOtherFilesAsOneStep() = renaming { scene, editor ->
         scene.key(java.awt.event.KeyEvent.VK_ENTER)
         renamed(scene)
+        assertEquals(listOf("Renamed Point to Spot in 2 files"), said.filter { it.startsWith("Renamed") })
         assertEquals("fun show(p: Spot) = p.x\n", Files.readString(dir.resolve("B.kt")))
         // One step here and on disk: undone from here, both are as they were.
         ditto.ide.code.onUi { editor.undo.undo() }
