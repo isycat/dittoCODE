@@ -54,6 +54,10 @@ jobs:
 
             - uses: gradle/actions/setup-gradle@v4
               if: steps.kept.outputs.run == ''
+              env:
+                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build-linux-jvm
+              with:
+                  cache-read-only: true
 
             - name: Record what the analysis does most
               if: steps.kept.outputs.run == ''
@@ -111,7 +115,11 @@ jobs:
               with:
                   python-version: '3.13'
 
+            # Only the class path is made here: the JVM part's entry has what that takes, and one of its own took half a GB of
+            # the repository's caches on each system (check.yml).
             - uses: gradle/actions/setup-gradle@v4
+              env:
+                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build-${{ matrix.system }}-jvm
               with:
                   cache-read-only: true
 

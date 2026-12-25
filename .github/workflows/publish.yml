@@ -143,7 +143,7 @@ jobs:
             # as an Intel Mac took 8 minutes cold.
             - uses: gradle/actions/setup-gradle@v4
               with:
-                  cache-read-only: false
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
 
             - uses: actions/cache@v4
               with:
@@ -188,10 +188,10 @@ jobs:
 
             # The last publish's Gradle home and build cache: a module unchanged since is not built again (the Mac builds
             # every target cold otherwise, 8 of a publish's 21 minutes, 12-11). The action writes it only on the default
-            # branch unless told, and publishes run from dev.
+            # branch unless told, and publishes run from dev. A release tag's entry would be read by no later run.
             - uses: gradle/actions/setup-gradle@v4
               with:
-                  cache-read-only: false
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
 
             # Kotlin/Native's compilers and the other systems' sysroots (download.jetbrains.com), the same for one Kotlin.
             - uses: actions/cache@v4

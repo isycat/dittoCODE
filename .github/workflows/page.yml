@@ -38,8 +38,11 @@ jobs:
 
             - uses: gradle/actions/setup-gradle@v4
               if: steps.target.outputs.there
+              # Build's browser part links this page too: its entry is read, and none written (check.yml).
+              env:
+                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build-linux-browser
               with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
+                  cache-read-only: true
 
             - name: The page
               if: steps.target.outputs.there
