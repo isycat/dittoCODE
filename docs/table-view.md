@@ -92,6 +92,8 @@ What "good" means here:
    record, the filtered ones too, in the sort's order), "Delete the rows filtered out" (the file keeps the rows that
    show, in its own order), and both at once. The header stays first. After writing, the view shows the file as it now
    is, with nothing left to filter or sort. Under 2 s for 1 M rows, off the UI thread.
+   The action over the table's foot, and the filter panel's "Apply to the file", write it as it shows (its rows in the
+   order shown, a row edited since it was filtered among them), after a question that says what becomes of the rows.
 3. Typed filters, in the filter panel, each filtering as it is typed: plain text contains; `=`, `!=`, `>`, `<`, `>=`, `<=`;
    `!text` does not contain; `^text` begins with, `text$` ends with; `*` and `?` wildcards over the whole value;
    `/regex/`; `a..b` between (numbers where both are, else text); `=` alone empty, `!=` alone not empty; conditions

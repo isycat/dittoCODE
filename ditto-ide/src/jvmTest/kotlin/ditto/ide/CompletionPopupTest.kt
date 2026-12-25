@@ -14,9 +14,19 @@ import org.jetbrains.skia.Bitmap
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
 
 /** A completion's popup, open from when its offers are asked for. */
 class CompletionPopupTest {
+    /** The shared list draws a row again when its offer is another object: at every arrow, were they made at each asking. */
+    @Test
+    fun anOfferIsMadeOnce() {
+        val offers = Offers(List(3) { CompletionItem("offer$it", "f", Color.White, "") })
+        val first = offers.toList()
+        assertEquals(listOf("offer0", "offer1", "offer2"), first.map { it.text })
+        offers.forEachIndexed { index, offer -> assertSame(first[index], offer) }
+    }
+
     @Test
     fun theOffersShowInTheFrameTheyCome() {
         val editor = CodeEditor("args.\n\n\n\n\n\n\n\n\n\n\n\n\n\n", ditto.ide.code.languages.KotlinLanguage)

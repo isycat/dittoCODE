@@ -18,7 +18,7 @@ class JvmKotlinSymbols : KotlinSymbolsService {
     private val reading = ConcurrentHashMap<Path, Job>()
     private val counts = ConcurrentHashMap<Path, MutableStateFlow<Long>>()
 
-    private fun count(root: Path) = counts.getOrPut(root) { MutableStateFlow(0L) }
+    private fun count(root: Path) = counts.getOrPut(root) { MutableStateFlow(ditto.ide.gradle.GradleBuilds.FIRST) }
 
     private fun pathOf(root: String) = Path.of(root).toAbsolutePath().normalize()
 

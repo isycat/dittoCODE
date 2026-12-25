@@ -219,6 +219,9 @@ class GradleModel(
     /** The same model under [fingerprint]. */
     fun withFingerprint(fingerprint: String) = GradleModel(root, fingerprint, buildFiles, buildCode, sourceSets, scripts, failures, made, included)
 
+    /** The same model, of whose files its tasks make [made] alone. */
+    fun withMade(made: List<Made>) = GradleModel(root, fingerprint, buildFiles, buildCode, sourceSets, scripts, failures, made, included)
+
     /**
      * Every code directory of the build's source sets, their packages' roots, each with whether it holds tests: a
      * directory of a test set's alone.

@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import ditto.ide.code.kotlin.KotlinExtractCandidate
@@ -83,13 +84,13 @@ class KotlinExtractFunctionUi(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.log.error("Working out what to extract in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Working out what to extract", document, failure)
                 return@launch
             }
             if (editor.revision != revision) return@launch
             val candidates = found.candidates
             if (candidates.isEmpty()) {
-                editor.hint = "Cannot extract a function: ${found.why?.replaceFirstChar { it.lowercase() } ?: "nothing here can be"}"
+                documents.tellAt(editor, "Cannot extract a function: ${found.why?.replaceFirstChar { it.lowercase() } ?: "nothing here can be"}", Tone.Failed)
                 return@launch
             }
             val at = editor.primary.caret
@@ -121,12 +122,12 @@ class KotlinExtractFunctionUi(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.log.error("Extracting a function in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Extracting a function", document, failure)
                 return@launch
             }
             if (editor.revision != revision) return@launch
             val extracted = made.extracted ?: run {
-                editor.hint = "Cannot extract a function: ${made.why?.replaceFirstChar { it.lowercase() } ?: "it could not be worked out"}"
+                documents.tellAt(editor, "Cannot extract a function: ${made.why?.replaceFirstChar { it.lowercase() } ?: "it could not be worked out"}", Tone.Failed)
                 return@launch
             }
             if (made.conflicts.isEmpty()) return@launch apply(extracted, text)

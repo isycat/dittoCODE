@@ -29,7 +29,7 @@ own and the same in every language (`EditorFindPanelTest`, `CodeKeyCommandsTest`
 ## Names: going to them, completing them, their errors
 
 Where a language has names, they are gone to with Ctrl+B (or F12, Ctrl+click), completed as they are typed (or with
-Ctrl+Space), and its errors are marked as the reference tool marks them.
+Ctrl+Shift+Space), and its errors are marked as the reference tool marks them.
 
 | Language | Go to definition | Completion | Errors and warnings | Tested |
 |---|---|---|---|---|

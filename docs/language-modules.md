@@ -46,7 +46,7 @@ it from a language server with no Kotlin.
 | Inlay hints (parameter names, types) | marks: hints | Kotlin, Rust | `inlayHint` |
 | Code vision (usage counts) | marks: visions | Kotlin, Rust | `codeLens` |
 | Scrollbar stripes (uses of the name at the caret) | marks: stripes | Kotlin, Rust | `documentHighlight` |
-| Completion, as typed and on Ctrl+Space | completion | Kotlin, Rust, TOML (catalog, schema), words (Slang, YAML, others) | `completion` |
+| Completion, as typed and on Ctrl+Shift+Space | completion | Kotlin, Rust, TOML (catalog, schema), words (Slang, YAML, others) | `completion` |
 | Go to definition, Ctrl underline | navigation: definition, linkable | Kotlin, Rust, Slang (index), YAML anchors, TOML catalog aliases | `definition` |
 | Links in the text (followed with Ctrl) | navigation: links | Markdown | `documentLink` |
 | Go to implementation | navigation | Kotlin, Rust | `implementation` |

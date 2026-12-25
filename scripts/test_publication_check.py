@@ -24,6 +24,12 @@ class Repository(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.lstrip("/")
+        self.server.asked.append((path, self.headers.get("User-Agent"), self.headers.get("Authorization")))
+        if path in self.server.redirects:
+            self.send_response(302)
+            self.send_header("Location", self.server.redirects[path])
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         status = self.server.broken_reads.get(path)
         if status:
             return self.answer(status)
@@ -73,6 +79,7 @@ class PublicationTest(unittest.TestCase):
         self.write(self.manifest, f"{ROOT}\n{JVM}\n")
         self.publication()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Repository)
+        self.server.asked, self.server.redirects = [], {}
         self.server.files, self.server.puts, self.server.broken_reads = {}, [], {}
         self.server.refused, self.server.lost_answers = set(), set()
         self.server.lock = threading.Lock()
@@ -131,6 +138,13 @@ class PublicationTest(unittest.TestCase):
         self.assert_passes("absent", self.manifest, self.stage, self.repo)
         self.assert_passes("upload", self.manifest, self.stage, self.repo)
         self.assert_passes("remote", self.manifest, self.stage, self.repo)
+
+    def test_a_redirected_file_is_asked_for_by_name_and_without_the_token(self):
+        self.server.files["elsewhere"] = b"bytes"
+        url = "http://127.0.0.1:%d/" % self.server.server_port
+        self.server.redirects["a.jar"] = url + "elsewhere"
+        self.assertEqual(check.fetch(url + "a.jar", "secret"), (200, b"bytes"))
+        self.assertEqual(self.server.asked, [("a.jar", "publication-check", "Bearer secret"), ("elsewhere", "publication-check", None)])
 
     def test_publishes_everything_files_first_and_the_redirecting_root_after_what_it_leads_to(self):
         self.publish()
@@ -223,6 +237,46 @@ class PublicationTest(unittest.TestCase):
     def test_what_earlier_releases_offered_is_not_taken_as_nothing_when_the_repository_fails(self):
         self.server.broken_reads["com/isycat/lib/maven-metadata.xml"] = 500
         self.assert_fails("not known", "keeps", self.manifest, self.stage, self.repo, self.allowed)
+
+    def released(self, version, *targets):
+        """lib as the repository has it at version, with each of targets."""
+        path = "com/isycat/lib"
+        variants = [{"name": "common", "files": [{"url": f"lib-{version}.jar"}]}]
+        variants += [{"name": t, "available-at": {"group": "com.isycat", "module": f"lib-{t}", "version": version}} for t in targets]
+        self.server.files[f"{path}/{version}/lib-{version}.module"] = json.dumps({"variants": variants}).encode()
+        self.versions = getattr(self, "versions", []) + [version]
+        listed = "".join(f"<version>{v}</version>" for v in self.versions)
+        self.server.files[f"{path}/maven-metadata.xml"] = f"<metadata><versioning><versions>{listed}</versions></versioning></metadata>".encode()
+
+    def test_a_release_keeps_what_the_one_before_it_offered(self):
+        self.released("0.8.0", "jvm", "linuxx64", "wasm-js")
+        self.released("0.9.0", "jvm", "linuxx64")
+        self.assert_fails("0.9.0 had target:-linuxx64", "keeps", self.manifest, self.stage, self.repo, self.allowed)
+        self.write(self.allowed, "lib target:-linuxx64  # on purpose\n")
+        self.assert_passes("keeps", self.manifest, self.stage, self.repo, self.allowed)
+
+    def test_no_file_is_asked_for_twice(self):
+        self.released("0.9.0", "jvm")
+        self.server.files["com/isycat/lib-jvm/maven-metadata.xml"] = self.server.files["com/isycat/lib/maven-metadata.xml"]
+        self.server.files["com/isycat/lib-jvm/0.9.0/lib-jvm-0.9.0.module"] = b'{"variants": []}'
+        self.assert_passes("keeps", self.manifest, self.stage, self.repo, self.allowed)
+        asked = [path for path, _, _ in self.server.asked]
+        self.assertIn("com/isycat/lib-jvm/0.9.0/lib-jvm-0.9.0.module", asked)
+        self.assertEqual(sorted(set(asked)), sorted(asked))
+
+    def test_a_snapshot_is_not_compared(self):
+        self.released("0.9.0", "jvm", "linuxx64")
+        self.write(self.manifest, "com.isycat:lib:1.0.0-SNAPSHOT\n")
+        self.assert_passes("keeps", self.manifest, self.stage, self.repo, self.allowed)
+        self.assertEqual([], self.server.asked)
+
+    def test_a_patch_of_an_older_line_keeps_what_its_line_offered_not_what_later_ones_added(self):
+        self.released("0.9.9", "jvm")
+        for minor in range(1, 11):
+            self.released(f"1.{minor}.0", "jvm", "linuxx64")
+        self.assert_passes("keeps", self.manifest, self.stage, self.repo, self.allowed)
+        self.released("0.9.10", "jvm", "wasm-js")
+        self.assert_fails("0.9.10 had target:-wasm-js", "keeps", self.manifest, self.stage, self.repo, self.allowed)
 
 
 if __name__ == "__main__":

@@ -239,6 +239,19 @@ class MarkdownLiveTest {
     }
 
     @Test
+    fun aClickOnATableWrittenWithoutABlankLinePlacesTheCaretInItsCell() {
+        val text = "Before.\n\n<table><tr><td>one line</td></tr></table>\n\nAfter.\n"
+        val (editor, scene) = live(text, 2)
+        scene.use {
+            // The table's one cell, below the paragraph and its 16 px.
+            scene.click(32f + 30f, 32f + 24f + 16f + 19f)
+            scene.render()
+            assertEquals(text.indexOf("one line"), editor.buffer.offsetOf(editor.primary.caret))
+            save(scene.render(), "markdown-live-html-table-clicked.png")
+        }
+    }
+
+    @Test
     fun aCodeBlocksCopyButtonPutsItsCodeOnTheClipboardAndLeavesTheCaret() {
         val text = "Before.\n\n```kotlin\nval answer = 42\n```\n\nAfter.\n"
         val (editor, scene) = live(text, 2)

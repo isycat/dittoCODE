@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
+import com.isycat.compose.ditto.Tone
 import com.isycat.editormodule.Log
 import com.isycat.editormodule.extension.DocumentContext
 import com.isycat.editormodule.extension.PanelPlace
@@ -37,8 +38,11 @@ import ditto.ide.code.TableSort
 import ditto.ide.code.Themes
 import ditto.ide.csv.CsvModule
 import ditto.ide.module.FilesPanel
+import ditto.ide.module.IdeCode
 import ditto.ide.module.IdeModule
 import ditto.ide.module.IdeTab
+import ditto.ide.tell
+import ditto.ide.tellAt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +55,8 @@ import toolkit.files.FilePath
 import toolkit.files.Product
 import toolkit.files.systemFiles
 import toolkit.ui.EditorTheme
+import toolkit.ui.NoticePlace
+import toolkit.ui.NoticeShown
 import toolkit.ui.Theme
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
@@ -153,6 +159,21 @@ class ViewPicturesTest {
             code.document.editor.clipboard = object : CodeClipboard { override var text: String? = "oak" }
         }
         picture("menu", rightPress = Offset(400f, 60f)) { code.Content(Modifier.fillMaxSize()) }
+        // What is told of a document, over it as the window shows it.
+        val documents = onInterface { IdeCode.of(host.documentContext).documents }
+        val told = listOf<Pair<String, () -> Unit>>(
+            "failed" to { documents.follow(code.document, "old/Tree.java") },
+            "warning" to { documents.tell("src/Tree.java now holds characters Windows-1252 cannot, so it is saved as UTF-8", Tone.Warning, code.document) },
+            "good" to { documents.tell("Renamed count to number in 3 files", Tone.Good, code.document) },
+            "quiet" to { documents.tellAt(code.document.editor, "No usages of count found in the project", Tone.Quiet) },
+        )
+        for ((name, tell) in told) {
+            val notice = onInterface { tell(); checkNotNull(host.told(null)) { "$name is not told" } }
+            picture("notice-$name") {
+                code.Content(Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize()) { NoticePlace { NoticeShown(notice) {} } }
+            }
+        }
         val offers = List(20) { CompletionItem("height$it", if (it % 3 == 0) "p" else "f", if (it % 3 == 0) Color(0xFFE5C07B) else Color(0xFF61AFEF), if (it % 3 == 0) "Int" else "(of: Tree, at: Int): Double") }
         picture("suggestions", width = 480) { CompletionList(offers, 1, "he") {} }
         val everywhere = ProjectFindState({ dir }, { emptyMap() }, { null })

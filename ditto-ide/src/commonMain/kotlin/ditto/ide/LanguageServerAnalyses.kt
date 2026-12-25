@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +65,7 @@ class ServerDocumentAnalysis(
     }
     private val intentionSource = ServerIntentionSource(editor, document, documents, access, expand = { expansion.show(it) }) { readings }
     private val intentions = IntentionsUi(editor, document, documents, scope, intentionSource) { completion.open != null || renaming.renaming != null }
-    private val refactoring = ServerRefactoring(editor, document, scope, access, intentionSource) { renaming.start() }
+    private val refactoring = ServerRefactoring(editor, document, documents, scope, access, intentionSource) { renaming.start() }
 
     @Composable
     override fun Run() {
@@ -100,7 +101,7 @@ class ServerDocumentAnalysis(
                     editor.markOver(emptyMap())
                     editor.uses = ditto.ide.code.FoundMatches(uses.map { it.start }.toIntArray(), uses.map { it.end }.toIntArray(), -1, revision)
                 }
-                marks.stripes = uses.map { use -> ditto.ide.code.CodeStripe(buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrenceMarks.keyOf(use)) }
+                marks.stripes = uses.map { use -> buffer.placeOf(use.start).let { ditto.ide.code.CodeStripe(it.line, ditto.ide.code.kotlin.KotlinOccurrenceMarks.keyOf(use), it.column) } }
             }
         }
         LaunchedEffect(editor, document.file) {
@@ -189,7 +190,7 @@ class ServerDocumentAnalysis(
                     }
                 }
                 val why = server.ended()
-                if (why != said) documents.log.warning("${access.analysisName} of ${document.name} is off: $why")
+                if (why != said) documents.tell("${access.analysisName} of ${document.name} is off: $why", Tone.Failed, document)
                 said = why
                 delay(access.retryMillis)
             }
@@ -250,7 +251,7 @@ class ServerDocumentAnalysis(
             if (editor.revision != revision) return@launch
             val uses = usagesOf(name, found)
             if (name.isEmpty() || !documents.usages.show(uses)) {
-                editor.hint = if (name.isEmpty()) "Nothing here to find the usages of" else "No usages of $name found in the project"
+                documents.tellAt(editor, if (name.isEmpty()) "Nothing here to find the usages of" else "No usages of $name found in the project", Tone.Quiet)
             }
         }
     }
@@ -278,7 +279,7 @@ class ServerDocumentAnalysis(
             val server = access.running(document.file) ?: return@launch
             val found = server.implementations(document.file, place)
             if (editor.revision != revision) return@launch
-            if (!documents.usages.showImplementations(usagesOf(nameAt(place), found))) editor.hint = "No implementations found"
+            if (!documents.usages.showImplementations(usagesOf(nameAt(place), found))) documents.tellAt(editor, "No implementations found", Tone.Quiet)
         }
     }
 

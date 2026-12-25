@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +35,7 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
     override suspend fun find(text: String, offset: Int): Uses? {
         val uses = analyses.uses(document.file.text, text, offset, documents.sourceDirectory?.text, documents.openKotlinTexts(), exact = false, conventions = false)?.files()
         if (uses == null) {
-            documents.log.info("Nothing to rename at the caret: it names nothing declared in the project's sources")
+            documents.tell("Nothing to rename at the caret: it names nothing declared in the project's sources", Tone.Quiet, document)
             return null
         }
         val here = document.file
@@ -57,9 +58,8 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
         SharedStep.tie(step, histories, parts.map { it.file.name to it }, documents.log::info)
         return scope.launch {
             val written = withContext(ditto.ide.ioDispatcher) { parts.mapNotNull { it.land(renameOnDisk(it.file, onDisk.getValue(it.file), oldName, newName, skipped)) } }
-            val changed = open.size + written.size
-            documents.log.info("Renamed $oldName to $newName here and in $changed other file${if (changed == 1) "" else "s"}")
-            if (skipped.isNotEmpty()) documents.log.warning("Some uses of $oldName were not renamed, as their files changed since: ${skipped.distinct().joinToString()}")
+            documents.tellRenamed(oldName, newName, 1 + open.size + written.size, document, whole = open.size + written.size == rename.found.byFile.size)
+            if (skipped.isNotEmpty()) documents.tell("Some uses of $oldName were not renamed, as their files changed since: ${skipped.distinct().joinToString()}", Tone.Warning, document)
         }
     }
 
@@ -114,8 +114,8 @@ class KotlinRename(private val analyses: KotlinAnalyses, private val editor: Cod
             val parts = onDisk.keys.map { OnDisk(documents, it, renameTitle(uses.name, newName)) }
             SharedStep.tie("Rename ${uses.name} to $newName", histories, parts.map { it.file.name to it }, documents.log::info)
             val written = withContext(ditto.ide.ioDispatcher) { parts.mapNotNull { it.land(renameOnDisk(it.file, onDisk.getValue(it.file), uses.name, newName, skipped)) } }
-            documents.log.info("Renamed ${uses.name} to $newName in ${changed.size + written.size} file${if (changed.size + written.size == 1) "" else "s"}")
-            if (skipped.isNotEmpty()) documents.log.warning("Some uses of ${uses.name} were not renamed, as their files changed since: ${skipped.distinct().joinToString()}")
+            documents.tellRenamed(uses.name, newName, changed.size + written.size, document, whole = changed.size + written.size == (uses.byFile.keys + here).size)
+            if (skipped.isNotEmpty()) documents.tell("Some uses of ${uses.name} were not renamed, as their files changed since: ${skipped.distinct().joinToString()}", Tone.Warning, document)
             return Renamed(null, uses.name, at, changed)
         }
 

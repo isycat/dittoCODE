@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -100,7 +101,7 @@ internal class KotlinQueries(
                 }.orEmpty()
                 if (editor.revision != revision || listing()) return@collectLatest
                 editor.markOver(KotlinOccurrenceMarks.byLine(found, editor.buffer::placeOf))
-                marks.stripes = found.map { use -> CodeStripe(editor.buffer.placeOf(use.start).line, KotlinOccurrenceMarks.keyOf(use)) }
+                marks.stripes = found.map { use -> editor.buffer.placeOf(use.start).let { CodeStripe(it.line, KotlinOccurrenceMarks.keyOf(use), it.column) } }
             }
         }
         LaunchedEffect(parameters) { parameters.follow() }
@@ -139,13 +140,13 @@ internal class KotlinQueries(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                documents.log.error("Finding the usages in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Finding the usages", document, failure)
                 return@launch
             }
             // Text typed meanwhile moved what was found.
             if (editor.revision != revision) return@launch
             if (uses == null || !documents.usages.show(uses.listed())) {
-                editor.hint = if (uses == null) "Nothing here to find the usages of" else "No usages of ${uses.name} found in the project"
+                documents.tellAt(editor, if (uses == null) "Nothing here to find the usages of" else "No usages of ${uses.name} found in the project", Tone.Quiet)
             }
         }
     }
@@ -161,11 +162,11 @@ internal class KotlinQueries(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                documents.log.error("Finding the implementations in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Finding the implementations", document, failure)
                 return@launch
             }
             if (editor.revision != revision) return@launch
-            if (found == null || !documents.usages.showImplementations(found.listed())) editor.hint = "No implementations found"
+            if (found == null || !documents.usages.showImplementations(found.listed())) documents.tellAt(editor, "No implementations found", Tone.Quiet)
         }
     }
 

@@ -390,6 +390,38 @@ class GradleBuildsTest {
         assertTrue(said.startsWith("Gradle could not make all the files the code is compiled against: "), said)
     }
 
+    /** A task that leaves its files out here (a cinterop of macOS' on another system) is run once, not at every start. */
+    @Test
+    fun aTaskThatLeavesItsFilesOutIsNotRunAtEveryStart() = runBlocking {
+        val makes = java.util.concurrent.atomic.AtomicInteger()
+        GradleBuilds.runs = object : GradleRuns by GradleTooling {
+            override fun make(root: Path, tasks: List<String>, wanted: () -> Boolean) {
+                makes.incrementAndGet()
+                GradleTooling.make(root, tasks, wanted)
+            }
+        }
+        try {
+            GradleBuilds.reads = true
+            write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+            write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+            write("settings.gradle.kts", "rootProject.name = \"game\"\n")
+            write("build.gradle.kts", "plugins { java }\nval generate = tasks.register(\"generate\") {\n    outputs.dir(layout.buildDirectory.dir(\"made\"))\n" +
+                "    enabled = false\n}\nsourceSets.main { java.srcDir(generate) }\n")
+            val file = write("src/main/java/acme/Use.java", "package acme;\n\nclass Use {}\n").toRealPath()
+            val first = assertNotNull(GradleBuilds.buildOf(file))
+            awaitThat("the task to have run", limitSeconds = 300) { makes.get() == 1 && !first.making }
+            assertEquals(null, first.failure)
+            GradleBuilds.forget()
+            val again = assertNotNull(GradleBuilds.buildOf(file))
+            awaitThat("the kept model to be read") { again.model != null }
+            GradleBuilds.checkNow()
+            assertTrue(GradleBuilds.awaitIdle(60_000))
+            assertEquals(1, makes.get(), "Gradle ran at the second start")
+        } finally {
+            GradleBuilds.runs = GradleTooling
+        }
+    }
+
     @Test
     fun aBuildNotReadAnalysesAFileWithItsOwnProjectsCodeAlone() = runBlocking {
         write("settings.gradle.kts", "rootProject.name = \"game\"\ninclude(\"app\", \"lib\")\n")

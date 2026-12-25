@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -93,7 +94,7 @@ class InPlaceRename<F : InPlaceRename.Found>(
                 throw cancelled
             } catch (failure: Throwable) {
                 // Said as what went wrong, not taken for there being nothing to rename.
-                documents.log.error("Finding the uses to rename in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Finding the uses to rename", document, failure)
                 return@launch
             } ?: return@launch
             if (editor.revision != revision) return@launch
@@ -205,7 +206,7 @@ class InPlaceRename<F : InPlaceRename.Found>(
         val uses = found ?: return null
         val newName = currentName()
         if (newName == null || newName.isEmpty() || !(newName.first().isLetter() || newName.first() == '_')) {
-            if (newName != null) documents.log.warning("\"$newName\" is not a ${language.name} name: ${now.oldName} was not renamed")
+            if (newName != null) documents.tell("\"$newName\" is not a ${language.name} name: ${now.oldName} was not renamed", Tone.Failed, document)
             cancel(now)
             return null
         }

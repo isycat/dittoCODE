@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -157,11 +158,11 @@ class IntentionsUi<A : Any>(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.log.warning("Could not work out the intentions here: ${failure.message}")
+                documents.tell("Could not work out the intentions here: ${failure.message}", Tone.Failed, document)
                 null
             } ?: return@launch
             if (editor.revision != revision || editor.primary.caret != caret || !usable) return@launch
-            if (actions.isEmpty()) documents.log.info("No intentions or fixes here") else open = Open(actions, caret, revision)
+            if (actions.isEmpty()) editor.hint = "No intentions or fixes here" else open = Open(actions, caret, revision)
         }
     }
 
@@ -189,7 +190,7 @@ class IntentionsUi<A : Any>(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.log.warning("${source.text(action)} failed: ${failure.message}")
+                documents.tell("${source.text(action)} failed: ${failure.message}", Tone.Failed, document)
                 null
             } ?: return@launch
             if (editor.revision != now.revision) return@launch

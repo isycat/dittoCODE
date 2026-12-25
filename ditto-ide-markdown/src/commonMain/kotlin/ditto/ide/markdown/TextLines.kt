@@ -1,6 +1,7 @@
 package ditto.ide.markdown
 
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -104,6 +105,7 @@ internal fun TextLines(
     }
     val shown = (if (leaf == null) modifier else modifier
         .onGloballyPositioned { leaf.coordinates = it }
+        .let { if (leaf.node is ditto.commonmark.ext.gfm.tables.TableCell) it.bringIntoViewRequester(leaf.bringer) else it }
         .drawWithContent {
             leaf.drawSelections(this)
             drawContent()

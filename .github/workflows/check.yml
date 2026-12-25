@@ -9,6 +9,8 @@ on:
             system: { required: true, type: string }
             part: { required: true, type: string }
             tasks: { required: true, type: string }
+            # Whether the program and its tests take the native analysis (analysis.yml) made earlier in the run.
+            analysis: { required: false, type: boolean, default: false }
             # Where a run asked for by hand names one part, the others are skipped.
             only: { required: false, type: string, default: '' }
 
@@ -35,11 +37,16 @@ jobs:
             # action writes it only on the default branch otherwise, which is not dev, so no run reused another's work.
             # Under a key of each part's own: they are all this workflow's one job, by whose name the action keeps it, so the first part
             # to end kept its own alone and every other began with nothing.
+            # GitHub keeps 10 GB of a repository's caches and drops what was used longest ago: every entry written here is
+            # one of another part's gone sooner. So the analysis tests, which run a few of the native part's tasks, read
+            # that part's entry and write none; and what a build did not use goes before an entry is saved, after a build
+            # that failed too (tests run builds that fail on purpose, and the action keeps everything then).
             - uses: gradle/actions/setup-gradle@v4
               env:
-                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build-${{ inputs.system }}-${{ inputs.part }}
+                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build-${{ inputs.system }}-${{ inputs.part == 'analysis' && 'native' || inputs.part }}
               with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+                  cache-read-only: ${{ inputs.part == 'analysis' || (github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main') }}
+                  cache-cleanup: always
 
             - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with (runners have rustup)
               shell: bash
@@ -54,6 +61,12 @@ jobs:
               shell: bash
               run: .github/scripts/windows-opengl.sh
 
+            - uses: actions/download-artifact@v4
+              if: inputs.analysis
+              with:
+                  name: analysis-${{ inputs.system }}
+                  path: build/analysis
+
             - name: Build and test
               shell: bash
               # Every failure of a run told at once. A temporary directory with its whole name: Windows' runner names its own
@@ -67,7 +80,8 @@ jobs:
                       trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
                       while sleep 15; do free -m | awk 'NR == 2 && $7 < 4000 { print "memory left: " $7 " MB"; system("ps -eo rss,comm,args --sort=-rss | head -7 | cut -c1-150") }'; done &
                   fi
-                  ./gradlew ${{ inputs.tasks }} -Pditto.system=${{ inputs.system }} --continue
+                  if [ "${{ inputs.analysis }}" = true ]; then analysis="-Pditto.ide.library=$(ls build/analysis/*)"; fi
+                  ./gradlew ${{ inputs.tasks }} ${analysis:-} -Pditto.system=${{ inputs.system }} --continue
 
             # The JVM's library among them, as Publish takes it from the same task.
             - name: The Linux program and its libraries load on every Linux it is for

@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -135,7 +136,7 @@ private suspend fun CodeIntelligence.checkText(text: String): List<CodeMark> = t
 
 /**
  * Completion controller backed by [CodeIntelligence] for standalone embedded editors and lightweight language modules.
- * Opens after a dot or two identifier characters (or Ctrl+Space), supports keyboard navigation and touch tap-to-accept,
+ * Opens after a dot or two identifier characters (or Ctrl+Shift+Space), supports keyboard navigation and touch tap-to-accept,
  * and clamps its popup cleanly within narrow or mobile viewports.
  */
 class CodeAssistantCompletion(
@@ -293,7 +294,7 @@ class CodeAssistantCompletion(
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
+        if (control && event.isShiftPressed && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer(asked = true)
             return true
         }

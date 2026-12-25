@@ -46,13 +46,13 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api("org.jetbrains.compose.foundation:foundation:${libs.versions.compose.get()}")
             api(libs.toolkit.files)
             // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
             api(libs.toolkit.app.shell)
             // The widgets and theme the code views draw with, and with them the ditto design standard's parts
             // (com.isycat.compose:compose-lib-ditto), which what stands inside a document is made of (DittoParts):
-            // at the version the host brings, never one of our own, so every program on a host has the same.
+            // at the version the host brings, never one of our own, so every program on a host has the same. Compose comes
+            // with them too: isycat's build of it on Linux and Windows natively, JetBrains' everywhere else.
             api(libs.toolkit.widgets)
             // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
             api(project(":ditto-ide-textmate"))
@@ -314,6 +314,8 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
         environment("DITTO_IDE_TEST_JVM_CLASS_PATH", part.files.joinToString("\n"))
     }
     environment("DITTO_IDE_TEST_PREFERENCES", preferences.absolutePath)
+    // The analysis compiled natively (ditto-ide-kotlin-native), where a build has made it.
+    providers.gradleProperty("ditto.ide.library").orNull?.let(rootProject::file)?.let { inputs.file(it); environment("DITTO_IDE_TEST_LIBRARY", it.absolutePath) }
     environment("JAVA_HOME", project.extensions.getByType<JavaToolchainService>().launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }.get().metadata.installationPath.asFile.path)
 }
 

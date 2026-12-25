@@ -11,9 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -78,21 +79,30 @@ fun FindPanel(
     replaceTip: String = "Replace the selected match and go to the next".loc,
     replaceAllTip: String = "Replace every match, as one step to undo".loc,
     more: @Composable ColumnScope.() -> Unit = {},
-) = PartsBox(modifier) {
+) {
+    // Read where they show, not here: a letter typed, and what it finds, compose the field and the count again, not the panel.
+    val asked = rememberUpdatedState(query)
+    val counted = rememberUpdatedState(count)
+    PartsBox(modifier) { FoundPanel(asked, onQuery, placeholder, opened, counted, onStep, onClose, onKey, replacement, onReplacement, canReplace, onReplace, onReplaceAll, replaceTip, replaceAllTip, more) }
+}
+
+@Composable
+private fun FoundPanel(
+    query: State<FindQuery>, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, count: State<FindCount>, onStep: (forward: Boolean) -> Unit, onClose: () -> Unit,
+    onKey: (KeyEvent) -> Boolean, replacement: String?, onReplacement: (String) -> Unit, canReplace: Boolean, onReplace: () -> Unit, onReplaceAll: () -> Unit,
+    replaceTip: String, replaceAllTip: String, more: @Composable ColumnScope.() -> Unit,
+) {
     Panel(
         "Find and replace".loc, Modifier.takesPointer().onPreviewKeyEvent(onKey), DittoIcons.Search,
         actions = { ClosePanel(onClose) },
     ) {
-        QueryField(query, onQuery, placeholder, opened, count.working)
+        AskedField(query, onQuery, placeholder, opened, count)
         Row(Modifier.fillMaxWidth().height(28.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
-            Text(
-                if (count.wrong != null) "Bad regex".loc else count.count, Modifier.weight(1f), Ditto.type.small,
-                if (count.wrong != null || count.none) Ditto.colors.error else Ditto.colors.onSurfaceVariant,
-            )
+            CountText(count, Modifier.weight(1f))
             IconButton(DittoIcons.KeyboardArrowUp, "Previous occurrence".loc, { onStep(false) }, keys = listOf("Shift", "Enter"))
             IconButton(DittoIcons.KeyboardArrowDown, "Next occurrence".loc, { onStep(true) }, keys = listOf("Enter"))
         }
-        count.wrong?.let { Text(it, style = Ditto.type.small, color = Ditto.colors.error, lines = 3) }
+        WrongText(count)
         more()
         if (replacement != null) {
             Field(
@@ -107,6 +117,24 @@ fun FindPanel(
     }
 }
 
+@Composable
+private fun AskedField(query: State<FindQuery>, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, count: State<FindCount>) =
+    QueryField(query.value, onQuery, placeholder, opened, count.value.working)
+
+@Composable
+private fun CountText(count: State<FindCount>, modifier: Modifier) {
+    val now = count.value
+    Text(
+        if (now.wrong != null) "Bad regex".loc else now.count, modifier, Ditto.type.small,
+        if (now.wrong != null || now.none) Ditto.colors.error else Ditto.colors.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun WrongText(count: State<FindCount>) {
+    count.value.wrong?.let { Text(it, style = Ditto.type.small, color = Ditto.colors.error, lines = 3) }
+}
+
 /** [content], the standard's parts, in a box placed by [modifier] in what holds it, which the parts' theme would come between. */
 @Composable
 fun PartsBox(modifier: Modifier, content: @Composable () -> Unit) = Box(modifier) { DittoParts(content) }
@@ -114,24 +142,28 @@ fun PartsBox(modifier: Modifier, content: @Composable () -> Unit) = Box(modifier
 /** The search field of [query] with its toggles; each new [opened] gives it the keyboard, its text selected. */
 @Composable
 internal fun QueryField(query: FindQuery, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, working: Boolean, modifier: Modifier = Modifier) {
+    // Read as they are used: what stands round the text is not composed again for a letter typed.
+    val asked = rememberUpdatedState(query)
+    val change = rememberUpdatedState(onQuery)
     // Made anew each time it is opened, so it holds what is looked for now, all of it selected, wherever the keyboard was.
-    // And as it is emptied: the shared field's cross takes the keyboard, and it is lost as the cross goes (compose-lib 1.0.2).
-    var emptied by remember { mutableStateOf(0) }
-    key(opened, emptied) {
+    key(opened) {
         SearchField(
-            query.text, { if (it.isEmpty()) emptied++; onQuery(query.copy(text = it)) }, placeholder, modifier.fillMaxWidth(), focused = true, working = working,
-            trail = { QueryToggles(query, onQuery) },
+            query.text, { change.value(asked.value.copy(text = it)) }, placeholder, modifier.fillMaxWidth(), focused = true, working = working,
+            trail = { QueryToggles(asked, change) },
         )
     }
 }
 
 /** The search field's case, words and regular expression toggles. */
 @Composable
-private fun RowScope.QueryToggles(query: FindQuery, onChange: (FindQuery) -> Unit) {
+private fun RowScope.QueryToggles(asked: State<FindQuery>, change: State<(FindQuery) -> Unit>) {
+    val matchCase by remember(asked) { derivedStateOf { asked.value.matchCase } }
+    val words by remember(asked) { derivedStateOf { asked.value.words } }
+    val regex by remember(asked) { derivedStateOf { asked.value.regex } }
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        LetterToggle("Aa", "Match case".loc, "C", query.matchCase) { onChange(query.copy(matchCase = !query.matchCase)) }
-        LetterToggle("W", "Words".loc, "W", query.words) { onChange(query.copy(words = !query.words)) }
-        LetterToggle(".*", "Regex".loc, "X", query.regex) { onChange(query.copy(regex = !query.regex)) }
+        LetterToggle("Aa", "Match case".loc, "C", matchCase) { change.value(asked.value.let { it.copy(matchCase = !it.matchCase) }) }
+        LetterToggle("W", "Words".loc, "W", words) { change.value(asked.value.let { it.copy(words = !it.words) }) }
+        LetterToggle(".*", "Regex".loc, "X", regex) { change.value(asked.value.let { it.copy(regex = !it.regex) }) }
     }
 }
 

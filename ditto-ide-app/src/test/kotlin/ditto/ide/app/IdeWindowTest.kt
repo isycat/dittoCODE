@@ -8,6 +8,7 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Language
 import ditto.ide.code.Place
+import ditto.ide.code.waitFor
 import ditto.ide.textmate.TextMateWarmup
 import java.nio.file.Files
 import java.nio.file.Path
@@ -340,6 +341,34 @@ class IdeWindowTest {
     }
 
     @Test
+    fun ctrlSpaceInTheTextOpensQuickSearchAndCtrlShiftSpaceSuggests() {
+        val settings = write("settings.yaml", "a: &first 1\nb: *\n")
+        val workspace = IdeTestWindow(directory)
+        workspace.open(settings)
+        val front = assertNotNull(workspace.front)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            scene.frames(5)
+            scene.click(900f, 400f)
+            front.editor.selectOne(Place(1, 4))
+            scene.frames(5)
+            val control = java.awt.event.InputEvent.CTRL_DOWN_MASK
+            scene.key(java.awt.event.KeyEvent.VK_SPACE, control or java.awt.event.InputEvent.SHIFT_DOWN_MASK, ' ')
+            scene.renderUntil("the anchor offered") { front.commands.offered() == listOf("first") }
+            assertFalse(workspace.searching, "asking for suggestions opened quick search")
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            scene.frames(5)
+            // On macOS the Control key with Space is the host's to bind; Cmd+K is quick search there.
+            if (!ditto.ide.code.onMac) {
+                scene.key(java.awt.event.KeyEvent.VK_SPACE, control, ' ')
+                scene.frames(5)
+                assertTrue(workspace.searching, "Ctrl+Space in the text did not open quick search")
+                assertEquals("a: &first 1\nb: *\n", front.editor.text, "Ctrl+Space typed into the text")
+            }
+        }
+        workspace.close()
+    }
+
+    @Test
     fun altSpaceOpensQuickSearchWhichOpensAFileAndCtrlKRunsACodeCommand() {
         val game = write("src/Game.kt", "val a = 1\n")
         write("src/Other.kt", "val b = 2\n")
@@ -537,13 +566,7 @@ class IdeWindowTest {
             }
             // In the files: a file clicked there. (With the keyboard nowhere, the window's own hook hears the key,
             // after the scene: this scene has none.)
-            var y = 40f
-            while (workspace.front?.name != "Plan.md" && y < 400f) {
-                scene.click(60f, y)
-                scene.frames(3)
-                y += 11f
-            }
-            assertEquals("Plan.md", workspace.front?.name, "the file was clicked")
+            pickPlan(scene, workspace)
             altOneTwice("in the files")
             // In the code: clicked in.
             scene.click(700f, 300f)
@@ -559,14 +582,7 @@ class IdeWindowTest {
         val workspace = IdeTestWindow(directory)
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
-            // Click down the file pane's left edge till the one file is picked (it opens in front).
-            var y = 40f
-            while (workspace.front?.name != "Plan.md" && y < 400f) {
-                scene.click(60f, y)
-                scene.frames(3)
-                y += 11f
-            }
-            assertEquals("Plan.md", workspace.front?.name, "the file was clicked")
+            pickPlan(scene, workspace)
             scene.key(java.awt.event.KeyEvent.VK_F2, char = java.awt.event.KeyEvent.CHAR_UNDEFINED)
             scene.frames(5)
             // The name before its extension is picked, so typing replaces it.
@@ -609,14 +625,20 @@ class IdeWindowTest {
         workspace.close()
     }
 
+    /**
+     * Clicks down the file pane's left edge till its one file is picked (it opens in front), and again where it is not there
+     * yet: the pane reads its files beside the interface, in their own time on a busy machine.
+     */
     private fun pickPlan(scene: CodeScene, workspace: IdeTestWindow) {
-        var y = 40f
-        while (workspace.front?.name != "Plan.md" && y < 400f) {
-            scene.click(60f, y)
-            scene.frames(3)
-            y += 11f
-        }
-        assertEquals("Plan.md", workspace.front?.name, "the file was clicked")
+        val picked = { workspace.front?.name == "Plan.md" }
+        waitFor("Plan.md clicked in the file pane", step = {
+            var y = 40f
+            while (!picked() && y < 400f) {
+                scene.click(60f, y)
+                scene.frames(3)
+                y += 11f
+            }
+        }, done = picked)
     }
 
     @Test

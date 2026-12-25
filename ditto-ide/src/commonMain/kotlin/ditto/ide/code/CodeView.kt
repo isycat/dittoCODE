@@ -1,5 +1,7 @@
 package ditto.ide.code
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.atomicfu.locks.SynchronizedObject
 import ditto.ide.Bundled
@@ -82,6 +84,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.PathEffect
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -115,8 +118,11 @@ internal object BulbIcons : SynchronizedObject() {
     }
 }
 
-/** A tick on the scrollbar at line [line], in the stripe colour the theme gives [key] (none where it gives none). */
-data class CodeStripe(val line: Int, val key: HighlightKey)
+/**
+ * A tick on the scrollbar at line [line], in the stripe colour the theme gives [key] (none where it gives none); a
+ * click on it puts the caret at [column] of the line.
+ */
+data class CodeStripe(val line: Int, val key: HighlightKey, val column: Int = 0)
 
 /**
  * What a compiler says of a range: an error or a warning, and its [message]. [underlined]: whether the view underlines
@@ -173,6 +179,8 @@ fun CodeView(
     theme: CodeTheme,
     modifier: Modifier = Modifier,
     font: CodeFont? = null,
+    /** Empty room over the first line, which scrolls away with the text: what floats over the view's top leaves it clear. */
+    topRoom: Dp = 0.dp,
     marks: Anchored<CodeMark> = Anchored.none(),
     /** Hints drawn in the code, each before the text at its place (a parameter's name before its argument). */
     hints: Anchored<CodeHint> = Anchored.none(),
@@ -254,6 +262,7 @@ fun CodeView(
     state.onBulb = onBulb
     state.onContextMenu = onContextMenu
     state.density = density
+    state.topRoom = topRoom.value * density
 
     var focused by remember { mutableStateOf(false) }
     var viewOriginInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -747,14 +756,14 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             linkFrom != null && link?.first == linkFrom
         }
         val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
-        val onBulb = bulb?.let { shown -> point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density && floor((point.y + editor.scrollY) / lineHeight).toInt() == rows().rowOf(shown.line) } == true
+        val onBulb = bulb?.let { shown -> point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density && floor((point.y + rowsFrom) / lineHeight).toInt() == rows().rowOf(shown.line) } == true
         val onFold = point.x >= gutterWidth - GUTTER_GAP * density && point.x < gutterWidth && markerAt(point.y) != null
         val vision = if (point.x >= gutterWidth && !onScrollbar) visionAt(point) else null
         if (vision != hoveredVision) hoveredVision = vision
         val ticks = if (onScrollbar) ticksAt(point.y) else emptyList()
         pointerIcon = when {
-            // A problem's tick, which a click goes to, as IntelliJ's error stripe shows one.
-            onLink || onBulb || onFold || vision != null || ticks.isNotEmpty() || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
+            // A tick, which a click goes to, as IntelliJ's error stripe shows one.
+            onLink || onBulb || onFold || vision != null || (onScrollbar && markedAt(point.y) != null) || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
             onScrollbar || point.x < gutterWidth -> PointerIcon.Default
             else -> PointerIcon.Text
         }
@@ -819,8 +828,72 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         marks.sortedBy { if (it.error) 0 else 1 }.mapNotNull { it.message }.distinct().joinToString("\n").ifEmpty { null }
 
     /** The top of [mark]'s tick on the scrollbar, where the scrollbar draws it. */
-    private fun tickTop(mark: CodeMark): Float =
-        ScrollLane.tickTop(rows().rowOf(mark.start.line) * lineHeight / (scrollTotal() - viewHeight + lineHeight), viewHeight, density)
+    private fun tickTop(mark: CodeMark): Float = tickTop(mark.start.line)
+
+    /** The top of the scrollbar tick of what stands on [line]. */
+    private fun tickTop(line: Int, rows: Rows = rows()): Float =
+        ScrollLane.tickTop((topRoom + rows.rowOf(line) * lineHeight) / (scrollTotal() - viewHeight + lineHeight), viewHeight, density)
+
+    /**
+     * Where a click at [y] on the scrollbar takes the caret: the place of the tick nearest it, of any kind the scrollbar
+     * draws; null off every tick. Where two are as near, the one drawn over the other: a problem (errors first, then the
+     * first in the text), a match the find bar found, a use of the name at the caret.
+     */
+    private fun markedAt(y: Float): Place? {
+        if (scrollTotal() <= viewHeight) return null
+        val rows = rows()
+        var best: Place? = null
+        var nearest = Float.MAX_VALUE
+        fun offer(line: Int, place: () -> Place) {
+            val top = tickTop(line, rows)
+            val away = abs(top + density - y)
+            if (away < nearest && ScrollLane.onTick(y, top, density)) {
+                nearest = away
+                best = place()
+            }
+        }
+        ticksAt(y).sortedWith(compareBy<CodeMark> { !it.error }.thenBy { it.start }).forEach { offer(it.start.line) { it.start } }
+        editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
+            val buffer = editor.buffer
+            // The matches stand in the text's order, their ticks so too: the nearest are each side of the point.
+            var low = 0
+            var high = found.starts.size
+            while (low < high) {
+                val middle = (low + high) / 2
+                if (tickTop(buffer.placeOf(found.starts[middle]).line, rows) + density < y) low = middle + 1 else high = middle
+            }
+            // Of those on one tick, the first: the search above the point ends on the last of its line's.
+            if (low > 0) {
+                val above = tickTop(buffer.placeOf(found.starts[low - 1]).line, rows)
+                var first = low - 1
+                var from = 0
+                while (from < first) {
+                    val middle = (from + first) / 2
+                    if (tickTop(buffer.placeOf(found.starts[middle]).line, rows) < above) from = middle + 1 else first = middle
+                }
+                val place = buffer.placeOf(found.starts[first])
+                offer(place.line) { place }
+            }
+            if (low < found.starts.size) {
+                val place = buffer.placeOf(found.starts[low])
+                offer(place.line) { place }
+            }
+        }
+        for (stripe in stripes) {
+            if (theme.style(stripe.key).stripe != null) offer(stripe.line) { Place(stripe.line, stripe.column) }
+        }
+        return best
+    }
+
+    /**
+     * Goes to what a tick marks: one caret there and no selection, in the middle of the view, as IntelliJ's error stripe
+     * goes to it.
+     */
+    private fun goToMarked(place: Place) {
+        editor.selectOne(place)
+        editor.reveal(centre = true)
+        putTipAway()
+    }
 
     /** The problems whose scrollbar ticks lie at [y], within a few pixels, as IntelliJ's error stripe finds them. */
     private fun ticksAt(y: Float): List<CodeMark> {
@@ -904,21 +977,27 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
      */
     fun keepingTopLine(change: () -> Unit) {
         // At the very top it stays there, the rows above the first line in sight.
-        if (!::faces.isInitialized || lineHeight <= 0f || editor.scrollY <= 0f) return change()
+        if (!::faces.isInitialized || lineHeight <= 0f || rowsFrom <= 0f) return change()
         val lh = lineHeight
         val before = rows()
-        val row = floor(editor.scrollY / lh).toInt().coerceIn(0, max(0, before.total - 1))
-        val within = editor.scrollY - row * lh
+        val row = floor(rowsFrom / lh).toInt().coerceIn(0, max(0, before.total - 1))
+        val within = rowsFrom - row * lh
         val line = before.lineAt(row)
         val segment = row - before.rowOf(line)
         change()
         val after = rows()
         // On a vision's row, kept on it, or where it went, on its line's first row.
         val kept = if (segment < 0) -min(after.above(line), -segment) else segment
-        editor.scrollY = ((after.rowOf(line) + kept) * lh + within).coerceIn(0f, maxScrollY())
+        editor.scrollY = (topRoom + (after.rowOf(line) + kept) * lh + within).coerceIn(0f, maxScrollY())
     }
 
-    fun maxScrollY(): Float = max(0f, (rows().total - 1) * lineHeight)
+    /** Empty room over the first row, scrolled away with the rows, in pixels. */
+    var topRoom = 0f
+
+    /** Where the view's top is in the rows: below nought while the room over them shows. */
+    private val rowsFrom: Float get() = editor.scrollY - topRoom
+
+    fun maxScrollY(): Float = topRoom + max(0f, (rows().total - 1) * lineHeight)
     fun maxScrollX(): Float = if (editor.wrap) 0f else max(0f, widest + faces.cell * 4 - (viewWidth - textLeft))
 
     override fun scrollBy(dx: Float, dy: Float) {
@@ -974,7 +1053,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     override fun caretRect(place: Place): Rect {
         val p = editor.buffer.clamp(place)
         val (row, x) = locate(rows(), p)
-        val y = row * lineHeight - editor.scrollY
+        val y = row * lineHeight - rowsFrom
         return Rect(x, y, x + 2f * density, y + lineHeight)
     }
 
@@ -1050,7 +1129,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** The collapsed fold whose placeholder is at [point], if one is. */
     fun placeholderAt(point: Offset): Fold? {
         val rows = rows()
-        val row = floor((point.y + editor.scrollY) / lineHeight).toInt().coerceIn(0, rows.total - 1)
+        val row = floor((point.y + rowsFrom) / lineHeight).toInt().coerceIn(0, rows.total - 1)
         val line = rows.lineAt(row)
         val folded = folding().folded(line) ?: return null
         val segment = row - rows.rowOf(line)
@@ -1060,7 +1139,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
 
     override fun placeAt(point: Offset): Place {
         val rows = rows()
-        val row = floor((point.y + editor.scrollY) / lineHeight).toInt().coerceIn(0, rows.total - 1)
+        val row = floor((point.y + rowsFrom) / lineHeight).toInt().coerceIn(0, rows.total - 1)
         val line = rows.lineAt(row)
         folding().folded(line)?.let { folded ->
             // On the row clicked: before a placeholder, on the line before it; after it, on the line after. A
@@ -1107,11 +1186,12 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val top = locate(rows, caret).first * lineHeight
         val margin = lineHeight
         if (editor.revealCentre) {
-            if (top < editor.scrollY || top + lineHeight > editor.scrollY + viewHeight) editor.scrollY = (top - viewHeight / 3).coerceIn(0f, maxScrollY())
-        } else if (top - margin < editor.scrollY) {
-            editor.scrollY = max(0f, top - margin)
-        } else if (top + lineHeight + margin > editor.scrollY + viewHeight) {
-            editor.scrollY = min(maxScrollY(), top + lineHeight + margin - viewHeight)
+            if (top < rowsFrom || top + lineHeight > rowsFrom + viewHeight) editor.scrollY = (topRoom + top - viewHeight / 3).coerceIn(0f, maxScrollY())
+        } else if (rowsFrom > 0f && top - margin < rowsFrom) {
+            // At the first row the room over it shows too.
+            editor.scrollY = if (top > margin) topRoom + top - margin else 0f
+        } else if (top + lineHeight + margin > rowsFrom + viewHeight) {
+            editor.scrollY = min(maxScrollY(), topRoom + top + lineHeight + margin - viewHeight)
         }
         if (editor.wrap) return
         val x = locate(rows, caret).second - (textLeft - editor.scrollX)
@@ -1274,7 +1354,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         }
                         if (point.x < gutterWidth) {
                             val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
-                            val row = floor((point.y + editor.scrollY) / lineHeight).toInt()
+                            val row = floor((point.y + rowsFrom) / lineHeight).toInt()
                             val bulbRow = bulb?.let { rows().rowOf(it.line) }
                             if (bulbRow == row && point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density) {
                                 onBulb()
@@ -1542,22 +1622,22 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         change.consume()
                         continue
                     }
-                    // The scrollbar: its thumb drags, a problem's tick goes to the problem, the track beside them pages
-                    // there.
+                    // The scrollbar: its thumb drags, a tick goes to what it marks (under the thumb too, as the press
+                    // is let go where it was made), the track beside them pages there.
                     if (point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight) {
                         val (thumbTop, thumbHeight) = thumb()
-                        val tick = if (point.y in thumbTop..thumbTop + thumbHeight) null else ticksAt(point.y).minByOrNull { kotlin.math.abs(tickTop(it) + density - point.y) }
-                        if (tick != null) {
-                            // Its start, one caret and no selection, in the middle of the view, as IntelliJ's error
-                            // stripe goes to it.
-                            editor.selectOne(tick.start)
-                            editor.reveal(centre = true)
-                            putTipAway()
+                        val onThumb = point.y in thumbTop..thumbTop + thumbHeight
+                        val marked = markedAt(point.y)
+                        if (marked != null && !onThumb) {
+                            goToMarked(marked)
                             change.consume()
                             continue
                         }
-                        thumbGrab = if (point.y in thumbTop..thumbTop + thumbHeight) point.y - thumbTop else thumbHeight / 2
-                        dragScroll(point.y)
+                        thumbGrab = if (onThumb) point.y - thumbTop else thumbHeight / 2
+                        // A tick under the thumb: a click goes to it, a drag takes the thumb.
+                        heldMark = marked
+                        heldAt = point.y
+                        if (marked == null) dragScroll(point.y)
                         change.consume()
                         continue
                     }
@@ -1587,7 +1667,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         val line = placeAt(Offset(textLeft, point.y)).line
                         // A press on the light bulb (the row it is drawn on) opens its actions.
                         val iconsLeft = gutterWidth - GUTTER_GAP * density - GUTTER_ICONS * density
-                        val row = floor((point.y + editor.scrollY) / lineHeight).toInt()
+                        val row = floor((point.y + rowsFrom) / lineHeight).toInt()
                         val bulbRow = bulb?.let { rows().rowOf(it.line) }
                         if (bulbRow == row && point.x >= iconsLeft && point.x < iconsLeft + GUTTER_ICONS * density) {
                             onBulb()
@@ -1689,7 +1769,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     if (!primary && !event.buttons.isTertiaryPressed) hovering(change.position)
                     if (thumbGrab >= 0f && primary) {
-                        dragScroll(change.position.y)
+                        if (heldMark != null && abs(change.position.y - heldAt) > CLICK_SLOP * density) heldMark = null
+                        if (heldMark == null) dragScroll(change.position.y)
                         change.consume()
                         continue
                     }
@@ -1743,6 +1824,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     val ctrlChanged = ctrl != ctrlHeld
                     ctrlHeld = ctrl
                     if (thumbGrab >= 0f) {
+                        heldMark?.let { if (abs(change.position.y - heldAt) <= CLICK_SLOP * density) goToMarked(it) }
+                        heldMark = null
                         thumbGrab = -1f
                         // Let go over the thumb, it stays lit as the pointer is on it.
                         val point = change.position
@@ -1758,7 +1841,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** The row of the view [point] is on, and the cell across it, counted past the row's text where it is beyond it. */
     private fun cellAt(point: Offset): Pair<Int, Int> {
         val rows = rows()
-        val row = floor((point.y + editor.scrollY) / lineHeight).toInt().coerceIn(0, rows.total - 1)
+        val row = floor((point.y + rowsFrom) / lineHeight).toInt().coerceIn(0, rows.total - 1)
         val place = placeAt(point)
         val x = editor.rows.xOf(editor.buffer, place)
         // Past a line's end the rectangle reaches as far as the pointer, as IntelliJ's goes into virtual space; not past
@@ -1780,15 +1863,19 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             thumbLit = if (value >= 0f) ScrollLane.HELD else ScrollLane.REST
         }
 
+    // The tick pressed on under the thumb, and where: gone to as the press is let go there.
+    private var heldMark: Place? = null
+    private var heldAt = 0f
+
     /** How the scrollbar's thumb is lit ([ScrollLane.REST], [ScrollLane.HOVER], [ScrollLane.HELD]). */
     var thumbLit by mutableIntStateOf(ScrollLane.REST)
         private set
 
-    /** How tall everything is that scrolls: every row, and a view's height less a row beyond the last. */
+    /** How tall everything is that scrolls: the room over the rows, every row, and a view's height less a row beyond the last. */
     /** Whether the text is longer than the view, so it scrolls. */
     fun scrolls(): Boolean = scrollTotal() > viewHeight
 
-    private fun scrollTotal(): Float = rows().total * lineHeight + viewHeight - lineHeight
+    private fun scrollTotal(): Float = topRoom + rows().total * lineHeight + viewHeight - lineHeight
 
     /** The scrollbar thumb's top and height. */
     private fun thumb(): Pair<Float, Float> = ScrollLane.thumb(viewHeight, scrollTotal(), editor.scrollY, density)
@@ -1821,7 +1908,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         if (pendingReveal) revealPrimary()
         val rows = rows()
         val lh = lineHeight
-        val scrollY = editor.scrollY.coerceIn(0f, maxScrollY())
+        val scrollY = editor.scrollY.coerceIn(0f, maxScrollY()) - topRoom
         val firstRow = floor(scrollY / lh).toInt().coerceIn(0, rows.total - 1)
         val lastRow = min(rows.total - 1, floor((scrollY + size.height) / lh).toInt())
         // What shows is read first, for no longer than a slice; what is not read yet draws as it last did.
@@ -2159,21 +2246,21 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val document = total - viewHeight + lineHeight
         for (stripe in stripes) {
             val colour = theme.style(stripe.key).stripe ?: continue
-            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop(rows.rowOf(stripe.line) * lineHeight / document, viewHeight, density), density, colour)
+            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop((topRoom + rows.rowOf(stripe.line) * lineHeight) / document, viewHeight, density), density, colour)
         }
         // The find bar's matches, under the problems' ticks: one tick a pixel row, however many matches stand there.
         editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
             val buffer = editor.buffer
             var drawn = Int.MIN_VALUE
             for (start in found.starts) {
-                val top = ScrollLane.tickTop(rows.rowOf(buffer.placeOf(start).line) * lineHeight / document, viewHeight, density)
+                val top = ScrollLane.tickTop((topRoom + rows.rowOf(buffer.placeOf(start).line) * lineHeight) / document, viewHeight, density)
                 if (top.toInt() == drawn) continue
                 drawn = top.toInt()
                 ScrollLane.drawTick(skia, paint, viewWidth, top, density, palette.searchMatchStripe)
             }
         }
         marks.forEach { mark ->
-            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop(rows.rowOf(mark.start.line) * lineHeight / document, viewHeight, density), density, if (mark.error) palette.error else palette.warning)
+            ScrollLane.drawTick(skia, paint, viewWidth, ScrollLane.tickTop((topRoom + rows.rowOf(mark.start.line) * lineHeight) / document, viewHeight, density), density, if (mark.error) palette.error else palette.warning)
         }
     }
 
@@ -2222,7 +2309,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     fun visionAt(point: Offset): CodeVision? {
         if (visions.size == 0) return null
         val rows = rows()
-        val row = floor((point.y + editor.scrollY) / lineHeight).toInt()
+        val row = floor((point.y + rowsFrom) / lineHeight).toInt()
         if (row < 0 || row >= rows.total) return null
         val line = rows.lineAt(row)
         if (rows.above(line) == 0 || rows.rowOf(line) - 1 != row) return null
@@ -2331,7 +2418,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         marksByLine: Map<Int, List<CodeMark>>, found: Map<Int, List<Triple<Place, Place, Boolean>>>?, plain: TokenStyle, palette: EditorPalette, width: Float,
     ) {
         val lh = lineHeight
-        fun top(segment: Int) = (row + segment) * lh - editor.scrollY
+        fun top(segment: Int) = (row + segment) * lh - rowsFrom
         if (caretLines.any { it in folded.line..folded.lastLine }) for (segment in 0..folded.breaks.size) {
             if (row + segment !in firstRow..lastRow) continue
             val top = top(segment)
@@ -2386,7 +2473,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
      */
     private fun markerAt(y: Float): Fold? {
         val rows = rows()
-        val row = floor((y + editor.scrollY) / lineHeight).toInt()
+        val row = floor((y + rowsFrom) / lineHeight).toInt()
         val line = rows.lineAt(row.coerceIn(0, rows.total - 1))
         if (rows.rowOf(line) != row) return null
         val starting = editor.folds.startingOn(line, line)
@@ -2542,6 +2629,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         const val BULB = 14f
         const val TEXT_INSET = 6f
         const val SCROLLBAR = ScrollLane.WIDTH
+
+        /** How far a press on the scrollbar may move and still be a click. */
+        private const val CLICK_SLOP = 3f
 
         /** The cells between visions on one row, and how far they are dimmed: as IntelliJ's code vision entries. */
         const val VISION_GAP = 2f

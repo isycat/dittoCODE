@@ -199,6 +199,26 @@ class NotebookTest {
     }
 
     @Test
+    fun theLastLineScrollsClearOfTheBar() = inProgram("```kotl\nval a = 1\na\n```\n\n" + (1..60).joinToString("\n\n") { "Oak and fir and birch stand along the whole of the road, and more of them each year, tree $it." }) { scene, _, _ ->
+        scene.caret("val a")
+        scene.key(VK_ENTER, COMMAND_MASK)
+        scene.until(output("1"))
+        // Left of the bar, down to the status row, 24 high.
+        fun text(above: IntRange): Boolean {
+            val picture = pixels(scene.render())
+            val foot = picture.size - 24
+            return above.any { y -> (32..300).map { x -> picture[foot - y][x] }.distinct().size > 5 }
+        }
+        // The output may still be coming into the view, which then is no longer at its end: scrolled on until it is.
+        scene.renderUntil("the last line just over the bar's room", limitSeconds = 20) {
+            scene.wheel(1000f, 300f, 400f)
+            scene.frames(3)
+            !text(1..69) && text(70..100)
+        }
+        save(scene, scene.render(), "notebook-end")
+    }
+
+    @Test
     fun runAllAndStopInTheBar() = inProgram("```kotl\nval a = 1\na\n```\n\n```kotl\nprintln(\"going\")\nvar i = 0\nwhile (true) { i++ }\n```\n\n```kotl\n3\n```\n") { scene, document, notebook ->
         scene.caret("val a")
         scene.key(VK_ENTER, COMMAND_MASK)

@@ -1,5 +1,7 @@
 package ditto.ide.module
 
+import ditto.ide.tell
+import com.isycat.compose.ditto.Tone
 import ditto.ide.Disk
 import ditto.ide.DiskFailure
 import ditto.ide.gradle.CodeRoot
@@ -92,7 +94,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             }
             path
         } catch (failure: DiskFailure) {
-            context.log.warning("Could not make ${path.relativeTo(dir)}: ${failure.message ?: failure::class.simpleName}")
+            code.documents.tell("Could not make ${path.relativeTo(dir)}: ${failure.message ?: failure::class.simpleName}", Tone.Failed)
             null
         }
     }
@@ -103,7 +105,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
         val to = checkedName(path.parent ?: return null, name) ?: return null
         val under = code.tabs.filter { it.file.startsWith(path) }
         under.firstOrNull { it.dirty }?.let {
-            context.log.warning("${it.title} has unsaved changes: save it before renaming ${path.name}")
+            code.documents.tell("${it.title} has unsaved changes: save it before renaming ${path.name}", Tone.Warning)
             return null
         }
         return try {
@@ -116,7 +118,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             }
             to
         } catch (failure: DiskFailure) {
-            context.log.warning("Could not rename ${path.name}: ${failure.message ?: failure::class.simpleName}")
+            code.documents.tell("Could not rename ${path.name}: ${failure.message ?: failure::class.simpleName}", Tone.Failed)
             null
         }
     }
@@ -128,7 +130,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     fun copy(from: FilePath, dir: FilePath): FilePath? {
         if (!Disk.exists(from)) return null
         if (Disk.isDirectory(from) && dir.startsWith(from)) {
-            context.log.warning("${from.name} cannot be copied into itself")
+            code.documents.tell("${from.name} cannot be copied into itself", Tone.Failed)
             return null
         }
         val full = from.name
@@ -145,7 +147,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
             Disk.copyTree(from, to)
             to
         } catch (failure: DiskFailure) {
-            context.log.warning("Could not copy ${from.name}: ${failure.message ?: failure::class.simpleName}")
+            code.documents.tell("Could not copy ${from.name}: ${failure.message ?: failure::class.simpleName}", Tone.Failed)
             null
         }
     }
@@ -163,7 +165,7 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
         try {
             Disk.deleteTree(path)
         } catch (failure: DiskFailure) {
-            context.log.warning("Could not delete ${path.name}: ${failure.message ?: failure::class.simpleName}")
+            code.documents.tell("Could not delete ${path.name}: ${failure.message ?: failure::class.simpleName}", Tone.Failed)
         }
     }
 
@@ -173,8 +175,8 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
         val path = dir.resolve(trimmed)
         return when {
             trimmed.isEmpty() -> null
-            path == dir || !path.startsWith(dir) -> null.also { context.log.warning("$name is not a name for a file there") }
-            Disk.exists(path) -> null.also { context.log.warning("${path.relativeTo(dir)} is there already") }
+            path == dir || !path.startsWith(dir) -> null.also { code.documents.tell("$name is not a name for a file there", Tone.Failed) }
+            Disk.exists(path) -> null.also { code.documents.tell("${path.relativeTo(dir)} is there already", Tone.Failed) }
             else -> path
         }
     }

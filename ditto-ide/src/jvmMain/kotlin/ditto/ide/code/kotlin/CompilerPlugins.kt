@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.util.ServiceLoaderLite
 import ditto.ide.gradle.GradleBuilds
 import ditto.ide.gradle.GradleModel
 import ditto.ide.gradle.GradleSync
+import ditto.ide.library.NeedsJava
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -191,6 +192,7 @@ internal object CompilerPlugins {
 
     private fun leaveOut(file: File, why: String) {
         leftOut[file to file.lastModified()] = why.lineSequence().first()
+        NeedsJava.say("the Kotlin compiler plugin ${file.name}: ${why.lineSequence().first()}")
         // What code is analysed with has changed, and what is said of its build.
         GradleBuilds.changed()
     }

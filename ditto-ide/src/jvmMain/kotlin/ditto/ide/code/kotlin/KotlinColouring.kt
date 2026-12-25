@@ -187,6 +187,11 @@ object KotlinColouring {
         }
     }
 
+    /** Frees all that is held, for a program that asks no more here. */
+    internal fun release() {
+        executor.execute(::releaseAll)
+    }
+
     /** Frees the compiler's environments and what was kept of their analyses. On the analysis thread. */
     private fun releaseAll() {
         kept.clear()
@@ -1581,7 +1586,7 @@ object KotlinColouring {
         freeLeft()
         lastMillis = (System.nanoTime() - started) / 1_000_000
         // Read here, off the interface's thread, with the rest of the analysis, so drawing only draws.
-        val hints = (runCatching { KotlinParameterHints.of(resolved) }.getOrDefault(emptyList()) + runCatching { KotlinParameterHints.types(resolved) }.getOrDefault(emptyList())).sortedBy { it.offset }
+        val hints = (KotlinParameterHints.of(resolved) + KotlinParameterHints.types(resolved)).sortedBy { it.offset }
         // In the analysis, which a closing IDE may not wait past. Not while its build's model is awaited: what is kept is an
         // analysis with the build's libraries.
         if (!waits) runCatching {

@@ -88,7 +88,7 @@ interface DocumentAnalysis {
     val extractFunction: (() -> Unit)? get() = null
     val inline: (() -> Unit)? get() = null
 
-    /** Offers completion, as Ctrl+Space asks. */
+    /** Offers completion, as Ctrl+Shift+Space asks. */
     val complete: (() -> Unit)? get() = null
 
     /** Lists the actions at the caret (Alt+Enter). */

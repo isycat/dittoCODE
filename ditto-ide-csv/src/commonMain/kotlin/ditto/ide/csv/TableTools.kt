@@ -69,9 +69,8 @@ internal fun BoxScope.TableTools(state: TableState, work: CoroutineScope, backTo
     ) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             state.sort.firstOrNull()?.let { first ->
-                val names = state.sort.map { state.columnName(it.column) }
                 TableChip(
-                    names.drop(1).fold(names.first()) { said, name -> "{columns}, then {column}".loc("columns" to said, "column" to name) },
+                    state.sortSaid(),
                     if (first.descending) DittoIcons.ArrowDownward else DittoIcons.ArrowUpward,
                 ) { state.sort = emptyList() }
             }
@@ -98,6 +97,7 @@ internal fun BoxScope.TableTools(state: TableState, work: CoroutineScope, backTo
                 Rule()
                 Tool(DittoIcons.Search, "Find and replace in the cells".loc, listOf("Ctrl", "F"), on = state.findShown) { state.showFind(!state.findShown); if (!state.findShown) backToTable() }
                 Tool(PartIcons.Filter, "Filter the rows by their columns' values".loc, on = state.filtering) { state.filtering = !state.filtering; if (!state.filtering) backToTable() }
+                Tool(PartIcons.Save, "Apply the sort and filters to the file".loc, enabled = state.appliable) { state.askApply() }
                 Rule()
                 Tool(PartIcons.HeaderRow, "First row names the columns".loc, on = state.header) { state.header = !state.header }
             }
@@ -143,6 +143,12 @@ private fun Selected(state: TableState) = Chip {
         }
         Text(text, Modifier.padding(start = 6.dp), Ditto.type.caption, Ditto.colors.onSurfaceVariant)
     }
+}
+
+/** The columns the rows are sorted by, in words. */
+internal fun TableState.sortSaid(): String {
+    val names = sort.map { columnName(it.column) }
+    return names.drop(1).fold(names.first()) { said, name -> "{columns}, then {column}".loc("columns" to said, "column" to name) }
 }
 
 /** The table's part of the status line: how many rows show, and what is being worked out. */

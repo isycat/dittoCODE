@@ -30,10 +30,6 @@ jobs:
                     # The browser's tests, in Chrome. Their bundles compile side by side in one process, more than its usual 3 GB.
                     # And the program's page (webApp), which no other job links.
                     - { os: ubuntu-latest, system: linux, part: browser, tasks: 'wasmJsBrowserTest :ditto-ide-program:webApp -Pkotlin.daemon.jvmargs=-Xmx6g' }
-                    # The program as it ships, one file, its JVM part's class cache made by a first start here, then started;
-                    # and the rust-analyzer it ships, over a Cargo fixture.
-                    - { os: ubuntu-latest, system: linux, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
-                    - { os: windows-latest, system: windows, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
         uses: ./.github/workflows/check.yml
         permissions:
             contents: read
@@ -43,3 +39,38 @@ jobs:
             part: ${{ matrix.part }}
             tasks: ${{ inputs.tasks || matrix.tasks }}
             only: ${{ inputs.only || '' }}
+
+    # The Kotlin analysis the program carries, compiled natively.
+    analysis:
+        if: ${{ inputs.only == '' || endsWith(inputs.only, ' package') || endsWith(inputs.only, ' analysis') }}
+        uses: ./.github/workflows/analysis.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            systems: '[{ "os": "ubuntu-latest", "system": "linux" }, { "os": "windows-latest", "system": "windows" }]'
+
+    program:
+        name: ${{ matrix.system }} ${{ matrix.part }}
+        needs: analysis
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    # The program as it ships, one file, its JVM part's class cache made by a first start here, then started;
+                    # and the rust-analyzer it ships, over a Cargo fixture.
+                    - { os: ubuntu-latest, system: linux, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
+                    - { os: windows-latest, system: windows, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
+                    # The native analysis asked as the program asks it, and Java where it can't answer.
+                    - { os: ubuntu-latest, system: linux, part: analysis, tasks: ':ditto-ide:linuxX64Test --tests *AnalysisLibraryTest* -Pkotlin.native.disableCompilerDaemon=true --max-workers=2' }
+                    - { os: windows-latest, system: windows, part: analysis, tasks: ':ditto-ide:mingwX64Test --tests *AnalysisLibraryTest* -Pkotlin.native.disableCompilerDaemon=true --max-workers=2' }
+        uses: ./.github/workflows/check.yml
+        permissions:
+            contents: read
+        with:
+            os: ${{ matrix.os }}
+            system: ${{ matrix.system }}
+            part: ${{ matrix.part }}
+            tasks: ${{ inputs.tasks || matrix.tasks }}
+            only: ${{ inputs.only || '' }}
+            analysis: true

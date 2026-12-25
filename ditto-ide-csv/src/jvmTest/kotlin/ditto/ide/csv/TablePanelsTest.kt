@@ -72,6 +72,63 @@ class TablePanelsTest {
     }
 
     @Test
+    fun theTableStartsClearOfTheSwitchAndEndsClearOfItsTools() {
+        LanguageModule.install(listOf(CsvModule))
+        val file = directory.resolve("long.csv")
+        Files.writeString(file, trees + "Hazel,5,20,loam,2010-01-01\n".repeat(200))
+        val document = assertNotNull(documents.openFile(file.filePath))
+        val table = assertNotNull(CsvModule.table(document))
+        CodeScene(document.editor, width = 1100, height = 700) { CodeDocumentPanel(documents, document) }.use { scene ->
+            fun shown(name: String): Bitmap = scene.settled().let { image ->
+                System.getProperty("ditto.ide.captures")?.let { scene.save(image, Path.of(it).resolve("table-room-$name.png")) }
+                Bitmap.makeFromImage(image)
+            }
+            fun Bitmap.empty(xs: IntRange, ys: IntRange) = ys.all { y -> xs.all { x -> getColor(x, y) == getColor(xs.first, y) } }
+            val top = shown("top")
+            assertTrue(top.empty(0..700, 0..58), "nothing lies beside the switch")
+            assertTrue(!top.empty(70..700, 60..107), "the header stands under it")
+            // A press on a cell finds it under the room.
+            scene.click(90f, 60f + 48f + 32f * 1.5f)
+            scene.settled().close()
+            assertEquals(1, table.caret.row)
+            // Scrolled, the header stays at the top, and under the last row there is room for the tools.
+            scene.wheel(10_000f, 500f, 400f)
+            val end = shown("end")
+            assertTrue(!end.empty(70..700, 0..47), "the header stays at the top")
+            assertTrue(end.empty(0..360, 700 - 24 - 70..700 - 24 - 14), "the last row is clear of the tools")
+            onUi { table.select(Cell(0, 0)) }
+            val back = shown("back")
+            assertTrue(back.empty(0..700, 0..58), "at the first row the room shows again")
+        }
+    }
+
+    @Test
+    fun everyColumnsNameScrollsSidewaysClearOfTheSwitch() {
+        LanguageModule.install(listOf(CsvModule))
+        // One wider than the view, and one that fits it with its last column under the switch.
+        for ((name, count) in listOf("wide" to 14, "fitting" to 7)) {
+            val file = directory.resolve("$name.csv")
+            Files.writeString(file, (1..count).joinToString(",") { "column$it" } + "\n" + ((1..count).joinToString(",") { "value$it" } + "\n").repeat(100))
+            val document = assertNotNull(documents.openFile(file.filePath))
+            val table = assertNotNull(CsvModule.table(document))
+            CodeScene(document.editor, width = 1100, height = 700) { CodeDocumentPanel(documents, document) }.use { scene ->
+                scene.settled().close()
+                scene.wheel(10f, 500f, 400f)
+                scene.settled().close()
+                assertEquals(0f, table.headTop, "$name: the header stands at the top")
+                onUi { table.scrollX = 100_000f; table.select(Cell(60, 0)); table.select(Cell(60, count - 1)) }
+                val image = scene.settled()
+                System.getProperty("ditto.ide.captures")?.let { scene.save(image, Path.of(it).resolve("table-side-$name.png")) }
+                assertTrue(table.scrollX > 0f && table.scrollX < 5000f, "$name: it scrolls sideways, to ${table.scrollX}")
+                // The last name ends before the switch begins.
+                val map = Bitmap.makeFromImage(image)
+                val lastInk = (0 until 945).last { x -> (16..32).any { y -> map.getColor(x, y) and 0xFF > 0xC0 } }
+                assertTrue(lastInk < 936, "$name: the last name ends at $lastInk")
+            }
+        }
+    }
+
+    @Test
     fun neitherFindNorTheFiltersMoveTheTable() = shown { table, scene ->
         val before = left(scene.settled(), 650)
         scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)
@@ -140,7 +197,7 @@ class TablePanelsTest {
         press(1072f, 28f)
         assertTrue(!table.filtering, "close")
         filter()
-        press(607f, 641f)
+        press(588f, 641f)
         assertTrue(!table.filtering, "the filters' tool")
         scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)
         scene.settled().close()
@@ -164,6 +221,48 @@ class TablePanelsTest {
         scene.renderUntil("replaced") { table.editor.text.split("marl").size == 4 }
         scene.key(KeyEvent.VK_ESCAPE)
         assertTrue(!table.findShown)
+    }
+
+    @Test
+    fun theViewIsWrittenToTheFileOnceTheQuestionIsAnsweredYes() = shown(2f) { table, scene ->
+        onUi {
+            table.sort = listOf(TableSort(1, descending = false))
+            table.filters[3] = "clay"
+        }
+        scene.renderUntil("sorted and filtered") { table.rowCount == 3 && !table.working }
+        onUi { table.askApply() }
+        scene.settled().close()
+        CodeScene.captures?.let { scene.save(scene.settled(), it.resolve("table-apply.png")) }
+        scene.key(KeyEvent.VK_ESCAPE)
+        scene.renderUntil("put away") { !table.asksApply }
+        assertEquals(trees, table.editor.text, "no is no change")
+        onUi { table.askApply() }
+        scene.settled().close()
+        scene.key(KeyEvent.VK_ENTER)
+        val written = "tree,height,girth,ground,planted\nAlder,15,95,clay,1976-01-30\nOak,21.5,310,clay,1911-03-02\nElm,24,205,clay,1932-10-01\n"
+        scene.renderUntil("written") { table.editor.text == written }
+        assertTrue(table.sort.isEmpty() && !table.holdsBack, "the view shows the file")
+        // The table has the keyboard again, so its undo takes the whole write back.
+        scene.settled().close()
+        scene.key(KeyEvent.VK_RIGHT)
+        assertEquals(1, table.caret.column, "the table has the keyboard")
+        scene.key(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK)
+        scene.renderUntil("undone") { table.editor.text == trees }
+        assertEquals("clay", table.filters[3])
+    }
+
+    @Test
+    fun aRowEditedSinceItWasFilteredIsWrittenAsItStillShows() = shown { table, scene ->
+        onUi { table.filters[3] = "clay" }
+        scene.renderUntil("filtered") { table.rowCount == 3 && !table.working }
+        onUi { table.setValues(mapOf(Cell(0, 3) to "marl"), "Edit cell") }
+        scene.settled().close()
+        assertEquals(3, table.rowCount)
+        onUi { table.askApply() }
+        scene.settled().close()
+        scene.key(KeyEvent.VK_ENTER)
+        scene.renderUntil("written") { !table.editor.text.contains("Ash") }
+        assertEquals("tree,height,girth,ground,planted\nOak,21.5,310,marl,1911-03-02\nElm,24,205,clay,1932-10-01\nAlder,15,95,clay,1976-01-30\n", table.editor.text)
     }
 
     @Test

@@ -86,7 +86,7 @@ class Notebook(internal val editor: CodeEditor) : AutoCloseable {
         if (started && blockAtCaret() != null) assisted().completion.typed(text)
     }
 
-    /** Offers completion in the caret's block, as Ctrl+Space asks. */
+    /** Offers completion in the caret's block, as Ctrl+Shift+Space asks. */
     internal fun complete() {
         if (blockAtCaret() != null) assisted().completion.offer(asked = true)
     }

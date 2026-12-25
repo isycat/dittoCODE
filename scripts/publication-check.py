@@ -10,7 +10,7 @@
                                           at one version, and every artifact it redirects to or depends on at that version
                                           is promised too
   keeps    <manifest> <stage-dir> <repo> <allowed>
-                                          nothing the last releases offered is gone: no capability (test fixtures), file kind
+                                          nothing the release before it offered is gone: no capability (test fixtures), file kind
                                           (sources) or target, unless <allowed> names it with its reason: "artifact feature"
                                           for a loss on purpose, "artifact feature moved-to other" for what now is the other
                                           artifact (which must be staged and, for a file, hold every class the old one held)
@@ -22,7 +22,7 @@
   remote   <manifest> <stage-dir> <repo>  the repository serves every artifact at the version, byte for byte as staged
 
 A -SNAPSHOT version is published over itself: `stage` gives its files the plain -SNAPSHOT names the repository keeps them
-under, `absent` lets them be there, and the rest is checked the same. `keeps` compares with releases only.
+under, `absent` lets them be there, and the rest is checked the same, but for `keeps`, which is for releases.
 
   snapshot <gradle.properties> <repo>     prints the version a commit's snapshot has, from the file's `version=`; fails
                                           where that version is already released
@@ -32,7 +32,7 @@ The manifest is written by `./gradlew publicationManifest` (group:artifact:versi
 `./gradlew publishAllPublicationsToStageRepository`: nothing is uploaded before `expected` and `stage` have passed.
 Any failure exits 1 with every problem listed. Standard library only.
 """
-import hashlib, json, os, re, sys, time, urllib.error, urllib.request, zipfile
+import hashlib, json, os, re, sys, threading, time, urllib.error, urllib.request, zipfile
 
 ARCHIVES = (".jar", ".klib", ".aar", ".zip")
 
@@ -83,11 +83,19 @@ def directory(coord):
     return f"{group.replace('.', '/')}/{artifact}/{version}"
 
 
+def request(url, token, **more):
+    """A request that names this script (the host jars are served from turns urllib's own name away with 403). The token
+    is the repository's alone: it does not go along where the repository redirects a file to."""
+    req = urllib.request.Request(url, **more)
+    req.add_header("User-Agent", "publication-check")
+    if token:
+        req.add_unredirected_header("Authorization", "Bearer " + token)
+    return req
+
+
 def fetch(url, token, tries=1):
     for attempt in range(tries):
-        req = urllib.request.Request(url)
-        if token:
-            req.add_header("Authorization", "Bearer " + token)
+        req = request(url, token)
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.status, r.read()
@@ -100,6 +108,25 @@ def fetch(url, token, tries=1):
         if attempt + 1 < tries:
             time.sleep(10)
     return status, b""
+
+
+def once(function):
+    """function with each answer kept: called once for an argument, also when several threads ask at the same time."""
+    from concurrent.futures import Future
+    answers, lock = {}, threading.Lock()
+
+    def answer(key):
+        with lock:
+            first = key not in answers
+            future = answers.setdefault(key, Future())
+        if first:
+            try:
+                future.set_result(function(key))
+            except BaseException as e:
+                future.set_exception(e)
+        return future.result()
+
+    return answer
 
 
 def absent(manifest, stage_dir, repo):
@@ -279,9 +306,6 @@ def stage(manifest, stage_dir, off_mac_file=None):
     finish(sorted(set(problems)), f"stage: {len(coords)} artifacts staged whole, {count} files named by their metadata all present")
 
 
-RELEASES_COMPARED = 4
-
-
 def version_key(v):
     return tuple(int(p) if p.isdigit() else -1 for p in re.split(r"[.\-]", v))
 
@@ -338,6 +362,8 @@ def moved_checks(artifact, gone, old, target, staged, version, stage_dir, path, 
 
 
 def keeps(manifest, stage_dir, repo, allowed_file):
+    if all(split(c)[2].endswith(SNAPSHOT) for c in read_manifest(manifest)):
+        return finish([], "keeps: not compared, a SNAPSHOT")
     token = os.environ.get("ISYCAT_REPO_MASTER_TOKEN", "")
     allowed, moved = set(), {}
     for line in open(allowed_file, encoding="utf-8"):
@@ -349,13 +375,14 @@ def keeps(manifest, stage_dir, repo, allowed_file):
         elif line:
             sys.exit(f"{allowed_file}: not 'artifact feature' or 'artifact feature moved-to other': {' '.join(line)}")
     staged = {split(c)[1] for c in read_manifest(manifest)}
+    get = once(lambda url: fetch(url, token, 3))  # an artifact is read for itself and for the one that redirects to it
     def one(coord):
         problems = []
         group, artifact, version = split(coord)
         path = f"{group.replace('.', '/')}"
         def read(url):
             """The file's bytes, or None where there is none. Any other answer leaves the question open: a failure."""
-            status, body = fetch(url, token, 3)
+            status, body = get(url)
             if status == 404:
                 return None
             if status != 200:
@@ -373,7 +400,7 @@ def keeps(manifest, stage_dir, repo, allowed_file):
             d = os.path.join(stage_dir, path, art, version)
             return os.listdir(d) if os.path.isdir(d) else []
         ours = features(ours_load, staged_names, artifact, version)
-        for old in older[-RELEASES_COMPARED:]:
+        for old in older[-1:]:  # it was compared with the one before it in its turn
             def load(art, old=old):
                 text = read(f"{repo}/{path}/{art}/{old}/{art}-{old}.module")
                 return None if text is None else json.loads(text)
@@ -388,7 +415,7 @@ def keeps(manifest, stage_dir, repo, allowed_file):
         return problems
 
     problems = [p for found in each(one, read_manifest(manifest)) for p in found]
-    finish(sorted(set(problems)), f"keeps: nothing the last {RELEASES_COMPARED} releases offered is lost, but what {allowed_file} allows")
+    finish(sorted(set(problems)), f"keeps: nothing the release before it offered is lost, but what {allowed_file} allows")
 
 
 CHECKSUMS = {".md5": hashlib.md5, ".sha1": hashlib.sha1, ".sha256": hashlib.sha256, ".sha512": hashlib.sha512}
@@ -400,8 +427,7 @@ def put(url, body, token):
     failure of the network or the server (5xx, 429) is tried again, four times in all, as a busy router or registry
     answers so for a moment."""
     for attempt in range(4):
-        req = urllib.request.Request(url, data=body, method="PUT")
-        req.add_header("Authorization", "Bearer " + token)
+        req = request(url, token, data=body, method="PUT")
         req.add_header("Content-Type", "application/octet-stream")
         try:
             with urllib.request.urlopen(req, timeout=120) as r:

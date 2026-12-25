@@ -83,7 +83,7 @@ val desktopPackage = ditto.gradle.Packaging.TARGET_OS.let { os ->
 /**
  * The Java options dittoCODE's JVM runs with, the JVM program's and the one the native program starts for its
  * analysis alike: native access for its libraries; a heap of at most 2 GB, given back to the system seconds after
- * the work that filled it (ditto.ide.HeapRest, which takes over from G1's periodic collection, JEP 346), not kept at
+ * the work that filled it (ditto.ide.HeapRest, with G1's periodic collection, JEP 346), not kept at
  * its high mark. It starts at 1 GB, of which only what is written to is taken: from Java's own 1/64 of the memory, a
  * first Kotlin analysis spends seconds collecting and growing it. Object headers take 8 bytes, not 12 (JEP 519): a
  * Kotlin analysis is millions of small objects. The class cache is mapped at the address it was made for: moved to a
@@ -575,6 +575,14 @@ val nativeImage by tasks.registering(Sync::class) {
     // is refused: -Pditto.classCache=<ditto-ide.aot>.
     val classCache = if (across) providers.gradleProperty("ditto.classCache").orNull?.let { rootProject.file(it) } else null
     if (classCache != null) from(classCache) { into(appDirectory); rename { "ditto-ide.aot" } }
+    // Kotlin's analysis compiled natively (ditto-ide-kotlin-native), which then answers in Java's place, where a build is
+    // given it: -Pditto.ide.library=<file>. Without, Java answers.
+    providers.gradleProperty("ditto.ide.library").orNull?.let(rootProject::file)?.let { analysis ->
+        inputs.file(analysis).withPropertyName("analysisLibrary")
+        val named = if (windows) "ditto-analysis.dll" else if (mac) "libditto-analysis.dylib" else "libditto-analysis.so"
+        check(analysis.name == named) { "$analysis is not this system's $named" }
+        from(analysis) { into("$bundle$appDirectory") }
+    }
     into(layout.buildDirectory.dir("native-image"))
     // The JVM's class cache (ditto-ide.aot, ClassArchive) is refused where a jar's modified time differs from the one it
     // was made with, and a copy is written with the time it was copied at: the image's times are kept, to the nanosecond.

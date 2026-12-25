@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
@@ -58,12 +59,12 @@ class KotlinInlineUi(private val analyses: KotlinAnalyses, private val editor: C
         val revision = editor.revision
         return scope.launch {
             val offer = attempt("Working out what to inline") { analyses.inlineOffer(document.file.text, text, offset, documents.sourceDirectory?.text, documents.openKotlinTexts()) } ?: run {
-                editor.hint = "Cannot inline: the caret is not on a name of something that can be inlined"
+                documents.tellAt(editor, "Cannot inline: the caret is not on a name of something that can be inlined", Tone.Failed)
                 return@launch
             }
             if (editor.revision != revision) return@launch
             offer.why?.let { why ->
-                editor.hint = "Cannot inline: ${why.removePrefix(CANNOT).replace('\n', ' ').replaceFirstChar { it.lowercase() }}"
+                documents.tellAt(editor, "Cannot inline: ${why.removePrefix(CANNOT).replace('\n', ' ').replaceFirstChar { it.lowercase() }}", Tone.Failed)
                 return@launch
             }
             if (offer.choices.isEmpty()) return@launch inline(offset, -1, text, revision, at, offer.marks.firstOrNull().orEmpty())
@@ -77,7 +78,7 @@ class KotlinInlineUi(private val analyses: KotlinAnalyses, private val editor: C
             val made = attempt("Inlining") { analyses.inline(document.file.text, text, offset, choice, documents.sourceDirectory?.text, documents.openKotlinTexts()) } ?: return@launch
             if (editor.revision != revision) return@launch
             made.why?.let { why ->
-                editor.hint = "Cannot inline: ${why.removePrefix(CANNOT).replace('\n', ' ').replaceFirstChar { it.lowercase() }}"
+                documents.tellAt(editor, "Cannot inline: ${why.removePrefix(CANNOT).replace('\n', ' ').replaceFirstChar { it.lowercase() }}", Tone.Failed)
                 return@launch
             }
             val conflict = made.conflict ?: return@launch apply(made, text)
@@ -96,7 +97,7 @@ class KotlinInlineUi(private val analyses: KotlinAnalyses, private val editor: C
         val skipped = ModuleChange.make(documents, document, made.title, files) { e ->
             listOf(Selection(if (first != null) e.buffer.placeOf(first) else e.primary.caret))
         }
-        if (skipped.isNotEmpty()) documents.log.warning("${made.title} left ${skipped.distinct().joinToString()} as they were, as they changed meanwhile")
+        if (skipped.isNotEmpty()) documents.tell("${made.title} left ${skipped.distinct().joinToString()} as they were, as they changed meanwhile", Tone.Warning, document)
         editor.reveal()
     }
 
@@ -105,7 +106,7 @@ class KotlinInlineUi(private val analyses: KotlinAnalyses, private val editor: C
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
-        documents.log.error("$what in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+        documents.tellFailed(what, document, failure)
         null
     }
 

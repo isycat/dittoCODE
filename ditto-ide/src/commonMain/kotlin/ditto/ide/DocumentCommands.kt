@@ -96,8 +96,9 @@ object DocumentCommands {
         ) { c -> c.fileStructure?.let { show -> { _: CodeDocument -> show() } } },
         DocumentCommand(
             CodeEditor.COMPLETE, "Complete", "Lists what the word at the caret can be completed to",
-            listOf(KeyChord(KeyCodes.SPACE, control = true)), writes = true,
-            macChords = listOf(KeyChord(KeyCodes.SPACE, macControl = true)),
+            // Ctrl+Space is the window's: quick search.
+            listOf(KeyChord(KeyCodes.SPACE, control = true, shift = true)), writes = true,
+            macChords = listOf(KeyChord(KeyCodes.SPACE, shift = true, macControl = true)),
         ) { c -> c.complete?.let { complete -> { _: CodeDocument -> complete() } } },
         DocumentCommand(
             CodeEditor.SHOW_INTENTIONS, "Show intentions", "Lists the fixes and changes for the code at the caret",
