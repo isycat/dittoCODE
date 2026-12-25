@@ -114,7 +114,7 @@ fun PartsBox(modifier: Modifier, content: @Composable () -> Unit) = Box(modifier
 @Composable
 internal fun QueryField(query: FindQuery, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, working: Boolean, modifier: Modifier = Modifier) {
     // Made anew each time it is opened, so it holds what is looked for now, all of it selected, wherever the keyboard was.
-    // And as it is emptied: the shared field's cross leaves its text standing while it is typed in (compose-lib 1.0.2-SNAPSHOT of 24 December).
+    // And as it is emptied: the shared field's cross takes the keyboard, and it is lost as the cross goes (compose-lib 1.0.2).
     var emptied by remember { mutableStateOf(0) }
     key(opened, emptied) {
         SearchField(
