@@ -1,8 +1,0 @@
-{
-  "reflection": [
-    {
-      "type": "com.pinterest.ktlint.rule.engine.core.api.LoggerFactory",
-      "methods": [ { "name": "<init>", "parameterTypes": [] } ]
-    }
-  ]
-}
