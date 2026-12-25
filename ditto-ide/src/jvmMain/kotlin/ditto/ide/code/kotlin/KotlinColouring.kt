@@ -187,6 +187,11 @@ object KotlinColouring {
         }
     }
 
+    /** Frees all that is held, for a program that asks no more here. */
+    internal fun release() {
+        executor.execute(::releaseAll)
+    }
+
     /** Frees the compiler's environments and what was kept of their analyses. On the analysis thread. */
     private fun releaseAll() {
         kept.clear()

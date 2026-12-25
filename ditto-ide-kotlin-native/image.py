@@ -1,9 +1,10 @@
 """Compiles ditto-ide's Kotlin analysis with the Kotlin compiler to a native program, for the system this runs on:
 build/program/analysis. 10 GB of free memory and that system's C compiler.
 
-    ./gradlew :ditto-ide-kotlin-native:imageClassPath && ./gradlew --stop && python3 ditto-ide-kotlin-native/image.py [quick | instrument]
+    ./gradlew :ditto-ide-kotlin-native:imageClassPath && ./gradlew --stop && python3 ditto-ide-kotlin-native/image.py [library] [quick | instrument]
 
-With `quick`, in half the time, slower code, to look at answers alone. With `instrument`, the program writes a profile as it ends (-XX:ProfilesDumpFile=<file>); build/profile/*.iprof are
+With `library`, the library dittoCODE carries instead (build/program/libditto-analysis.so), whose functions are
+image/ditto/ide/image/AnalysisLibrary.java's. With `quick`, in half the time, slower code, to look at answers alone. With `instrument`, the program writes a profile as it ends (-XX:ProfilesDumpFile=<file>); build/profile/*.iprof are
 what the next image is made with.
 """
 import json
@@ -21,7 +22,7 @@ from graalvm import graalvm
 
 image, work, out = here / "image", here / "build/image/work", here / "build/program"
 MAIN = "ditto.ide.trial.MainKt"
-quick, instrument = "quick" in sys.argv[1:], "instrument" in sys.argv[1:]
+quick, instrument, library = (word in sys.argv[1:] for word in ("quick", "instrument", "library"))
 graal, windows = graalvm(), platform.system() == "Windows"
 
 
@@ -66,11 +67,17 @@ for profile in profiles:
     (work / profile.name).write_text(json.dumps(recorded, separators=(",", ":")))
 if profiles:
     kind.append(f"--pgo={','.join(str(work / profile.name) for profile in profiles)}")
-name = "analysis-instrumented" if instrument else "analysis"
+name = "ditto-analysis" if library else "analysis"
+if instrument:
+    name += "-instrumented"
 # From a file: native-image is a .cmd on Windows, whose command line has no room for the class path.
-(work / "options").write_text("\n".join('"' + str(option).replace("\\", "\\\\") + '"' for option in (*options, *kind, MAIN, "-o", name)))
+(work / "options").write_text("\n".join('"' + str(option).replace("\\", "\\\\") + '"' for option in (*options, *kind, *(["--shared"] if library else [MAIN]), "-o", name)))
 run("native-image", f"@{work / 'options'}")
 out.mkdir(exist_ok=True)
-suffix = ".exe" if windows else ""
+suffix = (".dll" if windows else ".dylib" if platform.system() == "Darwin" else ".so") if library else ".exe" if windows else ""
+if library and not windows:
+    # As the system names a library; GraalVM names it as it is told.
+    (work / (name + suffix)).rename(work / f"lib{name}{suffix}")
+    name = f"lib{name}"
 shutil.copy2(work / (name + suffix), out / (name + suffix))
 print(out / (name + suffix), f"{(out / (name + suffix)).stat().st_size / 1e6:.1f} MB")

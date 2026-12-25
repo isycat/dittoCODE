@@ -314,6 +314,8 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
         environment("DITTO_IDE_TEST_JVM_CLASS_PATH", part.files.joinToString("\n"))
     }
     environment("DITTO_IDE_TEST_PREFERENCES", preferences.absolutePath)
+    // The analysis compiled natively (ditto-ide-kotlin-native), where a build has made it.
+    providers.gradleProperty("ditto.ide.library").orNull?.let(rootProject::file)?.let { inputs.file(it); environment("DITTO_IDE_TEST_LIBRARY", it.absolutePath) }
     environment("JAVA_HOME", project.extensions.getByType<JavaToolchainService>().launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }.get().metadata.installationPath.asFile.path)
 }
 
