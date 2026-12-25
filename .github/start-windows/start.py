@@ -42,11 +42,15 @@ def modules(p):
     return sorted(out)
 # A thread's context needs 16-byte alignment; its instruction pointer is at 0xF8, what is asked for at 0x30.
 raw = ctypes.create_string_buffer(1232 + 16); at = (ctypes.addressof(raw) + 15) & ~15
-def sample(t):
+stack = (ctypes.c_uint64 * 1024)()
+def sample(t, process, deep):
     if k.SuspendThread(t) == 0xFFFFFFFF: return None
     ctypes.c_uint32.from_address(at + 0x30).value = 0x100001
     ok = k.GetThreadContext(t, V(at)); ip = ctypes.c_uint64.from_address(at + 0xF8).value
-    k.ResumeThread(t); return ip if ok else None
+    n = ctypes.c_size_t(); held = None
+    if ok and deep:
+        k.ReadProcessMemory(process, V(ctypes.c_uint64.from_address(at + 0x98).value), stack, 8192, ctypes.byref(n)); held = stack[:n.value // 8]
+    k.ResumeThread(t); return (ip, held) if ok else None
 def symbols(exe):
     o = subprocess.run([r"C:\msys64\ucrt64\bin\nm.exe", "--defined-only", "-n", exe], capture_output=True, text=True, errors="replace").stdout
     got = [(int(m[1], 16), m[2]) for m in re.finditer(r"^([0-9a-f]+) [tT] (.*)$", o, re.M)]
@@ -56,7 +60,7 @@ def imagebase(exe):
 table = {}; base = {}
 def known(name, p):
     if name in table: return
-    s = ctypes.create_unicode_buffer(600); ps.GetModuleFileNameExW(p, None, s, 600); print(name, s.value); table[name] = symbols(s.value); base[name] = imagebase(s.value)
+    s = ctypes.create_unicode_buffer(600); ps.GetModuleFileNameExW(p, None, s, 600); print(name, s.value); dll = os.path.join(os.path.dirname(s.value), 'ditto-ide.dll'); table[name] = symbols(dll); base[name] = imagebase(dll)
 def once(name):
     home = os.path.abspath(f"home-{name}"); d = home + "/docs"
     if not os.path.exists(d):
@@ -77,8 +81,8 @@ def once(name):
     seen = []; done = threading.Event()
     def sampling():
         while not done.is_set():
-            ip = sample(ui); seen.append((time.perf_counter() - t0, ip)); time.sleep(.004)
-    s = threading.Thread(target=sampling); s.start(); h = None
+            ip = sample(ui, process, h is None); seen.append((time.perf_counter() - t0, ip)); time.sleep(.001 if h is None else .004)
+    h = None; s = threading.Thread(target=sampling); s.start()
     while h is None and time.perf_counter() - t0 < 60: h = window(pid); time.sleep(.005)
     shown = time.perf_counter() - t0; waits = []
     while h and time.perf_counter() - t0 < shown + 4:
@@ -87,11 +91,37 @@ def once(name):
     for x in (V(pi.p), V(pi.t), job, ui, process): k.CloseHandle(x)
     log.close(); first = re.search(r"composed (\d+) ms", open(home + "/log", errors="replace").read())
     return (dict(unpacker=began * 1000, window=shown * 1000, first=waits[0][1] * 1000, silent=sum(b for _, b in waits if b > .05) * 1000, longest=max(b for _, b in waits) * 1000, composed=int(first[1]) if first else -1), seen, m, shown, waits) if h else None
+def exports(path):
+    """Where each function a library offers begins, from its file."""
+    b = open(path, "rb").read(); i = lambda o, n=4: int.from_bytes(b[o:o + n], "little"); pe = i(60); first = pe + 24 + i(pe + 20, 2)
+    parts = [(i(o + 12), i(o + 8), i(o + 20)) for o in range(first, first + 40 * i(pe + 6, 2), 40)]
+    at = lambda a: next((a - v + f for v, z, f in parts if v <= a < v + z), 0); d = at(i(pe + 24 + 112))
+    if not d: return [], []
+    n, funcs, words, ords = i(d + 24), at(i(d + 28)), at(i(d + 32)), at(i(d + 36)); got = []
+    for q in range(n):
+        o = at(i(words + 4 * q)); got.append((i(funcs + 4 * i(ords + 2 * q, 2)), b[o:b.index(0, o)].decode()))
+    got.sort(); return [a for a, _ in got], [c for _, c in got]
+offered = {}
 def where(name, ip, m):
     i = bisect.bisect_right(m, (ip, 1 << 40, "")) - 1
     if i < 0 or ip >= m[i][0] + m[i][1]: return "made at run time", ""
-    if m[i][2] != "ditto-ide.exe": return m[i][2], ""
+    if m[i][2] != "ditto-ide.dll":
+        if m[i][2] not in offered:
+            try: offered[m[i][2]] = exports(r"C:\Windows\System32\\" + m[i][2])
+            except OSError: offered[m[i][2]] = [], []
+        a, b = offered[m[i][2]]; j = bisect.bisect_right(a, ip - m[i][0]) - 1; return m[i][2], b[j] if j >= 0 else ""
     a, b = table.get(name, ([], [])); j = bisect.bisect_right(a, ip - m[i][0] + base.get(name, 0)) - 1; return m[i][2], b[j][:110] if a and j >= 0 else ""
+plain = ("ntdll.dll", "win32u.dll", "kernel32.dll", "kernelbase.dll", "user32.dll", "gdi32.dll", "gdi32full.dll", "ucrtbase.dll", "msvcrt.dll", "made at run time")
+def callers(name, held, m):
+    """The libraries and functions the stack names, innermost first: of the plain system ones none, of the others the first four."""
+    out = []
+    for q in held or ():
+        if q < 1 << 16 or q >> 47: continue
+        a, b = where(name, q, m)
+        if a not in plain and (a, b) not in out: out.append((a, b))
+        if len(out) == 4: break
+    return out
+whose = collections.defaultdict(collections.Counter)
 got = collections.defaultdict(list); mods = collections.defaultdict(collections.Counter); funs = collections.defaultdict(collections.Counter); until = time.time() + minutes * 60; turn = 0
 while time.time() < until:
     for name in random.sample(names, len(names)):
@@ -102,7 +132,8 @@ while time.time() < until:
         for i, (t, ip) in enumerate(times[:-1]):
             if ip is None: continue
             part = "before" if t < r[3] else "silent" if any(a <= t < b for a, b in busy) else None
-            if part: ms = (times[i + 1][0] - t) * 1000; a, b = where(name, ip, r[2]); mods[name, part][a] += ms; funs[name, part][a, b] += ms
+            if part: ip, held = ip; ms = (times[i + 1][0] - t) * 1000; a, b = where(name, ip, r[2]); mods[name, part][a] += ms; funs[name, part][a, b] += ms
+            if part == 'before': c = callers(name, held, r[2]); whose[name][(a, b) if a not in plain else c[0] if c else ('', '')] += ms; [whose[name + ' holds'].update({x: ms}) for x in set(c)]
     turn += 1
 print("processor", percent, "%")
 for name in names: print(name, "kept beside it:", sorted({os.path.basename(x) for x in glob.glob(f"exe-{name}/**/*", recursive=True) if x.endswith((".png", ".ttf"))}))
@@ -113,3 +144,4 @@ for name in names:
 for part in ("before", "silent"):
     for name in names: print(f"\n{part} {name}, ms a start:", ", ".join(f"{a} {b / max(1, len(got[name])):.0f}" for a, b in mods[name, part].most_common(14)))
     for name in names: print(f"\n{part} {name}:", *(f"  {b / max(1, len(got[name])):.1f} {a[0]} {a[1]}" for a, b in funs[name, part].most_common(25)), sep="\n")
+for who in sorted(whose): print(f"\nwhose time before the window, {who}:", *(f"  {b / max(1, len(got[who.split()[0]])):.1f} {a[0]} {a[1]}" for a, b in whose[who].most_common(40)), sep="\n")
