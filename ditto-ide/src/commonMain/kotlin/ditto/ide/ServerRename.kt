@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.EditKind
 import ditto.ide.code.Place
@@ -30,7 +31,7 @@ class ServerRename(private val editor: CodeEditor, private val document: CodeDoc
         val file = document.file
         val server = access.running(file)
         if (server == null) {
-            documents.log.info("Nothing to rename at the caret: ${access.analysisName} of ${document.name} is not running")
+            documents.tell("Nothing to rename at the caret: ${access.analysisName} of ${document.name} is not running", Tone.Quiet)
             return null
         }
         val place = editor.buffer.placeOf(offset)
@@ -53,18 +54,18 @@ class ServerRename(private val editor: CodeEditor, private val document: CodeDoc
         // The server's edits are of the code as it was: the old name back here first, told to it before it is asked.
         rename.putBack()
         if (server == null) {
-            documents.log.warning("${rename.oldName} was not renamed: ${access.analysisName} of ${document.name} is not running")
+            documents.tell("${rename.oldName} was not renamed: ${access.analysisName} of ${document.name} is not running", Tone.Failed)
             return null
         }
         val revision = editor.revision
         return scope.launch {
             val changes = server.rename(file, rename.at, rename.newName)
             if (changes.why != null) {
-                documents.log.warning("${rename.oldName} was not renamed: ${changes.why}")
+                documents.tell("${rename.oldName} was not renamed: ${changes.why}", Tone.Failed)
                 return@launch
             }
             if (editor.revision != revision) {
-                documents.log.warning("${rename.oldName} was not renamed: ${document.name} changed meanwhile")
+                documents.tell("${rename.oldName} was not renamed: ${document.name} changed meanwhile", Tone.Failed)
                 return@launch
             }
             // Each open document's history as it was before its first edit, its edits then folded into one step.
@@ -96,8 +97,8 @@ class ServerRename(private val editor: CodeEditor, private val document: CodeDoc
             // One step in every file it changed, undone from any of them (docs/ux-standards.md U8).
             SharedStep.tie(rename.step, histories, loose, documents.log::info)
             val changed = (histories.map { it.document } + loose.map { it.first }).distinct().size
-            documents.log.info("Renamed ${rename.oldName} to ${rename.newName} in $changed file${if (changed == 1) "" else "s"}")
-            if (failed.isNotEmpty()) documents.log.warning("Some of the rename of ${rename.oldName} was not done, as their files could not be changed: ${failed.joinToString()}")
+            documents.tellRenamed(rename.oldName, rename.newName, changed, whole = failed.isEmpty())
+            if (failed.isNotEmpty()) documents.tell("Some of the rename of ${rename.oldName} was not done, as their files could not be changed: ${failed.joinToString()}", Tone.Warning)
         }
     }
 

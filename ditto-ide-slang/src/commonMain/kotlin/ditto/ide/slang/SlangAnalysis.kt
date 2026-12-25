@@ -1,5 +1,7 @@
 package ditto.ide.slang
 
+import ditto.ide.tell
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
@@ -77,7 +79,7 @@ internal class SlangDocumentAnalysis(
                     }
                 }
                 val why = server.ended()
-                if (why != said) documents.log.warning("Slang checks of ${document.name} are off: $why")
+                if (why != said) documents.tell("Slang checks of ${document.name} are off: $why", Tone.Failed)
                 said = why
                 delay(Slangd.RETRY_MILLIS)
             }

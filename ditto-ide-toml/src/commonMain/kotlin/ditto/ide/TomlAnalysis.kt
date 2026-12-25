@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.key.KeyEvent
@@ -60,17 +61,17 @@ internal class TomlAnalysis(
         read.definitionAt(offset)?.let { documents.jumpTo(editor, it.start) }
     }
 
-    /** Lists the references to the catalog's alias at a place; a hint says where there are none. */
+    /** Lists the references to the catalog's alias at a place; the person is told where there are none. */
     override val findUsages: ((Place, Boolean) -> Unit)? get() = if (!catalog) null else { place, _ ->
         val (read, offset) = catalogAt(place)
         val found = read.aliasAt(offset)
-        if (found == null) editor.hint = "Nothing here to find the usages of" else {
+        if (found == null) documents.tellAt(editor, "Nothing here to find the usages of", Tone.Quiet) else {
             val (section, alias) = found
             val key = read.aliases(section)[alias]
             val file = document.file
             val ranges = listOfNotNull(key?.let { it.start until it.end }) + read.usages(section, alias).map { it.start + 1 until it.end - 1 }
             val uses = Usages(alias, mapOf(file to ranges), mapOf(file to setOfNotNull(key?.start)), mapOf(file to editor.text))
-            if (!documents.usages.show(uses)) editor.hint = "No usages of $alias found in this catalog"
+            if (!documents.usages.show(uses)) documents.tellAt(editor, "No usages of $alias found in this catalog", Tone.Quiet)
         }
     }
 
