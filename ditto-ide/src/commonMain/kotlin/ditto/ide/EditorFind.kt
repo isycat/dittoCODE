@@ -34,6 +34,24 @@ import ditto.ide.code.Place
 import ditto.ide.code.Selection
 
 /**
+ * What Find reads where a view shows the text other than as written (Markdown Live): the words as they show, each match
+ * given as the range of the source it stands on.
+ */
+interface FindShown {
+    /**
+     * The matches, as ranges of the source in its order; [put] gives what replaces one, or null where it is left as
+     * written.
+     */
+    class Matches(val found: CodeFind.Found, val put: (match: Int, replacement: String) -> String?)
+
+    /** Where [query] matches the words shown of [source]; called off the interface's thread. */
+    fun search(source: String, query: FindQuery): Matches
+
+    /** The words shown for [from] to [to] of [source], to look for where they are selected; null for none on one line. */
+    fun words(source: String, from: Int, to: Int): String?
+}
+
+/**
  * Find and replace in one editor, with the keys of IntelliJ's find bar: Ctrl+F finds, Ctrl+R replaces too, the text selected
  * on one line as what to look for; each match shows as it is typed, the next one from where the search began selected;
  * Enter and F3 go to the next, Shift with them to the one before; Alt+C, Alt+W and Alt+X turn on matching case, whole
@@ -55,6 +73,12 @@ class FindState(private val editor: CodeEditor) {
         private set
     private var searchedAt = -1L
 
+    /** What is searched in place of the source while a view that shows other words than it is up; null for the source. */
+    var shown: FindShown? by mutableStateOf(null)
+
+    private var put: (Int, String) -> String? = { _, _ -> null }
+    private var searched: FindQuery? = null
+
     /** Where the search began: a new query selects the first match from here, as the query is typed. */
     private var from = 0
 
@@ -71,7 +95,10 @@ class FindState(private val editor: CodeEditor) {
     /** Opens the panel (with the replace field where [replace]), what is selected on one line as what to look for. */
     fun open(replace: Boolean) {
         val selection = editor.primary
-        if (!selection.empty && selection.start.line == selection.end.line) query = query.copy(text = editor.selected(selection))
+        if (!selection.empty && selection.start.line == selection.end.line) {
+            val words = shown?.words(editor.text, editor.buffer.offsetOf(selection.start), editor.buffer.offsetOf(selection.end))
+            query = query.copy(text = words ?: editor.selected(selection))
+        }
         from = editor.buffer.offsetOf(selection.start)
         replacing = replace
         visible = true
@@ -81,6 +108,7 @@ class FindState(private val editor: CodeEditor) {
     /** Closes the panel; its matches go with it. */
     fun close() {
         visible = false
+        searched = null
         editor.showFound(null)
     }
 
@@ -93,19 +121,34 @@ class FindState(private val editor: CodeEditor) {
     fun toggleWords() = change(query.copy(words = !query.words))
     fun toggleRegex() = change(query.copy(regex = !query.regex))
 
+    /** Where [query] matches [text]: in the words [shown] shows of it, where a view does. */
+    private fun matches(shown: FindShown?, text: String, query: FindQuery): FindShown.Matches {
+        if (shown != null) return shown.search(text, query)
+        val found = CodeFind.search(text, query)
+        return FindShown.Matches(found) { i, replacement -> CodeFind.replacement(text, query, found.starts[i], found.ends[i], replacement) }
+    }
+
+    private fun take(matches: FindShown.Matches) {
+        found = matches.found
+        put = matches.put
+        searchedAt = editor.revision
+    }
+
     /**
      * Searches the text as it stands for [query], off the interface's thread, and shows what it finds; where the query
      * changed, the first match from where the search began is selected.
      */
-    suspend fun search(newQuery: Boolean) {
+    suspend fun search(newQuery: Boolean = query != searched) {
         val text = editor.text
         val revision = editor.revision
         val query = query
-        val result = withContext(Dispatchers.Default) { CodeFind.search(text, query) }
+        val shown = shown
+        val matches = withContext(Dispatchers.Default) { matches(shown, text, query) }
         // Typed meanwhile: the next search shows what this one would have.
-        if (editor.revision != revision || query != this.query || !visible) return
-        found = result
-        searchedAt = revision
+        if (editor.revision != revision || query != this.query || shown !== this.shown || !visible) return
+        searched = query
+        take(matches)
+        val result = matches.found
         val selection = editor.primary
         val selected = result.indexOf(editor.buffer.offsetOf(selection.start), editor.buffer.offsetOf(selection.end))
         current = when {
@@ -157,16 +200,15 @@ class FindState(private val editor: CodeEditor) {
             step(forward = true)
             return
         }
-        val text = editor.text
-        val put = CodeFind.replacement(text, query, found.starts[on], found.ends[on], replacement)
+        // One left as written is passed over.
+        val put = put(on, replacement) ?: return step(forward = true)
         val at = editor.buffer.placeOf(found.starts[on])
         val after = editor.buffer.placeOf(found.ends[on])
         editor.change(EditKind.REPLACE, listOf(CodeEditor.Replacement(at, after, put)), listOf(Selection(at)))
         // The search goes on from just past what was put.
         from = start + put.length
-        val again = CodeFind.search(editor.text, query)
-        found = again
-        searchedAt = editor.revision
+        take(matches(shown, editor.text, query))
+        val again = found
         if (again.size == 0) {
             current = -1
             show()
@@ -178,23 +220,21 @@ class FindState(private val editor: CodeEditor) {
     /** Replaces every match, as one step to undo; the carets stay where they were among the text. */
     fun replaceAll() {
         if (!fresh || found.size == 0 || editor.readOnly) return
-        val text = editor.text
-        val replacements = (0 until found.size).map { i ->
-            CodeEditor.Replacement(editor.buffer.placeOf(found.starts[i]), editor.buffer.placeOf(found.ends[i]), CodeFind.replacement(text, query, found.starts[i], found.ends[i], replacement))
-        }
+        val matched = found
+        val replacements = ArrayList<CodeEditor.Replacement>(matched.size)
         val caret = editor.buffer.offsetOf(editor.primary.caret)
         // The caret moves with the text replaced before it.
         var shift = 0
-        for (i in 0 until found.size) {
-            if (found.ends[i] > caret) break
-            shift += replacements[i].text.length - (found.ends[i] - found.starts[i])
+        for (i in 0 until matched.size) {
+            val text = put(i, replacement) ?: continue
+            replacements += CodeEditor.Replacement(editor.buffer.placeOf(matched.starts[i]), editor.buffer.placeOf(matched.ends[i]), text)
+            if (matched.ends[i] <= caret) shift += text.length - (matched.ends[i] - matched.starts[i])
         }
-        val count = found.size
+        if (replacements.isEmpty()) return
         val newCaret = caret + shift
-        editor.change(EditKind.REPLACE, replacements, listOf(Selection(Place.START)), title = "Replace all ({count})".loc("count" to count))
+        editor.change(EditKind.REPLACE, replacements, listOf(Selection(Place.START)), title = "Replace all ({count})".loc("count" to replacements.size))
         editor.selectOne(editor.buffer.placeOf(newCaret.coerceIn(0, editor.buffer.offsetOf(editor.buffer.end))))
-        found = CodeFind.search(editor.text, query)
-        searchedAt = editor.revision
+        take(matches(shown, editor.text, query))
         current = -1
         show()
     }
@@ -291,11 +331,7 @@ fun BoxScope.EditorFindPanel(state: FindState, editor: CodeEditor, backToEditor:
     if (!state.visible) return
     // Searched again as the query or the text changes; a new query moves the selection to its first match.
     LaunchedEffect(state) {
-        var last: FindQuery? = null
-        snapshotFlow { state.query to editor.revision }.collect { (query, _) ->
-            state.search(newQuery = query != last)
-            last = query
-        }
+        snapshotFlow { Triple(state.query, editor.revision, state.shown) }.collect { state.search() }
     }
     val found = state.found
     val count = when {

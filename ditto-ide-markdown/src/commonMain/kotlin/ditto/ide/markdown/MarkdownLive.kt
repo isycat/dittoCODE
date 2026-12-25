@@ -129,6 +129,8 @@ fun MarkdownLive(
     overlay: @Composable (ditto.ide.code.CodeLayoutInfo) -> Unit = {},
     /** What runs its code blocks and keeps what they did, where they can run. */
     cells: Notebook? = null,
+    /** The document's Find, which here searches the words as they show ([LiveFind]); its panel is the caller's to draw. */
+    find: ditto.ide.FindState? = null,
 ) {
     val look = remember(theme) { MarkdownLook.of(theme) }
     val state = remember(editor) { LiveState(editor) }
@@ -175,9 +177,18 @@ fun MarkdownLive(
             }
         }
     }
+    if (find != null) DisposableEffect(find) {
+        val words = LiveFind()
+        find.shown = words
+        onDispose { if (find.shown === words) find.shown = null }
+    }
     // Scroll the primary caret into view after the next layout.
     LaunchedEffect(editor) {
+        var first = true
         snapshotFlow { editor.reveals }.collect {
+            // Asked to show the caret since: one put away (Escape) comes back, with the markup round a match Find selected.
+            if (!first) state.away = false
+            first = false
             withFrameNanos { }
             state.reveal()
         }
@@ -247,7 +258,12 @@ fun MarkdownLive(
             }
             .focusable()
             .windowPlace(state.windowPlace)
-            .onKeyEvent { event -> state.ctrlKey(event); state.awayKey(event) || CodeKeys.handle(editor, event, state, onTyped, null, host = onKey) }
+            .onKeyEvent { event ->
+                state.ctrlKey(event)
+                // Escape closes Find before it puts the caret away; Find's own keys come after the host's.
+                find?.escapeKey(event) == true || state.awayKey(event) ||
+                    CodeKeys.handle(editor, event, state, onTyped, null, host = { onKey(it) || find?.editorKey(it) == true })
+            }
             .pointerHoverIcon(state.pointerIcon)
             .pointerInput(state) { state.pointer(this, focusRequester) },
     ) {
@@ -372,6 +388,35 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
     /** Whether some selection holds text of it. */
     val selected: Boolean get() = state.editor.let { editor -> editor.selections.any { !it.empty && editor.buffer.offsetOf(it.start) < end && editor.buffer.offsetOf(it.end) > start } }
 
+    /** Brings a place in a table wider than the view into sight sideways. */
+    val bringer = androidx.compose.foundation.relocation.BringIntoViewRequester()
+
+    /** Marks the matches Find found in it, the current one in its own colour. */
+    private fun DrawScope.drawFound() {
+        val editor = state.editor
+        val found = editor.found?.takeIf { it.revision == editor.revision } ?: return
+        val from = start
+        val to = end
+        // The first match that ends after its start.
+        var low = 0
+        var high = found.ends.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (found.ends[mid] <= from) low = mid + 1 else high = mid
+        }
+        val palette = state.theme.palette
+        var i = low
+        while (i < found.starts.size && found.starts[i] < to) {
+            val current = i == found.current
+            val border = if (current) palette.searchMatchCurrentBorder else palette.searchMatchBorder
+            for (box in hits.boxes(toDisplay(max(found.starts[i], from)), toDisplay(min(found.ends[i], to)))) {
+                drawRect(if (current) palette.searchMatchCurrent else palette.searchMatch, box.topLeft, box.size)
+                if (border != null) drawRect(border, box.topLeft, box.size, style = androidx.compose.ui.graphics.drawscope.Stroke(density))
+            }
+            i++
+        }
+    }
+
     fun drawSelections(scope: DrawScope) = with(scope) {
         val editor = state.editor
         val buffer = editor.buffer
@@ -383,6 +428,7 @@ internal class Leaf(val block: LiveBlock, val node: Node) {
             if (to <= from) continue
             for (box in hits.boxes(toDisplay(from), toDisplay(to))) drawRect(colour, box.topLeft, box.size)
         }
+        drawFound()
     }
 
     /** Underlines the link that Ctrl and the pointer are on, in the link's colour: a Ctrl+click opens it. */
@@ -1357,6 +1403,9 @@ internal class LiveState(
         val margin = lineHeight
         if (top < margin) list.dispatchRawDelta(top - margin)
         else if (bottom > view - margin) list.dispatchRawDelta(bottom - view + margin)
+        if (leaf.node is TableCell) scope.launch {
+            leaf.bringer.bringIntoView(androidx.compose.ui.geometry.Rect(box.left - margin, box.top, box.right + margin, box.bottom))
+        }
     }
 
     // KeyView.

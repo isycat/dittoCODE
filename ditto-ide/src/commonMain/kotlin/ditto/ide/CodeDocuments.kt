@@ -1379,7 +1379,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 offered = { analysis?.offered },
             )
         }
-        val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request)
+        val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request, find)
         var switchReach by remember(document) { mutableStateOf(0.dp) }
         val density = LocalDensity.current
         CompositionLocalProvider(LocalCodePanel provides panel, LocalSwitchRoom provides if (modes != null) SWITCH_ROOM else 0.dp, LocalSwitchReach provides switchReach) {
@@ -1408,9 +1408,12 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 if (modes == null) source(Modifier.fillMaxSize()) else {
                     DocumentModeContent(modes, Modifier.fillMaxSize(), choice = {}, source = source)
                     val view = modes.shownView as? CodeDocumentView
-                    if (!modes.sourceShown && view?.coversSwitch != true) switch(Modifier.align(Alignment.TopEnd))
+                    // Find in a view that finds in the source; beside the source it is the source's.
+                    val findsInView = !modes.sourceShown && view?.findsInSource == true
+                    if (!modes.sourceShown && view?.coversSwitch != true && !(findsInView && find.visible)) switch(Modifier.align(Alignment.TopEnd))
                     module?.let { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { it.Floating(document) } }
                     view?.run { Floats() }
+                    if (findsInView) EditorFindPanel(find, editor) { focus.requestFocus() }
                 }
                 ProjectFindPopup(documents.projectFind)
                 FindUsagesPopup(documents.usages)
