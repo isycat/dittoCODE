@@ -94,7 +94,7 @@ private fun themeSection(): SettingsSection {
     return SettingsSection("Colour theme".loc, listOf(
         listed(
             "Theme".loc, "The bundled themes, your JetBrains IDE's scheme, your VS Code settings, or one imported".loc,
-            (default?.label ?: "GitHub Dark Default").takeIf { CodeThemes.currentId != CodeThemes.DEFAULT_ID }, { default?.let(::choose) },
+            (default?.label ?: "Tokyo Night").takeIf { CodeThemes.currentId != CodeThemes.DEFAULT_ID }, { default?.let(::choose) },
             current, options, ::name, ::choose,
         ),
         listed(

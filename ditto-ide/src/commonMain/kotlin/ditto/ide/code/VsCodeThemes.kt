@@ -106,11 +106,17 @@ object VsCodeThemes {
 
     /**
      * One Dark Pro (Binaryify, MIT), bundled: the most installed open-source dark theme. [nightFlat] gives its Night
-     * Flat variant (background #16191d), the IDE's default code theme.
+     * Flat variant (background #16191d).
      */
     fun oneDarkPro(nightFlat: Boolean = false): VsCodeTheme = packaged(if (nightFlat) "OneDark-Pro-night-flat.json" else "OneDark-Pro.json")
 
-    /** GitHub Dark Default (GitHub Theme, MIT), bundled: the IDE's default code theme, the most installed open one. */
+    /**
+     * Tokyo Night (Enkia, MIT), its Night variant, bundled: the IDE's default code theme. Its file turns semantic
+     * highlighting on, which the extension leaves off, so that what an analysis says shows under the default.
+     */
+    fun tokyoNight(): VsCodeTheme = packaged("Tokyo-Night.json")
+
+    /** GitHub Dark Default (GitHub Theme, MIT), bundled. */
     fun githubDark(): VsCodeTheme = packaged("GitHub-dark-default.json")
 
     /** Dracula (Dracula Theme, MIT), bundled. */

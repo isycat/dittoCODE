@@ -18,7 +18,7 @@ import toolkit.files.FilePath
 
 /**
  * The code themes to choose among, and the one chosen, which every code editor draws in: those the IDE carries (the
- * default GitHub Dark Default, One Dark Pro, Dracula, Ayu Dark, ditto Dark, IntelliJ IDEA's and VS Code's default
+ * default Tokyo Night, GitHub Dark Default, One Dark Pro, Dracula, Ayu Dark, ditto Dark, IntelliJ IDEA's and VS Code's default
  * dark themes, Leaf), the scheme the person's JetBrains IDE uses, their VS Code as their settings.json makes
  * it, and those imported from a file. The choice is kept among the editor's preferences.
  *
@@ -124,7 +124,7 @@ object CodeThemes {
     }
 
     /**
-     * At editor start: loads the saved theme choice (GitHub Dark Default if none), finds its font's faces and publishes it.
+     * At editor start: loads the saved theme choice (Tokyo Night if none), finds its font's faces and publishes it.
      * If the theme cannot be loaded, code shows in ditto Dark. The languages in [first] (those of the files the program
      * opens with) are made ready before the theme is published; any other as code in it first shows, plain until it is,
      * or ahead of that where the program names it ([readyAhead]).
@@ -298,20 +298,21 @@ object CodeThemes {
 
     private const val ISYCAT = "isycat"
 
-    /** The default theme's choice id: GitHub Dark Default, the most installed open-source dark theme. */
-    const val DEFAULT_ID = "ditto:github-dark-default"
+    /** The default theme's choice id: Tokyo Night. */
+    const val DEFAULT_ID = "ditto:tokyo-night"
 
     /** A VS Code theme the IDE carries, as a choice. */
     private fun packaged(id: String, label: String, detail: String, theme: () -> ditto.ide.textmate.VsCodeTheme) =
         Choice(id, label, detail) { VsCodeThemes.theme(theme(), name = label, source = "$label (bundled)") }
 
     /**
-     * The themes the IDE carries: the default; the most installed open-source dark themes after it (One Dark Pro,
-     * Dracula, Ayu Dark); ditto Dark; IntelliJ IDEA's and VS Code's default dark themes; Leaf, Matcha, isycat and isycat VS Code.
+     * The themes the IDE carries: the default; the most installed open-source dark themes after it (GitHub Dark
+     * Default, One Dark Pro, Dracula, Ayu Dark); ditto Dark; IntelliJ IDEA's and VS Code's default dark themes; Leaf, Matcha, isycat and isycat VS Code.
      */
     private fun builtInChoices(): List<Choice> {
         val out = ArrayList<Choice>()
-        out += packaged(DEFAULT_ID, "GitHub Dark Default", "default, GitHub Theme") { VsCodeThemes.githubDark() }
+        out += packaged(DEFAULT_ID, "Tokyo Night", "default, Enkia") { VsCodeThemes.tokyoNight() }
+        out += packaged("ditto:github-dark-default", "GitHub Dark Default", "GitHub Theme") { VsCodeThemes.githubDark() }
         out += packaged("ditto:one-dark-pro", "One Dark Pro", "One Dark Pro") { VsCodeThemes.oneDarkPro() }
         out += packaged("ditto:dracula", "Dracula", "Dracula Theme") { VsCodeThemes.dracula() }
         out += packaged("ditto:ayu-dark", "Ayu Dark", "Ayu") { VsCodeThemes.ayuDark() }
