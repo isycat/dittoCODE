@@ -50,10 +50,10 @@ kotlin {
             api(libs.toolkit.files)
             // The keys and keymap every program on the host shares: the code editors' keys are declared and run through them.
             api(libs.toolkit.app.shell)
-            // The widgets and theme the code views draw with.
+            // The widgets and theme the code views draw with, and with them the ditto design standard's parts
+            // (com.isycat.compose:compose-lib-ditto), which what stands inside a document is made of (DittoParts):
+            // at the version the host brings, never one of our own, so every program on a host has the same.
             api(libs.toolkit.widgets)
-            // The ditto design standard's parts, which what stands inside a document is made of (DittoParts).
-            api(libs.compose.lib.ditto)
             // The TextMate engine (ditto-ide-textmate), with Oniguruma for the expressions joni cannot read.
             api(project(":ditto-ide-textmate"))
             // VS Code's grammars and themes, read as VS Code reads them (JSON among them).
@@ -355,15 +355,11 @@ val timingBudgets by tasks.registering(Test::class) {
 // compiles into each system's library, as compose-native's own shared code does, never as metadata of its own.
 tasks.matching { it.name == "compileComposeNativeMainKotlinMetadata" }.configureEach { enabled = false }
 
-// The fonts the ditto parts write in, from their library's jar, where the JVM reads them: `ditto-fonts/` in this directory,
-// which every native program and page carries beside itself, where the host reads them.
-val partFontsJar: Configuration by configurations.creating {
-    isCanBeConsumed = false
-    isTransitive = false
-}
-dependencies {
-    partFontsJar("com.isycat.compose:compose-lib-ditto-jvm:${libs.versions.ditto.parts.get()}")
-}
+// The fonts the ditto parts write in, from their library's jar as the host brings it, where the JVM reads them:
+// `ditto-fonts/` in this directory, which every native program and page carries beside itself, where the host reads them.
+val partFontsJar: FileCollection = configurations["jvmRuntimeClasspath"].incoming.artifactView {
+    componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier && it.module == "compose-lib-ditto-jvm" }
+}.files
 interface JarFiles {
     @get:javax.inject.Inject val archives: ArchiveOperations
 }
