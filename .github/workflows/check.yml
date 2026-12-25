@@ -9,6 +9,8 @@ on:
             system: { required: true, type: string }
             part: { required: true, type: string }
             tasks: { required: true, type: string }
+            # Whether the program and its tests take the native analysis (analysis.yml) made earlier in the run.
+            analysis: { required: false, type: boolean, default: false }
             # Where a run asked for by hand names one part, the others are skipped.
             only: { required: false, type: string, default: '' }
 
@@ -54,6 +56,12 @@ jobs:
               shell: bash
               run: .github/scripts/windows-opengl.sh
 
+            - uses: actions/download-artifact@v4
+              if: inputs.analysis
+              with:
+                  name: analysis-${{ inputs.system }}
+                  path: build/analysis
+
             - name: Build and test
               shell: bash
               # Every failure of a run told at once. A temporary directory with its whole name: Windows' runner names its own
@@ -67,7 +75,8 @@ jobs:
                       trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
                       while sleep 15; do free -m | awk 'NR == 2 && $7 < 4000 { print "memory left: " $7 " MB"; system("ps -eo rss,comm,args --sort=-rss | head -7 | cut -c1-150") }'; done &
                   fi
-                  ./gradlew ${{ inputs.tasks }} -Pditto.system=${{ inputs.system }} --continue
+                  if [ "${{ inputs.analysis }}" = true ]; then analysis="-Pditto.ide.library=$(ls build/analysis/*)"; fi
+                  ./gradlew ${{ inputs.tasks }} ${analysis:-} -Pditto.system=${{ inputs.system }} --continue
 
             # The JVM's library among them, as Publish takes it from the same task.
             - name: The Linux program and its libraries load on every Linux it is for

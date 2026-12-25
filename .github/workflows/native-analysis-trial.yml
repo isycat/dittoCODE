@@ -1,52 +1,12 @@
 name: Native analysis trial
 
-# The Kotlin analysis as native code, compared with itself on Java and timed (CODE-51, ditto-ide-kotlin-native).
-# On its branch alone.
+# Build's Linux and Windows parts with the native analysis in the program, before dev has them (CODE-51). On its branch alone.
 on:
     push:
         branches: [ rbt/project-thread-dyulgr ]
 
-permissions:
-    contents: read
-    actions: read
-
-env:
-    TRIAL: ditto-ide-kotlin-native
-    CODE: ditto-ide/src/commonMain/kotlin/ditto/ide
-
 jobs:
-    program:
-        # The library as another run compiled it: the systems don't wait for each other.
-        strategy:
-            fail-fast: false
-            matrix:
-                include:
-                    - { os: windows-latest, library: ditto-analysis.dll, program: ditto-ide.exe }
-                    - { os: ubuntu-latest, library: libditto-analysis.so, program: ditto-ide }
-        runs-on: ${{ matrix.os }}
-        timeout-minutes: 120
-        defaults: { run: { shell: bash } }
-        env: { MALLOC_ARENA_MAX: 2 }
-        steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-java@v4
-              with: { java-version: '21', distribution: 'temurin' }
-            - uses: actions/setup-python@v5
-              with: { python-version: '3.13' }
-            - uses: gradle/actions/setup-gradle@v4
-            - uses: actions/download-artifact@v4
-              with: { name: 'library-${{ matrix.os }}', path: library, run-id: 51745550426, github-token: '${{ github.token }}' }
-            - if: runner.os == 'Linux'
-              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0
-            - if: runner.os == 'Windows'
-              run: .github/scripts/windows-opengl.sh
-            - name: Both programs, without the library and with it
-              run: |
-                  ./gradlew :ditto-ide-app:singleIdeNative && cp -a ditto-ide-app/build/package-native before
-                  ./gradlew :ditto-ide-app:singleIdeNative -Pditto.ide.library=library/${{ matrix.library }} && cp -a ditto-ide-app/build/package-native after
-                  ./gradlew --stop; ls -l before after
-            - name: Their starts
-              run: |
-                  git clone -q . "$RUNNER_TEMP/checkout"
-                  if [ "$RUNNER_OS" = Linux ]; then on="xvfb-run -a"; fi
-                  ${on:-} python $TRIAL/starts.py 6 "$RUNNER_TEMP/checkout" before/${{ matrix.program }} after/${{ matrix.program }}
+    build:
+        uses: ./.github/workflows/build-linux-windows.yml
+        permissions:
+            contents: read

@@ -3,11 +3,12 @@ build/program/analysis. 10 GB of free memory and that system's C compiler.
 
     ./gradlew :ditto-ide-kotlin-native:imageClassPath && ./gradlew --stop && python3 ditto-ide-kotlin-native/image.py [library] [quick | instrument]
 
-With `library`, the library dittoCODE carries instead (build/program/libditto-analysis.so), whose functions are
+With `inputs`, it compiles nothing and prints a hash of all an image is made of: the same hash, the same image. With `library`, the library dittoCODE carries instead (build/program/libditto-analysis.so), whose functions are
 image/ditto/ide/image/AnalysisLibrary.java's. With `quick`, in half the time, slower code, to look at answers alone. With
 `instrument`, the program writes a profile as it ends (-XX:ProfilesDumpFile=<file>); build/profile/*.iprof are what the
 next image is made with.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,6 @@ from graalvm import graalvm
 image, work, out = here / "image", here / "build/image/work", here / "build/program"
 MAIN = "ditto.ide.trial.MainKt"
 quick, instrument, library = (word in sys.argv[1:] for word in ("quick", "instrument", "library"))
-graal, windows = graalvm(), platform.system() == "Windows"
 
 
 def run(program, *arguments):
@@ -34,12 +34,25 @@ def run(program, *arguments):
         raise SystemExit(f"{program.name} failed")
 
 
+def listed(name):
+    return list(map(Path, (here / "build/image/lists" / name).read_text().splitlines()))
+
+
+if "inputs" in sys.argv[1:]:
+    made = hashlib.sha256()
+    for file in (here / "image.py", here / "graalvm.py", *sorted(p for p in image.rglob("*") if p.is_file()), *sorted((here / "build/profile").glob("*.iprof")), *listed("classpath"), *listed("settings")):
+        made.update(file.name.encode())
+        made.update(hashlib.sha256(file.read_bytes()).digest())
+    print(made.hexdigest())
+    raise SystemExit
+graal, windows = graalvm(), platform.system() == "Windows"
+
 shutil.rmtree(work, ignore_errors=True)
 (work / "classes").mkdir(parents=True)
 # Gradle's Tooling API loads a build's own Gradle from its distribution as it runs, which only Java can: it stays there.
-found = [jar for jar in map(Path, (here / "build/image/lists/classpath").read_text().splitlines()) if not jar.name.startswith("gradle-tooling-api")]
+found = [jar for jar in listed("classpath") if not jar.name.startswith("gradle-tooling-api")]
 # com.isycat:kotlin-compiler-multiplatform: what GraalVM has to know of the Kotlin compiler.
-found += map(Path, (here / "build/image/lists/settings").read_text().splitlines())
+found += listed("settings")
 classpath = os.pathsep.join(map(str, (work / "classes", *found)))
 run("javac", "-proc:none", "-d", work / "classes", "--add-modules", "org.graalvm.nativeimage", "-cp", classpath, *sorted((image / "ditto").rglob("*.java")))
 # ktlint's classes as ditto-ide links them to this compiler, which it does as it runs on Java. First on the class path.

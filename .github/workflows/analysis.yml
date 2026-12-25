@@ -1,0 +1,132 @@
+name: Native analysis
+
+# The Kotlin analysis compiled to native code, the library that ships in dittoCODE (ditto-ide-kotlin-native), for each of
+# [systems]: the artifact analysis-<system>, which the package part of Build puts into the program.
+on:
+    workflow_call:
+        inputs:
+            # JSON: [{ "os": the runner, "system": "linux" | "windows" | "macos" }]
+            systems: { required: true, type: string }
+
+env:
+    MODULE: ditto-ide-kotlin-native
+
+jobs:
+    # What the analysis does most, which the compile arranges its code by: the same counts serve every system and later
+    # code too, so they are recorded again only where the compiler or how it is compiled changes.
+    profile:
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: The Kotlin compiler's version
+              id: kotlin
+              run: echo "version=$(sed -n 's/^kotlin *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+
+            - uses: actions/cache@v4
+              id: cache
+              with:
+                  path: ditto-ide-kotlin-native/build/profile
+                  key: analysis-profile-${{ steps.kotlin.outputs.version }}-${{ hashFiles('ditto-ide-kotlin-native/image.py', 'ditto-ide-kotlin-native/graalvm.py', 'ditto-ide-kotlin-native/image/**', 'ditto-ide-kotlin-native/src/**') }}
+
+            - uses: actions/setup-java@v4
+              if: steps.cache.outputs.cache-hit != 'true'
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+
+            - uses: gradle/actions/setup-gradle@v4
+              if: steps.cache.outputs.cache-hit != 'true'
+
+            - name: Record what the analysis does most
+              if: steps.cache.outputs.cache-hit != 'true'
+              run: |
+                  ./gradlew :$MODULE:imageClassPath && ./gradlew --stop
+                  java -cp "$(paste -sd: $MODULE/build/image/lists/classpath)" ditto.ide.trial.MainKt model .
+                  python3 $MODULE/image.py instrument
+                  mkdir -p $MODULE/build/profile
+                  export TRIAL_JDK=$JAVA_HOME TRIAL_PLACES=6
+                  code=$PWD/ditto-ide/src/commonMain/kotlin/ditto/ide
+                  analysis="$MODULE/build/program/analysis-instrumented -XX:ProfilesDumpFile=$PWD/$MODULE/build/profile"
+                  $analysis/bench.iprof bench $code/code/CodeView.kt 3
+                  $analysis/check.iprof check - $code/ParameterInfo.kt $PWD/ditto-ide-shell/build.gradle.kts $PWD/ditto-ide/src/linuxX64Main/kotlin/ditto/ide/Disk.linux.kt | tail -3
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: analysis-profile-${{ fromJSON(inputs.systems)[0].system }}
+                  path: ditto-ide-kotlin-native/build/profile
+                  if-no-files-found: error
+                  retention-days: 1
+
+    library:
+        name: ${{ matrix.system }}
+        needs: profile
+        strategy:
+            fail-fast: false
+            matrix:
+                include: ${{ fromJSON(inputs.systems) }}
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 90
+        permissions:
+            contents: read
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.13'
+
+            - uses: gradle/actions/setup-gradle@v4
+              env:
+                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: analysis-${{ matrix.system }}
+              with:
+                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+
+            - uses: actions/download-artifact@v4
+              with:
+                  name: analysis-profile-${{ fromJSON(inputs.systems)[0].system }}
+                  path: ditto-ide-kotlin-native/build/profile
+
+            - name: What the library is made of
+              id: made
+              run: |
+                  ./gradlew :$MODULE:imageClassPath && ./gradlew --stop
+                  echo "of=$(python $MODULE/image.py inputs)" >> "$GITHUB_OUTPUT"
+
+            - uses: actions/cache@v4
+              id: cache
+              with:
+                  path: ditto-ide-kotlin-native/build/program
+                  key: analysis-${{ matrix.system }}-${{ steps.made.outputs.of }}
+
+            # Linked where glibc is 2.28, so it loads on every Linux with that or a newer one.
+            - name: Compile it on the oldest Linux it is for
+              if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+              run: |
+                  docker run --rm -v "$HOME:$HOME" -w "$PWD" almalinux:8 bash -ec "
+                      dnf install -y -q gcc zlib-devel python3.12
+                      python3.12 $MODULE/image.py library
+                      chown -R $(id -u):$(id -g) $MODULE/build"
+                  python scripts/glibc-check.py $MODULE/build/program
+
+            - name: Compile it
+              if: steps.cache.outputs.cache-hit != 'true' && runner.os != 'Linux'
+              run: python $MODULE/image.py library
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: analysis-${{ matrix.system }}
+                  path: ditto-ide-kotlin-native/build/program/*ditto-analysis.*
+                  if-no-files-found: error
+                  retention-days: 1
