@@ -54,7 +54,9 @@ internal class JvmPart(
         if (!Disk.isFile(file)) return@lazy null
         // jpackage's runtime, beside the app directory; a bundle's in a bundle of its own.
         val runtime = app.parent?.resolve(if (Disk.mac) "runtime/Contents/Home" else "runtime")
-        val given = (launcherOptions + options).filter { it.startsWith("-D") && '=' in it }.associate { it.removePrefix("-D").substringBefore('=') to it.substringAfter('=') }
+        // Those Java takes from the environment too.
+        val environment = listOf("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS").flatMap { Disk.environment(it).orEmpty().split(' ') }
+        val given = (launcherOptions + options + environment).filter { it.startsWith("-D") && '=' in it }.associate { it.removePrefix("-D").substringBefore('=') to it.substringAfter('=') }
         val own = mapOf(
             "java.home" to runtime?.text.orEmpty(), "java.class.path" to classPath.joinToString(Disk.pathSeparator.toString()),
             "toolkit.product" to Product.id, "toolkit.company" to Product.company, "${Product.id}.preferences.home" to Product.home().text,
