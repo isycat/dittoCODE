@@ -152,7 +152,7 @@ private fun bench(file: String, edits: Int) = runBlocking(Dispatchers.Default) {
     var from = System.nanoTime()
     val first = analyses.colour(1, file, text, null, emptyList())
     say("first hints (${first.hints.size}, ${first.problems.size} problems)", from)
-    System.getenv("TRIAL_HINTS")?.let { File(it).writeText(first.hints.joinToString("\n")) }
+    System.getenv("TRIAL_HINTS")?.let { File(it).writeText(first.hints.joinToString("\n") { "${it.offset} ${it.text}" }) }
     from = System.nanoTime()
     val counts = analyses.usageCounts(file, text, null, emptyList(), null, false)
     say("use counts (${counts?.size}, ${counts?.sumOf { it.count }})", from)
