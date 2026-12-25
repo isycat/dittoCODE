@@ -1,6 +1,7 @@
 package ditto.ide.csv
 
 import androidx.compose.foundation.gestures.Orientation
+import ditto.ide.LocalSwitchReach
 import ditto.ide.LocalSwitchRoom
 import ditto.ide.code.LaneBar
 import ditto.ide.code.ScrollLane
@@ -250,7 +251,10 @@ fun TableView(
     // The tools over its foot leave the last rows clear once it is scrolled to its end.
     val foot = TABLE_FOOT.value * density
     val maxY = max(0f, state.topRoom + rowCount * rowHeight - bodyHeight + foot)
-    val maxX = max(0f, layout.contentWidth - bodyWidth + pad)
+    // Scrolled down, the header stands at the view's top, where the switch floats over its right end: a table reaching that
+    // far scrolls on past its last column, so that every column's name can be brought clear of it.
+    val beyond = if (maxY > 0f) max(pad, LocalSwitchReach.current.value * density) else pad
+    val maxX = max(0f, layout.contentWidth - bodyWidth + beyond)
     if (state.scrollY > maxY) state.scrollY = maxY
     if (state.scrollX > maxX) state.scrollX = maxX
     // The rows in sight may hold more values than the sample did: the table widens to show them.
@@ -273,7 +277,7 @@ fun TableView(
         val left = lefts[c]
         val right = lefts[c + 1]
         if (left < state.scrollX) state.scrollX = left
-        else if (right > state.scrollX + bodyWidth) state.scrollX = min(maxX, right - bodyWidth)
+        else if (right > state.scrollX + bodyWidth) state.scrollX = if (c == columns - 1) maxX else min(maxX, right - bodyWidth)
     }
 
     BoxWithConstraints(modifier.background(palette.background)) {
@@ -455,7 +459,7 @@ fun TableView(
             Orientation.Vertical, theme.palette, Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(top = (layout.headerHeight / density).dp, bottom = ScrollLane.WIDTH.dp),
         )
         LaneBar(
-            remember(state) { TableScrollbar(state, vertical = false) }.also { it.update(layout.contentWidth + pad, bodyWidth, maxX) },
+            remember(state) { TableScrollbar(state, vertical = false) }.also { it.update(layout.contentWidth + beyond, bodyWidth, maxX) },
             Orientation.Horizontal, theme.palette, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = (gutter / density).dp, end = ScrollLane.WIDTH.dp),
         )
     }

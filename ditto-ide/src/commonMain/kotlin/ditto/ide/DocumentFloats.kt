@@ -92,6 +92,9 @@ internal fun DocumentSwitch(modes: DocumentModes, resting: Resting, chosen: () -
  */
 val LocalSwitchRoom = staticCompositionLocalOf { 0.dp }
 
+/** How far the [DocumentSwitch] over a view reaches in from the view's right, with its margins; none where there is none. */
+val LocalSwitchReach = staticCompositionLocalOf { 0.dp }
+
 /** The switch's height, and 12 over and under it. */
 internal val SWITCH_ROOM = 60.dp
 

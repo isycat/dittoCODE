@@ -103,6 +103,32 @@ class TablePanelsTest {
     }
 
     @Test
+    fun everyColumnsNameScrollsSidewaysClearOfTheSwitch() {
+        LanguageModule.install(listOf(CsvModule))
+        // One wider than the view, and one that fits it with its last column under the switch.
+        for ((name, count) in listOf("wide" to 14, "fitting" to 7)) {
+            val file = directory.resolve("$name.csv")
+            Files.writeString(file, (1..count).joinToString(",") { "column$it" } + "\n" + ((1..count).joinToString(",") { "value$it" } + "\n").repeat(100))
+            val document = assertNotNull(documents.openFile(file.filePath))
+            val table = assertNotNull(CsvModule.table(document))
+            CodeScene(document.editor, width = 1100, height = 700) { CodeDocumentPanel(documents, document) }.use { scene ->
+                scene.settled().close()
+                scene.wheel(10f, 500f, 400f)
+                scene.settled().close()
+                assertEquals(0f, table.headTop, "$name: the header stands at the top")
+                onUi { table.scrollX = 100_000f; table.select(Cell(60, 0)); table.select(Cell(60, count - 1)) }
+                val image = scene.settled()
+                System.getProperty("ditto.ide.captures")?.let { scene.save(image, Path.of(it).resolve("table-side-$name.png")) }
+                assertTrue(table.scrollX > 0f && table.scrollX < 5000f, "$name: it scrolls sideways, to ${table.scrollX}")
+                // The last name ends before the switch begins.
+                val map = Bitmap.makeFromImage(image)
+                val lastInk = (0 until 945).last { x -> (16..32).any { y -> map.getColor(x, y) and 0xFF > 0xC0 } }
+                assertTrue(lastInk < 936, "$name: the last name ends at $lastInk")
+            }
+        }
+    }
+
+    @Test
     fun neitherFindNorTheFiltersMoveTheTable() = shown { table, scene ->
         val before = left(scene.settled(), 650)
         scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)

@@ -203,15 +203,19 @@ class NotebookTest {
         scene.caret("val a")
         scene.key(VK_ENTER, COMMAND_MASK)
         scene.until(output("1"))
-        scene.wheel(1000f, 300f, 400f)
-        scene.frames(30)
-        save(scene, scene.render(), "notebook-end")
         // Left of the bar, down to the status row, 24 high.
-        val picture = pixels(scene.render())
-        val foot = picture.size - 24
-        fun text(ys: IntRange) = ys.any { y -> (32..300).map { x -> picture[y][x] }.distinct().size > 5 }
-        assertFalse(text(foot - 69..foot - 1), "nothing lies beside the bar")
-        assertTrue(text(foot - 100..foot - 70), "the last line stands just over it")
+        fun text(above: IntRange): Boolean {
+            val picture = pixels(scene.render())
+            val foot = picture.size - 24
+            return above.any { y -> (32..300).map { x -> picture[foot - y][x] }.distinct().size > 5 }
+        }
+        // The output may still be coming into the view, which then is no longer at its end: scrolled on until it is.
+        scene.renderUntil("the last line just over the bar's room", limitSeconds = 20) {
+            scene.wheel(1000f, 300f, 400f)
+            scene.frames(3)
+            !text(1..69) && text(70..100)
+        }
+        save(scene, scene.render(), "notebook-end")
     }
 
     @Test
