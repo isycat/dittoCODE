@@ -14,4 +14,9 @@ internal object NeedsJava {
     fun say(why: String) {
         this.why = this.why ?: why
     }
+
+    /** As the library starts: for tests, which share a process with those that leave plugins out. */
+    fun forget() {
+        why = null
+    }
 }

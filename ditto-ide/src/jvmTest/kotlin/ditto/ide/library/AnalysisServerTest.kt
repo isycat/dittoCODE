@@ -12,6 +12,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.nio.file.Path
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -20,6 +22,10 @@ import kotlin.test.assertTrue
 
 /** What the analysis library answers its program, by the code it is compiled from. */
 class AnalysisServerTest {
+    @BeforeTest
+    @AfterTest
+    fun asStarted() = NeedsJava.forget()
+
     private fun call(codec: ServiceCodec<*>, method: Int, id: Long, version: Int = codec.version, request: MessageWriter.() -> Unit = {}) =
         AnalysisMessages.reply(AnalysisServer.call(AnalysisMessages.call(AnalysisMessages.Call(id, codec.id, version, method, MessageWriter().apply(request).toBytes()))))
 
@@ -32,6 +38,14 @@ class AnalysisServerTest {
         val text = "import a.A\nimport b.B\n\nfun f() {\n    g()\n}\n"
         val folded = asked(LanguageFoldingCodec) { it.regions("kotlin", text) }.map { text.substring(it.start, it.end) }
         assertTrue(folded.any { "a.A" in it && "b.B" in it }, "$folded")
+    }
+
+    /** Whatever was asked, once the project was found to need a class that was not compiled in. */
+    @Test
+    fun aPluginThatCannotBeLoadedNeedsJava() {
+        NeedsJava.say("the plugin a.jar")
+        NeedsJava.say("another")
+        assertEquals("the plugin a.jar", assertIs<AnalysisMessages.NeedsJava>(call(LanguageFoldingCodec, 0, 5) { string("kotlin"); string("") }).why)
     }
 
     @Test
