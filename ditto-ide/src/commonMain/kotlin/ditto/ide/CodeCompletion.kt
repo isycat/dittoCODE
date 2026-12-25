@@ -89,8 +89,14 @@ fun CompletionList(items: List<CompletionItem>, chosen: Int, typed: String, onAc
 /** The completion list [width] wide with [rows] at most in sight, [foot] a line under them. */
 @Composable
 internal fun CompletionList(items: List<CompletionItem>, chosen: Int, typed: String, width: Dp, rows: Int, foot: String, onAccept: (Int) -> Unit) {
-    val offers = remember(items) { items.map { Suggestion(it.text, it.detail, iconColor = it.tint, mark = it.mark) } }
+    val offers = remember(items) { Offers(items) }
     DittoParts { SuggestionList(offers, chosen, onAccept, width = width, most = rows, typed = typed, code = true, foot = foot) }
+}
+
+/** [items] as the shared list has them, each made as it is shown: a letter typed may bring thousands. */
+private class Offers(private val items: List<CompletionItem>) : AbstractList<Suggestion>() {
+    override val size: Int get() = items.size
+    override fun get(index: Int): Suggestion = items[index].let { Suggestion(it.text, it.detail, iconColor = it.tint, mark = it.mark) }
 }
 
 /** What is typed so far of the word starting at [starts], which a completion's list marks in its offers. */
