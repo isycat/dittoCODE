@@ -34,7 +34,9 @@ jobs:
                   sed -i 's/val shared: FileLanguages by lazy { FileLanguages(/val shared: FileLanguages by lazy { val end = kotlin.time.TimeSource.Monotonic.markNow(); while (end.elapsedNow().inWholeMilliseconds < 500) {}; FileLanguages(/' $f
                   grep -n "val shared" $f; git diff --stat
                   ./gradlew :ditto-ide-program:linkReleaseExecutableMingwX64 --refresh-dependencies
-                  mkdir forced; cp -r ditto-ide-program/build/bin/mingwX64/releaseExecutable/. forced/; mv forced/*.exe forced/ditto-ide.exe; ls forced
+                  mkdir forced; cp -r ditto-ide-program/build/bin/mingwX64/releaseExecutable/. forced/; ls forced
+            - uses: actions/upload-artifact@v4
+              with: { name: "forced-${{ matrix.name }}", path: forced }
             - name: Start it
               shell: bash
               run: python "$RUNNER_TEMP/measure/forced.py" forced/ditto-ide.exe ${{ matrix.name }}
