@@ -51,7 +51,8 @@ jobs:
                   pip install psutil
                   git clone -q . "$RUNNER_TEMP/checkout"
                   if [ "$RUNNER_OS" = Linux ]; then on="xvfb-run -a"; fi
-                  ${on:-} python $TRIAL/program.py ditto-ide-app/build/native-image 5 "$RUNNER_TEMP/checkout" "$RUNNER_TEMP/checkout/$CODE/code/CodeView.kt"
+                  if [ "$RUNNER_OS" = Windows ]; then made=package-native; fi
+                  ${on:-} python $TRIAL/program.py ditto-ide-app/build/${made:-native-image} 5 "$RUNNER_TEMP/checkout" "$RUNNER_TEMP/checkout/$CODE/code/CodeView.kt"
             - name: Failed tests' output
               if: failure()
               run: shopt -s nullglob; for f in ditto-ide/build/test-results/*/*AnalysisLibrary*.xml; do head -c 8000 "$f"; done
