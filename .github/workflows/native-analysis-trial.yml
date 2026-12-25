@@ -1,0 +1,15 @@
+name: Native analysis trial
+
+# analysis.yml alone, before dev has a change of it. On its branch alone.
+on:
+    push:
+        branches: [ rbt/project-thread-dyulgr ]
+
+jobs:
+    analysis:
+        uses: ./.github/workflows/analysis.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            systems: '[{ "os": "ubuntu-latest", "system": "linux" }, { "os": "windows-latest", "system": "windows" }, { "os": "macos-latest", "system": "macos" }]'
