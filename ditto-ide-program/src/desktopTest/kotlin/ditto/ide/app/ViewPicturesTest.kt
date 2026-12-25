@@ -28,7 +28,10 @@ import ditto.ide.CompletionList
 import ditto.ide.Disk
 import ditto.ide.DiskFailure
 import ditto.ide.ProjectFindContent
+import ditto.ide.FileStructureContent
+import ditto.ide.FileStructureState
 import ditto.ide.ProjectFindState
+import ditto.ide.StructureNode
 import ditto.ide.code.CodeClipboard
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Language
@@ -160,6 +163,10 @@ class ViewPicturesTest {
         runBlocking { everywhere.search() }
         // Out of its popup, which would keep the keyboard, whose caret blinks.
         picture("find-in-files", width = 480) { ProjectFindContent(everywhere) }
+        val structure = FileStructureState()
+        onInterface { structure.open(code.document.editor) { listOf(StructureNode("Tree", null, "C", Color(0xFF7FD1B9), Place(0, 0), Place(0, 0), Place(9, 0), listOf(StructureNode("grow", "(by: Int): Tree", "f", Color(0xFF61AFEF), Place(4, 0), Place(4, 0), Place(5, 0))))) } }
+        runBlocking { structure.load() }
+        picture("file-structure") { FileStructureContent(structure) }
         val sheet = opened("data/trees.csv")
         val table = CsvModule.table(sheet.document)!!
         onInterface {
