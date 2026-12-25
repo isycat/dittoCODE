@@ -114,6 +114,7 @@ internal class TableDocumentView(private val document: CodeDocument, private val
         TableTools(table, work, backToTable)
         TableFindPanel(table, backToTable)
         TableFilterPanel(table, work, backToTable)
+        ApplyQuestion(table, work, backToTable)
     }
 
     @Composable

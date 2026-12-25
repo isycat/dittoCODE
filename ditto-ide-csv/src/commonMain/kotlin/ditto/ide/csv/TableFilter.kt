@@ -115,8 +115,8 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
                 Button("Clear every filter".loc, { state.clearFilters(); before = "" }, icon = DittoIcons.Close, enabled = state.holdsBack)
                 Spacer(Modifier.weight(1f))
                 Button(
-                    "Apply to the file".loc, { work.launch { state.writeView(order = false, keep = true) } }, icon = PartIcons.Save,
-                    enabled = !state.editor.readOnly && state.busy == null && state.holdsBack, tip = "Deletes the rows filtered out".loc,
+                    "Apply to the file".loc, { state.askApply() }, icon = PartIcons.Save,
+                    enabled = state.appliable, tip = "Writes the file as the table shows it".loc,
                 )
             }
         }

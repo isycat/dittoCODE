@@ -30,7 +30,7 @@ data class Cell(val row: Int, val column: Int)
  * cells are selected, what is being typed into one. Its text stays the [editor]'s, which the table reads and writes:
  * every edit is one of the text's undo steps, shared with the source view.
  */
-class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
+class TableState(val editor: CodeEditor, val name: String) : AutoCloseable {
     val index = RecordIndex(editor.buffer, DelimitedFormat.of(name, editor.buffer) ?: DelimitedFormat.CSV)
 
     /** How its values are separated: found from the text and the file's name, or chosen by hand. */
@@ -175,6 +175,39 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
 
     /** Counts the times find was opened, so its field takes the keyboard each time. */
     var findOpened by mutableIntStateOf(0)
+
+    /** How many rows there are below the header, those filtered out too. */
+    val totalRows: Int get() {
+        structure
+        return maxOf(0, index.size - headerRecords)
+    }
+
+    /** Whether the table shows other than the file holds, its sort and filters worked out, so they can be applied to it. */
+    val appliable: Boolean get() = !editor.readOnly && busy == null && !working && (sort.isNotEmpty() || (holdsBack && rowCount < totalRows))
+
+    /** Whether applying the view to the file is being asked about ([ApplyQuestion]). */
+    var asksApply by mutableStateOf(false)
+        private set
+
+    /** Asks whether to apply the view to the file, a cell being typed into written first. */
+    fun askApply() {
+        stopEditing(commit = true)
+        asksApply = true
+    }
+
+    fun dropApply() {
+        asksApply = false
+    }
+
+    /**
+     * Writes the file as the table shows it, as one undo step: its rows in the order they show, those filtered out deleted.
+     * A row edited since it was filtered or sorted stays where it shows. False where nothing changed, or the text was
+     * edited while it was worked out.
+     */
+    suspend fun applyView(): Boolean {
+        asksApply = false
+        return writeView(order = true, keep = true, displayed = rows?.order?.copyOf())
+    }
 
     /** What is shown, sorted, filtered and found, once worked out; null while every record shows as written and nothing is sought. */
     var rows: TableRows? by mutableStateOf(null)
@@ -484,9 +517,12 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
      * Makes the change [make] works out from the records as they stand, off the UI thread, as one undo step named
      * [title]: a change to every record (a column added) that would stall the table where worked out on it. Only the
      * change itself is made here. Where the text was edited meanwhile, it is worked out again from the text as it is
-     * now. False where nothing changed or another such change is still being made.
+     * now, or with [only] the revision it must be made of, not at all. False where nothing changed or another such change
+     * is still being made.
      */
-    private suspend fun rewrite(title: String, make: (RecordsSnapshot) -> List<CodeEditor.Replacement>, after: (() -> Unit)? = null): Boolean {
+    private suspend fun rewrite(
+        title: String, make: (RecordsSnapshot) -> List<CodeEditor.Replacement>, only: Long? = null, after: (() -> Unit)? = null,
+    ): Boolean {
         if (editor.readOnly || busy != null) return false
         busy = title
         try {
@@ -502,6 +538,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
             }
             for (attempt in 0 until OFF_THREAD_ATTEMPTS) {
                 val revision = editor.buffer.revision
+                if (only != null && revision != only) return false
                 val records = index.snapshot()
                 val worked = withContext(Dispatchers.Default) { work(records, ahead = true) } ?: return false
                 if (editor.buffer.revision != revision) continue
@@ -516,6 +553,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
                 if (changed) return true
             }
             // Edited each time it was worked out: worked out here, where the text cannot change under it.
+            if (only != null && editor.buffer.revision != only) return false
             val made = work(index.snapshot(), ahead = false) ?: return false
             return commitRewrite(title, made, after, prepare = true)
         } finally {
@@ -609,8 +647,9 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
      * both, the file as the table shows it. The header stays first. A last record whose quote is left open stays last,
      * where it cannot take in the records after it. The view then shows the file as it now is, the sort and filters
      * written put away; undoing puts the text and them back. Worked out off the UI thread. False where nothing changed.
+     * With [displayed], the records as the table shows them, those are written rather than the rows worked out anew.
      */
-    suspend fun writeView(order: Boolean, keep: Boolean): Boolean {
+    suspend fun writeView(order: Boolean, keep: Boolean, displayed: IntArray? = null): Boolean {
         val sorting = if (order) sort else emptyList()
         if (editor.readOnly || index.size == 0 || (sorting.isEmpty() && !(keep && holdsBack))) return false
         val header = headerRecords
@@ -629,8 +668,10 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
             order -> "Sort the file".loc
             else -> "Delete the rows filtered out".loc
         }
+        // The rows as shown number the records of the text as it stands now, and of no later one.
+        val of = displayed?.let { editor.buffer.revision }
         val changed = rewrite(title, { records ->
-            val shown = TableRows.compute(records, header, typed, query, only, sorting, values)?.order ?: return@rewrite emptyList()
+            val shown = displayed ?: TableRows.compute(records, header, typed, query, only, sorting, values)?.order ?: return@rewrite emptyList()
             val first = minOf(header, records.size)
             if (shown.size == records.size - first && shown.indices.all { shown[it] == first + it }) {
                 unchanged = true
@@ -651,7 +692,7 @@ class TableState(val editor: CodeEditor, name: String) : AutoCloseable {
             if (openShown) add(last)
             val end = records.lastLine(last)
             listOf(CodeEditor.Replacement(Place.START, Place(end, records.line(end).length), out.toString()))
-        }) {
+        }, only = of) {
             written()
             editor.undo.record(ViewEdit(before, viewState()))
         }
