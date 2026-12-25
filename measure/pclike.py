@@ -1,7 +1,7 @@
 """Starts as the check on a PC makes them: a home used before, a private desktop, a plugin beside, each program held to a
 quarter of the processor, two versions at once. Each must answer, then close when asked; every thread's stack where not."""
 import os, sys, subprocess, time, ctypes, ctypes.wintypes as w, shutil, collections, glob, msvcrt
-here = os.path.dirname(os.path.abspath(__file__)); src = open(os.path.join(here, "starts.py")).read()
+here = os.path.dirname(os.path.abspath(__file__)); src = open(os.path.join(here, "starts.py")).read().replace("starts.txt", "pclike.txt")
 asked = float(sys.argv[1]), int(sys.argv[2]); sys.argv = ["x", "0", "0"]
 exec(src[:src.index('os.makedirs("out"')]); os.makedirs("out", exist_ok=True); names = list(exes); minutes, slots = asked  # starts.py's own are read above
 k.CreateJobObjectW.restype = k.OpenProcess.restype = ctypes.c_void_p; u.CreateDesktopW.restype = ctypes.c_void_p

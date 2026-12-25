@@ -12,12 +12,10 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                include:
-                    - { minutes: 25, slots: 1, copy: 1 }
-                    - { minutes: 25, slots: 2, copy: 1 }
-                    - { minutes: 25, slots: 2, copy: 2 }
-                    - { minutes: 25, slots: 2, copy: 3 }
-                    - { minutes: 25, slots: 3, copy: 1 }
+                slots: [ 1, 2, 3 ]
+                copy: [ 1, 2 ]
+                # 9d66db54 with the fix; dev with it, on host 0.43.0
+                new: [ 51725459355, 51725419864 ]
         timeout-minutes: 60
         steps:
             - uses: actions/checkout@v4
@@ -32,13 +30,14 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
-                  while read -r name run; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "exe-$name"; done < measure/starts.txt
+                  printf 'old 51664797342\nnew ${{ matrix.new }}\n' > measure/pclike.txt
+                  while read -r name run; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "exe-$name"; done < measure/pclike.txt
             - name: Time
               shell: bash
-              run: python measure/pclike.py ${{ matrix.minutes }} ${{ matrix.slots }}
+              run: python measure/pclike.py 30 ${{ matrix.slots }}
             - uses: actions/upload-artifact@v4
               if: always()
               with:
-                  name: pclike-${{ matrix.minutes }}-${{ matrix.slots }}-${{ matrix.copy }}
+                  name: pclike-${{ matrix.new }}-${{ matrix.slots }}-${{ matrix.copy }}
                   path: out
                   if-no-files-found: ignore
