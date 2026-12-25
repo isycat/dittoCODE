@@ -15,6 +15,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.CancellationException
@@ -30,7 +31,7 @@ import ditto.ide.code.kotlin.KotlinAnalyses
 
 /**
  * Completion in a Kotlin document, as in the shader editor: it opens as a name is typed (two characters) or after a
- * dot, or with Ctrl+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab replaces the rest of the word too), Esc
+ * dot, or with Ctrl+Shift+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab replaces the rest of the word too), Esc
  * closes; it follows the caret while
  * the word is typed and closes once the caret leaves it. Offers are worked out off the interface's thread
  * ([KotlinAnalyses.complete]) and shown only if the text and caret are still as they were asked for.
@@ -46,7 +47,7 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
     private val awaited = OffersAwaited()
 
     /**
-     * Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Space.
+     * Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Shift+Space.
      * Returns the work of finding the offers, done once they are shown or the text has moved on; null where nothing is
      * looked for.
      */
@@ -132,7 +133,7 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
         }
     }
 
-    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
+    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Shift+Space to open. */
     fun key(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
@@ -165,7 +166,7 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
+        if (control && event.isShiftPressed && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer(asked = true)
             return true
         }

@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import ditto.ide.code.CodeEditor
@@ -23,7 +24,7 @@ import ditto.ide.code.Selection
  * Completion of the word at the caret, working as Kotlin's and Rust's do, for a language whose names its own reading
  * finds: Slang's (its module's), YAML's aliases ([ditto.ide.yaml.YamlAnchors]). [offers] gives, for the text and
  * the caret's offset, where the word starts and what completes it; [opens] the characters that, typed, open it; [part]
- * those a word holds. ↑↓ choose, Enter or Tab completes, Esc closes, Ctrl+Space opens.
+ * those a word holds. ↑↓ choose, Enter or Tab completes, Esc closes, Ctrl+Shift+Space opens.
  */
 class WordCompletion(
     private val editor: CodeEditor,
@@ -88,7 +89,7 @@ class WordCompletion(
         }
     }
 
-    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
+    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Shift+Space to open. */
     fun key(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
@@ -112,7 +113,7 @@ class WordCompletion(
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
+        if (control && event.isShiftPressed && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer()
             return true
         }

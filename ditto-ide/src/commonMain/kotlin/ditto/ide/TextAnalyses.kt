@@ -69,7 +69,7 @@ abstract class PlainAnalysis : DocumentAnalysis {
     override fun Status() {}
 }
 
-/** An analysis whose completion is [completion]: a list of words, opened as one is typed or with Ctrl+Space. */
+/** An analysis whose completion is [completion]: a list of words, opened as one is typed or with Ctrl+Shift+Space. */
 abstract class WordsAnalysis(private val completion: WordCompletion) : PlainAnalysis() {
     @Composable
     protected fun RunCompletion() {

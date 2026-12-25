@@ -341,6 +341,34 @@ class IdeWindowTest {
     }
 
     @Test
+    fun ctrlSpaceInTheTextOpensQuickSearchAndCtrlShiftSpaceSuggests() {
+        val settings = write("settings.yaml", "a: &first 1\nb: *\n")
+        val workspace = IdeTestWindow(directory)
+        workspace.open(settings)
+        val front = assertNotNull(workspace.front)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            scene.frames(5)
+            scene.click(900f, 400f)
+            front.editor.selectOne(Place(1, 4))
+            scene.frames(5)
+            val control = java.awt.event.InputEvent.CTRL_DOWN_MASK
+            scene.key(java.awt.event.KeyEvent.VK_SPACE, control or java.awt.event.InputEvent.SHIFT_DOWN_MASK, ' ')
+            scene.renderUntil("the anchor offered") { front.commands.offered() == listOf("first") }
+            assertFalse(workspace.searching, "asking for suggestions opened quick search")
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            scene.frames(5)
+            // On macOS the Control key with Space is the host's to bind; Cmd+K is quick search there.
+            if (!ditto.ide.code.onMac) {
+                scene.key(java.awt.event.KeyEvent.VK_SPACE, control, ' ')
+                scene.frames(5)
+                assertTrue(workspace.searching, "Ctrl+Space in the text did not open quick search")
+                assertEquals("a: &first 1\nb: *\n", front.editor.text, "Ctrl+Space typed into the text")
+            }
+        }
+        workspace.close()
+    }
+
+    @Test
     fun altSpaceOpensQuickSearchWhichOpensAFileAndCtrlKRunsACodeCommand() {
         val game = write("src/Game.kt", "val a = 1\n")
         write("src/Other.kt", "val b = 2\n")

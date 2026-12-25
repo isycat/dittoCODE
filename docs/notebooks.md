@@ -31,7 +31,7 @@ block of it is run. What a block did is saved in the file under it, as Org mode 
   stay Markdown's own.
 - Once the document was run, its blocks are checked and completed as kotl files are, each knowing what the blocks above
   it declare: a problem is underlined and says what it is under the pointer, the completion list opens as a word is
-  typed. Ctrl+Space in a block asks for completion before any run too.
+  typed. Ctrl+Shift+Space in a block asks for completion before any run too.
 
 ## Python
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import ditto.ide.code.CodeEditor
@@ -34,7 +35,7 @@ import kotlinx.coroutines.withContext
  * Completion in TOML, working as Kotlin's and Rust's do, from [find]: in a Gradle version catalog ([catalog]) in a
  * `version.ref` string the versions' aliases, in a bundle the libraries', in a library's, plugin's or version's table
  * its keys, in a header the sections not there yet ([TomlCatalog.offers]); in a file with a JSON Schema the keys and
- * values it names ([TomlSchema.offers]). It opens as such a word is typed, or with Ctrl+Space; ↑↓ choose, Enter or Tab
+ * values it names ([TomlSchema.offers]). It opens as such a word is typed, or with Ctrl+Shift+Space; ↑↓ choose, Enter or Tab
  * completes, Esc closes. The word typed picks out the offers it matches (its letters in order, case ignored).
  *
  * [find] reads the text off the interface's thread, from a snapshot of its lines (no copy), and a key typed meanwhile
@@ -124,7 +125,7 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
         return before.isNotEmpty() && before.last() in "=,{["
     }
 
-    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
+    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Shift+Space to open. */
     fun key(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
@@ -148,7 +149,7 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
+        if (control && event.isShiftPressed && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer()
             return true
         }

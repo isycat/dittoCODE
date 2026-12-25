@@ -13,6 +13,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import ditto.ide.code.CodeEditor
@@ -29,7 +30,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Completion from a document's language server, working as Kotlin's does ([KotlinCompletion]): it opens as a name is
- * typed (two characters), after `.` or `::`, or with Ctrl+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab
+ * typed (two characters), after `.` or `::`, or with Ctrl+Shift+Space; ↑↓ and Page Up/Down choose, Enter completes (Tab
  * replaces the rest of the word too), Esc closes. The server offers everything that fits the place; the word typed
  * picks out those it matches (its letters in order, case ignored), in the server's own order, as VS Code filters them.
  * A function's parentheses go in with it, the caret between them where it takes arguments.
@@ -44,7 +45,7 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
     private var asking: Job? = null
     private val awaited = OffersAwaited()
 
-    /** Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Space. */
+    /** Opens completion for the word the caret ends, or closes it where there is nothing to offer; [asked] by Ctrl+Shift+Space. */
     fun offer(asked: Boolean): Job? {
         val primary = editor.primary
         val caret = primary.caret
@@ -158,7 +159,7 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
         }
     }
 
-    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Space to open. */
+    /** The keys completion takes: choosing, completing and closing while open; Ctrl+Shift+Space to open. */
     fun key(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
         val control = (event.isCtrlPressed && !event.isAltPressed) || event.isMetaPressed
@@ -191,7 +192,7 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
                 Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd -> close()
             }
         }
-        if (control && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
+        if (control && event.isShiftPressed && event.key == Key.Spacebar && CodeEditor.COMPLETE !in editor.keymapCommands) {
             offer(asked = true)
             return true
         }

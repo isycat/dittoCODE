@@ -41,7 +41,7 @@ class ClosedDocumentTest {
         if (document.name == "settings.yaml") {
             // A list of suggestions stands over it as it closes.
             document.editor.selectOne(Place(1, 4))
-            scene.key(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK, ' ')
+            scene.key(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK or InputEvent.SHIFT_DOWN_MASK, ' ')
             scene.renderUntil("the anchor offered") { document.commands.offered() == listOf("first") }
             scene.frames(10)
         }

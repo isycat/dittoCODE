@@ -564,7 +564,7 @@ text without errors, a material still compiling, or why the standard material st
 
 Completion knows what the shader sees: its own declarations, then those of every module it imports, however deep,
 the project's and the engine's (`render.material` and the rest), found as slangc finds them. It opens as a name is
-typed, after a dot, or with Ctrl+Space, offering the locals and parameters in scope, the shader's and its modules'
+typed, after a dot, or with Ctrl+Shift+Space, offering the locals and parameters in scope, the shader's and its modules'
 types, functions, globals and constants, and Slang's keywords and types; after a dot, the fields and methods of
 what stands before it, resolved through a chain of them (`inputs.lighting.view.` offers the view's members), or a
 vector's components. Each offer says what it is and its type or signature; Up and Down choose, Enter or Tab puts it
