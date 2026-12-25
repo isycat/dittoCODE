@@ -78,7 +78,7 @@ class ViewPicturesTest {
         override suspend fun saveFile(title: String, suggested: FilePath, patterns: List<String>, description: String): FilePath? = null
     }
 
-    private val program = ideProgram(DittoCodeBrand.NAME, { "A code editor" }, {})
+    private val program = ideProgram(DittoCodeBrand.NAME, { "A code editor" })
     private val host = onInterface {
         HostDocuments(
             DittoCodeBrand.NAME, HostExtensions.of(listOf(IdeModule(), ditto.ide.images.ImagesModule())), Log(), dialogs,

@@ -6,7 +6,7 @@ import com.isycat.editormodule.extension.EditorExtension
 import com.isycat.editormodule.extension.EditorExtensionHost
 import com.isycat.editormodule.extension.FileDocumentType
 import toolkit.text.SourceText
-import ditto.ide.CodeThemePage
+import ditto.ide.codePage
 import ditto.ide.IdeKeys
 import ditto.ide.code.CodeThemes
 import toolkit.ui.Icons
@@ -38,7 +38,7 @@ class IdeModule : EditorExtension {
         host.keysKeptIn { ditto.ide.IdeSettings.keymap }
         // IntelliJ IDEA's and VS Code's keys for the code editors and the shared commands, offered on the host's first start.
         host.keyPresets(ditto.ide.keys.KeyPresets.forThisSystem)
-        host.preferences(toolkit.appshell.PreferencesPage("Code", Icons.Code, "The colour theme of the code editors", pages = ditto.ide.languagePages()) { CodeThemePage(it) })
+        host.preferences(codePage())
         host.files(CodeFiles)
         // The directory's files at the left, in a host that works in a directory.
         host.panel(FilesPanel)

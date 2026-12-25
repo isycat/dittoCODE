@@ -8,6 +8,18 @@ plugins {
     id("com.isycat.native")
 }
 
+/** The build's version as the program says it, on its start page and in its About. */
+val programVersion by tasks.registering {
+    val version = project.version.toString()
+    val directory = layout.buildDirectory.dir("generated/version")
+    inputs.property("version", version)
+    outputs.dir(directory)
+    doLast {
+        directory.get().file("ditto/ide/app/DittoCodeVersion.kt").asFile.apply { parentFile.mkdirs() }
+            .writeText("package ditto.ide.app\n\ninternal const val DITTO_CODE_VERSION = \"$version\"\n")
+    }
+}
+
 kotlin {
     jvmToolchain(21)
     jvm()
@@ -53,23 +65,24 @@ kotlin {
     }
 
     sourceSets {
+        commonMain { kotlin.srcDir(programVersion) }
         commonMain.dependencies {
             api(project(":ditto-ide-module"))
             // Its image viewer, which a host embedding the code editors does not get.
             api(project(":ditto-ide-images"))
             api(libs.editor.module.host)
             api(libs.toolkit.app.shell)
+            // The start page every program on the host has.
+            implementation(libs.editor.module.frame)
         }
         nativeMain.dependencies {
             implementation(libs.editor.module.bridge)
-            implementation(libs.editor.module.frame)
             implementation(libs.toolkit.shell)
         }
         jvmMain.dependencies {
             implementation(libs.compose.foundation)
         }
         wasmJsMain.dependencies {
-            implementation(libs.editor.module.frame)
             implementation(libs.toolkit.widgets)
             implementation(libs.kotlinx.coroutines.core)
         }
