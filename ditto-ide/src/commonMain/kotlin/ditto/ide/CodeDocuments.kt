@@ -1,5 +1,7 @@
 package ditto.ide
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import toolkit.appshell.keys.chordOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -1345,9 +1347,11 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             )
         }
         val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request)
-        CompositionLocalProvider(LocalCodePanel provides panel, LocalSwitchRoom provides if (modes != null) SWITCH_ROOM else 0.dp) {
+        var switchReach by remember(document) { mutableStateOf(0.dp) }
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalCodePanel provides panel, LocalSwitchRoom provides if (modes != null) SWITCH_ROOM else 0.dp, LocalSwitchReach provides switchReach) {
             val switching = rememberResting()
-            val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
+            val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.onSizeChanged { switchReach = with(density) { it.width.toDp() } + 12.dp }.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
             documents.symbols?.let { GoToSymbolPopup(it) }
             FileStructurePopup(documents.structure)
             val source: @Composable (Modifier) -> Unit = { sourceModifier -> Box(sourceModifier) {
