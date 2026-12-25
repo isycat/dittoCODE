@@ -446,6 +446,7 @@ object GradleBuilds {
         maker.execute {
             try {
                 runs.make(build.root, tasks) { reads && !build.forgotten }
+                keepMade(build)
                 build.failure = null
                 build.madeInPart = false
             } catch (failure: Exception) {
@@ -459,6 +460,19 @@ object GradleBuilds {
                 executor.execute { for (shown in builds.values) runCatching { warm(shown) } }
             }
         }
+    }
+
+    /**
+     * Its tasks having run, [build]'s model no longer names the files they left out: a cinterop of a system this one can't
+     * build for (macOS' elsewhere) is never made, and its absence had Gradle run at every start. The next read names them again.
+     */
+    private fun keepMade(build: Build) {
+        val model = build.model ?: return
+        val made = model.made.filter { Files.exists(Path.of(it.file)) }
+        if (made.size == model.made.size) return
+        val kept = model.withMade(made)
+        writeCache(build.root, kept)
+        publish(build, kept)
     }
 
     private val maker = Executors.newSingleThreadExecutor { task -> Thread(task, "ditto Gradle make").apply { isDaemon = true } }
