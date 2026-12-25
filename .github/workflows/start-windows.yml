@@ -12,7 +12,7 @@ permissions:
 
 jobs:
     measure:
-        strategy: { fail-fast: false, matrix: { percent: [ 25, 100 ], copy: [ 1, 2 ] } }
+        strategy: { fail-fast: false, matrix: { percent: [ 100 ], copy: [ 1, 2, 3 ] } }
         name: ${{ matrix.percent }} percent, ${{ matrix.copy }}
         runs-on: windows-latest
         timeout-minutes: 45
@@ -27,7 +27,11 @@ jobs:
               env: { GH_TOKEN: '${{ github.token }}' }
               run: |
                   # Before the redesign; the redesign on host 0.41.0; on 0.43.0; on 0.43.1.
-                  while read -r name run; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "exe-$name"; done <<< $'a-before 51664797342\nb-redesign 51715279556\nc-host430 51725419864\nd-host431 51735355240'
-                  ls exe-*
+                  while read -r name run; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "exe-$name"; done <<< $'a-before 51664797342\nb-redesign 51715279556\nd-host431 51735355240'
+                  # The newest again, once without the design's fonts beside it and once without its pictures.
+                  for v in e-nofonts f-nopictures; do cp -r exe-d-host431 exe-$v; HOME="$PWD/first" USERPROFILE="$(cygpath -w "$PWD/first")" exe-$v/ditto-ide.exe --quit-after 2 || true; done
+                  find exe-e-nofonts exe-f-nopictures -maxdepth 4 | grep -iE 'ditto-fonts|\.png|exe$'
+                  find exe-e-nofonts -type d -name ditto-fonts -exec rm -r {} +
+                  find exe-f-nopictures -name 'dittocode*.png' -delete
             - run: python .github/start-windows/start.py 14 ${{ matrix.percent }}
               shell: bash

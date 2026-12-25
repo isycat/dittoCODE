@@ -105,6 +105,7 @@ while time.time() < until:
             if part: ms = (times[i + 1][0] - t) * 1000; a, b = where(name, ip, r[2]); mods[name, part][a] += ms; funs[name, part][a, b] += ms
     turn += 1
 print("processor", percent, "%")
+for name in names: print(name, "kept beside it:", sorted({os.path.basename(x) for x in glob.glob(f"exe-{name}/**/*", recursive=True) if x.endswith((".png", ".ttf"))}))
 for name in names:
     v = got[name]
     if not v: print(name, "never answered"); continue
