@@ -89,10 +89,8 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
     // A name typed that is made or left: its row goes with the rows read after it, so what it made takes its place at once.
     var named by remember { mutableStateOf<Naming?>(null) }
     LaunchedEffect(tree) {
-        // The builds made before the flow's first snapshot, which cannot read state another thread makes after it (TEST-27).
-        val builds = ditto.ide.gradle.ProjectBuilds.also { it.revision }
         // Read again as the build's model comes, which says where its source roots are, and as a file is set to another language.
-        tree.follow({ TreeRows.Ask(open.toList(), listOf(refresh, builds.revision, visibility.choice, named, FileLanguages.shared.choices)) }) {
+        tree.follow({ TreeRows.Ask(open.toList(), listOf(refresh, ditto.ide.gradle.ProjectBuilds.revision, visibility.choice, named, FileLanguages.shared.choices)) }) {
             if (named != null && naming === named) naming = null
         }
     }
@@ -257,18 +255,23 @@ internal class TreeRows(private val read: (open: List<FilePath>) -> List<TreeRow
      * Reads the rows [ask] asks for, and again each time that changes, one read at a time: what changes during a read makes
      * one more after it. [onRead] runs with each read's rows in place. Rows read as they were change nothing that shows.
      */
-    suspend fun follow(ask: () -> Ask, onRead: () -> Unit) = snapshotFlow(ask).conflate().collect { asked ->
-        val (rows, paths, drawn) = withContext(ditto.ide.ioDispatcher) {
-            val rows = read(asked.open)
-            val opened = asked.open.toSet()
-            Triple(rows, rows.associateBy { it.path }, Items(opened, rows.map { it.item(it.directory && it.path in opened) }))
+    suspend fun follow(ask: () -> Ask, onRead: () -> Unit) {
+        // Asked once outside the flow, so what it reads is there before the flow's first snapshot, which cannot read state
+        // that another thread makes after it: the languages chosen, first read as a file opens, beside this (CODE-56, TEST-27).
+        ask()
+        snapshotFlow(ask).conflate().collect { asked ->
+            val (rows, paths, drawn) = withContext(ditto.ide.ioDispatcher) {
+                val rows = read(asked.open)
+                val opened = asked.open.toSet()
+                Triple(rows, rows.associateBy { it.path }, Items(opened, rows.map { it.item(it.directory && it.path in opened) }))
+            }
+            // Newer asks (a directory opened meanwhile) are read next; these rows are right for what was asked before.
+            byPath = paths
+            // The same rows opened alike are the same items still, and nothing is drawn again.
+            if (rows != shown || drawn.opened != items.opened) items = drawn
+            shown = rows
+            onRead()
         }
-        // Newer asks (a directory opened meanwhile) are read next; these rows are right for what was asked before.
-        byPath = paths
-        // The same rows opened alike are the same items still, and nothing is drawn again.
-        if (rows != shown || drawn.opened != items.opened) items = drawn
-        shown = rows
-        onRead()
     }
 }
 
