@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -89,14 +90,20 @@ fun CompletionList(items: List<CompletionItem>, chosen: Int, typed: String, onAc
 /** The completion list [width] wide with [rows] at most in sight, [foot] a line under them. */
 @Composable
 internal fun CompletionList(items: List<CompletionItem>, chosen: Int, typed: String, width: Dp, rows: Int, foot: String, onAccept: (Int) -> Unit) {
-    val offers = remember(items) { Offers(items) }
-    DittoParts { SuggestionList(offers, chosen, onAccept, width = width, most = rows, typed = typed, code = true, foot = foot) }
+    // Read by the list alone: a letter or an arrow composes it again, and not the parts' theme round it.
+    val offers = rememberUpdatedState(remember(items) { Offers(items) })
+    val lit = rememberUpdatedState(chosen)
+    val word = rememberUpdatedState(typed)
+    val under = rememberUpdatedState(foot)
+    val accept = rememberUpdatedState(onAccept)
+    DittoParts { SuggestionList(offers.value, lit.value, { accept.value(it) }, width = width, most = rows, typed = word.value, code = true, foot = under.value) }
 }
 
-/** [items] as the shared list has them, each made as it is shown: a letter typed may bring thousands. */
-private class Offers(private val items: List<CompletionItem>) : AbstractList<Suggestion>() {
+/** [items] as the shared list has them, each made as it is first shown, as a letter typed may bring thousands, and then kept: the list draws only a row whose offer is another one again. */
+internal class Offers(private val items: List<CompletionItem>) : AbstractList<Suggestion>() {
+    private val made = arrayOfNulls<Suggestion>(items.size)
     override val size: Int get() = items.size
-    override fun get(index: Int): Suggestion = items[index].let { Suggestion(it.text, it.detail, iconColor = it.tint, mark = it.mark) }
+    override fun get(index: Int): Suggestion = made[index] ?: items[index].let { Suggestion(it.text, it.detail, iconColor = it.tint, mark = it.mark) }.also { made[index] = it }
 }
 
 /** What is typed so far of the word starting at [starts], which a completion's list marks in its offers. */
