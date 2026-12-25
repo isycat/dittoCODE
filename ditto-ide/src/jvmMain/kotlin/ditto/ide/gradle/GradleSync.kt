@@ -343,8 +343,8 @@ internal object GradleSync {
      * A Gradle run that failed: its cause, the last of what Gradle printed, which says why, and the scripts' classpaths
      * Gradle gave all the same ([scripts]), empty where it gave none.
      */
-    class GradleFailure(cause: Throwable, output: ByteArrayOutputStream, val scripts: List<GradleModel.Script> = emptyList()) :
-        Exception(why(cause) + "\n" + output.toString().takeLast(4_000), cause)
+    class GradleFailure(cause: Throwable, output: ByteArrayOutputStream, scripts: List<GradleModel.Script> = emptyList()) :
+        GradleRunFailure(why(cause) + "\n" + output.toString().takeLast(4_000), cause, scripts)
 
     /**
      * What [failure] says, and below it each reason at its root, once: Gradle wraps the reason in the steps it failed in
