@@ -84,6 +84,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.PathEffect
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -117,8 +118,11 @@ internal object BulbIcons : SynchronizedObject() {
     }
 }
 
-/** A tick on the scrollbar at line [line], in the stripe colour the theme gives [key] (none where it gives none). */
-data class CodeStripe(val line: Int, val key: HighlightKey)
+/**
+ * A tick on the scrollbar at line [line], in the stripe colour the theme gives [key] (none where it gives none); a
+ * click on it puts the caret at [column] of the line.
+ */
+data class CodeStripe(val line: Int, val key: HighlightKey, val column: Int = 0)
 
 /**
  * What a compiler says of a range: an error or a warning, and its [message]. [underlined]: whether the view underlines
@@ -758,8 +762,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         if (vision != hoveredVision) hoveredVision = vision
         val ticks = if (onScrollbar) ticksAt(point.y) else emptyList()
         pointerIcon = when {
-            // A problem's tick, which a click goes to, as IntelliJ's error stripe shows one.
-            onLink || onBulb || onFold || vision != null || ticks.isNotEmpty() || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
+            // A tick, which a click goes to, as IntelliJ's error stripe shows one.
+            onLink || onBulb || onFold || vision != null || (onScrollbar && markedAt(point.y) != null) || (point.x >= gutterWidth && !onScrollbar && placeholderAt(point) != null) -> PointerIcon.Hand
             onScrollbar || point.x < gutterWidth -> PointerIcon.Default
             else -> PointerIcon.Text
         }
@@ -824,8 +828,72 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         marks.sortedBy { if (it.error) 0 else 1 }.mapNotNull { it.message }.distinct().joinToString("\n").ifEmpty { null }
 
     /** The top of [mark]'s tick on the scrollbar, where the scrollbar draws it. */
-    private fun tickTop(mark: CodeMark): Float =
-        ScrollLane.tickTop((topRoom + rows().rowOf(mark.start.line) * lineHeight) / (scrollTotal() - viewHeight + lineHeight), viewHeight, density)
+    private fun tickTop(mark: CodeMark): Float = tickTop(mark.start.line)
+
+    /** The top of the scrollbar tick of what stands on [line]. */
+    private fun tickTop(line: Int, rows: Rows = rows()): Float =
+        ScrollLane.tickTop((topRoom + rows.rowOf(line) * lineHeight) / (scrollTotal() - viewHeight + lineHeight), viewHeight, density)
+
+    /**
+     * Where a click at [y] on the scrollbar takes the caret: the place of the tick nearest it, of any kind the scrollbar
+     * draws; null off every tick. Where two are as near, the one drawn over the other: a problem (errors first, then the
+     * first in the text), a match the find bar found, a use of the name at the caret.
+     */
+    private fun markedAt(y: Float): Place? {
+        if (scrollTotal() <= viewHeight) return null
+        val rows = rows()
+        var best: Place? = null
+        var nearest = Float.MAX_VALUE
+        fun offer(line: Int, place: () -> Place) {
+            val top = tickTop(line, rows)
+            val away = abs(top + density - y)
+            if (away < nearest && ScrollLane.onTick(y, top, density)) {
+                nearest = away
+                best = place()
+            }
+        }
+        ticksAt(y).sortedWith(compareBy<CodeMark> { !it.error }.thenBy { it.start }).forEach { offer(it.start.line) { it.start } }
+        editor.found?.takeIf { it.revision == editor.revision }?.let { found ->
+            val buffer = editor.buffer
+            // The matches stand in the text's order, their ticks so too: the nearest are each side of the point.
+            var low = 0
+            var high = found.starts.size
+            while (low < high) {
+                val middle = (low + high) / 2
+                if (tickTop(buffer.placeOf(found.starts[middle]).line, rows) + density < y) low = middle + 1 else high = middle
+            }
+            // Of those on one tick, the first: the search above the point ends on the last of its line's.
+            if (low > 0) {
+                val above = tickTop(buffer.placeOf(found.starts[low - 1]).line, rows)
+                var first = low - 1
+                var from = 0
+                while (from < first) {
+                    val middle = (from + first) / 2
+                    if (tickTop(buffer.placeOf(found.starts[middle]).line, rows) < above) from = middle + 1 else first = middle
+                }
+                val place = buffer.placeOf(found.starts[first])
+                offer(place.line) { place }
+            }
+            if (low < found.starts.size) {
+                val place = buffer.placeOf(found.starts[low])
+                offer(place.line) { place }
+            }
+        }
+        for (stripe in stripes) {
+            if (theme.style(stripe.key).stripe != null) offer(stripe.line) { Place(stripe.line, stripe.column) }
+        }
+        return best
+    }
+
+    /**
+     * Goes to what a tick marks: one caret there and no selection, in the middle of the view, as IntelliJ's error stripe
+     * goes to it.
+     */
+    private fun goToMarked(place: Place) {
+        editor.selectOne(place)
+        editor.reveal(centre = true)
+        putTipAway()
+    }
 
     /** The problems whose scrollbar ticks lie at [y], within a few pixels, as IntelliJ's error stripe finds them. */
     private fun ticksAt(y: Float): List<CodeMark> {
@@ -1554,22 +1622,22 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         change.consume()
                         continue
                     }
-                    // The scrollbar: its thumb drags, a problem's tick goes to the problem, the track beside them pages
-                    // there.
+                    // The scrollbar: its thumb drags, a tick goes to what it marks (under the thumb too, as the press
+                    // is let go where it was made), the track beside them pages there.
                     if (point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight) {
                         val (thumbTop, thumbHeight) = thumb()
-                        val tick = if (point.y in thumbTop..thumbTop + thumbHeight) null else ticksAt(point.y).minByOrNull { kotlin.math.abs(tickTop(it) + density - point.y) }
-                        if (tick != null) {
-                            // Its start, one caret and no selection, in the middle of the view, as IntelliJ's error
-                            // stripe goes to it.
-                            editor.selectOne(tick.start)
-                            editor.reveal(centre = true)
-                            putTipAway()
+                        val onThumb = point.y in thumbTop..thumbTop + thumbHeight
+                        val marked = markedAt(point.y)
+                        if (marked != null && !onThumb) {
+                            goToMarked(marked)
                             change.consume()
                             continue
                         }
-                        thumbGrab = if (point.y in thumbTop..thumbTop + thumbHeight) point.y - thumbTop else thumbHeight / 2
-                        dragScroll(point.y)
+                        thumbGrab = if (onThumb) point.y - thumbTop else thumbHeight / 2
+                        // A tick under the thumb: a click goes to it, a drag takes the thumb.
+                        heldMark = marked
+                        heldAt = point.y
+                        if (marked == null) dragScroll(point.y)
                         change.consume()
                         continue
                     }
@@ -1701,7 +1769,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     ctrlHeld = event.keyboardModifiers.let { it.pointerCtrl || (ditto.ide.Disk.mac && it.pointerMeta) }
                     if (!primary && !event.buttons.isTertiaryPressed) hovering(change.position)
                     if (thumbGrab >= 0f && primary) {
-                        dragScroll(change.position.y)
+                        if (heldMark != null && abs(change.position.y - heldAt) > CLICK_SLOP * density) heldMark = null
+                        if (heldMark == null) dragScroll(change.position.y)
                         change.consume()
                         continue
                     }
@@ -1755,6 +1824,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                     val ctrlChanged = ctrl != ctrlHeld
                     ctrlHeld = ctrl
                     if (thumbGrab >= 0f) {
+                        heldMark?.let { if (abs(change.position.y - heldAt) <= CLICK_SLOP * density) goToMarked(it) }
+                        heldMark = null
                         thumbGrab = -1f
                         // Let go over the thumb, it stays lit as the pointer is on it.
                         val point = change.position
@@ -1791,6 +1862,10 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             field = value
             thumbLit = if (value >= 0f) ScrollLane.HELD else ScrollLane.REST
         }
+
+    // The tick pressed on under the thumb, and where: gone to as the press is let go there.
+    private var heldMark: Place? = null
+    private var heldAt = 0f
 
     /** How the scrollbar's thumb is lit ([ScrollLane.REST], [ScrollLane.HOVER], [ScrollLane.HELD]). */
     var thumbLit by mutableIntStateOf(ScrollLane.REST)
@@ -2554,6 +2629,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         const val BULB = 14f
         const val TEXT_INSET = 6f
         const val SCROLLBAR = ScrollLane.WIDTH
+
+        /** How far a press on the scrollbar may move and still be a click. */
+        private const val CLICK_SLOP = 3f
 
         /** The cells between visions on one row, and how far they are dimmed: as IntelliJ's code vision entries. */
         const val VISION_GAP = 2f

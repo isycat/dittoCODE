@@ -101,7 +101,7 @@ class ServerDocumentAnalysis(
                     editor.markOver(emptyMap())
                     editor.uses = ditto.ide.code.FoundMatches(uses.map { it.start }.toIntArray(), uses.map { it.end }.toIntArray(), -1, revision)
                 }
-                marks.stripes = uses.map { use -> ditto.ide.code.CodeStripe(buffer.placeOf(use.start).line, ditto.ide.code.kotlin.KotlinOccurrenceMarks.keyOf(use)) }
+                marks.stripes = uses.map { use -> buffer.placeOf(use.start).let { ditto.ide.code.CodeStripe(it.line, ditto.ide.code.kotlin.KotlinOccurrenceMarks.keyOf(use), it.column) } }
             }
         }
         LaunchedEffect(editor, document.file) {

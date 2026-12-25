@@ -101,7 +101,7 @@ internal class KotlinQueries(
                 }.orEmpty()
                 if (editor.revision != revision || listing()) return@collectLatest
                 editor.markOver(KotlinOccurrenceMarks.byLine(found, editor.buffer::placeOf))
-                marks.stripes = found.map { use -> CodeStripe(editor.buffer.placeOf(use.start).line, KotlinOccurrenceMarks.keyOf(use)) }
+                marks.stripes = found.map { use -> editor.buffer.placeOf(use.start).let { CodeStripe(it.line, KotlinOccurrenceMarks.keyOf(use), it.column) } }
             }
         }
         LaunchedEffect(parameters) { parameters.follow() }
