@@ -6,11 +6,12 @@ beside its jars, and says how long it took to the first hints (the file's kept m
 On Windows <build/package-native>, whose one file unpacks itself beside it at its first start.
 On Linux under a display (xvfb-run). The checkout's build is read by Gradle at a first start, which is not counted but told.
 """
-import os
+import ctypes
 from pathlib import Path
 import platform
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import time
@@ -29,7 +30,8 @@ def place():
 
 
 command = {"Windows": packaged / "ditto-ide.exe", "Darwin": packaged / "ditto-ide.app/Contents/MacOS/ditto-ide"}.get(system, packaged / "ditto-ide")
-REST = 40
+# On a slow machine the use counts take half a minute, and what they left is collected once nothing was asked for a while.
+REST = 100
 
 
 def marks():
@@ -40,11 +42,28 @@ def tree(process):
     return [process, *process.children(recursive=True)]
 
 
+def main(process):
+    """The program's own process: Windows' one file starts it from where it unpacked it."""
+    return next((one for one in reversed(tree(process)) if one.name() == command.name), process)
+
+
 def own(process):
     try:
-        return process.memory_full_info().uss / 1e6
+        if system == "Darwin":
+            # As Activity Monitor says it: psutil's own walk over the memory never came back there.
+            usage = ctypes.create_string_buffer(512)
+            if ctypes.CDLL(None).proc_pid_rusage(main(process).pid, 0, usage):
+                return 0
+            return struct.unpack_from("16x8Q", usage)[7] / 1e6
+        return main(process).memory_full_info().uss / 1e6
     except psutil.Error:
         return 0
+
+
+def java_in(process):
+    if system == "Darwin":
+        return "libjvm" in subprocess.run(["lsof", "-p", str(main(process).pid)], capture_output=True, text=True, timeout=60).stdout
+    return any(Path(m.path).name.lower() in ("jvm.dll", "libjvm.so") for m in main(process).memory_maps())
 
 
 def start(native, gradle=False):
@@ -72,7 +91,7 @@ def start(native, gradle=False):
         if time.perf_counter() - at > 900:
             break
     rest = own(process)
-    java = any(Path(m.path).name.lower() in ("jvm.dll", "libjvm.so", "libjvm.dylib") for m in process.memory_maps()) if system != "Darwin" else "libjvm" in subprocess.run(["vmmap", str(process.pid)], capture_output=True, text=True).stdout
+    java = java_in(process)
     refused = [line for line in log.read_text(errors="replace").splitlines() if "native Kotlin analysis" in line]
     for one in reversed(tree(process)):
         try:
