@@ -1,0 +1,54 @@
+package ditto.ide.web;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.BiFunction;
+import java.util.zip.ZipInputStream;
+import org.graalvm.webimage.api.JS;
+import org.graalvm.webimage.api.JSNumber;
+import org.graalvm.webimage.api.JSString;
+
+/**
+ * Entry point of the analysis as WebAssembly: gives the page's worker `kotlinAnswer`, by which it asks {@link WebAnalysis}.
+ * Bytes cross as strings, a character each. The image holds the standard library unpacked, and the files it is given here are
+ * in its memory.
+ */
+public final class Page {
+    /** Read as the image is built. */
+    private static final Map<String, byte[]> LIBRARY = new LinkedHashMap<>();
+    static {
+        try (var klib = new ZipInputStream(Files.newInputStream(Path.of(System.getProperty("stdlib"))))) {
+            for (var entry = klib.getNextEntry(); entry != null; entry = klib.getNextEntry()) {
+                if (!entry.isDirectory()) LIBRARY.put(entry.getName(), klib.readAllBytes());
+            }
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    @JS.Coerce
+    @JS(args = "answer", value = "globalThis.kotlinAnswer = (method, request) => answer(method, request)")
+    private static native void give(BiFunction<JSNumber, JSString, JSString> answer);
+
+    private static JSString answer(JSNumber method, JSString request) {
+        byte[] reply = WebAnalysis.INSTANCE.answer(method.asInt(), request.asString().getBytes(StandardCharsets.ISO_8859_1));
+        return JSString.of(new String(reply, StandardCharsets.ISO_8859_1));
+    }
+
+    public static void main(String[] args) throws IOException {
+        Path library = Path.of("/kotlin-stdlib");
+        for (var file : LIBRARY.entrySet()) {
+            Path to = library.resolve(file.getKey());
+            Files.createDirectories(to.getParent());
+            Files.write(to, file.getValue());
+        }
+        LIBRARY.clear();
+        WebAnalysis.INSTANCE.start(library);
+        give(Page::answer);
+    }
+}

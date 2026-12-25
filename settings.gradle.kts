@@ -22,6 +22,7 @@ pluginManagement {
         id("com.isycat.native") version host
         id("com.isycat.packaging") version host
         id("com.isycat.enhanced-maven-publish") version "1.0.0"
+        id("com.isycat.kotlin-compiler-multiplatform") version "0.2.0-SNAPSHOT"
     }
 }
 
@@ -80,6 +81,8 @@ include(":ditto-ide-native")
 include(":ditto-ide-services")
 // The Kotlin analysis compiled natively, which a native dittoCODE can carry in its Java's place (CODE-51).
 include(":ditto-ide-kotlin-native")
+// The same analysis as WebAssembly, for dittoCODE's page (CODE-68).
+include(":ditto-ide-kotlin-web")
 // Oniguruma built for the native targets: the TextMate grammars' expressions in a native dittoCODE.
 include(":ditto-ide-oniguruma")
 // The TextMate engine, for the JVM and native.

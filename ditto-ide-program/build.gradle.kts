@@ -233,7 +233,9 @@ val webFonts: Configuration by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
 }
-// Kotlin's compiler as WebAssembly (isycat/kotlin-compiler-multiplatform), which the page loads for its first Kotlin file.
+// Kotlin's compiler as WebAssembly (isycat/kotlin-compiler-multiplatform), which the page loads for its first Kotlin file where
+// the build isn't given the desktop's own analysis: -Pditto.ide.web.analysis=<directory>, :ditto-ide-kotlin-web:page's.
+val webAnalysis = providers.gradleProperty("ditto.ide.web.analysis").map { rootDir.resolve(it) }
 val webKotlin: Configuration by configurations.creating { isCanBeConsumed = false }
 dependencies {
     webKotlin(libs.kotlin.compiler.browser)
@@ -293,7 +295,13 @@ val webApp by tasks.registering(Sync::class) {
     from(webFiles)
     from(rootProject.file("ditto-ide-app/src/main/resources/ditto/ide/app")) { include("dittocode.png") }
     from(layout.projectDirectory.dir("src/web"))
-    from(unpacked(webKotlin)) { into("browser-k2") }
+    val analysis = webAnalysis.orNull
+    if (analysis == null) from(unpacked(webKotlin)) { into("kotlin") }
+    else {
+        from(analysis) { into("kotlin") }
+        // Of the compiler alone its licences: the compiler is in the analysis given.
+        from(unpacked(webKotlin) { include("licences/**"); exclude("licences/graalvm/**") }) { into("kotlin") }
+    }
     into(layout.buildDirectory.dir("web"))
     // What the page fetches before it starts, with each file's size, so its loading note counts what has arrived of all.
     val sizes = listOf("ditto-ide.wasm", "skiko.wasm", "ditto-ide-files.tar")

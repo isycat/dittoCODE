@@ -89,12 +89,12 @@
         await import('./ditto-ide.mjs');
     }
 
-    // Kotlin's compiler (isycat/kotlin-compiler-multiplatform) gives the page globalThis.dittoK2. It is
-    // fetched when the first Kotlin file asks it something, and says here how much of it has come.
+    // Kotlin's analysis (ditto-ide-kotlin-web) gives the page globalThis.dittoKotlin, or its compiler alone
+    // (isycat/kotlin-compiler-multiplatform) globalThis.dittoK2. It is fetched when the first Kotlin file asks it something, and says here how much of it has come.
     async function kotlin() {
         await new Promise(done => {
             const script = document.createElement('script');
-            script.src = 'browser-k2/browser.js';
+            script.src = 'kotlin/browser.js';
             script.onload = script.onerror = done;
             document.head.append(script);
         });

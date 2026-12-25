@@ -53,6 +53,10 @@ object KotlinColouring {
         KotlinStandardLibrary.of(System.getProperty("java.class.path").split(java.io.File.pathSeparator)).map(Path::of)
     }
 
+    /** What code no build says the target of is compiled for, whose libraries [classpath] then are: the JVM, but in a page, which has no Java. */
+    @Volatile
+    var platform: ditto.ide.gradle.GradleModel.Platform = ditto.ide.gradle.GradleModel.Platform.JVM
+
     /**
      * Whether a Gradle source set's code is analysed against [classpath] too, ahead of what its build gives: on in the
      * editor, which compiles game code against the engine's runtime itself. Off, the build's classpath alone, as Gradle
@@ -113,9 +117,9 @@ object KotlinColouring {
     private fun libraries(file: Path, sources: List<KotlinAnalysis.Source>, set: ditto.ide.gradle.GradleModel.SourceSet? = sourceSetOf(file)): Environment {
         ditto.ide.gradle.GradleBuilds.scriptOf(file)?.let { script -> return Environment(script.classpath.map { java.io.File(it) }, script.imports) }
         val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(file) }
-        val platform = set?.platform ?: ditto.ide.gradle.GradleModel.Platform.JVM
+        val platform = set?.platform ?: platform
         // The editor's own classes are JVM classes: klib code is not read against them.
-        val host = if ((set == null || hostUnderBuild) && platform.jvm) classpath().map { it.toAbsolutePath().normalize().toFile() } else emptyList()
+        val host = if (set == null || hostUnderBuild && platform.jvm) classpath().map { it.toAbsolutePath().normalize().toFile() } else emptyList()
         // Files another build makes (an included build's classes) are read from its sources (gradleModules), not as built.
         val elsewhere = set?.let { producedElsewhere(it, model).keys }.orEmpty()
         val built = host + set?.classpath.orEmpty().filter { it !in elsewhere }.map { java.io.File(it) }

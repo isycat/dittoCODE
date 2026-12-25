@@ -77,7 +77,7 @@ allprojects {
 tasks.matching { it.name == "kotlinWasmToolingSetup" }.configureEach { mustRunAfter("kotlinWasmNpmInstall") }
 
 /** The standalone program (its common code and native main, its JVM app, its natively compiled Kotlin analysis), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */
-val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app", "ditto-ide-kotlin-native")
+val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app", "ditto-ide-kotlin-native", "ditto-ide-kotlin-web")
 
 /**
  * Test runs that may be under way at once, of every module and target: each is a process of up to 3 GB (a JVM, a browser,

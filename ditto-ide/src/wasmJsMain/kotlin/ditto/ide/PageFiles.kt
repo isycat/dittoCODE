@@ -32,6 +32,10 @@ object PageFiles : FileStore {
         val size: Long get() = bytes?.size?.toLong() ?: unread
     }
 
+    /** How many times a file here changed: what looks through them all looks again only where this moved. */
+    var revision = 0L
+        private set
+
     private val root = Directory()
     private val writing = CoroutineScope(Dispatchers.Main)
     private var last: Deferred<Unit>? = null
@@ -50,6 +54,7 @@ object PageFiles : FileStore {
         }
         root.entries.clear()
         read(ROOT, root)
+        revision++
     }
 
     /**
@@ -83,6 +88,7 @@ object PageFiles : FileStore {
             val read = read(at, find(at) as? Directory)
             if (last === before) {
                 directories(at.parent ?: ROOT).entries[at.name] = read
+                revision++
                 break
             }
             last?.join()
@@ -155,6 +161,7 @@ object PageFiles : FileStore {
     fun writeNow(file: FilePath, bytes: ByteArray): Deferred<Unit> {
         if (find(file) is Directory) throw FileProblem("$file can't be written: it is a directory")
         directories(file.parent ?: ROOT).entries[file.name] = File(bytes, now().toLong())
+        revision++
         return later { behind.write(file, bytes) }
     }
 
@@ -167,6 +174,7 @@ object PageFiles : FileStore {
         if (path.names.isEmpty()) return null
         val parent = find(path.parent ?: ROOT) as? Directory ?: return null
         parent.entries.remove(path.name) ?: return null
+        revision++
         return later { behind.delete(path) }
     }
 
@@ -177,6 +185,7 @@ object PageFiles : FileStore {
         val target = directories(to.parent ?: ROOT)
         parent.entries.remove(from.name)
         target.entries[to.name] = moved
+        revision++
         return later {
             // The store moves onto nothing: what was there goes first, as a move replaces it.
             if (behind.kind(to) != null) behind.delete(to)
