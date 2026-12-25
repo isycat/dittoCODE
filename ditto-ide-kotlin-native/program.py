@@ -29,7 +29,8 @@ def place():
 
 
 command = {"Windows": packaged / "ditto-ide.exe", "Darwin": packaged / "ditto-ide.app/Contents/MacOS/ditto-ide"}.get(system, packaged / "ditto-ide")
-REST = 40
+# On a slow machine the use counts take half a minute, and what they left is collected once nothing was asked for a while.
+REST = 100
 
 
 def marks():
