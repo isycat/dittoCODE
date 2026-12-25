@@ -3,7 +3,7 @@
 const files = require("path").resolve(__dirname, "../../../../ditto-ide/src/jvmMain/resources/ditto/ide");
 config.files.push({ pattern: files + "/**/*", included: false, served: true, watched: false });
 config.proxies = Object.assign({}, config.proxies, { "/ditto/ide/": "/absolute" + files + "/" });
-// The ditto parts' fonts, unpacked from their library (partFonts), which a page has among those files.
+// The ditto parts' fonts, unpacked from their library (partFonts), which a page has beside it.
 const fonts = require("path").resolve(__dirname, "../../../../ditto-ide/build/part-fonts/ditto-fonts");
 config.files.push({ pattern: fonts + "/*", included: false, served: true, watched: false });
 config.proxies["/ditto/ide/ditto-fonts/"] = "/absolute" + fonts + "/";

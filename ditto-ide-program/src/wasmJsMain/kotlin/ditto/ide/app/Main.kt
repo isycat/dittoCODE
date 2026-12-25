@@ -82,6 +82,8 @@ fun main() {
 private suspend fun start() {
     val shipped = Tar.files(WebBytes.kotlin(checkNotNull(pageFiles()) { "the page fetched no ditto-ide-files.tar before it started the program" }))
     for ((path, bytes) in shipped) if (path.startsWith(EDITOR_FILES)) WasmBundled.put(path.removePrefix(EDITOR_FILES), bytes)
+    // The interface's letters, which a table's cells are drawn in: the host's file beside the page, fetched for its own text too.
+    fetched("ditto-fonts/roboto-flex.ttf").await<Int8Array?>()?.let { WasmBundled.put("ditto-fonts/roboto-flex.ttf", WebBytes.kotlin(it)) }
     // The grammars' expression engine, which a page starts in its own time: before the first grammar is read.
     shipped[EDITOR_FILES + "textmate/onig.wasm"]?.let { ditto.ide.textmate.Oniguruma.start(it) }
     toolkit.ui.spell.useSpellLists(spellLists(shipped))
@@ -91,7 +93,7 @@ private suspend fun start() {
     val firstVisit = Sample.keep(shipped)
     val icon = shipped["icons/dittocode.png"]?.let(::painter)
     val mark = shipped["icons/dittocode-mark.png"]?.let(::painter)
-    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it, icon) }, pages = generalPages(offer = null))
+    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, (mark ?: icon)?.let { drawn -> { drawn } }, { Wordmark() }, generalPages(offer = null))
     val settings = ideSettings(program, Preferences.shared())
     showWebApp(APP) {
         BrowserEditor(
@@ -129,6 +131,9 @@ private fun sayFailed(what: String): Unit = js(
     }
 }""",
 )
+
+/** The file at [path] beside the page; null where it does not come. */
+private fun fetched(path: String): Promise<Int8Array?> = js("fetch(path).then(r => r.ok ? r.arrayBuffer() : null).then(b => b ? new Int8Array(b) : null, () => null)")
 
 private fun unpacked(gzip: Int8Array): Promise<Int8Array> = js(
     "new Response(new Blob([gzip]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer().then(b => new Int8Array(b))",

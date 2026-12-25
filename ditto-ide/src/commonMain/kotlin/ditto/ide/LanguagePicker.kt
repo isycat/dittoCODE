@@ -52,6 +52,7 @@ import com.isycat.compose.ditto.ScrollHints
 import com.isycat.compose.ditto.SearchField
 import com.isycat.compose.ditto.Text
 import com.isycat.compose.ditto.floating
+import com.isycat.compose.ditto.matched
 import com.isycat.compose.ditto.pressable
 import com.isycat.compose.ditto.reveal
 import ditto.ide.code.FileLanguages
@@ -63,7 +64,6 @@ import toolkit.ui.Label
 import toolkit.ui.ListChoice
 import toolkit.ui.Shape
 import toolkit.ui.Theme
-import toolkit.ui.matchPositions
 import toolkit.ui.matchScore
 import toolkit.ui.middleButtonAutoScroll
 import toolkit.ui.rememberHover
@@ -215,7 +215,7 @@ private fun LanguageRow(option: LanguageOption, query: String, current: Boolean,
     ) {
         if (current) Icon(DittoIcons.Check, null, size = Ditto.sizes.smallIcon, tint = ink)
         val title = remember(option.title, query, colors.primary) {
-            val matched = matchPositions(query, option.title).toSet()
+            val matched = matched(option.title, query).orEmpty().toSet()
             buildAnnotatedString {
                 option.title.forEachIndexed { index, char ->
                     if (index in matched) pushStyle(SpanStyle(color = colors.primary, fontWeight = FontWeight.Bold))

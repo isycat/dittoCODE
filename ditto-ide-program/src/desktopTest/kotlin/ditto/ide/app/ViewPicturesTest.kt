@@ -5,7 +5,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -51,7 +50,6 @@ import toolkit.files.FilePath
 import toolkit.files.Product
 import toolkit.files.systemFiles
 import toolkit.ui.EditorTheme
-import toolkit.ui.LocalColors
 import toolkit.ui.Theme
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
@@ -80,7 +78,7 @@ class ViewPicturesTest {
         override suspend fun saveFile(title: String, suggested: FilePath, patterns: List<String>, description: String): FilePath? = null
     }
 
-    private val program = ideProgram(DittoCodeBrand.NAME, { "A code editor" }, {})
+    private val program = ideProgram(DittoCodeBrand.NAME, { "A code editor" })
     private val host = onInterface {
         HostDocuments(
             DittoCodeBrand.NAME, HostExtensions.of(listOf(IdeModule(), ditto.ide.images.ImagesModule())), Log(), dialogs,
@@ -115,8 +113,9 @@ class ViewPicturesTest {
                 colouring == null || !colouring.colours(language) || colouring.readyLexer(language) != null
             }
         }
-        picture("start") { program.start(host) }
-        for (page in host.extensions.preferencesPages.flatMap { it.withPages }) picture("preferences-${page.id}") { page.content(Modifier.fillMaxSize()) }
+        picture("start") { checkNotNull(program.start)(host) }
+        val pages = host.extensions.preferencesPages
+        for (page in pages.flatMap { it.withPages }) picture("preferences-${page.id}") { toolkit.appshell.PreferencesContent(pages, page, Modifier.fillMaxSize()) {} }
 
         for ((name, text) in FILES) {
             Disk.createDirectories(dir.resolve(name).parent!!)
@@ -197,12 +196,12 @@ class ViewPicturesTest {
         val elsewhere = FocusRequester()
         val scene = onInterface {
             ImageComposeScene(width, 900, Density(1f), sceneDispatcher) {
-                EditorTheme { CompositionLocalProvider(LocalColors provides program.colors!!) {
+                EditorTheme {
                     Box(Modifier.fillMaxSize().background(Theme.colors.panel)) {
                         Box(Modifier.focusRequester(elsewhere).focusable())
                         content()
                     }
-                } }
+                }
             }
         }
         try {

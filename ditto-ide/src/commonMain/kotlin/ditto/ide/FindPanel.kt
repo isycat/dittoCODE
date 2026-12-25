@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -154,9 +155,20 @@ private fun LetterToggle(letters: String, name: String, key: String, on: Boolean
 @Composable
 fun ClosePanel(onClose: () -> Unit) = IconButton(DittoIcons.Close, "Close".loc, onClose, keys = listOf("Escape"))
 
-/** Keeps what the pointer does on a panel from what it floats over, whose pointer it does not show either. */
+/**
+ * Keeps presses and the wheel on a panel from what it floats over, whose pointer it does not show either. Moves are
+ * left alone: a button gives a click up as one is consumed, and Compose sends one itself during a press that lays the
+ * panel out again, as when a field loses the keyboard to it.
+ */
 fun Modifier.takesPointer(): Modifier = pointerHoverIcon(PointerIcon.Default).pointerInput(Unit) {
-    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            when (event.type) {
+                PointerEventType.Press, PointerEventType.Release, PointerEventType.Scroll -> event.changes.forEach { it.consume() }
+            }
+        }
+    }
 }
 
 /** The Material Symbols these panels show that the standard's own ([DittoIcons]) leave out. */

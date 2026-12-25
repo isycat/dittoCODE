@@ -13,7 +13,7 @@ fun main(args: Array<String>) {
     toolkit.shell.Outside.forPerson = true
     val windowIcon = com.isycat.editormodule.frame.iconBeside("dittocode.png")
     val titleBarMark = com.isycat.editormodule.frame.iconBeside("dittocode-mark.png")
-    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, { Logo(it, windowIcon) }, pages = generalPages(offer = IdeFileTypesChoice))
+    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, (titleBarMark ?: windowIcon)?.let { mark -> { mark } }, { Wordmark() }, generalPages(offer = IdeFileTypesChoice))
     val fileTypes = ideFileTypesOffer(
         toolkit.appshell.nativeFileTypesSystem(),
         toolkit.appshell.nativeLauncherFile(),

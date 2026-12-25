@@ -1369,7 +1369,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             } }
             Box(Modifier.weight(1f)) {
                 if (modes == null) source(Modifier.fillMaxSize()) else {
-                    DocumentModeContent(modes, Modifier.fillMaxSize(), source)
+                    DocumentModeContent(modes, Modifier.fillMaxSize(), choice = {}, source = source)
                     val view = modes.shownView as? CodeDocumentView
                     if (!modes.sourceShown && view?.coversSwitch != true) switch(Modifier.align(Alignment.TopEnd))
                     module?.let { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { it.Floating(document) } }

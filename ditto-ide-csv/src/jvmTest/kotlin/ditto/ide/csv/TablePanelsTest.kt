@@ -115,6 +115,42 @@ class TablePanelsTest {
     }
 
     @Test
+    fun oneClickPressesAButtonWhileAFieldHasTheKeyboard() = shown { table, scene ->
+        fun press(x: Float, y: Float) {
+            scene.click(x, y, held = 3)
+            scene.settled().close()
+        }
+        fun filter() {
+            onUi {
+                table.select(Cell(0, 3))
+                table.filtering = true
+            }
+            scene.settled().close()
+            scene.type("a")
+            scene.settled().close()
+        }
+        filter()
+        assertEquals("a", table.filters[3])
+        press(784f, 294f)
+        assertTrue(table.valueFilters.isNotEmpty(), "a value")
+        press(940f, 162f)
+        press(834f, 436f)
+        assertTrue(!table.holdsBack, "clear every filter")
+        press(940f, 162f)
+        press(1072f, 28f)
+        assertTrue(!table.filtering, "close")
+        filter()
+        press(607f, 641f)
+        assertTrue(!table.filtering, "the filters' tool")
+        scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)
+        scene.settled().close()
+        scene.type("clay")
+        scene.settled().close()
+        press(1072f, 28f)
+        assertTrue(!table.findShown, "close find")
+    }
+
+    @Test
     fun findStepsAndReplacesInTheCells() = shown { table, scene ->
         scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)
         scene.settled().close()
