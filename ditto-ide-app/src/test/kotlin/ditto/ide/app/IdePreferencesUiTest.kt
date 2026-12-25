@@ -19,7 +19,7 @@ class IdePreferencesUiTest {
         val window = IdeTestWindow()
         val pages = com.isycat.editormodule.frame.hostPreferencesPages(window.documents, window.program)
         assertEquals(listOf("General", "Keyboard", "Code"), pages.map { it.title })
-        var shown by mutableStateOf(pages.first())
+        var shown by mutableStateOf(pages.last())
         CodeScene(CodeEditor("", Language.PLAIN), width = 820, height = 570, content = {
             toolkit.appshell.PreferencesContent(pages, shown, Modifier.fillMaxSize()) { shown = it }
         }).use { scene ->

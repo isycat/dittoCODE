@@ -16,17 +16,8 @@ object DittoCodeBrand {
     /** Its program's file name, without an extension. */
     const val PROGRAM = "ditto-ide"
 
-    /** The colour its name's "CODE" and its mark draw in, as 0xRRGGBB (canonical ditto lavender). */
+    /** The colour its name's "CODE" draws in, as 0xRRGGBB (canonical ditto lavender). */
     const val ACCENT = 0xBCB1F1
-
-    /** Its mark's round-cornered tile, as 0xRRGGBB. */
-    const val TILE = 0x22212B
-
-    /** Its tile's corners' radius, as a share of its side. */
-    const val CORNER = 0.22f
-
-    /** Its mark's C, as a share of its side. */
-    const val LETTER = 0.72f
 
     /** The line under its name on the start page: what it edits. */
     fun tagline(): String = "Kotlin, Rust, JSON, YAML and Markdown, coloured as your IDE colours them".loc
