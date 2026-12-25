@@ -28,27 +28,36 @@ def tree(pid, c):
     out = [pid]
     for q in out: out += [x for x in c.get(q, []) if x and x not in out]
     return out
+u.GetClassNameW.argtypes = u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+def about(h):
+    """What a window is, and whether it is still there and answers: a handle whose window has closed doesn't answer either."""
+    c, t = ctypes.create_unicode_buffer(100), ctypes.create_unicode_buffer(100); pid = w.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(pid)); u.GetClassNameW(h, c, 100)
+    ok = answers(h); why = ctypes.get_last_error(); there = bool(u.IsWindow(h))
+    return f"{h:x} pid {pid.value} class {c.value!r} there {there} visible {bool(u.IsWindowVisible(h))} answers {ok} error {0 if ok else why}"
 def answers(h):
     r = ctypes.c_size_t(); return bool(u.SendMessageTimeoutW(h, 0, 0, 0, 2, 200, ctypes.byref(r)))
-os.makedirs("out", exist_ok=True); count = collections.Counter(); hung = collections.Counter(); unseen = collections.Counter(); n = 0; thrown = collections.Counter()
+os.makedirs("out", exist_ok=True); count = collections.Counter(); hung = collections.Counter(); unseen = collections.Counter(); n = 0; thrown = collections.Counter(); quiet = collections.defaultdict(list)
 class Start:
     def __init__(s, name):
         global n; n += 1; s.id = n; s.name = name; s.home = os.path.abspath(f"homes/{n}"); d = s.home + "/project"; os.makedirs(d + "/docs")
         for f, t in {"Notes.md": "# Notes\n\nSome **bold** text and `code`.\n\n- one\n- two\n", "a.json": "{}", "b.yaml": "a: 1", "c.kt": "val a = 1", "d.rs": "fn main() {}", "e.toml": "a = 1", "f.csv": "a,b\n1,2", "g.html": "<p>a", "h.py": "a = 1", "i.svg": "<svg/>", "docs/x.md": "# x"}.items(): open(d + "/" + f, "w").write(t)
-        files = [d, d + "/Notes.md"] if n % 8 >= 6 else [d + "/Notes.md"]; s.files = len(files)
+        files = [d, d + "/Notes.md"] if n // len(exes) % 2 else [d + "/Notes.md"]; s.files = len(files)
         env = {q: v for q, v in os.environ.items() if q not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS")}; env.update(HOME=s.home, USERPROFILE=s.home)
-        s.log = open(s.home + "/log", "w"); s.p = subprocess.Popen([exes[name], "--timed", *files], env=env, stdout=s.log, stderr=subprocess.STDOUT); s.t = time.time(); s.shown = None; s.good = None
+        s.log = open(s.home + "/log", "w"); s.p = subprocess.Popen([exes[name], "--timed", *files], env=env, stdout=s.log, stderr=subprocess.STDOUT); s.t = time.time(); s.shown = None; s.good = None; s.quiet = 0; s.last = None; s.told = False
     def step(s, ws, c):
         """True once it is done with."""
         now = time.time(); hs = [(q, h) for q in tree(s.p.pid, c) for h in ws.get(q, [])]
         if hs and s.shown is None: s.shown = s.good = now
         if hs and all(answers(h) for _, h in hs): s.good = time.time()
+        if s.shown: s.quiet = max(s.quiet, time.time() - s.good, s.good - (s.last or s.good)); s.last = s.good
         if s.shown and time.time() - s.good > 8:
             hung[s.name] += 1; print(f"HUNG {s.name} start {s.id} files {s.files} window after {s.shown - s.t:.1f}s, silent since {s.good - s.t:.1f}s", flush=True)
             for pid in {q for q, _ in hs}:
                 if cdb:
                     o = subprocess.run([cdb, "-p", str(pid), "-pv", "-c", ".lines -d; lm; ~*kn 70; qd"], capture_output=True, text=True, errors="replace").stdout; open(f"out/hung-{s.name}-{s.id}-{pid}.txt", "w").write(o); print(o[:60000] if hung[s.name] <= 2 else o[:200], flush=True)
-            print("log:", open(s.home + "/log", errors="replace").read()[-1500:]); time.sleep(6); print("answers later:", all(answers(h) for _, h in hs), flush=True); return True
+            print("log:", open(s.home + "/log", errors="replace").read()[-1500:]); 
+            for i in range(6): print("after", i * 2, "s:", " | ".join(about(h) for _, h in hs), "exit", s.p.poll(), flush=True); time.sleep(2)
+            print("windows now:", " | ".join(about(h) for q in tree(s.p.pid, children()) for h in windows().get(q, [])), flush=True); return True
         if s.shown and now - s.shown > 3.5: return True
         if s.shown is None and now - s.t > 25: unseen[s.name] += 1; print(f"NO WINDOW {s.name} start {s.id} exit {s.p.poll()}", open(s.home + "/log", errors="replace").read()[-800:], flush=True); return True
         return False
@@ -57,7 +66,7 @@ class Start:
         if "xception" in text or "rror" in text:
             thrown[s.name] += 1; print(f"THROWN {s.name} start {s.id} files {s.files}\n{text[:14000] if thrown[s.name] <= 6 else text[:600]}", flush=True)
             if thrown[s.name] <= 2: shot(f"{s.name}-{s.id}")
-        count[s.name] += 1; subprocess.run(["taskkill", "/F", "/T", "/PID", str(s.p.pid)], capture_output=True); s.log.close(); shutil.rmtree(s.home, ignore_errors=True)
+        count[s.name] += 1; quiet[s.name, s.files].append(s.quiet); subprocess.run(["taskkill", "/F", "/T", "/PID", str(s.p.pid)], capture_output=True); s.log.close(); shutil.rmtree(s.home, ignore_errors=True)
 until = time.time() + minutes * 60; running = []; turn = 0; names = list(exes); said = time.time()
 while time.time() < until or running:
     while len(running) < beside and time.time() < until: running.append(Start(names[turn % len(names)])); turn += 1; time.sleep(.3)
@@ -67,3 +76,6 @@ while time.time() < until or running:
     time.sleep(.05)
     if time.time() - said > 120: said = time.time(); print("so far", dict(count), "hung", dict(hung), "thrown", dict(thrown), "no window", dict(unseen), flush=True)
 print("==", dict(count), "hung", dict(hung), "thrown", dict(thrown), "no window", dict(unseen))
+for (name, files), v in sorted(quiet.items()):
+    v.sort(); print("QUIET", name, "directory" if files == 2 else "file alone", len(v), "starts, median %.2f s, 90%% %.2f s, longest %.2f s, over 3 s: %d" % (v[len(v) // 2], v[len(v) * 9 // 10], v[-1], sum(x > 3 for x in v)))
+import platform; print("cpu", platform.processor(), os.cpu_count(), subprocess.run(["powershell", "-c", "(Get-CimInstance Win32_Processor).Name"], capture_output=True, text=True).stdout.strip())
