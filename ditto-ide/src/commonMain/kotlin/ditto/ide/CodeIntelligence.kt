@@ -118,10 +118,13 @@ private suspend fun <T> asked(ask: suspend () -> T): T? = try {
     null
 }
 
-private suspend fun CodeIntelligence.describeAt(text: String, offset: Int): String? {
+/** What the name at the start of [at] in [editor] is, as [DocumentAnalysis.inspect] says it. */
+private suspend fun CodeIntelligence.inspectIn(editor: CodeEditor, at: Selection): Inspection? {
+    val text = editor.text
+    val offset = editor.buffer.offsetOf(at.start)
     val compiler = this as? AsyncAssistance
-    if (compiler != null && compiler.answers) return asked { compiler.describe(text, offset) }
-    return runCatching { documentation(text, offset) }.getOrNull()
+    if (compiler != null && compiler.answers) return asked { compiler.describe(text, offset) }?.let { Inspection(documentation = it) }
+    return runCatching { documentation(text, offset) }.getOrNull()?.let { Inspection(declaration = it) }
 }
 
 private suspend fun CodeIntelligence.checkText(text: String): List<CodeMark> = try {
@@ -424,9 +427,7 @@ fun EmbeddedCodeView(
             completion?.typed(typed)
         },
         onGoTo = onGoTo,
-        documentation = intelligence?.let { intel ->
-            { place -> intel.describeAt(editor.text, editor.buffer.offsetOf(place)) }
-        },
+        inspect = intelligence?.let { intel -> { at, _ -> intel.inspectIn(editor, at) } },
         onContextMenu = onContextMenu,
         overlay = { layout ->
             completion?.Popup(layout)
@@ -479,9 +480,7 @@ class CodeIntelligenceAnalysis(
 
     override val offered: List<String>? get() = completion.open?.offers?.map { it.text }
 
-    override val documentation: suspend (Place) -> String? = { place ->
-        intelligence.describeAt(editor.text, editor.buffer.offsetOf(place))
-    }
+    override val inspect: suspend (Selection, Boolean) -> Inspection? = { at, _ -> intelligence.inspectIn(editor, at) }
 
     override fun onBlur() = completion.close()
 }

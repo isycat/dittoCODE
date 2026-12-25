@@ -293,7 +293,7 @@ class CodeViewTest {
         val problem = CodeMark(Place(0, 4), Place(0, 8), error = true, message = "wrong")
         lateinit var layout: CodeLayoutInfo
         CodeScene(editor, width = 700, height = 300, content = { focus ->
-            CodeView(editor, Themes.DITTO_DARK, marks = anchoredMarks(listOf(problem)), focusRequester = focus, documentation = { "the name" }) { layout = it }
+            CodeView(editor, Themes.DITTO_DARK, marks = anchoredMarks(listOf(problem)), focusRequester = focus, inspect = { _, _ -> ditto.ide.Inspection(declaration = "the name") }) { layout = it }
         }).use { scene ->
             scene.render()
             val view = layout as CodeViewState
@@ -307,21 +307,21 @@ class CodeViewTest {
             assertEquals(null, told(from.left - 1), "before it")
             assertEquals("wrong", told(from.left + 1), "its first character's left edge")
             assertEquals("wrong", told(to.left - 1), "its last character's right half")
-            assertEquals(null, view.resting, "the name's documentation gives way to it")
+            assertEquals(null, view.resting, "what the name is gives way to it")
             assertEquals(null, told(to.left + 1), "after it")
         }
     }
 
     @Test
-    fun aNamesDocumentationIsAskedForHalfwayThroughTheRestAndShowsAsItEnds() {
+    fun whatANameIsIsAskedForHalfwayThroughTheRestAndShowsAsItEnds() {
         val editor = CodeEditor("val name = 1", ditto.ide.code.languages.KotlinLanguage)
         lateinit var layout: CodeLayoutInfo
         lateinit var scene: CodeScene
         var asked = -1L
         // An answer that takes 100 ms, as a slow language server's: within the second half of the rest.
-        val answer: suspend (Place) -> String? = { asked = scene.time; kotlinx.coroutines.delay(100); "the name" }
+        val answer: suspend (Selection, Boolean) -> ditto.ide.Inspection? = { _, _ -> asked = scene.time; kotlinx.coroutines.delay(100); ditto.ide.Inspection(declaration = "the name") }
         scene = CodeScene(editor, width = 700, height = 300, content = { focus ->
-            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, documentation = answer) { layout = it }
+            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, inspect = answer) { layout = it }
         })
         scene.use {
             scene.render()
@@ -329,9 +329,34 @@ class CodeViewTest {
             val word = layout.caretRect(Place(0, 5))
             val rested = scene.time
             scene.move(word.left, word.center.y)
-            scene.renderUntil("the name's documentation") { view.tipShownAt != null }
+            scene.renderUntil("what the name is") { view.tipShownAt != null }
             assertTrue(asked - rested in 150_000_000L..200_000_000L, "asked halfway through the rest: ${(asked - rested) / 1_000_000} ms")
             assertTrue(scene.time - rested in 300_000_000L..360_000_000L, "shown as the rest ends: ${(scene.time - rested) / 1_000_000} ms")
+        }
+    }
+
+    @Test
+    fun aClickOnWhereANameIsDeclaredGoesThereAndLeavesTheCaret() {
+        val editor = CodeEditor("val name = 1\n\n\n\n\n\n\n\n", ditto.ide.code.languages.KotlinLanguage)
+        val goneTo = ArrayList<Place>()
+        lateinit var layout: CodeLayoutInfo
+        CodeScene(editor, width = 700, height = 300, content = { focus ->
+            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, onGoTo = { goneTo += it }, inspect = { _, _ -> ditto.ide.Inspection(type = "Int", place = "game · Use.kt") }) { layout = it }
+        }).use { scene ->
+            scene.render()
+            val view = layout as CodeViewState
+            val word = layout.caretRect(Place(0, 5))
+            scene.move(word.left, word.center.y)
+            scene.renderUntil("what the name is") { view.tipShownAt != null }
+            val shown = assertNotNull(view.tipShownAt)
+            // On its type, nothing; on its last line, the place.
+            scene.click(shown.left + 20, shown.top + 14)
+            assertEquals(emptyList<Place>(), goneTo)
+            assertEquals(Place(0, 0), editor.primary.caret, "a press on it is not one on the text under it")
+            scene.click(shown.left + 20, shown.bottom - 14)
+            scene.frames(3)
+            assertEquals(listOf(Place(0, 4)), goneTo)
+            assertEquals(null, view.tipShownAt, "put away")
         }
     }
 

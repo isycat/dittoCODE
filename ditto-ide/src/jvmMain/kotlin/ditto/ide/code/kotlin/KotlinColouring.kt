@@ -530,21 +530,22 @@ object KotlinColouring {
     }
 
     /**
-     * The documentation of what the name at [offset] of document [document]'s text, [text], stands for, from the last analysis of
-     * that text ([KotlinDocumentation]); null where that analysis was of other text, or the name has no declaration
-     * in the module's sources or a carried library's.
+     * What is from [start] to [end] of document [document]'s text, [text] ([KotlinInspection]). Resting on it, only a name,
+     * and from the last analysis of that text alone; [asked] for, an expression too, the text analysed first where the last
+     * analysis was of other text.
      */
-    suspend fun documentation(document: Long, text: String, offset: Int): String? = ahead {
-        val current = kept[document]?.takeIf { it.text == text } ?: return@ahead null
-        val symbol = KotlinColours.symbolAt(current.resolved, offset) ?: return@ahead null
-        val own = (symbol.source as? org.jetbrains.kotlin.KtPsiSourceElement)?.psi as? org.jetbrains.kotlin.psi.KtDeclaration
-        // A module source's tree is named as its file is.
-        val (name, declaration) = if (own != null) own.containingFile.name to own else {
-            val (path, found) = libraryDeclaration(current, symbol, fetch = false) ?: return@ahead null
-            path.fileName.toString() to found
+    suspend fun inspect(document: Long, file: Path, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: Path?, open: Map<Path, String>): ditto.ide.Inspection? =
+        ahead {
+            val current = kept[document]?.takeIf { it.text == text } ?: if (asked) {
+                colour(document, file, text, sourceDirectory, open)
+                kept[document]
+            } else null
+            if (current == null) return@ahead null
+            val inspection = KotlinInspection(current.resolved) { symbol ->
+                libraryDeclaration(current, symbol, fetch = false)?.let { (path, found) -> path.fileName.toString() to found }
+            }
+            if (asked) inspection.of(start, end) else inspection.ofName(start)
         }
-        KotlinDocumentation.of(declaration, symbol, name, (declaration.containingFile as? org.jetbrains.kotlin.psi.KtFile)?.packageFqName?.asString().orEmpty())
-    }
 
     /**
      * The completion offers for the word typed before [offset] of [text] ([prefix], from [wordStart]): the text is

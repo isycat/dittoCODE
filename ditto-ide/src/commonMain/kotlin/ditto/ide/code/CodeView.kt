@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.atomicfu.locks.SynchronizedObject
 import ditto.ide.Bundled
+import ditto.ide.Inspection
 import toolkit.ui.wheelLines
 import toolkit.ui.wheelNotches
 import androidx.compose.foundation.focusable
@@ -168,9 +169,8 @@ interface CodeLayoutInfo {
  * selections, carets, matched brackets and indent guides, and the [marks] a compiler made, each underlined and said at
  * its line's end. Only the lines in sight are laid out and drawn, each shaped once while it stands, so a huge file
  * scrolls and types as a small one does. Its keys are a code editor's ([CodeKeys]); [onKey] hears each key first, as
- * completion does while it is open, [onTyped] each text typed, and [onGoTo] a Ctrl+click. Where [documentation] is
- * given, the pointer resting on a name with no problem there shows what it says of the name, as IntelliJ's quick
- * documentation shows on hover. Where [linkable] is, Ctrl held over a name it says a Ctrl+click goes from shows it as a
+ * completion does while it is open, [onTyped] each text typed, and [onGoTo] a Ctrl+click. Where [inspect] is
+ * given, the pointer resting on a name with no problem there shows what it says of the name, as [inspecting] shows it by key. Where [linkable] is, Ctrl held over a name it says a Ctrl+click goes from shows it as a
  * link, with the hand pointer, as IntelliJ and VS Code do.
  */
 @Composable
@@ -202,7 +202,9 @@ fun CodeView(
     onKey: (KeyEvent) -> Boolean = { false },
     onTyped: (String) -> Unit = {},
     onGoTo: ((Place) -> Unit)? = null,
-    documentation: (suspend (Place) -> String?)? = null,
+    /** What is at a place or selected ([ditto.ide.DocumentAnalysis.inspect]); null where nothing says. */
+    inspect: (suspend (Selection, Boolean) -> Inspection?)? = null,
+    inspecting: ditto.ide.InspectState? = null,
     /** Whether a Ctrl+click on the name starting at a place goes somewhere ([onGoTo]); null where none is known. */
     linkable: (suspend (Place) -> Boolean)? = null,
     /**
@@ -249,7 +251,8 @@ fun CodeView(
     state.onVision = onVision
     state.stripes = stripes
     state.bulb = bulb
-    state.documentation = documentation
+    state.inspect = inspect
+    state.inspecting = inspecting
     state.linkable = linkable.takeIf { onGoTo != null }
     state.linkAt = linkAt.takeIf { onGoTo != null }
     // The name Ctrl is held over shows as a link once the language says a click on it goes somewhere.
@@ -330,7 +333,7 @@ fun CodeView(
                 .onGloballyPositioned { coords -> viewOriginInRoot = coords.positionInRoot() }
                 .focusRequester(focusRequester)
                 .onFocusChanged {
-                    if (focused && !it.isFocused) onBlur()
+                    if (focused && !it.isFocused) { onBlur(); inspecting?.run { interrupted(); close() } }
                     focused = it.isFocused
                     if (it.isFocused) editor.keyboardIn = state
                     else {
@@ -411,7 +414,7 @@ fun CodeView(
         // What screen readers and tests read of the text, kept apart so only it follows each key.
         CodeSemantics(editor, focusRequester, onTyped)
         // What the problem the pointer rests on says, as IntelliJ shows it.
-        ProblemTipView(state)
+        ProblemTipView(state, onGoTo)
         TouchActionBar(state)
         overlay(state)
     }
@@ -423,6 +426,9 @@ fun CodeView(
  * left edge, from [y], a tick's middle. In the view's pixels.
  */
 internal data class ProblemTip(val text: String, val x: Float, val y: Float, val onStripe: Boolean, val lineTop: Float = y)
+
+/** What of [at] shows, with its [box]'s place; [inspection] is of a name or an expression, in place of a problem's words. */
+private class ShownTip(val box: ProblemTip, val inspection: Inspection? = null, val at: Place? = null)
 
 /** The name the pointer rests on, by where its [word] starts, and where its documentation shows, as [ProblemTip]'s. */
 internal class Resting(val word: Place, val x: Float, val y: Float, val lineTop: Float, val now: Boolean = false) {
@@ -439,7 +445,7 @@ private const val TOOLTIP_DELAY_MILLIS = 300L
  * opens to show them, so they show the frame they are due; scrolling or typing puts them away.
  */
 @Composable
-private fun ProblemTipView(state: CodeViewState) {
+private fun ProblemTipView(state: CodeViewState, onGoTo: ((Place) -> Unit)?) {
     val editor = state.editor
     LaunchedEffect(editor) {
         snapshotFlow { Triple(editor.scrollX, editor.scrollY, editor.revision) }.collect {
@@ -447,42 +453,61 @@ private fun ProblemTipView(state: CodeViewState) {
             editor.hint = null
         }
     }
+    state.inspecting?.let { inspecting -> LaunchedEffect(inspecting) { inspecting.follow() } }
     val tip = state.problemTip
     val resting = state.resting
     val hint = editor.hint
-    var shown by remember { mutableStateOf<ProblemTip?>(null) }
-    LaunchedEffect(tip, resting, hint) {
+    val inspected = state.inspecting?.shown
+    var shown by remember { mutableStateOf<ShownTip?>(null) }
+    LaunchedEffect(tip, resting, hint, inspected) {
         if (tip == null || !tip.onStripe) shown = null
-        if (hint != null) {
+        if (inspected != null) {
+            // Asked for by the person: drawn below, whatever the pointer rests on.
+            shown = null
+        } else if (hint != null) {
             // An editor hint, under the primary caret at once, as IntelliJ's HintManager shows one.
             val at = state.caretRect(editor.primary.caret)
-            shown = ProblemTip(hint, at.left, at.bottom, onStripe = false, lineTop = at.top)
+            shown = ShownTip(ProblemTip(hint, at.left, at.bottom, onStripe = false, lineTop = at.top))
         } else if (tip != null) {
             if (!tip.onStripe) delay(TOOLTIP_DELAY_MILLIS)
-            shown = tip
+            shown = ShownTip(tip)
         } else if (resting != null) {
-            // A name's documentation, after the same rest; nothing where the language says nothing of it.
-            val documentation = state.documentation ?: return@LaunchedEffect
+            // What a name is, after the same rest; nothing where the language says nothing of it.
+            val inspect = state.inspect ?: return@LaunchedEffect
+            val word = Selection(resting.word)
             // Alt and a middle click asks for it at once, as IntelliJ's quick documentation by the mouse.
             // Else it is asked for halfway through the rest, as VS Code asks, so the answer is there as the rest ends.
-            val words = if (resting.now) runCatching { documentation(resting.word) }.getOrNull() else coroutineScope {
+            val said = if (resting.now) runCatching { inspect(word, true) }.getOrNull() else coroutineScope {
                 delay(TOOLTIP_DELAY_MILLIS / 2)
-                val asked = async { runCatching { documentation(resting.word) }.getOrNull() }
+                val asked = async { runCatching { inspect(word, false) }.getOrNull() }
                 delay(TOOLTIP_DELAY_MILLIS - TOOLTIP_DELAY_MILLIS / 2)
                 asked.await()
             }
-            if (words == null) return@LaunchedEffect
-            shown = ProblemTip(words, resting.x, resting.y, onStripe = false, lineTop = resting.lineTop)
+            if (said == null) return@LaunchedEffect
+            shown = ShownTip(ProblemTip("", resting.x, resting.y, onStripe = false, lineTop = resting.lineTop), said, resting.word)
         }
     }
-    val showing = shown
-    if (showing == null) {
+    // Under what it is of, and with it as the view scrolls; not while that is out of sight.
+    val tipShown = if (inspected == null) shown else {
+        val from = state.caretRect(inspected.at.start)
+        val to = state.caretRect(inspected.at.end)
+        ShownTip(ProblemTip("", from.left, to.bottom, onStripe = false, lineTop = from.top), inspected.inspection, inspected.at.start)
+            .takeIf { to.bottom > 0f && from.top < state.viewHeight }
+    }
+    if (tipShown == null) {
         state.tipShownAt = null
         return
     }
-    androidx.compose.ui.layout.Layout({ toolkit.ui.TipText(showing.text, wrap = true) }) { measurables, constraints ->
+    val showing = tipShown.box
+    androidx.compose.ui.layout.Layout({
+        val inspection = tipShown.inspection
+        if (inspection == null) toolkit.ui.TipText(showing.text, wrap = true)
+        else ditto.ide.InspectionContent(inspection, editor.language, onGoTo?.let { go -> { state.putTipAway(); state.inspecting?.close(); tipShown.at?.let(go) } })
+    }) { measurables, constraints ->
         val d = state.density
-        val box = measurables.single().measure(androidx.compose.ui.unit.Constraints(maxWidth = max(0, constraints.maxWidth - (6f * d).toInt())))
+        // What a name is stays off its line, scrolled where the larger side of that has no room for it all.
+        val room = if (tipShown.inspection == null) constraints.maxHeight else max(constraints.maxHeight - showing.y, showing.lineTop).toInt().coerceIn(0, constraints.maxHeight)
+        val box = measurables.single().measure(androidx.compose.ui.unit.Constraints(maxWidth = max(0, constraints.maxWidth - (6f * d).toInt()), maxHeight = room))
         val w = box.width.toFloat()
         val h = box.height.toFloat()
         val width = constraints.maxWidth.toFloat()
@@ -723,10 +748,13 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Where the problems' words show in the view while they do: the pointer on them keeps them, as IntelliJ keeps its hint. */
     var tipShownAt: Rect? = null
 
-    /** What the view's language says of a name, where it says anything ([CodeView]'s documentation). */
-    var documentation: (suspend (Place) -> String?)? = null
+    /** What the view's language says of a place, where it says anything ([CodeView]'s inspect). */
+    var inspect: (suspend (Selection, Boolean) -> Inspection?)? = null
 
-    /** The name the pointer rests on where no problem is, whose documentation shows after a rest; null for none. */
+    /** Inspect, whose popup shows here ([CodeView]'s inspecting). */
+    var inspecting: ditto.ide.InspectState? by mutableStateOf(null)
+
+    /** The name the pointer rests on where no problem is, which is told of after a rest; null for none. */
     var resting by mutableStateOf<Resting?>(null)
         private set
 
@@ -795,13 +823,13 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         }
         // Moving within the same problems keeps their words where they are, and their wait.
         if (tip?.text != problemTip?.text || tip?.onStripe != problemTip?.onStripe) problemTip = tip
-        // Off any problem, on a name: its documentation, where the language gives one. Moving within the name keeps it.
-        val word = if (tip != null || documentation == null || onScrollbar || point.x < gutterWidth) null else wordAt(point)
+        // Off any problem, on a name: what it is, where the language says. Moving within the name keeps it.
+        val word = if (tip != null || inspect == null || onScrollbar || point.x < gutterWidth) null else wordAt(point)
         val rest = word?.let { start ->
             val at = caretRect(placeAt(point))
             Resting(start, at.left, at.bottom, at.top)
         }
-        // Documentation asked for by a click stays while the pointer is on the same name.
+        // What a click asked for stays while the pointer is on the same name.
         if (rest != resting && !(resting?.now == true && rest?.word == resting?.word)) resting = rest
     }
 
@@ -1305,6 +1333,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         longPressJob?.cancel()
                         longPressJob = null
                         resting = null
+                        inspecting?.close()
                         editor.hint = null
                         editor.lastAction = null
                         touchDownPoint = point
@@ -1580,15 +1609,16 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         continue
                     }
                     if (!primary && !middle) continue
-                    // A press puts a name's documentation away, as IntelliJ's does, until the pointer rests again.
+                    // A press puts what a name is away, as IntelliJ's does, until the pointer rests again.
                     resting = null
+                    inspecting?.close()
                     editor.hint = null
                     editor.lastAction = null
                     focus.requestFocus()
                     val point = change.position
                     if (middle) {
                         // The middle button, as IntelliJ binds it: a drag selects a rectangle of columns; with Alt and
-                        // Shift, the rectangle from the caret to the click; with Alt, the name's documentation.
+                        // Shift, the rectangle from the caret to the click; with Alt, what the name is.
                         val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
                         if (point.x < gutterWidth || onScrollbar) continue
                         val m = event.keyboardModifiers
@@ -1604,7 +1634,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                             }
                             m.pointerAlt -> {
                                 val word = wordAt(point)
-                                if (word != null && documentation != null) {
+                                if (word != null && inspect != null) {
                                     val at = caretRect(placeAt(point))
                                     resting = Resting(word, at.left, at.bottom, at.top, now = true)
                                 }

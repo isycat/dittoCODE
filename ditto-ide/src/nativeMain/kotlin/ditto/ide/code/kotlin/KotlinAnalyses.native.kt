@@ -57,8 +57,8 @@ private object LazyKotlinAnalyses : KotlinAnalyses {
     override suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int): Boolean =
         resolve().hasDefinition(document, file, text, offset)
 
-    override suspend fun documentation(document: Long, text: String, offset: Int): String? =
-        resolve().documentation(document, text, offset)
+    override suspend fun inspect(document: Long, file: String, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: String?, open: List<OpenText>): ditto.ide.Inspection? =
+        resolve().inspect(document, file, text, start, end, asked, sourceDirectory, open)
 
     override suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrence>? =
         resolve().occurrences(document, text, offset)

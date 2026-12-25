@@ -1,6 +1,7 @@
 package ditto.ide.lsp
 
 import ditto.ide.Disk
+import ditto.ide.Inspection
 import ditto.ide.code.LanguageServer
 import ditto.ide.code.LockedMap
 import ditto.ide.code.Place
@@ -562,17 +563,22 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
     // tokens or hints take longer to read than a frame lasts.
     private suspend fun <T> decoded(read: () -> T): T = withContext(Dispatchers.Default) { read() }
 
-    /** What it says of the name at [place]: its signature and documentation, as plain text; null where it says nothing. */
-    suspend fun hover(file: FilePath, place: Place): String? {
+    /** What it says of the name at [place]; null where it says nothing. */
+    suspend fun inspect(file: FilePath, place: Place): Inspection? = said(file, place)?.let(Inspection::ofMarkdown)
+
+    /** What it says of the name at [place], as plain text: its signature and documentation. */
+    suspend fun hover(file: FilePath, place: Place): String? = said(file, place)?.let(::plainText)?.takeIf { it.isNotBlank() }
+
+    // What it says of the name at [place], in Markdown.
+    private suspend fun said(file: FilePath, place: Place): String? {
         if (!started()) return null
         val answer = server!!.request("textDocument/hover", at(file, place)) as? JsonObject ?: return null
         val contents = answer["contents"] ?: return null
-        val text = when (contents) {
+        return when (contents) {
             is JsonObject -> contents["value"]?.jsonPrimitive?.content
             is JsonArray -> contents.joinToString("\n\n") { (it as? JsonObject)?.get("value")?.jsonPrimitive?.content ?: it.jsonPrimitive.content }
             is JsonPrimitive -> contents.content
-        } ?: return null
-        return plainText(text).takeIf { it.isNotBlank() }
+        }
     }
 
     /** Where the name at [place] is declared; null where it knows of no declaration. */

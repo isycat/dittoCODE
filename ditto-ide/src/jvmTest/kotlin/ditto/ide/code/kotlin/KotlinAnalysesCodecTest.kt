@@ -51,7 +51,8 @@ class KotlinAnalysesCodecTest {
 
         override suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int) = offset == 3
 
-        override suspend fun documentation(document: Long, text: String, offset: Int) = if (offset == 0) null else "<b>$text</b>"
+        override suspend fun inspect(document: Long, file: String, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: String?, open: List<OpenText>) =
+            if (start == 0) null else ditto.ide.Inspection(type = "$text $document $file $start $end $asked", documentation = "<b>")
 
         override suspend fun occurrences(document: Long, text: String, offset: Int) =
             if (offset < 0) null else listOf(KotlinOccurrence(1, 4, false), KotlinOccurrence(9, 12, true))
@@ -157,8 +158,8 @@ class KotlinAnalysesCodecTest {
         assertEquals("/p/B.kt" to 12, client.definition(2, "/p/A.kt", "", 10, null, emptyList())?.let { it.file to it.offset })
         assertNull(client.definition(2, "/p/A.kt", "", -1, null, emptyList()))
         assertEquals(listOf(true, false), listOf(client.hasDefinition(1, "/p/A.kt", "", 3), client.hasDefinition(1, "/p/A.kt", "", 4)))
-        assertEquals("<b>x</b>", client.documentation(1, "x", 1))
-        assertNull(client.documentation(1, "x", 0))
+        assertEquals(ditto.ide.Inspection(type = "x 1 /p/A.kt 1 3 true", documentation = "<b>"), client.inspect(1, "/p/A.kt", "x", 1, 3, true, null, emptyList()))
+        assertNull(client.inspect(1, "/p/A.kt", "x", 0, 0, false, null, emptyList()))
         assertEquals(listOf(Triple(1, 4, false), Triple(9, 12, true)), client.occurrences(1, "", 0)?.map { Triple(it.start, it.end, it.write) })
         assertNull(client.occurrences(1, "", -1))
         assertEquals(listOf(Triple(0, 6, 3)), client.usageCounts("/p/A.kt", "", null, emptyList(), null, false)?.map { Triple(it.start, it.name, it.count) })

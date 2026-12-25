@@ -7,6 +7,7 @@ import com.isycat.editormodule.services.MessageWriter
 import com.isycat.editormodule.services.ServiceCalls
 import com.isycat.editormodule.services.ServiceCodec
 import com.isycat.editormodule.services.call
+import ditto.ide.Inspection
 import ditto.ide.code.HighlightKey
 
 /**
@@ -55,8 +56,12 @@ interface KotlinAnalyses {
     /** Whether the name at [offset] of document [document]'s last analysis, if of [text], stands for a declaration to go to. */
     suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int): Boolean
 
-    /** The documentation of what the name at [offset] stands for, as HTML, from document [document]'s last analysis of [text]. */
-    suspend fun documentation(document: Long, text: String, offset: Int): String?
+    /**
+     * What is from [start] to [end] of [text]: its type, the declaration it stands for and that one's documentation. Of a
+     * name alone, from document [document]'s last analysis if of [text]; [asked] for by the person, of an expression
+     * too, the text analysed first where it was not. Null where there is nothing to say.
+     */
+    suspend fun inspect(document: Long, file: String, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: String?, open: List<OpenText>): Inspection?
 
     /** The uses in document [document]'s last analysis of [text] of what the name at [offset] stands for, read and written. */
     suspend fun occurrences(document: Long, text: String, offset: Int): List<KotlinOccurrence>?
@@ -150,7 +155,7 @@ class KotlinHint(val offset: Int, val text: String)
  */
 object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     override val id = "ditto.ide.code.kotlin.KotlinAnalyses"
-    override val version = 8
+    override val version = 9
 
     /** The JVM's implementation, with [classPath] (ditto-ide's jars and theirs). */
     const val IMPLEMENTATION = "ditto.ide.code.kotlin.JvmKotlinAnalyses"
@@ -164,7 +169,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     private const val DECLARATION_EXTENSIONS = 6
     private const val DEFINITION = 7
     private const val HAS_DEFINITION = 8
-    private const val DOCUMENTATION = 9
+    private const val INSPECT = 9
     private const val OCCURRENCES = 10
     private const val USAGE_COUNTS = 11
     private const val USES = 12
@@ -212,8 +217,10 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         override suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int) =
             calls.call(HAS_DEFINITION, { long(document); string(file); string(text); int(offset) }) { boolean() }
 
-        override suspend fun documentation(document: Long, text: String, offset: Int) =
-            calls.call(DOCUMENTATION, { long(document); string(text); int(offset) }) { optional() }
+        override suspend fun inspect(document: Long, file: String, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(INSPECT, { long(document); string(file); string(text); int(start); int(end); boolean(asked); optional(sourceDirectory); open(open) }) {
+                if (boolean()) Inspection(optional(), optional(), optional(), optional()) else null
+            }
 
         override suspend fun occurrences(document: Long, text: String, offset: Int) =
             calls.call(OCCURRENCES, { long(document); string(text); int(offset) }) { if (boolean()) list { KotlinOccurrence(int(), int(), boolean()) } else null }
@@ -321,7 +328,12 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             Unit
         }
         HAS_DEFINITION -> reply.boolean(service.hasDefinition(request.long(), request.string(), request.string(), request.int()))
-        DOCUMENTATION -> reply.optional(service.documentation(request.long(), request.string(), request.int()))
+        INSPECT -> {
+            val found = service.inspect(request.long(), request.string(), request.string(), request.int(), request.int(), request.boolean(), request.optional(), request.open())
+            reply.boolean(found != null)
+            if (found != null) { reply.optional(found.type); reply.optional(found.declaration); reply.optional(found.place); reply.optional(found.documentation) }
+            Unit
+        }
         OCCURRENCES -> {
             val found = service.occurrences(request.long(), request.string(), request.int())
             reply.boolean(found != null)

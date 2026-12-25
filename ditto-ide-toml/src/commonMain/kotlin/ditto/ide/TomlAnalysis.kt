@@ -8,6 +8,7 @@ import ditto.ide.code.CheckMemory
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.LinesText
 import ditto.ide.code.Place
+import ditto.ide.code.Selection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -87,12 +88,12 @@ internal class TomlAnalysis(
     }
 
     // The key's or value's description from the file's JSON Schema, read off the interface's thread from a snapshot of the lines.
-    override val documentation: (suspend (Place) -> String?)? get() = if (catalog) null else { place ->
+    override val inspect: (suspend (Selection, Boolean) -> Inspection?)? get() = if (catalog) null else { at, _ ->
         val lines = editor.buffer.snapshot()
         val length = editor.buffer.length
-        val offset = editor.buffer.offsetOf(place)
+        val offset = editor.buffer.offsetOf(at.start)
         withContext(Dispatchers.Default) {
-            schemas.hover(LinesText(lines, length, coroutineContext[Job]), offset, document.file)
+            schemas.hover(LinesText(lines, length, coroutineContext[Job]), offset, document.file)?.let { Inspection(documentation = it) }
         }
     }
 }
