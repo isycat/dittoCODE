@@ -33,7 +33,6 @@ class IdeModule : EditorExtension {
         // The code theme and its colouring of every language made ready as the host starts, off the interface's thread,
         // so the first code document shows in it already coloured.
         CodeThemes.ensureLoaded()
-        ditto.ide.readPartFontsAhead()
         host.keys(IdeKeys.all + FileCommand.entries.mapNotNull { it.declaration })
         // Kept in dittoCODE's keymap where the person chose its keys (Preferences ▸ Code).
         host.keysKeptIn { ditto.ide.IdeSettings.keymap }
