@@ -57,3 +57,41 @@ jobs:
         with:
             only: ${{ inputs.only || '' }}
             tasks: ${{ inputs.tasks || '' }}
+
+    # What newer caches have replaced is deleted, so GitHub's 10 GB holds what the next run reads (scripts/prune-caches.py),
+    # whatever the run came to: a cache goes only where a newer one is saved. Once when Linux and Windows are done, as the
+    # Macs may be long, and again at the end.
+    caches-linux-windows:
+        name: Replaced caches, Linux and Windows done
+        needs: build
+        if: ${{ always() && github.ref == 'refs/heads/dev' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            actions: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - run: python3 scripts/test_prune_caches.py
+
+            - name: Delete them, and list what GitHub holds
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: python3 scripts/prune-caches.py false
+
+    # What no entry names goes only after a run whose every part passed, and so read all it needs.
+    caches:
+        name: Replaced caches
+        needs: [ build, mac ]
+        if: ${{ always() && github.ref == 'refs/heads/dev' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            actions: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Delete them, and list what GitHub holds
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: python3 scripts/prune-caches.py ${{ needs.build.result == 'success' && needs.mac.result == 'success' && !inputs.only && !inputs.tasks }}
