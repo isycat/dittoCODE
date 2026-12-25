@@ -1,0 +1,25 @@
+name: Look on Windows
+
+# Only on this branch: pictures of the finished Windows program as its menus and find fields are used.
+on:
+    push:
+        branches: [ 'rbt/project-thread-bmd3wo' ]
+        paths: [ '.github/look-windows/**' ]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    look:
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - shell: bash
+              env: { GH_TOKEN: '${{ github.token }}' }
+              run: gh run download "$(cat .github/look-windows/run.txt)" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "$RUNNER_TEMP/program"; cat "$RUNNER_TEMP/program/commit.txt"
+            - shell: powershell
+              run: .github/look-windows/look.ps1 "$env:RUNNER_TEMP\program\ditto-ide.exe"

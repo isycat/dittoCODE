@@ -1,0 +1,67 @@
+shot start
+key ^+f
+key l
+key e
+key a
+key v
+key e
+key s
+shot find-in-files
+key {ESC}
+click 868 88
+click 600 300
+key a
+key b
+key c
+click 152 24
+shot first-menu
+key {ESC}
+key ^ 
+key p
+key l
+key a
+key n
+key e
+key t
+key s
+shot quick-search
+key {ENTER}
+key ^f
+key m
+key a
+key r
+key s
+shot find-table
+key {ESC}
+click 82 87
+key ^f
+key t
+key e
+key x
+key t
+shot find-text
+key {ESC}
+key x
+shot typed-after
+click 82 145
+key ^f
+key g
+key r
+key e
+key e
+key n
+shot find-markdown
+key {ESC}
+key ^,
+click 110 74
+key t
+key a
+key b
+shot preferences
+key {ESC}
+key {ESC}
+shot preferences-closed
+right 330 24
+shot tab-menu
+key {ESC}
+close
