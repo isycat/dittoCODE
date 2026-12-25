@@ -71,6 +71,35 @@ class TablePanelsTest {
         return IntArray(right * (image.height - 200)) { bitmap.getColor(it % right, it / right) }
     }
 
+    /** How strongly the tools over the table's foot show: the brightest of their outline's top, where no cell's text is. */
+    private fun CodeScene.toolsStrength(): Int {
+        frames(60)
+        Thread.sleep(450)
+        val image = settled()
+        System.getProperty("ditto.ide.captures")?.let { save(image, Path.of(it).resolve("table-tools-${image.width}x${image.height}.png")) }
+        val map = Bitmap.makeFromImage(image)
+        val top = image.height - 24 - 12 - 46
+        return (top - 1..top + 1).maxOf { y -> (460 until 640).map { x -> map.getColor(x, y) and 0xFF }.sorted()[90] }
+    }
+
+    @Test
+    fun theToolsAreFainterOverCellsThanUnderTheLastRow() {
+        val clear = shownWith(trees) { scene -> scene.toolsStrength() }
+        val over = shownWith(trees + "Hazel,5,20,loam,2010-01-01\n".repeat(200)) { scene -> scene.toolsStrength() }
+        assertTrue(over < clear, "$over over cells, $clear under them")
+    }
+
+    private fun shownWith(text: String, test: (CodeScene) -> Int): Int {
+        LanguageModule.install(listOf(CsvModule))
+        val file = directory.resolve("table-${text.length}.csv")
+        Files.writeString(file, text)
+        val document = assertNotNull(documents.openFile(file.filePath))
+        return CodeScene(document.editor, width = 1100, height = 700) { CodeDocumentPanel(documents, document) }.use { scene ->
+            scene.settled().close()
+            test(scene)
+        }
+    }
+
     @Test
     fun neitherFindNorTheFiltersMoveTheTable() = shown { table, scene ->
         val before = left(scene.settled(), 650)

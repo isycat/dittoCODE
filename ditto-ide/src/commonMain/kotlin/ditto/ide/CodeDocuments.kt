@@ -1345,7 +1345,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             )
         }
         val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request)
-        CompositionLocalProvider(LocalCodePanel provides panel) {
+        CompositionLocalProvider(LocalCodePanel provides panel, LocalTextBeneath provides remember(document) { TextBeneath() }) {
             val switching = rememberResting()
             val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
             documents.symbols?.let { GoToSymbolPopup(it) }

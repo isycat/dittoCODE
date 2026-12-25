@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.compositeOver
@@ -43,7 +44,9 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +63,7 @@ import com.isycat.compose.ditto.IconButton
 import com.isycat.compose.ditto.Side
 import ditto.ide.Disk
 import ditto.ide.DocumentBar
+import ditto.ide.ShowsText
 import ditto.ide.code.CodeTheme
 import kotlin.math.max
 import kotlin.math.min
@@ -198,7 +202,20 @@ internal fun DiagramFile(text: String, theme: CodeTheme, onLink: (String) -> Uni
         }
     }
     val place = remember { DiagramPlace() }
-    Box(modifier.fillMaxSize().background(theme.palette.background).clipToBounds()) {
+    val density = LocalDensity.current.density
+    var standing by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // A diagram is read as text is, wherever it lies.
+    ShowsText { area ->
+        val drawn = picture
+        val origin = standing?.takeIf { it.isAttached }?.localToRoot(Offset.Zero)
+        if (drawn == null || origin == null || place.size == IntSize.Zero) false else {
+            val size = place.size.toSize()
+            val scale = fitting(drawn, size, density) * place.zoom
+            val middle = origin + place.moved + Offset(size.width / 2, size.height / 2)
+            Rect(middle - Offset(drawn.width * scale / 2, drawn.height * scale / 2), Size(drawn.width * scale, drawn.height * scale)).overlaps(area)
+        }
+    }
+    Box(modifier.fillMaxSize().background(theme.palette.background).clipToBounds().onPlaced { standing = it }) {
         picture?.let { drawn ->
             Canvas(drawn, place, onLink, onEdit = null, wheel = true) { size, density ->
                 val scale = fitting(drawn, size, density)

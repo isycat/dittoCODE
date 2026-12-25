@@ -1,6 +1,9 @@
 package ditto.ide.csv
 
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import ditto.ide.ShowsText
 import ditto.ide.code.LaneBar
 import ditto.ide.code.ScrollLane
 import ditto.ide.code.codePointText
@@ -267,7 +270,12 @@ fun TableView(
         else if (right > state.scrollX + bodyWidth) state.scrollX = min(maxX, right - bodyWidth)
     }
 
-    BoxWithConstraints(modifier.background(palette.background)) {
+    var standing by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    ShowsText { area ->
+        val origin = standing?.takeIf { it.isAttached }?.localToRoot(Offset.Zero)
+        origin != null && showsText(state, currentLayout(state, faces, scale), faces, area.translate(-origin))
+    }
+    BoxWithConstraints(modifier.background(palette.background).onPlaced { standing = it }) {
         viewWidth = constraints.maxWidth.toFloat()
         viewHeight = constraints.maxHeight.toFloat()
         LaunchedEffect(takeKeys) { if (takeKeys > 0 && state.editing == null) focusRequester.requestFocus() }
@@ -582,6 +590,24 @@ private fun tableKey(state: TableState, event: KeyEvent, page: Int, work: Corout
         }
     }
     return true
+}
+
+/** Whether a cell's value or a column's name shows within [area] of the table. */
+private fun showsText(state: TableState, layout: TableLayout, faces: CodeFaces, area: androidx.compose.ui.geometry.Rect): Boolean {
+    state.editor.revision
+    state.structure
+    val columns = layout.columnAt(area.left - layout.gutter + state.scrollX)..layout.columnAt(area.right - layout.gutter + state.scrollX)
+    fun shows(text: String, column: Int): Boolean {
+        if (text.isBlank()) return false
+        val left = layout.gutter - state.scrollX + layout.lefts[column] + layout.pad
+        val right = layout.gutter - state.scrollX + layout.lefts[column + 1] - layout.pad
+        val width = min(right - left, text.length * faces.cell)
+        return if (state.numeric.getOrElse(column) { false }) right > area.left && right - width < area.right else left < area.right && left + width > area.left
+    }
+    if (area.top < layout.top && columns.any { shows(state.columnName(it), it) }) return true
+    val first = floor((max(area.top, layout.top) - layout.top + state.scrollY) / layout.rowHeight).toInt()
+    val last = min(state.rowCount - 1, floor((area.bottom - layout.top + state.scrollY) / layout.rowHeight).toInt())
+    return (max(0, first)..last).any { row -> columns.any { shows(state.valueAt(Cell(row, it)), it) } }
 }
 
 /** Draws the cells in sight, the header over them, the row numbers beside them. */

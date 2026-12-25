@@ -1,5 +1,6 @@
 package ditto.ide.code
 
+import ditto.ide.ShowsText
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.atomicfu.locks.SynchronizedObject
 import ditto.ide.Bundled
@@ -284,6 +285,7 @@ fun CodeView(
             }
         }
     }
+    ShowsText { area -> state.showsText(area.translate(-viewOriginInRoot)) }
     // Brings the primary caret into sight as typing or a jump asks.
     LaunchedEffect(editor) { snapshotFlow { editor.reveals }.collect { state.revealPrimary() } }
     // A slow grammar reads on a slice a frame, the view drawing what it has, until it has caught up with what shows.
@@ -958,6 +960,28 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         laid.adopt()
         if (laid.width > widest) widest = laid.width
         return laid
+    }
+
+    /** Whether code shows within [area] of the view, by the rows last drawn. */
+    fun showsText(area: Rect): Boolean {
+        editor.revision
+        val rows = editor.rows as? Rows ?: return false
+        if (!::faces.isInitialized || lineHeight <= 0f) return false
+        val first = floor((area.top + editor.scrollY) / lineHeight).toInt().coerceAtLeast(0)
+        val last = min(rows.total - 1, floor((area.bottom + editor.scrollY) / lineHeight).toInt())
+        return (first..last).any { row ->
+            val line = rows.lineAt(row)
+            val segment = row - rows.rowOf(line)
+            if (segment < 0) return@any false
+            val text = editor.buffer.line(line)
+            // A long line shown in one row goes on past the view, as good as always.
+            if (text.length > LaidLine.LONG_LINE && rows.breaks(line).isEmpty()) return@any true
+            val from = rows.segmentStart(line, segment).coerceAtMost(text.length)
+            val to = rows.segmentEnd(line, segment, text.length).coerceIn(from, text.length)
+            if ((from until to).all { text[it].isWhitespace() }) return@any false
+            val cells = CodeActions.visualColumn(text, to) - CodeActions.visualColumn(text, from) + if (segment > 0) rows.indent(line) else 0
+            textLeft - editor.scrollX + cells * faces.cell > area.left
+        }
     }
 
     /** Counts the times a long line's threads have shaped more of it or wrapped it, so each redraws with it. */
