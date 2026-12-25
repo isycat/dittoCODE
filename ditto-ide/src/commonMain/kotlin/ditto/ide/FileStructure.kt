@@ -97,8 +97,13 @@ class FileStructureState {
         goesFirst = false
     }
 
+    /** What [rowsBy] gave last, for which tree and text: a letter asks for the same more than once. */
+    private var kept: Triple<List<StructureNode>?, String, List<Row>>? = null
+
     /** The declarations [typed] matches and those holding them. */
-    internal fun rowsBy(typed: String): List<Row> {
+    private fun rowsBy(typed: String): List<Row> {
+        val tree = tree
+        kept?.let { (of, by, rows) -> if (of === tree && by == typed) return rows }
         val out = ArrayList<Row>()
         fun add(nodes: List<StructureNode>, depth: Int): Boolean {
             var any = false
@@ -112,6 +117,7 @@ class FileStructureState {
             return any
         }
         add(tree.orEmpty(), 0)
+        kept = Triple(tree, typed, out)
         return out
     }
 

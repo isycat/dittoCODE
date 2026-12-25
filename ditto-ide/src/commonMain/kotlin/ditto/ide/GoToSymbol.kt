@@ -190,7 +190,7 @@ fun GoToSymbolContent(state: GoToSymbolState) {
         found.map { shown ->
             val symbol = shown.symbol
             SearchItem(
-                symbol.name, "${relativePath(symbol.file, state.root).substringAfterLast('/')} ${symbol.place.line + 1}", detail = symbol.container.orEmpty(), verb = "opens".loc,
+                symbol.name, "${symbol.file.name} ${symbol.place.line + 1}", detail = symbol.container.orEmpty(), verb = "opens".loc,
                 mark = symbol.mark, iconColor = symbol.tint, matched = shown.at.asList(),
             ) { state.go(symbol) }
         }
