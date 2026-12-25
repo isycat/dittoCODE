@@ -1,0 +1,45 @@
+name: Icon trial
+
+# Only on this branch: the packed program itself, with a file and on its start page, on Windows and Linux.
+on:
+    push:
+        branches: [ 'rbt/project-thread-bmd3wo' ]
+        paths: [ '.github/icon-trial/**', '.github/workflows/icon-trial.yml' ]
+
+permissions:
+    contents: read
+
+jobs:
+    look:
+        strategy: { fail-fast: false, matrix: { include: [ { os: windows-latest, system: windows }, { os: ubuntu-latest, system: linux } ] } }
+        name: look ${{ matrix.system }}
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 60
+        env: { MALLOC_ARENA_MAX: 2 }
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with: { java-version: '21', distribution: temurin }
+            - uses: gradle/actions/setup-gradle@v4
+              env: { GRADLE_BUILD_ACTION_CACHE_KEY_JOB: 'build-${{ matrix.system }}-package' }
+              with: { cache-read-only: true }
+            - { shell: bash, run: rustup component add rust-analyzer rust-src }
+            - if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0 imagemagick xdotool x11-utils
+            - if: runner.os == 'Windows'
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - { shell: bash, run: './gradlew :ditto-ide-app:singleIdeNative -Pditto.system=${{ matrix.system }}' }
+            - { shell: bash, run: ls -l ditto-ide-app/build/native-image/*.png }
+            - if: runner.os == 'Windows'
+              shell: powershell
+              run: .github/icon-trial/look.ps1 "$pwd\ditto-ide-app\build\package-native\ditto-ide.exe"
+            - if: runner.os == 'Linux'
+              run: |
+                  Xvfb :77 -screen 0 1280x800x24 & sleep 2; export DISPLAY=:77 HOME=$RUNNER_TEMP/h; mkdir -p $HOME $RUNNER_TEMP/p; echo Text. > $RUNNER_TEMP/p/Notes.txt
+                  for w in file start; do
+                    ditto-ide-app/build/package-native/ditto-ide --timed --quit-after 15 $([ $w = file ] && echo $RUNNER_TEMP/p/Notes.txt) > $RUNNER_TEMP/$w.log 2>&1 &
+                    sleep 9; for i in $(xdotool search --onlyvisible --name . ); do echo "RESULT $w $i $(xprop -id $i _NET_WM_ICON | head -c 200 | tr '\n' ' ')"; done
+                    import -window root $RUNNER_TEMP/$w.png; wait %$([ $w = file ] && echo 2 || echo 3) || true; grep icon $RUNNER_TEMP/$w.log | sed 's/^/RESULT /'
+                    echo "PICTURE $w begin"; base64 -w 4000 $RUNNER_TEMP/$w.png | sed 's/^/PIC /'; echo "PICTURE $w end"; rm -rf $HOME/.dittocode
+                  done
