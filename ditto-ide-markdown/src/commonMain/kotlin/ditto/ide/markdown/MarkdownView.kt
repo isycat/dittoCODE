@@ -402,6 +402,8 @@ internal class RenderContext(
     private val cache: WeakKeyMap<Node, Margins> = WeakKeyMap(),
     /** The preview's sections opened and closed by hand, by their keys. */
     private val sections: MutableMap<String, Boolean> = mutableStateMapOf(),
+    /** Whether a link is only drawn as one: the live view's HTML text, where a click places the caret. */
+    val linksStill: Boolean = false,
 ) {
     val theme: CodeTheme get() = page.theme
     val base: FilePath? get() = page.base
@@ -422,7 +424,7 @@ internal class RenderContext(
     fun withLook(look: MarkdownLook): RenderContext = RenderContext(look, page, live, cache, sections)
 
     /** A copy rendering as the preview does, as no live block (shares the margin cache). */
-    fun withoutLive(): RenderContext = if (live == null) this else RenderContext(look, page, null, cache, sections)
+    fun withoutLive(): RenderContext = if (live == null) this else RenderContext(look, page, null, cache, sections, linksStill = true)
 
     fun margins(node: Node, nest: Nest): Margins = cache.getOrPut(node) {
         // GitHub's: blocks keep 1rem below them and nothing above; headings 1.5rem above.
@@ -440,6 +442,7 @@ internal class RenderContext(
             // What a quote holds keeps its margins inside it (`blockquote > :first-child`, `> :last-child`).
             is BlockQuote, is FencedCodeBlock, is IndentedCodeBlock, is TableBlock, is HtmlTable, is HtmlDetails -> Margins(0f, BLOCK_GAP)
             is ThematicBreak -> Margins(HEADING_GAP, HEADING_GAP)
+            is HtmlBlock -> Margins(0f, if (NotebookOutput.isMarker(node) || !HtmlTables.shows(node.literal)) 0f else BLOCK_GAP)
             is Footnotes -> Margins(0f, BLOCK_GAP)
             else -> Margins(0f, 0f)
         }
@@ -529,12 +532,45 @@ internal fun Block(node: Node, context: RenderContext, nest: Nest, exact: Exact,
         is TableBlock -> Table(node, context, exact)
         is HtmlTable -> HtmlTableView(node, context, exact)
         is HtmlDetails -> Details(node, context, exact)
-        // The comments round an output take no room, as GitHub leaves them out: what stands round them does as if they were not there.
-        is HtmlBlock -> if (NotebookOutput.isMarker(node)) exact.height = 0f else Inline(node, context, bodyStyle(look), exact)
+        is HtmlBlock -> RawHtml(node, context, exact)
         is Footnotes -> Footnotes(node, context, exact)
         else -> Blocks(children(node), context, nest, exact)
     }
 }
+
+/**
+ * HTML of no other kind: the table it holds whole, drawn; else its source, so that nothing written is hidden. Comments,
+ * and tags that draw nothing, take no room, as GitHub leaves them out (those round a run's output among them).
+ */
+@Composable
+private fun RawHtml(node: HtmlBlock, context: RenderContext, exact: Exact) {
+    val shows = remember(node) { !NotebookOutput.isMarker(node) && HtmlTables.shows(node.literal) }
+    if (!shows) {
+        exact.height = 0f
+        return
+    }
+    val table = remember(node) { HtmlTables.single(node) }
+    if (table != null) {
+        HtmlTableView(table, context, exact)
+        return
+    }
+    val look = context.look
+    val live = context.live
+    // A picture written out as data is millions of characters: they show only with a caret in them.
+    val short = remember(node) { DATA.replace(node.literal.trimEnd()) { it.groupValues[1] + "…" } }
+    if (live != null && short == node.literal.trimEnd()) {
+        SourceBlock(node, context, exact, code = true)
+        return
+    }
+    val placed = if (live == null) Modifier else Modifier.pressed(node) { live.state.placeCaret(startOf(node), live.entry.shift) }
+    TextLines(
+        AnnotatedString(short), codeStyle(look), look.codeLineHeight, CssText.metrics(look.codeFamilyName, look.codeFontSize).baseline(look.codeLineHeight),
+        look.families, place = exact, report = exact, modifier = Modifier.fillMaxWidth().then(placed),
+    )
+}
+
+/** A data address: its kind, and its payload where that is long. */
+private val DATA = Regex("(data:[\\w/+.-]*(?:;[\\w=.-]+)*,)[A-Za-z0-9+/=%]{64,}")
 
 /**
  * A quote as GitHub sets it, a line a quarter em wide down its left, its text 1em inside that and 1em from the right; or
@@ -1379,8 +1415,9 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
     val body = remember(look) { bodyStyle(look).copy(fontFeatureSettings = "tnum") }
     // The HTML's own text is no source the live view edits: only the Markdown in the cells is.
     val htmlContext = remember(context) { context.withoutLive() }
+    val live = context.live
     val built = remember(table, look) {
-        cells.map { cell -> cell?.blocks.orEmpty().map { block -> if (block is Paragraph && block.sourceSpans.isEmpty()) InlineBuilder(htmlContext).build(block) else null } }
+        cells.map { cell -> cell?.blocks.orEmpty().map { block -> if (block in table.own) InlineBuilder(htmlContext).build(block) else null } }
     }
     val grid = remember { Exact() }
     val gridBlock: @Composable () -> Unit = {
@@ -1404,10 +1441,13 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
         ) {
             for ((index, cell) in cells.withIndex()) {
                 val cellExact = remember(cell) { Exact() }
-                Padded(cellExact, CELL_X, CELL_X, CELL_Y) { inner ->
+                // A click on the HTML's own words shows its source, the caret in that cell.
+                val placed = if (live == null || cell == null || !cell.blocks.all { it in table.own }) Modifier
+                else Modifier.pressed(cell) { live.state.placeCaret(cell.at, live.entry.shift) }
+                Padded(cellExact, CELL_X, CELL_X, CELL_Y, modifier = placed) { inner ->
                     if (cell != null) {
                         val nodes = cell.blocks
-                        val style = if (cell.head) head else body
+                        val style = styleOf(cell, head, body)
                         val gaps = FloatArray(nodes.size) { index -> if (index == 0) 0f else collapse(context.margins(nodes[index - 1], Nest()).bottom, context.margins(nodes[index], Nest()).top) }
                         Column(gaps, inner, Modifier.fillMaxWidth()) {
                             for ((at, node) in nodes.withIndex()) {
@@ -1438,6 +1478,17 @@ private fun HtmlTableView(table: HtmlTable, context: RenderContext, exact: Exact
     }
 }
 
+/** [cell]'s text: a head cell's semibold and centred, either on the side its `align` names. */
+private fun styleOf(cell: HtmlCell, head: TextStyle, body: TextStyle): TextStyle {
+    val style = if (cell.head) head else body
+    return when (cell.align) {
+        "left" -> style.copy(textAlign = TextAlign.Left)
+        "center" -> style.copy(textAlign = TextAlign.Center)
+        "right" -> style.copy(textAlign = TextAlign.Right)
+        else -> style
+    }
+}
+
 /** [content], a table's grid laid out into [grid], as the block [exact] is: the same height, the same place. */
 @Composable
 private fun TableGridHolder(exact: Exact, grid: Exact, content: @Composable () -> Unit) {
@@ -1451,9 +1502,9 @@ private fun TableGridHolder(exact: Exact, grid: Exact, content: @Composable () -
 
 /** Blocks inside padding of [start], [end], [y] above and [below] CSS pixels; their exact height, padding with it, told to [exact]. */
 @Composable
-private fun Padded(exact: Exact, start: Float, end: Float, y: Float, below: Float = y, content: @Composable (Exact) -> Unit) {
+private fun Padded(exact: Exact, start: Float, end: Float, y: Float, below: Float = y, modifier: Modifier = Modifier, content: @Composable (Exact) -> Unit) {
     val inner = remember { Exact() }
-    Layout({ Box { content(inner) } }, Modifier.then(ExactData(exact))) { measurables, constraints ->
+    Layout({ Box { content(inner) } }, modifier.then(ExactData(exact))) { measurables, constraints ->
         val left = start.dp.roundToPx()
         val top = y * density
         inner.origin = exact.origin + top
@@ -1741,7 +1792,7 @@ private fun SourceBlock(node: Node, context: RenderContext, exact: Exact, code: 
     val style = if (code) codeStyle(look) else bodyStyle(look)
     val lineHeight = if (code) look.codeLineHeight else look.lineHeight
     val baseline = if (code) CssText.metrics(look.codeFamilyName, look.codeFontSize).baseline(lineHeight) else CssText.metrics(look.bodyFamilyName, look.fontSize).baseline(lineHeight)
-    TextLines(text, style, lineHeight, baseline, look.families, place = exact, report = exact, modifier = Modifier.fillMaxWidth(), softWrap = !code, leaf = leaf)
+    TextLines(text, style, lineHeight, baseline, look.families, place = exact, report = exact, modifier = Modifier.fillMaxWidth(), softWrap = !code || node is HtmlBlock || node is HtmlTable, leaf = leaf)
 }
 
 /** The inline objects that are only room, drawing nothing: inline code's and keys' padding. */
@@ -2348,14 +2399,14 @@ private class InlineBuilder(
             }
             is Link -> {
                 val destination = node.destination
-                if (live == null) {
+                if (live == null && !context.linksStill) {
                     withLink(LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = look.link)), Follows(destination, context.onLink))) {
                         underlined { children(node).forEach { inline(it) } }
                     }
                 } else {
                     val start = length
                     underlined { marked(node, SpanStyle(color = look.link)) }
-                    links += LinkSpan(start, length, destination)
+                    if (live != null) links += LinkSpan(start, length, destination)
                 }
             }
             is ImageNode -> {
@@ -2433,9 +2484,11 @@ private class InlineBuilder(
 
     private fun AnnotatedString.Builder.html(node: HtmlInline) {
         val tag = node.literal
-        val name = tag.trim('<', '>', '/', ' ').substringBefore(' ').lowercase()
+        val name = tag.trimStart('<', '/').takeWhile { it.isLetterOrDigit() }.lowercase()
         val start = length
         when {
+            // What is not drawn shows as it is written.
+            name in UNDRAWN_INLINE -> withStyle(SpanStyle(fontFamily = look.code)) { append(DATA.replace(tag) { it.groupValues[1] + "…" }) }
             name == "br" -> append('\n')
             name == "kbd" && !tag.startsWith("</") -> {
                 keyStart = length
@@ -2482,6 +2535,9 @@ private class InlineBuilder(
 
     private fun altOf(node: Node): String = buildString { for (child in children(node)) if (child is TextNode) append(child.literal) }
 }
+
+/** The HTML elements in a line of text that are not drawn, and that something would be missing without. */
+private val UNDRAWN_INLINE = setOf("img", "video", "audio", "iframe", "svg", "hr", "input", "math", "canvas", "object", "embed")
 
 /** A web address as an image names one: http or https, and no space or control character. */
 private val WEB_ADDRESS = Regex("^https?://[^\\s\\p{Cntrl}]+$", RegexOption.IGNORE_CASE)
