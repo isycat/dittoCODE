@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -114,7 +115,7 @@ fun PartsBox(modifier: Modifier, content: @Composable () -> Unit) = Box(modifier
 @Composable
 internal fun QueryField(query: FindQuery, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, working: Boolean, modifier: Modifier = Modifier) {
     // Made anew each time it is opened, so it holds what is looked for now, all of it selected, wherever the keyboard was.
-    // And as it is emptied: the shared field's cross leaves its text standing while it is typed in (compose-lib 1.0.2-SNAPSHOT of 24 December).
+    // And as it is emptied: the shared field's cross takes the keyboard, and it is lost as the cross goes (compose-lib 1.0.2).
     var emptied by remember { mutableStateOf(0) }
     key(opened, emptied) {
         SearchField(
@@ -154,9 +155,20 @@ private fun LetterToggle(letters: String, name: String, key: String, on: Boolean
 @Composable
 fun ClosePanel(onClose: () -> Unit) = IconButton(DittoIcons.Close, "Close".loc, onClose, keys = listOf("Escape"))
 
-/** Keeps what the pointer does on a panel from what it floats over, whose pointer it does not show either. */
+/**
+ * Keeps presses and the wheel on a panel from what it floats over, whose pointer it does not show either. Moves are
+ * left alone: a button gives a click up as one is consumed, and Compose sends one itself during a press that lays the
+ * panel out again, as when a field loses the keyboard to it.
+ */
 fun Modifier.takesPointer(): Modifier = pointerHoverIcon(PointerIcon.Default).pointerInput(Unit) {
-    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            when (event.type) {
+                PointerEventType.Press, PointerEventType.Release, PointerEventType.Scroll -> event.changes.forEach { it.consume() }
+            }
+        }
+    }
 }
 
 /** The Material Symbols these panels show that the standard's own ([DittoIcons]) leave out. */

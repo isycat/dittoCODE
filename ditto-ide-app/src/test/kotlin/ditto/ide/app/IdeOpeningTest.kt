@@ -27,6 +27,48 @@ class IdeOpeningTest {
         directory.toFile().deleteRecursively()
     }
 
+    /** What the interface's thread did in the slowest frame ([keep]), looked at every 10 ms, and how busy the machine was. */
+    private class FrameWatch {
+        private val threads = java.lang.management.ManagementFactory.getThreadMXBean()
+        private val machine = java.lang.management.ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean
+        private val drawing = ditto.ide.code.onUi { Thread.currentThread() }
+        private val seen = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        private var worked = 0L
+        private var kept = ""
+        private val looking = kotlin.concurrent.thread(isDaemon = true) {
+            try {
+                while (true) {
+                    Thread.sleep(10)
+                    val stack = drawing.stackTrace
+                    val ours = stack.firstOrNull { it.className.startsWith("ditto.ide") && "CodeScene" !in it.className && "UiThread" !in it.className }
+                    // Where it waits, if it does; the calls below ours differ at each look while it works.
+                    val state = drawing.state
+                    seen += if (state == Thread.State.RUNNABLE) "working in $ours" else "$state at ${stack.firstOrNull()} in $ours"
+                }
+            } catch (_: InterruptedException) {
+            }
+        }
+
+        // The load is told since it was last asked for: here, since the opening began.
+        init { machine.cpuLoad }
+
+        fun begin() {
+            seen.clear()
+            worked = threads.getThreadCpuTime(drawing.threadId())
+        }
+
+        fun keep() {
+            val cpu = (threads.getThreadCpuTime(drawing.threadId()) - worked) / 1_000_000
+            val most = seen.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5)
+            kept = "of which $cpu ms at work; seen most: " + most.joinToString("; ") { "${it.value}x ${it.key}" }
+        }
+
+        fun end(): String {
+            looking.interrupt()
+            return "$kept; the machine ${(machine.cpuLoad * 100).toInt()} % busy meanwhile"
+        }
+    }
+
     private fun picture(name: String, width: Int, height: Int) {
         val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
         val paint = org.jetbrains.skia.Paint()
@@ -58,6 +100,8 @@ class IdeOpeningTest {
             // What holds the interface holds it every time; a machine busy elsewhere does so once. Each time a copy of its own,
             // of which nothing is known yet.
             val slowest = ArrayList<Long>()
+            // Of each time, what tells a frame that held the interface from one a busy machine gave no turn.
+            val told = ArrayList<String>()
             while (slowest.size < 3 && slowest.none { it < 1_000 }) {
                 window.documents.openDirectory(small.filePath)
                 scene.frames(20)
@@ -65,18 +109,23 @@ class IdeOpeningTest {
                 directory.toFile().copyRecursively(copy.toFile())
                 window.documents.openDirectory(copy.toAbsolutePath().normalize().filePath)
                 var longest = 0L
+                val watch = FrameWatch()
                 val started = System.nanoTime()
                 while (System.nanoTime() - started < 3_000_000_000L) {
                     val at = System.nanoTime()
+                    watch.begin()
                     scene.render().close()
-                    longest = maxOf(longest, System.nanoTime() - at)
+                    val took = System.nanoTime() - at
+                    if (took > longest) watch.keep()
+                    longest = maxOf(longest, took)
                 }
                 slowest += longest / 1_000_000
+                told += "${longest / 1_000_000} ms, ${watch.end()}"
             }
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-opened-pictures.png")) }
             assertEquals(emptyList(), failures.map { it.toString() }, "nothing failed while it opened")
             assertEquals("README.md", window.front?.file?.name, "its README shows")
-            assertTrue(slowest.any { it < 1_000 }, "the slowest frame each time the directory opened took $slowest ms")
+            assertTrue(slowest.any { it < 1_000 }, "the slowest frame each time the directory opened took\n" + told.joinToString("\n"))
         } } finally {
             Thread.setDefaultUncaughtExceptionHandler(handler)
             small.toFile().deleteRecursively()

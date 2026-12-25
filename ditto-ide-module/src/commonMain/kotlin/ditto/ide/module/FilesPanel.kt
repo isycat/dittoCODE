@@ -1,5 +1,7 @@
 package ditto.ide.module
 
+import ditto.ide.tell
+import com.isycat.compose.ditto.Tone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,7 +116,7 @@ internal fun IdeLayer(place: PanelPlace) {
         androidx.compose.runtime.snapshotFlow { builds.revision }.collect {
             // Its build is found on the disk: off the interface's thread.
             val failure = withContext(ditto.ide.ioDispatcher) { builds.failureOf(directory.dir) }
-            if (failure != null && failure != told) place.documents.log.warning(failure)
+            if (failure != null && failure != told) (code ?: IdeCode.of(place.documents)).documents.tell(failure, Tone.Failed)
             told = failure
         }
     }

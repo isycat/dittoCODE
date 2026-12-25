@@ -21,7 +21,7 @@ slf4j = "2.0.17"
 # The editor module host and its toolkit (https://github.com/isycat/ditto-editor-module-host).
 editor-module-host = "0.41.0"
 # The ditto design standard's parts (https://github.com/isycat/compose-lib), one of each for every ditto app.
-ditto-parts = "1.0.2-SNAPSHOT"
+ditto-parts = "1.0.2"
 
 [libraries]
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }

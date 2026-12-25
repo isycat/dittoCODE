@@ -104,6 +104,38 @@ class FloatingFindTest {
     }
 
     @Test
+    fun oneClickPressesAButtonWhileAFieldHasTheKeyboard() {
+        val document = open("Main.txt", code)
+        scene(document).use { scene ->
+            fun press(x: Float, y: Float) {
+                // The search field has the keyboard before each.
+                scene.click(660f, 60f, held = 3)
+                scene.settled().close()
+                scene.click(x, y, held = 3)
+                scene.settled().close()
+            }
+            fun selected() = onUi { document.editor.primary }
+            fun text() = onUi { document.editor.text }
+            scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)
+            scene.settled().close()
+            scene.type("value")
+            scene.settled().close()
+            val first = selected()
+            press(864f, 94f)
+            val second = selected()
+            assertTrue(first != second, "next")
+            press(834f, 94f)
+            assertEquals(first, selected(), "previous")
+            press(738f, 172f)
+            assertEquals(59, text().split("value").size - 1, "replace")
+            press(831f, 172f)
+            assertEquals(0, text().split("value").size - 1, "replace all")
+            press(872f, 28f)
+            assertTrue(onUi { !document.commands.findShown() }, "close")
+        }
+    }
+
+    @Test
     fun aPressOnThePanelIsNotTheCodes() {
         val document = open("Main.txt", code)
         scene(document).use { scene ->

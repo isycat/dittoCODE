@@ -11,11 +11,15 @@ import kotlin.test.assertTrue
 
 /** The heap given back once the work that filled it is done ([HeapRest]), each case in a JVM of its own, with the options it is started with. */
 class HeapRestTest {
+    private val shipped = arrayOf("-Xmx1g", "-XX:InitialHeapSize=512m", "-XX:MinHeapSize=16m", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=5", "-XX:MaxHeapFreeRatio=10")
+
     @Test
-    fun theHeapIsGivenBackOnceTheWorkIsDone() {
-        val said = run("-Xmx1g", "-XX:InitialHeapSize=512m", "-XX:MinHeapSize=16m", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=5000", "-XX:MinHeapFreeRatio=5", "-XX:MaxHeapFreeRatio=10")
-        assertEquals("given back, then left alone", said)
-    }
+    fun theHeapIsGivenBackOnceTheWorkIsDone() = assertEquals("given back, then left alone", run(*shipped))
+
+    /** The collection that stops the program waits for a person's use of it (a model turned) to end. */
+    @Test
+    fun theProgramIsNotStoppedWhileInUse() =
+        assertEquals("not stopped in use\ngiven back, then left alone", run(*shipped, "-Dditto.test.use=true"))
 
     @Test
     fun aHostsOwnJvmIsLeftAsItIs() = assertEquals("not followed", run("-Xmx1g", "-XX:+UseG1GC"))
@@ -30,7 +34,7 @@ class HeapRestTest {
             val program = ProcessBuilder(listOf(java) + options + "@$arguments" + HeapRestProgram::class.java.name)
                 .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(output.toFile()).start()
             assertTrue(program.waitFor(120, TimeUnit.SECONDS).also { if (!it) program.destroyForcibly() }, "the program ended")
-            return Files.readString(output).trim()
+            return Files.readString(output).trim().replace("\r\n", "\n")
         } finally {
             arguments.deleteIfExists()
             output.deleteIfExists()
@@ -40,6 +44,9 @@ class HeapRestTest {
 
 /** Fills most of its heap, lets go of all but a little, and says what became of the heap. */
 internal object HeapRestProgram {
+    @Volatile
+    private var drawn: ByteArray? = null
+
     @JvmStatic
     fun main(arguments: Array<String>) {
         HeapRest.start()
@@ -52,6 +59,13 @@ internal object HeapRestProgram {
         val filled = Runtime.getRuntime().totalMemory()
         val end = System.nanoTime() + 60_000_000_000L
         if (Thread.getAllStackTraces().keys.none { it.name == "ditto heap rest" }) return println("not followed")
+        // Used for longer than it takes to rest, drawing as an editor does.
+        if (System.getProperty("ditto.test.use") != null) {
+            fun stops() = ManagementFactory.getGarbageCollectorMXBeans().single { "Old" in it.name }.collectionCount
+            val before = stops()
+            repeat(180) { Thread.sleep(100); drawn = ByteArray(40_000) }
+            println(if (stops() == before) "not stopped in use" else "stopped ${stops() - before} times in use")
+        }
         fun collections() = ManagementFactory.getGarbageCollectorMXBeans().sumOf { it.collectionCount }
         // Small, and no longer collected: for longer than the options' own interval.
         var seen = collections()

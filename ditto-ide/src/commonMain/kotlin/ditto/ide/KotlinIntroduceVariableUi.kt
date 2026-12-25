@@ -1,5 +1,6 @@
 package ditto.ide
 
+import com.isycat.compose.ditto.Tone
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import ditto.ide.code.kotlin.KotlinIntroduced
@@ -124,13 +125,13 @@ class KotlinIntroduceVariableUi(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.log.error("Working out what to introduce in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Working out what to introduce", document, failure)
                 return@launch
             }
             if (editor.revision != revision) return@launch
             val candidates = found.candidates
             if (candidates.isEmpty()) {
-                editor.hint = "Cannot introduce a variable: ${found.why?.replaceFirstChar { it.lowercase() } ?: "nothing here can be"}"
+                documents.tellAt(editor, "Cannot introduce a variable: ${found.why?.replaceFirstChar { it.lowercase() } ?: "nothing here can be"}", Tone.Failed)
                 return@launch
             }
             val at = editor.primary.caret
@@ -211,12 +212,12 @@ class KotlinIntroduceVariableUi(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.log.error("Introducing a variable in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
+                documents.tellFailed("Introducing a variable", document, failure)
                 return@launch
             }
             if (editor.revision != revision) return@launch
             val introduced = made.introduced ?: run {
-                editor.hint = "Cannot introduce a variable: ${made.why ?: "it could not be worked out"}"
+                documents.tellAt(editor, "Cannot introduce a variable: ${made.why ?: "it could not be worked out"}", Tone.Failed)
                 return@launch
             }
             val buffer = editor.buffer
