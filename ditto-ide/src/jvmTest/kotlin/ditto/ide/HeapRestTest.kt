@@ -21,6 +21,10 @@ class HeapRestTest {
     fun theProgramIsNotStoppedWhileInUse() =
         assertEquals("not stopped in use\ngiven back, then left alone", run(*shipped, "-Dditto.test.use=true"))
 
+    /** A plugin's model that moves keeps the program in use for as long as it is open: what its load left is given back all the same, and soon. */
+    @Test
+    fun whatALoadLeftIsGivenBackWhileAModelMoves() = assertEquals("given back while moving", run(*shipped, "-Dditto.test.moving=true"))
+
     @Test
     fun aHostsOwnJvmIsLeftAsItIs() = assertEquals("not followed", run("-Xmx1g", "-XX:+UseG1GC"))
 
@@ -50,6 +54,7 @@ internal object HeapRestProgram {
     @JvmStatic
     fun main(arguments: Array<String>) {
         HeapRest.start()
+        if (System.getProperty("ditto.test.moving") != null) return println(moving())
         // Small objects, as an analysis makes, so regions are left partly in use.
         val kept = ArrayList<ByteArray>()
         run {
@@ -77,5 +82,26 @@ internal object HeapRestProgram {
         }
         check(kept.size == 60_000)
         println("given back, then left alone")
+    }
+
+    /** Loads a model, its parts scattered among the load's garbage, then draws it moving, and says what became of the heap. */
+    private fun moving(): String {
+        val kept = ArrayList<ByteArray>()
+        run {
+            val all = List(3_000_000) { ByteArray(80) }
+            for (i in all.indices step 5) kept += all[i]
+        }
+        val memory = ManagementFactory.getMemoryMXBean()
+        fun held() = memory.heapMemoryUsage.used shr 20
+        val loaded = held()
+        val end = System.nanoTime() + 35_000_000_000L
+        // About what is kept: 600000 arrays of 96 bytes and their list.
+        while (held() > 110) {
+            if (System.nanoTime() > end) return "still ${held()} MB of $loaded after 35 s"
+            Thread.sleep(16)
+            drawn = ByteArray(2_000)
+        }
+        check(kept.size == 600_000)
+        return "given back while moving"
     }
 }

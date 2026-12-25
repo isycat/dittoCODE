@@ -186,7 +186,8 @@ abstract class RustLibrary @Inject constructor(private val exec: ExecOperations)
             val exe = if (HostManager.hostIsMingw) ".exe" else ""
             val system = listOf("--target=${tools.targetTriple}", "--sysroot=${tools.absoluteTargetSysRoot.replace('\\', '/')}") +
                 if (tools is GccConfigurables) listOf("--gcc-toolchain=${tools.absoluteGccToolchain}") else emptyList()
-            val flags = (system + if (tools is MingwConfigurables) listOf("-fuse-ld=$bin/ld.lld$exe") else emptyList()).map { "-Clink-arg=$it" } +
+            // Without the time it was linked at, which made each Windows library another file, and all that is made of it anew.
+            val flags = (system + if (tools is MingwConfigurables) listOf("-fuse-ld=$bin/ld.lld$exe", "-Wl,--no-insert-timestamp") else emptyList()).map { "-Clink-arg=$it" } +
                 // The crates that call Windows make their import libraries with a dlltool, which Kotlin/Native's llvm-ar is by name.
                 if (tools is MingwConfigurables) listOf("-Cdlltool=${dlltool(File("$bin/llvm-ar$exe")).invariantSeparatorsPath}") else emptyList()
             command += listOf("--config", "target.$target.linker='$bin/clang$exe'", "--config", "target.$target.rustflags=[${flags.joinToString { "'$it'" }}]")
