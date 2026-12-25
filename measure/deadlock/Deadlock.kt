@@ -17,7 +17,9 @@ class Held(val n: Int) { val cleaner = createCleaner(n) { } }
 
 val stop = AtomicInt(0)
 
-fun early() { Held(0); GC.collect() }
+// Apart, so that nothing on the stack still holds it as the collection runs.
+@kotlin.native.NoInline fun drop(): Int = Held(0).n
+fun early() { drop(); GC.collect() }
 
 fun main(args: Array<String>) {
     val began = TimeSource.Monotonic.markNow()
