@@ -1,5 +1,6 @@
-// A trial (CODE-51): ditto-ide's Kotlin analysis, as it is, compiled with the Kotlin compiler to native code by GraalVM
-// (image.py), and compared with itself on Java (compare.py). Nothing of it is in the program.
+// ditto-ide's Kotlin analysis, as it is, compiled with the Kotlin compiler to native code by GraalVM (image.py), as the
+// library a native dittoCODE asks in its Java's place where a build is given it (-Pditto.ide.library=<file>), and compared
+// with itself on Java (compare.py, measure.py, program.py). CODE-51.
 plugins {
     kotlin("jvm")
 }
