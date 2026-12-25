@@ -1,5 +1,6 @@
 package ditto.ide.module
 
+import ditto.ide.CodeMessage
 import toolkit.text.loc
 import toolkit.files.FilePath
 import androidx.compose.runtime.Composable
@@ -37,6 +38,10 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     /** The directory the documents are of: paths show from it, and Find in Files searches it. */
     val root: FilePath get() = hosting?.root ?: context.workspace ?: ditto.ide.Disk.home
 
+    // What the documents told the person last, and the notice it shows as.
+    @Volatile
+    private var told: Pair<CodeMessage, toolkit.ui.Notice>? = null
+
     private val log = object : CodeLog {
         override fun info(message: String) = context.log.info(message)
         override fun warning(message: String) = context.log.warning(message)
@@ -65,6 +70,14 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
             hosting?.missing(document)
         }
         override fun kept(document: CodeDocument) = context.keep(document.file)
+        override fun tell(message: CodeMessage): Boolean {
+            val notice = toolkit.ui.Notice(message.text, message.about, message.tone, message.goes)
+            told = message to notice
+            return context.tell(notice, message.document?.let { adopted[it] ?: tabsOf[it] })
+        }
+        override fun putAway(message: CodeMessage) {
+            told?.takeIf { it.first === message }?.let { context.putAway(it.second) }
+        }
         // The documents' keys run from the person's keymap, as they bound them.
         override val keys = ditto.ide.DocumentKeys(context::keys) { action, chord -> context.runs(action, chord) }
     })

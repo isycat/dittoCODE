@@ -79,7 +79,7 @@ internal class SlangDocumentAnalysis(
                     }
                 }
                 val why = server.ended()
-                if (why != said) documents.tell("Slang checks of ${document.name} are off: $why", Tone.Failed)
+                if (why != said) documents.tell("Slang checks of ${document.name} are off: $why", Tone.Failed, document)
                 said = why
                 delay(Slangd.RETRY_MILLIS)
             }
