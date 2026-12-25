@@ -1,7 +1,5 @@
 package ditto.ide.markdown
 
-import androidx.compose.runtime.CompositionLocalProvider
-import ditto.ide.ShowsText
 import toolkit.ui.middleButtonAutoScroll
 import toolkit.text.loc
 import toolkit.ui.wheelLines
@@ -254,13 +252,11 @@ fun MarkdownLive(
             .pointerInput(state) { state.pointer(this, focusRequester) },
     ) {
         // Laid out as the preview is: its padding, its gaps.
-        val shown = remember { ShownText() }
-        ShowsText { area -> shown.within(state.list, area) }
-        CompositionLocalProvider(LocalShownText provides shown) { LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(state.list), state = state.list, userScrollEnabled = false, contentPadding = if (ran) PAGE_PADDING_UNDER_BAR else PAGE_PADDING) {
+        LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(state.list), state = state.list, userScrollEnabled = false, contentPadding = pagePadding(ran)) {
             itemsIndexed(items, key = { _, entry -> entry.id }) { index, entry ->
                 LiveItem(state, entry, context, index, starts, context.gapAbove(seenBefore(index) { items.getOrNull(it)?.node }, entry.node), 0f)
             }
-        } }
+        }
         val layout = remember(state) {
             object : ditto.ide.code.CodeLayoutInfo {
                 override fun caretRect(place: Place) = state.caretRect(place)

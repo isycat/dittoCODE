@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The switch over a document: which of its ways shows, at the top right of its pane, taking nothing from the text. */
+/** The switch over a document: which of its ways shows, at the top right of its pane, over room that scrolls away with the text. */
 class DocumentSwitchTest {
     private val text = "# Trees\n\nOak and fir.\n"
 
@@ -39,7 +39,7 @@ class DocumentSwitchTest {
     }
 
     @Test
-    fun itTakesNoHeightAndIsFaintUntilPointedAt() = markdownInProgram(text) { scene, document, _ ->
+    fun itIsFaintUntilPointedAt() = markdownInProgram(text) { scene, document, _ ->
         onUi { document.modes!!.choose(DocumentMode.Source) }
         scene.frames(20)
         fun brightest(): Int = Bitmap.makeFromImage(scene.render()).let { map -> (700 until 880).maxOf { x -> (12 until 46).maxOf { y -> map.getColor(x, y) and 0xFF } } }
@@ -48,40 +48,32 @@ class DocumentSwitchTest {
         scene.frames(30)
         val pointed = brightest()
         assertTrue(pointed > resting + 60, "$resting at rest, $pointed under the pointer")
-        // The text starts at the top of the pane.
-        val picture = Bitmap.makeFromImage(scene.render())
-        assertTrue((0 until 24).any { y -> (60 until 160).any { x -> picture.getColor(x, y) != picture.getColor(400, y) } }, "the first line lies beside the switch")
     }
 
     @Test
-    fun overTextItIsFainterThanBesideIt() {
-        val long = "Oak and fir and birch stand along the whole of the road, and more of them each year beyond the last of the houses.\n\n"
-        fun strength(text: String, way: String): Int {
-            var seen = 0
-            markdownInProgram(text) { scene, document, _ ->
-                val modes = document.modes!!
-                onUi {
-                    modes.choose(when (way) {
-                        "source" -> DocumentMode.Source
-                        "split" -> DocumentMode.Split
-                        else -> modes.order.first { it is DocumentMode.View && it.view.name.lowercase() == way }
-                    })
-                }
-                scene.frames(60)
-                Thread.sleep(450)
-                scene.frames(30)
-                System.getProperty("ditto.ide.captures")?.let { scene.save(scene.render(), java.nio.file.Path.of(it).resolve("over-$way-${text.length}.png")) }
-                // The outline along the switch's top, where no text stands.
-                val map = Bitmap.makeFromImage(scene.render())
-                val across = if (way == "split") 240 until 410 else 690 until 860
-                seen = (11..13).maxOf { y -> across.map { x -> map.getColor(x, y) and 0xFF }.sorted()[across.count() / 2] }
+    fun theTextStartsClearOfItAndScrollsUpPastIt() {
+        val long = "Oak and fir and birch stand along the whole of the road, and more of them each year beyond the last of the houses.\n\n".repeat(30)
+        for (way in listOf("live", "source", "split", "preview")) markdownInProgram(long) { scene, document, _ ->
+            val modes = document.modes!!
+            onUi {
+                modes.choose(when (way) {
+                    "source" -> DocumentMode.Source
+                    "split" -> DocumentMode.Split
+                    else -> modes.order.first { it is DocumentMode.View && it.view.name.lowercase() == way }
+                })
             }
-            return seen
-        }
-        for (way in listOf("live", "source", "split", "preview")) {
-            val beside = strength("# Trees\n\nOak.\n", way)
-            val over = strength((if (way == "live" || way == "preview") "" else "# Trees\n\n") + long.repeat(8), way)
-            assertTrue(over < beside - 3, "$way: $over over text, $beside beside it")
+            // Beside the switch, where only the text draws; in Split, in both halves.
+            val halves = if (way == "split") listOf(70 until 170, 500 until 850) else listOf(70 until 600)
+            fun text(half: IntRange, rows: IntRange): Boolean = Bitmap.makeFromImage(scene.render()).let { map -> rows.any { y -> half.map { x -> map.getColor(x, y) }.distinct().size > 5 } }
+            scene.renderUntil("$way's text", limitSeconds = 10) { halves.all { text(it, 56 until 110) } }
+            scene.frames(10)
+            fun keep(name: String) = System.getProperty("ditto.ide.captures")?.let { scene.save(scene.render(), java.nio.file.Path.of(it).resolve("room-$way-$name.png")) }
+            keep("top")
+            for (half in halves) assertTrue(!text(half, 0 until 56), "$way: nothing lies under the switch")
+            for (half in halves) scene.wheel(3f, half.first + 40f, 300f)
+            scene.frames(30)
+            keep("scrolled")
+            for (half in halves) assertTrue(text(half, 0 until 56), "$way: the room scrolls away with the text")
         }
     }
 

@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -56,9 +55,10 @@ import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.toPath
 import com.isycat.compose.ditto.Checkbox
 import com.isycat.compose.ditto.DittoIcons
+import ditto.ide.BAR_ROOM
 import ditto.ide.DittoParts
 import androidx.compose.ui.focus.focusProperties
-import ditto.ide.ShowsText
+import ditto.ide.LocalSwitchRoom
 import toolkit.text.loc
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -233,15 +233,13 @@ fun MarkdownView(
         scrollbar.density = density
         scrollbar.lineHeight = look.lineHeight * density
     }
-    val shown = remember { ShownText() }
-    ShowsText { area -> shown.within(list, area) }
     Box(modifier.background(look.background).markdownScrollbar(scrollbar)) {
         SelectableText {
-            CompositionLocalProvider(LocalShownText provides shown) { LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list, contentPadding = if (ran) PAGE_PADDING_UNDER_BAR else PAGE_PADDING) {
+            LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list, contentPadding = pagePadding(ran)) {
                 itemsIndexed(blocks) { index, block ->
                     TopBlock(index, starts, context.gapAbove(seenBefore(index) { blocks.getOrNull(it) }, block), 0f) { exact -> Block(block, context, Nest(), exact) }
                 }
-            } }
+            }
         }
     }
 }
@@ -253,13 +251,7 @@ fun MarkdownView(
 @Composable
 internal fun TopBlock(index: Int, starts: BlockStarts, above: Float, below: Float, content: @Composable (Exact) -> Unit) {
     val exact = remember { Exact() }
-    val shown = LocalShownText.current
-    val texts = remember { ArrayList<LaidText>() }
-    if (shown != null) DisposableEffect(shown, index) {
-        shown.add(index, texts)
-        onDispose { shown.remove(index, texts) }
-    }
-    Layout(content = { Box(Modifier.then(ExactData(exact))) { CompositionLocalProvider(LocalBlockTexts provides texts) { content(exact) } } }) { measurables, constraints ->
+    Layout(content = { Box(Modifier.then(ExactData(exact))) { content(exact) } }) { measurables, constraints ->
         val start = starts.at[index] ?: 0f
         val top = above * density
         // Where it stands is known before it is measured, so what it holds is placed from there.
@@ -276,10 +268,15 @@ internal fun TopBlock(index: Int, starts: BlockStarts, above: Float, below: Floa
 }
 
 /** Room round the document, as GitHub's file view pads its `markdown-body`: 32 px each side. */
-internal val PAGE_PADDING = androidx.compose.foundation.layout.PaddingValues(32.dp)
+private val PAGE_PADDING = androidx.compose.foundation.layout.PaddingValues(32.dp)
 
-/** The same with [RunBar] over its foot, which leaves the last line clear once it is scrolled to its end. */
-internal val PAGE_PADDING_UNDER_BAR = androidx.compose.foundation.layout.PaddingValues(start = 32.dp, top = 32.dp, end = 32.dp, bottom = 74.dp)
+/** [PAGE_PADDING], and room for what floats over the document: the switch over its top, and [RunBar] over its foot once a block of it [ran]. */
+@Composable
+internal fun pagePadding(ran: Boolean): androidx.compose.foundation.layout.PaddingValues {
+    val top = LocalSwitchRoom.current
+    if (top <= 32.dp && !ran) return PAGE_PADDING
+    return remember(top, ran) { androidx.compose.foundation.layout.PaddingValues(start = 32.dp, top = maxOf(32.dp, top), end = 32.dp, bottom = if (ran) BAR_ROOM else 32.dp) }
+}
 
 /**
  * The gap above a top-level [block], [previous] the one before it: the margins between collapsed, none above the first

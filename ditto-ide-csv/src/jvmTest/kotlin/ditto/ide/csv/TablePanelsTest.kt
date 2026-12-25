@@ -71,32 +71,34 @@ class TablePanelsTest {
         return IntArray(right * (image.height - 200)) { bitmap.getColor(it % right, it / right) }
     }
 
-    /** How strongly the tools over the table's foot show: the brightest of their outline's top, where no cell's text is. */
-    private fun CodeScene.toolsStrength(): Int {
-        frames(60)
-        Thread.sleep(450)
-        val image = settled()
-        System.getProperty("ditto.ide.captures")?.let { save(image, Path.of(it).resolve("table-tools-${image.width}x${image.height}.png")) }
-        val map = Bitmap.makeFromImage(image)
-        val top = image.height - 24 - 12 - 46
-        return (top - 1..top + 1).maxOf { y -> (460 until 640).map { x -> map.getColor(x, y) and 0xFF }.sorted()[90] }
-    }
-
     @Test
-    fun theToolsAreFainterOverCellsThanUnderTheLastRow() {
-        val clear = shownWith(trees) { scene -> scene.toolsStrength() }
-        val over = shownWith(trees + "Hazel,5,20,loam,2010-01-01\n".repeat(200)) { scene -> scene.toolsStrength() }
-        assertTrue(over < clear, "$over over cells, $clear under them")
-    }
-
-    private fun shownWith(text: String, test: (CodeScene) -> Int): Int {
+    fun theTableStartsClearOfTheSwitchAndEndsClearOfItsTools() {
         LanguageModule.install(listOf(CsvModule))
-        val file = directory.resolve("table-${text.length}.csv")
-        Files.writeString(file, text)
+        val file = directory.resolve("long.csv")
+        Files.writeString(file, trees + "Hazel,5,20,loam,2010-01-01\n".repeat(200))
         val document = assertNotNull(documents.openFile(file.filePath))
-        return CodeScene(document.editor, width = 1100, height = 700) { CodeDocumentPanel(documents, document) }.use { scene ->
+        val table = assertNotNull(CsvModule.table(document))
+        CodeScene(document.editor, width = 1100, height = 700) { CodeDocumentPanel(documents, document) }.use { scene ->
+            fun shown(name: String): Bitmap = scene.settled().let { image ->
+                System.getProperty("ditto.ide.captures")?.let { scene.save(image, Path.of(it).resolve("table-room-$name.png")) }
+                Bitmap.makeFromImage(image)
+            }
+            fun Bitmap.empty(xs: IntRange, ys: IntRange) = ys.all { y -> xs.all { x -> getColor(x, y) == getColor(xs.first, y) } }
+            val top = shown("top")
+            assertTrue(top.empty(0..700, 0..58), "nothing lies beside the switch")
+            assertTrue(!top.empty(70..700, 60..107), "the header stands under it")
+            // A press on a cell finds it under the room.
+            scene.click(90f, 60f + 48f + 32f * 1.5f)
             scene.settled().close()
-            test(scene)
+            assertEquals(1, table.caret.row)
+            // Scrolled, the header stays at the top, and under the last row there is room for the tools.
+            scene.wheel(10_000f, 500f, 400f)
+            val end = shown("end")
+            assertTrue(!end.empty(70..700, 0..47), "the header stays at the top")
+            assertTrue(end.empty(0..400, 700 - 24 - 70..700 - 24 - 14), "the last row is clear of the tools")
+            onUi { table.select(Cell(0, 0)) }
+            val back = shown("back")
+            assertTrue(back.empty(0..700, 0..58), "at the first row the room shows again")
         }
     }
 

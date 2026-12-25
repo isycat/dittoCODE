@@ -11,13 +11,12 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -26,8 +25,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.dp
 import com.isycat.compose.ditto.Choice
@@ -37,18 +34,13 @@ import com.isycat.compose.ditto.ViewSwitch
 import com.isycat.compose.ditto.floating
 import com.isycat.editormodule.ui.DocumentMode
 import com.isycat.editormodule.ui.DocumentModes
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import toolkit.text.loc
 
 /**
  * Whether what floats over a document is in use: the pointer or the keys are on it. It is drawn at half strength until
- * then ([resting]), as the document is what is read, and fainter yet over text, so both can be made out. Kept above what it is for where that moves from pane to pane.
+ * then ([resting]), as the document is what is read. Kept above what it is for where that moves from pane to pane.
  */
-class Resting internal constructor(internal val source: MutableInteractionSource, internal val strength: State<Float>, internal val focused: (Boolean) -> Unit) {
-    /** Where it stands in the window's content; null until it is laid out. */
-    internal var area: Rect? by mutableStateOf(null)
-}
+class Resting internal constructor(internal val source: MutableInteractionSource, internal val strength: State<Float>, internal val focused: (Boolean) -> Unit)
 
 @Composable
 fun rememberResting(): Resting {
@@ -56,22 +48,12 @@ fun rememberResting(): Resting {
     val hovered by source.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
     val byKeys = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    var overText by remember { mutableStateOf(false) }
-    val strength = animateFloatAsState(if (hovered || focused && byKeys) 1f else if (overText) OVER_TEXT else AT_REST, tween(150))
-    val resting = remember(source, strength) { Resting(source, strength) { focused = it } }
-    val beneath = LocalTextBeneath.current
-    LaunchedEffect(resting, beneath) {
-        if (beneath != null) snapshotFlow { resting.area?.let(beneath::within) == true }.collectLatest { over ->
-            // Text scrolled past beneath it, with gaps between the lines, doesn't make it flicker.
-            if (!over) delay(CLEAR_FOR)
-            overText = over
-        }
-    }
-    return resting
+    val strength = animateFloatAsState(if (hovered || focused && byKeys) 1f else AT_REST, tween(150))
+    return remember(source, strength) { Resting(source, strength) { focused = it } }
 }
 
-/** At [resting]'s strength while it is not in use, its shadow too, which reaches past its bounds. */
-fun Modifier.resting(resting: Resting): Modifier = hoverable(resting.source).onFocusChanged { resting.focused(it.hasFocus) }.onGloballyPositioned { resting.area = it.boundsInRoot() }.drawWithContent {
+/** Half strength while [resting] is not in use, its shadow too, which reaches past its bounds. */
+fun Modifier.resting(resting: Resting): Modifier = hoverable(resting.source).onFocusChanged { resting.focused(it.hasFocus) }.drawWithContent {
     val strength = resting.strength.value
     if (strength >= 1f) return@drawWithContent drawContent()
     val beyond = SHADOW.toPx()
@@ -104,13 +86,19 @@ internal fun DocumentSwitch(modes: DocumentModes, resting: Resting, chosen: () -
     ViewSwitch(choices, modes.mode, { modes.choose(it); chosen() }, Modifier.resting(resting))
 }
 
+/**
+ * The empty room over a document's first line where its [DocumentSwitch] floats, as tall as that with its margins: part of
+ * what scrolls, so the text starts clear of it. None where a view is drawn with no switch.
+ */
+val LocalSwitchRoom = staticCompositionLocalOf { 0.dp }
+
+/** The switch's height, and 12 over and under it. */
+internal val SWITCH_ROOM = 60.dp
+
+/** The empty room under a document's last line where a [DocumentBar] floats: its height, and 12 over and under it. */
+val BAR_ROOM = 70.dp
+
 private const val AT_REST = 0.5f
-
-/** Over text, which is to be read through it. */
-private const val OVER_TEXT = 0.2f
-
-/** How long no text has been beneath it before it is drawn at [AT_REST] again, in milliseconds. */
-private const val CLEAR_FOR = 400L
 
 /** How far a floating bar's shadow reaches past it. */
 private val SHADOW = 32.dp

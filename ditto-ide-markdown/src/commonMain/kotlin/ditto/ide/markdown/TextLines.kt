@@ -3,7 +3,6 @@ package ditto.ide.markdown
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,7 +16,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.Placeholder
@@ -96,12 +94,6 @@ internal fun TextLines(
     val drawsLines = leaf != null && !text.hasLinkAnnotations(0, text.length) &&
         text.getStringAnnotations(INLINE_CONTENT_TAG, 0, text.length).all { it.item in blank }
     val drawn = remember { mutableStateOf<DrawnLines?>(null) }
-    val texts = LocalBlockTexts.current
-    val laidText = remember(texts) { if (texts == null) null else LaidText() }
-    if (texts != null && laidText != null) DisposableEffect(laidText) {
-        texts += laidText
-        onDispose { texts -= laidText }
-    }
     // The text read out as its lines' own texts gave it, whole.
     val drawing = if (!drawsLines) Modifier else Modifier.semantics { this.text = text }.drawBehind {
         val lines = drawn.value ?: return@drawBehind
@@ -118,7 +110,7 @@ internal fun TextLines(
             leaf.drawSpelling(this)
             leaf.drawProblems(this)
             leaf.drawCarets(this)
-        }).then(if (laidText == null) Modifier else Modifier.onPlaced { laidText.coordinates = it }).then(drawing)
+        }).then(drawing)
     SubcomposeLayout(shown) { constraints ->
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else Constraints.Infinity
         // Content wider than the line is drawn as wide as the line, its height following.
@@ -263,7 +255,6 @@ internal fun TextLines(
             }
             hits.length = text.length
         }
-        laidText?.lines = List(count) { Rect(xs[it].toFloat(), ys[it].toFloat(), (xs[it] + shownWidth(it)).toFloat(), (ys[it] + heights[it]).toFloat()) }
         if (drawsLines) drawn.value = DrawnLines(laidOut.requireNoNulls(), IntArray(count) { lines[it].first }, xs, ys, decorate)
         layout(layoutWidth, height) {
             for ((i, placeable) in placeables.withIndex()) placeable.place(xs[i], ys[i])

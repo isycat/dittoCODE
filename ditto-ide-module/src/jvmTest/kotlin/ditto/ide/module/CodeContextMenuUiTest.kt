@@ -67,8 +67,8 @@ class CodeContextMenuUiTest {
         setContent { EditorTheme { tab.Content(Modifier) } }
         waitForIdle()
         waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Some bold text.").fetchSemanticsNodes().isNotEmpty() }
-        // Where the line lies, as the pictures show: Live's text starts at x 52, Source's at 62.
-        for ((mode, x, y) in listOf(Triple(MarkdownMode.LIVE, 80f, 85f), Triple(MarkdownMode.SOURCE, 110f, 40f))) {
+        // Where the line lies, as the pictures show: Live's text starts at x 52, Source's at 62, both under the room for the switch.
+        for ((mode, x, y) in listOf(Triple(MarkdownMode.LIVE, 80f, 85f), Triple(MarkdownMode.SOURCE, 110f, 100f))) {
             tab.document.markdownMode = mode
             waitForIdle()
             onAllNodes(isRoot()).onLast().performMouseInput { rightClick(Offset(x, y)) }
