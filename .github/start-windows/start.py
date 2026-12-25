@@ -13,6 +13,18 @@ class Rate(ctypes.Structure): _fields_ = [("flags", w.DWORD), ("rate", w.DWORD)]
 class MI(ctypes.Structure): _fields_ = [("base", V), ("size", w.DWORD), ("entry", V)]
 u.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, ctypes.c_size_t, ctypes.c_size_t, w.UINT, w.UINT, ctypes.POINTER(ctypes.c_size_t)]
 u.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+class PE(ctypes.Structure): _fields_ = [("size", w.DWORD), ("usage", w.DWORD), ("pid", w.DWORD), ("heap", ctypes.c_size_t), ("mod", w.DWORD), ("threads", w.DWORD), ("parent", w.DWORD), ("pri", w.LONG), ("flags", w.DWORD), ("exe", ctypes.c_wchar * 260)]
+class TE(ctypes.Structure): _fields_ = [(n, w.DWORD) for n in ("size", "usage", "tid", "pid")] + [("pri", w.LONG), ("delta", w.LONG), ("flags", w.DWORD)]
+k.CreateToolhelp32Snapshot.restype = k.OpenThread.restype = k.OpenProcess.restype = V
+def listed(kind, e, first, following):
+    s = V(k.CreateToolhelp32Snapshot(kind, 0)); e.size = ctypes.sizeof(e); ok = first(s, ctypes.byref(e))
+    while ok: yield e; ok = following(s, ctypes.byref(e))
+    k.CloseHandle(s)
+def child(pid):
+    """The program itself, which the packed one unpacks and starts: its process and its first thread."""
+    q = next((e.pid for e in listed(2, PE(), k.Process32FirstW, k.Process32NextW) if e.parent == pid and "ditto" in e.exe.lower()), None)
+    t = q and next((e.tid for e in listed(4, TE(), k.Thread32First, k.Thread32Next) if e.pid == q), None)
+    return (q, V(k.OpenThread(0x1FFFFF, False, t)), V(k.OpenProcess(0x1FFFFF, False, q))) if t else None
 def window(pid):
     got = []
     @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
@@ -41,7 +53,10 @@ def symbols(exe):
     print(os.path.dirname(exe), "symbols", len(got), flush=True); return [a for a, _ in got], [b for _, b in got]
 def imagebase(exe):
     b = open(exe, "rb").read(4096); pe = int.from_bytes(b[60:64], "little"); return int.from_bytes(b[pe + 48:pe + 56], "little")
-table = {n: symbols(f"exe-{n}/ditto-ide.exe") for n in names}; base = {n: imagebase(f"exe-{n}/ditto-ide.exe") for n in names}
+table = {}; base = {}
+def known(name, p):
+    if name in table: return
+    s = ctypes.create_unicode_buffer(600); ps.GetModuleFileNameExW(p, None, s, 600); print(name, s.value); table[name] = symbols(s.value); base[name] = imagebase(s.value)
 def once(name):
     home = os.path.abspath(f"home-{name}"); d = home + "/docs"
     if not os.path.exists(d):
@@ -55,24 +70,28 @@ def once(name):
     job = V(k.CreateJobObjectW(None, None)); rate = Rate(1 | 4, percent * 100)
     if percent < 100 and not k.SetInformationJobObject(job, 15, ctypes.byref(rate), 8): print("no limit")
     k.AssignProcessToJobObject(job, V(pi.p)); t0 = time.perf_counter(); k.ResumeThread(V(pi.t))
+    c = None
+    while c is None and time.perf_counter() - t0 < 60: c = child(pi.pid)
+    if c is None: k.TerminateJobObject(job, 0); return None
+    pid, ui, process = c; began = time.perf_counter() - t0; t0 += began
     seen = []; done = threading.Event()
     def sampling():
         while not done.is_set():
-            ip = sample(V(pi.t)); seen.append((time.perf_counter() - t0, ip)); time.sleep(.004)
+            ip = sample(ui); seen.append((time.perf_counter() - t0, ip)); time.sleep(.004)
     s = threading.Thread(target=sampling); s.start(); h = None
-    while h is None and time.perf_counter() - t0 < 40: h = window(pi.pid); time.sleep(.005)
+    while h is None and time.perf_counter() - t0 < 60: h = window(pid); time.sleep(.005)
     shown = time.perf_counter() - t0; waits = []
     while h and time.perf_counter() - t0 < shown + 4:
         a = time.perf_counter(); r = ctypes.c_size_t(); u.SendMessageTimeoutW(h, 0, 0, 0, 0, 8000, ctypes.byref(r)); waits.append((a - t0, time.perf_counter() - a)); time.sleep(.005)
-    done.set(); s.join(); m = modules(V(pi.p)); k.TerminateJobObject(job, 0); k.WaitForSingleObject(V(pi.p), 5000)
-    for x in (V(pi.p), V(pi.t), job): k.CloseHandle(x)
+    done.set(); s.join(); m = modules(process); known(name, process); k.TerminateJobObject(job, 0); k.WaitForSingleObject(V(pi.p), 5000)
+    for x in (V(pi.p), V(pi.t), job, ui, process): k.CloseHandle(x)
     log.close(); first = re.search(r"composed (\d+) ms", open(home + "/log", errors="replace").read())
-    return (dict(window=shown * 1000, first=waits[0][1] * 1000, silent=sum(b for _, b in waits if b > .05) * 1000, longest=max(b for _, b in waits) * 1000, composed=int(first[1]) if first else -1), seen, m, shown, waits) if h else None
+    return (dict(unpacker=began * 1000, window=shown * 1000, first=waits[0][1] * 1000, silent=sum(b for _, b in waits if b > .05) * 1000, longest=max(b for _, b in waits) * 1000, composed=int(first[1]) if first else -1), seen, m, shown, waits) if h else None
 def where(name, ip, m):
     i = bisect.bisect_right(m, (ip, 1 << 40, "")) - 1
     if i < 0 or ip >= m[i][0] + m[i][1]: return "made at run time", ""
     if m[i][2] != "ditto-ide.exe": return m[i][2], ""
-    a, b = table[name]; j = bisect.bisect_right(a, ip - m[i][0] + base[name]) - 1; return m[i][2], b[j][:110] if a and j >= 0 else ""
+    a, b = table.get(name, ([], [])); j = bisect.bisect_right(a, ip - m[i][0] + base.get(name, 0)) - 1; return m[i][2], b[j][:110] if a and j >= 0 else ""
 got = collections.defaultdict(list); mods = collections.defaultdict(collections.Counter); funs = collections.defaultdict(collections.Counter); until = time.time() + minutes * 60; turn = 0
 while time.time() < until:
     for name in random.sample(names, len(names)):
@@ -87,7 +106,9 @@ while time.time() < until:
     turn += 1
 print("processor", percent, "%")
 for name in names:
-    v = got[name]; print(f"{name:12}", len(v), "starts;", "; ".join(f"{q} {statistics.median(x[q] for x in v):.0f} [{sorted(x[q] for x in v)[len(v) // 4]:.0f}, {sorted(x[q] for x in v)[len(v) * 3 // 4]:.0f}]" for q in v[0]))
+    v = got[name]
+    if not v: print(name, "never answered"); continue
+    print(f"{name:12}", len(v), "starts;", "; ".join(f"{q} {statistics.median(x[q] for x in v):.0f} [{sorted(x[q] for x in v)[len(v) // 4]:.0f}, {sorted(x[q] for x in v)[len(v) * 3 // 4]:.0f}]" for q in v[0]))
 for part in ("before", "silent"):
-    for name in names: print(f"\n{part} {name}, ms a start:", ", ".join(f"{a} {b / len(got[name]):.0f}" for a, b in mods[name, part].most_common(12)))
-    for name in names: print(f"\n{part} {name}:", *(f"  {b / len(got[name]):.1f} {a[0]} {a[1]}" for a, b in funs[name, part].most_common(25)), sep="\n")
+    for name in names: print(f"\n{part} {name}, ms a start:", ", ".join(f"{a} {b / max(1, len(got[name])):.0f}" for a, b in mods[name, part].most_common(14)))
+    for name in names: print(f"\n{part} {name}:", *(f"  {b / max(1, len(got[name])):.1f} {a[0]} {a[1]}" for a, b in funs[name, part].most_common(25)), sep="\n")
