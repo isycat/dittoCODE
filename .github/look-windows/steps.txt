@@ -1,47 +1,9 @@
-shot start
-click 806 76
-click 868 88
-click 600 300
-key a
-key b
-key c
-click 187 24
-shot first-menu
-key {ESC}
-key ^ 
-key p
-key l
-key a
-key n
-key e
-key t
-key s
-key {ENTER}
-key ^f
-key m
-key a
-key r
-key s
-shot find-table
-key {ESC}
-click 82 87
-key ^f
-key t
-key e
-key x
-key t
-shot find-text
-key {ESC}
-key x
-shot typed-after
 key ^,
 shot preferences
 key {ESC}
 shot preferences-closed
 key ^,
-click 110 76
-key t
-key a
-key b
-shot preferences-search
+click 500 600
+key {ESC}
+shot closed-after-click
 close

@@ -24,3 +24,14 @@ jobs:
               run: gh run download ${{ matrix.run }} -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "$RUNNER_TEMP/program"; cat "$RUNNER_TEMP/program/commit.txt"
             - shell: powershell
               run: .github/look-windows/look.ps1 "$env:RUNNER_TEMP\program\ditto-ide.exe"
+            - shell: bash
+              run: |
+                  # Which host it holds: names only one of the two versions has.
+                  find "$RUNNER_TEMP/program" ~/.dittocode ~/AppData/Local -size +20M \( -name '*.exe' -o -name '*.dll' \) 2>/dev/null | grep -i ditto | while read -r f; do
+                      ls -l "$f"; python - "$f" <<'P'
+                  import sys
+                  b = open(sys.argv[1], "rb").read()
+                  for n in ("startFinalizerThread", "noticeTop", "FreeSpace", "minidump", "MINIDUMP", "NoticePlace", "0.43.1", "0.44.0", "PreferencesDocument"):
+                      print("RESULT", n, b.count(n.encode()), b.count(n.encode("utf-16-le")))
+                  P
+                  done
