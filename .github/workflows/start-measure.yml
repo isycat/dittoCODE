@@ -11,7 +11,7 @@ permissions:
 
 jobs:
     program:
-        strategy: { fail-fast: false, matrix: { include: [ { name: before, commit: 9a624c32 }, { name: after, commit: f3edfe7d } ] } }
+        strategy: { fail-fast: false, matrix: { include: [ { name: before, commit: 9a624c32 }, { name: plain, commit: 0cfa34d7 }, { name: tree, commit: b0b4d10d }, { name: after, commit: f3edfe7d }, { name: ahead, commit: '${{ github.sha }}' } ] } }
         name: program ${{ matrix.name }}
         runs-on: ubuntu-latest
         timeout-minutes: 60
@@ -33,8 +33,9 @@ jobs:
               with: { name: 'program-${{ matrix.name }}', path: ditto-ide-app/build/package-native, retention-days: 2, compression-level: 0 }
     measure:
         needs: program
+        if: always()
         runs-on: ubuntu-latest
-        timeout-minutes: 45
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@v4
             - uses: actions/download-artifact@v4
@@ -43,7 +44,17 @@ jobs:
             - name: Starts
               run: |
                   P="$RUNNER_TEMP/programs"; chmod +x $P/program-*/ditto-ide
-                  /usr/bin/python3 .github/start-measure/start.py 5 14 8 before=$P/program-before/ditto-ide after=$P/program-after/ditto-ide
+                  # The same program twice tells what the measure itself strays by.
+                  mkdir $P/program-same && cp $P/program-before/ditto-ide $P/program-same/ditto-ide
+                  /usr/bin/python3 .github/start-measure/start.py 3 14 14 $(for n in before same plain tree after ahead; do [ -f $P/program-$n/ditto-ide ] && echo $n=$P/program-$n/ditto-ide; done)
+            - name: What the last start read
+              if: always()
+              run: |
+                  sudo apt-get install -y strace; S="$RUNNER_TEMP/starts"; Xvfb :78 -screen 0 1280x800x24 & sleep 2
+                  for n in before after ahead; do
+                    DISPLAY=:78 HOME=$S/$n/home strace -f -r -y -e trace=openat,open -o /tmp/$n.st "$RUNNER_TEMP/programs/program-$n/ditto-ide" --quit-after 4 $S/$n/project/Notes.txt || true
+                    echo "OPENED $n"; grep -v ENOENT /tmp/$n.st | awk '{t+=$2; $2=sprintf("%.4f",t); print}' | grep -vE '/proc|/sys' | cut -c1-190 | head -260 | sed 's/^/OP /'
+                  done
             - name: Pictures
               if: always()
               run: cd "$RUNNER_TEMP/starts" && for f in *.raw; do echo "PICTURE $f begin"; convert -size 1280x800 -depth 8 bgra:$f -alpha off -quality 80 jpg:- | base64 -w 4000 | sed 's/^/PIC /'; echo "PICTURE $f end"; done
