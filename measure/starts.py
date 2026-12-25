@@ -20,7 +20,11 @@ def children():
     s = ctypes.c_void_p(k.CreateToolhelp32Snapshot(2, 0)); e = PE(); e.size = ctypes.sizeof(PE); out = collections.defaultdict(list); ok = k.Process32FirstW(s, ctypes.byref(e))
     while ok: out[e.parent].append(e.pid); ok = k.Process32NextW(s, ctypes.byref(e))
     k.CloseHandle(s); return out
-def tree(pid, c): return [pid] + [x for q in c.get(pid, []) for x in tree(q, c)]
+def tree(pid, c):
+    # Windows uses a process's id again, so a parent named can be a later one: each is taken once.
+    out = [pid]
+    for q in out: out += [x for x in c.get(q, []) if x and x not in out]
+    return out
 def answers(h):
     r = ctypes.c_size_t(); return bool(u.SendMessageTimeoutW(h, 0, 0, 0, 2, 200, ctypes.byref(r)))
 os.makedirs("out", exist_ok=True); count = collections.Counter(); hung = collections.Counter(); unseen = collections.Counter(); n = 0
