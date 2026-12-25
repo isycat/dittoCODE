@@ -106,7 +106,10 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
         val next = line.getOrNull(to)
         val bare = next == '(' || line.trimStart().startsWith("import ") || line.substring(0, from.column).trimEnd().endsWith("::")
         val (insert, caretAt) = if (bare) offer.text to offer.text.length else offer.insert to offer.caretAt
-        editor.change(EditKind.COMPLETE, listOf(CodeEditor.Replacement(from, Place(caret.line, to), insert)), listOf(Selection(Place(from.line, from.column + caretAt))))
+        // Its import goes in with it, as one step, before the word, which moves down by the lines that takes.
+        val imports = offer.imports.map { CodeEditor.Replacement(editor.buffer.placeOf(it.start), editor.buffer.placeOf(it.end), it.text) }
+        val lines = imports.sumOf { edit -> edit.text.count { it == '\n' } }
+        editor.change(EditKind.COMPLETE, imports + CodeEditor.Replacement(from, Place(caret.line, to), insert), listOf(Selection(Place(from.line + lines, from.column + caretAt))))
         close()
     }
 

@@ -61,6 +61,27 @@ class KotlinCompletionAcceptTest {
     }
 
     @Test
+    fun whatIsNotSeenIsImportedWithIt() = runBlocking {
+        val use = scratch.resolve("Use.kt")
+        use.writeText("package game\n\nfun use() = sqr\n")
+        val document = assertNotNull(documents.openFile(use.filePath))
+        val editor = document.editor
+        val completion = KotlinCompletion(JvmKotlinAnalyses(), editor, document, documents, this)
+        editor.selectOne(Place(2, 15))
+        // Offered once the libraries' names are read, beside the first ask.
+        val until = System.nanoTime() + 60_000_000_000
+        while (completion.open?.offers?.any { it.text == "sqrt" } != true) {
+            check(System.nanoTime() < until) { "sqrt was not offered" }
+            completion.offer(asked = true)?.join()
+        }
+        completion.accept(completion.open!!.offers.first { it.text == "sqrt" })
+        assertEquals("package game\n\nimport kotlin.math.sqrt\n\nfun use() = sqrt()\n", editor.text)
+        assertEquals(Place(4, 17), editor.primary.caret)
+        documents.close(document)
+        Unit
+    }
+
+    @Test
     fun tabReplacesTheRestOfTheWord() {
         assertEquals("fun use(bag: Bag) = bag.count()", complete("fun use(bag: Bag) = bag.coitems()", "bag.co", "count", tab = true))
         assertEquals("fun use(bag: Bag) = bag.count()items()", complete("fun use(bag: Bag) = bag.coitems()", "bag.co", "count"))

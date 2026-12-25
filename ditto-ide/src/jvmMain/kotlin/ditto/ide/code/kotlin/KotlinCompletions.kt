@@ -43,7 +43,9 @@ import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
+import org.jetbrains.kotlin.psi.KtImportDirective
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
+import org.jetbrains.kotlin.psi.KtPackageDirective
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
@@ -103,12 +105,50 @@ object KotlinCompletions {
         } else {
             names(resolved, name, ::add)
         }
-        // Exact-case prefix first, then by nearness, then shorter and alphabetical.
+        if (reference == null && prefix.length >= UNSEEN_FROM && generateSequence<PsiElement>(leaf) { it.parent }.none { it is KtImportDirective || it is KtPackageDirective }) unseen(resolved, receiver, prefix, ::add)
+        // By how it matches, what the file sees before what it would import, then by nearness, then shorter and alphabetical.
         return found.values.sortedWith(
-            compareBy<Pair<Int, KotlinOffer>> { if (it.second.text.startsWith(prefix)) 0 else if (it.second.text.startsWith(prefix, ignoreCase = true)) 1 else 2 }
+            compareBy<Pair<Int, KotlinOffer>> { (rank, offer) -> if (quality(prefix, offer.text) < 2) (if (rank == UNSEEN) 2 else 0) + quality(prefix, offer.text) else if (rank == UNSEEN) 5 else 4 }
                 .thenBy { it.first }.thenBy { it.second.text.length }.thenBy { it.second.text },
         ).take(MOST).map { it.second }
     }
+
+    /**
+     * What the file would have to import: classes, functions and properties of the project and its libraries, or, after
+     * a dot, the extensions for the [receiver]'s type. After all it sees, each putting its import in with it.
+     */
+    private fun unseen(resolved: KotlinAnalysis.Resolved, receiver: KtExpression?, prefix: String, add: (Int, KotlinOffer) -> Unit) {
+        val type = receiver?.let { resolved.expressionTypes[it] ?: return }
+        if (!KotlinImportIndex.isRead(resolved)) return
+        val seen = packagesSeenWhole(resolved).toSet()
+        val imported = resolved.file.importDirectives.mapNotNull { it.importedFqName }.toSet()
+        val provider = resolved.session.symbolProvider
+        KotlinImportIndex.matching(resolved, if (receiver == null) KotlinImportIndex.Wanted.NAME else KotlinImportIndex.Wanted.MEMBER, type) { name -> if (matches(prefix, name)) quality(prefix, name) else null }
+            .filter { it.parent() !in seen && it !in imported }.take(MOST_UNSEEN).forEach { name ->
+                val imports = KotlinIntentions.importEdits(resolved.file, listOf(name))
+                val unseen = { _: Int, offer: KotlinOffer ->
+                    val detail = if (offer.kind == KotlinSymbolKind.FUNCTION || offer.kind == KotlinSymbolKind.PROPERTY) "${offer.detail} (${name.parent()})" else offer.detail
+                    add(UNSEEN, KotlinOffer(offer.text, offer.kind, detail, offer.insert, offer.caretAt, imports))
+                }
+                if (receiver == null) provider.getClassLikeSymbolByClassId(ClassId.topLevel(name))?.let { offerClassifier(it, UNSEEN, unseen) }
+                val receives = type?.let { receives(resolved, it) }
+                for (symbol in KotlinImportIndex.callables(resolved, name)) {
+                    if (receives?.invoke(symbol) ?: (symbol.fir.receiverParameter == null)) offerCallable(resolved, symbol, UNSEEN, unseen)
+                }
+            }
+    }
+
+    /** How many letters are typed before names the file does not see are offered: of one there are thousands. */
+    private const val UNSEEN_FROM = 2
+
+    /** The most names offered that the file does not see. */
+    private const val MOST_UNSEEN = 50
+
+    /** The rank of what the file does not see: after all it does. */
+    private const val UNSEEN = Int.MAX_VALUE
+
+    /** How [candidate], which [matches], does: it starts with [prefix] (0), but for its case (1), or by its humps (2). */
+    private fun quality(prefix: String, candidate: String) = if (candidate.startsWith(prefix)) 0 else if (candidate.startsWith(prefix, ignoreCase = true)) 1 else 2
 
     /** Whether [candidate] starts with [prefix], ignoring case, or matches it by camel humps (`gI` for `getItem`). */
     fun matches(prefix: String, candidate: String): Boolean {
@@ -173,23 +213,29 @@ object KotlinCompletions {
     /** Top-level extensions visible in the file whose receiver [type] can be. */
     private fun extensions(resolved: KotlinAnalysis.Resolved, type: ConeKotlinType, rank: Int, add: (Int, KotlinOffer) -> Unit) {
         val session = resolved.session
-        val supertypes = supertypeClasses(resolved, type)
+        val applies = receives(resolved, type)
         for (pkg in packagesInScope(resolved)) {
             val names = session.symbolProvider.symbolNamesProvider.getTopLevelCallableNamesInPackage(pkg) ?: continue
             for (name in names) {
                 for (symbol in session.symbolProvider.getTopLevelCallableSymbols(pkg, name)) {
-                    val receiver = (symbol.fir.receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType ?: continue
-                    val applies = when (receiver) {
-                        is ConeTypeParameterType -> true
-                        is ConeClassLikeType -> receiver.lookupTag.classId in supertypes || receiver.lookupTag.classId == ANY
-                        else -> false
-                    }
-                    if (applies) when (symbol) {
+                    if (applies(symbol)) when (symbol) {
                         is FirNamedFunctionSymbol -> add(rank, offerOf(resolved, symbol))
                         is FirVariableSymbol<*> -> offerOfVariable(symbol)?.let { add(rank, it) }
                         else -> {}
                     }
                 }
+            }
+        }
+    }
+
+    /** Whether an extension's receiver [type] can be. */
+    internal fun receives(resolved: KotlinAnalysis.Resolved, type: ConeKotlinType): (FirCallableSymbol<*>) -> Boolean {
+        val supertypes = supertypeClasses(resolved, type)
+        return { symbol ->
+            when (val receiver = (symbol.fir.receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType) {
+                is ConeTypeParameterType -> true
+                is ConeClassLikeType -> receiver.lookupTag.classId in supertypes || receiver.lookupTag.classId == ANY
+                else -> false
             }
         }
     }
@@ -212,10 +258,12 @@ object KotlinCompletions {
 
     /** The packages whose declarations the file sees without importing them by name: its own, star imports, the defaults. */
     private fun packagesInScope(resolved: KotlinAnalysis.Resolved): List<FqName> {
-        val file = resolved.file
-        return listOf(file.packageFqName) + file.importDirectives.filter { it.isAllUnder }.mapNotNull { it.importedFqName } + defaultImports(resolved.session) +
-            file.importDirectives.filter { !it.isAllUnder }.mapNotNull { it.importedFqName?.parent() }
+        return packagesSeenWhole(resolved) + resolved.file.importDirectives.filter { !it.isAllUnder }.mapNotNull { it.importedFqName?.parent() }
     }
+
+    /** Those of [packagesInScope] all of whose declarations the file sees. */
+    private fun packagesSeenWhole(resolved: KotlinAnalysis.Resolved): List<FqName> =
+        listOf(resolved.file.packageFqName) + resolved.file.importDirectives.filter { it.isAllUnder }.mapNotNull { it.importedFqName } + defaultImports(resolved.session)
 
     /** A plain name: what is in scope at it, nearest first. */
     private fun names(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression, add: (Int, KotlinOffer) -> Unit) {

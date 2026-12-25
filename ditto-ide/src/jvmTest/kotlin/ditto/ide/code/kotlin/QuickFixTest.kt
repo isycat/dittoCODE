@@ -321,6 +321,29 @@ class AddImportTest {
         assertEquals(listOf("Import 'kotlin.random.Random'", "Import 'java.util.Random'"), listed.single().choose!!.actions.map { it.text })
     }
 
+    @Test fun libraryFunctionsAndPropertiesAreOffered() {
+        assertEquals(listOf("Import 'kotlin.math.sqrt'"), offers("package app\n\nfun f() = §sqrt(2.0)\n", emptyList()).second.map { it.text })
+        assertEquals(listOf("Import 'kotlin.math.PI'"), offers("package app\n\nval turn = 2 * §PI\n", emptyList()).second.map { it.text })
+        val text = applied("package app\n\nfun f() = §sqrt(2.0)\n", emptyList(), "Import 'kotlin.math.sqrt'")
+        assertEquals("package app\n\nimport kotlin.math.sqrt\n\nfun f() = sqrt(2.0)\n", text)
+        assertEquals(emptyList(), IntentionRun.errors(text))
+    }
+
+    @Test fun extensionsAreOfferedAfterADotForTheirReceiver() {
+        assertEquals(listOf("Import 'kotlin.math.absoluteValue'"), offers("package app\n\nfun f(x: Int) = x.§absoluteValue\n", emptyList()).second.map { it.text })
+        assertEquals(listOf("Import 'kotlin.math.pow'"), offers("package app\n\nfun f(x: Double) = x.§pow(2)\n", emptyList()).second.map { it.text })
+        assertEquals(emptyList(), offers("package app\n\nfun f(x: String) = x.§absoluteValue\n", emptyList()).second.map { it.text })
+        // Not by its name alone, which has no receiver.
+        assertEquals(emptyList(), offers("package app\n\nfun f() = §absoluteValue\n", emptyList()).second.map { it.text })
+        val own = KotlinAnalysis.Source("Ext.kt", "package dittocode.math\n\nfun String.shout() = uppercase()\n")
+        assertEquals(listOf("Import 'dittocode.math.shout'"), offers("package app\n\nfun f(x: String) = x.§shout()\n", listOf(own)).second.map { it.text })
+        assertEquals(emptyList(), offers("package app\n\nfun f(x: Int) = x.§shout()\n", listOf(own)).second.map { it.text })
+    }
+
+    @Test fun functionsAreNotOfferedAsTypes() {
+        assertEquals(emptyList(), offers("package app\n\nfun f(x: §sqrt) {}\n", emptyList()).second.map { it.text })
+    }
+
     @Test fun severalCandidatesAreAChoiceWithTheProjectsFirst() {
         val other = KotlinAnalysis.Source("Other.kt", "package dittocode.other\n\nclass Vec3\n")
         val (_, listed) = offers("package app\n\nfun f(v: §Vec3) {}\n", listOf(vec3, other))
@@ -337,5 +360,34 @@ class AddImportTest {
     @Test fun anUnknownNameOffersNothing() {
         val (_, listed) = offers("package app\n\nfun f(v: §NoSuchThing) {}\n", listOf(vec3))
         assertEquals(emptyList(), listed.map { it.text })
+    }
+
+    /** What is offered for [marked] in code for a page, which has Kotlin's library and no Java, and what the first makes of it. */
+    private fun inPage(marked: String, family: String): Pair<List<String>, String?> =
+        KotlinAnalysis(listOf(java.io.File(System.getProperty("ditto.ide.wasmStdlib"))), platform = ditto.ide.gradle.GradleModel.Platform("wasm", "js")).use { analysis ->
+            val caret = marked.indexOf('§')
+            val text = marked.removeRange(caret, caret + 1)
+            val listed = KotlinIntentions.at(analysis.analyse(KotlinAnalysis.Source("Use.kt", text))!!, caret).filter { it.family == family }
+            listed.map { it.text } to listed.firstOrNull()?.change?.invoke()?.let { change ->
+                KotlinChanges.apply(text, change).also { made ->
+                    assertEquals(emptyList(), analysis.analyse(KotlinAnalysis.Source("Use.kt", made))!!.diagnostics.filter { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }.map { it.message })
+                }
+            }
+        }
+
+    @Test fun codeForAPageIsOfferedKotlinsLibraryAlone() {
+        assertEquals(listOf("Import 'kotlin.math.sqrt'") to "import kotlin.math.sqrt\n\nfun f() = sqrt(2.0)", inPage("fun f() = §sqrt(2.0)", "Import"))
+        assertEquals(listOf("Import 'kotlin.math.absoluteValue'") to "import kotlin.math.absoluteValue\n\nfun f(x: Int) = x.absoluteValue", inPage("fun f(x: Int) = x.absolute§Value", "Import"))
+        assertEquals(listOf("Import 'kotlin.random.Random'") to "import kotlin.random.Random\n\nfun f() = Random.nextInt()", inPage("fun f() = §Random.nextInt()", "Import"))
+        assertEquals(emptyList<String>() to null, inPage("fun f(x: §LocalDate) {}", "Import"))
+    }
+
+    @Test fun javasMathIsReplacedByKotlinsWhereThereIsNoJava() {
+        val family = "Replace with Kotlin's function"
+        assertEquals(listOf("Replace with 'kotlin.math.sqrt'") to "import kotlin.math.sqrt\n\nfun f() = sqrt(2.0)", inPage("fun f() = Ma§th.sqrt(2.0)", family))
+        assertEquals(listOf("Replace with 'kotlin.math.PI'") to "import kotlin.math.PI\n\nval p = PI", inPage("val p = Math.P§I", family))
+        // Of another meaning in Kotlin, or not there.
+        for (other in listOf("log(2.0)", "round(2.5)", "toRadians(1.0)")) assertEquals(emptyList<String>() to null, inPage("fun f() = Ma§th.$other", family), other)
+        assertEquals(emptyList(), IntentionRun.offered("fun f() = Ma§th.sqrt(2.0)").filter { it.startsWith("Replace with 'kotlin") }, "Java's own resolves")
     }
 }

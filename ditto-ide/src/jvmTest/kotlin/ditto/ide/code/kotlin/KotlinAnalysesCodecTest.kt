@@ -69,7 +69,7 @@ class KotlinAnalysesCodecTest {
             ditto.ide.ParameterInfo(listOf(ditto.ide.ParameterInfo.Signature("a: Int, b: String = \"\"", listOf(0..5, 8..21), 1), ditto.ide.ParameterInfo.Signature("", emptyList(), -1)), chosen = 1)
 
         override suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
-            listOf(KotlinOffer("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7), KotlinOffer("val", KotlinSymbolKind.KEYWORD, ""))
+            listOf(KotlinOffer("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7, listOf(KotlinEdit(1, 2, "import a.b"))), KotlinOffer("val", KotlinSymbolKind.KEYWORD, ""))
 
         override suspend fun intentions(document: Long, text: String, offset: Int, file: String?, sourceDirectory: String?, open: List<OpenText>) =
             if (file == null) null else listOf(
@@ -173,8 +173,8 @@ class KotlinAnalysesCodecTest {
         assertEquals(1, info.chosen)
         assertEquals(listOf(Triple("a: Int, b: String = \"\"", listOf(0..5, 8..21), 1), Triple("", emptyList<IntRange>(), -1)), info.signatures.map { Triple(it.text, it.parameters, it.active) })
         assertEquals(
-            listOf(listOf<Any>("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7), listOf<Any>("val", KotlinSymbolKind.KEYWORD, "", "val", 3)),
-            client.complete("/p/A.kt", "", 0, 0, null, emptyList()).map { listOf(it.text, it.kind, it.detail, it.insert, it.caretAt) },
+            listOf(listOf<Any>("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7, listOf(Triple(1, 2, "import a.b"))), listOf<Any>("val", KotlinSymbolKind.KEYWORD, "", "val", 3, emptyList<Any>())),
+            client.complete("/p/A.kt", "", 0, 0, null, emptyList()).map { listOf(it.text, it.kind, it.detail, it.insert, it.caretAt, it.imports.map { edit -> Triple(edit.start, edit.end, edit.text) }) },
         )
         assertNull(client.intentions(1, "", 0, null, null, emptyList()))
         fun KotlinAction.shown(): List<Any?> = listOf(id, text, kind, choice?.title, choice?.actions?.map { it.shown() })

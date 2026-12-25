@@ -150,7 +150,7 @@ class KotlinHint(val offset: Int, val text: String)
  */
 object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     override val id = "ditto.ide.code.kotlin.KotlinAnalyses"
-    override val version = 7
+    override val version = 8
 
     /** The JVM's implementation, with [classPath] (ditto-ide's jars and theirs). */
     const val IMPLEMENTATION = "ditto.ide.code.kotlin.JvmKotlinAnalyses"
@@ -234,7 +234,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
 
         override suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
             calls.call(COMPLETE, { string(file); string(text); int(wordStart); int(offset); optional(sourceDirectory); open(open) }) {
-                list { KotlinOffer(string(), KotlinSymbolKind.entries[int()], string(), string(), int()) }
+                list { KotlinOffer(string(), KotlinSymbolKind.entries[int()], string(), string(), int(), list { KotlinEdit(int(), int(), string()) }) }
             }
 
         override suspend fun intentions(document: Long, text: String, offset: Int, file: String?, sourceDirectory: String?, open: List<OpenText>) =
@@ -339,6 +339,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
         PARAMETER_INFO -> reply.parameterInfo(service.parameterInfo(request.string(), request.string(), request.int(), request.optional(), request.open()))
         COMPLETE -> reply.list(service.complete(request.string(), request.string(), request.int(), request.int(), request.optional(), request.open())) { offer ->
             string(offer.text); int(offer.kind.ordinal); string(offer.detail); string(offer.insert); int(offer.caretAt)
+            list(offer.imports) { int(it.start); int(it.end); string(it.text) }
         }
         INTENTIONS -> {
             val actions = service.intentions(request.long(), request.string(), request.int(), request.optional(), request.optional(), request.open())

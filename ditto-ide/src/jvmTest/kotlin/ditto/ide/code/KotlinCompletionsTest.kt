@@ -92,6 +92,32 @@ class KotlinCompletionsTest {
     }
 
     @Test
+    fun whatTheFileDoesNotSeeIsOfferedWithItsImport() {
+        // The first ask has the libraries read, on another thread, and offers what is seen meanwhile.
+        fun await(before: String, name: String): KotlinOffer {
+            val until = System.nanoTime() + 60_000_000_000
+            while (true) {
+                offers(before).firstOrNull { it.text == name }?.let { return it }
+                check(System.nanoTime() < until) { "$name was not offered" }
+                Thread.sleep(50)
+            }
+        }
+        val sqrt = await("sqr", "sqrt")
+        assertEquals("(x: Double): Double (kotlin.math)", sqrt.detail)
+        assertEquals(listOf("\n\nimport kotlin.math.sqrt"), sqrt.imports.map { it.text })
+        assertEquals("java.time", await("LocalDa", "LocalDate").detail)
+        val absolute = await("bag.items.size.absol", "absoluteValue")
+        assertEquals(listOf("\n\nimport kotlin.math.absoluteValue"), absolute.imports.map { it.text })
+        // For a receiver of another type, none; what is seen brings no import and comes first.
+        assertFalse("absoluteValue" in offers("bag.items.absol").texts())
+        val seen = offers("ba")
+        assertEquals(listOf("bagged", "bag"), seen.texts().take(2), seen.texts().toString())
+        assertTrue(seen.first().imports.isEmpty())
+        val listOf = offers("listO").filter { it.text == "listOf" }
+        assertTrue(listOf.isNotEmpty() && listOf.all { it.imports.isEmpty() })
+    }
+
+    @Test
     fun completionIsQuickOnceWarm() {
         repeat(3) { offers("bag.items.fi") }
         val times = (1..10).map {

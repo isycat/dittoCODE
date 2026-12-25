@@ -42,7 +42,7 @@ import toolkit.text.loc
  */
 internal object KotlinQuickFixes {
     val ALL: List<Intention<*>> = listOf(
-        AddImport, RemoveUselessCast, RemoveUnnecessaryAssertion, RemoveUnusedVariable, ChangeToVal, AddOverride, CastToExpected, ChangeDeclaredType,
+        AddImport, UseKotlinsMath, RemoveUselessCast, RemoveUnnecessaryAssertion, RemoveUnusedVariable, ChangeToVal, AddOverride, CastToExpected, ChangeDeclaredType,
     )
 
     private fun Analysis.diagnostic(vararg names: String): List<TextRange> =
@@ -237,16 +237,54 @@ internal object KotlinQuickFixes {
         override fun offer(analysis: Analysis, element: KtNameReferenceExpression): Action? {
             val range = element.textRange
             if (analysis.resolved.diagnostics.none { it.name == "UNRESOLVED_REFERENCE" && it.ranges.any { r -> r == range } } || !analysis.within(range)) return null
-            // Only a name written alone: not the selector after a dot, nor the end of a qualified type.
-            val parent = element.parent
-            if (parent is KtQualifiedExpression && parent.selectorExpression === element) return null
-            if (parent is org.jetbrains.kotlin.psi.KtUserType && parent.qualifier != null) return null
             val file = element.containingKtFile
-            val found = KotlinImportIndex.candidates(element.getReferencedName(), file, analysis.resolved.others, analysis.resolved.libraries)
+            val name = element.getReferencedName()
+            // A call's name is its callee: `a.f()` is `f()` after a dot, as `a.p` is `p`.
+            val selector = (element.parent as? KtCallExpression)?.takeIf { it.calleeExpression === element } ?: element
+            val qualified = (selector.parent as? KtQualifiedExpression)?.takeIf { it.selectorExpression === selector }
+            val type = element.parent as? org.jetbrains.kotlin.psi.KtUserType
+            val found = when {
+                qualified != null -> {
+                    val receiver = analysis.typeOf(qualified.receiverExpression)?.takeIf { it !is ConeErrorType } ?: return null
+                    KotlinImportIndex.candidates(name, analysis.resolved, KotlinImportIndex.Wanted.MEMBER, receiver)
+                }
+                // Not the end of a qualified type.
+                type?.qualifier != null -> return null
+                else -> KotlinImportIndex.candidates(name, analysis.resolved, if (type != null) KotlinImportIndex.Wanted.TYPE else KotlinImportIndex.Wanted.NAME)
+            }
             if (found.isEmpty()) return null
             fun import(fq: org.jetbrains.kotlin.name.FqName) = action("Import '{name}'".loc("name" to fq.asString()), KotlinIntentions.Priority.TOP) { KotlinChange(KotlinIntentions.importEdits(file, listOf(fq))) }
             if (found.size == 1) return import(found.first())
             return Action("Import…".loc, family, kind, { error("choose one of its actions") }, KotlinIntentions.Priority.TOP, KotlinIntentions.Choice("Import".loc, found.map(::import)))
+        }
+    }
+
+    /** Java's `Math`, where the code has no Java: its functions are `kotlin.math`'s, by the same names. */
+    object UseKotlinsMath : Intention<KtQualifiedExpression>(KtQualifiedExpression::class.java) {
+        override val family: SourceText = "Replace with Kotlin's function"
+        override val kind = KotlinActionKind.ERROR_FIX
+        private val MATH = org.jetbrains.kotlin.name.FqName("kotlin.math")
+        override fun byPsi(element: KtQualifiedExpression) = (element.receiverExpression as? KtNameReferenceExpression)?.getReferencedName() == "Math"
+
+        override fun ranges(element: KtQualifiedExpression): List<IntRange> = listOf(0..((name(element) ?: element).textRange.endOffset - element.textRange.startOffset))
+
+        private fun name(element: KtQualifiedExpression): KtNameReferenceExpression? =
+            element.selectorExpression.let { (it as? KtCallExpression)?.calleeExpression ?: it } as? KtNameReferenceExpression
+
+        override fun offer(analysis: Analysis, element: KtQualifiedExpression): Action? {
+            val math = element.receiverExpression.textRange
+            if (analysis.resolved.diagnostics.none { it.name == "UNRESOLVED_REFERENCE" && math in it.ranges }) return null
+            // Java's rounds to a whole number's type, Kotlin's to a Double.
+            val name = name(element)?.getReferencedName()?.takeIf { it != "round" } ?: return null
+            val given = (element.selectorExpression as? KtCallExpression)?.valueArguments?.size
+            val found = MATH.child(org.jetbrains.kotlin.name.Name.identifier(name))
+            val there = KotlinImportIndex.callables(analysis.resolved, found).any {
+                it.receiverParameterSymbol == null && (it as? org.jetbrains.kotlin.fir.symbols.impl.FirFunctionSymbol<*>)?.valueParameterSymbols?.size == given
+            }
+            if (!there) return null
+            return action("Replace with '{name}'".loc("name" to found.asString()), KotlinIntentions.Priority.TOP) {
+                KotlinChange(KotlinIntentions.importEdits(element.containingKtFile, listOf(found)) + KotlinEdit(math.startOffset, element.selectorExpression!!.textRange.startOffset, ""))
+            }
         }
     }
 }
