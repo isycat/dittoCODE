@@ -33,6 +33,7 @@ fun main(arguments: Array<String>) {
     when (arguments[0]) {
         "model" -> model(Path.of(arguments[1]))
         "check" -> check(arguments[1].takeIf { it != "-" }?.let(::File), arguments.drop(2))
+        "inline" -> inline(arguments.drop(1))
         "bench" -> bench(arguments[1], arguments.getOrNull(2)?.toInt() ?: 6)
     }
     exitProcess(0)
@@ -109,8 +110,7 @@ private fun check(replies: File?, files: List<String>) = runBlocking(Dispatchers
                 (action.choice?.actions ?: listOf(action)).forEach { analyses.change(it.id) }
             }
         }
-        // Of a name declared in the file, as one asks. Inlining is asked of a function's own names: of others it can hold every module at
-        // once, which is more than Java's 2 GB.
+        // Of a name declared in the file, as one asks.
         for (at in places(text, Regex("""(?<=\b(?:val|fun|class|object|interface) )[A-Za-z_]\w*"""), (most / 8).coerceAtLeast(1))) {
             ask("$name uses $at") { analyses.uses(file, text, at, null, emptyList(), false, true) }
             ask("$name implementations $at") { analyses.implementations(file, text, at, null, emptyList()) }
@@ -125,14 +125,39 @@ private fun check(replies: File?, files: List<String>) = runBlocking(Dispatchers
                 }
             }
         }
-        for (at in places(text, Regex("""(?<=\n {8}val )\w+"""), 1)) {
+        for (at in (places(text, Regex("""(?<=\n {8}val )\w+"""), 1) + places(text, Regex("""(?<=\bfun )\w+(?=\()"""), 1)).distinct()) {
             ask("$name inline $at") {
-                if (analyses.inlineOffer(file, text, at, null, emptyList())?.choices?.isNotEmpty() == true) analyses.inline(file, text, at, 0, null, emptyList())
+                if (analyses.inlineOffer(file, text, at, null, emptyList())?.why == null) analyses.inline(file, text, at, 0, null, emptyList())
             }
         }
         for (at in places(text, Regex("""(?<=\w\()"""), 6)) ask("$name parameters $at") { analyses.parameterInfo(file, text, at, null, emptyList()) }
         for (at in places(text, Regex("""(?<=\w\.)[a-z]"""), 6)) ask("$name complete $at") { analyses.complete(file, text, at, at + 1, null, emptyList()) }
         analyses.forget(document)
+    }
+}
+
+/** What inlining gives at places of [files] (`path` or `path:offset`), in full: local values and declarations of each. */
+private fun inline(files: List<String>) = runBlocking(Dispatchers.Default) {
+    GradleBuilds.reads = false
+    val analyses = analyses { _, _ -> }
+    val most = System.getenv("TRIAL_PLACES")?.toInt() ?: 3
+    for (one in files) {
+        val file = one.replace(Regex(":\\d+$"), "")
+        val text = Files.readString(Path.of(file)).replace("\r\n", "\n")
+        val asked = one.removePrefix(file).removePrefix(":").toIntOrNull()?.let(::listOf)
+            ?: (places(text, Regex("""(?<=\n {8}val )\w+"""), most) + places(text, Regex("""(?<=(?:val|fun) )\w+(?=[(:])"""), most)).distinct()
+        for (at in asked) {
+            val from = System.nanoTime()
+            val said = try {
+                val offer = analyses.inlineOffer(file, text, at, null, emptyList())
+                if (offer != null && offer.why == null) "${offer.title}|${offer.marks.map { it.size }}|" + analyses.inline(file, text, at, 0, null, emptyList()).let { made ->
+                    "${made.why}|${made.conflict}|" + made.files.toSortedMap().map { (path, new) -> "$path ${new.first.length} ${new.first.hashCode()} ${new.second.size} ${new.second.map { "${it.start}-${it.end} ${it.text}" }.hashCode()}" }.joinToString(";")
+                } else "none: ${offer?.why}"
+            } catch (failure: Throwable) {
+                "failed ${failure::class.java.name}: ${failure.message?.lineSequence()?.first()}"
+            }
+            println("${file.substringAfterLast('/')}:$at\t${text.substring(at).takeWhile { it.isLetterOrDigit() }}\t${said.replace("\n", " ")}\t${since(from)}")
+        }
     }
 }
 
