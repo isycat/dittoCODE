@@ -1,0 +1,5 @@
+# The same steps with the old and the new plugin at once, 25% CPU and 6 GB each. {W} is a side's work directory.
+param([string]$Files, [string]$Name, [string]$Steps, [int]$Limit = 100, [string]$Java, [string[]]$Which = @('old', 'new'), [switch]$NoPause)
+foreach ($v in $Which) { Remove-Item "$PSScriptRoot\home-$v\.dittocode\crashes\*", "$PSScriptRoot\home-$v\.dittocode\ide\recovery" -Recurse -Force -ErrorAction SilentlyContinue }
+$jobs = foreach ($v in $Which) { Start-Job -ArgumentList $PSScriptRoot, $v, $Files, $Name, $Steps, $Limit, $Java, $Which.Count, $NoPause.IsPresent { param($r, $v, $f, $n, $s, $l, $j, $c, $np) & "$r\check.ps1" -Exe "$r\$v\ditto-ide.exe" -Files ($f -replace '\{W\}', "$r\work-$v") -Name "$n-$v" -Steps $s -Limit $l -Side $v -Cpu ([int](50 / $c)) -Gb ([int](12 / $c)) -Java ($j -replace '\{V\}', $v) -NoPause:$np 2>&1 } }
+$i = 0; foreach ($j in $jobs) { "=== $($Which[$i])"; $i++; Receive-Job $j -Wait -AutoRemoveJob | ? { "$_" -notmatch 'JAVA_TOOL|Unsafe|maintainers' } }
