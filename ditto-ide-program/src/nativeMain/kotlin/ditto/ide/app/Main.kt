@@ -12,11 +12,11 @@ fun main(args: Array<String>) {
     ditto.ide.module.DittoLanguages.install()
     // A person started this: what it opens for them outside itself, their browser for a link, it may; a test never does.
     toolkit.shell.Outside.forPerson = true
-    // What each start draws is small: a picture 1024 pixels square takes 15 ms to unpack. macOS' Dock shows its icon larger.
-    val windowIcon = com.isycat.editormodule.frame.iconBeside(if (ditto.ide.Disk.mac) "dittocode.png" else "dittocode-small.png")
-    val titleBarMark = com.isycat.editormodule.frame.iconBeside("dittocode-mark-small.png")
-    val startMark by lazy { com.isycat.editormodule.frame.iconBeside("dittocode-mark.png") ?: windowIcon }
-    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, windowIcon?.let { icon -> { startMark ?: icon } }, { Wordmark() }, generalPages(offer = IdeFileTypesChoice))
+    val windowIcon = com.isycat.editormodule.frame.iconBeside("dittocode.png")
+    val titleBarMark = com.isycat.editormodule.frame.iconBeside("dittocode-mark.png")
+    // What the shipped program's smoke test reads: a program that finds neither starts all the same, without its logo.
+    if ("--timed" in args) println(if (windowIcon != null && titleBarMark != null) "its icon and its mark are beside it" else "no icon or mark beside it")
+    val program = ideProgram(DittoCodeBrand.NAME, DittoCodeBrand::tagline, (titleBarMark ?: windowIcon)?.let { mark -> { mark } }, { Wordmark() }, generalPages(offer = IdeFileTypesChoice))
     val fileTypes = ideFileTypesOffer(
         toolkit.appshell.nativeFileTypesSystem(),
         toolkit.appshell.nativeLauncherFile(),
