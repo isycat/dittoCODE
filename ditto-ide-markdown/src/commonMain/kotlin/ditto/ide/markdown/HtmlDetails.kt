@@ -63,9 +63,10 @@ internal object DetailsReader {
     }
 
     /** An HTML block's text, each of its characters knowing where in the source it stands. */
-    private class Html(val block: HtmlBlock, source: String) {
-        val spans = block.sourceSpans
-        val text = spans.joinToString("\n") { source.substring(it.inputIndex, it.inputIndex + it.length) }
+    private class Html(val spans: List<SourceSpan>, val text: String) {
+        constructor(block: HtmlBlock, source: String) : this(
+            block.sourceSpans, block.sourceSpans.joinToString("\n") { source.substring(it.inputIndex, it.inputIndex + it.length) },
+        )
 
         /** The source spans of [from] to [to] of the text, one a line. */
         fun spans(from: Int, to: Int): List<SourceSpan> {
@@ -236,6 +237,9 @@ internal object DetailsReader {
         flush(to)
         return out
     }
+
+    /** Puts the text of [html], of no known source, in [block]. */
+    fun inline(html: String, block: Node) = inlines(Html(emptyList(), html), 0, html.length, block)
 
     /** Puts the text of [html] from [from] to [to] in [block], its tags the Markdown they mean where they mean one. */
     private fun inlines(html: Html, from: Int, to: Int, block: Node) {

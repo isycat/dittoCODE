@@ -3,8 +3,10 @@ package ditto.ide.markdown
 import ditto.ide.CodeDocument
 import ditto.ide.code.CodeScene
 import ditto.ide.code.FindQuery
+import ditto.ide.code.onUi
 import java.awt.event.KeyEvent.ALT_DOWN_MASK
 import java.awt.event.KeyEvent.CTRL_DOWN_MASK
+import java.awt.event.KeyEvent.META_DOWN_MASK
 import java.awt.event.KeyEvent.SHIFT_DOWN_MASK
 import java.awt.event.KeyEvent.VK_A
 import java.awt.event.KeyEvent.VK_ENTER
@@ -18,6 +20,8 @@ import kotlin.test.assertTrue
 
 /** Ctrl+F in Markdown's live view: the words as they show are found, wherever they stand, and stepped through. */
 class MarkdownFindTest {
+    // The default keys are Cmd's on macOS.
+    private val command = if (ditto.ide.Disk.mac) META_DOWN_MASK else CTRL_DOWN_MASK
     private val filler = (1..60).joinToString("") { "Line $it of filler.\n\n" }
     private val text = "# Pins\n\n" +
         "A **pine** needle here.\n\n" +
@@ -35,10 +39,18 @@ class MarkdownFindTest {
     }
 
     private fun CodeScene.find(document: CodeDocument, words: String) {
-        key(VK_F, CTRL_DOWN_MASK)
+        key(VK_F, command)
         frames(5)
         type(words)
-        renderUntil("the matches of $words", limitSeconds = 10) { document.editor.found != null && document.editor.primary.empty.not() }
+        awaitSelected(document, words)
+    }
+
+    /**
+     * Waits for the search of the whole of [words]: each letter typed searches, off the interface's thread, and a part of
+     * the word can be found and selected before the word is.
+     */
+    private fun CodeScene.awaitSelected(document: CodeDocument, words: String) {
+        renderUntil("$words selected", limitSeconds = 10) { document.editor.found != null && document.editor.selected(document.editor.primary).replace("*", "") == words }
         frames(8)
     }
 
@@ -84,10 +96,10 @@ class MarkdownFindTest {
 
     @Test
     fun replaceAllLeavesAMatchWithMarkupInIt() = markdownInProgram(text) { scene, document, _ ->
-        scene.key(VK_R, CTRL_DOWN_MASK)
+        scene.key(VK_R, command)
         scene.frames(5)
         scene.type("needle")
-        renderedMatches(scene, document, 5)
+        scene.awaitSelected(document, "needle")
         // The replace field, under the count.
         scene.click(650f, 131f)
         scene.type("cone")
@@ -95,11 +107,6 @@ class MarkdownFindTest {
         scene.frames(8)
         assertEquals(text.replace("needle", "cone"), document.editor.text)
         assertTrue("**nee**dle" in document.editor.text)
-    }
-
-    private fun renderedMatches(scene: CodeScene, document: CodeDocument, count: Int) {
-        scene.renderUntil("$count matches", limitSeconds = 10) { document.editor.found?.starts?.size == count }
-        scene.frames(8)
     }
 
     @Test
@@ -113,6 +120,22 @@ class MarkdownFindTest {
             scene.keep("markdown-find-wide-paged")
             val box = (document.editor.rows as LiveState).caretRect(document.editor.primary.caret)
             assertTrue(box.top >= 0f && box.bottom <= 470f && box.left >= 0f && box.right <= 900f, "at $box")
+        }
+    }
+
+    @Test
+    fun aRowOnAnotherPageIsShownWhereItsTableStillStoodAsSource() {
+        val long = "| Id | Word |\n| --- | --- |\n" + (1..80).joinToString("") { "| n$it | w$it |\n" }
+        markdownInProgram(long, height = 500) { scene, document, _ ->
+            // The caret at the text's start, outside every cell, shows the table as its source until it moves into one.
+            val editor = document.editor
+            onUi {
+                editor.selectOne(editor.buffer.placeOf(long.indexOf("w70")))
+                editor.reveal()
+            }
+            scene.frames(20)
+            val box = (editor.rows as LiveState).caretRect(editor.primary.caret)
+            assertTrue(box.top >= 0f && box.bottom <= 470f, "at $box")
         }
     }
 

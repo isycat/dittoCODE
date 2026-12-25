@@ -105,6 +105,10 @@ internal class ShownText(val source: String) {
                 for (member in node.members) if (member is HtmlBlock) html(member)
                 for (row in node.rows) for (cell in row.cells) for (block in cell.blocks) if (block.sourceSpans.isNotEmpty() && block !is HtmlBlock) block(block)
             }
+            // A table drawn of it shows its words, its source every line.
+            is HtmlBlock -> if (!NotebookOutput.isMarker(node) && HtmlTables.shows(node.literal)) {
+                if (HtmlTables.single(node) != null) html(node) else lines(node)
+            }
             is Footnotes -> for (definition in node.definitions) for (child in childrenOf(definition)) block(child)
             else -> for (child in childrenOf(node)) block(child)
         }
@@ -169,6 +173,13 @@ internal class ShownText(val source: String) {
                 map.addText(out.length, line, source, span.inputIndex, cursor, entities = false)
             }
             out.append(line)
+        }
+    }
+
+    private fun lines(node: HtmlBlock) {
+        for (span in node.sourceSpans) run { out, map ->
+            map.add(0, span.length, span.inputIndex, span.length)
+            out.append(source, span.inputIndex, span.inputIndex + span.length)
         }
     }
 
