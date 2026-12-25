@@ -403,5 +403,3 @@ kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarge
         }
     }
 }
-
-tasks.withType<Test>().configureEach { testLogging.showStandardStreams = true }
