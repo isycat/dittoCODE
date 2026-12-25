@@ -6,7 +6,6 @@ import toolkit.files.Product
 
 /** dittoCODE as a native program on the host's frame ([runEditor]): `ditto-ide [--timed] [--quit-after <seconds>] [file ...]`. */
 fun main(args: Array<String>) {
-    startFinalizerThread()
     Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
     EditorPlugins.configure()
     ditto.ide.module.DittoLanguages.install()
