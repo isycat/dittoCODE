@@ -329,6 +329,9 @@ object KotlinUsages {
         return KotlinMentions.of(declarations, declarations.filterTo(HashSet(), ::isOperator), anyOwner = overrides)
     }
 
+    /** What code that uses [declaration] mentions, or one of its overrides. */
+    internal fun mentionsOf(declaration: KtNamedDeclaration): KotlinMentions = KotlinMentions.of(listOf(declaration), setOf(declaration).filterTo(HashSet(), ::isOperator), anyOwner = true)
+
     // An override may be an operator too, as what it overrides is.
     private fun isOperator(declaration: KtNamedDeclaration): Boolean = declaration is KtNamedFunction && KotlinMentions.isConvention(declaration.name.orEmpty()) &&
         (declaration.hasModifier(KtTokens.OPERATOR_KEYWORD) || declaration.hasModifier(KtTokens.OVERRIDE_KEYWORD))

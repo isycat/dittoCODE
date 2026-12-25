@@ -256,17 +256,10 @@ object KotlinInline {
             return Result(made.changes?.take(module.size), made.texts?.take(module.size), made.why).also { it.written = made.written.take(module.size) }
         }
         val originals = module.map { it.file.text }
-        // Its callable references made lambdas first (`ConvertReferenceToLambda`), whose calls are then inlined as any.
-        val converted = referencesAsLambdas(module, target, options)?.let { (texts, ranges, moved) ->
-            val again = reanalyse(texts) ?: return@let null
-            val declaration = moved(target.declarationAt)?.let { declarationAt(again[target.file], it) } ?: return@let null
-            val reference = target.reference?.let { (file, at) -> file to (moved(at) ?: return@let null) }
-            Triple(again, Target(declaration, target.file, reference, null, target.compiled), ranges)
-        }
-        val first = if (converted != null) Inliner(converted.first, converted.second, options).run() else Inliner(module, target, options).run()
+        val (first, converted) = inlined(module, target, options, reanalyse)
         var texts = first.texts ?: return first
         var written = if (converted == null) first.written
-        else first.written.indices.map { i -> converted.third[i].map { moved(it, first.changes!![i]) } + first.written[i] }
+        else first.written.indices.map { i -> converted[i].map { moved(it, first.changes!![i]) } + first.written[i] }
         // Each pass inlines one call, as each changes the code the others are in; a lambda's calls are as many as the code has.
         while (true) {
             val again = reanalyse(texts) ?: break
@@ -330,6 +323,23 @@ object KotlinInline {
             KotlinChange(listOf(KotlinEdit(prefix, old.length - suffix, new.substring(prefix, new.length - suffix))))
         }
         return Result(changes, texts, null)
+    }
+
+    /**
+     * [target] inlined into its uses, its callable references made lambdas first (`ConvertReferenceToLambda`), whose calls
+     * are then inlined as any; and where in the texts before it those lambdas were, where there are any. Apart, so nothing
+     * of the module analysed for it is held while the ones after are.
+     */
+    private fun inlined(
+        module: List<KotlinAnalysis.Resolved>, target: Target, options: Options, reanalyse: (List<String>) -> List<KotlinAnalysis.Resolved>?,
+    ): Pair<Result, List<List<IntRange>>?> {
+        val (texts, ranges, moved) = referencesAsLambdas(module, target, options) ?: return Inliner(module, target, options).run() to null
+        val converted = reanalyse(texts)?.let { again ->
+            val declaration = moved(target.declarationAt)?.let { declarationAt(again[target.file], it) } ?: return@let null
+            val reference = target.reference?.let { (file, at) -> file to (moved(at) ?: return@let null) }
+            Inliner(again, Target(declaration, target.file, reference, null, target.compiled), options)
+        } ?: return Inliner(module, target, options).run() to null
+        return converted.run() to ranges
     }
 
     /**

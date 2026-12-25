@@ -439,6 +439,7 @@ class GradleBuildsTest {
         assertEquals(19, result.files.size, out.toString())
         assertEquals(0, result.errors, out.toString())
         usesInEverySourceSetAreCounted(root, affection)
+        inliningKeepsProjectsApart()
     }
 
     /**
@@ -504,6 +505,33 @@ class GradleBuildsTest {
         val overriding = calm.toFile().readText()
         val moods = assertNotNull(runBlocking { KotlinColouring.uses(calm, overriding, overriding.indexOf("mood ="), root, emptyMap()) })
         assertEquals(setOf("Mood.kt", "Calm.kt", "Loud.kt"), moods.byFile.keys.mapTo(HashSet()) { it.fileName.toString() })
+    }
+
+    /** Code is inlined with each project's as Gradle compiles it, not all of them as one module: what is `internal` in one is not seen by another. */
+    private fun inliningKeepsProjectsApart() {
+        write("core/src/commonMain/kotlin/demo/more/Twice.kt", "package demo.more\n\nfun twice(n: Int) = n + n\n")
+        write("shared/src/commonMain/kotlin/demo/Twice.kt", "package demo\n\ninternal fun twice(n: Int) = n * 2\n\nfun grown(n: Int) = n + 1\n")
+        val use = "package demo\n\nimport demo.more.*\n\nfun size(): Int {\n    val start = 3\n    return twice(start) + grown(4)\n}\n"
+        val file = write("core/src/commonMain/kotlin/demo/Size.kt", use).toRealPath()
+        fun inlined(at: String): Map<String, String> {
+            val made = runBlocking { KotlinColouring.inline(file, use, use.indexOf(at), 0, null, emptyMap()) }
+            assertEquals(listOf(null, null), listOf(made.why, made.conflict))
+            return made.files.entries.associate { (path, change) ->
+                val (project, inside) = path.replace('\\', '/').split("/src/").takeLast(2)
+                "${project.substringAfterLast('/')}/$inside" to change.second.sortedByDescending { it.start }.fold(change.first) { text, edit -> text.replaceRange(edit.start, edit.end, edit.text) }
+            }
+        }
+        val path = "commonMain/kotlin/demo"
+        assertEquals(mapOf("core/$path/Size.kt" to use.replace("    val start = 3\n", "").replace("start", "3")), inlined("start"))
+        // The one its own project gives, never the other's of that name.
+        val own = inlined("twice")
+        assertEquals(use.replace("twice(start)", "start + start"), own["core/$path/Size.kt"]?.replace("(start + start)", "start + start"))
+        assertEquals(setOf("core/$path/Size.kt", "core/$path/more/Twice.kt"), own.keys)
+        // Another project's, asked for where it is used.
+        assertEquals(
+            mapOf("core/$path/Size.kt" to use.replace("grown(4)", "(4 + 1)"), "shared/$path/Twice.kt" to "package demo\n\ninternal fun twice(n: Int) = n * 2\n\n"),
+            inlined("grown"),
+        )
     }
 
     /**

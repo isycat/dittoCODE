@@ -122,9 +122,9 @@ internal class KotlinMentions private constructor(private val groups: List<Group
         fun betweenMembers(file: KtFile, internals: Boolean): Boolean
     }
 
-    /** Whether the file [name] holding [text] may use one of the declarations: false where it holds none of their names or signs, or cannot see them (the internal ones without [internals]). */
-    fun mayBeIn(name: String, text: String, internals: Boolean): Boolean =
-        groups.any { (internals || !it.internal || seesAnyway(text)) && it.names.mayBeIn(text, all = !name.endsWith(".kt")) }
+    /** Whether the file [name] holding [text] may use one of the declarations: false where it holds none of their names or signs, or cannot see them (the internal ones without [internals]); with [unimported], as those a library's code gives everywhere, it need not import them. */
+    fun mayBeIn(name: String, text: String, internals: Boolean, unimported: Boolean = false): Boolean =
+        groups.any { (internals || !it.internal || seesAnyway(text)) && it.names.mayBeIn(text, all = unimported || !name.endsWith(".kt")) }
 
     /** Whether a file holding [text] uses what it does not see all the same, the compiler's error for it left out. */
     private fun seesAnyway(text: String): Boolean = "INVISIBLE_" in text
