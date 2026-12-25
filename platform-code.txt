@@ -34,3 +34,6 @@ untested file-clipboard macos
 
 # Whether a file may be written: POSIX's permissions on Linux and macOS, the read-only attribute on Windows (DiskWriteTest).
 seam read-only-files = ditto-ide/src/mingwX64Main/kotlin/ditto/ide/Disk.mingw.kt ditto-ide/src/linuxX64Main/kotlin/ditto/ide/Disk.linux.kt ditto-ide/src/macosMain/kotlin/ditto/ide/Disk.macos.kt
+
+# The Kotlin analysis compiled natively, loaded into the program's process (AnalysisLibraryTest, where a build is given it).
+seam analysis-library = ditto-ide/src/mingwX64Main/kotlin/ditto/ide/AnalysisLibrary.mingw.kt ditto-ide/src/linuxX64Main/kotlin/ditto/ide/AnalysisLibrary.linux.kt ditto-ide/src/macosMain/kotlin/ditto/ide/AnalysisLibrary.macos.kt
