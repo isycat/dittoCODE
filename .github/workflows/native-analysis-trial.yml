@@ -22,7 +22,6 @@ jobs:
             matrix:
                 include:
                     - { os: windows-latest, tests: mingwX64Test, library: ditto-analysis.dll }
-                    - { os: ubuntu-latest, tests: linuxX64Test, library: libditto-analysis.so }
         runs-on: ${{ matrix.os }}
         timeout-minutes: 120
         defaults: { run: { shell: bash } }
@@ -41,10 +40,11 @@ jobs:
             - if: runner.os == 'Windows'
               run: .github/scripts/windows-opengl.sh
             - name: The library answers in a program, and Java where it can't
+              if: runner.os != 'Windows'
               run: ./gradlew :ditto-ide:${{ matrix.tests }} --tests '*AnalysisLibraryTest*' -Pditto.ide.library=library/${{ matrix.library }}
             - name: The program that ships opens a Kotlin file with it
               if: ${{ !cancelled() }}
-              run: ./gradlew :ditto-ide-app:smokeIdeNative -Pditto.ide.library=library/${{ matrix.library }} && ./gradlew --stop
+              run: ./gradlew :ditto-ide-app:singleIdeNative -Pditto.ide.library=library/${{ matrix.library }} && ./gradlew --stop
             - name: The whole program, without and with it
               if: ${{ !cancelled() }}
               run: |

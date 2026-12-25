@@ -40,9 +40,14 @@ def tree(process):
     return [process, *process.children(recursive=True)]
 
 
+def main(process):
+    """The program's own process: Windows' one file starts it from where it unpacked it."""
+    return next((one for one in reversed(tree(process)) if one.name() == command.name), process)
+
+
 def own(process):
     try:
-        return process.memory_full_info().uss / 1e6
+        return main(process).memory_full_info().uss / 1e6
     except psutil.Error:
         return 0
 
@@ -72,7 +77,7 @@ def start(native, gradle=False):
         if time.perf_counter() - at > 900:
             break
     rest = own(process)
-    java = any(Path(m.path).name.lower() in ("jvm.dll", "libjvm.so", "libjvm.dylib") for m in process.memory_maps()) if system != "Darwin" else "libjvm" in subprocess.run(["vmmap", str(process.pid)], capture_output=True, text=True).stdout
+    java = any(Path(m.path).name.lower() in ("jvm.dll", "libjvm.so", "libjvm.dylib") for m in main(process).memory_maps()) if system != "Darwin" else "libjvm" in subprocess.run(["vmmap", str(process.pid)], capture_output=True, text=True).stdout
     refused = [line for line in log.read_text(errors="replace").splitlines() if "native Kotlin analysis" in line]
     for one in reversed(tree(process)):
         try:
