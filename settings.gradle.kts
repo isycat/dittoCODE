@@ -21,6 +21,7 @@ pluginManagement {
         kotlin("plugin.compose") version kotlin
         id("com.isycat.native") version host
         id("com.isycat.packaging") version host
+        id("com.isycat.enhanced-maven-publish") version "1.0.0"
     }
 }
 
