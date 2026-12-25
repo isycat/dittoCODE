@@ -26,7 +26,7 @@ internal fun TableMenu(state: TableState, menu: TableMenuAt, work: CoroutineScop
     val items = buildList {
         val cell = menu.cell
         if (cell == null) {
-            add(MenuItem.heading(name, null))
+            add(MenuItem.heading(name))
             val now = state.sort.singleOrNull()?.takeIf { it.column == column }
             add(MenuItem("Sort ascending".loc, checked = now?.descending == false) { state.sort = listOf(TableSort(column, descending = false)) })
             add(MenuItem("Sort descending".loc, checked = now?.descending == true) { state.sort = listOf(TableSort(column, descending = true)) })

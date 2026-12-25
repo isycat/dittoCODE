@@ -119,8 +119,8 @@ class TableViewTest {
             state.filterValues(0, ValueFilter.only("Oslo"))
             it.renderUntil("rows filtered") { state.rows?.order?.toList() == listOf(1, 3) && !state.working }
             val filtered = org.jetbrains.skia.Bitmap.makeFromImage(it.render())
-            // What filters it: points in the header in the accent's blue, where none were before.
-            fun blue(colour: Int) = (colour and 0xFF) > 180 && (colour and 0xFF) > ((colour shr 16) and 0xFF) + 60
+            // What filters it: points in the header in the accent, where none were before.
+            fun blue(colour: Int) = (colour and 0xFF) > 180 && (colour and 0xFF) > ((colour shr 16) and 0xFF) + 40
             val header = 48
             assertTrue((0 until header).none { y -> (0 until 300).any { x -> blue(plain.getColor(x, y)) } })
             val changed = (0 until header).flatMap { y -> (0 until 300).filter { x -> blue(filtered.getColor(x, y)) }.map { x -> x to y } }

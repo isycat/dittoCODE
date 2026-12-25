@@ -5,7 +5,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -17,6 +16,7 @@ import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
+import com.isycat.compose.ditto.Tone
 import com.isycat.editormodule.Log
 import com.isycat.editormodule.extension.DocumentContext
 import com.isycat.editormodule.extension.PanelPlace
@@ -30,6 +30,7 @@ import ditto.ide.Disk
 import ditto.ide.DiskFailure
 import ditto.ide.ProjectFindContent
 import ditto.ide.ProjectFindState
+import ditto.ide.code.CodeClipboard
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Language
 import ditto.ide.code.Place
@@ -37,8 +38,11 @@ import ditto.ide.code.TableSort
 import ditto.ide.code.Themes
 import ditto.ide.csv.CsvModule
 import ditto.ide.module.FilesPanel
+import ditto.ide.module.IdeCode
 import ditto.ide.module.IdeModule
 import ditto.ide.module.IdeTab
+import ditto.ide.tell
+import ditto.ide.tellAt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +55,8 @@ import toolkit.files.FilePath
 import toolkit.files.Product
 import toolkit.files.systemFiles
 import toolkit.ui.EditorTheme
-import toolkit.ui.LocalColors
+import toolkit.ui.NoticePlace
+import toolkit.ui.NoticeShown
 import toolkit.ui.Theme
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
@@ -80,7 +85,7 @@ class ViewPicturesTest {
         override suspend fun saveFile(title: String, suggested: FilePath, patterns: List<String>, description: String): FilePath? = null
     }
 
-    private val program = ideProgram(DittoCodeBrand.NAME, { "A code editor" }, {})
+    private val program = ideProgram(DittoCodeBrand.NAME, { "A code editor" })
     private val host = onInterface {
         HostDocuments(
             DittoCodeBrand.NAME, HostExtensions.of(listOf(IdeModule(), ditto.ide.images.ImagesModule())), Log(), dialogs,
@@ -115,8 +120,9 @@ class ViewPicturesTest {
                 colouring == null || !colouring.colours(language) || colouring.readyLexer(language) != null
             }
         }
-        picture("start") { program.start(host) }
-        for (page in host.extensions.preferencesPages.flatMap { it.withPages }) picture("preferences-${page.id}") { page.content(Modifier.fillMaxSize()) }
+        picture("start") { checkNotNull(program.start)(host) }
+        val pages = host.extensions.preferencesPages
+        for (page in pages.flatMap { it.withPages }) picture("preferences-${page.id}") { toolkit.appshell.PreferencesContent(pages, page, Modifier.fillMaxSize()) {} }
 
         for ((name, text) in FILES) {
             Disk.createDirectories(dir.resolve(name).parent!!)
@@ -147,8 +153,27 @@ class ViewPicturesTest {
             code.Content(Modifier.fillMaxSize())
             LaunchedEffect(Unit) { code.document.commands.find!!(true) }
         }
-        onInterface { code.document.editor.selectOne(Place(4, 16), Place(4, 16)) }
+        onInterface {
+            code.document.editor.selectOne(Place(4, 16), Place(4, 16))
+            // The machine's own clipboard holds what other programs last copied, and Paste is grey while it is empty.
+            code.document.editor.clipboard = object : CodeClipboard { override var text: String? = "oak" }
+        }
         picture("menu", rightPress = Offset(400f, 60f)) { code.Content(Modifier.fillMaxSize()) }
+        // What is told of a document, over it as the window shows it.
+        val documents = onInterface { IdeCode.of(host.documentContext).documents }
+        val told = listOf<Pair<String, () -> Unit>>(
+            "failed" to { documents.follow(code.document, "old/Tree.java") },
+            "warning" to { documents.tell("src/Tree.java now holds characters Windows-1252 cannot, so it is saved as UTF-8", Tone.Warning, code.document) },
+            "good" to { documents.tell("Renamed count to number in 3 files", Tone.Good, code.document) },
+            "quiet" to { documents.tellAt(code.document.editor, "No usages of count found in the project", Tone.Quiet) },
+        )
+        for ((name, tell) in told) {
+            val notice = onInterface { tell(); checkNotNull(host.told(null)) { "$name is not told" } }
+            picture("notice-$name") {
+                code.Content(Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize()) { NoticePlace { NoticeShown(notice) {} } }
+            }
+        }
         val offers = List(20) { CompletionItem("height$it", if (it % 3 == 0) "p" else "f", if (it % 3 == 0) Color(0xFFE5C07B) else Color(0xFF61AFEF), if (it % 3 == 0) "Int" else "(of: Tree, at: Int): Double") }
         picture("suggestions", width = 480) { CompletionList(offers, 1, "he") {} }
         val everywhere = ProjectFindState({ dir }, { emptyMap() }, { null })
@@ -197,12 +222,12 @@ class ViewPicturesTest {
         val elsewhere = FocusRequester()
         val scene = onInterface {
             ImageComposeScene(width, 900, Density(1f), sceneDispatcher) {
-                EditorTheme { CompositionLocalProvider(LocalColors provides program.colors!!) {
+                EditorTheme {
                     Box(Modifier.fillMaxSize().background(Theme.colors.panel)) {
                         Box(Modifier.focusRequester(elsewhere).focusable())
                         content()
                     }
-                } }
+                }
             }
         }
         try {

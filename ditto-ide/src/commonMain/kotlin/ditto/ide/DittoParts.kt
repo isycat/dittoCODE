@@ -1,9 +1,8 @@
 package ditto.ide
 
 import androidx.compose.runtime.Composable
-import com.isycat.compose.ditto.DittoFonts
 import com.isycat.compose.ditto.DittoTheme
-import com.isycat.compose.ditto.carriedFonts
+import toolkit.ui.interfaceFonts
 
 /**
  * What the ditto design standard's parts (`com.isycat.compose.ditto`: a floating panel, a search field, a view switch) are
@@ -12,17 +11,4 @@ import com.isycat.compose.ditto.carriedFonts
  * host's theme.
  */
 @Composable
-fun DittoParts(content: @Composable () -> Unit) = DittoTheme(fonts = PartFonts.fonts, content = content)
-
-/**
- * The parts' own fonts, read as the first part shows, never as the program starts: on the JVM from their library's jar,
- * natively and in a page from the IDE's files ([Bundled], `ditto-fonts/`). The system's where a program carries none.
- */
-internal object PartFonts {
-    /** The library's fonts; null where a program carries none. */
-    val carried: DittoFonts? by lazy {
-        carriedFonts() ?: if (DittoFonts.files.all { Bundled.has("ditto-fonts/$it") }) DittoFonts.of { checkNotNull(Bundled.bytes("ditto-fonts/$it")) } else null
-    }
-
-    val fonts: DittoFonts get() = carried ?: DittoFonts.System
-}
+fun DittoParts(content: @Composable () -> Unit) = DittoTheme(fonts = interfaceFonts, content = content)

@@ -7,6 +7,8 @@ import com.isycat.editormodule.host.EditorProgram
  * General page in Preferences ([generalPages]).
  */
 fun ideProgram(product: IdeProduct): EditorProgram = ideProgram(
-    product.name, product.tagline, { toolkit.ui.DrawnImage(product.logo, it, product.name) },
+    product.name, product.tagline, { toolkit.ui.drawnIcon(product.splashLogo) },
+    // Its name as its opening card writes it.
+    wordmark = product.wordmark?.let { { Wordmark(it.small, it.large) } },
     pages = generalPages(IdeFileTypesChoice),
 )

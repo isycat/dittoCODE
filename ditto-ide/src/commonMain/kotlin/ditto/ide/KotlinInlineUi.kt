@@ -97,7 +97,7 @@ class KotlinInlineUi(private val analyses: KotlinAnalyses, private val editor: C
         val skipped = ModuleChange.make(documents, document, made.title, files) { e ->
             listOf(Selection(if (first != null) e.buffer.placeOf(first) else e.primary.caret))
         }
-        if (skipped.isNotEmpty()) documents.tell("${made.title} left ${skipped.distinct().joinToString()} as they were, as they changed meanwhile", Tone.Warning)
+        if (skipped.isNotEmpty()) documents.tell("${made.title} left ${skipped.distinct().joinToString()} as they were, as they changed meanwhile", Tone.Warning, document)
         editor.reveal()
     }
 

@@ -1,11 +1,7 @@
 package ditto.ide
 
 import toolkit.files.shown
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,17 +10,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import com.isycat.compose.ditto.Setting
+import com.isycat.compose.ditto.SettingsPage
+import com.isycat.compose.ditto.SettingsPageBody
+import com.isycat.compose.ditto.SettingsSection
+import com.isycat.compose.ditto.settingWidth
 import kotlinx.coroutines.launch
+import toolkit.appshell.PreferencesPage
+import toolkit.appshell.switchSetting
 import toolkit.text.loc
 import toolkit.ui.Button
-import toolkit.ui.Checkbox
 import toolkit.ui.Dropdown
 import toolkit.ui.Icons
 import toolkit.ui.Label
-import toolkit.ui.PreferenceRow
-import toolkit.ui.PreferencesPageHeader
-import toolkit.ui.ScrollColumn
 import toolkit.ui.Theme
 import ditto.ide.code.BundledFonts
 import toolkit.ui.AutoSave
@@ -38,8 +36,36 @@ import ditto.ide.code.MiddleButton
  * drawn in, the theme's own or one the IDE carries; saving and spelling. Each language's own settings are on its page
  * under this one ([languagePage]).
  */
+fun codePage(): PreferencesPage = PreferencesPage.of("Code", Icons.Code, CODE_ABOUT, pages = languagePages()) { codeSections() }
+
+/** [codePage]'s settings by themselves, for a program that lists its Code page itself; [codePage] is found by its Preferences' search too. */
 @Composable
 fun CodeThemePage(modifier: Modifier) {
+    val sections = codeSections()
+    DittoParts {
+        SettingsPageBody(
+            SettingsPage(
+                "code", "Code".loc, Icons.Code, sections, about = CODE_ABOUT.loc,
+                onReset = { for (section in sections) for (setting in section.settings) if (setting.default != null) setting.onDefault() },
+            ),
+            modifier,
+        )
+    }
+}
+
+private const val CODE_ABOUT = "How code is coloured, saved and spell checked, in every project."
+
+// In a program that embeds the code editors, first whose settings and keys they use, its own or dittoCODE's.
+@Composable
+private fun codeSections(): List<SettingsSection> =
+    listOfNotNull(if (IdeSettings.inDitto) null else settingsSource(), themeSection(), savingSection(), spellingSection(), mouseSection())
+
+/** A setting chosen from a list, as wide as every page has it; [default] is what it starts as, while it is another. */
+private fun <T> listed(name: String, about: String, default: String?, onDefault: () -> Unit, chosen: T, choices: List<T>, named: (T) -> String, choose: (T) -> Unit) =
+    Setting(name, about, default = default, onDefault = onDefault) { Dropdown(chosen, choices, named, choose, Modifier.width(settingWidth)) }
+
+@Composable
+private fun themeSection(): SettingsSection {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
     CodeThemes.ensureLoaded()
@@ -54,125 +80,93 @@ fun CodeThemePage(modifier: Modifier) {
         status = null
         CodeThemes.choose(choice) { status = "Could not use ${choice.label}: ${it.message}" }
     }
-    Column(modifier.fillMaxWidth()) {
-        PreferencesPageHeader(
-            "Back to the default theme, {theme}, on the window's background, with files saved automatically, spelling checked and the middle button selecting columns".loc("theme" to (default?.label ?: "GitHub Dark Default")),
-            enabled = CodeThemes.currentId != CodeThemes.DEFAULT_ID || CodeThemes.themeBackground || !AutoSave.enabled || !SpellChecking.enabled || AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS || MiddleButton.autoscroll,
-            onReset = {
-                default?.let(::choose)
-                CodeThemes.chooseThemeBackground(false)
-                AutoSave.choose(true)
-                SpellChecking.choose(true)
-                AutoSave.chooseIdle(AutoSave.DEFAULT_IDLE_SECONDS)
-                MiddleButton.choose(false)
-            },
-        ) {
-            Label("How code is coloured, saved and spell checked, in every project.".loc, Modifier.weight(1f), style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 2)
-        }
-        ScrollColumn(Modifier.weight(1f).fillMaxWidth(), Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-            // In a program that embeds the code editors: whose settings and keys they use, its own or dittoCODE's.
-            if (!IdeSettings.inDitto) {
-                SettingsSource()
-                Spacer(Modifier.height(14.dp))
-            }
-            Label("Colour theme".loc, style = Theme.type.heading)
-            Spacer(Modifier.height(6.dp))
-            PreferenceRow(
-                "Theme".loc, "The bundled themes, your JetBrains IDE's scheme, your VS Code settings, or one imported".loc,
-                CodeThemes.currentId != CodeThemes.DEFAULT_ID, default?.label ?: "GitHub Dark Default", { default?.let(::choose) },
-            ) {
-                Dropdown(current, options, ::name, ::choose, Modifier.weight(1f))
-            }
-            val themeFont = CodeThemes.current.font?.families?.firstOrNull() ?: "the editor's".loc
-            val fonts = listOf<String?>(null) + BundledFonts.families
-            PreferenceRow("Font".loc, "The theme's own font, or one carried with the program (Source Code Pro, Monaspace), at the theme's size".loc, CodeThemes.fontFamily != null, "the theme's".loc, { CodeThemes.chooseFont(null) }) {
-                Dropdown(CodeThemes.fontFamily, fonts, { it ?: "The theme's own ({font})".loc("font" to themeFont) }, CodeThemes::chooseFont, Modifier.weight(1f))
-            }
-            PreferenceRow(
-                "Theme background".loc, "Draws code on the theme's own background colours; off, on the window's, so the code sits in the editor as its panels do".loc,
-                CodeThemes.themeBackground, "off".loc, { CodeThemes.chooseThemeBackground(false) },
-            ) {
-                Checkbox(CodeThemes.themeBackground, CodeThemes::chooseThemeBackground)
-                Spacer(Modifier.weight(1f))
-            }
-            val openThemeFile = rememberThemeFileOpener()
-            PreferenceRow("Import".loc, "A JetBrains scheme (.icls), a VS Code theme (.json), or VS Code settings (.json, .jsonc)".loc, false, "", {}) {
-                Button("Import a theme…".loc, icon = Icons.File) {
-                    scope.launch {
-                        val file = openThemeFile("Import a code theme".loc, listOf("*.icls", "*.json", "*.jsonc"), "JetBrains schemes, VS Code themes or settings".loc) ?: return@launch
-                        status = null
-                        CodeThemes.import(file) { result ->
-                            status = result.fold({ "Imported {theme} from {file}.".loc("theme" to it.name, "file" to file.name) }, { "Could not import {file}: {why}".loc("file" to file.name, "why" to it.message) })
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-            }
-            if (CodeThemes.busy) Label("Looking for your IDEs' themes…".loc, style = Theme.type.small, color = Theme.colors.textMuted)
-            status?.let { Label(it, style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 3) }
-            Spacer(Modifier.height(14.dp))
-            Label("Saving".loc, style = Theme.type.heading)
-            Spacer(Modifier.height(6.dp))
-            PreferenceRow(
-                "Save files automatically".loc,
-                "As IntelliJ IDEA does: unsaved text is written when the window loses the keyboard, when another file or tab comes forward, before a game runs, and once the files have been left alone for the time below. Never formatted (Format on save is for Ctrl+S), and Undo still undoes what was saved".loc,
-                !AutoSave.enabled, "on".loc, { AutoSave.choose(true) },
-            ) {
-                Checkbox(AutoSave.enabled, AutoSave::choose)
-                Spacer(Modifier.weight(1f))
-            }
-            PreferenceRow(
-                "Save after".loc, "How long files are left alone before they are saved".loc,
-                AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS, "{count} second".loc(AutoSave.DEFAULT_IDLE_SECONDS, "{count} seconds"), { AutoSave.chooseIdle(AutoSave.DEFAULT_IDLE_SECONDS) },
-            ) {
-                Dropdown(AutoSave.idleSeconds, AutoSave.IDLE_CHOICES, { "{count} second".loc(it, "{count} seconds") }, AutoSave::chooseIdle, Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(14.dp))
-            Label("Spelling".loc, style = Theme.type.heading)
-            Spacer(Modifier.height(6.dp))
-            PreferenceRow(
-                "Check spelling".loc,
-                "Misspelled words are underlined in Markdown and in code comments and strings, and a right click on one offers suggestions, Add to dictionary (your system's own user dictionary) and Ignore. ".loc +
-                    (SpellChecking.session?.let { "Checking with {checker}.".loc("checker" to it.checkerName) } ?: "No spell checker was found on this system, so nothing is underlined.".loc),
-                !SpellChecking.enabled, "on".loc, { SpellChecking.choose(true) },
-            ) {
-                Checkbox(SpellChecking.enabled, SpellChecking::choose)
-                Spacer(Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(14.dp))
-            Label("Mouse".loc, style = Theme.type.heading)
-            Spacer(Modifier.height(6.dp))
-            fun middle(autoscroll: Boolean) = if (autoscroll) "Autoscroll".loc else "Column selection".loc
-            PreferenceRow(
-                "Middle button".loc,
-                "In the code editor, a middle drag selects a rectangle of columns, as IntelliJ IDEA's does; or it autoscrolls, as in every other view: hold and move, or click to toggle, then move away from where it was pressed, faster further away. With Alt or Shift it keeps its column actions either way".loc,
-                MiddleButton.autoscroll, middle(false), { MiddleButton.choose(false) },
-            ) {
-                Dropdown(MiddleButton.autoscroll, listOf(false, true), ::middle, MiddleButton::choose, Modifier.weight(1f))
+    val themeFont = CodeThemes.current.font?.families?.firstOrNull() ?: "the editor's".loc
+    val openThemeFile = rememberThemeFileOpener()
+    fun importTheme() {
+        scope.launch {
+            val file = openThemeFile("Import a code theme".loc, listOf("*.icls", "*.json", "*.jsonc"), "JetBrains schemes, VS Code themes or settings".loc) ?: return@launch
+            status = null
+            CodeThemes.import(file) { result ->
+                status = result.fold({ "Imported {theme} from {file}.".loc("theme" to it.name, "file" to file.name) }, { "Could not import {file}: {why}".loc("file" to file.name, "why" to it.message) })
             }
         }
     }
+    return SettingsSection("Colour theme".loc, listOf(
+        listed(
+            "Theme".loc, "The bundled themes, your JetBrains IDE's scheme, your VS Code settings, or one imported".loc,
+            (default?.label ?: "GitHub Dark Default").takeIf { CodeThemes.currentId != CodeThemes.DEFAULT_ID }, { default?.let(::choose) },
+            current, options, ::name, ::choose,
+        ),
+        listed(
+            "Font".loc, "The theme's own font, or one carried with the program (Source Code Pro, Monaspace), at the theme's size".loc,
+            "the theme's".loc.takeIf { CodeThemes.fontFamily != null }, { CodeThemes.chooseFont(null) },
+            CodeThemes.fontFamily, listOf<String?>(null) + BundledFonts.families, { it ?: "The theme's own ({font})".loc("font" to themeFont) }, CodeThemes::chooseFont,
+        ),
+        switchSetting(
+            "Theme background".loc, "Draws code on the theme's own background colours; off, on the window's, so the code sits in the editor as its panels do".loc,
+            CodeThemes.themeBackground, false, CodeThemes::chooseThemeBackground,
+        ),
+        Setting("Import".loc, "A JetBrains scheme (.icls), a VS Code theme (.json), or VS Code settings (.json, .jsonc)".loc) {
+            Button("Import a theme…".loc, icon = Icons.File, onClick = ::importTheme)
+        },
+    )) {
+        if (CodeThemes.busy) Label("Looking for your IDEs' themes…".loc, style = Theme.type.small, color = Theme.colors.textMuted)
+        status?.let { Label(it, style = Theme.type.small, color = Theme.colors.textMuted, maxLines = 3) }
+    }
+}
+
+private fun savingSection(): SettingsSection {
+    fun seconds(count: Int) = "{count} second".loc(count, "{count} seconds")
+    return SettingsSection("Saving".loc, listOf(
+        switchSetting(
+            "Save files automatically".loc,
+            "As IntelliJ IDEA does: unsaved text is written when the window loses the keyboard, when another file or tab comes forward, before a game runs, and once the files have been left alone for the time below. Never formatted (Format on save is for Ctrl+S), and Undo still undoes what was saved".loc,
+            AutoSave.enabled, true, AutoSave::choose,
+        ),
+        listed(
+            "Save after".loc, "How long files are left alone before they are saved".loc,
+            seconds(AutoSave.DEFAULT_IDLE_SECONDS).takeIf { AutoSave.idleSeconds != AutoSave.DEFAULT_IDLE_SECONDS }, { AutoSave.chooseIdle(AutoSave.DEFAULT_IDLE_SECONDS) },
+            AutoSave.idleSeconds, AutoSave.IDLE_CHOICES, ::seconds, AutoSave::chooseIdle,
+        ),
+    ))
+}
+
+private fun spellingSection() = SettingsSection("Spelling".loc, listOf(
+    switchSetting(
+        "Check spelling".loc,
+        "Misspelled words are underlined in Markdown and in code comments and strings, and a right click on one offers suggestions, Add to dictionary (your system's own user dictionary) and Ignore. ".loc +
+            (SpellChecking.session?.let { "Checking with {checker}.".loc("checker" to it.checkerName) } ?: "No spell checker was found on this system, so nothing is underlined.".loc),
+        SpellChecking.enabled, true, SpellChecking::choose,
+    ),
+))
+
+private fun mouseSection(): SettingsSection {
+    fun middle(autoscroll: Boolean) = if (autoscroll) "Autoscroll".loc else "Column selection".loc
+    return SettingsSection("Mouse".loc, listOf(
+        listed(
+            "Middle button".loc,
+            "In the code editor, a middle drag selects a rectangle of columns, as IntelliJ IDEA's does; or it autoscrolls, as in every other view: hold and move, or click to toggle, then move away from where it was pressed, faster further away. With Alt or Shift it keeps its column actions either way".loc,
+            middle(false).takeIf { MiddleButton.autoscroll }, { MiddleButton.choose(false) },
+            MiddleButton.autoscroll, listOf(false, true), ::middle, MiddleButton::choose,
+        ),
+    ))
 }
 
 /** Where the code editors' settings and keys are kept: the program's own, or dittoCODE's, shared with it both ways. */
-@Composable
-private fun SettingsSource() {
+private fun settingsSource(): SettingsSection {
     val ownHome = displayPath(programHome() ?: Disk.home)
     val choices = listOf(false, true)
     fun name(ditto: Boolean) = if (ditto) "dittoCODE's, in ~/.dittocode".loc else "This program's, in {home}".loc("home" to ownHome)
-    Label("Settings and keys".loc, style = Theme.type.heading)
-    Spacer(Modifier.height(6.dp))
-    PreferenceRow(
-        "Code editor settings".loc, "The settings on this page, the languages files are read in and refactoring choices: this program's own, or dittoCODE's, which a change in either then changes in both".loc,
-        IdeSettings.dittoSettings, name(false), { IdeSettings.chooseDittoSettings(false) },
-    ) {
-        Dropdown(IdeSettings.dittoSettings, choices, ::name, IdeSettings::chooseDittoSettings, Modifier.weight(1f))
-    }
-    PreferenceRow(
-        "Code editor keys".loc, "The code editors' keyboard shortcuts: this program's own, or dittoCODE's, which a change in either then changes in both".loc,
-        IdeSettings.dittoKeys, name(false), { IdeSettings.chooseDittoKeys(false) },
-    ) {
-        Dropdown(IdeSettings.dittoKeys, choices, ::name, IdeSettings::chooseDittoKeys, Modifier.weight(1f))
-    }
+    return SettingsSection("Settings and keys".loc, listOf(
+        listed(
+            "Code editor settings".loc, "The settings on this page, the languages files are read in and refactoring choices: this program's own, or dittoCODE's, which a change in either then changes in both".loc,
+            name(false).takeIf { IdeSettings.dittoSettings }, { IdeSettings.chooseDittoSettings(false) },
+            IdeSettings.dittoSettings, choices, ::name, IdeSettings::chooseDittoSettings,
+        ),
+        listed(
+            "Code editor keys".loc, "The code editors' keyboard shortcuts: this program's own, or dittoCODE's, which a change in either then changes in both".loc,
+            name(false).takeIf { IdeSettings.dittoKeys }, { IdeSettings.chooseDittoKeys(false) },
+            IdeSettings.dittoKeys, choices, ::name, IdeSettings::chooseDittoKeys,
+        ),
+    ))
 }
-

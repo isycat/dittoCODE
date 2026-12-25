@@ -747,7 +747,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val text = document.editor.buffer.saved
         val encoding = document.encoding
         if (encoding.charset != TextCharset.UTF_8 && !encoding.charset.canEncode(text)) {
-            tell("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8", Tone.Warning)
+            tellOf(document, Tone.Warning) { file -> "$file now holds characters ${encoding.label} cannot, so it is saved as UTF-8" }
             document.encoding = TextEncoding.UTF_8
         }
         return document.encoding.encode(text)
@@ -766,7 +766,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             val text = document.editor.text
             formatter.format(text, document.file, document.editor.indent)
                 .onSuccess { applyFormatted(document, text, it, CodeFormat.edits(text, it)) }
-                .onFailure { tell("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}", Tone.Warning) }
+                .onFailure { tell("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}", Tone.Warning, document) }
         }
         write(document, awaited = awaited)
     }
@@ -795,7 +795,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             if (document.editor.revision != revision) return@async save(document, awaited).let { !document.dirty }
             formatted
                 .onSuccess { (after, edits) -> applyFormatted(document, text, after, edits) }
-                .onFailure { tell("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}", Tone.Warning) }
+                .onFailure { tell("${document.name} was saved as it stands, not formatted: ${formatter.reason(it)}", Tone.Warning, document) }
             write(document, inBackground = true, awaited = awaited)?.await() ?: !document.dirty
         }
     }
@@ -836,17 +836,17 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             }
             when (result) {
                 is Written.ChangedOnDisk -> failed(document, "it changed on disk since it was opened".loc, asked.awaited, byItself) {
-                    tell("${document.path} changed on disk since it was opened, so it was not saved over; reopen it to see the change", Tone.Warning)
+                    tellOf(document, Tone.Warning) { file -> "$file changed on disk since it was opened, so it was not saved over; reopen it to see the change" }
                 }
                 is Written.Missing -> wentMissing(document, file, say = !asked.awaited)
                 is Written.Failed -> failed(document, result.failure.message, asked.awaited, byItself) {
-                    tell("Could not save ${document.path}: ${result.failure.message}", Tone.Failed, result.failure)
+                    tellOf(document, Tone.Failed, result.failure) { file -> "Could not save $file: ${result.failure.message}" }
                 }
                 is Written.Done -> {
                     document.notSaved = null
                     putAwayNotSaved(document)
                     if (result.encoding != encoding) {
-                        tell("${document.path} now holds characters ${encoding.label} cannot, so it is saved as UTF-8", Tone.Warning)
+                        tellOf(document, Tone.Warning) { file -> "$file now holds characters ${encoding.label} cannot, so it is saved as UTF-8" }
                         document.encoding = result.encoding
                     }
                     document.savedAs(result.saved, save)
@@ -954,7 +954,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
             document.savedNow()
             log.info("Saved ${document.path}")
         } catch (failure: DiskFailure) {
-            failed(document, failure.message, awaited, byItself) { tell("Could not save ${document.path}: ${failure.message}", Tone.Failed, failure) }
+            failed(document, failure.message, awaited, byItself) { tellOf(document, Tone.Failed, failure) { file -> "Could not save $file: ${failure.message}" } }
         }
     }
 
@@ -980,9 +980,9 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                 .onSuccess { (after, edits) ->
                     if (document.editor.revision != revision) return@onSuccess
                     applyFormatted(document, text, after, edits)
-                    tell("Formatted with ${formatter.name}", Tone.Good)
+                    tell("Formatted with ${formatter.name}", Tone.Good, document)
                 }
-                .onFailure { tell("${document.name} was not reformatted: ${formatter.reason(it)}", Tone.Failed) }
+                .onFailure { tell("${document.name} was not reformatted: ${formatter.reason(it)}", Tone.Failed, document) }
         }
     }
 
@@ -1009,17 +1009,17 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         val web = Regex("""^(https?|mailto):""", RegexOption.IGNORE_CASE)
         if (web.containsMatchIn(link)) {
             val opened = openOutside(link)
-            if (!opened) tell("Could not open $link", Tone.Failed)
+            if (!opened) tell("Could not open $link", Tone.Failed, document)
             return null
         }
         val target = formDecoded(link.substringBefore('#'))?.let { document.file.parent?.resolve(it) }
         if (target == null || !Disk.isFile(target)) {
-            tell("$link is not a file beside ${document.path}", Tone.Failed)
+            tellOf(document, Tone.Failed) { file -> "$link is not a file beside $file" }
             return null
         }
         // One kept from view or too large is told so as it is asked for.
         return openFile(target) ?: null.also {
-            if (host.keptFromView(target) == null && tooLarge(target) == null) tell("${target.name} is not text, so it did not open in the code editor", Tone.Failed)
+            if (host.keptFromView(target) == null && tooLarge(target) == null) tell("${target.name} is not text, so it did not open in the code editor", Tone.Failed, document)
         }
     }
 
@@ -1110,7 +1110,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         document.notSaved = MISSING.loc
         idle.remove(document)?.cancel()
         putAwayNotSaved(document)
-        if (say) document.toldNotSaved = tell("${document.path} was deleted, renamed or moved by another program; its text stays open here, and Save asks where to write it", Tone.Warning)
+        if (say) document.toldNotSaved = tellOf(document, Tone.Warning) { file -> "$file was deleted, renamed or moved by another program; its text stays open here, and Save asks where to write it" }
         host.missing(document)
     }
 
@@ -1402,7 +1402,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             } }
             Box(Modifier.weight(1f)) {
                 if (modes == null) source(Modifier.fillMaxSize()) else {
-                    DocumentModeContent(modes, Modifier.fillMaxSize(), source)
+                    DocumentModeContent(modes, Modifier.fillMaxSize(), choice = {}, source = source)
                     val view = modes.shownView as? CodeDocumentView
                     if (!modes.sourceShown && view?.coversSwitch != true) switch(Modifier.align(Alignment.TopEnd))
                     module?.let { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { it.Floating(document) } }

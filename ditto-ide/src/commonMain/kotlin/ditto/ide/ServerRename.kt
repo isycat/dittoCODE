@@ -31,7 +31,7 @@ class ServerRename(private val editor: CodeEditor, private val document: CodeDoc
         val file = document.file
         val server = access.running(file)
         if (server == null) {
-            documents.tell("Nothing to rename at the caret: ${access.analysisName} of ${document.name} is not running", Tone.Quiet)
+            documents.tell("Nothing to rename at the caret: ${access.analysisName} of ${document.name} is not running", Tone.Quiet, document)
             return null
         }
         val place = editor.buffer.placeOf(offset)
@@ -54,18 +54,18 @@ class ServerRename(private val editor: CodeEditor, private val document: CodeDoc
         // The server's edits are of the code as it was: the old name back here first, told to it before it is asked.
         rename.putBack()
         if (server == null) {
-            documents.tell("${rename.oldName} was not renamed: ${access.analysisName} of ${document.name} is not running", Tone.Failed)
+            documents.tell("${rename.oldName} was not renamed: ${access.analysisName} of ${document.name} is not running", Tone.Failed, document)
             return null
         }
         val revision = editor.revision
         return scope.launch {
             val changes = server.rename(file, rename.at, rename.newName)
             if (changes.why != null) {
-                documents.tell("${rename.oldName} was not renamed: ${changes.why}", Tone.Failed)
+                documents.tell("${rename.oldName} was not renamed: ${changes.why}", Tone.Failed, document)
                 return@launch
             }
             if (editor.revision != revision) {
-                documents.tell("${rename.oldName} was not renamed: ${document.name} changed meanwhile", Tone.Failed)
+                documents.tell("${rename.oldName} was not renamed: ${document.name} changed meanwhile", Tone.Failed, document)
                 return@launch
             }
             // Each open document's history as it was before its first edit, its edits then folded into one step.
@@ -97,8 +97,8 @@ class ServerRename(private val editor: CodeEditor, private val document: CodeDoc
             // One step in every file it changed, undone from any of them (docs/ux-standards.md U8).
             SharedStep.tie(rename.step, histories, loose, documents.log::info)
             val changed = (histories.map { it.document } + loose.map { it.first }).distinct().size
-            documents.tellRenamed(rename.oldName, rename.newName, changed, whole = failed.isEmpty())
-            if (failed.isNotEmpty()) documents.tell("Some of the rename of ${rename.oldName} was not done, as their files could not be changed: ${failed.joinToString()}", Tone.Warning)
+            documents.tellRenamed(rename.oldName, rename.newName, changed, document, whole = failed.isEmpty())
+            if (failed.isNotEmpty()) documents.tell("Some of the rename of ${rename.oldName} was not done, as their files could not be changed: ${failed.joinToString()}", Tone.Warning, document)
         }
     }
 

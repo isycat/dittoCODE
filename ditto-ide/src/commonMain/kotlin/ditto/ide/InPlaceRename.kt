@@ -206,7 +206,7 @@ class InPlaceRename<F : InPlaceRename.Found>(
         val uses = found ?: return null
         val newName = currentName()
         if (newName == null || newName.isEmpty() || !(newName.first().isLetter() || newName.first() == '_')) {
-            if (newName != null) documents.tell("\"$newName\" is not a ${language.name} name: ${now.oldName} was not renamed", Tone.Failed)
+            if (newName != null) documents.tell("\"$newName\" is not a ${language.name} name: ${now.oldName} was not renamed", Tone.Failed, document)
             cancel(now)
             return null
         }

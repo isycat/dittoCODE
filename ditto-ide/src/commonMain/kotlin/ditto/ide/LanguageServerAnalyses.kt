@@ -190,7 +190,7 @@ class ServerDocumentAnalysis(
                     }
                 }
                 val why = server.ended()
-                if (why != said) documents.tell("${access.analysisName} of ${document.name} is off: $why", Tone.Failed)
+                if (why != said) documents.tell("${access.analysisName} of ${document.name} is off: $why", Tone.Failed, document)
                 said = why
                 delay(access.retryMillis)
             }

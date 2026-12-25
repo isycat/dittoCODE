@@ -18,7 +18,8 @@ class DittoPartsTest {
     @Test
     fun aPartDrawsInTheStandardsFonts() {
         bundledForTests(*DittoFonts.files.map { "ditto-fonts/$it" }.toTypedArray())
-        assertNotNull(PartFonts.carried, "the program carries the parts' fonts")
+        // As the host does before its first frame, where the platform does not read them itself.
+        toolkit.ui.useDittoFonts { assertNotNull(Bundled.bytes("ditto-fonts/$it"), "the program carries $it") }
         val parts = drawn { DittoParts { ViewSwitch(VIEWS, 0, {}) } }
         assertTrue(parts.toSet().size > 2, "the switch shows")
         val system = drawn { DittoTheme(fonts = DittoFonts.System) { ViewSwitch(VIEWS, 0, {}) } }

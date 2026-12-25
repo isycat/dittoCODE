@@ -158,7 +158,7 @@ class IntentionsUi<A : Any>(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.tell("Could not work out the intentions here: ${failure.message}", Tone.Failed)
+                documents.tell("Could not work out the intentions here: ${failure.message}", Tone.Failed, document)
                 null
             } ?: return@launch
             if (editor.revision != revision || editor.primary.caret != caret || !usable) return@launch
@@ -190,7 +190,7 @@ class IntentionsUi<A : Any>(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                documents.tell("${source.text(action)} failed: ${failure.message}", Tone.Failed)
+                documents.tell("${source.text(action)} failed: ${failure.message}", Tone.Failed, document)
                 null
             } ?: return@launch
             if (editor.revision != now.revision) return@launch

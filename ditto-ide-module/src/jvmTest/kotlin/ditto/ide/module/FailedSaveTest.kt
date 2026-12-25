@@ -87,6 +87,13 @@ class FailedSaveTest {
         assertEquals(SaveOutcome.NotSaved("the file is read-only"), outcome)
         assertEquals(emptyList(), log.entries.filter { it.level == Log.Level.ERROR || it.level == Log.Level.WARNING }.map { it.message })
         assertEquals("class Bag\n", file.readText())
+        assertEquals(null, host.told(null), "nor is the person told twice")
+        // One nothing waits for shows as the window's notice, until the file is written.
+        shown { IdeCode.of(host.documentContext).documents.saveSoon(tab.document)?.await() }
+        assertEquals("Could not save Bag.kt: the file is read-only", host.told(null)?.text)
+        file.toFile().setWritable(true)
+        shown { assertEquals(SaveOutcome.Saved, tab.saveAndWait()) }
+        assertEquals(null, host.told(null))
         shown { tab.close() }
     }
 
