@@ -20,7 +20,8 @@ actual object Disk {
     actual fun environment(name: String): String? = null
     actual val pathSeparator: Char = ':'
     actual fun property(name: String): String? = null
-    actual val mac: Boolean = false
+    /** The page's keys are its system's, as its keymap reads them. */
+    actual val mac: Boolean = navigatorPlatform().startsWith("Mac")
     actual val windows: Boolean = false
     actual fun bytes(file: FilePath): ByteArray? = PageFiles.bytesNow(file)
     actual fun isFile(path: FilePath): Boolean = PageFiles.kindNow(path) == FileKind.FILE
@@ -98,3 +99,5 @@ actual object Disk {
         }
     }
 }
+
+private fun navigatorPlatform(): String = js("globalThis.navigator ? globalThis.navigator.platform : ''")

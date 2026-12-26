@@ -172,10 +172,10 @@ class CodeActionsTest {
         check("$text|", "one two three fo|ur five six") { wrapped(it); CodeActions.moveVertical(it, -1, extend = false) }
         check("one two three fo|ur five six", "one two| three four five six") { wrapped(it); CodeActions.moveVertical(it, -1, extend = false) }
         check("one t|wo three four five six", "one two three| four five six") { wrapped(it); CodeActions.moveVertical(it, 1, extend = false) }
-        // End goes to the row's end (before the space it hangs), then the line's; Home to the row's start.
-        check("|$text", "one two| three four five six") { wrapped(it); CodeActions.end(it, extend = false) }
-        check("one two| three four five six", "$text|") { wrapped(it); CodeActions.end(it, extend = false) }
-        check("one two three fo|ur five six", "one two |three four five six") { wrapped(it); CodeActions.home(it, extend = false) }
+        // End goes to the row's end (before the space it hangs), Home to the row's start, and each stays there.
+        check("|$text", "one two| three four five six") { wrapped(it); repeat(3) { _ -> CodeActions.end(it, extend = false) } }
+        check("one two three fo|ur five six", "one two |three four five six") { wrapped(it); repeat(3) { _ -> CodeActions.home(it, extend = false) } }
+        check("|$text", "[one two] three four five six") { wrapped(it); repeat(3) { _ -> CodeActions.end(it, extend = true) } }
     }
 
     @Test

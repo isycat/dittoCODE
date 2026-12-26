@@ -6,6 +6,8 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import ditto.ide.code.kotlin.KotlinFolding
 import org.junit.jupiter.api.Test
+import toolkit.appshell.keys.KeyChord
+import toolkit.appshell.keys.KeyCodes
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -37,6 +39,25 @@ class CodeKeyCommandsTest {
         assertEquals(chords.size, chords.toSet().size, "no two commands share a default key")
         assertEquals(CodeKeyCommands.ALL.size, CodeKeyCommands.ALL.map { it.id }.toSet().size, "ids are unique")
         assertEquals(6, CodeKeyCommands.ALL.map { it.family }.toSet().size, "six families")
+    }
+
+    /** On a Mac, Cmd or Control with Left and Right is the line's start and end, Option with them a word. */
+    @Test
+    fun aMacsLineAndWordKeys() {
+        fun id(chord: KeyChord) = CodeKeyCommands.of(chord, mac = true)?.id
+        for (shift in listOf(false, true)) {
+            val select = if (shift) "select-" else ""
+            val word = if (shift) "select-word" else "caret-word"
+            for (chord in listOf(KeyChord(KeyCodes.RIGHT, control = true, shift = shift), KeyChord(KeyCodes.RIGHT, shift = shift, macControl = true), KeyChord(KeyCodes.END, shift = shift))) {
+                assertEquals("${select}line-end", id(chord), chord.text(mac = true))
+            }
+            for (chord in listOf(KeyChord(KeyCodes.LEFT, control = true, shift = shift), KeyChord(KeyCodes.LEFT, shift = shift, macControl = true), KeyChord(KeyCodes.HOME, shift = shift))) {
+                assertEquals("${select}line-start", id(chord), chord.text(mac = true))
+            }
+            assertEquals("$word-right", id(KeyChord(KeyCodes.RIGHT, alt = true, shift = shift)))
+            assertEquals("$word-left", id(KeyChord(KeyCodes.LEFT, alt = true, shift = shift)))
+        }
+        assertEquals("caret-word-right", CodeKeyCommands.of(KeyChord(KeyCodes.RIGHT, control = true), mac = false)?.id)
     }
 
     @Test

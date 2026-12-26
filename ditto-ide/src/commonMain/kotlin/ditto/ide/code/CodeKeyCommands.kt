@@ -1,12 +1,14 @@
 package ditto.ide.code
 
+import ditto.ide.Disk
 import toolkit.appshell.keys.KeyChord
 import toolkit.appshell.keys.KeyCodes
 import toolkit.text.SourceText
 
 /**
  * One of a code editor's commands: what the keys page calls it ([title], [explains], [family]), the keys it has until
- * the person chooses others ([chords], as VS Code and JetBrains IDEs bind them where they agree), and what it does in
+ * the person chooses others ([chords], as VS Code and JetBrains IDEs bind them where they agree; [macChords] on macOS
+ * where those differ), and what it does in
  * an editor shown in a view. [run] says whether it did anything; where [applies] says it would not, its keys go on to
  * what is round the editor. [writes] commands change the text, and do nothing in a read-only editor. [extends] ones
  * select, and carry IntelliJ's caret cloning on after them.
@@ -20,8 +22,12 @@ class CodeKeyCommand internal constructor(
     val writes: Boolean = false,
     internal val extends: Boolean = false,
     internal val applies: (CodeEditor) -> Boolean = { true },
+    val macChords: List<KeyChord>? = null,
     internal val run: (CodeEditor, KeyView?) -> Boolean,
 ) {
+    /** Its default keys on the system asked about ([mac]: macOS). */
+    fun chordsFor(mac: Boolean): List<KeyChord> = macChords?.takeIf { mac } ?: chords
+
     /** Whether it can run in [editor] now: it applies, and it does not write to a read-only editor. */
     fun canRun(editor: CodeEditor): Boolean = CodeKeys.applies(editor, this)
 
@@ -40,6 +46,10 @@ object CodeKeyCommands {
     private fun ctrl(code: Int, shift: Boolean = false, alt: Boolean = false) = KeyChord(code, control = true, shift = shift, alt = alt)
     private fun shift(code: Int) = KeyChord(code, shift = true)
     private fun alt(code: Int, shift: Boolean = false) = KeyChord(code, alt = true, shift = shift)
+
+    /** A Mac's keys for a line's edge: [edge] (Home, End), and Cmd or Control with [arrow]. */
+    private fun macLineEdge(edge: Int, arrow: Int, shift: Boolean = false) =
+        listOf(KeyChord(edge, shift = shift), ctrl(arrow, shift = shift), KeyChord(arrow, shift = shift, macControl = true))
 
     private const val MOVE: SourceText = "Move and select"
     private const val CARETS: SourceText = "Carets"
@@ -70,18 +80,18 @@ object CodeKeyCommands {
         CodeKeyCommand("caret-right", "Caret right", "Moves the carets a character right", MOVE, listOf(key(KeyCodes.RIGHT))) { e, _ ->
             CodeActions.moveHorizontal(e, right = true, word = false, extend = false); true
         },
-        CodeKeyCommand("caret-word-left", "Caret to the word before", "Moves the carets to the start of the word before", MOVE, listOf(ctrl(KeyCodes.LEFT))) { e, _ ->
+        CodeKeyCommand("caret-word-left", "Caret to the word before", "Moves the carets to the start of the word before", MOVE, listOf(ctrl(KeyCodes.LEFT)), macChords = listOf(alt(KeyCodes.LEFT))) { e, _ ->
             CodeActions.moveHorizontal(e, right = false, word = true, extend = false); true
         },
-        CodeKeyCommand("caret-word-right", "Caret to the word after", "Moves the carets to the end of the word after", MOVE, listOf(ctrl(KeyCodes.RIGHT))) { e, _ ->
+        CodeKeyCommand("caret-word-right", "Caret to the word after", "Moves the carets to the end of the word after", MOVE, listOf(ctrl(KeyCodes.RIGHT)), macChords = listOf(alt(KeyCodes.RIGHT))) { e, _ ->
             CodeActions.moveHorizontal(e, right = true, word = true, extend = false); true
         },
         CodeKeyCommand("caret-up", "Caret up", "Moves the carets a row up", MOVE, listOf(key(KeyCodes.UP))) { e, _ -> CodeActions.moveVertical(e, -1, extend = false); true },
         CodeKeyCommand("caret-down", "Caret down", "Moves the carets a row down", MOVE, listOf(key(KeyCodes.DOWN))) { e, _ -> CodeActions.moveVertical(e, 1, extend = false); true },
-        CodeKeyCommand("line-start", "Line start", "Moves the carets to the line's first character, then to its start", MOVE, listOf(key(KeyCodes.HOME))) { e, _ ->
+        CodeKeyCommand("line-start", "Line start", "Moves the carets to the line's first character, then to its start", MOVE, listOf(key(KeyCodes.HOME)), macChords = macLineEdge(KeyCodes.HOME, KeyCodes.LEFT)) { e, _ ->
             CodeActions.home(e, extend = false); true
         },
-        CodeKeyCommand("line-end", "Line end", "Moves the carets to the line's end", MOVE, listOf(key(KeyCodes.END))) { e, _ -> CodeActions.end(e, extend = false); true },
+        CodeKeyCommand("line-end", "Line end", "Moves the carets to the line's end", MOVE, listOf(key(KeyCodes.END)), macChords = macLineEdge(KeyCodes.END, KeyCodes.RIGHT)) { e, _ -> CodeActions.end(e, extend = false); true },
         CodeKeyCommand("page-up", "Page up", "Moves the carets and the view a view's height up", MOVE, listOf(key(KeyCodes.PAGE_UP))) { e, v -> page(e, v, down = false, extend = false) },
         CodeKeyCommand("page-down", "Page down", "Moves the carets and the view a view's height down", MOVE, listOf(key(KeyCodes.PAGE_DOWN))) { e, v ->
             page(e, v, down = true, extend = false)
@@ -98,10 +108,10 @@ object CodeKeyCommands {
         CodeKeyCommand("select-right", "Select right", "Selects a character more to the right, a column in column selection mode", MOVE, listOf(shift(KeyCodes.RIGHT)), extends = true) { e, _ ->
             select(e, 0, 1) { CodeActions.moveHorizontal(e, right = true, word = false, extend = true) }; true
         },
-        CodeKeyCommand("select-word-left", "Select to the word before", "Selects to the start of the word before", MOVE, listOf(ctrl(KeyCodes.LEFT, shift = true))) { e, _ ->
+        CodeKeyCommand("select-word-left", "Select to the word before", "Selects to the start of the word before", MOVE, listOf(ctrl(KeyCodes.LEFT, shift = true)), macChords = listOf(alt(KeyCodes.LEFT, shift = true))) { e, _ ->
             CodeActions.moveHorizontal(e, right = false, word = true, extend = true); true
         },
-        CodeKeyCommand("select-word-right", "Select to the word after", "Selects to the end of the word after", MOVE, listOf(ctrl(KeyCodes.RIGHT, shift = true))) { e, _ ->
+        CodeKeyCommand("select-word-right", "Select to the word after", "Selects to the end of the word after", MOVE, listOf(ctrl(KeyCodes.RIGHT, shift = true)), macChords = listOf(alt(KeyCodes.RIGHT, shift = true))) { e, _ ->
             CodeActions.moveHorizontal(e, right = true, word = true, extend = true); true
         },
         CodeKeyCommand("select-up", "Select up", "Selects a row more upwards, a row of the rectangle in column selection mode", MOVE, listOf(shift(KeyCodes.UP)), extends = true) { e, _ ->
@@ -110,10 +120,10 @@ object CodeKeyCommands {
         CodeKeyCommand("select-down", "Select down", "Selects a row more downwards, a row of the rectangle in column selection mode", MOVE, listOf(shift(KeyCodes.DOWN)), extends = true) { e, _ ->
             select(e, 1, 0) { CodeActions.moveVertical(e, 1, extend = true) }; true
         },
-        CodeKeyCommand("select-line-start", "Select to the line start", "Selects to the line's first character, then to its start", MOVE, listOf(shift(KeyCodes.HOME)), extends = true) { e, _ ->
+        CodeKeyCommand("select-line-start", "Select to the line start", "Selects to the line's first character, then to its start", MOVE, listOf(shift(KeyCodes.HOME)), macChords = macLineEdge(KeyCodes.HOME, KeyCodes.LEFT, shift = true), extends = true) { e, _ ->
             CodeActions.home(e, extend = true); true
         },
-        CodeKeyCommand("select-line-end", "Select to the line end", "Selects to the line's end", MOVE, listOf(shift(KeyCodes.END)), extends = true) { e, _ -> CodeActions.end(e, extend = true); true },
+        CodeKeyCommand("select-line-end", "Select to the line end", "Selects to the line's end", MOVE, listOf(shift(KeyCodes.END)), macChords = macLineEdge(KeyCodes.END, KeyCodes.RIGHT, shift = true), extends = true) { e, _ -> CodeActions.end(e, extend = true); true },
         CodeKeyCommand("select-page-up", "Select a page up", "Selects a view's height upwards", MOVE, listOf(shift(KeyCodes.PAGE_UP)), extends = true) { e, v -> page(e, v, down = false, extend = true) },
         CodeKeyCommand("select-page-down", "Select a page down", "Selects a view's height downwards", MOVE, listOf(shift(KeyCodes.PAGE_DOWN)), extends = true) { e, v ->
             page(e, v, down = true, extend = true)
@@ -225,7 +235,11 @@ object CodeKeyCommands {
     )
 
     private val byId = ALL.associateBy { it.id }
-    private val byChord: Map<KeyChord, CodeKeyCommand> = buildMap { for (command in ALL) for (chord in command.chords) check(put(chord, command) == null) { "two code commands on $chord" } }
+    private fun byChord(mac: Boolean): Map<KeyChord, CodeKeyCommand> =
+        buildMap { for (command in ALL) for (chord in command.chordsFor(mac)) check(put(chord, command) == null) { "two code commands on $chord" } }
+
+    private val byChordElsewhere by lazy { byChord(mac = false) }
+    private val byChordOnMac by lazy { byChord(mac = true) }
 
     /** The command [id] names. */
     operator fun get(id: String): CodeKeyCommand = byId[id] ?: error("no code command $id")
@@ -233,6 +247,6 @@ object CodeKeyCommands {
     /** The command [id], null where none is. */
     fun find(id: String): CodeKeyCommand? = byId[id]
 
-    /** The command whose default is [chord], or null. */
-    fun of(chord: KeyChord): CodeKeyCommand? = byChord[chord]
+    /** The command whose default is [chord] on the system asked about ([mac]: macOS), or null. */
+    fun of(chord: KeyChord, mac: Boolean = Disk.mac): CodeKeyCommand? = (if (mac) byChordOnMac else byChordElsewhere)[chord]
 }

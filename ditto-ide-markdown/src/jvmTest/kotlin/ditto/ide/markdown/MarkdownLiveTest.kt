@@ -1067,6 +1067,40 @@ class MarkdownLiveTest {
         }
     }
 
+    /** End and Home go to the drawn row's edge and stay, however often pressed (CODE-70). */
+    @Test
+    fun endAndHomeStayOnTheirRowHoweverOftenPressed() {
+        val words = "several plain words that wrap ".repeat(8).trim()
+        val unbroken = "abcdefghij".repeat(30)
+        val emoji = "\uD83D\uDE00".repeat(80)
+        for (text in listOf(words, "- $words", "> $words", "**$words**", unbroken, emoji, "```\none\ntwo\n```\n", "one  \ntwo")) {
+            val start = if (text.startsWith("```")) 4 else 3
+            val (editor, scene) = live(text, start, width = 400, height = 400)
+            scene.use {
+                val view = editor.rows as LiveState
+                for ((key, what) in listOf(java.awt.event.KeyEvent.VK_END to "End", java.awt.event.KeyEvent.VK_HOME to "Home")) {
+                    editor.selectOne(editor.buffer.placeOf(start))
+                    scene.frames(3)
+                    val row = view.caretRect(editor.primary.caret).top
+                    scene.key(key)
+                    scene.frames(2)
+                    // Home on a list item's first row goes on once more, on that row, to its marker.
+                    if (key == java.awt.event.KeyEvent.VK_HOME && text.startsWith("- ")) {
+                        scene.key(key)
+                        scene.frames(2)
+                    }
+                    val first = editor.primary.caret
+                    assertEquals(row, view.caretRect(first).top, "$what keeps to its row in '${text.take(20)}'")
+                    repeat(3) {
+                        scene.key(key)
+                        scene.frames(2)
+                        assertEquals(first, editor.primary.caret, "$what again stays in '${text.take(20)}'")
+                    }
+                }
+            }
+        }
+    }
+
     /** CODE-7: an item that starts with a quote, a list or code: Left goes on into the marker before it, and nothing moves. */
     @Test
     fun leftReachesTheMarkerOfAnItemThatStartsWithAnotherBlock() {

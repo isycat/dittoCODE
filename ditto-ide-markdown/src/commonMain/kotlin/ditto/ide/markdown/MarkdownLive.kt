@@ -1525,7 +1525,17 @@ internal class LiveState(
         buffer.offsetOf(place).let { offset -> tables.hiding(offset)?.endAt(offset) }?.let { return buffer.placeOf(it) }
         val (leaf, display) = locate(buffer, place) ?: return LineRows(buffer).end(buffer, place)
         val line = leaf.hits.lineOf(display)
-        return buffer.placeOf(leaf.toSource(leaf.hits.ends.getOrElse(line) { leaf.length }))
+        var end = leaf.hits.ends.getOrElse(line) { leaf.length }
+        // A row ends where the next begins, past the space or break between them, and a caret there stands on the
+        // next row: the row's own end is the character before, so that End stays on its row however often it is pressed.
+        val next = if (line + 1 < leaf.hits.lineCount) leaf.hits.starts[line + 1] else null
+        if (next != null && end >= next) {
+            end = next - 1
+        }
+        val to = buffer.placeOf(leaf.toSource(end))
+        // Never between the two halves of one character.
+        val halved = buffer.line(to.line).getOrNull(to.column)?.isLowSurrogate() == true
+        return if (halved) Place(to.line, to.column - 1) else to
     }
 
     override fun horizontal(buffer: TextBuffer, place: Place, right: Boolean, word: Boolean): Place? {
