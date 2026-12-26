@@ -3,6 +3,7 @@ package ditto.ide
 import ditto.ide.code.CodeEditor
 import toolkit.appshell.keys.KeyChord
 import toolkit.appshell.keys.KeyCodes
+import toolkit.appshell.keys.KeyHold
 import toolkit.text.SourceText
 
 /**
@@ -18,10 +19,21 @@ class DocumentCommand internal constructor(
     val writes: Boolean,
     /** Its keys on macOS where they are not [chords] with Cmd for Ctrl: completion's Control+Space, as Cmd+Space is Spotlight's. */
     val macChords: List<toolkit.appshell.keys.KeyChord>? = null,
+    /** What it does as a modifier key it is bound to alone goes down and is let go of; null where it runs as that is let go of. */
+    private val hold: ((CodeCommands) -> KeyHold?)? = null,
     private val action: (CodeCommands) -> ((CodeDocument) -> Unit)?,
 ) {
     /** Whether it can run on [document] now: its language has it, and it does not write to a read-only document. */
     fun canRun(document: CodeDocument): Boolean = action(document.commands) != null && !(writes && document.readOnly)
+
+    /** [hold] in [document], whose commands are asked for as the key goes down: they come and go with its view. */
+    fun holdIn(document: CodeDocument): KeyHold? = hold?.let { hold ->
+        var begun: KeyHold? = null
+        KeyHold(
+            pressed = { begun = hold(document.commands).also { it?.pressed?.invoke() } },
+            cancelled = { begun?.cancelled?.invoke(); begun = null },
+        ) { begun?.released?.invoke(); begun = null }
+    }
 
     /** Runs it on [document], at its caret, where it can. */
     fun run(document: CodeDocument) {
@@ -88,7 +100,7 @@ object DocumentCommands {
         ) { c -> c.findInFiles?.let { find -> { _: CodeDocument -> find() } } },
         DocumentCommand(
             CodeEditor.INSPECT, "Inspect", "Shows the type, declaration and documentation of the code at the caret: tapped, until Esc; held, while the key is down",
-            listOf(KeyChord(KeyCodes.F1, shift = true)), writes = false,
+            listOf(KeyChord.alone(KeyCodes.ALT)), writes = false, hold = { it.inspectHold },
         ) { c -> c.inspect?.let { inspect -> { _: CodeDocument -> inspect() } } },
         DocumentCommand(
             CodeEditor.GO_TO_SYMBOL, "Go to symbol", "Lists the project's declarations whose names match what is typed, and opens the chosen one",

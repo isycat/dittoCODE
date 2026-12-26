@@ -27,6 +27,9 @@ import toolkit.files.filePath
 class SvgFileTest {
     private val theme = Themes.DITTO_DARK
 
+    private fun drawSvg(text: String, directory: String?, width: Float, height: Float, density: Float) =
+        kotlinx.coroutines.runBlocking { ditto.ide.svg.drawSvg(text, directory, width, height, density) }
+
     private fun svg(fill: String, size: Int = 100) =
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$size\" height=\"$size\">\n  <rect width=\"$size\" height=\"$size\" fill=\"$fill\"/>\n</svg>\n"
 

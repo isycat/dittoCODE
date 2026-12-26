@@ -17,7 +17,10 @@ interface KotlinSymbolsService {
     /** Starts reading [root]'s Kotlin files that are new or changed, where it is not being read already. */
     suspend fun read(root: String)
 
-    /** Waits until more of [root] has been read than [seen] counts; the count then. */
+    /**
+     * Waits until more of [root] has been read than [seen] counts; the count then. In a page, whose one thread there reads
+     * only while it is asked, it reads on for a moment, and answers [seen] once all is read.
+     */
     suspend fun next(root: String, seen: Long): Long
 
     /** The declarations read of [root] whose names [pattern] matches (SymbolMatch). */

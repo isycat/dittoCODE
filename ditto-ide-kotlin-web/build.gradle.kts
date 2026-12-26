@@ -22,10 +22,22 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     compileOnly("org.graalvm.sdk:nativeimage:25.0.4")
     compileOnly("org.graalvm.sdk:webimage-preview:25.0.4")
+    compileOnly(libs.kotlin.compiler)
     wasmStdlib("org.jetbrains.kotlin:kotlin-stdlib-wasm-js:${libs.versions.embedded.kotlin.get()}@klib")
 }
 
+/** ktlint's jars as the running desktop links them, class by class, to the Kotlin compiler (KtlintLinks): an image loads no class as it runs. */
+val linkKtlint by tasks.registering(JavaExec::class) {
+    val ktlint: FileCollection = configurations.runtimeClasspath.get().filter { it.name.startsWith("ktlint-") }
+    val linked = layout.buildDirectory.file("ktlint/ktlint-linked.jar")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = "ditto.ide.web.LinkKtlint"
+    outputs.file(linked)
+    argumentProviders.add { listOf(linked.get().asFile.path) + ktlint.map { it.path } }
+}
+
 tasks.webImage {
+    classpath = files(tasks.jar, configurations["imageClasspath"].filter { !it.name.startsWith("ktlint-") }, linkKtlint)
     mainClass = "ditto.ide.web.Page"
     imageName = "kotlin"
     inputs.files(wasmStdlib).withPropertyName("wasmStdlib").withPathSensitivity(PathSensitivity.NONE)

@@ -164,9 +164,10 @@ class SchemaRegistry(private val defaultDialect: Dialect = Dialect.DRAFT7, priva
     private fun resource(uri: SchemaUri): Resource? {
         val bare = uri.withoutFragment()
         resources[bare]?.let { return it }
-        if (!tried.add(bare)) return null
-        val loaded = load(bare) ?: return null
-        add(bare, loaded)
+        if (bare in tried) return null
+        val loaded = load(bare)
+        tried += bare
+        add(bare, loaded ?: return null)
         return resources[bare]
     }
 

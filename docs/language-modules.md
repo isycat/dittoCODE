@@ -125,7 +125,8 @@ language module reads it through the extension.
 `ditto-ide-svg` (IDE-146): an SVG is text, in Source, Split or Preview. Its picture is drawn by resvg, in the native IDE
 library (`ditto-ide-native`, `svg.rs`), at the size it is shown and the screen's own pixels, with style sheets, text in the
 system's fonts, markers, masks and filters. Skia's own SVG reader, which Skiko carries, draws no text and reads no style
-sheet. The browser build has no such library, so it shows the source alone.
+sheet. In a page the browser draws it, which has the system's fonts and draws all of these itself; an SVG drawn so runs no
+script, and the files it names are read beside it and put in it first.
 
 ## Mermaid
 

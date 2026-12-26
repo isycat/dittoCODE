@@ -85,6 +85,8 @@ kotlin {
         wasmJsMain.dependencies {
             implementation(libs.toolkit.widgets)
             implementation(libs.kotlinx.coroutines.core)
+            // Rust's folding and TOML's formatter, which the page starts from the module beside it.
+            implementation(project(":ditto-ide-native"))
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -253,6 +255,9 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.js.ir.DefaultIncrementalSyncT
     if (name.startsWith("wasmJs") && "Executable" in name) from.from(webImports)
 }
 
+// The native IDE library as the page runs it, beside the editor's files.
+val pageLibrary: FileCollection = files(project(":ditto-ide-native").layout.buildDirectory.dir("page")) { builtBy(":ditto-ide-native:pageLibrary") }
+
 /**
  * What the page reads as it starts, in one file it fetches once: the editor's files (ditto/ide: grammars, themes, fonts,
  * icons, keys), its own and each language module's, as the native program reads them from beside itself; the spell
@@ -265,6 +270,7 @@ val webFiles by tasks.registering(Tar::class) {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     from(ideFiles) { into("ditto/ide") }
+    from(pageLibrary) { into("ditto/ide/library") }
     from(rootProject.file("ditto-ide-app/src/main/resources/ditto/ide/app")) {
         include("dittocode.png", "dittocode-mark.png")
         into("icons")

@@ -369,6 +369,3 @@ internal expect fun Modifier.codeTextInput(
     focusedRectInRoot: () -> Rect?,
     fieldRectInRoot: () -> Rect?,
 ): Modifier
-
-/** Pastes from the platform clipboard into [editor], supporting async browser clipboard read on Web. */
-internal expect fun pasteFromPlatformClipboard(editor: CodeEditor, onDone: () -> Unit = {})

@@ -1,0 +1,14 @@
+{
+  "reflection": [
+    {"type": "com.pinterest.ktlint.rule.engine.core.api.LoggerFactory", "methods": [{"name": "<init>", "parameterTypes": []}]},
+    {"type": "org.jetbrains.kotlin.com.intellij.openapi.vfs.PersistentFSConstants", "fields": [{"name": "ourMaxIntellisenseFileSize"}]},
+    {"type": "org.jetbrains.kotlin.com.intellij.psi.LanguageSubstitutors", "methods": [{"name": "<init>", "parameterTypes": []}]},
+    {"type": "org.jetbrains.kotlin.com.intellij.psi.SingleRootFileViewProvider"},
+    {"type": "org.jetbrains.kotlin.com.intellij.psi.impl.java.stubs.JavaStubElementTypePsiElementMappingRegistry", "methods": [{"name": "<init>", "parameterTypes": []}]},
+    {"type": "org.jetbrains.kotlin.com.intellij.psi.impl.source.tree.CompositeElement"},
+    {"type": "org.jetbrains.kotlin.kdoc.psi.impl.KDocLink", "methods": [{"name": "<init>", "parameterTypes": ["org.jetbrains.kotlin.com.intellij.lang.ASTNode"]}]},
+    {"type": "org.jetbrains.kotlin.kdoc.psi.impl.KDocName", "methods": [{"name": "<init>", "parameterTypes": ["org.jetbrains.kotlin.com.intellij.lang.ASTNode"]}]},
+    {"type": "org.jetbrains.kotlin.kdoc.psi.impl.KDocSection", "methods": [{"name": "<init>", "parameterTypes": ["org.jetbrains.kotlin.com.intellij.lang.ASTNode"]}]},
+    {"type": "org.jetbrains.kotlin.kdoc.psi.impl.KDocTag", "methods": [{"name": "<init>", "parameterTypes": ["org.jetbrains.kotlin.com.intellij.lang.ASTNode"]}]}
+  ]
+}

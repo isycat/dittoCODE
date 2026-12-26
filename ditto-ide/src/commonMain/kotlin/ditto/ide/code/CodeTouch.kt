@@ -279,7 +279,8 @@ internal fun TouchActionBar(state: CodeViewState) {
                 }
                 if (canEdit) {
                     action("Paste".loc) {
-                        pasteFromPlatformClipboard(editor) {
+                        editor.clipboard.read {
+                            CodeActions.paste(editor)
                             state.dismissTouchMenu()
                         }
                     }

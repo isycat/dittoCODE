@@ -2,9 +2,15 @@ package ditto.ide.web
 
 import com.isycat.editormodule.services.MessageReader
 import com.isycat.editormodule.services.MessageWriter
+import ditto.ide.code.LanguageFoldingCodec
+import ditto.ide.code.LanguageFormatsCodec
 import ditto.ide.code.kotlin.JvmKotlinAnalyses
 import ditto.ide.code.kotlin.KotlinAnalysesCodec
 import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.kotlin.KotlinFormat
+import ditto.ide.code.kotlin.KotlinSymbolsCodec
+import ditto.ide.code.kotlin.KtlintLinks
+import ditto.ide.code.kotlin.PageKotlin
 import ditto.ide.gradle.GradleBuilds
 import ditto.ide.gradle.GradleModel
 import java.nio.file.Files
@@ -19,13 +25,11 @@ import kotlin.io.path.writeBytes
 
 /**
  * The Kotlin analysis in a page's worker, which asks it as [KotlinAnalysesCodec] says (ditto-ide's KotlinAnalyses.wasmJs.kt):
- * a call at a time, each run to its end. The page's Kotlin files are given to it first ([FILES]): it has a file system of
+ * and for Kotlin's folding, formatter and symbols, as [PageKotlin] numbers the calls: one at a time, each run to its end.
+ * The page's Kotlin files are given to it first ([PageKotlin.FILES]): it has a file system of
  * its own, in memory. Code is analysed for a page, over Kotlin's standard library there; no Gradle runs, and there is no JDK.
  */
 object WebAnalysis {
-    /** The files that changed: how many, and of each its path, whether it is there, and then when it changed and its bytes. */
-    private const val FILES = -1
-
     private val analyses by lazy(::JvmKotlinAnalyses)
 
     /** [library]: the standard library's directory. Before any call. */
@@ -33,6 +37,7 @@ object WebAnalysis {
         // As the program's launcher names it.
         System.setProperty("toolkit.product", "dittocode")
         GradleBuilds.reads = false
+        KtlintLinks.made = true
         KotlinColouring.classpath = { listOf(library) }
         KotlinColouring.platform = GradleModel.Platform(GradleModel.Platform.WASM, "js")
     }
@@ -42,7 +47,14 @@ object WebAnalysis {
         val reply = MessageWriter()
         return try {
             reply.boolean(true)
-            if (method == FILES) files(MessageReader(request)) else run { KotlinAnalysesCodec.dispatch(analyses, method, MessageReader(request), reply) }
+            val asked = MessageReader(request)
+            when {
+                method == PageKotlin.FILES -> files(asked)
+                method >= PageKotlin.SYMBOLS -> run { KotlinSymbolsCodec.dispatch(WebSymbols, method - PageKotlin.SYMBOLS, asked, reply) }
+                method >= PageKotlin.FORMATS -> run { LanguageFormatsCodec.dispatch(WebFormats, method - PageKotlin.FORMATS, asked, reply) }
+                method >= PageKotlin.FOLDING -> run { LanguageFoldingCodec.dispatch(WebFolding, method - PageKotlin.FOLDING, asked, reply) }
+                else -> run { KotlinAnalysesCodec.dispatch(analyses, method, asked, reply) }
+            }
             reply.toBytes()
         } catch (failure: Throwable) {
             failure.printStackTrace()
@@ -64,5 +76,6 @@ object WebAnalysis {
             file.createParentDirectories().writeBytes(changed.bytes())
             Files.setLastModifiedTime(file, FileTime.fromMillis(modified))
         } else file.deleteIfExists()
+        if (file.fileName.toString() == ".editorconfig") KotlinFormat.reloadEditorConfig(file)
     }
 }

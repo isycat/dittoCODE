@@ -10,12 +10,20 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.svg.SVGDOM
 import org.jetbrains.skia.svg.SVGLengthUnit
 import toolkit.files.FilePath
+import toolkit.files.FileStore
 import toolkit.files.Preferences
+import toolkit.ui.spell.ProjectWords
+import toolkit.ui.spell.SpellChecking
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /** In-memory store for bundled fonts/themes/icons pre-fetched in the browser before mounting the code editor. */
 object WasmBundled {
@@ -61,13 +69,53 @@ internal actual object LanguageServices {
     actual fun isLibrarySource(file: FilePath): Boolean = false
     actual fun editorConfigSaved(file: FilePath) = Unit
     actual fun dialectName(fileName: String): String? = null
-    actual fun learnProjectWords(root: FilePath) = Unit
-    actual fun symbolsOf(root: FilePath): SymbolSource? = null
+    actual fun learnProjectWords(root: FilePath) {
+        if (!learnt.add(root)) return
+        CoroutineScope(Dispatchers.Default).launch { SpellChecking.addProjectWords(ProjectWords.of(root, files = Unhurried())) }
+    }
+    /** The projects whose words were read in this visit. */
+    private val learnt = HashSet<FilePath>()
+
+    actual fun symbolsOf(root: FilePath): SymbolSource? = ProjectSymbols.of(root)
     actual fun documentsOpened() = Unit
     actual fun documentsClosed() = Unit
 }
 
-internal actual fun openOutside(link: String): Boolean = false
+/** The page's files for work that reads many: between reads it lets the page, whose one thread it runs on, draw and take keys. */
+private class Unhurried : FileStore by PageFiles {
+    private var since = TimeSource.Monotonic.markNow()
+
+    override suspend fun read(file: FilePath): ByteArray {
+        if (since.elapsedNow() > MOMENT) {
+            delay(1)
+            since = TimeSource.Monotonic.markNow()
+        }
+        return PageFiles.read(file)
+    }
+
+    private companion object {
+        val MOMENT = 4.milliseconds
+    }
+}
+
+internal actual fun openOutside(link: String): Boolean = openInBrowser(link)
+
+/** Opens [link] in a tab of its own, which can't reach back into this page; a mail address, in the person's mail program. */
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+private fun openInBrowser(link: String): Boolean = js(
+    """{
+        if (/^mailto:/i.test(link)) {
+            const mail = document.createElement('a');
+            mail.href = link;
+            mail.click();
+            return true;
+        }
+        const tab = window.open(link, '_blank');
+        if (!tab) return false;
+        tab.opener = null;
+        return true;
+    }""",
+)
 
 actual suspend fun <T> interruptible(block: () -> T): T = block()
 
@@ -95,7 +143,7 @@ actual class WeakKeyMap<K : Any, V : Any> actual constructor() {
 
 @Composable
 internal actual fun rememberThemeFileOpener(): suspend (title: String, patterns: List<String>, description: String) -> FilePath? =
-    { _, _, _ -> null }
+    { _, patterns, _ -> chosenFile(patterns) }
 
 internal actual fun svgPainter(bytes: ByteArray, density: Density): Painter =
     WasmSvgPainter(SVGDOM(Data.makeFromBytes(bytes)), density)
