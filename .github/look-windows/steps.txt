@@ -1,8 +1,9 @@
-click 700 76
+click 400 72
 key ^,
 key {ESC}
 shot a-notice-pressed-prefs-escaped
 click 806 76
+click 612 76
 key ^ 
 key o
 key a
@@ -45,4 +46,8 @@ key s
 shot g-feedback
 key {ESC}
 shot h-feedback-cancelled
+key ^z
+key ^z
+shot i-undone
 close
+shot j-closed
