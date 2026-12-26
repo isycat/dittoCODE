@@ -58,8 +58,13 @@ internal actual object AnalysisServices {
         val now = HashMap<FilePath, ByteArray>()
         fun look(directory: FilePath) {
             for (entry in PageFiles.entriesNow(directory)) when {
-                entry.kind != FileKind.DIRECTORY -> if (isRead(entry.path.name)) PageFiles.bytesNow(entry.path)?.let { now[entry.path] = it }
-                entry.path.name != "build" && !entry.path.name.startsWith('.') -> look(entry.path)
+                entry.kind != FileKind.DIRECTORY -> when {
+                    isRead(entry.path.name) -> PageFiles.bytesNow(entry.path)?.let { now[entry.path] = it }
+                    // Only that it is there: its class' name is known by it.
+                    entry.path.name.endsWith(".java") -> now[entry.path] = NOTHING
+                }
+                // What a build makes, but a package may be called so.
+                (entry.path.name != "build" || "/src/" in entry.path.text) && !entry.path.name.startsWith('.') -> look(entry.path)
             }
         }
         look(FilePath.of("/"))
@@ -70,8 +75,9 @@ internal actual object AnalysisServices {
         return changed + gone
     }
 
-    /** Whether the analysis reads files named [name]: Kotlin, what says where a Gradle build begins, and how to format. */
-    private fun isRead(name: String) = name.endsWith(".kt") || name.endsWith(".kts") || name == "settings.gradle" || name == ".editorconfig"
+    /** Whether the analysis reads files named [name]: Kotlin, what a Gradle build is read from (GradleText), and how to format. */
+    private fun isRead(name: String) = name.endsWith(".kt") || name.endsWith(".kts") || name.endsWith(".gradle") || name.endsWith(".versions.toml") || name == ".editorconfig"
+    private val NOTHING = ByteArray(0)
 
     private fun ByteArray.asString(): String = CharArray(size) { (this[it].toInt() and 0xff).toChar() }.concatToString()
     private fun String.asBytes(): ByteArray = ByteArray(length) { this[it].code.toByte() }

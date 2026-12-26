@@ -36,14 +36,26 @@ val linkKtlint by tasks.registering(JavaExec::class) {
     argumentProviders.add { listOf(linked.get().asFile.path) + ktlint.map { it.path } }
 }
 
+/** The names a page's standard library has not and Java's has (JavaNames), a line each. */
+val javaNames by tasks.registering(JavaExec::class) {
+    val stdlib: FileCollection = configurations.runtimeClasspath.get().filter { it.name.startsWith("kotlin-stdlib-2") }
+    val names = layout.buildDirectory.file("java-names.txt")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = "ditto.ide.web.JavaNames"
+    outputs.file(names)
+    argumentProviders.add { listOf(stdlib.singleFile.path, names.get().asFile.path) }
+}
+
 tasks.webImage {
     classpath = files(tasks.jar, configurations["imageClasspath"].filter { !it.name.startsWith("ktlint-") }, linkKtlint)
     mainClass = "ditto.ide.web.Page"
     imageName = "kotlin"
     inputs.files(wasmStdlib).withPropertyName("wasmStdlib").withPathSensitivity(PathSensitivity.NONE)
     val klib: FileCollection = wasmStdlib
-    // Page holds the standard library, read as the image is built.
-    arguments.addAll(provider { listOf("-Dstdlib=${klib.singleFile}", "--initialize-at-build-time=ditto.ide.web.Page") })
+    inputs.files(javaNames).withPropertyName("javaNames").withPathSensitivity(PathSensitivity.NONE)
+    val names: FileCollection = files(javaNames)
+    // Page holds the standard library and the names of Java's, read as the image is built.
+    arguments.addAll(provider { listOf("-Dstdlib=${klib.singleFile}", "-DjavaNames=${names.singleFile}", "--initialize-at-build-time=ditto.ide.web.Page") })
 }
 
 /** What the page loads, in build/page: browser.js, which starts worker.js and in it the analysis. */

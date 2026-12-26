@@ -3,9 +3,11 @@ package ditto.ide.web
 import ditto.ide.AnalysisFiles
 import ditto.ide.AnalysisFilesCodec
 import ditto.ide.code.kotlin.KotlinColouring
+import ditto.ide.code.kotlin.KotlinUnread
 import ditto.ide.code.kotlin.KtlintLinks
 import ditto.ide.gradle.GradleBuilds
 import ditto.ide.gradle.GradleModel
+import ditto.ide.gradle.GradleText
 import ditto.ide.library.AnalysisAnswers
 import java.nio.file.Files
 import java.nio.file.Path
@@ -20,14 +22,16 @@ import kotlin.io.path.writeBytes
 /**
  * The analysis in a page's worker, which answers what the desktop's does ([AnalysisAnswers]): one call at a time, each run to
  * its end. The page tells it its files first ([AnalysisFiles]): it has a file system of its own, in memory. Code is analysed
- * for a page, over Kotlin's standard library there; no Gradle runs, and there is no JDK.
+ * for a page, over Kotlin's standard library there; there is no JDK, and no Gradle runs: a build is known by its files' text
+ * ([GradleText]), as on the desktop until Gradle has read it.
  */
 object WebAnalysis {
-    /** [library]: the standard library's directory. Before any call. */
-    fun start(library: Path) {
+    /** [library]: the standard library's directory; [javaNames]: [KotlinUnread.javaNames]. Before any call. */
+    fun start(library: Path, javaNames: Set<String>) {
         // As the program's launcher names it.
         System.setProperty("toolkit.product", "dittocode")
         GradleBuilds.reads = false
+        KotlinUnread.javaNames = javaNames
         KtlintLinks.made = true
         KotlinColouring.classpath = { listOf(library) }
         KotlinColouring.platform = GradleModel.Platform(GradleModel.Platform.WASM, "js")
@@ -47,11 +51,20 @@ object WebAnalysis {
 
 private object WebFiles : AnalysisFiles {
     override suspend fun changed(files: List<AnalysisFiles.Changed>) {
-        for (file in files) {
-            val path = Path.of(file.path)
-            val bytes = file.bytes
-            if (bytes == null) path.deleteIfExists()
-            else Files.setLastModifiedTime(path.createParentDirectories().also { it.writeBytes(bytes) }, FileTime.fromMillis(file.time))
-        }
+        var builds = false
+        for (file in files) if (take(file)) builds = true
+        // Read again as one of their files is next asked about.
+        if (builds) GradleBuilds.forget()
+    }
+
+    /** Takes in one file. Whether a build may be read otherwise for it: by its scripts, its Java, or Kotlin in a source set not there before. */
+    private fun take(file: AnalysisFiles.Changed): Boolean {
+        val path = Path.of(file.path)
+        val before = Files.exists(path)
+        val bytes = file.bytes
+        if (bytes == null) path.deleteIfExists()
+        else Files.setLastModifiedTime(path.createParentDirectories().also { it.writeBytes(bytes) }, FileTime.fromMillis(file.time))
+        val name = path.fileName.toString()
+        return GradleText.reads(name) || before != (bytes != null) && (name.endsWith(".java") || name.endsWith(".kt") && !GradleBuilds.isCodeRootAbove(path))
     }
 }

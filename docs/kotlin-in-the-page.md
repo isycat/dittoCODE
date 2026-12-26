@@ -5,6 +5,9 @@ and all it gives, Kotlin's folding, ktlint and Go to Symbol) to WebAssembly with
 [kotlin-compiler-multiplatform](https://github.com/isycat/kotlin-compiler-multiplatform), whose README says what a browser needs
 to run it. It runs in a worker, which starts with the first Kotlin file.
 
+A Gradle build is known there by its files' text (`GradleText`): its projects, source sets and what each uses, as on the desktop
+until Gradle has read the build, or where it can't. What only a library not found can explain is no error then (`KotlinUnread`).
+
 ## One analysis for every program
 
 The code that answers is the same everywhere; `AnalysisServices` says how a program reaches it:
