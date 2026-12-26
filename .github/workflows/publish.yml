@@ -164,6 +164,14 @@ jobs:
                   name: natives-${{ matrix.runner }}
                   path: ditto-ide-native/build/native
 
+            # Downloaded dependencies are not cached (check.yml).
+            - name: Downloaded dependencies stay out of the cache
+              if: always()
+              shell: bash
+              run: |
+                  ./gradlew --stop || true
+                  rm -rf "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2" || echo "::warning::Some downloaded dependencies could not be removed"
+
     # On macOS: ditto-ide, ditto-ide-textmate and ditto-ide-oniguruma have a macosArm64 target (Kotlin/Native cinterop) that only a Mac
     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
     publish:
@@ -247,6 +255,14 @@ jobs:
               env:
                   ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
               run: ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$VERSION" "-PpublishTo=$REPO_URL" publishAllPublicationsToIsycatRepository
+
+            # Downloaded dependencies are not cached (check.yml).
+            - name: Downloaded dependencies stay out of the cache
+              if: always()
+              shell: bash
+              run: |
+                  ./gradlew --stop || true
+                  rm -rf "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2" || echo "::warning::Some downloaded dependencies could not be removed"
 
     # After a release, the file that numbers the snapshots moves past it. A push made with the workflow's own token starts
     # no workflow, so the next push to dev publishes the first snapshot of the new number.

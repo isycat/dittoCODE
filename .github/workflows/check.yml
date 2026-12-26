@@ -124,3 +124,12 @@ jobs:
                       */build/test-results
                       */build/crashes
                       build/stopped-tests
+
+            # Kept, they were 6 of the repository's 10 GB, a set of its own for each part, and pushed out what takes long to make
+            # again. setup-gradle saves after the last step, so what is gone here is downloaded by the next run instead.
+            - name: Downloaded dependencies stay out of the cache
+              if: always() && inputs.part != 'analysis'
+              shell: bash
+              run: |
+                  ./gradlew --stop || true
+                  rm -rf "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2" || echo "::warning::Some downloaded dependencies could not be removed"
