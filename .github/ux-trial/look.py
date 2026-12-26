@@ -17,7 +17,7 @@ if sys.platform == "win32":
     KEYS = {"ctrl": 0x11, "mod": 0x11, "shift": 0x10, "alt": 0x12, "escape": 0x1B, "enter": 0x0D, "space": 0x20, "up": 0x26, "comma": 0xBC, "f12": 0x7B}
 
     def code(name): return KEYS.get(name) or ord(name.upper())
-    def press(name, down): user.keybd_event(code(name), user.MapVirtualKeyW(code(name), 0), 0 if down else 2, 0)
+    def press(name, down): user.keybd_event(code(name), user.MapVirtualKeyW(code(name), 0), (0 if down else 2) | (1 if name == "up" else 0), 0)
     def move(x, y): user.SetCursorPos(int(x), int(y)); user.mouse_event(1, 0, 0, 0, 0)
     def button(right, down): user.mouse_event({(0, 1): 2, (0, 0): 4, (1, 1): 8, (1, 0): 16}[(int(right), int(down))], 0, 0, 0, 0)
     def picture(): return ImageGrab.grab()

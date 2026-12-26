@@ -38,13 +38,18 @@ right 574 194
 wait 1
 shot 09-cell-menu
 key escape
-key ctrl+space
+click 900 640
+key mod+shift+f
 wait 1
-type main
+shot 09b-find-in-files-from-table
+key escape
 wait 1
-key enter
+click 80 112
+wait 1
+click 90 141
 wait 40
 click 430 160
+click 440 160
 wait 1
 key alt
 wait 2
