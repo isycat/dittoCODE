@@ -121,12 +121,15 @@ class GradleModel(
     }
 
     /**
-     * What a source set of a build read as text is not known to have: its libraries, always; Java's and the Kotlin/JVM
+     * What a source set of a build read as text is not known to have: [libraries] of its, or their versions; Java's and the Kotlin/JVM
      * standard library's own names where it is [java]'s; what its own platform has where it is analysed for another
      * ([foreign]); code its build [generated], for itself or for a project it uses ([generatedElsewhere]); and declarations
      * of [names], written in another language than Kotlin or made by the build's plugins.
      */
-    class Unread(val java: Boolean, val foreign: Boolean, val generated: Boolean, val generatedElsewhere: Boolean = false, val names: Set<String> = emptySet()) {
+    class Unread(val java: Boolean, val foreign: Boolean, val generated: Boolean, val generatedElsewhere: Boolean = false, val names: Set<String> = emptySet(), libraries: () -> Boolean = { true }) {
+        /** Asked only of code that is looked at: it is found out by reading them. */
+        val libraries: Boolean by lazy(libraries)
+
         companion object {
             /** Of a file of the build that no source set found is known to hold: anything may be missing. */
             val ALL = Unread(java = true, foreign = true, generated = true)

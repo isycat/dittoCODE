@@ -7,6 +7,7 @@ import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.resolve.toClassLikeSymbol
 import org.jetbrains.kotlin.fir.resolve.toTypeParameterSymbol
@@ -81,6 +82,11 @@ object KotlinUnread {
             resolved.diagnostics.removeIf { it.name != "SYNTAX" }
             return
         }
+        // Of a file for which everything is had, all is said but what takes the other platforms.
+        if (!unread.libraries && !unread.java && !unread.foreign && !unread.generated && !unread.generatedElsewhere && unread.names.none { it in resolved.file.text }) {
+            resolved.diagnostics.removeIf { it.name in ANYWHERE }
+            return
+        }
         val left = Left(resolved, unread)
         resolved.diagnostics.removeIf(left::isUnsure)
     }
@@ -101,6 +107,9 @@ object KotlinUnread {
         /** Where the names stand that something not known may declare. */
         private val unknown = ArrayList<TextRange>()
         private val open = HashMap<ClassId, Boolean>()
+
+        /** The packages of the code it is analysed with: any other is a library's. */
+        private val own: Set<FqName> = resolved.others.mapTo(hashSetOf(file.packageFqName)) { it.packageFqName }
         private val said = HashMap<FirCallableSymbol<*>, Boolean>()
         private val origins = HashMap<PsiElement, Boolean>()
 
@@ -146,8 +155,7 @@ object KotlinUnread {
             while (!of.isRoot && isClass(of).not() && of.shortName().asString().first().isUpperCase()) of = of.parent()
             if (isClass(of)) return isOpen(ClassId.topLevel(of))
             if (of.isRoot || !provider.hasPackage(of)) return true
-            val kotlins = of.asString().startsWith("kotlin")
-            return !all && mayBeGiven(name.shortName().asString()) || if (kotlins) unread.foreign else unread.generatedElsewhere
+            return !all && mayBeGiven(name.shortName().asString()) || if (isPlatforms(of)) unread.foreign else unread.generatedElsewhere || of !in own && isLibraryOpen
         }
 
         private fun isClass(name: FqName) = !name.isRoot && provider.getClassLikeSymbolByClassId(ClassId.topLevel(name)) != null
@@ -276,10 +284,19 @@ object KotlinUnread {
         }
 
         private fun isOpen(symbol: FirClassLikeSymbol<*>): Boolean = when (symbol) {
-            is FirClassSymbol<*> -> symbol.resolvedSuperTypeRefs.any { isOpen(it.coneType) }
+            is FirClassSymbol<*> -> isOfLibrary(symbol) || symbol.resolvedSuperTypeRefs.any { isOpen(it.coneType) }
             is FirTypeAliasSymbol -> isOpen(symbol.resolvedExpandedTypeRef.coneType)
             else -> false
         }
+
+        /** Whether a library may declare more than what is found of it. */
+        private val isLibraryOpen get() = unread.libraries || unread.foreign || unread.java
+
+        /** Whether [symbol] is a library's: another version of it, or for another platform, may have what the one found has not. */
+        private fun isOfLibrary(symbol: FirClassSymbol<*>) = isLibraryOpen && symbol.origin == FirDeclarationOrigin.Library && !isPlatforms(symbol.classId.packageFqName)
+
+        /** Whether [name] is a package of Kotlin's standard library, or of Java's where there is Java. */
+        private fun isPlatforms(name: FqName) = name.asString().let { (it == "kotlin" || it.startsWith("kotlin.")) && !it.startsWith("kotlin.test") || !unread.java && (it.startsWith("java.") || it.startsWith("javax.")) }
 
         /** Whether [type] is not known, or part of it is not. */
         private fun hasUnknown(type: ConeKotlinType): Boolean = type is ConeErrorType || type.typeArguments.any { it is ConeKotlinTypeProjection && hasUnknown(it.type) }
@@ -297,6 +314,8 @@ object KotlinUnread {
             if (body != null && !body.textRange.contains(range)) {
                 if (isUnknownIn(TextRange(said.textRange.startOffset, body.textRange.startOffset)) || said.children.any { it !== body && hasUnknownType(it) }) return true
             } else if (isUnknownIn(said.textRange) || hasUnknownType(said)) return true
+            // What it is given may be of the type asked for by a class not known, or the library's own type be another here.
+            if (problem.name.endsWith("TYPE_MISMATCH") && (hasUnknownSuper(said) || unread.foreign && isGivenToLibrary(at))) return true
             // What the members of a class not all known say, and what they need.
             if (problem.name in OF_CLASSES && isInUnknownClass(at)) return true
             // A lambda's code is what the call it is given to makes of it.
@@ -362,6 +381,18 @@ object KotlinUnread {
                     it is KtSimpleNameExpression && resolved.references[it].let { symbol -> symbol is FirCallableSymbol<*> && saysUnknown(symbol) }
             }.isNotEmpty()
 
+        /** Whether a value in [code] is of a class that extends one not known. */
+        private fun hasUnknownSuper(code: PsiElement): Boolean = PsiTreeUtil.collectElements(code) { it is KtExpression && resolved.expressionTypes[it]?.toClassLikeSymbol(session)?.let(::extendsUnknown) == true }.isNotEmpty()
+
+        private fun extendsUnknown(symbol: FirClassLikeSymbol<*>): Boolean =
+            symbol is FirClassSymbol<*> && symbol.resolvedSuperTypeRefs.any { of -> of.coneType.let { it is ConeErrorType || it.toClassLikeSymbol(session)?.let(::extendsUnknown) == true } }
+
+        /** Whether [at] is given to a library's function, which may take another type on the platform the code is for. */
+        private fun isGivenToLibrary(at: PsiElement): Boolean {
+            val called = PsiTreeUtil.getParentOfType(at, KtCallExpression::class.java)?.let { resolved.calls[it] } as? FirCallableSymbol<*> ?: return false
+            return called.origin == FirDeclarationOrigin.Library && !isPlatforms(called.callableId?.packageName ?: return false)
+        }
+
         /** Whether what [symbol] is declared as names something not known: its type, its receiver's, its parameters'. */
         private fun saysUnknown(symbol: FirCallableSymbol<*>): Boolean = said.getOrPut(symbol) {
             hasUnknown(symbol.resolvedReturnType) || symbol.resolvedReceiverType?.let(::hasUnknown) == true ||
@@ -370,7 +401,8 @@ object KotlinUnread {
     }
 
     /** What Kotlin/Native declares that needs no import. */
-    private val NATIVE = setOf("Platform", "OsFamily", "CpuArchitecture", "MemoryModel", "CName", "ThreadLocal", "SharedImmutable", "ObjCName", "HiddenFromObjC", "ShouldRefineInSwift", "EagerInitialization", "NoInline", "Retain", "TypedArray", "Throws", "identityHashCode", "ImmutableBlob", "BitSet")
+    private val NATIVE = setOf("Platform", "OsFamily", "CpuArchitecture", "MemoryModel", "CName", "ThreadLocal", "SharedImmutable", "ObjCName", "HiddenFromObjC", "ShouldRefineInSwift", "EagerInitialization", "NoInline", "Retain", "TypedArray", "Throws", "identityHashCode", "ImmutableBlob", "BitSet") +
+        listOf("UByte", "Char", "Short", "UShort", "Int", "UInt", "Long", "ULong", "Float", "Double").flatMap { listOf("get${it}At", "set${it}At") }
 
     /** How a message writes a type that is not known. */
     private val UNKNOWN_IN_WORDS = listOf("??? (", "'uninferred ")
@@ -378,8 +410,9 @@ object KotlinUnread {
     /** What the compiler says of code for another platform than the one it is compiled for. */
     private val ELSEWHERE = setOf("WRONG_JS_INTEROP_TYPE", "NESTED_EXTERNAL_DECLARATION", "DEPRECATION", "DEPRECATION_ERROR")
 
-    /** What only the whole build says: each platform's part of a declaration, and how the compiler is told to warn. */
+    /** What only the whole build says: each platform's part of a declaration, a library that another names, and how the compiler is told to warn. */
     private val ANYWHERE = setOf(
+        "MISSING_DEPENDENCY_CLASS", "MISSING_DEPENDENCY_CLASS_IN_EXPRESSION_TYPE", "MISSING_DEPENDENCY_SUPERCLASS", "MISSING_DEPENDENCY_IN_INFERRED_TYPE_ANNOTATION_ERROR",
         "OPTIONAL_DECLARATION_USAGE_IN_NON_COMMON_SOURCE", "EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING", "ACTUAL_WITHOUT_EXPECT", "NO_ACTUAL_FOR_EXPECT",
         "NO_ACTUAL_CLASS_MEMBER_FOR_EXPECTED_CLASS", "EXPECT_ACTUAL_INCOMPATIBLE_CLASS_SCOPE", "EXPECT_ACTUAL_INCOMPATIBLE_RETURN_TYPE",
     )

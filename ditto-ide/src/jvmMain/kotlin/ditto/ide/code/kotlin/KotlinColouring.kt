@@ -545,9 +545,10 @@ object KotlinColouring {
                 kept[document]
             } else null
             if (current == null) return@ahead null
-            val inspection = KotlinInspection(current.resolved) { symbol ->
+            val classpath = sourceSetOf(file.toAbsolutePath().normalize())?.classpath as? ditto.ide.gradle.LaterClasspath
+            val inspection = KotlinInspection(current.resolved, { symbol ->
                 libraryDeclaration(current, symbol, fetch = false)?.let { (path, found) -> path.fileName.toString() to found }
-            }
+            }) { classpath?.otherVersion(it) }
             if (asked) inspection.of(start, end) else inspection.ofName(start)
         }
 

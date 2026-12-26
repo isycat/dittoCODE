@@ -181,6 +181,96 @@ class GradleTextTest {
         assertEquals(listOf("Prise", "centz", "cents", "nowhere", "\"5\""), errors("app/src/main/kotlin/shop/app/App.kt"))
     }
 
+    /** Libraries [held], each with what it uses, whose one file is what [file] says. */
+    private class Held(private val held: Map<String, List<String>>, private val file: (String) -> String = { "/libraries/$it" }) : BuildLibraries {
+        val fetched = ArrayList<String>()
+        override fun versions(module: String) = held.keys.filter { it.substringBeforeLast(':') == module }.map { it.substringAfterLast(':') }
+        override fun uses(library: String) = held.getValue(library)
+        override fun files(library: String) = listOf(file(library).also { fetched += library })
+    }
+
+    private fun <T> with(libraries: BuildLibraries, run: () -> T): T {
+        val before = GradleText.libraries
+        GradleText.libraries = libraries
+        try {
+            return run()
+        } finally {
+            GradleText.libraries = before
+        }
+    }
+
+    @Test
+    fun theVersionTakenIsTheOneNamedOrTheNearestToIt() {
+        val held = listOf("1.9.0", "1.10.2", "1.11.0-RC", "1.11.0", "2.0.0")
+        fun nearest(wanted: String) = BuildLibraries.nearest(held, wanted)
+        assertEquals("1.10.2", nearest("1.10.2"))
+        assertEquals("1.10.2", nearest("1.10.0"), "a later one of its minor version")
+        assertEquals("1.10.2", nearest("1.10.9"), "an earlier one of it")
+        assertEquals("1.9.0", nearest("1.6.4"), "the next later one of its major version")
+        assertEquals("2.0.0", nearest(""), "the newest, for none named")
+        assertEquals("2.0.0", nearest("3.1.0"))
+        assertEquals(null, BuildLibraries.nearest(emptyList(), "1.0"))
+    }
+
+    @Test
+    fun theLibrariesABuildNamesAreFetchedAsTheirCodeIsAsked() {
+        write("settings.gradle.kts", "pluginManagement { plugins { id(\"org.jetbrains.compose\") version \"1.13.0\" } }\ninclude(\":core\", \":app\")\n")
+        write(
+            "gradle/libs.versions.toml",
+            "[versions]\nkotlin = \"2.4.21\"\nserial = \"1.8.0\"\n[libraries]\nserial-json = { module = \"org.a:json\", version.ref = \"serial\" }\n" +
+                "compose-ui = \"org.a:ui:1.0\"\nlog = { group = \"org.a\", name = \"log\", version = \"3.0\" }\n[plugins]\nmultiplatform = { id = \"org.jetbrains.kotlin.multiplatform\", version.ref = \"kotlin\" }\n[bundles]\nbase = [\n    \"log\",\n]\n",
+        )
+        write("core/build.gradle.kts", "plugins { kotlin(\"multiplatform\") }\nkotlin { wasmJs()\n sourceSets { commonMain.dependencies {\n api(libs.serial.json)\n implementation(libs.bundles.base)\n } } }\n")
+        write(
+            "app/build.gradle.kts",
+            "plugins { kotlin(\"multiplatform\") }\nkotlin { wasmJs()\n sourceSets { commonMain.dependencies {\n implementation(project(\":core\"))\n implementation(compose.runtime)\n" +
+                " implementation(libs.compose.ui)\n implementation(\"org.a:written:\${libs.versions.serial.get()}\")\n }\n commonTest.dependencies { implementation(kotlin(\"test\")) } } }\n",
+        )
+        code("core/src/commonMain", "app/src/commonMain", "app/src/commonTest")
+        val held = Held(mapOf(
+            "org.a:json:1.8.0" to listOf("org.a:core:1.7.0"), "org.a:core:1.7.0" to emptyList(), "org.a:core:1.8.0" to emptyList(), "org.a:log:3.0" to emptyList(),
+            "org.a:ui:1.0" to listOf("org.a:core:1.8.0"), "org.a:written:1.8.0" to emptyList(), "org.a:other:1.0" to emptyList(),
+            "org.jetbrains.compose.runtime:runtime:1.13.0" to emptyList(), "org.jetbrains.kotlin:kotlin-test:2.4.21" to emptyList(),
+        ))
+        with(held) {
+            val sets = sets()
+            assertEquals(emptyList(), held.fetched, "none before its code is analysed")
+            fun of(id: String) = sets.getValue(id).classpath.drop(1).map { it.removePrefix("/libraries/") }.toSet()
+            assertEquals(setOf("org.a:json:1.8.0", "org.a:core:1.7.0", "org.a:log:3.0"), of(":core:commonMain"))
+            // What core gives on, not what it keeps to itself; one library once, in the newest version asked for.
+            val app = setOf("org.a:json:1.8.0", "org.a:core:1.8.0", "org.a:ui:1.0", "org.a:written:1.8.0", "org.jetbrains.compose.runtime:runtime:1.13.0")
+            assertEquals(app, of(":app:commonMain"))
+            assertEquals(app + "org.jetbrains.kotlin:kotlin-test:2.4.21", of(":app:commonTest"))
+            assertEquals(false, sets.getValue(":app:commonTest").unread!!.libraries, "every one is had")
+        }
+    }
+
+    @Test
+    fun aLibraryHadIsAnalysedWithAndItsOtherVersionIsSaid() {
+        val coroutines = Path.of(kotlinx.coroutines.CoroutineScope::class.java.protectionDomain.codeSource.location.toURI()).toString()
+        val text = "import kotlinx.coroutines.CoroutineScope\nimport kotlinx.coroutines.delay\n\nsuspend fun main() {\n    delay(\"5\")\n    delay(5)\n    CoroutineScope(1)\n    kotlinx.coroutines.nothing()\n}\n"
+        write("settings.gradle.kts", "")
+        val file = write("src/main/kotlin/Main.kt", text)
+        fun shown(named: String): Pair<List<String>, String?> = with(Held(mapOf("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0" to emptyList())) { coroutines }) {
+            write("build.gradle.kts", "plugins { kotlin(\"jvm\") }\ndependencies { implementation(\"org.jetbrains.kotlinx:kotlinx-coroutines-core:$named\") }\n")
+            try {
+                GradleBuilds.buildOf(file)
+                assertTrue(GradleBuilds.awaitIdle(30_000))
+                val analyses = JvmKotlinAnalyses()
+                val errors = runBlocking { analyses.colour(1, file.toString(), text, null, emptyList()) }.problems.filter { it.error }.map { text.substring(it.start, it.end) }
+                val at = text.indexOf("delay(5")
+                errors to runBlocking { analyses.inspect(1, file.toString(), text, at, at + 5, true, null, emptyList()) }?.place
+            } finally {
+                GradleBuilds.forget()
+            }
+        }
+        val (errors, place) = shown("1.11.0")
+        assertEquals(setOf("delay", "1", "nothing"), errors.toSet())
+        assertTrue("the build names" !in place.orEmpty(), place)
+        val (_, other) = shown("1.10.1")
+        assertTrue("kotlinx-coroutines-core 1.11.0, the build names 1.10.1" in other.orEmpty(), other)
+    }
+
     @Test
     fun gradlesModelTakesTheTextsPlaceAndAFailedReadLeavesIt() {
         shop("package shop.app\n\nimport org.example.Library\n\nval price = shop.Price(1)\n")
