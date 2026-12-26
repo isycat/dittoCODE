@@ -487,7 +487,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /** Go to Symbol over the host's directory; null where no language here finds declarations. */
     val symbols: GoToSymbolState? by lazy {
-        LanguageServices.symbolsOf(host.root)?.let { source -> GoToSymbolState(source, { host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) } }
+        ProjectSymbols.of(host.root)?.let { source -> GoToSymbolState(source, { host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) } }
     }
 
     /** File Structure (Ctrl+F12), which every code editor here shares. */
@@ -853,7 +853,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                     }
                     document.savedAs(result.saved, save)
                     // ktlint keeps what it read of an .editorconfig: one saved here is read again.
-                    if (document.name == ".editorconfig") LanguageServices.editorConfigSaved(document.file)
+                    if (document.name == ".editorconfig") ditto.ide.code.ServiceFormatter.editorConfigSaved(document.file)
                     log.info("Saved ${document.path}")
                 }
             }

@@ -28,13 +28,9 @@ import toolkit.files.path
 internal actual object LanguageServices {
     actual fun isLibrarySource(file: FilePath): Boolean = ditto.ide.code.kotlin.LibrarySources.isLibrarySource(file.path)
 
-    actual fun editorConfigSaved(file: FilePath) {
-        ditto.ide.code.kotlin.KotlinFormat.reloadEditorConfig(file.path)
-    }
-
     actual fun dialectName(fileName: String): String? = ditto.ide.code.kotlin.KotlinDialects.of(fileName)?.displayName
 
-    actual fun symbolsOf(root: FilePath): SymbolSource? = ProjectSymbols.of(root)
+    actual val kotlinDialectExtensions: List<String> get() = ditto.ide.code.kotlin.KotlinDialects.extensions
 
     actual fun documentsOpened() = ditto.ide.gradle.GradleBuilds.documentsOpened()
 

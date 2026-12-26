@@ -3,10 +3,16 @@ package ditto.ide
 import com.isycat.editormodule.bridge.JvmBeside
 import com.isycat.editormodule.services.MessageReader
 import com.isycat.editormodule.services.MessageWriter
+import com.isycat.editormodule.services.ServiceCalls
 import com.isycat.editormodule.services.ServiceCodec
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import toolkit.files.FilePath
 import toolkit.files.Product
 
@@ -64,18 +70,30 @@ internal class JvmPart(
         AnalysisLibrary(file, own + given) { behind.service(GradleRunnerCodec, GradleRunnerCodec.IMPLEMENTATION) }
     }
 
-    fun <S : Any> service(codec: ServiceCodec<S>, implementation: String): S? {
-        asked = true
-        val library = library ?: return beside.service(codec, implementation)
+    private val lock = SynchronizedObject()
+    private val calls = HashMap<String, ServiceCalls>()
+
+    /** The service [codec] speaks for, on the JVM [implementation]; null where the program carries no JVM. Nothing starts before its first call. */
+    fun <S : Any> service(codec: ServiceCodec<S>, implementation: String): S? = if (carried) codec.client(calls(codec, implementation)) else null
+
+    /** [service]'s calls, as messages. */
+    fun <S : Any> calls(codec: ServiceCodec<S>, implementation: String): ServiceCalls = synchronized(lock) { calls.getOrPut(codec.id) { answered(codec, implementation) } }
+
+    private fun <S : Any> answered(codec: ServiceCodec<S>, implementation: String): ServiceCalls {
         val java by lazy { behind.service(codec, implementation) }
         val taking = Mutex()
-        return codec.client { method, request ->
-            library.call(codec, method, request) ?: run {
-                val java = checkNotNull(java) { "This installation has no JVM runtime" }
-                suspend fun ask(method: Int, request: ByteArray) = MessageWriter().also { codec.dispatch(java, method, MessageReader(request), it) }.toBytes()
+        // Starting either, and looking for the library, takes a while: never on the thread that asks.
+        suspend fun java(method: Int, request: ByteArray): ByteArray {
+            val service = checkNotNull(withContext(Dispatchers.IO) { java }) { "This installation has no JVM runtime" }
+            return MessageWriter().also { codec.dispatch(service, method, MessageReader(request), it) }.toBytes()
+        }
+        return ServiceCalls { method, request ->
+            asked = true
+            val library = withContext(Dispatchers.IO) { library }
+            library?.call(codec, method, request) ?: run {
                 // What the library was asked to follow, Java follows from here on.
-                taking.withLock { for (followed in library.followed(codec)) ask(0, followed) }
-                ask(method, request)
+                if (library != null) taking.withLock { for (followed in library.followed(codec)) java(0, followed) }
+                java(method, request)
             }
         }
     }

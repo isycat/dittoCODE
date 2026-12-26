@@ -19,10 +19,10 @@ async function load() {
     if (!globalThis.kotlinAnswer) throw Error("Kotlin's analysis did not start")
 }
 load().then(() => {
-    onmessage = ({data: [method, request]}) => {
+    onmessage = ({data: message}) => {
         let answer
         try {
-            answer = kotlinAnswer(method, request)
+            answer = kotlinAnswer(message)
         } catch (error) {
             // What the analysis itself could not catch, as a stack too deep. Its reply for a failure, but for the length.
             answer = null

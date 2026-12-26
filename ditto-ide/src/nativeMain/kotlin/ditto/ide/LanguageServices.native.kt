@@ -19,8 +19,6 @@ import toolkit.ui.spell.learnProject
 internal actual object LanguageServices {
     actual fun isLibrarySource(file: FilePath): Boolean = LibrarySourcesPlace.holds(file)
 
-    actual fun editorConfigSaved(file: FilePath) = ditto.ide.code.editorConfigSaved(file)
-
     actual fun dialectName(fileName: String): String? = null
 
     // The project's words, and the standard library's the JVM part carries (its default classpath), as the JVM program's.
@@ -31,7 +29,7 @@ internal actual object LanguageServices {
         }
     }
 
-    actual fun symbolsOf(root: FilePath): SymbolSource? = ProjectSymbols.of(root)
+    actual val kotlinDialectExtensions: List<String> get() = emptyList()
 
     // Gradle's daemons are the JVM part's, which ends with the program, and they with it (toolkit.shell.OwnProcesses).
     actual fun documentsOpened() = Unit

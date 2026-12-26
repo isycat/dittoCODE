@@ -7,10 +7,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.zip.ZipInputStream;
 import org.graalvm.webimage.api.JS;
-import org.graalvm.webimage.api.JSNumber;
 import org.graalvm.webimage.api.JSString;
 
 /**
@@ -32,11 +31,11 @@ public final class Page {
     }
 
     @JS.Coerce
-    @JS(args = "answer", value = "globalThis.kotlinAnswer = (method, request) => answer(method, request)")
-    private static native void give(BiFunction<JSNumber, JSString, JSString> answer);
+    @JS(args = "answer", value = "globalThis.kotlinAnswer = message => answer(message)")
+    private static native void give(Function<JSString, JSString> answer);
 
-    private static JSString answer(JSNumber method, JSString request) {
-        byte[] reply = WebAnalysis.INSTANCE.answer(method.asInt(), request.asString().getBytes(StandardCharsets.ISO_8859_1));
+    private static JSString answer(JSString message) {
+        byte[] reply = WebAnalysis.INSTANCE.answer(message.asString().getBytes(StandardCharsets.ISO_8859_1));
         return JSString.of(new String(reply, StandardCharsets.ISO_8859_1));
     }
 

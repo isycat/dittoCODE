@@ -32,22 +32,9 @@ object KotlinSymbols {
     private val filesOf = ConcurrentHashMap<Path, List<Path>>()
 
     /**
-     * Reads [root]'s Kotlin files (`.kt`, `.kts`) that are new or changed, but those of directories tools make (`build`,
-     * `target`, hidden ones). [progress] is told as more is read, now and then and at the end. Blocks.
+     * Reads [directory]'s Kotlin files (`.kt`, `.kts`) that are new or changed, but those of directories tools make (`build`,
+     * `target`, hidden ones): a file at a time, each as the next is asked for.
      */
-    fun read(directory: Path, progress: () -> Unit) {
-        var told = System.nanoTime()
-        for (file in reading(directory)) {
-            if (Thread.currentThread().isInterrupted) return
-            if (System.nanoTime() - told > PROGRESS_NANOS) {
-                progress()
-                told = System.nanoTime()
-            }
-        }
-        progress()
-    }
-
-    /** [read], a file at a time, each read as the next is asked for. */
     fun reading(directory: Path): Sequence<Path> = sequence {
         val root = directory.toAbsolutePath().normalize()
         val files = ArrayList<Path>()
@@ -56,6 +43,7 @@ object KotlinSymbols {
         val seen = files.toHashSet()
         read.keys.removeIf { it.startsWith(root) && it !in seen }
         for (file in files) {
+            yield(file)
             val attributes = runCatching { Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes::class.java) }.getOrNull() ?: continue
             val size = attributes.size()
             val time = attributes.lastModifiedTime().toMillis()
@@ -63,7 +51,6 @@ object KotlinSymbols {
             if (old != null && old.size == size && old.time == time) continue
             val text = runCatching { Files.readString(file).replace("\r\n", "\n") }.getOrNull() ?: continue
             read[file] = Read(size, time, declarations(file.fileName.toString(), text))
-            yield(file)
         }
     }
 
@@ -123,6 +110,4 @@ object KotlinSymbols {
             } else if (name.endsWith(".kt") || name.endsWith(".kts")) into.add(child)
         }
     }
-
-    private const val PROGRESS_NANOS = 200_000_000L
 }

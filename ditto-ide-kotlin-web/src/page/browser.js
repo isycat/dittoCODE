@@ -1,4 +1,4 @@
-// Gives the page globalThis.dittoKotlin(method, request), by which it asks dittoCODE's Kotlin analysis, in a worker of its own
+// Gives the page globalThis.dittoKotlin(message), by which it asks dittoCODE's Kotlin analysis, in a worker of its own
 // that starts with the first question. Bytes cross as strings, a character each. While it loads, the window gets "dittok2"
 // events, as from Kotlin's compiler alone: their detail is {loaded, size} in bytes, {ready: true} or {failed: why}.
 (() => {
@@ -34,14 +34,13 @@
         if (!worker) start()
         if (!ready) return
         asked = queue.shift()
-        worker.postMessage([asked.method, asked.request()])
+        worker.postMessage(asked.message)
     }
-    // `request` is called as its turn comes: what it says of the files is then as they are.
-    globalThis.dittoKotlin = (method, request) => {
+    globalThis.dittoKotlin = message => {
         let item
         const reply = new Promise((resolve, reject) => {
             if (failed) return reject(failed)
-            item = {method, request, resolve, reject}
+            item = {message, resolve, reject}
             queue.push(item)
             next()
         })

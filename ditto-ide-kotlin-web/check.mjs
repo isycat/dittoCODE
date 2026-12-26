@@ -18,23 +18,24 @@ const long = value => int(value) + int(0)
 const string = text => { const bytes = Buffer.from(text); return int(bytes.length) + bytes.toString("latin1") }
 const yes = "\x01", no = "\x00"
 
-/** What the analysis answers call [method] (KotlinAnalysesCodec's number of it), with the time it took. */
-function ask(what, method, request) {
+/** What the analysis answers [call], the method of a service at its codec's version, with the time it took (AnalysisMessages). */
+function ask(what, [service, version, method], request) {
     const started = performance.now()
-    const reply = kotlinAnswer(method, request)
-    const text = Buffer.from(reply.slice(1), "latin1").toString()
+    const reply = kotlinAnswer(long(0) + string(service) + int(version) + int(method) + int(request.length) + request)
+    const text = Buffer.from(reply.slice(8), "latin1").toString()
     console.log(`${what}: ${Math.round(performance.now() - started)} ms`)
-    if (reply[0] !== yes) throw Error(`${what} failed: ${text}`)
+    if (reply[0] !== "\x00") throw Error(`${what} failed: ${text}`)
     return text
 }
 function expect(what, answer, ...words) {
     for (const word of words) if (!answer.includes(word)) throw Error(`${what}: no "${word}" in ${JSON.stringify(answer)}`)
 }
 
-const [FILES, COLOUR, INSPECT, USAGE_COUNTS, COMPLETE, INTENTIONS, CHANGE] = [-1, 1, 9, 11, 15, 16, 17]
+const FILES = ["ditto.ide.AnalysisFiles", 1, 0]
+const [COLOUR, INSPECT, USAGE_COUNTS, COMPLETE, INTENTIONS, CHANGE] = [1, 9, 11, 15, 16, 17].map(method => ["ditto.ide.code.kotlin.KotlinAnalyses", 9, method])
 const main = "fun main() {\n    val circle = Circle(2.0)\n    println(sqrt(circle.radius) + Math.abs(-1.0))\n}\n"
 const file = string("/hello/src/Main.kt"), sources = yes + string("/hello/src"), open = int(0)
-ask("files", FILES, int(2) + file + yes + long(1) + string(main) + string("/hello/src/Shapes.kt") + yes + long(1) + string("class Circle(val radius: Double)\n"))
+ask("files", FILES, int(2) + file + long(1) + yes + string(main) + string("/hello/src/Shapes.kt") + long(1) + yes + string("class Circle(val radius: Double)\n"))
 const coloured = ask("first analysis", COLOUR, long(1) + file + string(main) + sources + open)
 expect("the problems", coloured, "Unresolved reference 'sqrt'", "Unresolved reference 'Math'")
 if (coloured.includes("'Circle'")) throw Error("the file beside it is not read")
@@ -63,15 +64,17 @@ const imported = "import kotlin.math.abs\nimport kotlin.math.max\n\nval most = m
 expect("an import nothing uses", ask("analysis of imports", COLOUR, long(1) + file + string(imported) + sources + open), "Unused import directive", "KOTLIN_UNUSED_IMPORT")
 expect("its actions", ask("actions on it", INTENTIONS, long(1) + string(imported) + int(10) + yes + file + sources + open), "Remove unused import")
 
-// What the page asks of Kotlin beside its analysis (PageKotlin, WebServices).
-const [FOLD, FORMAT, READ, NEXT, FIND] = [100, 200, 300, 301, 302]
+const FOLD = ["ditto.ide.code.LanguageFolding", 1, 0]
+const [FORMAT, EDITOR_CONFIG_SAVED] = [0, 2].map(method => ["ditto.ide.code.LanguageFormats", 2, method])
+const [READ, READ_ON, FIND] = [0, 1, 2].map(method => ["ditto.ide.code.kotlin.KotlinSymbolsService", 2, method])
 expect("the folds", ask("folding", FOLD, string("kotlin") + string("/** What it does. */\nfun main() {\n    println()\n}\n")), "{...}")
 const untidy = ask("the first format", FORMAT, string("kotlin") + string("fun  main( ) {\nprintln(1);\n}\n") + yes + string("/hello/src/Untidy.kt") + int(4) + "    ")
 expect("formatted", untidy, "fun main() {\n    println(1)\n}\n")
 expect("why it is not formatted", ask("a format of what does not parse", FORMAT, string("kotlin") + string("fun main( {\n") + no + int(4) + "    "), "does not parse at")
 ask("a second format", FORMAT, string("kotlin") + string(main) + yes + file + int(4) + "    ")
-ask("files", FILES, int(1) + string("/hello/.editorconfig") + yes + long(2) + string("root = true\n[*.kt]\nindent_size = 2\n"))
+ask("files", FILES, int(1) + string("/hello/.editorconfig") + long(2) + yes + string("root = true\n[*.kt]\nindent_size = 2\n"))
+ask(".editorconfig read again", EDITOR_CONFIG_SAVED, string("/hello/.editorconfig"))
 expect("formatted as .editorconfig says", ask("a format after .editorconfig changed", FORMAT, string("kotlin") + string("fun main() {\n    println(1)\n}\n") + yes + file + int(4) + "    "), "{\n  println(1)")
 ask("symbols begun", READ, string("/hello"))
-ask("symbols read", NEXT, string("/hello") + long(0))
+ask("symbols read", READ_ON, string("/hello"))
 expect("the symbols", ask("symbols found", FIND, string("/hello") + string("Circ")), "Circle", "Shapes.kt")

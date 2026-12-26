@@ -67,7 +67,6 @@ internal actual fun foundModules(): List<LanguageModule> = emptyList()
 
 internal actual object LanguageServices {
     actual fun isLibrarySource(file: FilePath): Boolean = false
-    actual fun editorConfigSaved(file: FilePath) = Unit
     actual fun dialectName(fileName: String): String? = null
     actual fun learnProjectWords(root: FilePath) {
         if (!learnt.add(root)) return
@@ -76,7 +75,7 @@ internal actual object LanguageServices {
     /** The projects whose words were read in this visit. */
     private val learnt = HashSet<FilePath>()
 
-    actual fun symbolsOf(root: FilePath): SymbolSource? = ProjectSymbols.of(root)
+    actual val kotlinDialectExtensions: List<String> get() = emptyList()
     actual fun documentsOpened() = Unit
     actual fun documentsClosed() = Unit
 }

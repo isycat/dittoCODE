@@ -7,6 +7,8 @@ import kotlin.coroutines.CoroutineContext
 
 actual val ioDispatcher: CoroutineDispatcher get() = Dispatchers.Default
 
+internal actual val canWait: Boolean get() = false
+
 internal actual fun <T> runBlockingDesktop(
     context: CoroutineContext,
     block: suspend CoroutineScope.() -> T,
