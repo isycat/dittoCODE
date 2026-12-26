@@ -170,8 +170,8 @@ fun InspectionContent(inspection: Inspection, language: Language, onPlace: (() -
         Modifier.widthIn(max = 640.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 7.dp),
         Arrangement.spacedBy(5.dp),
     ) {
-        inspection.type?.let { type -> BasicText(remember(type, theme) { CodeColours.of(type, language, theme) }, style = code.copy(fontWeight = FontWeight.Bold)) }
-        inspection.declaration?.let { declaration -> BasicText(remember(declaration, theme) { CodeColours.of(declaration, language, theme) }, style = code) }
+        inspection.type?.let { type -> BasicText(CodeColours.remembered(type, language, theme), style = code.copy(fontWeight = FontWeight.Bold)) }
+        inspection.declaration?.let { declaration -> BasicText(CodeColours.remembered(declaration, language, theme), style = code) }
         inspection.place?.let { place ->
             val goes = if (onPlace == null) Modifier else
                 Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Go to definition".loc, onClick = onPlace)

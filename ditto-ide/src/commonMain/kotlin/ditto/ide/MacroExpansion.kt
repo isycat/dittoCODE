@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -111,7 +110,7 @@ class MacroExpansionState(
 fun MacroExpansionContent(expansion: MacroExpansion) {
     val colors = Theme.colors
     val theme = CodeThemes.current
-    val code = remember(expansion, theme) { ditto.ide.code.CodeColours.of(expansion.code, expansion.language, theme) }
+    val code = ditto.ide.code.CodeColours.remembered(expansion.code, expansion.language, theme)
     CodeCard(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
         Label("Recursive expansion of {name}!".loc("name" to expansion.name), style = Theme.type.small, color = colors.textSecondary)
         Spacer(Modifier.height(4.dp))

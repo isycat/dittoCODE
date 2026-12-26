@@ -166,15 +166,14 @@ private fun HitRow(hit: ProjectFind.Hit, root: FilePath, chosen: Boolean, first:
 @Composable
 private fun line(hit: ProjectFind.Hit, ground: Color): AnnotatedString {
     val theme = CodeThemes.current
-    return remember(hit, theme, ground) {
-        val shown = hit.lineText.trimStart()
-        val indent = hit.lineText.length - shown.length
-        val from = (hit.column - indent).coerceIn(0, shown.length)
-        val to = (from + (hit.end - hit.start)).coerceAtMost(shown.length)
-        // Of a very long line, the start is all that shows.
-        val end = shown.length.coerceAtMost(maxOf(to, LONGEST).coerceAtMost(2 * LONGEST))
-        val text = shown.substring(0, end)
-        val coloured = if (theme.dark) CodeColours.of(text, FileLanguages.shared.languageOf(hit.file), theme) else AnnotatedString(text)
+    val shown = hit.lineText.trimStart()
+    val indent = hit.lineText.length - shown.length
+    val from = (hit.column - indent).coerceIn(0, shown.length)
+    val to = (from + (hit.end - hit.start)).coerceAtMost(shown.length)
+    // Of a very long line, the start is all that shows.
+    val end = shown.length.coerceAtMost(maxOf(to, LONGEST).coerceAtMost(2 * LONGEST))
+    val coloured = CodeColours.remembered(shown.substring(0, end), if (theme.dark) FileLanguages.shared.languageOf(hit.file) else null, theme)
+    return remember(coloured, from, to, ground) {
         buildAnnotatedString {
             append(coloured)
             if (from < end) addStyle(SpanStyle(background = ground), from, to.coerceAtMost(end))
