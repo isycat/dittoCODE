@@ -61,7 +61,8 @@ class InspectTest {
         scene.key(KeyEvent.VK_ESCAPE)
         assertNull(shown(), "Esc")
         for ((what, away) in listOf<Pair<String, () -> Unit>>(
-            "another tap" to { scene.tap() }, "a press" to { scene.click(300f, 200f) }, "a caret key" to { scene.key(KeyEvent.VK_LEFT) }, "typing" to { scene.type("x") },
+            // Pressed right of it: hints that come late move it along its line and down.
+            "another tap" to { scene.tap() }, "a press" to { scene.click(600f, 300f) }, "a caret key" to { scene.key(KeyEvent.VK_LEFT) }, "typing" to { scene.type("x") },
         )) {
             onUi { document.editor.selectOne(Place(4, 14)) }
             scene.tap()
