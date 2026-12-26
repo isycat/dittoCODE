@@ -84,7 +84,7 @@ class KotlinAnalysesBridgeTest {
         try {
             systemFiles.write(file, "package a\n\nclass Alpha {\n    fun beta() = 1\n}\n".encodeToByteArray())
             symbols.read(dir.text)
-            symbols.next(dir.text, 0)
+            while (symbols.readOn(dir.text)) Unit
             val found = symbols.find(dir.text, "beta")
             assertEquals(listOf("beta"), found.map { it.name })
             assertEquals(KotlinSymbolKind.FUNCTION, found.single().kind)
