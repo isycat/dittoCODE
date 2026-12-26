@@ -336,6 +336,34 @@ class CodeViewTest {
     }
 
     @Test
+    fun whatInspectShowedIsNotToldAgainUntilThePointerMoves() {
+        val editor = CodeEditor("val name = 1\n\n\n\n\n\n\n\n", ditto.ide.code.languages.KotlinLanguage)
+        lateinit var layout: CodeLayoutInfo
+        lateinit var inspecting: ditto.ide.InspectState
+        CodeScene(editor, width = 700, height = 300, content = { focus ->
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            inspecting = androidx.compose.runtime.remember { ditto.ide.InspectState(editor, scope) { ditto.ide.Inspection(type = "Int") } }
+            CodeView(editor, Themes.DITTO_DARK, focusRequester = focus, inspect = { _, _ -> ditto.ide.Inspection(type = "Int") }, inspecting = inspecting) { layout = it }
+        }).use { scene ->
+            scene.render()
+            val view = layout as CodeViewState
+            val word = layout.caretRect(Place(0, 5))
+            scene.click(word.left, word.center.y)
+            onUi { inspecting.show() }
+            scene.renderUntil("inspected") { inspecting.shown != null && view.tipShownAt != null }
+            onUi { inspecting.close() }
+            // A layout that changes under the pointer says again where it is.
+            repeat(2) {
+                scene.move(word.left, word.center.y)
+                scene.frames(30)
+            }
+            assertEquals(null, view.tipShownAt)
+            scene.move(word.left + 1, word.center.y)
+            scene.renderUntil("told of as the pointer moves") { view.tipShownAt != null }
+        }
+    }
+
+    @Test
     fun aClickOnWhereANameIsDeclaredGoesThereAndLeavesTheCaret() {
         val editor = CodeEditor("val name = 1\n\n\n\n\n\n\n\n", ditto.ide.code.languages.KotlinLanguage)
         val goneTo = ArrayList<Place>()

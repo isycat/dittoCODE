@@ -464,6 +464,7 @@ private fun ProblemTipView(state: CodeViewState, onGoTo: ((Place) -> Unit)?) {
         if (inspected != null) {
             // Asked for by the person: drawn below, whatever the pointer rests on.
             shown = null
+            state.quieten()
         } else if (hint != null) {
             // An editor hint, under the primary caret at once, as IntelliJ's HintManager shows one.
             val at = state.caretRect(editor.primary.caret)
@@ -758,6 +759,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     var resting by mutableStateOf<Resting?>(null)
         private set
 
+    /** Where the pointer was as Inspect showed: until it moves from there, what it rests on is not told of again. */
+    private var quietAt: Offset? = null
+
+    /** Leaves what the pointer rests on untold until it moves. */
+    fun quieten() {
+        quietAt = pointerAt
+        resting = null
+    }
+
     /** Puts the problems' words away, as the view scrolls or the text changes under them. */
     fun putTipAway() {
         problemTip = null
@@ -767,6 +777,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Where the pointer is: what it looks like there, and what the problems it is on say. */
     private fun hovering(point: Offset) {
         pointerAt = point
+        if (inspecting?.shown != null) quietAt = point
         val onScrollbar = point.x >= viewWidth - SCROLLBAR * density && scrollTotal() > viewHeight
         if (thumbGrab < 0f) thumbLit = if (onScrollbar && thumb().let { (top, height) -> point.y in top..top + height }) ScrollLane.HOVER else ScrollLane.REST
         val inText = ctrlHeld && point.x >= gutterWidth && !onScrollbar
@@ -824,7 +835,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         // Moving within the same problems keeps their words where they are, and their wait.
         if (tip?.text != problemTip?.text || tip?.onStripe != problemTip?.onStripe) problemTip = tip
         // Off any problem, on a name: what it is, where the language says. Moving within the name keeps it.
-        val word = if (tip != null || inspect == null || onScrollbar || point.x < gutterWidth) null else wordAt(point)
+        val word = if (tip != null || inspect == null || point == quietAt || onScrollbar || point.x < gutterWidth) null else wordAt(point)
         val rest = word?.let { start ->
             val at = caretRect(placeAt(point))
             Resting(start, at.left, at.bottom, at.top)
