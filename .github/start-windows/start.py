@@ -60,7 +60,7 @@ def imagebase(exe):
 table = {}; base = {}
 def known(name, p):
     if name in table: return
-    s = ctypes.create_unicode_buffer(600); ps.GetModuleFileNameExW(p, None, s, 600); print(name, s.value); dll = os.path.join(os.path.dirname(s.value), 'ditto-ide.dll'); table[name] = symbols(dll); base[name] = imagebase(dll)
+    s = ctypes.create_unicode_buffer(600); ps.GetModuleFileNameExW(p, None, s, 600); print(name, s.value); dll = glob.glob(f'exe-{name}/apps/*/ditto-ide.dll')[0]; table[name] = symbols(dll); base[name] = imagebase(dll)
 def once(name):
     home = os.path.abspath(f"home-{name}"); d = home + "/docs"
     if not os.path.exists(d):

@@ -28,5 +28,5 @@ jobs:
               run: |
                   # The redesign on host 0.41.0; dittoCODE before 0.44.0 on 0.43.1; the same with host 0.44.0's snapshot.
                   while read -r name run; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "exe-$name"; done < .github/start-windows/programs.txt
-            - run: python .github/start-windows/start.py 7 ${{ matrix.percent }}
+            - run: python .github/start-windows/start.py ${{ matrix.copy == 1 && 6 || 7 }} ${{ matrix.percent }}
               shell: bash
