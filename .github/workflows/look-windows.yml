@@ -12,7 +12,7 @@ permissions:
 
 jobs:
     look:
-        strategy: { fail-fast: false, matrix: { run: [ 51858259824, 51859914917 ] } }
+        strategy: { fail-fast: false, matrix: { run: [ 51875107467, 51883252160 ] } }
         runs-on: windows-latest
         timeout-minutes: 15
         steps:
@@ -31,7 +31,7 @@ jobs:
                       ls -l "$f"; python - "$f" <<'P'
                   import sys
                   b = open(sys.argv[1], "rb").read()
-                  for n in ("startFinalizerThread", "noticeTop", "FreeSpace", "minidump", "MINIDUMP", "NoticePlace", "0.43.1", "0.44.0", "PreferencesDocument"):
+                  for n in ("startFinalizerThread", "noticeTop", "FreeSpace", "minidump", "MINIDUMP", "NoticePlace", "0.44.0", "0.45.0", "PreferencesDocument"):
                       print("RESULT", n, b.count(n.encode()), b.count(n.encode("utf-16-le")))
                   P
                   done
