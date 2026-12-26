@@ -39,9 +39,7 @@ object KotlinModule : LanguageModule(KotlinLanguage) {
 
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis? {
         KotlinDocumentAnalysis.create(document, documents, scope, marks)?.let { return it }
-        val local = localIntelligence(document.name) ?: return null
-        val compiler = if (document.name.endsWith(".kt")) documents.standaloneK2 else null
-        return CodeIntelligenceAnalysis(compiler?.forDocument(document, documents, local) ?: local, document.editor, marks)
+        return localIntelligence(document.name)?.let { CodeIntelligenceAnalysis(it, document.editor, marks) }
     }
 
     /**
