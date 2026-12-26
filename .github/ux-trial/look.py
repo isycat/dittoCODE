@@ -5,8 +5,9 @@ import base64, io, os, subprocess, sys, time
 
 program, project = sys.argv[1], sys.argv[2]
 here = os.path.dirname(os.path.abspath(__file__))
-WIDTH, HEIGHT, OPENS = 1280, 760, 45
+WIDTH, HEIGHT, OPENS = 1000, 700, 45
 left = top = 0
+frame = 20 if sys.platform == "linux" else 0  # openbox puts its own bar over the window
 
 if sys.platform == "win32":
     import ctypes
@@ -105,7 +106,8 @@ for line in open(os.path.join(here, "steps.txt")).read().splitlines():
         for letter in rest[0]: key(letter); time.sleep(.08)
     elif what == "size": size(int(rest[0]), int(rest[1]))
     else:
-        move(left + int(rest[0]) - 2, top + int(rest[1])); time.sleep(.05); move(left + int(rest[0]), top + int(rest[1])); time.sleep(.1)
+        x0, y0 = left + int(rest[0]), top + frame + int(rest[1])
+        move(x0 - 2, y0); time.sleep(.05); move(x0, y0); time.sleep(.1)
         button(what == "right", True); time.sleep(.06); button(what == "right", False)
     time.sleep(.5)
 print("RESULT still runs:", running.poll() is None, flush=True)

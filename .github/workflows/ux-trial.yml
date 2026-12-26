@@ -47,3 +47,5 @@ jobs:
                   if [ "$RUNNER_OS" = Linux ]; then export DISPLAY=:77; Xvfb :77 -screen 0 1280x760x24 & sleep 2; openbox & sleep 2; fi
                   "$python" .github/ux-trial/look.py "$PWD/ditto-ide-app/build/package-native/${{ matrix.program }}" "$RUNNER_TEMP/hello"
                   kill $(jobs -p) 2>/dev/null || true
+            - uses: actions/upload-artifact@v4
+              with: { name: "${{ matrix.system }}", path: ditto-ide-app/build/package-native, retention-days: 3 }
