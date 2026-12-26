@@ -2,7 +2,6 @@ package ditto.ide.slang
 
 import androidx.compose.ui.graphics.Color
 import toolkit.text.SourceText
-import androidx.compose.ui.graphics.vector.ImageVector
 import toolkit.ui.Icons
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
@@ -18,8 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 
 /** Slang: problems from slangd, formatted by clang-format. */
 object SlangModule : LanguageModule(SlangLanguage) {
-    override val icon: ImageVector get() = Icons.Shader
-    override val mark: FileMark get() = FileMark(icon, Color(0xFFE88AC0))
+    override val mark: FileMark get() = FileMark(Icons.Shader, Color(0xFFE88AC0))
     override val formatting: SourceText get() = "Formatted with clang-format, as the Slang extension for VS Code runs it: the file's .clang-format, else the extension's style"
     override fun formatter(language: Language): CodeFormat.Formatter? = SlangFormat.takeIf { startsPrograms }
 

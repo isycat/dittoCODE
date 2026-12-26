@@ -1,24 +1,15 @@
 package ditto.ide.module
 
 import ditto.ide.tell
+import com.isycat.compose.ditto.Dialog
 import com.isycat.compose.ditto.Tone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import com.isycat.editormodule.extension.EditorPanel
 import ditto.ide.Disk
@@ -26,9 +17,9 @@ import toolkit.files.FilePath
 import com.isycat.editormodule.extension.PanelPlace
 import com.isycat.editormodule.extension.PanelSide
 import toolkit.text.loc
-import toolkit.ui.Button
 import toolkit.ui.Icons
 import toolkit.ui.Label
+import toolkit.ui.OverWindow
 import toolkit.ui.Theme
 import kotlinx.coroutines.withContext
 
@@ -61,39 +52,22 @@ object FilesPanel : EditorPanel<PanelPlace> {
 
 /** Asks before [path] is deleted (to the recycle bin where the system has one), naming the unsaved files that go with it. */
 @Composable
-internal fun DeletePrompt(path: FilePath, unsaved: List<IdeTab>, onDelete: () -> Unit, onCancel: () -> Unit) {
-    ModuleDialog(
-        "Delete".loc, onClose = onCancel,
-        onPreviewKey = { event ->
-            when {
-                event.type != KeyEventType.KeyDown -> false
-                event.key == Key.Enter || event.key == Key.NumPadEnter -> true.also { onDelete() }
-                event.key == Key.Escape -> true.also { onCancel() }
-                else -> false
-            }
+internal fun DeletePrompt(path: FilePath, unsaved: List<IdeTab>, onDelete: () -> Unit, onCancel: () -> Unit) = OverWindow {
+    val directory = Disk.isDirectory(path)
+    val names = unsaved.joinToString { it.title }
+    Dialog(
+        "Delete {file}?".loc("file" to path.name), "Delete".loc, onDelete, onCancel, deletes = true,
+        about = when {
+            !hasTrash && unsaved.isEmpty() && directory -> "The directory and everything in it are deleted for good.".loc
+            !hasTrash && unsaved.isEmpty() -> "It is deleted for good.".loc
+            !hasTrash && directory -> "The directory and everything in it are deleted for good, with the unsaved changes to {files}.".loc("files" to names)
+            !hasTrash -> "It is deleted for good, with the unsaved changes to {files}.".loc("files" to names)
+            unsaved.isEmpty() && directory -> "The directory and everything in it go to the recycle bin.".loc
+            unsaved.isEmpty() -> "It goes to the recycle bin.".loc
+            directory -> "The directory and everything in it go to the recycle bin, and the unsaved changes to {files} are lost.".loc("files" to names)
+            else -> "It goes to the recycle bin, and the unsaved changes to {files} are lost.".loc("files" to names)
         },
-    ) { modifier ->
-        Column(modifier.padding(18.dp)) {
-            Label("Delete {file}?".loc("file" to path.name), style = Theme.type.heading)
-            Spacer(Modifier.height(8.dp))
-            val directory = Disk.isDirectory(path)
-            val names = unsaved.joinToString { it.title }
-            val said = when {
-                unsaved.isEmpty() && directory -> "The directory and everything in it go to the recycle bin.".loc
-                unsaved.isEmpty() -> "It goes to the recycle bin.".loc
-                directory -> "The directory and everything in it go to the recycle bin, and the unsaved changes to {files} are lost.".loc("files" to names)
-                else -> "It goes to the recycle bin, and the unsaved changes to {files} are lost.".loc("files" to names)
-            }
-            Label(said, style = Theme.type.body, color = Theme.colors.textSecondary, maxLines = 3)
-            Spacer(Modifier.weight(1f))
-            Row {
-                Spacer(Modifier.weight(1f))
-                Button("Cancel".loc, onClick = onCancel)
-                Spacer(Modifier.width(8.dp))
-                Button("Delete".loc, primary = true, onClick = onDelete)
-            }
-        }
-    }
+    )
 }
 
 /**

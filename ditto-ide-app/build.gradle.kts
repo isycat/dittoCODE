@@ -258,7 +258,7 @@ val packageIde by tasks.registering(Exec::class) {
     val windows = System.getProperty("os.name").startsWith("Windows")
     val mac = System.getProperty("os.name").startsWith("Mac")
     // Its first start opens a window: on Linux, on a display of its own where the machine has none.
-    val display = ditto.gradle.HeadlessDisplay.of(gradle)
+    val display = ditto.gradle.HeadlessDisplay.own(this)
     usesService(display)
     // The toolkit's desktop program is in the packaging tool's jars: the first start runs on a private desktop of its own on Windows.
     val tool = packagingToolJars()
@@ -385,7 +385,7 @@ val smokeIde by tasks.registering(Exec::class) {
     val picture = layout.buildDirectory.file("ide-smoke/smoke.png")
     val sources = layout.projectDirectory.dir("src")
     val windows = System.getProperty("os.name").startsWith("Windows")
-    val display = ditto.gradle.HeadlessDisplay.of(gradle)
+    val display = ditto.gradle.HeadlessDisplay.own(this)
     usesService(display)
     if (windows) inputs.file(single).withPropertyName("program") else inputs.dir(packaged).withPropertyName("package")
     outputs.file(picture)
@@ -669,7 +669,7 @@ val smokeIdeNative by tasks.registering {
     val mac = os.startsWith("Mac")
     val program = layout.buildDirectory.file("package-native/" + if (mac) "ditto-ide.app/Contents/MacOS/ditto-ide" else ditto.gradle.Packaging.program("ditto-ide"))
     val scratch = temporaryDir
-    val display = ditto.gradle.HeadlessDisplay.of(gradle)
+    val display = ditto.gradle.HeadlessDisplay.own(this)
     usesService(display)
     val tool = files(configurations.named("packagingTool"))
     val execs = objects.newInstance<SmokeExec>().operations

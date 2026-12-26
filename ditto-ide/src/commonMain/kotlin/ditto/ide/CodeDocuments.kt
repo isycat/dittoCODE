@@ -475,9 +475,6 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     val documents = mutableStateListOf<CodeDocument>()
 
-    /** Standalone Kotlin buffers in this host share one compiler snapshot. */
-    val standaloneK2 by lazy { ditto.ide.code.kotlin.standaloneK2() }
-
     /** The document last brought to the front or given the keyboard, where a jump starts from. */
     var front: CodeDocument? = null
         private set
@@ -487,7 +484,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
 
     /** Go to Symbol over the host's directory; null where no language here finds declarations. */
     val symbols: GoToSymbolState? by lazy {
-        LanguageServices.symbolsOf(host.root)?.let { source -> GoToSymbolState(source, { host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) } }
+        ProjectSymbols.of(host.root)?.let { source -> GoToSymbolState(source, { host.root }, { file -> openFile(file)?.editor }) { jump -> navigation.jump(jump) } }
     }
 
     /** File Structure (Ctrl+F12), which every code editor here shares. */
@@ -853,7 +850,7 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
                     }
                     document.savedAs(result.saved, save)
                     // ktlint keeps what it read of an .editorconfig: one saved here is read again.
-                    if (document.name == ".editorconfig") LanguageServices.editorConfigSaved(document.file)
+                    if (document.name == ".editorconfig") ditto.ide.code.ServiceFormatter.editorConfigSaved(document.file)
                     log.info("Saved ${document.path}")
                 }
             }
@@ -1345,9 +1342,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         LaunchedEffect(spelling) { spelling.follow() }
         // The project's own words (its names, and its libraries' classes) are right in its prose: read once per project, away from the interface's thread.
         LaunchedEffect(documents.host.root, toolkit.ui.spell.SpellChecking.enabled) {
-            if (toolkit.ui.spell.SpellChecking.enabled) kotlinx.coroutines.withContext(ioDispatcher) {
-                LanguageServices.learnProjectWords(documents.host.root)
-            }
+            if (toolkit.ui.spell.SpellChecking.enabled) ditto.ide.code.ProjectSpelling.learn(documents.host.root)
         }
         // The words misspelled stand only while the text is as it was checked, so the marks with them are made only then.
         val misspelled = spelling.marks()

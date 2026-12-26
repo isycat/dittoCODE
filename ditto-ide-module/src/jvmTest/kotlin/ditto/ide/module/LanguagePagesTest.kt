@@ -38,7 +38,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Each language module has its own page under Preferences ▸ Code (IDE-152), with the settings it declares: Format on
+ * Each language module with settings has its own page under Preferences ▸ Code (IDE-152), with the settings it declares: Format on
  * save where it has a formatter, chosen for its language alone, and its own (Kotlin's Introduce Variable choices,
  * Markdown's first view).
  */
@@ -62,9 +62,10 @@ class LanguagePagesTest {
     }
 
     @Test
-    fun everyLanguageModuleHasItsOwnPageWithTheSettingsItDeclares() {
+    fun everyLanguageModuleWithSettingsHasItsOwnPageWithTheSettingsItDeclares() {
         val pages = languagePages()
-        assertEquals(LanguageModule.all.map { it.name }.sortedBy { it.lowercase() }, pages.map { it.title }, "a page for each module, by name")
+        assertEquals(LanguageModule.all.filter { it.allSettings.isNotEmpty() }.map { it.name }.sortedBy { it.lowercase() }, pages.map { it.title }, "a page for each with settings, by name")
+        assertTrue(pages.size < LanguageModule.all.size, "and none that says there are none")
         assertEquals(pages.size, pages.map { it.id }.distinct().size, "each found by its own name")
         assertTrue(KotlinModule.formatOnSave != null && MarkdownModule.formatOnSave != null, "modules with a formatter are formatted on save, or not, on their page")
         assertNull(CsvModule.formatOnSave, "a module with no formatter has no Format on save")

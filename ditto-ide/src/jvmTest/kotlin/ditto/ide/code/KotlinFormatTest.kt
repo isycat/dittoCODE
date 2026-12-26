@@ -1,6 +1,5 @@
 package ditto.ide.code
 
-import toolkit.files.filePath
 import ditto.ide.code.kotlin.KotlinFormat
 import java.nio.file.Files
 import kotlin.random.Random
@@ -15,7 +14,7 @@ class KotlinFormatTest {
         val text = "fun  main( ) {\nval x=1\n    if(x>0){println(x)}\n}\n"
         assertEquals(
             "fun main() {\n    val x = 1\n    if (x > 0) {\n        println(x)\n    }\n}\n",
-            KotlinFormat.format(text, null, "    ").getOrNull(),
+            KotlinFormat.format(text, null).getOrNull(),
         )
     }
 
@@ -24,7 +23,7 @@ class KotlinFormatTest {
         val directory = Files.createTempDirectory("ktlint")
         try {
             Files.writeString(directory.resolve(".editorconfig"), "root = true\n[*.kt]\nindent_size = 2\n")
-            assertEquals("fun main() {\n  val x = 1\n}\n", KotlinFormat.format("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt").filePath, "    ").getOrNull())
+            assertEquals("fun main() {\n  val x = 1\n}\n", KotlinFormat.format("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt")).getOrNull())
         } finally {
             directory.toFile().deleteRecursively()
         }
@@ -39,7 +38,7 @@ class KotlinFormatTest {
             fun formatted(indent: Int): String? {
                 Files.writeString(config, "root = true\n[*.kt]\nindent_size = $indent\n")
                 KotlinFormat.reloadEditorConfig(config)
-                return kotlinx.coroutines.runBlocking { KotlinFormat.formatOffThread("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt").filePath, "    ") }.getOrNull()?.first
+                return kotlinx.coroutines.runBlocking { KotlinFormat.formatted("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt")) }.getOrNull()
             }
             assertEquals("fun main() {\n  val x = 1\n}\n", formatted(2))
             assertEquals("fun main() {\n   val x = 1\n}\n", formatted(3))
@@ -53,7 +52,7 @@ class KotlinFormatTest {
         val directory = Files.createTempDirectory("ktlint")
         try {
             Files.writeString(directory.resolve(".editorconfig"), "root = true\n[*.kt]\nend_of_line = crlf\n")
-            assertEquals("fun main() {\n    val x = 1\n}\n", KotlinFormat.format("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt").filePath, "    ").getOrNull())
+            assertEquals("fun main() {\n    val x = 1\n}\n", KotlinFormat.format("fun main() {\nval x = 1\n}\n", directory.resolve("Main.kt")).getOrNull())
         } finally {
             directory.toFile().deleteRecursively()
         }
@@ -73,10 +72,10 @@ class KotlinFormatTest {
     @Test
     fun timesKtlintOnDittocodesOwnCode() {
         val text = java.nio.file.Path.of(System.getProperty("user.dir")).resolve("src/jvmTest/resources/conformance/CodeActions.kt").toFile().readText().replace("\r\n", "\n")
-        val formatted = KotlinFormat.format(text, null, "    ").getOrThrow()
+        val formatted = KotlinFormat.format(text, null).getOrThrow()
         fun median(of: String) = (1..5).map {
             val started = System.nanoTime()
-            KotlinFormat.format(of, null, "    ").getOrThrow()
+            KotlinFormat.format(of, null).getOrThrow()
             (System.nanoTime() - started) / 1_000_000
         }.sorted()[2]
         println("ktlint on CodeActions.kt (${text.lines().size} lines), median of 5 warm: ${median(text)} ms as written, ${median(formatted)} ms once formatted")
@@ -84,13 +83,13 @@ class KotlinFormatTest {
 
     @Test
     fun leavesTextThatDoesNotParse() {
-        assertTrue(KotlinFormat.format("fun main( {\n", null, "    ").exceptionOrNull() is KotlinFormat.DoesNotParse)
+        assertTrue(KotlinFormat.format("fun main( {\n", null).exceptionOrNull() is KotlinFormat.DoesNotParse)
     }
 
     @Test
     fun editsMakeTheFormattedText() {
         val random = Random(7)
-        val words = listOf("val", "x", "=", "1", "{", "}", "fun", "f()", "  ", "\n", "\n\n", "    ")
+        val words = listOf("val", "x", "=", "1", "{", "}", "fun", "f()", "  ", "\n", "\n\n")
         repeat(500) {
             fun text() = (0 until random.nextInt(0, 60)).joinToString("") { words.random(random) }
             val before = text()
@@ -105,7 +104,7 @@ class KotlinFormatTest {
     @Test
     fun caretKeepsItsPlaceAmongTheCode() {
         val before = "fun  main( ) {\nval x=1\n}\n"
-        val after = KotlinFormat.format(before, null, "    ").getOrThrow()
+        val after = KotlinFormat.format(before, null).getOrThrow()
         val edits = CodeFormat.edits(before, after)
         // Before `1` on the second line, and at the start of the unchanged last line.
         assertEquals(after.indexOf("1"), CodeFormat.map(before, edits, after, before.indexOf("1")))

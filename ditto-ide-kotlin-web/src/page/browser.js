@@ -1,6 +1,6 @@
-// Gives the page globalThis.dittoKotlin(method, request), by which it asks dittoCODE's Kotlin analysis, in a worker of its own
-// that starts with the first question. Bytes cross as strings, a character each. While it loads, the window gets "dittok2"
-// events, as from Kotlin's compiler alone: their detail is {loaded, size} in bytes, {ready: true} or {failed: why}.
+// Gives the page globalThis.dittoKotlin(message), by which it asks dittoCODE's Kotlin analysis, in a worker of its own
+// that starts with the first question. Bytes cross as strings, a character each. While it loads, the window gets "dittokotlin"
+// events: their detail is {loaded, size} in bytes, {ready: true} or {failed: why}.
 (() => {
     const base = new URL(".", document.currentScript.src)
     // A browser without garbage collected WebAssembly can't run it: the smallest module with a struct type.
@@ -12,7 +12,7 @@
         worker?.terminate()
         for (const item of [asked, ...queue.splice(0)]) item?.reject(error)
         asked = undefined
-        dispatchEvent(new CustomEvent("dittok2", {detail: {failed: error.message}}))
+        dispatchEvent(new CustomEvent("dittokotlin", {detail: {failed: error.message}}))
     }
     function start() {
         worker = new Worker(new URL("worker.js", base))
@@ -24,7 +24,7 @@
                 asked = undefined
             } else {
                 ready = data.ready
-                dispatchEvent(new CustomEvent("dittok2", {detail: data}))
+                dispatchEvent(new CustomEvent("dittokotlin", {detail: data}))
             }
             next()
         }
@@ -34,14 +34,13 @@
         if (!worker) start()
         if (!ready) return
         asked = queue.shift()
-        worker.postMessage([asked.method, asked.request()])
+        worker.postMessage(asked.message)
     }
-    // `request` is called as its turn comes: what it says of the files is then as they are.
-    globalThis.dittoKotlin = (method, request) => {
+    globalThis.dittoKotlin = message => {
         let item
         const reply = new Promise((resolve, reject) => {
             if (failed) return reject(failed)
-            item = {method, request, resolve, reject}
+            item = {message, resolve, reject}
             queue.push(item)
             next()
         })

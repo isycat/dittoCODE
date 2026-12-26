@@ -8,7 +8,7 @@ import ditto.ide.code.Language
 import toolkit.files.FilePath
 import toolkit.ui.Icons
 
-/** What a kind of file is known by where files are listed: its [icon] in its [color], which no theme changes. */
+/** What a kind of file is known by wherever files and languages are named (the tree, tabs, Preferences): its [icon] in its [color], which no theme changes. */
 data class FileMark(val icon: ImageVector, val color: Color = Color.Unspecified) {
     companion object {
         /** Code, in a language that says nothing else. */
@@ -25,9 +25,8 @@ data class FileMark(val icon: ImageVector, val color: Color = Color.Unspecified)
 
         private val PICTURES = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "heic", "avif", "tif", "tiff")
 
-        /** [file]'s mark: that of the language it is read in, else what its name says. */
-        fun of(file: FilePath): FileMark {
-            val language = FileLanguages.shared.languageOf(file)
+        /** [file]'s mark: that of the [language] it is read in, else what its name says. */
+        fun of(file: FilePath, language: Language = FileLanguages.shared.languageOf(file)): FileMark {
             return when {
                 language !== Language.PLAIN -> LanguageModule.of(language)?.mark ?: Code
                 FileLanguages.extensionOf(file.name) in PICTURES -> Picture

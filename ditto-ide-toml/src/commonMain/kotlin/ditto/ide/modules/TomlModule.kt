@@ -1,8 +1,6 @@
 package ditto.ide.modules
 
 import toolkit.text.SourceText
-import androidx.compose.ui.graphics.vector.ImageVector
-import toolkit.ui.Icons
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocuments
 import ditto.ide.DocumentAnalysis
@@ -20,7 +18,6 @@ import kotlinx.coroutines.CoroutineScope
 
 /** TOML: checked against its schema, completed, a version catalog's references followed; formatted by Taplo, outlined by its tables and keys. */
 object TomlModule : LanguageModule(TomlLanguage) {
-    override val icon: ImageVector get() = Icons.Data
     override val mark: FileMark get() = FileMark.Data
     override val formatting: SourceText get() = "Formatted with Taplo"
     override fun analysis(document: CodeDocument, documents: CodeDocuments, scope: CoroutineScope, marks: DocumentMarks): DocumentAnalysis = TomlAnalysis(document, documents, marks)

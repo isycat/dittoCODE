@@ -1,10 +1,8 @@
 package ditto.ide
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.vector.ImageVector
 import ditto.ide.code.CodeFormat
 import toolkit.text.SourceText
-import toolkit.ui.Icons
 import ditto.ide.code.Language
 import kotlinx.coroutines.CoroutineScope
 
@@ -26,10 +24,7 @@ abstract class LanguageModule(vararg languages: Language) {
     /** What its Preferences page under Code is called: its first language's name. */
     open val name: SourceText get() = languages.first().displayName
 
-    /** Its Preferences page's icon. */
-    open val icon: ImageVector get() = Icons.Code
-
-    /** What its files are known by in the file tree. */
+    /** What its files are known by in the file tree and their tabs, and its Preferences page, which shows the icon. */
     open val mark: FileMark get() = FileMark.Code
 
     /** What its default formatter does, said under Format on save on its page: its formatter's name; null where it has none. */

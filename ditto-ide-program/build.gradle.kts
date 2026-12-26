@@ -235,8 +235,9 @@ val webFonts: Configuration by configurations.creating {
     isCanBeConsumed = false
     isTransitive = false
 }
-// Kotlin's compiler as WebAssembly (isycat/kotlin-compiler-multiplatform), which the page loads for its first Kotlin file where
-// the build isn't given the desktop's own analysis: -Pditto.ide.web.analysis=<directory>, :ditto-ide-kotlin-web:page's.
+// The desktop's own Kotlin analysis as WebAssembly, :ditto-ide-kotlin-web:page's: -Pditto.ide.web.analysis=<directory>. A page
+// built without it says of Kotlin only what the editor knows itself. The licences of what is in it are the compiler package's
+// (isycat/kotlin-compiler-multiplatform).
 val webAnalysis = providers.gradleProperty("ditto.ide.web.analysis").map { rootDir.resolve(it) }
 val webKotlin: Configuration by configurations.creating { isCanBeConsumed = false }
 dependencies {
@@ -301,11 +302,8 @@ val webApp by tasks.registering(Sync::class) {
     from(webFiles)
     from(rootProject.file("ditto-ide-app/src/main/resources/ditto/ide/app")) { include("dittocode.png") }
     from(layout.projectDirectory.dir("src/web"))
-    val analysis = webAnalysis.orNull
-    if (analysis == null) from(unpacked(webKotlin)) { into("kotlin") }
-    else {
+    webAnalysis.orNull?.let { analysis ->
         from(analysis) { into("kotlin") }
-        // Of the compiler alone its licences: the compiler is in the analysis given.
         from(unpacked(webKotlin) { include("licences/**"); exclude("licences/graalvm/**") }) { into("kotlin") }
     }
     into(layout.buildDirectory.dir("web"))

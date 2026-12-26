@@ -30,6 +30,14 @@ class SharedLibrariesTest {
         return false
     }
 
+    /** What a type of Java's has besides its Kotlin one, as the compiler gives it. */
+    @Test
+    fun kotlinsTypesHaveWhatJavasBeneathThemHave() = KotlinAnalysis(classpath).use { analysis ->
+        val text = "fun a(all: List<Int>) = all.stream()\nfun b(text: String) = text.chars()\nfun c(failure: Throwable) = failure.suppressed\n"
+        val said = analysis.analyse(KotlinAnalysis.Source("Mapped.kt", text), checkDialects = false)!!.fir.let(FirRenderer()::renderElementAsString)
+        assertTrue("ERROR" !in said && "Unresolved" !in said, said)
+    }
+
     @Test
     fun twoAnalysesHoldOneDescriptionOfALibrarysClass() {
         val before = SharedLibraries.held

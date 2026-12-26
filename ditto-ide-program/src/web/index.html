@@ -18,15 +18,15 @@
         #note progress { width: 260px; height: 4px; accent-color: #bcb1f1; }
         #note[hidden] { display: none; }
         /* What Kotlin's compiler says while it loads, over the program's corner. */
-        #k2 { position: fixed; right: 12px; bottom: 34px; background: #2b2d30; border: 1px solid #43454a; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #dfe1e5; max-width: 360px; }
-        #k2 progress { display: block; width: 220px; height: 4px; margin-top: 6px; accent-color: #bcb1f1; }
-        #k2[hidden] { display: none; }
+        #kotlin { position: fixed; right: 12px; bottom: 34px; background: #2b2d30; border: 1px solid #43454a; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #dfe1e5; max-width: 360px; }
+        #kotlin progress { display: block; width: 220px; height: 4px; margin-top: 6px; accent-color: #bcb1f1; }
+        #kotlin[hidden] { display: none; }
     </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="note"><div><p>Loading dittoCODE…</p></div></div>
-<div id="k2" hidden></div>
+<div id="kotlin" hidden></div>
 <script type="module">
     // The note stays, over the program, until it has drawn (toolkit-widgets' showWebApp takes it away). What the program
     // needs of the browser is looked at before anything loads, so a browser that lacks it says so plainly.
@@ -46,7 +46,8 @@
             return !!gl;
         } catch { return false; }
     })();
-    const files = typeof navigator.storage?.getDirectory === 'function';
+    // Safari keeps such files since 15.2, but lets a page write them as the program does since 26 only.
+    const files = typeof navigator.storage?.getDirectory === 'function' && typeof window.FileSystemFileHandle?.prototype.createWritable === 'function';
     const missing = [
         gc ? null : 'WebAssembly garbage collection',
         webgl2 ? null : 'WebGL 2',
@@ -89,8 +90,8 @@
         await import('./ditto-ide.mjs');
     }
 
-    // Kotlin's analysis (ditto-ide-kotlin-web) gives the page globalThis.dittoKotlin, or its compiler alone
-    // (isycat/kotlin-compiler-multiplatform) globalThis.dittoK2. It is fetched when the first Kotlin file asks it something, and says here how much of it has come.
+    // Kotlin's analysis (ditto-ide-kotlin-web) gives the page globalThis.dittoKotlin, where the build was given it.
+    // It is fetched when the first Kotlin file asks it something, and says here how much of it has come.
     async function kotlin() {
         await new Promise(done => {
             const script = document.createElement('script');
@@ -98,8 +99,8 @@
             script.onload = script.onerror = done;
             document.head.append(script);
         });
-        const box = document.getElementById('k2');
-        addEventListener('dittok2', ({ detail }) => {
+        const box = document.getElementById('kotlin');
+        addEventListener('dittokotlin', ({ detail }) => {
             if (detail.ready) {
                 box.hidden = true;
             } else if (detail.failed) {
@@ -126,7 +127,7 @@
         say('dittoCODE needs a secure page', 'Browsers let a page keep files only when it is served over HTTPS, or from this computer itself. Open it at its https:// address.');
     } else if (missing.length > 0) {
         say('This browser cannot run dittoCODE', 'It needs ' + missing.join(', ') + ', which this browser does not have or has turned off. '
-            + 'It runs in Chrome or Edge 119 or later, Firefox 120 or later, and Safari 18.2 or later, on Windows, macOS and Linux.');
+            + 'It runs in Chrome or Edge 119 or later, Firefox 120 or later, and Safari 26 or later, on Windows, macOS and Linux.');
     } else {
         load().catch(failure => say('dittoCODE did not start', String(failure)));
     }

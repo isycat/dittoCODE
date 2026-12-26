@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import ditto.ide.AnalysisServices
 import ditto.ide.code.CodeEditor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -25,8 +26,10 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import toolkit.files.FilePath
 
-/** Kotlin's analysis where this program has one ([KotlinAnalyses]): in the JVM directly, natively through the bridge. */
-internal expect val kotlinAnalyses: KotlinAnalyses?
+private val analyses by lazy { AnalysisServices.of(KotlinAnalysesCodec, KotlinAnalysesCodec.IMPLEMENTATION) }
+
+/** Kotlin's analysis, where this program has one. */
+internal val kotlinAnalyses: KotlinAnalyses? get() = if (AnalysisServices.available) analyses else null
 
 /**
  * IntelliJ's Kotlin colours for an open file, from [KotlinAnalyses]: after typing pauses for [PAUSE_MILLIS] (IntelliJ's
@@ -69,14 +72,15 @@ object KotlinFollow {
     suspend fun readWithModule(file: FilePath): Boolean {
         val extension = file.name.substringAfterLast('.', "").lowercase()
         if (extension == "kt") return true
-        val analyses = kotlinAnalyses ?: return false
+        // A dialect comes with a build. Asked of every file that opens, which is not to start the analysis for nothing.
+        val analyses = kotlinAnalyses?.takeIf { AnalysisServices.readsBuilds } ?: return false
         val known = extensions ?: analyses.declarationExtensions().toSet().also { extensions = it }
         return extension in known
     }
 
     // Each new read of a build, asked once for every file that follows them, and only while one does.
     private val builds = flow {
-        val analyses = kotlinAnalyses ?: return@flow
+        val analyses = kotlinAnalyses?.takeIf { AnalysisServices.readsBuilds } ?: return@flow
         var revision = 0L
         while (true) {
             revision = analyses.buildRead(revision)

@@ -1,6 +1,7 @@
 package ditto.ide
 
 import com.isycat.compose.ditto.Tone
+import ditto.ide.code.startsPrograms
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -191,7 +192,13 @@ class ServerDocumentAnalysis(
                     }
                 }
                 val why = server.ended()
-                if (why != said) documents.tell("${access.analysisName} of ${document.name} is off: $why", Tone.Failed, document)
+                if (why != said) {
+                    if (server.installed) documents.tell("${access.analysisName} of ${document.name} is off: $why", Tone.Failed, document)
+                    // Nothing failed: said once for all the language's files, and it goes by itself. A page can install nothing: the log has it.
+                    else if (documents.data(TOLD_MISSING).add(access.analysisName)) "${access.analysisName} is off: $why".let { text ->
+                        if (startsPrograms) documents.tell(text, Tone.Quiet, document) else documents.log.info(text)
+                    }
+                }
                 said = why
                 delay(access.retryMillis)
             }
@@ -358,3 +365,6 @@ internal fun offsetIn(text: String, starts: IntArray, place: Place): Int =
 internal fun givenLiteral(line: String, column: Int): Boolean = RUST_LITERAL_GIVEN.matches(line.substring(column.coerceIn(0, line.length)))
 
 private val RUST_LITERAL_GIVEN = Regex("""\s*=\s*(-?[0-9][0-9_]*(\.[0-9_]+)?([eE][+-]?[0-9_]+)?([iu](8|16|32|64|128|size)|f32|f64)?|b?"([^"\\]|\\.)*"|b?'([^'\\]|\\.)+'|true|false)\s*;\s*(//.*)?""")
+
+/** The analyses whose server is not installed, each told of once. */
+private val TOLD_MISSING = DocumentsData { HashSet<String>() }

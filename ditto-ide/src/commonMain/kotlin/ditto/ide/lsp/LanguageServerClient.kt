@@ -272,9 +272,14 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
     var failure: String? = null
         protected set
 
+    /** Whether the server is on this computer to start. */
+    var installed = true
+        private set
+
     /** The server itself; null where it could not be started. */
     protected val server: LanguageServer? = run {
         val command = kind.command(root)
+        installed = command != null
         if (command == null) {
             failure = kind.notInstalled
             null

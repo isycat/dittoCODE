@@ -545,9 +545,10 @@ object KotlinColouring {
                 kept[document]
             } else null
             if (current == null) return@ahead null
-            val inspection = KotlinInspection(current.resolved) { symbol ->
+            val classpath = sourceSetOf(file.toAbsolutePath().normalize())?.classpath as? ditto.ide.gradle.LaterClasspath
+            val inspection = KotlinInspection(current.resolved, { symbol ->
                 libraryDeclaration(current, symbol, fetch = false)?.let { (path, found) -> path.fileName.toString() to found }
-            }
+            }) { classpath?.otherVersion(it) }
             if (asked) inspection.of(start, end) else inspection.ofName(start)
         }
 
@@ -1591,7 +1592,10 @@ object KotlinColouring {
             if (!analysis.leaveOutFailed(failure)) throw failure
             return colour(document, file, text, sourceDirectory, open, stop)
         } ?: error("the compiler gave no tree for ${target.fileName}")
-        val waits = awaitsModel(target)
+        // Of a build known by its text alone, what no library can make right is said; all is, of a file the host itself compiles.
+        val unread = ditto.ide.gradle.GradleBuilds.unreadOf(target)?.takeIf { arguments.isEmpty() }?.also { KotlinUnread.leaveOut(resolved, it) }
+        val awaits = awaitsModel(target)
+        val waits = awaits && unread == null
         // Nor is a library's source the person's to change.
         val unused = if (waits || LibrarySources.isLibrarySource(target)) emptyList() else resolved.unusedImports
         val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, unused = unused, problems = { !waits }))
@@ -1606,7 +1610,7 @@ object KotlinColouring {
         val hints = (KotlinParameterHints.of(resolved) + KotlinParameterHints.types(resolved)).sortedBy { it.offset }
         // In the analysis, which a closing IDE may not wait past. Not while its build's model is awaited: what is kept is an
         // analysis with the build's libraries.
-        if (!waits) runCatching {
+        if (!awaits) runCatching {
             val errors = resolved.diagnostics.any { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }
             val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, unused = unused, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
             keep(target, text) { kept -> KotlinStored(KotlinLines(calm), hints.map { KotlinHint(it.offset, it.text) }, kept?.counts) }

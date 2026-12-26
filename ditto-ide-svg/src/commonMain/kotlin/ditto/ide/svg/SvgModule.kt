@@ -2,7 +2,6 @@ package ditto.ide.svg
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.isycat.editormodule.ui.DocumentMode
 import com.isycat.editormodule.ui.DocumentModes
 import ditto.ide.CodeDocument
@@ -39,7 +38,6 @@ object SvgLanguage : Language("svg", "SVG", "svg") {
 
 /** SVG: its source, and the picture it is beside it as it is typed. */
 object SvgModule : LanguageModule(SvgLanguage) {
-    override val icon: ImageVector get() = Icons.Texture
     override val mark: FileMark get() = FileMark.Picture
     override val grammars: List<String> get() = listOf("svg")
 

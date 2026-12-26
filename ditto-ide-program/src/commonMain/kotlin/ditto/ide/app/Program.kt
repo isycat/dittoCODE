@@ -36,6 +36,7 @@ fun ideProgram(
     wordmark: (@Composable () -> Unit)? = null,
     pages: (HostDocuments) -> List<PreferencesPage> = { emptyList() },
 ): EditorProgram {
+    IdeCode.findInMenu = true
     lateinit var program: EditorProgram
     program = EditorProgram(
         id = "ide",

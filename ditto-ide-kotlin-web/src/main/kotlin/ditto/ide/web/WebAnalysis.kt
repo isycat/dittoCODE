@@ -1,18 +1,14 @@
 package ditto.ide.web
 
-import com.isycat.editormodule.services.MessageReader
-import com.isycat.editormodule.services.MessageWriter
-import ditto.ide.code.LanguageFoldingCodec
-import ditto.ide.code.LanguageFormatsCodec
-import ditto.ide.code.kotlin.JvmKotlinAnalyses
-import ditto.ide.code.kotlin.KotlinAnalysesCodec
+import ditto.ide.AnalysisFiles
+import ditto.ide.AnalysisFilesCodec
 import ditto.ide.code.kotlin.KotlinColouring
-import ditto.ide.code.kotlin.KotlinFormat
-import ditto.ide.code.kotlin.KotlinSymbolsCodec
+import ditto.ide.code.kotlin.KotlinUnread
 import ditto.ide.code.kotlin.KtlintLinks
-import ditto.ide.code.kotlin.PageKotlin
 import ditto.ide.gradle.GradleBuilds
 import ditto.ide.gradle.GradleModel
+import ditto.ide.gradle.GradleText
+import ditto.ide.library.AnalysisAnswers
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
@@ -24,43 +20,27 @@ import kotlin.io.path.deleteIfExists
 import kotlin.io.path.writeBytes
 
 /**
- * The Kotlin analysis in a page's worker, which asks it as [KotlinAnalysesCodec] says (ditto-ide's KotlinAnalyses.wasmJs.kt):
- * and for Kotlin's folding, formatter and symbols, as [PageKotlin] numbers the calls: one at a time, each run to its end.
- * The page's Kotlin files are given to it first ([PageKotlin.FILES]): it has a file system of
- * its own, in memory. Code is analysed for a page, over Kotlin's standard library there; no Gradle runs, and there is no JDK.
+ * The analysis in a page's worker, which answers what the desktop's does ([AnalysisAnswers]): one call at a time, each run to
+ * its end. The page tells it its files first ([AnalysisFiles]): it has a file system of its own, in memory. Code is analysed
+ * for a page, over Kotlin's standard library there; there is no JDK, and no Gradle runs: a build is known by its files' text
+ * ([GradleText]), as on the desktop until Gradle has read it.
  */
 object WebAnalysis {
-    private val analyses by lazy(::JvmKotlinAnalyses)
-
-    /** [library]: the standard library's directory. Before any call. */
-    fun start(library: Path) {
+    /** [library]: the standard library's directory; [javaNames]: [KotlinUnread.javaNames]; [fetch]: [PageLibraries]'. Before any call. */
+    fun start(library: Path, javaNames: Set<String>, fetch: (String) -> ByteArray?) {
         // As the program's launcher names it.
         System.setProperty("toolkit.product", "dittocode")
         GradleBuilds.reads = false
+        KotlinUnread.javaNames = javaNames
         KtlintLinks.made = true
         KotlinColouring.classpath = { listOf(library) }
         KotlinColouring.platform = GradleModel.Platform(GradleModel.Platform.WASM, "js")
+        GradleText.libraries = PageLibraries(fetch)
+        AnalysisAnswers.serve(AnalysisFilesCodec) { WebFiles }
     }
 
-    /** The reply to call [method], after a 1; a failure's words after a 0. */
-    fun answer(method: Int, request: ByteArray): ByteArray {
-        val reply = MessageWriter()
-        return try {
-            reply.boolean(true)
-            val asked = MessageReader(request)
-            when {
-                method == PageKotlin.FILES -> files(asked)
-                method >= PageKotlin.SYMBOLS -> run { KotlinSymbolsCodec.dispatch(WebSymbols, method - PageKotlin.SYMBOLS, asked, reply) }
-                method >= PageKotlin.FORMATS -> run { LanguageFormatsCodec.dispatch(WebFormats, method - PageKotlin.FORMATS, asked, reply) }
-                method >= PageKotlin.FOLDING -> run { LanguageFoldingCodec.dispatch(WebFolding, method - PageKotlin.FOLDING, asked, reply) }
-                else -> run { KotlinAnalysesCodec.dispatch(analyses, method, asked, reply) }
-            }
-            reply.toBytes()
-        } catch (failure: Throwable) {
-            failure.printStackTrace()
-            MessageWriter().apply { boolean(false); string(failure.toString()) }.toBytes()
-        }
-    }
+    /** The reply to [message], as the page's client reads it. */
+    fun answer(message: ByteArray): ByteArray = AnalysisAnswers.reply(message, ::run)
 
     /** Nothing waits where there is one thread: [call] has ended as this returns. */
     private fun run(call: suspend () -> Unit) {
@@ -68,14 +48,24 @@ object WebAnalysis {
         call.startCoroutine(Continuation(EmptyCoroutineContext) { ended = it })
         checkNotNull(ended) { "the analysis waits for what a page has not" }.getOrThrow()
     }
+}
 
-    private fun files(changed: MessageReader) = repeat(changed.int()) {
-        val file = Path.of(changed.string())
-        if (changed.boolean()) {
-            val modified = changed.long()
-            file.createParentDirectories().writeBytes(changed.bytes())
-            Files.setLastModifiedTime(file, FileTime.fromMillis(modified))
-        } else file.deleteIfExists()
-        if (file.fileName.toString() == ".editorconfig") KotlinFormat.reloadEditorConfig(file)
+private object WebFiles : AnalysisFiles {
+    override suspend fun changed(files: List<AnalysisFiles.Changed>) {
+        var builds = false
+        for (file in files) if (take(file)) builds = true
+        // Read again as one of their files is next asked about.
+        if (builds) GradleBuilds.forget()
+    }
+
+    /** Takes in one file. Whether a build may be read otherwise for it: by its scripts, its Java, or Kotlin in a source set not there before. */
+    private fun take(file: AnalysisFiles.Changed): Boolean {
+        val path = Path.of(file.path)
+        val before = Files.exists(path)
+        val bytes = file.bytes
+        if (bytes == null) path.deleteIfExists()
+        else Files.setLastModifiedTime(path.createParentDirectories().also { it.writeBytes(bytes) }, FileTime.fromMillis(file.time))
+        val name = path.fileName.toString()
+        return GradleText.reads(name) || before != (bytes != null) && (name.endsWith(".java") || name.endsWith(".kt") && !GradleBuilds.isCodeRootAbove(path))
     }
 }

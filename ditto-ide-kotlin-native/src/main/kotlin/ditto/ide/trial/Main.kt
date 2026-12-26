@@ -95,7 +95,7 @@ private fun check(replies: File?, files: List<String>) = runBlocking(Dispatchers
         ask("$name structure") { analyses.structure(name, text) }
         ask("$name counts") { analyses.usageCounts(file, text, null, emptyList(), null, false) }
         ask("$name format") {
-            val formatted = ditto.ide.code.kotlin.KotlinFormat.format(text, toolkit.files.FilePath.of(file), "    ")
+            val formatted = ditto.ide.code.kotlin.KotlinFormat.format(text, java.nio.file.Path.of(file))
             if (System.getenv("TRIAL_TRACES") != null) formatted.exceptionOrNull()?.printStackTrace()
             println("$label\tformatted\t${formatted.fold({ it.hashCode() }, { it.toString() })}\t0\t${since(asked)}")
         }

@@ -8,7 +8,6 @@ import ditto.ide.DocumentData
 import ditto.ide.DocumentMarks
 import ditto.ide.LanguageModule
 import ditto.ide.LanguageSetting
-import androidx.compose.ui.graphics.vector.ImageVector
 import toolkit.text.SourceText
 import toolkit.ui.Icons
 import com.isycat.editormodule.ui.DocumentMode
@@ -24,8 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 /** Markdown: edited live or as written, with its preview; its links followed, formatted as Markdown All in One formats it, outlined by its headings. */
 object MarkdownModule : LanguageModule(MarkdownLanguage) {
     override fun formatter(language: Language): CodeFormat.Formatter = MarkdownFormat
-    override val icon: ImageVector get() = Icons.Text
-    override val mark: FileMark get() = FileMark(icon, Color(0xFF9AA0AE))
+    override val mark: FileMark get() = FileMark(Icons.Text, Color(0xFF9AA0AE))
     override val formatting: SourceText get() = "Its tables laid out as Markdown All in One lays them out"
 
     /** How a Markdown file shows as it opens: [LIVE], its source, both side by side, or its preview. */

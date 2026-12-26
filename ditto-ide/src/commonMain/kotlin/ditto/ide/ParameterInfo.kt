@@ -1,13 +1,13 @@
 package ditto.ide
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -17,9 +17,13 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import ditto.ide.code.CodeEditor
@@ -30,7 +34,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import toolkit.ui.EditorPopup
 import toolkit.ui.Theme
-import toolkit.ui.popupShadow
 
 /**
  * What a call can be given, as IntelliJ's Parameter Info shows it: each of the callee's [signatures] (its overloads), the
@@ -102,11 +105,18 @@ class ParameterInfoState(
         return true
     }
 
-    /** Above the line it opened on, at the caret it opened at, as IntelliJ draws it over the call. */
+    /** Above the line it opened on, at the caret it opened at, as IntelliJ draws it over the call; under it where the window has no room above for all of it. */
     @Composable
     fun Popup(layout: CodeLayoutInfo) {
         val now = shown ?: return
         val above = layout.caretRect(now.at)
+        val measurer = rememberTextMeasurer(cacheSize = 1)
+        val style = Theme.type.small
+        val row = remember(measurer, style) { measurer.measure("a", style).size.height }
+        val tall = with(LocalDensity.current) { row * now.info.signatures.size + (CARD_PADDING * 2).roundToPx() }
+        var top by remember { mutableFloatStateOf(0f) }
+        Box(Modifier.onGloballyPositioned { top = it.positionInWindow().y })
+        if (tall + 2 > top + above.top) return PopupAt(layout, now.at) { ParameterInfoContent(now.info) }
         // Bottom-aligned to the view, so moved up from its bottom to the line's top.
         EditorPopup(offset = IntOffset(above.left.toInt(), (above.top - 2 - layout.visibleHeight).toInt()), alignment = Alignment.BottomStart) {
             ParameterInfoContent(now.info)
@@ -114,15 +124,14 @@ class ParameterInfoState(
     }
 }
 
+/** The room over and under a card's signatures. */
+private val CARD_PADDING = 7.dp
+
 /** Each signature on its line, the parameter the caret's argument goes to in bold; the signature that fits, in the text's colour, others dimmer. */
 @Composable
 fun ParameterInfoContent(info: ParameterInfo) {
     val colors = Theme.colors
-    // As hover's tip is drawn (TipText): its colours, border, corners and padding.
-    Column(
-        Modifier.popupShadow(6.dp).background(colors.panelRaised, toolkit.ui.Shape).border(1.dp, colors.borderStrong, toolkit.ui.Shape)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-    ) {
+    FloatingCard(Modifier.padding(horizontal = 10.dp, vertical = CARD_PADDING)) {
         for ((index, signature) in info.signatures.withIndex()) {
             val style = Theme.type.small.copy(color = if (index == info.chosen) colors.text else colors.textSecondary)
             BasicText(annotated(signature), style = style)

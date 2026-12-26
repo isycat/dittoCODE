@@ -16,6 +16,7 @@ import java.awt.event.KeyEvent.VK_RIGHT
 import java.awt.event.KeyEvent.VK_TAB
 import java.awt.event.KeyEvent.VK_Z
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The table as it is drawn and worked with the keys and the pointer, off the screen. */
@@ -35,6 +36,18 @@ class TableViewTest {
             val inked = (0 until 120 step 2).sumOf { y -> (0 until 400 step 2).count { x -> bitmap.getColor(x, y) != background } }
             assertTrue(inked > 300, "the header, numbers and cells draw: $inked points inked")
             assertEquals(2, state.rowCount)
+        }
+    }
+
+    /** Ctrl+F is the table's own; with Shift it is Find in files, which the window opens. */
+    @Test
+    fun findInFilesIsNotTheTablesFind() {
+        val (state, scene) = scene("a,b\n1,2\n")
+        scene.use {
+            it.key(java.awt.event.KeyEvent.VK_F, CTRL_DOWN_MASK or SHIFT_DOWN_MASK)
+            assertFalse(state.findShown)
+            it.key(java.awt.event.KeyEvent.VK_F, CTRL_DOWN_MASK)
+            assertTrue(state.findShown)
         }
     }
 

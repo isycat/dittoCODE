@@ -101,6 +101,3 @@ class JvmKotlinAnalyses : KotlinAnalyses {
 
     private fun List<OpenText>.paths(): Map<Path, String> = associate { Path.of(it.file) to it.text }
 }
-
-// The JVM program's analysis is its own: called directly.
-internal actual val kotlinAnalyses: KotlinAnalyses? = JvmKotlinAnalyses()
