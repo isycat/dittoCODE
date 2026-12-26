@@ -1,7 +1,5 @@
 package ditto.ide
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
@@ -30,7 +28,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import toolkit.ui.EditorPopup
 import toolkit.ui.Theme
-import toolkit.ui.popupShadow
 
 /**
  * What a call can be given, as IntelliJ's Parameter Info shows it: each of the callee's [signatures] (its overloads), the
@@ -118,11 +115,7 @@ class ParameterInfoState(
 @Composable
 fun ParameterInfoContent(info: ParameterInfo) {
     val colors = Theme.colors
-    // As hover's tip is drawn (TipText): its colours, border, corners and padding.
-    Column(
-        Modifier.popupShadow(6.dp).background(colors.panelRaised, toolkit.ui.Shape).border(1.dp, colors.borderStrong, toolkit.ui.Shape)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-    ) {
+    FloatingCard(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
         for ((index, signature) in info.signatures.withIndex()) {
             val style = Theme.type.small.copy(color = if (index == info.chosen) colors.text else colors.textSecondary)
             BasicText(annotated(signature), style = style)

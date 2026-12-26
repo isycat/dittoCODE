@@ -201,7 +201,7 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     override val untitled: Boolean get() = document.asksWhere
     override val title: String get() = if (document.missing) "{file} (missing)".loc("file" to document.name) else document.name
     override val tip: String get() = if (document.missing) "{file} was deleted or moved".loc("file" to document.path) else document.path
-    override val icon: ImageVector? get() = toolkit.ui.Icons.Code
+    override val icon: ImageVector? get() = ditto.ide.FileMark.of(document.file, document.editor.language).icon
     override val dirty: Boolean get() = document.dirty
     override val undo: UndoStack get() = document.undo
     override val text: String get() = document.text

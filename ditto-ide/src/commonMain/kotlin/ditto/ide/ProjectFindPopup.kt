@@ -181,6 +181,7 @@ fun ProjectFindContent(state: ProjectFindState, modifier: Modifier = Modifier.fi
         result.error != null -> "Bad regex: {why}".loc("why" to result.error)
         state.query.text.isEmpty() -> ""
         state.searching && result.hits.isEmpty() -> "Searching…"
+        result.hits.isEmpty() -> "No matches".loc
         else -> "${result.hits.size}${if (result.more) "+" else ""} matches in ${result.files} files"
     }
     HitsPanel(

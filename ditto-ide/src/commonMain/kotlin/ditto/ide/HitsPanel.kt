@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -83,7 +84,7 @@ internal fun HitsPopup(shown: Boolean, onDismiss: () -> Unit, onKey: (KeyEvent) 
         onDismissRequest = onDismiss, alignment = Alignment.TopEnd, offset = IntOffset(-margin, margin), focusable = true, onPreviewKeyEvent = onKey,
     ) {
         val size = with(density) { minOf(WIDTH.roundToPx(), place.width - 2 * margin) to place.height - 2 * margin }
-        content(with(LocalDensity.current) { Modifier.size(size.first.coerceAtLeast(0).toDp(), size.second.coerceAtLeast(0).toDp()) })
+        content(with(LocalDensity.current) { Modifier.width(size.first.coerceAtLeast(0).toDp()).heightIn(max = size.second.coerceAtLeast(0).toDp()) })
     }
 }
 
@@ -114,7 +115,8 @@ internal fun HitsPanel(
             head()
             Text(count, Modifier.padding(vertical = 4.dp), Ditto.type.caption, if (wrong) Ditto.colors.error else Ditto.colors.onSurfaceVariant, lines = 3)
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+        // As tall as its place with something to show, else no taller than what it says.
+        if (hits.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val most = maxHeight * LIST_SHARE
             Column(Modifier.fillMaxSize()) {
                 val list = rememberLazyListState()

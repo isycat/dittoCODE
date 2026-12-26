@@ -22,7 +22,6 @@ import ditto.ide.DocumentData
 import ditto.ide.LanguageModule
 import ditto.ide.LanguageSetting
 import toolkit.text.SourceText
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.isycat.compose.ditto.DittoIcons
 import ditto.ide.FileMark
 import ditto.ide.code.CodeThemes
@@ -32,7 +31,6 @@ import toolkit.ui.Icons
 /** Comma- and tab-separated values, seen and edited as a table by default. */
 object CsvModule : LanguageModule(DelimitedLanguage.CSV, DelimitedLanguage.TSV) {
     override val name: SourceText get() = "CSV and TSV"
-    override val icon: ImageVector get() = Icons.Grid
     override val mark: FileMark get() = FileMark(DittoIcons.TableChart, Color(0xFF5DBB63))
 
     /** How a file of values shows as it opens: as a table, or as its text. */

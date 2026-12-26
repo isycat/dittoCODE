@@ -15,7 +15,7 @@ import toolkit.ui.Theme
 /** [module]'s own page under Preferences ▸ Code (IDE-152): its formatting and the settings it declares. */
 fun languagePage(module: LanguageModule): PreferencesPage =
     PreferencesPage.of(
-        module.name, module.icon, "How {language} files are formatted and edited, in every project".loc("language" to module.name.loc), "code-${module.id}",
+        module.name, module.mark.icon, "How {language} files are formatted and edited, in every project".loc("language" to module.name.loc), "code-${module.id}",
         resets = module.allSettings.isNotEmpty(),
     ) {
         listOfNotNull(

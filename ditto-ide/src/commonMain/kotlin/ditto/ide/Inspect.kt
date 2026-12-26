@@ -1,7 +1,5 @@
 package ditto.ide
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +37,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import toolkit.text.loc
 import toolkit.ui.Theme
-import toolkit.ui.popupShadow
 
 /**
  * Inspect: what the code at the caret or selected is ([Inspection]), shown at its line. Its key tapped shows it until Esc, a
@@ -169,11 +166,9 @@ fun InspectionContent(inspection: Inspection, language: Language, onPlace: (() -
     val text = theme.palette.foreground
     val muted = text.copy(alpha = 0.65f)
     val code = Theme.type.mono.copy(color = text)
-    Column(
-        // On the code's own background, as its colours are made for it.
-        Modifier.popupShadow(6.dp).background(theme.palette.background, toolkit.ui.Shape).border(1.dp, Theme.colors.borderStrong, toolkit.ui.Shape)
-            .widthIn(max = 640.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+    CodeCard(
+        Modifier.widthIn(max = 640.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 7.dp),
+        Arrangement.spacedBy(5.dp),
     ) {
         inspection.type?.let { type -> BasicText(remember(type, theme) { CodeColours.of(type, language, theme) }, style = code.copy(fontWeight = FontWeight.Bold)) }
         inspection.declaration?.let { declaration -> BasicText(remember(declaration, theme) { CodeColours.of(declaration, language, theme) }, style = code) }
