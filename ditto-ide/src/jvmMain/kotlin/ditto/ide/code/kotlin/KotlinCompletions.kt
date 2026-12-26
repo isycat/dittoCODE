@@ -352,11 +352,11 @@ object KotlinCompletions {
         return inside != null && owner in inside && visibility != Visibilities.PrivateToThis
     }
 
-    /** The extensions the file sees, at the top level or imported from an object, whose receiver [type] can be. */
+    /** The extensions the file sees, at the top level or imported by name, whose receiver [type] can be. */
     private fun extensions(resolved: KotlinAnalysis.Resolved, type: ConeKotlinType, rank: Int, add: Offers) {
         val session = resolved.session
         val applies = receives(resolved, type)
-        for (pkg in packagesInScope(resolved)) {
+        for (pkg in packagesSeenWhole(resolved)) {
             val names = session.symbolProvider.symbolNamesProvider.getTopLevelCallableNamesInPackage(pkg) ?: continue
             for (name in names) {
                 if (!add.wants(name)) continue
@@ -367,8 +367,7 @@ object KotlinCompletions {
             val name = import.importedFqName ?: continue
             if (!import.isAllUnder) {
                 val shown = import.aliasName ?: name.shortName().asString()
-                // An object's; those at the top level are among its package's, but for another name given to one.
-                if (add.wants(shown) && (import.aliasName != null || session.symbolProvider.getTopLevelCallableSymbols(name.parent(), name.shortName()).isEmpty())) {
+                if (add.wants(shown)) {
                     for (symbol in KotlinImportIndex.callables(resolved, name)) if (applies(symbol)) offerCallable(resolved, symbol, rank, add, shown)
                 }
             } else KotlinImportIndex.objectAt(resolved, name)?.let { of ->
@@ -434,12 +433,7 @@ object KotlinCompletions {
 
     private fun ConeKotlinType.lowerBoundIfFlexible(): ConeKotlinType = (this as? org.jetbrains.kotlin.fir.types.ConeFlexibleType)?.lowerBound ?: this
 
-    /** The packages whose declarations the file sees without importing them by name: its own, star imports, the defaults. */
-    private fun packagesInScope(resolved: KotlinAnalysis.Resolved): List<FqName> {
-        return packagesSeenWhole(resolved) + resolved.file.importDirectives.filter { !it.isAllUnder }.mapNotNull { it.importedFqName?.parent() }
-    }
-
-    /** Those of [packagesInScope] all of whose declarations the file sees. */
+    /** The packages all of whose declarations the file sees: its own, star imports, the defaults. */
     internal fun packagesSeenWhole(resolved: KotlinAnalysis.Resolved): List<FqName> =
         listOf(resolved.file.packageFqName) + resolved.file.importDirectives.filter { it.isAllUnder }.mapNotNull { it.importedFqName } + defaultImports(resolved.session)
 

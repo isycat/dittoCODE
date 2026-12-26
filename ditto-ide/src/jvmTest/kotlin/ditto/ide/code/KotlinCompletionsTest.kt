@@ -187,6 +187,16 @@ class KotlinCompletionsTest {
         assertTrue("class" in offers("data cla").texts())
     }
 
+    /** An import of one name says nothing of the others in its package: each is offered once, with its own import. */
+    @Test
+    fun anImportBringsItsOwnNameAlone() {
+        librariesRead()
+        fun reads(head: String) = offers("Path(\"a\").readTe", head = head).filter { it.text == "readText" }.map { offer -> offer.imports.joinToString { it.text.trim() } }
+        assertEquals(listOf("import kotlin.io.path.readText"), reads("import kotlin.io.path.Path"))
+        assertEquals(listOf(""), reads("import kotlin.io.path.Path\nimport kotlin.io.path.readText"))
+        assertEquals(listOf(""), reads("import kotlin.io.path.*"))
+    }
+
     @Test
     fun extensionsOfEachKindWithTheirImports() {
         librariesRead()
