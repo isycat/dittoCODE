@@ -37,13 +37,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import toolkit.appshell.keys.KeyHold
 import toolkit.text.loc
 import toolkit.ui.Theme
 import toolkit.ui.popupShadow
 
 /**
  * Inspect: what the code at the caret or selected is ([Inspection]), shown at its line. Its key tapped shows it until Esc, a
- * press, another key, or its own again, scrolling with the text; held, only while it is held.
+ * press, another key, or its own again, scrolling with the text; held, only while it is held. The key is Alt by itself
+ * ([hold]) until the person chooses another ([key]). As Alt begins other keys, nothing shows or scrolls until it is let go
+ * of or has been held.
  */
 class InspectState(
     private val editor: CodeEditor,
@@ -93,28 +96,33 @@ class InspectState(
         }
     }
 
-    /** Its key went down: shows it, or puts it away where it stands. */
+    /** What a modifier key bound to it alone does. */
+    val hold = KeyHold(pressed = ::pressed, cancelled = ::interrupted, released = ::released)
+
+    /** Its key went down: puts it away where it stands, else shows it once the key has been held. */
     fun pressed() {
         val stands = shown != null
         cancelled()
         close()
         if (stands) return
-        show()
         holding = scope.launch {
             delay(PEEK_MILLIS)
             peeking = true
+            show()
         }
     }
 
-    /** Its key was let go of: a tap leaves it shown. */
+    /** Its key was let go of: a tap shows it, and what was peeked at goes. */
     fun released() {
+        val tapped = holding != null && !peeking
         if (peeking) putAway()
         cancelled()
+        if (tapped) show()
     }
 
     /** Its key turned out to be part of something else, or was lost sight of: what it showed goes. */
     fun interrupted() {
-        if (holding != null) putAway()
+        if (peeking) putAway()
         cancelled()
     }
 

@@ -1365,7 +1365,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 goToDefinition = analysis?.goToDefinition, rename = analysis?.rename,
                 findUsages = analysis?.findUsages?.let { f -> { place -> f(place, false) } },
                 goToImplementation = analysis?.goToImplementation, parameterInfo = analysis?.parameterInfo,
-                inspect = inspecting?.let { it::show }, inspectionShown = { inspecting?.shown?.inspection },
+                inspect = inspecting?.let { it::show }, inspectHold = inspecting?.hold, inspectionShown = { inspecting?.shown?.inspection },
                 introduceVariable = analysis?.introduceVariable, extractFunction = analysis?.extractFunction, inline = analysis?.inline,
                 find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
                 findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },
