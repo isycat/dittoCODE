@@ -53,7 +53,7 @@ class MermaidFileTest {
         val good = "flowchart LR\nA[One] --> B[Two]\n"
         val better = "flowchart LR\nA[One] --> B[Two] --> C[Three]\n"
         val wrong = "flowchart LR\nA[One] --> B[Two] --> \n"
-        for (text in listOf(good, better, wrong)) Diagrams.ahead(listOf(text), theme.dark, 5000)
+        for (text in listOf(good, better, wrong)) Diagrams.ahead(listOf(text), DiagramLook.of(theme), 5000)
         val text = androidx.compose.runtime.mutableStateOf(good)
         CodeScene(CodeEditor(good, MermaidLanguage), theme, 800, 400, content = { DiagramFile(text.value, theme, {}, Modifier) }).use { scene ->
             fun shown(name: String): List<Int> {

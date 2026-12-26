@@ -1,5 +1,6 @@
 package ditto.ide.mermaid
 
+import ditto.ide.code.Themes
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
@@ -20,7 +21,7 @@ import kotlinx.coroutines.runBlocking
 
 /** Mermaid's diagrams drawn: every kind, on a dark page and a light one, and what is said where a text is none. */
 class DiagramsTest {
-    private fun drawn(text: String, dark: Boolean = true): SvgPicture = when (val diagram = runBlocking { Diagrams.of(text, dark) }) {
+    private fun drawn(text: String, look: DiagramLook = DARK): SvgPicture = when (val diagram = runBlocking { Diagrams.of(text, look) }) {
         is Diagram.Drawn -> diagram.picture
         is Diagram.Failed -> error("line ${diagram.line}: ${diagram.message}\n$text")
     }
@@ -38,10 +39,10 @@ class DiagramsTest {
         val captures = System.getProperty("ditto.ide.captures")?.let { Path.of(it).createDirectories() }
         val kinds = checkNotNull(javaClass.getResource("/diagrams")).toURI().toPath().listDirectoryEntries("*.mmd")
         assertEquals(22, kinds.size)
-        for (kind in kinds) for (dark in listOf(true, false)) {
-            val picture = drawn(kind.readText(), dark)
-            val page = if (dark) DARK else LIGHT
-            captures?.resolve("${kind.nameWithoutExtension}-${if (dark) "dark" else "light"}.png")?.writeBytes(image(picture, page).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        for (kind in kinds) for (look in listOf(DARK, LIGHT)) {
+            val picture = drawn(kind.readText(), look)
+            val page = look.background
+            captures?.resolve("${kind.nameWithoutExtension}-${if (look.dark) "dark" else "light"}.png")?.writeBytes(image(picture, page).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             val bitmap = pixels(picture, page)
             val inked = (0 until bitmap.height step 2).sumOf { y -> (0 until bitmap.width step 2).count { x -> bitmap.getColor(x, y) != page } }
             assertTrue(inked > 200, "${kind.nameWithoutExtension} has $inked points drawn")
@@ -51,22 +52,34 @@ class DiagramsTest {
     @Test
     fun aBoxStandsWhereMermaidPutItInItsColours() {
         val picture = drawn("flowchart LR\nA[ ]\nstyle A fill:#ff0000,stroke:#00ff00,stroke-width:4px\n")
-        val bitmap = pixels(picture, DARK)
+        val bitmap = pixels(picture, DARK.background)
         val middle = bitmap.height / 2
         assertEquals(0xFFFF0000.toInt(), bitmap.getColor(bitmap.width / 2, middle))
         val row = (0 until bitmap.width).map { bitmap.getColor(it, middle) }
         val border = row.indexOf(0xFF00FF00.toInt())
         assertTrue(border > 0, "its line is drawn")
         assertEquals(3, (border until border + 4).count { row[it] == 0xFF00FF00.toInt() }.coerceAtMost(3), "4 px wide")
-        assertEquals(DARK, bitmap.getColor(2, 2), "the page shows round it")
+        assertEquals(DARK.background, bitmap.getColor(2, 2), "the page shows round it")
+    }
+
+    @Test
+    fun aDiagramWearsItsThemesColours() {
+        for (look in listOf(DARK, LIGHT)) {
+            val bitmap = pixels(drawn("flowchart LR\nA[ ]\n", look), look.background)
+            val box = bitmap.getColor(bitmap.width / 2, bitmap.height / 2)
+            for (shift in listOf(16, 8, 0)) {
+                fun part(colour: Int) = colour shr shift and 0xFF
+                assertEquals(part(look.background) + (part(look.foreground) - part(look.background)) * 0.07, part(box).toDouble(), 1.0, "a box is the text's colour, thin, on the page")
+            }
+        }
     }
 
     @Test
     fun aTextThatIsNoDiagramSaysWhyAndWhere() {
-        val failed = assertIs<Diagram.Failed>(runBlocking { Diagrams.of("flowchart LR\n  A[one] --> -->\n", true) })
+        val failed = assertIs<Diagram.Failed>(runBlocking { Diagrams.of("flowchart LR\n  A[one] --> -->\n", DARK) })
         assertEquals(2, failed.line)
         assertTrue("node" in failed.message, failed.message)
-        assertIs<Diagram.Failed>(runBlocking { Diagrams.of("hello", true) })
+        assertIs<Diagram.Failed>(runBlocking { Diagrams.of("hello", DARK) })
         // The next draws all the same.
         drawn("flowchart LR\nA-->B\n")
     }
@@ -83,8 +96,8 @@ class DiagramsTest {
     fun whatIsDrawnIsKept() {
         val text = "pie\n\"a\" : 1\n\"b\" : 2\n"
         val first = drawn(text)
-        assertSame(first, assertIs<Diagram.Drawn>(Diagrams.ready(text, true)).picture)
-        assertEquals(null, Diagrams.ready(text, false), "each page's own")
+        assertSame(first, assertIs<Diagram.Drawn>(Diagrams.ready(text, DARK)).picture)
+        assertEquals(null, Diagrams.ready(text, LIGHT), "each theme's own")
     }
 
     @Test
@@ -98,7 +111,10 @@ class DiagramsTest {
     }
 
     private companion object {
-        val DARK = 0xFF0D1117.toInt()
-        val LIGHT = 0xFFFFFFFF.toInt()
+        val DARK = DiagramLook.of(Themes.DITTO_DARK)
+        val LIGHT = DiagramLook(
+            dark = false, background = 0xFFFFFFFF.toInt(), foreground = 0xFF1F2328.toInt(), error = 0xFFCF222E.toInt(),
+            accents = listOf(0xFF8250DF, 0xFF0550AE, 0xFF116329, 0xFF953800, 0xFFCF222E).map { it.toInt() },
+        )
     }
 }

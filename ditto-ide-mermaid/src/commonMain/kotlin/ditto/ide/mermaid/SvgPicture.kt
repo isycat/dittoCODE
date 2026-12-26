@@ -36,9 +36,10 @@ internal class SvgPicture(val picture: Picture, val width: Float, val height: Fl
 /**
  * Draws the SVG Mermaid writes into a picture, as a browser draws it: shapes, paths, text, gradients, shadows, links and
  * pictures in the text itself (`data:`); it fetches nothing. An edge's moving dashes (`animate`) stand still. Text in a
- * link is [link]'s colour, underlined, as GitHub shows it.
+ * link is [link]'s colour, underlined, as GitHub shows it. What multiplies its colours with the page's (a Sankey diagram's bands) lights up a [dark] one instead,
+ * where they would be lost.
  */
-internal class SvgPainter(private val link: Int) {
+internal class SvgPainter(private val link: Int, private val dark: Boolean) {
     /** What a shape's `fill` or `stroke` names. */
     private sealed interface Ink {
         class Colour(val argb: Int) : Ink
@@ -146,7 +147,7 @@ internal class SvgPainter(private val link: Int) {
         }
         if (opacity < 1f || multiplied) canvas.saveLayer(null, Paint().apply {
             setAlphaf(opacity.coerceIn(0f, 1f))
-            if (multiplied) blendMode = BlendMode.MULTIPLY
+            if (multiplied) blendMode = if (dark) BlendMode.SCREEN else BlendMode.MULTIPLY
         })
         when (element.name) {
             "text" -> text(element, look, place)
