@@ -46,6 +46,8 @@ expect("the import", ask("the first action's edits", CHANGE, long(1)), "import k
 expect("the actions on Math", actions("Math"), "kotlin.math.abs")
 const typed = main.replace("sqrt(", "sqr("), at = main.indexOf("sqrt")
 for (let i = 0; i < 5; i++) expect("completion", ask("completion", COMPLETE, file + string(typed) + int(at) + int(at + 3) + sources + open), "sqrt", "import kotlin.math.sqrt")
+const dotted = main.replace("Math.abs(-1.0)", "Clock.Syste"), dot = dotted.indexOf("Syste")
+expect("completion after a name not imported", ask("completion after a name not imported", COMPLETE, file + string(dotted) + int(dot) + int(dot + 5) + sources + open), "System", "import kotlin.time.Clock")
 ask("uses counted", USAGE_COUNTS, file + string(main) + sources + open + no + no)
 const listed = "fun main() {\n    val x = listOf(1)\n}\n"
 ask("another text", COLOUR, long(1) + file + string(listed) + sources + open)

@@ -118,6 +118,36 @@ class KotlinCompletionsTest {
     }
 
     @Test
+    fun afterANameNotImportedItsMembersAreOfferedWithItsImport() {
+        val until = System.nanoTime() + 60_000_000_000
+        while (offers("sqr").none { it.text == "sqrt" }) {
+            check(System.nanoTime() < until) { "the libraries were not read" }
+            Thread.sleep(50)
+        }
+        fun List<KotlinOffer>.imports(name: String) = filter { it.text == name }.map { offer -> offer.imports.joinToString { it.text.trim() } }
+        assertEquals(listOf("import kotlin.time.Clock"), offers("Clock.Syste").imports("System"), "a nested object")
+        // Each class of the name has its own, Kotlin's before Java's; as soon as the dot is typed.
+        val all = offers("Clock.")
+        assertEquals(listOf("import java.time.Clock"), all.imports("systemUTC"), all.texts().toString())
+        assertTrue(all.indexOfFirst { it.text == "System" } in 0..<all.indexOfFirst { it.text == "systemUTC" }, all.texts().toString())
+        assertEquals("(): Clock! (java.time)", all.first { it.text == "systemUTC" }.detail)
+        // Further along, of a companion, after a call, and of an extension's result.
+        assertEquals(listOf("import kotlin.time.Clock"), offers("Clock.System.no").imports("now"))
+        assertTrue("import kotlin.time.Clock" in offers("Clock.System.now().toEpochMill").imports("toEpochMilliseconds"))
+        assertEquals(listOf("import kotlin.time.Instant"), offers("Instant.fromEpochSec").imports("fromEpochSeconds").distinct())
+        assertEquals(listOf("import java.util.concurrent.TimeUnit"), offers("TimeUnit.SECO").imports("SECONDS"), "an enum's entry")
+        // A name only an import of its own brings, on one that needs one: both.
+        assertEquals(listOf("import java.io.File\nimport kotlin.io.path.name"), offers("File(\"a\").toPath().nam").imports("name").filter { "kotlin.io.path" in it })
+        // In a type, the classes nested in the one named, imported or not.
+        assertEquals(listOf("import kotlin.time.Clock"), offers("val clock: Clock.Syste").imports("System"))
+        assertEquals(listOf(""), offers("val entry: Map.Ent").imports("Entry"))
+        // What the file sees, a package's name and a name of nothing bring no import.
+        assertTrue(offers("Shelf.").all { it.imports.isEmpty() })
+        assertEquals(emptyList(), offers("nothingOfTheSort.").texts())
+        assertEquals(emptyList(), offers("kotlin.").filter { it.imports.isNotEmpty() }.texts())
+    }
+
+    @Test
     fun completionIsQuickOnceWarm() {
         repeat(3) { offers("bag.items.fi") }
         val times = (1..10).map {
@@ -132,6 +162,12 @@ class KotlinCompletionsTest {
             (System.nanoTime() - started) / 1_000_000
         }.sorted()
         println("completion of a plain name: p50 ${plain[5]} ms, p90 ${plain[9]} ms")
+        val importing = (1..10).map {
+            val started = System.nanoTime()
+            offers("Clock.Syste")
+            (System.nanoTime() - started) / 1_000_000
+        }.sorted()
+        println("completion after a name not imported: p50 ${importing[5]} ms, p90 ${importing[9]} ms")
         assertTrue(times[5] < 500 && plain[5] < 500, "completion takes under half a second")
     }
 }

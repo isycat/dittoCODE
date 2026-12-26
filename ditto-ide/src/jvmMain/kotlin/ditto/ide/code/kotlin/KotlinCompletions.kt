@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
 import org.jetbrains.kotlin.fir.declarations.utils.visibility
+import org.jetbrains.kotlin.fir.declarations.fullyExpandedClass
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.resolve.scope
@@ -26,6 +27,7 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirTypeAliasSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.ConeErrorType
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.ConeTypeParameterType
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
@@ -57,6 +59,7 @@ import org.jetbrains.kotlin.descriptors.Visibility
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.psi.KtTypeAlias
+import org.jetbrains.kotlin.psi.KtUserType
 
 /**
  * Kotlin completion, from the compiler's analysis of the text with a placeholder name at the caret (as IntelliJ
@@ -84,10 +87,12 @@ object KotlinCompletions {
     /** The most offers given, nearest and best matching first. */
     private const val MOST = 200
 
-    /** The offers for the word typed before [offset], in [resolved], analysed with [PLACEHOLDER] at [offset]. */
-    fun at(resolved: KotlinAnalysis.Resolved, offset: Int, prefix: String): List<KotlinOffer> {
-        val leaf = resolved.file.findElementAt(offset) ?: return emptyList()
-        val name = generateSequence<PsiElement>(leaf) { it.parent }.take(3).filterIsInstance<KtSimpleNameExpression>().firstOrNull() ?: return emptyList()
+    /**
+     * The offers for the word typed before [offset], in [resolved], analysed with [PLACEHOLDER] at [offset]. Where that
+     * is [file] with [imported] added to it, as a name before the word needs it ([missing]), each offer brings that import.
+     */
+    fun at(resolved: KotlinAnalysis.Resolved, offset: Int, prefix: String, imported: FqName? = null, file: KtFile = resolved.file): List<KotlinOffer> {
+        val name = nameAt(resolved, offset) ?: return emptyList()
         val found = LinkedHashMap<String, Pair<Int, KotlinOffer>>()
         fun add(rank: Int, offer: KotlinOffer) {
             if (offer.text == PLACEHOLDER || !matches(prefix, offer.text)) return
@@ -95,41 +100,114 @@ object KotlinCompletions {
             val kept = found[key]
             if (kept == null || kept.first > rank) found[key] = rank to offer
         }
-        // The receiver before a dot (of a name or a call) or before `::`.
-        val selector = (name.parent as? KtCallExpression)?.takeIf { it.calleeExpression === name } ?: name
-        val qualified = (selector.parent as? KtQualifiedExpression)?.takeIf { it.selectorExpression === selector }
         val reference = (name.parent as? KtCallableReferenceExpression)?.takeIf { it.callableReference === name }
-        val receiver = qualified?.receiverExpression ?: reference?.receiverExpression
-        if (receiver != null) {
+        val receiver = receiverOf(name)
+        val outer = (name.parent as? KtUserType)?.qualifier
+        if (outer != null) {
+            nested(resolved, outer, file, ::add)
+        } else if (receiver != null) {
             members(resolved, receiver, reference != null, ::add)
         } else {
             names(resolved, name, ::add)
         }
-        if (reference == null && prefix.length >= UNSEEN_FROM && generateSequence<PsiElement>(leaf) { it.parent }.none { it is KtImportDirective || it is KtPackageDirective }) unseen(resolved, receiver, prefix, ::add)
+        if (reference == null && outer == null && prefix.length >= UNSEEN_FROM && !isInImport(name)) unseen(resolved, receiver, prefix, imported, file, ::add)
         // By how it matches, what the file sees before what it would import, then by nearness, then shorter and alphabetical.
         return found.values.sortedWith(
             compareBy<Pair<Int, KotlinOffer>> { (rank, offer) -> if (quality(prefix, offer.text) < 2) (if (rank == UNSEEN) 2 else 0) + quality(prefix, offer.text) else if (rank == UNSEEN) 5 else 4 }
                 .thenBy { it.first }.thenBy { it.second.text.length }.thenBy { it.second.text },
-        ).take(MOST).map { it.second }
+        ).take(MOST).map { (_, offer) -> if (imported == null || offer.imports.isNotEmpty()) offer else importing(offer, imported, KotlinIntentions.importEdits(file, listOf(imported))) }
+    }
+
+    /**
+     * What the names before the dot at [offset] may stand for, most likely first, where one of them is of nothing the file
+     * sees: with one of these imported, the dot has members to offer ([at]).
+     */
+    fun missing(resolved: KotlinAnalysis.Resolved, offset: Int): List<FqName> {
+        val name = nameAt(resolved, offset)?.takeUnless(::isInImport) ?: return emptyList()
+        val unknown = receiverOf(name)?.let { firstUnknown(resolved, it) } ?: return emptyList()
+        if (!KotlinImportIndex.isRead(resolved)) return emptyList()
+        val word = unknown.getReferencedName()
+        val before = receiverOf(unknown)
+        val provider = resolved.session.symbolProvider
+        val found = if (before != null) {
+            KotlinImportIndex.candidates(word, resolved, KotlinImportIndex.Wanted.MEMBER, resolved.expressionTypes[before]?.takeIf { it !is ConeErrorType } ?: return emptyList())
+        } else {
+            // The start of a name written with its package.
+            if (provider.symbolNamesProvider.getPackageNames()?.any { it == word || it.startsWith("$word.") } ?: provider.hasPackage(FqName(word))) return emptyList()
+            // A function's name alone is no value.
+            val called = (unknown.parent as? KtCallExpression)?.calleeExpression === unknown
+            KotlinImportIndex.candidates(word, resolved, KotlinImportIndex.Wanted.NAME).filter { candidate ->
+                called || provider.getClassLikeSymbolByClassId(ClassId.topLevel(candidate)) != null || KotlinImportIndex.callables(resolved, candidate).any { it is FirVariableSymbol<*> }
+            }
+        }
+        val seen = packagesSeenWhole(resolved).toSet() + resolved.file.importDirectives.mapNotNull { it.importedFqName }
+        return found.filter { it !in seen && it.parent() !in seen }.take(MOST_MISSING)
+    }
+
+    /** The offers of each import a name before the dot may need ([missing]) as one list: those that match [prefix] best first, then the likeliest import's. */
+    fun merged(prefix: String, offers: List<List<KotlinOffer>>): List<KotlinOffer> = offers.flatten().sortedBy { quality(prefix, it.text) }.take(MOST)
+
+    /** The first name in [expression], from its left, that stands for nothing; null where each stands for something. */
+    private fun firstUnknown(resolved: KotlinAnalysis.Resolved, expression: KtExpression): KtSimpleNameExpression? = when (expression) {
+        is KtQualifiedExpression -> firstUnknown(resolved, expression.receiverExpression) ?: expression.selectorExpression?.let { firstUnknown(resolved, it) }
+        is KtCallExpression -> expression.calleeExpression?.let { firstUnknown(resolved, it) }
+        is KtSimpleNameExpression -> expression.takeIf { resolved.references[it] == null && resolved.expressionTypes[it].let { type -> type == null || type is ConeErrorType } }
+        else -> null
+    }
+
+    private fun nameAt(resolved: KotlinAnalysis.Resolved, offset: Int): KtSimpleNameExpression? =
+        generateSequence(resolved.file.findElementAt(offset)) { it.parent }.take(3).filterIsInstance<KtSimpleNameExpression>().firstOrNull()
+
+    /** What stands before the dot (of a name or a call) or the `::` before [name]. */
+    private fun receiverOf(name: KtSimpleNameExpression): KtExpression? {
+        val selector = (name.parent as? KtCallExpression)?.takeIf { it.calleeExpression === name } ?: name
+        return (selector.parent as? KtQualifiedExpression)?.takeIf { it.selectorExpression === selector }?.receiverExpression
+            ?: (name.parent as? KtCallableReferenceExpression)?.takeIf { it.callableReference === name }?.receiverExpression
+    }
+
+    private fun isInImport(name: PsiElement) = generateSequence(name) { it.parent }.any { it is KtImportDirective || it is KtPackageDirective }
+
+    /** [offer] with the [edits] that import [name], and its package said. */
+    private fun importing(offer: KotlinOffer, name: FqName, edits: List<KotlinEdit>): KotlinOffer {
+        val callable = offer.kind == KotlinSymbolKind.FUNCTION || offer.kind == KotlinSymbolKind.PROPERTY || offer.kind == KotlinSymbolKind.ENUM_ENTRY
+        return KotlinOffer(offer.text, offer.kind, if (callable) "${offer.detail} (${name.parent()})" else offer.detail, offer.insert, offer.caretAt, edits)
+    }
+
+    /** After a dot in a type: the classes nested in the one [outer] names, imported with it where [file] does not see it. */
+    private fun nested(resolved: KotlinAnalysis.Resolved, outer: KtUserType, file: KtFile, add: (Int, KotlinOffer) -> Unit) {
+        val path = generateSequence(outer) { it.qualifier }.toList().asReversed().map { it.referencedName ?: return }
+        val first = Name.identifier(path.first())
+        val provider = resolved.session.symbolProvider
+        fun classAt(start: ClassId): FirClassSymbol<*>? =
+            provider.getClassLikeSymbolByClassId(path.drop(1).fold(start) { id, name -> id.createNestedClassId(Name.identifier(name)) })?.fullyExpandedClass(resolved.session)
+        fun offer(from: FirClassSymbol<*>, rank: Int, add: (Int, KotlinOffer) -> Unit) {
+            offerNested(from, from.unsubstitutedScope(resolved.session, resolved.scopeSession, false, FirResolvePhase.STATUS), rank, add)
+        }
+        val around = generateSequence<PsiElement>(outer) { it.parent }.filterIsInstance<KtClassOrObject>().mapNotNull { it.getClassId()?.createNestedClassId(first) }
+        val byName = resolved.file.importDirectives.filter { !it.isAllUnder && it.importedName == first }.mapNotNull { it.importedFqName?.let(ClassId::topLevel) }
+        val seen = (around + byName + packagesSeenWhole(resolved).map { ClassId(it, first) }).firstNotNullOfOrNull(::classAt)
+        if (seen != null) return offer(seen, 0, add)
+        if (!KotlinImportIndex.isRead(resolved)) return
+        for (name in KotlinImportIndex.candidates(path.first(), resolved, KotlinImportIndex.Wanted.TYPE).take(MOST_UNSEEN)) {
+            val edits = KotlinIntentions.importEdits(file, listOf(name))
+            classAt(ClassId.topLevel(name))?.let { from -> offer(from, UNSEEN) { rank, offer -> add(rank, importing(offer, name, edits)) } }
+        }
     }
 
     /**
      * What the file would have to import: classes, functions and properties of the project and its libraries, or, after
-     * a dot, the extensions for the [receiver]'s type. After all it sees, each putting its import in with it.
+     * a dot, the extensions for the [receiver]'s type. After all it sees, each putting its import (and [also]) into [file] with it.
      */
-    private fun unseen(resolved: KotlinAnalysis.Resolved, receiver: KtExpression?, prefix: String, add: (Int, KotlinOffer) -> Unit) {
-        val type = receiver?.let { resolved.expressionTypes[it] ?: return }
+    private fun unseen(resolved: KotlinAnalysis.Resolved, receiver: KtExpression?, prefix: String, also: FqName?, file: KtFile, add: (Int, KotlinOffer) -> Unit) {
+        val type = receiver?.let { of -> resolved.expressionTypes[of]?.takeIf { it !is ConeErrorType } ?: return }
         if (!KotlinImportIndex.isRead(resolved)) return
         val seen = packagesSeenWhole(resolved).toSet()
         val imported = resolved.file.importDirectives.mapNotNull { it.importedFqName }.toSet()
         val provider = resolved.session.symbolProvider
         KotlinImportIndex.matching(resolved, if (receiver == null) KotlinImportIndex.Wanted.NAME else KotlinImportIndex.Wanted.MEMBER, type) { name -> if (matches(prefix, name)) quality(prefix, name) else null }
             .filter { it.parent() !in seen && it !in imported }.take(MOST_UNSEEN).forEach { name ->
-                val imports = KotlinIntentions.importEdits(resolved.file, listOf(name))
-                val unseen = { _: Int, offer: KotlinOffer ->
-                    val detail = if (offer.kind == KotlinSymbolKind.FUNCTION || offer.kind == KotlinSymbolKind.PROPERTY) "${offer.detail} (${name.parent()})" else offer.detail
-                    add(UNSEEN, KotlinOffer(offer.text, offer.kind, detail, offer.insert, offer.caretAt, imports))
-                }
+                val imports = KotlinIntentions.importEdits(file, listOfNotNull(also, name))
+                val unseen = { _: Int, offer: KotlinOffer -> add(UNSEEN, importing(offer, name, imports)) }
                 if (receiver == null) provider.getClassLikeSymbolByClassId(ClassId.topLevel(name))?.let { offerClassifier(it, UNSEEN, unseen) }
                 val receives = type?.let { receives(resolved, it) }
                 for (symbol in KotlinImportIndex.callables(resolved, name)) {
@@ -143,6 +221,9 @@ object KotlinCompletions {
 
     /** The most names offered that the file does not see. */
     private const val MOST_UNSEEN = 50
+
+    /** The most imports tried for a name before a dot: the text is analysed with each. */
+    private const val MOST_MISSING = 3
 
     /** The rank of what the file does not see: after all it does. */
     private const val UNSEEN = Int.MAX_VALUE
@@ -170,14 +251,19 @@ object KotlinCompletions {
     private fun members(resolved: KotlinAnalysis.Resolved, receiver: KtExpression, reference: Boolean, add: (Int, KotlinOffer) -> Unit) {
         val session = resolved.session
         // A class named before the dot: its companion's members, its nested classes, its enum entries.
-        val classifier = resolved.references[receiver] ?: (receiver as? KtQualifiedExpression)?.selectorExpression?.let { resolved.references[it] }
+        val named = resolved.references[receiver] ?: (receiver as? KtQualifiedExpression)?.selectorExpression?.let { resolved.references[it] }
+        val classifier = (named as? FirTypeAliasSymbol)?.fullyExpandedClass(session) ?: named
         if (classifier is FirClassSymbol<*>) {
             val scope = classifier.unsubstitutedScope(session, resolved.scopeSession, false, FirResolvePhase.STATUS)
             if (reference) {
                 callables(resolved, scope, 0, null, add)
                 return
             }
-            for (name in scope.getClassifierNames()) scope.processClassifiersByNameWithSubstitution(name) { symbol, _ -> offerClassifier(symbol, 0, add) }
+            offerNested(classifier, scope, 0, add)
+            // What Java declares static; its enums' entries are below.
+            classifier.fir.scopeProvider.getStaticCallableMemberScope(classifier.fir, session, resolved.scopeSession)?.let { statics ->
+                callables(resolved, statics, 1, null) { rank, offer -> if (offer.kind != KotlinSymbolKind.ENUM_ENTRY) add(rank, offer) }
+            }
             (classifier as? FirRegularClassSymbol)?.fir?.declarations?.forEach { declaration ->
                 if (declaration is org.jetbrains.kotlin.fir.declarations.FirEnumEntry) add(0, KotlinOffer(declaration.name.asString(), KotlinSymbolKind.ENUM_ENTRY, classifier.classId.shortClassName.asString()))
             }
@@ -188,9 +274,18 @@ object KotlinCompletions {
             if (classifier is FirRegularClassSymbol && classifier.classKind == ClassKind.OBJECT) callables(resolved, scope, 0, null, add)
             return
         }
-        val type = resolved.expressionTypes[receiver] ?: return
+        // Of a name that stands for nothing, nothing is known: not even what every value has.
+        val type = resolved.expressionTypes[receiver]?.takeIf { it !is ConeErrorType } ?: return
         type.scope(session, resolved.scopeSession, CallableCopyTypeCalculator.DoNothing, FirResolvePhase.STATUS)?.let { callables(resolved, it, 0, null, add) }
         extensions(resolved, type, 2, add)
+    }
+
+    /** The classes nested in [of], whose [scope] is given: of a library's, the public ones. */
+    private fun offerNested(of: FirClassSymbol<*>, scope: FirContainingNamesAwareScope, rank: Int, add: (Int, KotlinOffer) -> Unit) {
+        for (name in scope.getClassifierNames()) scope.processClassifiersByNameWithSubstitution(name) { symbol, _ ->
+            val visibility = (symbol as? FirClassLikeSymbol<*>)?.rawStatus?.visibility
+            if (of.origin == FirDeclarationOrigin.Source || visibility == Visibilities.Public || visibility == Visibilities.Unknown) offerClassifier(symbol, rank, add)
+        }
     }
 
     /** The callables of [scope], public ones (and those of the classes around the caret), each once. */

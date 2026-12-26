@@ -61,9 +61,11 @@ class ServerCompletion(private val editor: CodeEditor, private val document: Cod
         val revision = editor.revision
         val typed = line.substring(start, caret.column)
         asking?.cancel()
+        val starts = Place(caret.line, start)
+        // The offers for the word before a dot are none for the word after it: Enter would put one there.
+        if (open?.starts != starts) open = null
         return scope.launch {
             val server = server() ?: return@launch
-            val starts = Place(caret.line, start)
             awaited.during(starts) {
                 // While it still reads the project it may have nothing to offer: asked again once it has read it.
                 val loaded = server.loaded.value

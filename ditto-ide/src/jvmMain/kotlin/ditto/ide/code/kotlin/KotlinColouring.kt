@@ -561,9 +561,19 @@ object KotlinColouring {
             val target = file.toAbsolutePath().normalize()
             val sources = moduleSources(target, sourceDirectory, open).first
             // Resolved only: what is offered comes from the resolution, and no diagnostic of the placeholder's text shows.
-            val resolved = analysisFor(target, sources).analyse(KotlinAnalysis.Source(target.fileName.toString(), placed), sources, checks = false, passing = true, at = wordStart)
-                ?: return@ahead emptyList()
-            KotlinCompletions.at(resolved, wordStart, text.substring(wordStart, offset))
+            val analysis = analysisFor(target, sources)
+            fun resolve(text: String, at: Int) = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checks = false, passing = true, at = at)
+            val resolved = resolve(placed, wordStart) ?: return@ahead emptyList()
+            val prefix = text.substring(wordStart, offset)
+            val missing = KotlinCompletions.missing(resolved, wordStart)
+            if (missing.isEmpty()) return@ahead KotlinCompletions.at(resolved, wordStart, prefix)
+            // A name before the dot is not imported: what it has is found in the text with its import.
+            KotlinCompletions.merged(prefix, missing.mapNotNull { name ->
+                val imports = KotlinIntentions.importEdits(resolved.file, listOf(name))
+                val at = wordStart + imports.sumOf { it.text.length }
+                resolve(imports.asReversed().fold(placed) { with, edit -> with.replaceRange(edit.start, edit.end, edit.text) }, at)
+                    ?.let { KotlinCompletions.at(it, at, prefix, name, resolved.file) }
+            })
         }
 
     /**

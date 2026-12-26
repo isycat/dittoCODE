@@ -68,6 +68,8 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
         val caret = primary.caret
         val starts = editor.buffer.placeOf(start)
         asking?.cancel()
+        // The offers for the word before a dot are none for the word after it: Enter would put one there.
+        if (open?.starts != starts) open = null
         return scope.launch {
             awaited.during(starts) {
                 val offers = try {
