@@ -15,6 +15,8 @@ jobs:
             fail-fast: false
             matrix:
                 include:
+                    - { os: windows-latest, system: windows, program: ditto-ide.exe }
+                    - { os: ubuntu-latest, system: linux, program: ditto-ide }
                     - { os: macos-latest, system: macos, program: ditto-ide.app/Contents/MacOS/ditto-ide }
         runs-on: ${{ matrix.os }}
         timeout-minutes: 60
