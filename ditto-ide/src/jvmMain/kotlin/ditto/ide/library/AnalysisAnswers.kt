@@ -41,6 +41,9 @@ object AnalysisAnswers {
         serve(GradleAsksCodec, AskedGradle::asks)
     }
 
+    /** What it answers, by the services' names. */
+    internal val names: Set<String> get() = served.keys.toSet()
+
     /** Has [service] answer for [codec] too: one that only a program of its own kind has. */
     fun <S : Any> serve(codec: ServiceCodec<S>, service: () -> S) {
         served[codec.id] = Served(codec, service)

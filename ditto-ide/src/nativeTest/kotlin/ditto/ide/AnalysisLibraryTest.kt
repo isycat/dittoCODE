@@ -1,6 +1,7 @@
 package ditto.ide
 
 import com.isycat.editormodule.bridge.JvmBeside
+import com.isycat.editormodule.services.ServiceFailure
 import ditto.ide.code.LanguageFoldingCodec
 import ditto.ide.code.LanguageFormatsCodec
 import ditto.ide.code.kotlin.KotlinAnalyses
@@ -16,6 +17,7 @@ import toolkit.files.systemFiles
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -83,5 +85,16 @@ class AnalysisLibraryTest {
         val formatted = runBlocking { assertNotNull(part.service(LanguageFormatsCodec, LanguageFormatsCodec.IMPLEMENTATION)).format("kotlin", "fun a( )=1\n", null, "    ") }
         assertEquals("fun a() = 1\n", formatted.text, formatted.reason)
         assertEquals(true, part.libraryAnswers, "the library answered it all")
+    }
+
+    /** As a plugin's editor is: its documents were asked of the library, and no file of its opened. */
+    @Test
+    fun aServiceOnlyJavaHasIsAskedOfJavaBesideTheLibrary() {
+        val part = part(FilePath.of(made ?: return println("Not run: no library was given (-Pditto.ide.library=<file>)")))
+        val javas = assertNotNull(part.service(GradleRunnerCodec, GradleRunnerCodec.IMPLEMENTATION))
+        val failure = assertFailsWith<ServiceFailure> { runBlocking { javas.run(ByteArray(0)) } }
+        assertTrue("JvmGradleRunner" in failure.detail, "nothing to run is what Java's own service was asked: ${failure.detail}")
+        answers(part)
+        assertEquals(true, part.libraryAnswers, "Kotlin is still the library's")
     }
 }

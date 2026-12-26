@@ -5,12 +5,23 @@ import com.isycat.editormodule.services.MessageWriter
 import com.isycat.editormodule.services.ServiceCalls
 import com.isycat.editormodule.services.ServiceCodec
 import com.isycat.editormodule.services.call
+import ditto.ide.code.LanguageFoldingCodec
+import ditto.ide.code.LanguageFormatsCodec
+import ditto.ide.code.kotlin.KotlinAnalysesCodec
+import ditto.ide.code.kotlin.KotlinSymbolsCodec
+import ditto.ide.gradle.BuildModelsCodec
 
 /**
  * What crosses between a native program and its analysis library: the JVM part's own code compiled natively (GraalVM,
  * ditto-ide-kotlin-native), which answers the same services by the same messages without Java.
  */
 internal object AnalysisMessages {
+    /**
+     * The services it answers, all a program asks its editor's JVM part for ([AnalysisServices]). Any other is Java's alone,
+     * as the documents of a plugin's editor are, whose jars are loaded as the program runs.
+     */
+    val services: List<ServiceCodec<*>> = listOf(KotlinAnalysesCodec, KotlinSymbolsCodec, LanguageFoldingCodec, LanguageFormatsCodec, BuildModelsCodec)
+
     /** One call [id] of method [method] of [service] at [version], with its codec's [request]. */
     class Call(val id: Long, val service: String, val version: Int, val method: Int, val request: ByteArray)
 

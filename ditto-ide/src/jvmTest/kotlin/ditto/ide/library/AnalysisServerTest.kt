@@ -33,6 +33,11 @@ class AnalysisServerTest {
     private suspend fun <S : Any, T> asked(codec: ServiceCodec<S>, ask: suspend (S) -> T): T =
         ask(codec.client { method, request -> assertIs<AnalysisMessages.Answer>(AnalysisMessages.reply(AnalysisServer.call(AnalysisMessages.call(AnalysisMessages.Call(1, codec.id, codec.version, method, request))))).bytes })
 
+    /** The program asks it for these and Java for any other, so neither is asked for what it has not. */
+    @Test
+    fun itAnswersWhatTheProgramAsksOfIt() =
+        assertEquals((AnalysisMessages.services + GradleAsksCodec).map { it.id }.toSet(), AnalysisAnswers.names)
+
     @Test
     fun kotlinIsFolded() = runBlocking {
         val text = "import a.A\nimport b.B\n\nfun f() {\n    g()\n}\n"

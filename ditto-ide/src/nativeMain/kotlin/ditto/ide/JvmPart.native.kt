@@ -21,12 +21,13 @@ import toolkit.files.Product
  * run on the JVM run: dittoCODE's JVM program carried beside it, as its `ditto-ide` launcher runs it, opening no window,
  * unless the program gives another ([configureEditorRuntime]).
  */
-internal var jvmPart = ownPart(emptyList(), emptyList())
+internal var jvmPart = ownPart(emptyList(), emptyList(), drawing = false)
 
-private fun ownPart(options: List<String>, jars: List<String>): JvmPart {
-    val given = listOf("-Djava.awt.headless=true") + options
+/** dittoCODE's own Java, [drawing] where a plugin's editor draws in the program's window: headless, it could not. */
+private fun ownPart(options: List<String>, jars: List<String>, drawing: Boolean): JvmPart {
+    val given = if (drawing) options else listOf("-Djava.awt.headless=true") + options
     val beside = JvmBeside("ditto-ide", given, jars)
-    // A plugin's jars are loaded as the program runs, which only Java can.
+    // Jars a plugin puts on the program's own class path may change what Kotlin is read as, and only Java can load them.
     if (jars.isNotEmpty()) return JvmPart(beside)
     // Java counts builds read from above all the library did: what waits for the next has it as Java takes over.
     return JvmPart(beside, options, JvmBeside("ditto-ide", given + "-Dditto.ide.revisions=1000000"))
@@ -34,9 +35,10 @@ private fun ownPart(options: List<String>, jars: List<String>): JvmPart {
 
 /**
  * [beside] as the editor asks it, which knows whether it was [asked] for a service: what answered then answers from then
- * on. Where the program carries the same code compiled natively ([AnalysisLibrary]), that answers, and Java, not started,
- * once it can't: [behind] it then. Not where [libraryOptions], what the library is told besides, is null. It is beside
- * the program's jars, if not at [libraryFile].
+ * on. Where the program carries the same code compiled natively ([AnalysisLibrary]), that answers the analysis' services
+ * ([AnalysisMessages.services]), and Java, not started, once it can't: [behind] it then. Any other service is Java's.
+ * Not where [libraryOptions], what the library is told besides, is null. It is beside the program's jars, if not at
+ * [libraryFile].
  */
 internal class JvmPart(
     private val beside: JvmBeside, private val libraryOptions: List<String>? = null, private val behind: JvmBeside = beside,
@@ -89,7 +91,8 @@ internal class JvmPart(
         }
         return ServiceCalls { method, request ->
             asked = true
-            val library = withContext(Dispatchers.IO) { library }
+            // Java starts beside the library for a service of its own, a plugin's editor: Kotlin stays the library's.
+            val library = if (codec in AnalysisMessages.services) withContext(Dispatchers.IO) { library } else null
             library?.call(codec, method, request) ?: run {
                 // What the library was asked to follow, Java follows from here on.
                 if (library != null) taking.withLock { for (followed in library.followed(codec)) java(0, followed) }
@@ -101,7 +104,7 @@ internal class JvmPart(
 
 /** Configure the single shared VM before the first language or editor service uses it: its [options], and the [jars] at the end of its class path. */
 fun configureEditorRuntime(options: List<String>, jars: List<String> = emptyList()) =
-    configureEditorRuntime(ownPart(options, jars))
+    configureEditorRuntime(ownPart(options, jars, drawing = true))
 
 /**
  * Has the editor use [jvm], the JVM a program that embeds it runs beside itself, as a process holds one: Kotlin's

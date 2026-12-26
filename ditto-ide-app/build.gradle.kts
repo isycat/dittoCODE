@@ -651,6 +651,22 @@ val singleIdeNative = if (System.getProperty("os.name").startsWith("Mac")) {
     )
 }
 
+/** The plugin the smoke test installs (src/smokePlugin): an editor of its own, compiled as a plugin is, against the program and never part of it. */
+val smokePlugin: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().compileClasspath
+}
+
+val smokePluginJar by tasks.registering(Jar::class) {
+    description = "Packs the plugin the shipped program's smoke test installs."
+    from(smokePlugin.output)
+    from(resources.text.fromString("ditto.ide.smoke.SmokePlugin\n")) {
+        into("META-INF/services")
+        rename { "com.isycat.editormodule.extension.EditorExtension" }
+    }
+    archiveBaseName = "smoke-plugin"
+    destinationDirectory = layout.buildDirectory.dir("smoke-plugin")
+}
+
 /** Runs the program the smoke test starts, kept with the task for the configuration cache. */
 interface SmokeExec {
     @get:javax.inject.Inject val operations: ExecOperations
@@ -658,13 +674,14 @@ interface SmokeExec {
 
 /**
  * The shipped program's smoke test: build/package-native's one file, as the person starts it, opens a Kotlin and a
- * Markdown file of a scratch project, with a home of its own, off the screen. It must draw, find its icon and
- * logo, open each file and end by itself, leave no crash report, and its JVM part must analyse the Kotlin (the marks it keeps in the project).
+ * Markdown file of a scratch project, with a home of its own, off the screen, and a file only a plugin installed in that
+ * home opens ([smokePlugin]). It must draw, find its icon and logo, open each file and end by itself, leave no crash
+ * report, its analysis must read the Kotlin (the marks it keeps in the project), and the plugin's editor must draw.
  */
 val smokeIdeNative by tasks.registering {
-    description = "Runs the program that ships: it opens a Kotlin and a Markdown file, off the screen."
+    description = "Runs the program that ships: it opens a Kotlin file, a Markdown file and a plugin's, off the screen."
     group = "verification"
-    dependsOn(singleIdeNative)
+    dependsOn(singleIdeNative, smokePluginJar)
     val os = System.getProperty("os.name")
     onlyIf("a package for another system does not run here") { ditto.gradle.Packaging.TARGET_OS == os }
     val windows = os.startsWith("Windows")
@@ -674,20 +691,26 @@ val smokeIdeNative by tasks.registering {
     val display = ditto.gradle.HeadlessDisplay.own(this)
     usesService(display)
     val tool = files(configurations.named("packagingTool"))
+    val plugin = files(smokePluginJar)
     val execs = objects.newInstance<SmokeExec>().operations
     doLast {
         val desktop = ditto.gradle.ClassArchive.desktopProgram(tool.files, scratch.resolve("desktop"))
-        for ((name, text) in listOf("Main.kt" to "fun twice(x: Int) = x * 2\n\nfun main() = println(twice(21))\n", "Notes.md" to "# Notes\n\nSome **bold** text.\n")) {
+        for ((name, text) in listOf("Main.kt" to "fun twice(x: Int) = x * 2\n\nfun main() = println(twice(21))\n", "Notes.md" to "# Notes\n\nSome **bold** text.\n", "Plugin.smoke" to "")) {
             val root = scratch.resolve(name.substringBefore('.')).apply { deleteRecursively(); mkdirs() }
             val home = root.resolve("home").apply { mkdirs() }
             val file = root.resolve("project/src/$name").apply { parentFile.mkdirs(); writeText(text) }
             // A project of its own, not this repository's build, which its marks are kept beside. Its JVM asks Gradle for
             // nothing (GradleBuilds.reads), which would leave a Gradle process and its downloads behind.
             root.resolve("project/settings.gradle.kts").writeText("rootProject.name = \"smoke\"\n")
+            if (name.endsWith(".smoke")) {
+                val directory = home.resolve(".dittocode/plugins/smoke").apply { mkdirs() }
+                plugin.singleFile.copyTo(directory.resolve("smoke.jar"))
+                directory.resolve("package.json").writeText("""{"name":"smoke","dittocode":{"editorExtensions":["smoke"],"editorJars":["smoke.jar"]}}""")
+            }
             val said = ByteArrayOutputStream()
             val started = System.nanoTime()
             val ended = execs.exec {
-                commandLine(listOfNotNull(desktop?.absolutePath, program.get().asFile.absolutePath, "--timed", "--quit-after", if (name.endsWith(".kt")) "45" else "10", file.absolutePath))
+                commandLine(listOfNotNull(desktop?.absolutePath, program.get().asFile.absolutePath, "--timed", "--quit-after", if (name.endsWith(".md")) "10" else "45", file.absolutePath))
                 environment("HOME", home.absolutePath)
                 environment("USERPROFILE", home.absolutePath)
                 environment("JAVA_TOOL_OPTIONS", "-Dditto.ide.gradle.read=false")
@@ -707,6 +730,7 @@ val smokeIdeNative by tasks.registering {
             val crashes = root.walkTopDown().filter { it.isFile && (it.extension == "dmp" || it.name.startsWith("hs_err") || "crash" in it.parentFile.name) }.toList()
             check(crashes.isEmpty()) { "it left crash reports: $crashes" }
             if (name.endsWith(".kt")) check(root.resolve("project").walkTopDown().any { it.isFile && "kotlin-marks" in it.path }) { "its JVM part did not analyse $name; the project holds ${root.resolve("project").walkTopDown().filter { it.isFile }.toList()}" }
+            if (name.endsWith(".smoke")) check(File("$file.drawn").isFile) { "the plugin's editor did not draw $name" }
         }
     }
 }
