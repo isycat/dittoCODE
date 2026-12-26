@@ -84,8 +84,11 @@ if profiles:
 name = "ditto-analysis" if library else "analysis"
 if instrument:
     name += "-instrumented"
+# Java runs in the same process, and holds functions of the same names (the JNU_ ones of its own libjava). Linux would give
+# the library whichever was loaded first, and Java's know nothing of the library's strings: it is bound to its own.
+LIBRARY = ["--shared", *(["-H:NativeLinkerOption=-Wl,-Bsymbolic"] if sys.platform == "linux" else [])]
 # From a file: native-image is a .cmd on Windows, whose command line has no room for the class path.
-(work / "options").write_text("\n".join('"' + str(option).replace("\\", "\\\\") + '"' for option in (*options, *kind, *(["--shared"] if library else [MAIN]), "-o", name)))
+(work / "options").write_text("\n".join('"' + str(option).replace("\\", "\\\\") + '"' for option in (*options, *kind, *(LIBRARY if library else [MAIN]), "-o", name)))
 run("native-image", f"@{work / 'options'}")
 out.mkdir(exist_ok=True)
 suffix = (".dll" if windows else ".dylib" if platform.system() == "Darwin" else ".so") if library else ".exe" if windows else ""
