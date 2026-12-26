@@ -2004,7 +2004,7 @@ object KotlinIntentions {
         FlipBinaryExpression, DeMorgansLaw, ConvertToReceiverScope("with"), ConvertToReceiverScope("run"),
         ConvertToValueScope("also", true), ConvertToValueScope("also", false), ConvertToValueScope("apply", true), ConvertToValueScope("apply", false),
         ConcatenationToTemplate, ConcatenationToTemplateFix, TemplateToConcatenation, WhenToIf, IfToWhen, AddLabeledReturn,
-        *KotlinQuickFixes.ALL.toTypedArray(),
+        *KotlinQuickFixes.ALL.toTypedArray(), KotlinUnusedImports.Remove, KotlinUnusedImports.RemoveAll,
         AddBraces, AddBracesToAllBranches, RemoveBraces,
         SpecifyType, ConvertToBlockBody, RemoveExplicitType, ConvertToExpressionBody, MakeOpen, ExpandBoolean, SplitProperty,
     )

@@ -59,3 +59,6 @@ ask("another text", COLOUR, long(1) + file + string(listed) + sources + open)
 const inspect = word => ask(`inspect ${word}`, INSPECT, long(1) + file + string(listed) + int(listed.indexOf(word)) + int(listed.indexOf(word) + word.length) + yes + sources + open)
 expect("inspect x", inspect("x"), "List<Int>")
 expect("inspect listOf", inspect("listOf"), "List<", "fun <T> listOf")
+const imported = "import kotlin.math.abs\nimport kotlin.math.max\n\nval most = max(1, 2)\n"
+expect("an import nothing uses", ask("analysis of imports", COLOUR, long(1) + file + string(imported) + sources + open), "Unused import directive", "KOTLIN_UNUSED_IMPORT")
+expect("its actions", ask("actions on it", INTENTIONS, long(1) + string(imported) + int(10) + yes + file + sources + open), "Remove unused import")

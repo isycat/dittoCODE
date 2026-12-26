@@ -99,6 +99,11 @@ object KotlinFollow {
     }
     private const val READY_AFTER_MILLIS = 2_000L
 
+    /** Paints an analysis' [lines] of marks over [editor]'s text; where a theme's grammar colours it, the unused imports alone. */
+    private fun give(editor: CodeEditor, lines: List<IntArray?>) {
+        if (editor.colouredByKeys) editor.mark(lines) else editor.markSemantic(unusedImportsOf(lines))
+    }
+
     /**
      * Colours [editor]'s text, document [document] (from [newDocument]), the file [file] among the Kotlin sources under
      * [sourceDirectory], until cancelled. [open] gives the texts of the module's files open in editors. [failed] is
@@ -125,22 +130,21 @@ object KotlinFollow {
                     if (stored != null && givenLines == null && editor.revision == revision) {
                         givenLines = stored.lines.lines
                         givenRevision = revision
-                        editor.mark(stored.lines.lines)
+                        give(editor, stored.lines.lines)
                         hints(stored.hints)
                         stored.counts?.let(counts)
                         storedGiven++
                     }
                 }
-                // A change of theme alone analyses nothing: where the text is now coloured by keys, the last analysis'
-                // marks are given again (an analysis is the same under every theme; only its marks show or not).
+                // A change of theme alone analyses nothing: the last analysis' marks are given again (an analysis is the same under every theme; only its marks show or not).
                 launch {
                     snapshotFlow {
                         // Read for colouredByKeys, which is not state itself: it changes only with the style.
                         editor.styleRevision
-                        editor.colouredByKeys
-                    }.collect { byKeys ->
+                        editor.colouredByKeys to editor.takesSemantic
+                    }.collect {
                         val lines = givenLines
-                        if (byKeys && lines != null && givenRevision == editor.revision) editor.mark(lines)
+                        if (lines != null && givenRevision == editor.revision) give(editor, lines)
                     }
                 }
                 // Analysed again after an edit, and after a new read of a build where its own differs from what its last
@@ -165,7 +169,7 @@ object KotlinFollow {
                         if (editor.revision == revision) {
                             givenLines = colours.lines.lines
                             givenRevision = revision
-                            editor.mark(colours.lines.lines)
+                            give(editor, colours.lines.lines)
                             problems(colours.problems)
                             hints(colours.hints)
                             analysed++

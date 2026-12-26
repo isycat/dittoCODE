@@ -13,6 +13,7 @@ import ditto.ide.code.anchoredVisions
 import ditto.ide.code.kotlin.KotlinFollow
 import ditto.ide.code.kotlin.KotlinUsageCount
 import ditto.ide.code.kotlin.OpenText
+import ditto.ide.code.kotlin.unusedImport
 
 /**
  * [document]'s Kotlin colours, problems and hints from its analysis ([KotlinFollow]), as document [analysed] there,
@@ -29,7 +30,7 @@ internal fun KotlinColoursOf(document: CodeDocument, documents: CodeDocuments, m
             // the compiler says of it there is not about the library.
             if (document.readOnly) return@follow
             val length = editor.buffer.offsetOf(editor.buffer.end)
-            marks.problems = anchoredMarks(found.map { CodeMark(editor.buffer.placeOf(it.start.coerceIn(0, length)), editor.buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message, key = it.key) })
+            marks.problems = anchoredMarks(found.map { CodeMark(editor.buffer.placeOf(it.start.coerceIn(0, length)), editor.buffer.placeOf(it.end.coerceIn(0, length)), it.error, it.message, underlined = it.key != unusedImport, key = it.key) })
             document.hasErrors = found.any { it.error }
         }, hints = { found ->
             if (document.readOnly) return@follow

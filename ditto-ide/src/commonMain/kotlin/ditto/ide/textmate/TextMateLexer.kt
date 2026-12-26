@@ -55,6 +55,7 @@ class TextMateLexer(private val grammar: Grammar, private val maxLineLength: Int
         val key = (code.toLong() shl 32) or (semanticClass.toLong() and 0xFFFFFFFFL)
         return laid.getOrPut(key) {
             val token = ditto.ide.code.SemanticTokenClasses.byId(semanticClass)
+            if (token === ditto.ide.code.SemanticTokenClasses.UNNECESSARY) return@getOrPut (code and 0xFF8000.inv()) or ((colourId(semantic.unnecessary) ?: return@getOrPut code) shl 15)
             val style = semantic.style(token.type, token.modifiers, token.language) ?: return@getOrPut code
             var fontStyle = EncodedTokenAttributes.fontStyle(code)
             fun set(bit: Int, on: Boolean?) { if (on != null) fontStyle = if (on) fontStyle or bit else fontStyle and bit.inv() }

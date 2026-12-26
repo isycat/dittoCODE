@@ -1592,10 +1592,12 @@ object KotlinColouring {
             return colour(document, file, text, sourceDirectory, open, stop)
         } ?: error("the compiler gave no tree for ${target.fileName}")
         val waits = awaitsModel(target)
-        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { !waits }))
+        // Nor is a library's source the person's to change.
+        val unused = if (waits || LibrarySources.isLibrarySource(target)) emptyList() else resolved.unusedImports
+        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, unused = unused, problems = { !waits }))
         val problems = if (waits) emptyList() else resolved.diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
             diagnostic.ranges.map { Problem(it.startOffset, it.endOffset, diagnostic.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR, diagnostic.message, KotlinColours.diagnosticKey(diagnostic)) }
-        }
+        } + unused.map { Problem(it.textRange.startOffset, it.textRange.endOffset, false, KotlinUnusedImports.MESSAGE, KotlinColours.UNUSED_IMPORT) }
         kept[document] = Kept(text, resolved, resolved.others.zip(sourcePaths).toMap(), analysis)
         latest[target] = analysis
         freeLeft()
@@ -1606,7 +1608,7 @@ object KotlinColouring {
         // analysis with the build's libraries.
         if (!waits) runCatching {
             val errors = resolved.diagnostics.any { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }
-            val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
+            val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, unused = unused, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
             keep(target, text) { kept -> KotlinStored(KotlinLines(calm), hints.map { KotlinHint(it.offset, it.text) }, kept?.counts) }
         }
         return Colouring(lines, problems, hints, read, arguments, given, pluginsLeftOut)
