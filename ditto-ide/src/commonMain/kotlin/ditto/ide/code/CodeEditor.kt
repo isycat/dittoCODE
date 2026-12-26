@@ -62,6 +62,12 @@ interface CodeClipboard {
     /** Encoded image bytes on the clipboard (e.g. PNG), or null where none is held. */
     fun image(): ClipboardImage? = null
 
+    /** Whether what it holds is known only after [read], as in a browser, which shows a page the clipboard only when it is asked. */
+    val asked: Boolean get() = false
+
+    /** Runs [then] once [text] and [image] say what the clipboard holds now: at once, except where it must be asked for. */
+    fun read(then: () -> Unit) = then()
+
     companion object {
         /** The system's clipboard, or nothing where there is none, as on a machine without a display. */
         val SYSTEM: CodeClipboard get() = systemClipboard

@@ -13,6 +13,7 @@ import ditto.ide.module.IdeModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.await
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.khronos.webgl.Int8Array
 import toolkit.files.BrowserFileStore
@@ -84,8 +85,12 @@ private suspend fun start() {
     for ((path, bytes) in shipped) if (path.startsWith(EDITOR_FILES)) WasmBundled.put(path.removePrefix(EDITOR_FILES), bytes)
     // The interface's letters, which a table's cells are drawn in: the host's file beside the page, fetched for its own text too.
     fetched("ditto-fonts/roboto-flex.ttf").await<Int8Array?>()?.let { WasmBundled.put("ditto-fonts/roboto-flex.ttf", WebBytes.kotlin(it)) }
-    // The grammars' expression engine, which a page starts in its own time: before the first grammar is read.
-    shipped[EDITOR_FILES + "textmate/onig.wasm"]?.let { ditto.ide.textmate.Oniguruma.start(it) }
+    coroutineScope {
+        // The grammars' expression engine, which a page starts in its own time: before the first grammar is read.
+        shipped[EDITOR_FILES + "textmate/onig.wasm"]?.let { launch { ditto.ide.textmate.Oniguruma.start(it) } }
+        // Rust's folding and TOML's formatter: before the first file opens.
+        shipped[EDITOR_FILES + "library/ditto_ide.wasm"]?.let { launch { ditto.ide.library.ParserLibrary.start(it) } }
+    }
     toolkit.ui.spell.useSpellLists(spellLists(shipped))
     // What the host says as it runs and its work files are nothing the editors read.
     PageFiles.load { it == FilePath.of("/tmp") || it.name == "logs" }

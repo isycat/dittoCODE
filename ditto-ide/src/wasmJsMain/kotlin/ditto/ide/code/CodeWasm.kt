@@ -19,14 +19,6 @@ actual fun isIdentifierPart(c: Char): Boolean = when (c.category) {
     else -> c in '\u0000'..'\u0008' || c in '\u000E'..'\u001B' || c in '\u007F'..'\u009F'
 }
 
-internal actual val systemClipboard: CodeClipboard = object : CodeClipboard {
-    override var text: String? = null
-        set(value) {
-            field = value
-            if (value != null) writeBrowserClipboard(value)
-        }
-}
-
 internal actual val KeyEvent.millis: Long get() = started.elapsedNow().inWholeMilliseconds
 internal actual val KeyEvent.altGraph: Boolean get() = false
 internal actual val typesOnKeyDown: Boolean = true
@@ -52,7 +44,6 @@ actual val MatchGroup.span: IntRange get() = range
 
 internal actual fun maxHeapBytes(): Long = Long.MAX_VALUE
 actual val startsPrograms: Boolean get() = false
-actual fun jvmFormatter(language: Language, name: String): CodeFormat.Formatter? = null
 
 internal actual class WorkThread actual constructor(name: String) {
     actual fun execute(work: () -> Unit) {

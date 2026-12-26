@@ -400,7 +400,7 @@ fun CodeView(
                 val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val job = coroutineContext[kotlinx.coroutines.Job]
                     try {
-                        LinesText(lines, length, job).let { text -> editor.folds.found(text, folding.regions(text)) }
+                        LinesText(lines, length, job).let { text -> editor.folds.found(text, folding.found(text)) }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {

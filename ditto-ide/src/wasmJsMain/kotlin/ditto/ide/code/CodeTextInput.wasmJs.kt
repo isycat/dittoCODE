@@ -26,8 +26,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.js.JsAny
-import kotlin.js.JsString
-import kotlin.js.Promise
 import kotlin.js.js
 
 internal actual fun Modifier.codeTextInput(
@@ -231,51 +229,3 @@ private fun removeEditorDomGuards(handle: JsAny): Unit = js(
         }
     }""",
 )
-
-private fun browserWriteClipboard(text: String): Unit = js(
-    """{
-        try {
-            if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(text).catch(function() {});
-            }
-        } catch (e) {}
-    }""",
-)
-
-private fun browserReadClipboardPromise(): Promise<JsString>? = js(
-    """(function() {
-        try {
-            if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
-                return navigator.clipboard.readText();
-            }
-        } catch (e) {}
-        return null;
-    })()""",
-)
-
-internal fun writeBrowserClipboard(text: String) = browserWriteClipboard(text)
-
-internal actual fun pasteFromPlatformClipboard(editor: CodeEditor, onDone: () -> Unit) {
-    val promise = browserReadClipboardPromise()
-    if (promise == null) {
-        CodeActions.paste(editor)
-        onDone()
-        return
-    }
-    promise.then(
-        onFulfilled = { jsStr ->
-            val str = jsStr.toString()
-            if (str.isNotEmpty()) {
-                editor.clipboard.text = str
-            }
-            CodeActions.paste(editor)
-            onDone()
-            null
-        },
-        onRejected = {
-            CodeActions.paste(editor)
-            onDone()
-            null
-        },
-    )
-}

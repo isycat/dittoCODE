@@ -69,7 +69,7 @@ class PageFilesTest {
         PageFiles.take(project)
         assertEquals("one", text("a.txt"))
         assertEquals("two", text("sub/b.txt"))
-        assertEquals(listOf("a.txt", "sub"), Disk.list(project).map { it.name })
+        assertEquals(listOf("a.txt", "sub", ".git"), Disk.list(project).map { it.name })
 
         computer.put("a.txt", "ONE")
         computer.put("new.txt", "three")
@@ -84,6 +84,24 @@ class PageFilesTest {
         read.clear()
         PageFiles.take(project)
         assertEquals(emptyList(), read, "what did not change is not read again")
+    }
+
+    @Test
+    fun ofItsGitOnlyWhatSaysWhichFilesAreIgnoredIsRead() = runTest {
+        for (name in listOf(".git/HEAD", ".git/config", ".git/info/exclude", ".git/info/refs", ".git/objects/ab/cd", "sub/config")) computer.put(name, name)
+        val read = ArrayList<String>()
+        computer.reading = read::add
+        PageFiles.take(project)
+        assertEquals(listOf(".git/config", ".git/info/exclude", "sub/config"), read)
+        assertEquals(listOf("config", "info"), Disk.list(project.resolve(".git")).map { it.name })
+    }
+
+    @Test
+    fun aFileLentToThePageIsWrittenNowhere() = runTest {
+        PageFiles.lend(project.resolve("theme.json"), "{}".encodeToByteArray())
+        PageFiles.written()
+        assertEquals("{}", text("theme.json"))
+        assertNull(computer.files["theme.json"])
     }
 
     @Test

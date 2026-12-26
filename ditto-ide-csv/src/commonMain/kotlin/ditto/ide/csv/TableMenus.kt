@@ -35,7 +35,10 @@ internal fun TableMenu(state: TableState, menu: TableMenuAt, work: CoroutineScop
             add(MenuItem("Filter by values…".loc) { openValues(column) })
         } else {
             add(MenuItem("Copy".loc, shortcut = "Ctrl+C") { state.editor.clipboard.text = state.copied() })
-            add(MenuItem("Paste".loc, shortcut = "Ctrl+V", enabled = !state.editor.readOnly) { state.editor.clipboard.text?.let(state::paste) })
+            add(MenuItem("Paste".loc, shortcut = "Ctrl+V", enabled = !state.editor.readOnly) {
+                val clipboard = state.editor.clipboard
+                clipboard.read { clipboard.text?.let(state::paste) }
+            })
             add(MenuItem.SEPARATOR)
             val value = state.valueAt(cell)
             val shown = quoted(value)

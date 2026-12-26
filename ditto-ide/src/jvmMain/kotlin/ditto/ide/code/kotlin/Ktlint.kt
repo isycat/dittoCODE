@@ -24,7 +24,7 @@ internal interface KtlintEngine {
     fun reloadEditorConfig(path: Path)
 
     companion object {
-        fun make(): KtlintEngine = KtlintClasses(KtlintEngine::class.java.classLoader)
+        fun make(): KtlintEngine = if (KtlintLinks.made) Ktlint() else KtlintClasses(KtlintEngine::class.java.classLoader)
             .loadClass("ditto.ide.code.kotlin.Ktlint").getConstructor().newInstance() as KtlintEngine
     }
 }
@@ -57,14 +57,12 @@ internal fun holdsExtensions(configuration: CompilerConfiguration) {
  * for; nothing else of ktlint is changed. Without it a second compiler, 60 MB, would be shipped for ktlint alone.
  * A ktlint compiled against Kotlin 2.5 needs none of this.
  */
-private class KtlintClasses(parent: ClassLoader) : ClassLoader(parent) {
-    override fun loadClass(name: String, resolve: Boolean): Class<*> {
-        if (!name.startsWith("com.pinterest.ktlint.") && name != Ktlint::class.java.name) return super.loadClass(name, resolve)
-        return synchronized(getClassLoadingLock(name)) { findLoadedClass(name) ?: linked(name) }
-    }
+object KtlintLinks {
+    /** Whether the program holds ktlint's classes as [linked] makes them: one compiled ahead of time, which loads none as it runs. */
+    var made = false
 
-    private fun linked(name: String): Class<*> {
-        val bytes = parent.getResourceAsStream(name.replace('.', '/') + ".class")?.use { it.readBytes() } ?: throw ClassNotFoundException(name)
+    /** ktlint's class [bytes], linked. */
+    fun linked(bytes: ByteArray): ByteArray {
         val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
         ClassReader(bytes).accept(object : ClassRemapper(Opcodes.API_VERSION, writer, NodeTypes) {
             override fun createMethodRemapper(methodVisitor: MethodVisitor): MethodVisitor = object : MethodVisitor(Opcodes.API_VERSION, super.createMethodRemapper(methodVisitor)) {
@@ -78,7 +76,7 @@ private class KtlintClasses(parent: ClassLoader) : ClassLoader(parent) {
                 }
             }
         }, 0)
-        return writer.toByteArray().let { defineClass(name, it, 0, it.size, parent.loadClass(name).protectionDomain) }
+        return writer.toByteArray()
     }
 
     /** The node types' classes that are [NODE] now. */
@@ -91,8 +89,20 @@ private class KtlintClasses(parent: ClassLoader) : ClassLoader(parent) {
         override fun map(internalName: String): String = if (internalName in gone) NODE else internalName
     }
 
-    private companion object {
-        const val CONFIGURATION = "org/jetbrains/kotlin/config/CompilerConfiguration"
-        const val CREATE_PSI = "(Lorg/jetbrains/kotlin/com/intellij/lang/ASTNode;)Lorg/jetbrains/kotlin/psi/KtElement;"
+    private const val CONFIGURATION = "org/jetbrains/kotlin/config/CompilerConfiguration"
+    private const val CREATE_PSI = "(Lorg/jetbrains/kotlin/com/intellij/lang/ASTNode;)Lorg/jetbrains/kotlin/psi/KtElement;"
+}
+
+/** ktlint's classes in a running program, each linked ([KtlintLinks]) as it is loaded. */
+private class KtlintClasses(parent: ClassLoader) : ClassLoader(parent) {
+    override fun loadClass(name: String, resolve: Boolean): Class<*> {
+        if (!name.startsWith("com.pinterest.ktlint.") && name != Ktlint::class.java.name) return super.loadClass(name, resolve)
+        return synchronized(getClassLoadingLock(name)) { findLoadedClass(name) ?: linked(name) }
+    }
+
+    private fun linked(name: String): Class<*> {
+        val bytes = parent.getResourceAsStream(name.replace('.', '/') + ".class")?.use { it.readBytes() } ?: throw ClassNotFoundException(name)
+        val made = KtlintLinks.linked(bytes)
+        return defineClass(name, made, 0, made.size, parent.loadClass(name).protectionDomain)
     }
 }

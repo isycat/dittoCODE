@@ -59,21 +59,29 @@ object PageFiles : FileStore {
 
     /**
      * Reads the directory [at] behind into the page: a directory of the person's computer, as it is now. Called again it
-     * reads only what changed since (by a file's time and size), so what another program wrote there is seen. Its `.git`
-     * and the browser's half written files (`.crswap`) are left out, and a file past [LARGEST], or past [MOST] in all,
+     * reads only what changed since (by a file's time and size), so what another program wrote there is seen. Of its
+     * `.git` it reads only what says which files git ignores, and none of the browser's half written files (`.crswap`);
+     * a file past [LARGEST], or past [MOST] in all,
      * is listed and cannot be read: a page's memory holds no more.
      */
     suspend fun take(at: FilePath) {
         last?.join()
         var held = 0L
-        suspend fun read(from: FilePath, before: Directory?): Directory {
+        suspend fun read(from: FilePath, before: Directory?, only: Set<String>? = null): Directory {
             val now = Directory()
             for (entry in behind.entries(from)) {
                 val name = entry.path.name
-                if (name == ".git" || name.endsWith(".crswap")) continue
+                if (only != null && name !in only || name.endsWith(".crswap")) continue
                 val was = before?.entries?.get(name)
                 now.entries[name] = when {
-                    entry.kind == FileKind.DIRECTORY -> read(entry.path, was as? Directory)
+                    entry.kind == FileKind.DIRECTORY -> read(
+                        entry.path, was as? Directory,
+                        when {
+                            only != null -> GIT_INFO
+                            name == ".git" -> GIT
+                            else -> null
+                        },
+                    )
                     was is File && was.modified == entry.modified && was.bytes?.size?.toLong() == entry.size -> was.also { held += entry.size }
                     entry.size > LARGEST || held + entry.size > MOST -> File(null, entry.modified, entry.size)
                     else -> File(behind.read(entry.path), entry.modified).also { held += entry.size }
@@ -94,6 +102,12 @@ object PageFiles : FileStore {
             last?.join()
         }
         taken += at
+    }
+
+    /** Holds [bytes] as [file] for this visit only: a copy of a file the person gave the page, which no store keeps. */
+    fun lend(file: FilePath, bytes: ByteArray) {
+        directories(file.parent ?: ROOT).entries[file.name] = File(bytes, now().toLong())
+        revision++
     }
 
     /** Has [directory], one a [take] may read later, listed as a directory with nothing in it yet. */
@@ -235,6 +249,10 @@ object PageFiles : FileStore {
     override fun appending(file: FilePath): Appending = behind.appending(file)
 
     private val ROOT = FilePath.of("/")
+
+    /** What a `.git` holds that says which files git ignores, and of its `info`. */
+    private val GIT = setOf("config", "info")
+    private val GIT_INFO = setOf("exclude")
 
     /** The largest file of the person's computer the page holds, and how much of one directory in all, in bytes. */
     private const val LARGEST = 16L shl 20

@@ -15,6 +15,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import toolkit.files.FileKind
 import toolkit.files.FilePath
 
+internal val kotlinInPage: Boolean by lazy(::installed)
+
 private fun installed(): Boolean = js("typeof globalThis.dittoKotlin === 'function'")
 private fun ask(method: Int, request: () -> String): Promise<JsString?> = js("globalThis.dittoKotlin(method, request)")
 private fun cancel(reply: Promise<JsString?>): Unit = js("reply.cancel()")
@@ -23,7 +25,7 @@ private fun cancel(reply: Promise<JsString?>): Unit = js("reply.cancel()")
  * The desktop's own analysis, compiled to WebAssembly (ditto-ide-kotlin-web), where the page has it: one question at a time,
  * in a worker, which starts with the first. The page's Kotlin files are told to it as they change, before a question.
  */
-internal actual val kotlinAnalyses: KotlinAnalyses? = if (!installed()) null else object : KotlinAnalyses by KotlinAnalysesCodec.client(Worker) {
+internal actual val kotlinAnalyses: KotlinAnalyses? = if (!kotlinInPage) null else object : KotlinAnalyses by KotlinAnalysesCodec.client(PageWorker.service(0)) {
     // No Gradle runs in a page: no build is read anew.
     override suspend fun buildRead(revision: Long): Long = awaitCancellation()
 
@@ -31,17 +33,18 @@ internal actual val kotlinAnalyses: KotlinAnalyses? = if (!installed()) null els
     override suspend fun declarationExtensions(): List<String> = emptyList()
 }
 
-private object Worker : ServiceCalls {
-    /** As WebAnalysis has it. */
-    private const val FILES = -1
-
+/** The worker the page's Kotlin runs in, where it has one ([kotlinInPage]), as [PageKotlin] numbers its calls. */
+internal object PageWorker {
     /** What the worker was told of: each file and the bytes it holds. */
     private val told = HashMap<FilePath, ByteArray>()
     private var revision = -1L
 
-    override suspend fun call(method: Int, request: ByteArray): ByteArray {
-        if (revision != PageFiles.revision) answered(FILES) { files() }
-        return answered(method) { request }
+    /** The service whose calls are numbered from [first]. */
+    fun service(first: Int): ServiceCalls = object : ServiceCalls {
+        override suspend fun call(method: Int, request: ByteArray): ByteArray {
+            if (revision != PageFiles.revision) answered(PageKotlin.FILES) { files() }
+            return answered(first + method) { request }
+        }
     }
 
     private suspend fun answered(method: Int, request: () -> ByteArray): ByteArray {
@@ -88,8 +91,8 @@ private object Worker : ServiceCalls {
         return message.toBytes()
     }
 
-    /** Whether the analysis reads files named [name]: Kotlin, and what says where a Gradle build begins. */
-    private fun isRead(name: String) = name.endsWith(".kt") || name.endsWith(".kts") || name == "settings.gradle"
+    /** Whether the analysis reads files named [name]: Kotlin, what says where a Gradle build begins, and how to format. */
+    private fun isRead(name: String) = name.endsWith(".kt") || name.endsWith(".kts") || name == "settings.gradle" || name == ".editorconfig"
 
     private fun ByteArray.asString(): String = CharArray(size) { (this[it].toInt() and 0xff).toChar() }.concatToString()
     private fun String.asBytes(): ByteArray = ByteArray(length) { this[it].code.toByte() }

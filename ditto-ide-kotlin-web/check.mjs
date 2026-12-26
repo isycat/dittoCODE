@@ -62,3 +62,16 @@ expect("inspect listOf", inspect("listOf"), "List<", "fun <T> listOf")
 const imported = "import kotlin.math.abs\nimport kotlin.math.max\n\nval most = max(1, 2)\n"
 expect("an import nothing uses", ask("analysis of imports", COLOUR, long(1) + file + string(imported) + sources + open), "Unused import directive", "KOTLIN_UNUSED_IMPORT")
 expect("its actions", ask("actions on it", INTENTIONS, long(1) + string(imported) + int(10) + yes + file + sources + open), "Remove unused import")
+
+// What the page asks of Kotlin beside its analysis (PageKotlin, WebServices).
+const [FOLD, FORMAT, READ, NEXT, FIND] = [100, 200, 300, 301, 302]
+expect("the folds", ask("folding", FOLD, string("kotlin") + string("/** What it does. */\nfun main() {\n    println()\n}\n")), "{...}")
+const untidy = ask("the first format", FORMAT, string("kotlin") + string("fun  main( ) {\nprintln(1);\n}\n") + yes + string("/hello/src/Untidy.kt") + int(4) + "    ")
+expect("formatted", untidy, "fun main() {\n    println(1)\n}\n")
+expect("why it is not formatted", ask("a format of what does not parse", FORMAT, string("kotlin") + string("fun main( {\n") + no + int(4) + "    "), "does not parse at")
+ask("a second format", FORMAT, string("kotlin") + string(main) + yes + file + int(4) + "    ")
+ask("files", FILES, int(1) + string("/hello/.editorconfig") + yes + long(2) + string("root = true\n[*.kt]\nindent_size = 2\n"))
+expect("formatted as .editorconfig says", ask("a format after .editorconfig changed", FORMAT, string("kotlin") + string("fun main() {\n    println(1)\n}\n") + yes + file + int(4) + "    "), "{\n  println(1)")
+ask("symbols begun", READ, string("/hello"))
+ask("symbols read", NEXT, string("/hello") + long(0))
+expect("the symbols", ask("symbols found", FIND, string("/hello") + string("Circ")), "Circle", "Shapes.kt")

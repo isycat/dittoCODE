@@ -2,3 +2,8 @@
 # cloud container, where the crates then took 5 minutes one after another in place of 3 seconds.
 [http]
 multiplexing = true
+
+# A page has one thread: rust-analyzer's trees are dropped where they are, not on a thread of its own. The stack is four
+# times Rust's own megabyte, so that what ends too deep a parse is the browser's stack alone.
+[target.wasm32-wasip1]
+rustflags = ["--cfg=no_salsa_async_drops", "-Clink-arg=-zstack-size=4194304"]

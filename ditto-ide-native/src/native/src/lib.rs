@@ -1,5 +1,5 @@
 //! The IDE's native library: Rust read as rust-analyzer reads it, for the code editors: called through JNI on the JVM
-//! ([jni]), through C on Kotlin/Native ([c]).
+//! ([jni]), through C on Kotlin/Native and in a page ([c]).
 //!
 //! Folding is rust-analyzer's own (`folding_ranges`, over its own parser), given as the lines a client that folds whole
 //! lines folds, as rust-analyzer's language server gives them to VS Code (`to_proto::folding_range` with
@@ -20,6 +20,7 @@ mod nesting;
 mod node_ext;
 #[cfg(feature = "jvm")]
 mod script;
+#[cfg(feature = "svg")]
 pub mod svg;
 pub mod toml_format;
 
@@ -51,13 +52,22 @@ pub fn line_folds(text: &str) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// The parse's stack: 4 KB for each level that is parsed ([nesting]; the deepest measured take 1 KB). Only what is used takes memory.
+/// The parse's stack (not in a page, which has one thread and the browser's own stack): 4 KB for each level that is parsed ([nesting]; the deepest measured take 1 KB). Only what is used takes memory.
+#[cfg(not(target_family = "wasm"))]
 const PARSE_STACK: usize = 4 * 1024 * nesting::MAX_RUST;
 
 /// [work] on a thread of its own with a large stack, as rust-analyzer parses: deeply nested code recurses deep, and a
 /// stack overflow would end the program, where a panic only fails this work (none).
+#[cfg(not(target_family = "wasm"))]
 fn parsed<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     std::thread::Builder::new().stack_size(PARSE_STACK).spawn(work).ok()?.join().ok()
+}
+
+/// [work] where it is asked, as a page has one thread: a panic or a stack too deep ends the module, which the page then
+/// starts anew (ParserLibrary.wasmJs.kt).
+#[cfg(target_family = "wasm")]
+fn parsed<T>(work: impl FnOnce() -> T) -> Option<T> {
+    Some(work())
 }
 
 /// [line_folds] of the UTF-8 [text], as first and last lines one after another; none where it is not UTF-8 or the
@@ -104,6 +114,7 @@ fn schema_answer(path: Vec<u8>, config: Vec<u8>, config_dir: Vec<u8>) -> Option<
 
 /// [svg::draw] of the SVG, the files it names read beside it in [directory] (UTF-8): `0`, the picture's size and its
 /// pixels, or `1` and why it could not be drawn; none where the directory is not UTF-8 or the drawing failed.
+#[cfg(feature = "svg")]
 fn svg_answer(data: Vec<u8>, directory: Option<Vec<u8>>, width: f32, height: f32, density: f32) -> Option<Vec<u8>> {
     let directory = directory.map(String::from_utf8).transpose().ok()?;
     let drawn = parsed(move || svg::draw(&data, directory.as_deref().map(Path::new), width, height, density))?;

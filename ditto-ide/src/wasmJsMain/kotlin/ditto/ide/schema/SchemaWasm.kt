@@ -2,24 +2,20 @@
 
 package ditto.ide.schema
 
+// By each object's id ([identityHashOf]), which no other object has.
 private class WasmIdentityMap<K : Any, V : Any> : IdentityMap<K, V> {
-    private val entries = ArrayList<Pair<K, V>>()
-    override fun get(key: K): V? = entries.firstOrNull { it.first === key }?.second
+    private val entries = HashMap<Int, V>()
+    override fun get(key: K): V? = entries[identityHashOf(key)]
     override fun set(key: K, value: V) {
-        val index = entries.indexOfFirst { it.first === key }
-        if (index >= 0) entries[index] = key to value else entries += key to value
+        entries[identityHashOf(key)] = value
     }
     override fun clear() = entries.clear()
 }
 
 private class WasmIdentitySet<T : Any> : IdentitySet<T> {
-    private val items = ArrayList<T>()
-    override fun add(value: T): Boolean {
-        if (items.any { it === value }) return false
-        items += value
-        return true
-    }
-    override fun contains(value: T): Boolean = items.any { it === value }
+    private val items = HashSet<Int>()
+    override fun add(value: T): Boolean = items.add(identityHashOf(value))
+    override fun contains(value: T): Boolean = identityHashOf(value) in items
     override fun clear() = items.clear()
 }
 

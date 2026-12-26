@@ -1,7 +1,7 @@
 // dittoCODE's native IDE library: Rust read as rust-analyzer reads it, with its own parser and folding, and TOML formatted
 // by Taplo (the crate in src/native), built with the Rust its rust-toolchain.toml pins. On the JVM a shared library in the
 // jar, called through JNI, with QuickJS (ditto-ide-quickjs's C sources, compiled by the crate's build.rs) in it too; on each
-// native target a static one, called through C and linked into the program.
+// native target a static one, called through C and linked into the program; for a page a WebAssembly module beside it.
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.konan.target.GccConfigurables
 import org.jetbrains.kotlin.konan.target.HostManager
@@ -79,7 +79,7 @@ kotlin {
     linked(mingwX64())
     linked(macosArm64())
 
-    // The browser has no Rust library: its tests run on the desktop's targets.
+    // A page's library is a file its program gives it, which these tests have not: they run on the desktop's targets.
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
         common {
@@ -97,6 +97,10 @@ kotlin {
             dependencies { implementation(libs.toolkit.libraries) }
         }
         getByName("desktopTest").dependencies { implementation(kotlin("test")) }
+        wasmJsTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+        }
     }
 }
 
@@ -111,6 +115,19 @@ configurations.named("jvmApiElements") {
 }
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
+// Its browser tests are served the library (karma.config.d).
+tasks.matching { it.name == "wasmJsBrowserTest" }.configureEach { inputs.files(pageLibrary).withPropertyName("library").withPathSensitivity(PathSensitivity.NAME_ONLY) }
+
+/** The crate as the WebAssembly module a page's program ships beside it, build/page/ditto_ide.wasm (ParserLibrary.start). */
+val pageLibrary by tasks.registering(RustPageLibrary::class) {
+    description = "Builds dittoCODE's native IDE library as WebAssembly, for a page."
+    crate.set(layout.projectDirectory.dir("src/native"))
+    sources.from(fileTree("src/native") { exclude("target/**") })
+    targetDirectory.set(layout.buildDirectory.dir("cargo/page"))
+    cargo.set(cargo())
+    outputDir.set(layout.buildDirectory.dir("page"))
+    dependsOn(pinnedRust)
+}
 
 /** The crate of this task, built for [target] by the pinned Rust with Kotlin/Native's LLVM. */
 fun RustLibrary.from(target: KonanTarget) {
@@ -223,7 +240,7 @@ abstract class RustLibrary @Inject constructor(private val exec: ExecOperations)
 abstract class RustStaticLibrary @Inject constructor(exec: ExecOperations) : RustLibrary(exec) {
     @TaskAction
     fun build() {
-        val built = build("--crate-type", "staticlib", "--no-default-features")
+        val built = build("--crate-type", "staticlib", "--no-default-features", "--features", "svg")
         val dir = outputDir.get().asFile.apply { deleteRecursively(); mkdirs() }
         built.resolve("libditto_ide.a").copyTo(dir.resolve("libditto_ide.a"))
     }
@@ -244,5 +261,30 @@ abstract class RustSharedLibrary @Inject constructor(exec: ExecOperations) : Rus
         }
         val dir = outputDir.get().asFile.resolve("ditto/ide/native/$platform").apply { deleteRecursively(); mkdirs() }
         built.resolve(file).copyTo(dir.resolve(library))
+    }
+}
+
+/** Builds the crate as a WebAssembly module with C's calls, [outputDir]'s ditto_ide.wasm, which Rust's own linker links on any system. */
+@CacheableTask
+abstract class RustPageLibrary @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:Internal abstract val cargo: Property<String>
+    @get:Internal abstract val crate: DirectoryProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Internal abstract val targetDirectory: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val target = "wasm32-wasip1"
+        exec.exec {
+            workingDir = crate.get().asFile
+            environment.remove("RUSTUP_TOOLCHAIN")
+            commandLine(
+                cargo.get(), "rustc", "--release", "--locked", "--lib", "--target", target, "--target-dir", targetDirectory.get().asFile.path,
+                "--crate-type", "cdylib", "--no-default-features",
+            )
+        }
+        val dir = outputDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+        targetDirectory.get().file("$target/release/ditto_ide.wasm").asFile.copyTo(dir.resolve("ditto_ide.wasm"))
     }
 }

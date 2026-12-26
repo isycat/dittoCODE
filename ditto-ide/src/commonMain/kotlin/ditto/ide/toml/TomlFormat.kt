@@ -26,7 +26,7 @@ import toolkit.files.FilePath
 object TomlFormat : CodeFormat.Formatter {
     override val name = FormatterNames.TAPLO
 
-    /** Whether this build has Taplo: every one but the browser's. */
+    /** Whether Taplo is there: always but in a page whose program did not start the native IDE library. */
     val available: Boolean get() = ParserLibrary.available
 
     private class Read(val modified: Long, val answer: TomlConfigSchema?)

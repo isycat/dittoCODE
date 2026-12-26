@@ -11,8 +11,3 @@ internal actual fun Modifier.codeTextInput(
     focusedRectInRoot: () -> Rect?,
     fieldRectInRoot: () -> Rect?,
 ): Modifier = this
-
-internal actual fun pasteFromPlatformClipboard(editor: CodeEditor, onDone: () -> Unit) {
-    CodeActions.paste(editor)
-    onDone()
-}
