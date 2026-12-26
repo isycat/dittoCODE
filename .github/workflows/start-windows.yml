@@ -1,0 +1,32 @@
+name: Start on Windows
+
+# Only on this branch: the finished Windows programs of four versions, started in turn on one machine.
+on:
+    push:
+        branches: [ 'rbt/project-thread-bmd3wo' ]
+        paths: [ '.github/start-windows/**', '.github/workflows/start-windows.yml' ]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    measure:
+        strategy: { fail-fast: false, matrix: { percent: [ 100 ], copy: [ 1, 2 ] } }
+        name: ${{ matrix.percent }} percent, ${{ matrix.copy }}
+        runs-on: windows-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with: { java-version: '25', distribution: temurin }
+            - shell: bash
+              run: .github/scripts/windows-opengl.sh && /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-ucrt-x86_64-binutils
+            - name: The programs
+              shell: bash
+              env: { GH_TOKEN: '${{ github.token }}' }
+              run: |
+                  # The redesign on host 0.41.0; dittoCODE before 0.44.0 on 0.43.1; the same with host 0.44.0's snapshot.
+                  while read -r name run; do gh run download "$run" -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "exe-$name"; done < .github/start-windows/programs.txt
+            - run: python .github/start-windows/start.py ${{ matrix.copy == 1 && 6 || 7 }} ${{ matrix.percent }}
+              shell: bash

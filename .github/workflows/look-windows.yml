@@ -1,0 +1,37 @@
+name: Look on Windows
+
+# Only on this branch: pictures of the finished Windows program as its menus and find fields are used.
+on:
+    push:
+        branches: [ 'rbt/project-thread-bmd3wo' ]
+        paths: [ '.github/look-windows/**' ]
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    look:
+        strategy: { fail-fast: false, matrix: { run: [ 51875107467, 51890504082 ] } }
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v4
+            - shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - shell: bash
+              env: { GH_TOKEN: '${{ github.token }}' }
+              run: gh run download ${{ matrix.run }} -R "$GITHUB_REPOSITORY" -n ditto-ide-windows -D "$RUNNER_TEMP/program"; cat "$RUNNER_TEMP/program/commit.txt"
+            - shell: powershell
+              run: .github/look-windows/look.ps1 "$env:RUNNER_TEMP\program\ditto-ide.exe"
+            - shell: bash
+              run: |
+                  # Which host it holds: names only one of the two versions has.
+                  find "$RUNNER_TEMP/program" ~/.dittocode ~/AppData/Local -size +20M \( -name '*.exe' -o -name '*.dll' \) 2>/dev/null | grep -i ditto | while read -r f; do
+                      ls -l "$f"; python - "$f" <<'P'
+                  import sys
+                  b = open(sys.argv[1], "rb").read()
+                  for n in ("startFinalizerThread", "noticeTop", "FreeSpace", "minidump", "MINIDUMP", "NoticePlace", "0.44.0", "0.45.0", "PreferencesDocument"):
+                      print("RESULT", n, b.count(n.encode()), b.count(n.encode("utf-16-le")))
+                  P
+                  done
