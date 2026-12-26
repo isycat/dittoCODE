@@ -1,6 +1,6 @@
 // Asks the analysis made for the page (build/page, or the directory given) a few of the page's questions, in Node 22 or later:
 //     node ditto-ide-kotlin-web/check.mjs [<directory>]
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { createRequire } from "node:module"
 
@@ -8,6 +8,14 @@ const directory = resolve(process.argv[2] ?? join(import.meta.dirname, "build/pa
 // Read as the script it is: it says where it is by __filename.
 const require = createRequire(import.meta.url), script = join(directory, "kotlin.js")
 new Function("require", "__filename", "__dirname", readFileSync(script, "utf8") + "\nglobalThis.GraalVM = GraalVM")(require, script, directory)
+const fetched = []
+// As worker.js: one is there after the question it was first needed for.
+const libraries = new Map(), awaited = new Set()
+globalThis.kotlinFile = path => {
+    if (!libraries.has(path)) awaited.add(path)
+    return libraries.get(path)
+}
+let rounds = 0
 const config = new GraalVM.Config()
 config.wasm_module = await WebAssembly.compile(readFileSync(join(directory, "kotlin.wasm")))
 await GraalVM.run([], config)
@@ -21,7 +29,17 @@ const yes = "\x01", no = "\x00"
 /** What the analysis answers [call], the method of a service at its codec's version, with the time it took (AnalysisMessages). */
 function ask(what, [service, version, method], request) {
     const started = performance.now()
-    const reply = kotlinAnswer(long(0) + string(service) + int(version) + int(method) + int(request.length) + request)
+    const message = long(0) + string(service) + int(version) + int(method) + int(request.length) + request
+    let reply = kotlinAnswer(message)
+    while (awaited.size) {
+        rounds++
+        for (const path of awaited) {
+            fetched.push(path)
+            libraries.set(path, existsSync(join(directory, path)) ? readFileSync(join(directory, path), "latin1") : null)
+        }
+        awaited.clear()
+        reply = kotlinAnswer(message)
+    }
     const text = Buffer.from(reply.slice(8), "latin1").toString()
     console.log(`${what}: ${Math.round(performance.now() - started)} ms`)
     if (reply[0] !== "\x00") throw Error(`${what} failed: ${text}`)
@@ -105,4 +123,36 @@ expect("what is wrong whatever the library is", problems("mistakes in a build", 
 none("a source set of the build's own", problems("analysis of a platform's code", "core/src/linuxX64Main/kotlin/shop/Today.kt", shop["core/src/linuxX64Main/kotlin/shop/Today.kt"]), "Unresolved")
 expect("what common code can't use", problems("analysis of common code", "core/src/commonMain/kotlin/shop/Price.kt", shop["core/src/commonMain/kotlin/shop/Price.kt"] + "val n = ticks()\n"), "'ticks'")
 ask("a build file's change", FILES, files({ "app/build.gradle.kts": 'plugins { kotlin("jvm") }\n' }))
-expect("a module no longer used", problems("analysis after a build file changed", app, uses + "}\n"), "'today'")
+// It may be a library's now, of which nothing is known.
+none("a module no longer used", problems("analysis after a build file changed", app, uses + "    val n: Int = today()\n}\n"), "mismatch")
+
+// The libraries beside the page: those a build names are fetched as their code is first analysed, each with what it uses.
+if (fetched.length > 1) throw Error(`fetched before a build names one: ${fetched}`)
+const web = {
+    "settings.gradle.kts": 'include(":ui")\n',
+    "gradle/libs.versions.toml": '[versions]\nkotlin = "2.4.21"\n[plugins]\nmultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }\ncompose = { id = "org.jetbrains.compose", version = "1.13.0" }\n' +
+        '[libraries]\ncoroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.6.0" }\njson = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0"\n',
+    "build.gradle.kts": 'plugins { alias(libs.plugins.multiplatform) }\nkotlin {\n    wasmJs()\n    sourceSets { commonMain.dependencies {\n        implementation(libs.coroutines)\n        implementation(libs.json)\n    } }\n}\n',
+    "ui/build.gradle.kts": 'plugins {\n    alias(libs.plugins.multiplatform)\n    alias(libs.plugins.compose)\n}\nkotlin {\n    wasmJs()\n    sourceSets { commonMain.dependencies { implementation(compose.material3) } }\n}\n',
+    "src/commonMain/kotlin/Load.kt": "",
+    "ui/src/commonMain/kotlin/Screen.kt": "",
+}
+ask("the web build's files", FILES, int(Object.keys(web).length) + Object.entries(web).map(([path, text]) => string("/web/" + path) + long(4) + yes + string(text)).join(""))
+const load = "src/commonMain/kotlin/Load.kt", screen = "ui/src/commonMain/kotlin/Screen.kt"
+const flows = "import kotlinx.coroutines.delay\nimport kotlinx.coroutines.flow.Flow\nimport kotlinx.coroutines.flow.flow\nimport kotlinx.serialization.json.Json\n\nfun ticks(): Flow<Int> = flow { delay(5); emit(1) }\nval read = Json.parseToJsonElement(\"1\")\n"
+const inWeb = (what, call, id, path, text, rest) => ask(what, call, (id ? long(id) : "") + string("/web/" + path) + string(text) + rest + int(0) + open)
+none("code that uses libraries", inWeb("first analysis with coroutines and JSON", COLOUR, 20, load, flows, ""), "Unresolved", "KOTLIN_ERROR", "Cannot")
+const names = () => fetched.filter(path => path.endsWith(".bin")).map(path => path.slice("libraries/".length, -".bin".length))
+for (const name of ["kotlinx-coroutines-core", "kotlinx-serialization-json"]) if (!names().some(it => it.includes(name))) throw Error(`${name} was not fetched: ${names()}`)
+if (names().some(it => it.includes("compose"))) throw Error(`fetched for no code of its: ${names()}`)
+const after = flows + "val more = ticks().fir\n"
+expect("completion of a library's extension", inWeb("completion after a flow", COMPLETE, 0, load, after, int(after.length - 4) + int(after.length - 1)), "firstOrNull", "import kotlinx.coroutines.flow.first")
+const asked = (word, before = "") => { const at = flows.indexOf(before + word) + before.length; return int(at) + int(at + word.length) + yes }
+expect("a library's other version", inWeb("inspect delay", INSPECT, 20, load, flows, asked("delay", "{ ")), "delay", "kotlinx-coroutines-core", "the build names 1.6.0")
+none("a library's own version", inWeb("inspect a JSON function", INSPECT, 20, load, flows, asked("parseToJsonElement")), "the build names")
+const composed = 'import androidx.compose.foundation.layout.Column\nimport androidx.compose.material3.Text\nimport androidx.compose.runtime.Composable\nimport androidx.compose.runtime.mutableStateOf\nimport androidx.compose.runtime.remember\nimport androidx.compose.ui.Modifier\n\n@Composable\nfun Screen(modifier: Modifier = Modifier) {\n    val count = remember { mutableStateOf(1) }\n    Column(modifier) { Text("${count.value}") }\n'
+none("Compose", inWeb("first analysis with Compose", COLOUR, 21, screen, composed + "}\n", ""), "Unresolved", "KOTLIN_ERROR", "Cannot")
+expect("mistakes with Compose", inWeb("mistakes with Compose", COLOUR, 21, screen, composed + "    Text(5)\n    count.valve\n}\n", ""), "'valve'", "Text")
+// The list, then all that each of the two modules needs at once.
+if (rounds > 3) throw Error(`fetched in ${rounds} rounds`)
+console.log(`${names().length} libraries fetched, in ${rounds} rounds`)

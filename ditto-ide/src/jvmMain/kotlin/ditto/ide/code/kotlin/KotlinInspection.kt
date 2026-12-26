@@ -46,6 +46,8 @@ internal class KotlinInspection(
     private val resolved: KotlinAnalysis.Resolved,
     /** A library's declaration in its source, with that file's name; null where its source is not had. */
     private val librarySource: (FirBasedSymbol<*>) -> Pair<String, KtDeclaration>?,
+    /** What is to be known of the library a file of it, by its path, is read from; null for nothing. */
+    private val libraryNote: (String) -> String?,
 ) {
     /** Of the name at [offset], or that ends there. */
     fun ofName(offset: Int): Inspection? = nameAt(offset) ?: nameAt(offset - 1)
@@ -125,16 +127,19 @@ internal class KotlinInspection(
         // `it` is declared by its lambda, which says nothing of it.
         if (symbol == null || source is KtFunctionLiteral) return Inspection(type = shown).takeUnless { it.empty }
         val (file, declaration) = (source as? KtDeclaration)?.let { it.containingFile.name to it } ?: librarySource(symbol)
-            ?: return Inspection(shown, runCatching { FirDiagnosticRenderers.SYMBOL.render(symbol) }.getOrNull(), packageOf(symbol)).takeUnless { it.empty }
+            ?: return Inspection(shown, runCatching { FirDiagnosticRenderers.SYMBOL.render(symbol) }.getOrNull(), listOfNotNull(packageOf(symbol), noteOf(symbol)).joinToString(" · ").ifEmpty { null }).takeUnless { it.empty }
         val signature = KotlinDocumentation.signature(declaration)
         return Inspection(
             type = shown,
             // A lambda's or a loop's variable is written as its name alone.
             declaration = signature.takeIf { it != (declaration as? KtNamedDeclaration)?.name },
-            place = listOf((declaration.containingFile as? KtFile)?.packageFqName?.asString().orEmpty(), file).filter { it.isNotEmpty() }.joinToString(" · "),
+            place = listOf((declaration.containingFile as? KtFile)?.packageFqName?.asString().orEmpty(), file, noteOf(symbol).orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "),
             documentation = KotlinDocumentation.kdoc(declaration.docComment),
         )
     }
+
+    /** [libraryNote] of the library [symbol] comes from. */
+    private fun noteOf(symbol: FirBasedSymbol<*>): String? = KotlinLibraryFiles.of(symbol, resolved.session)?.let(libraryNote)
 
     private fun packageOf(symbol: FirBasedSymbol<*>): String? = when (symbol) {
         is FirCallableSymbol<*> -> symbol.callableId?.let { it.classId?.asSingleFqName() ?: it.packageName }

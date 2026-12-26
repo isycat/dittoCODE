@@ -11,6 +11,7 @@ import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 import org.jetbrains.kotlin.fir.java.FirJavaFacade
 import org.jetbrains.kotlin.fir.java.deserialization.JvmClassFileBasedSymbolProvider
 import org.jetbrains.kotlin.fir.resolve.providers.FirSymbolProvider
+import org.jetbrains.kotlin.fir.resolve.scopes.wrapScopeWithJvmMapped
 import org.jetbrains.kotlin.fir.scopes.FirKotlinScopeProvider
 import org.jetbrains.kotlin.fir.session.FirAbstractSessionFactory
 import org.jetbrains.kotlin.fir.session.FirJvmSessionFactory
@@ -109,7 +110,8 @@ internal object SharedLibraries {
             )
         }
 
-        override fun createKotlinScopeProviderForLibrarySession() = FirKotlinScopeProvider()
+        /** As the compiler's own: Kotlin's types with what Java's beneath them have besides (`List.stream()`). */
+        override fun createKotlinScopeProviderForLibrarySession() = FirKotlinScopeProvider(::wrapScopeWithJvmMapped)
         override fun FirSession.registerLibrarySessionComponents(c: FirJvmSessionFactory.Context) = with(FirJvmSessionFactory) { registerLibrarySessionComponents(c) }
 
         // It makes library sessions alone.

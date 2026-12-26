@@ -26,8 +26,8 @@ import kotlin.io.path.writeBytes
  * ([GradleText]), as on the desktop until Gradle has read it.
  */
 object WebAnalysis {
-    /** [library]: the standard library's directory; [javaNames]: [KotlinUnread.javaNames]. Before any call. */
-    fun start(library: Path, javaNames: Set<String>) {
+    /** [library]: the standard library's directory; [javaNames]: [KotlinUnread.javaNames]; [fetch]: [PageLibraries]'. Before any call. */
+    fun start(library: Path, javaNames: Set<String>, fetch: (String) -> ByteArray?) {
         // As the program's launcher names it.
         System.setProperty("toolkit.product", "dittocode")
         GradleBuilds.reads = false
@@ -35,6 +35,7 @@ object WebAnalysis {
         KtlintLinks.made = true
         KotlinColouring.classpath = { listOf(library) }
         KotlinColouring.platform = GradleModel.Platform(GradleModel.Platform.WASM, "js")
+        GradleText.libraries = PageLibraries(fetch)
         AnalysisAnswers.serve(AnalysisFilesCodec) { WebFiles }
     }
 

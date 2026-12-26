@@ -17,6 +17,10 @@ import kotlin.io.path.readText
  * its target.
  */
 object GradleText {
+    /** Where the libraries a build names are taken from. */
+    @Volatile
+    var libraries: BuildLibraries = FetchedLibraries
+
     fun read(root: Path, platform: GradleModel.Platform = KotlinColouring.platform, classpath: List<String> = KotlinColouring.classpath().map { it.toString() }): GradleModel {
         val build = TextBuild(root)
         // A build it includes is a build of its own, read beside it; its projects stand in for the libraries they are published as.
@@ -102,19 +106,28 @@ internal class TextBuild(val root: Path) {
         settings.all().filter { INCLUDE_BUILD.containsMatchIn(it.head) }.flatMap { BuildScriptText.strings(it.head).take(1) }.map { root.resolve(it).normalize() }.toList() + listOf(root.resolve("buildSrc"))
         ).filter { it != root && it.isDirectory() }.distinct()
 
-    /** Where the build's catalogs say what an accessor stands for: a plugin's id, a library's `group:name`. */
+    /** Where the build's catalogs say what an accessor stands for: a plugin's id, a library's `group:name:version`, its version empty where none is said, and a bundle's of them. */
     val catalogPlugins = HashMap<String, String>()
     val catalogLibraries = HashMap<String, String>()
+    val catalogBundles = HashMap<String, List<String>>()
+    val catalogVersions = HashMap<String, String>()
+
+    /** The version of Compose Multiplatform's plugin, which its `compose.` accessors stand for libraries of; empty where none is said. */
+    val compose: String get() = composeVersion ?: writtenCompose.orEmpty()
 
     /** The Kotlin it is compiled with (`2.4`), where a catalog or a script says: a plugin's version is no other's. */
     val kotlin: String? get() = kotlinVersion ?: writtenKotlin
 
     private val catalogs: List<Path>
     private var kotlinVersion: String? = null
-    private val writtenKotlin: String? by lazy {
+    private var composeVersion: String? = null
+    private val writtenCompose: String? by lazy { written(COMPOSE_VERSION) }
+    private val writtenKotlin: String? by lazy { written(KOTLIN_VERSION) }
+
+    /** What [version] finds first in the settings or a script. */
+    private fun written(version: Regex): String? =
         (listOf(settings) + scripts.values.toList() + BUILD_SCRIPTS.map(root::resolve).filter { it.isRegularFile() }.map(::script))
-            .firstNotNullOfOrNull { script -> script.all().firstNotNullOfOrNull { KOTLIN_VERSION.find(it.head) } }?.groupValues?.get(1)
-    }
+            .firstNotNullOfOrNull { script -> script.all().firstNotNullOfOrNull { version.find(it.head) } }?.groupValues?.get(1)
 
     init {
         catalogs = runCatching { Files.list(root.resolve("gradle")).use { list -> list.filter { it.name.endsWith(".versions.toml") }.sorted().toList() } }.getOrDefault(emptyList())
@@ -124,22 +137,29 @@ internal class TextBuild(val root: Path) {
     private fun catalog(text: String) {
         var table = ""
         val versions = HashMap<String, String>()
-        for (written in text.lineSequence()) {
+        // A list goes on over lines (a bundle's).
+        for (written in LIST.replace(text) { it.value.replace('\n', ' ') }.lineSequence()) {
             val line = written.trim()
             if (line.startsWith('[')) table = line.trim('[', ']', ' ')
             val alias = line.substringBefore('=').trim().trim('"').takeIf { it.isNotEmpty() && '=' in line && !line.startsWith('#') } ?: continue
             val value = line.substringAfter('=').trim()
             fun of(key: String) = Regex("""\b$key\s*=\s*["']([^"']+)""").find(value)?.groupValues?.get(1)
             val short = value.takeIf { it.startsWith('"') || it.startsWith('\'') }?.drop(1)?.takeWhile { it != '"' && it != '\'' }
+            fun version() = Regex("""version\.ref\s*=\s*["']([^"']+)""").find(value)?.groupValues?.get(1)?.let(versions::get) ?: of("version") ?: of("strictly") ?: of("require")
             when (table) {
-                "versions" -> (short ?: of("strictly") ?: of("require") ?: of("prefer"))?.let { versions[alias] = it }
+                "versions" -> (short ?: of("strictly") ?: of("require") ?: of("prefer"))?.let {
+                    versions[alias] = it
+                    catalogVersions[accessor(alias)] = it
+                }
                 "plugins" -> (of("id") ?: short?.substringBefore(':'))?.let { id ->
                     catalogPlugins[accessor(alias)] = id
-                    val version = Regex("""version\.ref\s*=\s*["']([^"']+)""").find(value)?.groupValues?.get(1)?.let(versions::get) ?: of("version") ?: short?.substringAfter(':')
+                    val version = version() ?: short?.substringAfter(':')
+                    if (id == "org.jetbrains.compose" && version != null) composeVersion = version
                     if (id.startsWith("org.jetbrains.kotlin.") && version != null) VERSION.find(version)?.let { kotlinVersion = it.value }
                 }
-                "libraries" -> (of("module") ?: of("group")?.let { group -> of("name")?.let { "$group:$it" } } ?: short?.split(':')?.take(2)?.joinToString(":"))
+                "libraries" -> ((of("module") ?: of("group")?.let { group -> of("name")?.let { "$group:$it" } })?.let { "$it:${version().orEmpty()}" } ?: short?.takeIf { it.count { c -> c == ':' } == 2 })
                     ?.let { catalogLibraries[accessor(alias)] = it }
+                "bundles" -> catalogBundles[accessor(alias)] = BuildScriptText.strings(value).map(::accessor)
             }
         }
     }
@@ -234,7 +254,9 @@ internal class TextBuild(val root: Path) {
         val INCLUDE = Regex("""(?:^|[^\w.])include\b""")
         val INCLUDE_BUILD = Regex("""\bincludeBuild\b""")
         val PROJECT_DIRECTORY = Regex("""project\(\s*["']([^"']+)["']\s*\)\.projectDir\s*=\s*(.+)""")
+        val LIST = Regex("""=\s*\[[^\]]*\]""")
         val VERSION = Regex("""^\d+\.\d+""")
+        val COMPOSE_VERSION = Regex("""["']org\.jetbrains\.compose["']\s*\)?\s*\.?version\s*\(?\s*["']([^"'$]+)""")
         val KOTLIN_VERSION = Regex("""\bkotlin\b.*\bversion\s*\(?\s*["'](\d+\.\d+)""")
         val PROJECT_PATH = Regex("""\bproject\(\s*["'](:[^"']*)["']\s*\)""")
         val STRING = Regex("""["']([^"']+)["']""")

@@ -17,6 +17,9 @@ internal class TextSourceSets(
     /** A use of the project [on] by a source set: whether its users see it too ([api]), and whether it is of its test fixtures. */
     private class Use(val on: TextProject, val api: Boolean, val fixtures: Boolean)
 
+    /** A use of the library [name] (`group:name:version`), and whether its users see it too. */
+    private class Named(val name: String, val api: Boolean)
+
     fun all(): List<GradleModel.SourceSet> {
         val own = projects.filterKeys { it.build === build }.values.flatMap { of -> of.names.map(of::made) }
         val ids = own.mapTo(HashSet()) { it.id }
@@ -46,6 +49,7 @@ internal class TextSourceSets(
         /** The source sets each depends on, as its scripts and Kotlin's hierarchy say. */
         private val parents = HashMap<String, MutableSet<String>>()
         private val uses = HashMap<String, MutableList<Use>>()
+        private val libraries = HashMap<String, MutableList<Named>>()
         private val roots = HashMap<String, MutableSet<Path>>()
 
         /** Those whose directories its scripts give in place of Gradle's own. */
@@ -169,7 +173,28 @@ internal class TextSourceSets(
             val called = CONFIGURATION.find(head)?.groupValues?.get(1) ?: return
             val (of, kind) = configured(called) ?: return
             val into = (if (of.isEmpty() && set != null) set else if (of.isEmpty()) (if (multiplatform) "commonMain" else "main") else of)
-            for (used in used(head)) uses.getOrPut(into) { ArrayList() } += Use(used, kind.endsWith("Api") || kind == "Compile", "testFixtures(" in head)
+            val api = kind.endsWith("Api") || kind == "Compile"
+            val used = used(head)
+            for (project in used) uses.getOrPut(into) { ArrayList() } += Use(project, api, "testFixtures(" in head)
+            if (used.isEmpty()) for (library in named(head).ifEmpty { listOf(BuildLibraries.UNNAMED) }) libraries.getOrPut(into) { ArrayList() } += Named(library, api)
+        }
+
+        /** The libraries [head] names: by a catalog, as Kotlin's or Compose's plugin calls them, or written out. */
+        private fun named(head: String): List<String> {
+            val build = project.build
+            val found = ArrayList<String>()
+            for ((_, name) in LIBRARY.findAll(head).map { it.groupValues } + FOUND_LIBRARY.findAll(head).map { it.groupValues }) {
+                val alias = name.replace('-', '.').replace('_', '.').removeSuffix(".get")
+                build.catalogLibraries[alias]?.let(found::add)
+                build.catalogBundles[alias.removePrefix("bundles.")]?.mapNotNullTo(found, build.catalogLibraries::get)
+            }
+            if (KOTLIN_TEST.containsMatchIn(head)) found += "org.jetbrains.kotlin:kotlin-test:${build.kotlin.orEmpty()}"
+            COMPOSE.find(head)?.groupValues?.get(1)?.let { COMPOSE_LIBRARIES[it] }?.let { found += "$it:${build.compose}" }
+            for ((_, library, version) in WRITTEN_LIBRARY.findAll(head).map { it.groupValues }) {
+                val said = VERSION_IN_CATALOG.find(version)?.groupValues?.get(1)?.let(build.catalogVersions::get) ?: version.takeIf { '$' !in it }
+                found += "$library:${said.orEmpty().substringBefore('@')}"
+            }
+            return found
         }
 
         /** What a configuration's name says: the source set its uses are of, empty where it names none, and how they are used. */
@@ -214,6 +239,8 @@ internal class TextSourceSets(
         /** What [name] is compiled for: every target whose code it is part of. */
         private fun kindsOf(name: String): Set<String> {
             if (!multiplatform) return setOf(if (android) "android" else "jvm")
+            // A test set between others is for the targets whose tests depend on it, whether there is main code of its name or not.
+            if (isTest(name)) targets.filter { (target, _) -> "${target}Test" == name || name in closure("${target}Test") }.values.toSet().let { if (it.isNotEmpty()) return it }
             val main = mainOf(name) ?: name
             return targets.filter { (target, _) -> "${target}Main" == main || main in closure("${target}Main") }.values.toSet()
         }
@@ -256,8 +283,8 @@ internal class TextSourceSets(
 
         fun fixtures(): List<String> = listOf("testFixtures").filter(names::contains)
 
-        /** What the source sets [of] use, and what those give their users, with the source sets of each that code for [kinds] can use. */
-        fun seen(of: Collection<String>, kinds: Set<String>): List<String> {
+        /** What the source sets [of] use, and what those give their users, with the source sets of each that code for [kinds] can use; the libraries put in [named]. */
+        fun seen(of: Collection<String>, kinds: Set<String>, named: MutableSet<String>): List<String> {
             val seen = LinkedHashSet<String>()
             val met = HashSet<TextProject>()
             fun add(used: Sets, use: Use?) {
@@ -265,9 +292,17 @@ internal class TextSourceSets(
                 if (use?.fixtures == true) used.fixtures().forEach { seen += used.id(it) }
                 sets.forEach { seen += used.id(it) }
                 if (!met.add(used.project)) return
-                for (set in (sets + if (used.multiplatform) listOf("commonMain") else emptyList()).distinct()) for (next in used.uses[set].orEmpty()) if (next.api) add(projects.getValue(next.on), next)
+                for (set in (sets + if (used.multiplatform) listOf("commonMain") else emptyList()).distinct()) {
+                    for (next in used.uses[set].orEmpty()) if (next.api) add(projects.getValue(next.on), next)
+                    for (library in used.libraries[set].orEmpty()) if (library.api) named += library.name
+                }
             }
-            for (set in of) for (use in uses[set].orEmpty()) add(projects.getValue(use.on), use)
+            for (set in of) {
+                for (use in uses[set].orEmpty()) add(projects.getValue(use.on), use)
+                libraries[set]?.mapTo(named) { it.name }
+            }
+            // No script says what it uses, or it has Gradle's own code by being a plugin of its.
+            if (scripts.all { it.statements.isEmpty() } || project.plugins.any(GRADLES::contains)) named += BuildLibraries.UNNAMED
             return seen.toList()
         }
 
@@ -284,16 +319,18 @@ internal class TextSourceSets(
             val friends = friendsOf(name).filter { it in names && it !in dependsOn }
             val kinds = kindsOf(name)
             val with = listOf(name) + closure(name) + friendsOf(name)
-            val sees = seen(with, kinds)
+            val named = LinkedHashSet<String>()
+            val sees = seen(with, kinds, named)
+            val classpath = LaterClasspath(classpath, named, GradleText.libraries)
             val java = kinds.isNotEmpty() && kinds.all { it == "jvm" || it == "android" }
             val all = scripts.map { it.text }
             return GradleModel.SourceSet(
                 id(name), project.path, multiplatform, rootsOf(name).map { it.toString() }, listOf(src.resolve(name).resolve("resources").toString()), classpath, emptyList(),
                 friends.map(::id), sees.filter { it != id(name) }, dependsOn.map(::id), emptyList(), project.directory.toString(), emptyList(), platform,
-                optIns = all.flatMap { text -> OPT_IN.findAll(text).map { it.groupValues[1] } }.distinct(), test = isTest(name),
+                optIns = all.flatMap { text -> OPT_IN.findAll(text).flatMap { BuildScriptText.strings(it.value) } }.distinct(), test = isTest(name),
                 arguments = project.build.kotlin?.let { listOf("-language-version", it, "-api-version", it) }.orEmpty() + all.flatMap { text -> ARGUMENT.findAll(text).map { it.groupValues[1] } }.distinct(),
-                unread = GradleModel.Unread(java && !platform.jvm, if (platform.jvm) kinds.isNotEmpty() && kinds.none { it == "jvm" || it == "android" } else kinds.none { familyOf(it) == "web" }, generated,
-                    (dependsOn.asSequence().map(::id) + friends.map(::id) + sees).any { sets[it]?.first?.generated == true }, namesGiven(listOf(id(name)) + friends.map(::id) + sees)),
+                unread = GradleModel.Unread(java && !platform.jvm, if (platform.jvm) (if (kinds.isEmpty()) multiplatform && name != "commonMain" && name != "commonTest" else kinds.none { it == "jvm" || it == "android" }) else kinds.none { familyOf(it) == "web" }, generated,
+                    (dependsOn.asSequence().map(::id) + friends.map(::id) + sees).any { sets[it]?.first?.generated == true }, namesGiven(listOf(id(name)) + friends.map(::id) + sees), classpath),
             )
         }
 
@@ -301,7 +338,7 @@ internal class TextSourceSets(
         private fun namesGiven(ids: List<String>): Set<String> {
             val names = HashSet<String>()
             for ((id, of) in sets) if (id in ids) names += of.first.javaClasses(of.second)
-            if (project.plugins.any { "serialization" in it }) names += "serializer"
+            if (projects.keys.any { of -> of.plugins.any { "serialization" in it } }) names += "serializer"
             if ("org.jetbrains.compose" in project.plugins) names += "Res"
             if (android || targets.containsValue("android")) names += listOf("R", "BuildConfig")
             return names
@@ -385,7 +422,21 @@ internal class TextSourceSets(
         val PROJECT = Regex("""\bproject\(""")
         val ACCESSOR = Regex("""\bprojects\.([\w.]+)""")
         val LIBRARY = Regex("""\blibs\.([\w.]+)""")
-        val OPT_IN = Regex("""\boptIn(?:\.add|\.addAll)?\(\s*"([\w.]+)"""")
+        val FOUND_LIBRARY = Regex("""\bfind(?:Library|Bundle)\(\s*["']([\w.-]+)["']""")
+        val KOTLIN_TEST = Regex("""\bkotlin\(\s*["']test(?:-[\w-]+)?["']""")
+        val WRITTEN_LIBRARY = Regex("""["']([\w.-]+:[\w.-]+)(?::([^"']*))?["']""")
+        val VERSION_IN_CATALOG = Regex("""\blibs\.versions\.([\w.]+?)\.get\(\)""")
+
+        /** What Compose Multiplatform's plugin calls its libraries by: `compose.material3`. */
+        val COMPOSE = Regex("""(?<![.\w])compose\.([\w.]+)""")
+        val COMPOSE_LIBRARIES = listOf(
+            "runtime" to "runtime:runtime", "runtimeSaveable" to "runtime:runtime-saveable", "foundation" to "foundation:foundation", "animation" to "animation:animation", "material" to "material:material",
+            "material3" to "material3:material3", "ui" to "ui:ui", "components.resources" to "components:components-resources", "materialIconsExtended" to "material:material-icons-extended",
+        ).associate { (name, library) -> name to "org.jetbrains.compose.$library" }
+        val OPT_IN = Regex("""\boptIn(?:\.add|\.addAll)?\([^)]*\)""")
+
+        /** The plugins that give a project Gradle's own code. */
+        val GRADLES = setOf("java-gradle-plugin", "kotlin-dsl", "org.gradle.kotlin.kotlin-dsl", "groovy-gradle-plugin")
         val ARGUMENT = Regex("""["'](-X[\w-]+(?:=[\w,:.-]+)?)["']""")
     }
 }
