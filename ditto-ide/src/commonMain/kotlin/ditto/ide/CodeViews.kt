@@ -37,7 +37,7 @@ interface CodeDocumentView : DocumentView {
      */
     val findsInSource: Boolean get() = false
 
-    /** The start of the status row while it shows, in place of the caret's line and column; false where it says nothing. */
+    /** The start of the [StatusPill] while it shows, in place of the caret's line and column; false where it says nothing. */
     @Composable
     fun Status(): Boolean = false
 

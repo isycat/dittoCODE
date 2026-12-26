@@ -44,6 +44,8 @@ import com.isycat.compose.ditto.Text
 import com.isycat.compose.ditto.floating
 import ditto.ide.DittoParts
 import ditto.ide.DocumentBar
+import ditto.ide.FootBar
+import ditto.ide.StatusText
 import ditto.ide.PartIcons
 import ditto.ide.PartsBox
 import ditto.ide.takesPointer
@@ -79,7 +81,7 @@ internal fun BoxScope.TableTools(state: TableState, work: CoroutineScope, backTo
             }
             Selected(state)
         }
-        Box(Modifier.takesPointer()) {
+        FootBar {
             DocumentBar {
                 val writable = !state.editor.readOnly
                 Tool(DittoIcons.Add, "Add a row below".loc, listOf("Alt", "Insert"), enabled = writable) { state.addRow(); backToTable() }
@@ -151,32 +153,26 @@ internal fun TableState.sortSaid(): String {
     return names.drop(1).fold(names.first()) { said, name -> "{columns}, then {column}".loc("columns" to said, "column" to name) }
 }
 
-/** The table's part of the status line: how many rows show, and what is being worked out. */
+/** The table's part of the status pill: how many rows show, and what is being worked out. */
 @Composable
 internal fun TableStatus(state: TableState) {
     val shown = state.rowCount
     val all = maxOf(0, state.index.size - state.headerRecords)
-    Label(
-        if (shown == all) "{count} row".loc(all, "{count} rows") else "{shown} of {count} rows".loc("shown" to shown, "count" to all),
-        style = Theme.type.small, color = Theme.colors.textSecondary,
-    )
+    StatusText(if (shown == all) "{count} row".loc(all, "{count} rows") else "{shown} of {count} rows".loc("shown" to shown, "count" to all))
     val busy = state.busy
-    if (busy != null || state.working) {
-        Spacer(Modifier.width(12.dp))
-        Label(busy ?: "Working out the rows".loc, style = Theme.type.small, color = Theme.colors.textMuted)
-    }
+    if (busy != null || state.working) StatusText(busy ?: "Working out the rows".loc)
 }
 
-/** How the values are separated, chosen in the status line whether the table or its source shows. */
+/** How the values are separated, chosen in the status pill whether the table or its source shows. */
 @Composable
 internal fun Separators(state: TableState) {
     var open by remember { mutableStateOf(false) }
     val names = DelimitedFormat.CHOICES
-    Box(Modifier.padding(end = 7.dp)) {
+    Box {
         Tip("How the values are separated".loc) {
-            Label(
+            StatusText(
                 names.firstOrNull { it.first == state.format }?.second ?: state.format.name,
-                Modifier.clickable { open = true }.pointerHoverIcon(PointerIcon.Hand).padding(horizontal = 5.dp, vertical = 1.dp), style = Theme.type.small, color = Theme.colors.textMuted,
+                Modifier.clickable { open = true }.pointerHoverIcon(PointerIcon.Hand),
             )
         }
         if (open) DittoParts {

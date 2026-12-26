@@ -107,16 +107,13 @@ class KotlinDocumentAnalysis internal constructor(
     override fun Status() {
         renaming.Status()
         introduce.naming?.let { naming ->
-            Spacer(Modifier.width(10.dp))
-            Label(
+            StatusText(
                 if (naming.parts > 1) "Name each part: Tab goes to the next, Shift+Tab back; Enter past the last or Esc keeps them".loc
                 else "Name the variable: typed at every use; ↑↓ a name suggested, Enter or Esc keeps it".loc,
-                style = Theme.type.small, color = Theme.colors.textSecondary,
             )
         }
         if (extract.naming != null) {
-            Spacer(Modifier.width(10.dp))
-            Label("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it".loc, style = Theme.type.small, color = Theme.colors.textSecondary)
+            StatusText("Name the function: typed in its declaration and its call; ↑↓ a name suggested, Enter or Esc keeps it".loc)
         }
     }
 

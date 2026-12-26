@@ -192,8 +192,8 @@ class NotebookTest {
             scene.wheel(1f, 300f, 400f)
             scene.frames(3)
             val picture = pixels(scene.render())
-            // Between the bar over the document and the one under it.
-            val icon = (40..770).sumOf { y -> strip.count { x -> picture[y][x] and 0xFFFFFF > 0x505050 } }
+            // Between what floats over the document and over its foot.
+            val icon = (40..740).sumOf { y -> strip.count { x -> picture[y][x] and 0xFFFFFF > 0x505050 } }
             assertEquals(0, icon, "a Run button shows after $it notches")
         }
     }
@@ -203,10 +203,10 @@ class NotebookTest {
         scene.caret("val a")
         scene.key(VK_ENTER, COMMAND_MASK)
         scene.until(output("1"))
-        // Left of the bar, down to the status row, 24 high.
+        // Left of the bar, from the foot up.
         fun text(above: IntRange): Boolean {
             val picture = pixels(scene.render())
-            val foot = picture.size - 24
+            val foot = picture.size
             return above.any { y -> (32..300).map { x -> picture[foot - y][x] }.distinct().size > 5 }
         }
         // The output may still be coming into the view, which then is no longer at its end: scrolled on until it is.
@@ -647,7 +647,7 @@ Last line.
         const val BAR_BUTTON = 505f
         const val ALONE = 450f
         const val VARIABLES = 400f
-        const val BAR_Y = 741f
+        const val BAR_Y = 765f
     }
 }
 
