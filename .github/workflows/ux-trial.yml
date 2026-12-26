@@ -41,7 +41,7 @@ jobs:
               shell: bash
               run: |
                   python -m venv "$RUNNER_TEMP/v" || python3 -m venv "$RUNNER_TEMP/v"
-                  python="$(ls "$RUNNER_TEMP"/v/bin/python "$RUNNER_TEMP"/v/Scripts/python.exe 2>/dev/null | head -1)"
+                  python="$RUNNER_TEMP/v/bin/python"; [ -e "$python" ] || python="$RUNNER_TEMP/v/Scripts/python.exe"
                   "$python" -m pip install -q pillow $([ "$RUNNER_OS" = macOS ] && echo pyobjc-framework-Quartz)
                   cp -r .github/ux-trial/p "$RUNNER_TEMP/hello"
                   if [ "$RUNNER_OS" = Linux ]; then export DISPLAY=:77; Xvfb :77 -screen 0 1280x760x24 & sleep 2; openbox & sleep 2; fi
