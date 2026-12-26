@@ -14,6 +14,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
 import toolkit.files.FilePath
 import toolkit.ui.EditorPopup
 import toolkit.ui.Label
@@ -25,10 +28,18 @@ internal actual fun systemTrash(path: FilePath): Boolean = false
 
 internal actual val productId: String get() = toolkit.files.Product.id
 
-internal actual fun gitIgnoreOf(dir: FilePath): toolkit.files.GitIgnore? = null
+internal actual fun gitIgnoreOf(dir: FilePath): toolkit.files.GitIgnore? =
+    atOnce { toolkit.files.GitIgnore.of(dir, files = ditto.ide.PageFiles) }
 
 internal actual fun gitFilterWithin(visibility: toolkit.ui.FileVisibility, ignore: toolkit.files.GitIgnore?, within: FilePath): (name: String, directory: Boolean) -> Boolean =
-    { _, _ -> true }
+    atOnce { visibility.filter(ignore).within(within) }
+
+/** What [work] on the page's files answers: they are in its memory, so it never has to wait. */
+private fun <T> atOnce(work: suspend () -> T): T {
+    var answer: Result<T>? = null
+    work.startCoroutine(Continuation(EmptyCoroutineContext) { answer = it })
+    return checkNotNull(answer) { "The page's files kept a caller waiting" }.getOrThrow()
+}
 
 // A browser page has one window: the dialog is a layer of it, as the host frame's own (LayerWindows).
 @Composable

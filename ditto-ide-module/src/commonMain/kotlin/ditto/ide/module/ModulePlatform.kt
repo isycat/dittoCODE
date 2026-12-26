@@ -25,7 +25,7 @@ internal expect fun systemTrash(path: FilePath): Boolean
 /** The id of the program the module runs in (`dittocode`), whose directory in a project is its own: dimmed in the files. */
 internal expect val productId: String
 
-/** Reads git's ignore rules for [dir] on desktop runtimes; null in single-threaded browsers. */
+/** Reads git's ignore rules for the work tree holding [dir]; null where it is in none. */
 internal expect fun gitIgnoreOf(dir: FilePath): toolkit.files.GitIgnore?
 
 /** Returns the per-entry git-ignore predicate for [within] under [visibility] and [ignore]. */
