@@ -188,6 +188,9 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     override fun close() = documents.close()
 
     companion object {
+        /** Whether the program's own menu offers Find in files, as the standalone IDE's does. */
+        var findInMenu: Boolean = false
+
         /** The code documents of [context], made the first time they are asked for. */
         fun of(context: DocumentContext): IdeCode = context.shared(IdeCode::class) { IdeCode(context) }
     }
@@ -243,7 +246,9 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     }
 
     /** The tab's keys, as every host of the code editors has them ([ditto.ide.IdeKeys.actionsOf]), heard while its text has the keyboard. */
-    override val keyActions: List<toolkit.appshell.keys.KeyAction> get() = document.keyActions
+    override val keyActions: List<toolkit.appshell.keys.KeyAction> get() =
+        // Quick search lists the menu's entries and these alike, so what the menu has is not here again. Its key reaches the text all the same.
+        if (IdeCode.findInMenu) document.keyActions.filter { it.id != ditto.ide.code.CodeEditor.FIND_IN_FILES } else document.keyActions
 
     /** A document with a file writes it itself, as Save and closing its tab ask; whether its file then holds it all. */
     override suspend fun saveAndWait(): com.isycat.editormodule.extension.SaveOutcome = try {

@@ -29,7 +29,7 @@ class MermaidInMarkdownTest {
     }
 
     private fun live(text: String, caret: Int, width: Int = 900): Pair<CodeEditor, CodeScene> {
-        Diagrams.ahead(listOf(diagram), theme.dark, 5000)
+        Diagrams.ahead(listOf(diagram), DiagramLook.of(theme), 5000)
         val editor = CodeEditor(text, MarkdownLanguage)
         val scene = CodeScene(editor, theme, width, 700, content = { focus -> MarkdownLive(editor, theme, Modifier, focusRequester = focus) })
         editor.selectOne(editor.buffer.placeOf(caret))
@@ -53,7 +53,7 @@ class MermaidInMarkdownTest {
 
     @Test
     fun theDiagramStandsInTheMiddleScaledToTheWidth() {
-        val picture = (Diagrams.also { it.ahead(listOf(diagram), theme.dark, 5000) }.ready(diagram, theme.dark) as Diagram.Drawn).picture
+        val picture = (Diagrams.also { it.ahead(listOf(diagram), DiagramLook.of(theme), 5000) }.ready(diagram, DiagramLook.of(theme)) as Diagram.Drawn).picture
         val editor = CodeEditor(text, MarkdownLanguage)
         val read = MarkdownViewState()
         CodeScene(editor, theme, 900, 700, content = { MarkdownView(text, theme, Modifier, state = read) }).use { scene ->
@@ -67,7 +67,7 @@ class MermaidInMarkdownTest {
             val page = pixels[2][2]
             val middle = 72 + (picture.height * scale / 2).toInt()
             // The first box's left side, at x 48 of the picture.
-            val left = pixels[middle].indexOfFirst { bright(it) - bright(page) > 60 }
+            val left = pixels[middle].indexOfFirst { bright(it) - bright(page) > 40 }
             assertEquals(32 + 48 * scale, left.toFloat(), 1.5f)
             // "After." stands below its margin.
             val after = 72 + picture.height * scale + 16
@@ -119,7 +119,7 @@ class MermaidInMarkdownTest {
     fun aTextThatIsNoDiagramShowsWhatIsWrongOverIt() {
         val wrong = "```mermaid\nflowchart LR\n  A --> -->\n```\n"
         val read = MarkdownViewState()
-        Diagrams.ahead(listOf("flowchart LR\n  A --> -->\n"), theme.dark, 5000)
+        Diagrams.ahead(listOf("flowchart LR\n  A --> -->\n"), DiagramLook.of(theme), 5000)
         CodeScene(CodeEditor(wrong, MarkdownLanguage), theme, 700, 300, content = { MarkdownView(wrong, theme, Modifier, state = read) }).use { scene ->
             scene.renderUntil("the text read") { read.readText == wrong }
             val image = scene.render()
@@ -128,11 +128,11 @@ class MermaidInMarkdownTest {
         }
     }
 
-    /** The middle of a button of a diagram in the page: 0 zoom out, 1 reset, 2 zoom in, 16 px from its corner. */
+    /** The middle of a button of a diagram in the page: 0 zoom out, 1 how large it is, which puts it back, 2 zoom in, on their bar 12 px from its corner. */
     private fun button(index: Int): Offset {
-        val picture = (Diagrams.ready(diagram, theme.dark) as Diagram.Drawn).picture
+        val picture = (Diagrams.ready(diagram, DiagramLook.of(theme)) as Diagram.Drawn).picture
         val bottom = 72 + picture.height * 836f / picture.width
-        return Offset(868f - 16 - 16 - (2 - index) * (32 + 3.2f), bottom - 16 - 14)
+        return Offset(868f - 12 - 6 - floatArrayOf(98f, 58f, 17f)[index], bottom - 12 - 23)
     }
 
     private fun CodeScene.press(button: Offset) {

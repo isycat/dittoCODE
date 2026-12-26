@@ -31,7 +31,7 @@ object MermaidLanguage : Language("mermaid", "Mermaid", "mmd", "mermaid") {
     override fun readyLexer(): Lexer? = KeyGrammars.readyLexer(this)
 }
 
-/** Mermaid: its files with the diagram beside them as they are typed, and its blocks in Markdown drawn as GitHub draws them. */
+/** Mermaid: its files with the diagram beside them as they are typed, and its blocks in Markdown drawn in its colours. */
 object MermaidModule : LanguageModule(MermaidLanguage) {
     override val mark: FileMark get() = FileMark(DittoIcons.AccountTree, Color(0xFF8BD06A))
     override val grammars: List<String> get() = listOf("mermaid")
@@ -44,13 +44,13 @@ object MermaidModule : LanguageModule(MermaidLanguage) {
 
     override fun prepare(document: CodeDocument) {
         val text = document.editor.text
-        if (Diagrams.available && text.isNotBlank()) Diagrams.ahead(listOf(text), CodeThemes.current.dark, AHEAD_MILLISECONDS)
+        if (Diagrams.available && text.isNotBlank()) Diagrams.ahead(listOf(text), DiagramLook.of(CodeThemes.current), AHEAD_MILLISECONDS)
     }
 
     override fun block(language: Language): CodeBlockView? = DiagramBlocks.takeIf { Diagrams.available }
 
     private object DiagramBlocks : CodeBlockView {
-        override fun prepare(codes: List<String>, theme: CodeTheme) = Diagrams.ahead(codes, theme.dark, AHEAD_MILLISECONDS)
+        override fun prepare(codes: List<String>, theme: CodeTheme) = Diagrams.ahead(codes, DiagramLook.of(theme), AHEAD_MILLISECONDS)
 
         @Composable
         override fun Content(

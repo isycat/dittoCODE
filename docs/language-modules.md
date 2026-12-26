@@ -134,10 +134,12 @@ script, and the files it names are read beside it and put in it first.
 (`ditto-ide-quickjs`), which has no files, no network and a limit on its time and memory, and the SVG it gives is drawn by
 `SvgPainter`. There is no browser. The engine opens when the first diagram is asked for, never as the program starts.
 
+- The colours are the code theme's (`DiagramLook`, `draw.mjs`): its background, text and error, and what it colours keywords,
+  functions, strings and the like, which tell a diagram's parts apart. C4 and architecture diagrams keep their notation's blue.
 - The settings and sizes are GitHub's own (`draw.mjs`, `DiagramView.kt`), read from its page on 2026-12-22, when it ran
   Mermaid 12.3.0. That version needs a browser and holds elkjs (EPL), so it is not what ships.
-  Its buttons are not copied: a diagram among text has three (zoom out, reset, zoom in), only while the pointer is over it, and
-  a drag moves a zoomed one. A diagram's own file has a bar at its foot, which says how large it is drawn.
+  Its buttons are not copied: a bar zooms a diagram out, back and in and says how large it is drawn, at the foot of a diagram's
+  own file and, among text, only while the pointer is over the diagram. A drag moves a zoomed one.
 - To raise Mermaid: change its version in `ditto-ide-mermaid/src/bundle/package.json`, then in that directory
   run `npm install --ignore-scripts`, `npm rebuild esbuild` and `node bundle.mjs`. It writes the pack and its notices, and stops at a package that is not MIT.
 - QuickJS is compiled twice from the same C sources: by Kotlin/Native's clang for the native program, and into
