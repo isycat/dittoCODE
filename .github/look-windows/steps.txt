@@ -1,11 +1,25 @@
 key a
-shot a-typed-at-start
 click 806 76
 key b
-shot b-after-x
 click 612 76
 key c
-shot c-after-not-now
-click 500 300
+shot a-after-notices
+key {F12}
+key words
+click 802 580
+move 500 300
+key C:\look trial\plants\Planets.csv
+key %o
+move 500 300
+key more
+shot b-attached
+key {ESC}
 key d
-shot d-after-click-in-text
+shot c-after-card
+key ^f
+key {ESC}
+key ^,
+shot d-preferences
+key {ESC}
+key e
+shot e-end
