@@ -42,9 +42,11 @@ jobs:
               with:
                   python-version: '3.13'
 
+            # Another part's entry of this system is read, and none written: its own, with the dependencies, took half a GB of
+            # the repository's caches on each system (check.yml).
             - uses: gradle/actions/setup-gradle@v4
               with:
-                  cache-read-only: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+                  cache-read-only: true
 
             - name: The native image checks sources across files, cold, unchanged and edited
               shell: bash
