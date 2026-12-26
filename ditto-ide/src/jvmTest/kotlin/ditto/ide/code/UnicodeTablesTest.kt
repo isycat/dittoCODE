@@ -22,6 +22,34 @@ class UnicodeTablesTest {
         assertEquals(made, file.readText(), "UnicodeTables.kt is not the JDK's: write it anew with -Pditto.ide.unicode.write")
     }
 
+    /** Every code point is what Java's Character says it is. */
+    @Test
+    fun everyCodePointIsWhatJavaSays() {
+        for (cp in 0..0x10FFFF) {
+            val type = Character.getType(cp)
+            val name = "U+%04X".format(cp)
+            assertEquals(type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt() || type == Character.COMBINING_SPACING_MARK.toInt(), Unicode.isMark(cp), "$name a mark")
+            assertEquals(Character.isWhitespace(cp) || Character.isISOControl(cp), Unicode.isSpaceOrControl(cp), "$name white space")
+            assertEquals(type == Character.FORMAT.toInt(), Unicode.isFormat(cp), "$name a format character")
+            val script = Character.UnicodeScript.of(cp)
+            assertEquals(script.name.takeIf { script != Character.UnicodeScript.COMMON && script != Character.UnicodeScript.INHERITED }, Unicode.script(cp), "$name's script")
+            if (cp <= 0xFFFF) assertEquals(Character.isJavaIdentifierPart(cp), isIdentifierPart(cp.toChar()), "$name in a name")
+        }
+    }
+
+    /** Which way text runs is what Java's Bidi says: words of both ways, digits, brackets, embeddings and isolates mixed. */
+    @Test
+    fun textRunsAsJavaSays() {
+        val parts = listOf("a", "val x", " ", "1", "23", "(", ")", ".", ", ", "\"", "א", "שלום", "ا", "مرحبا", "٣", "\u202B", "\u202C", "\u2067", "\u2069", "\u200F", "é", "尺", "😀", "𐤀")
+        val random = kotlin.random.Random(7)
+        repeat(20_000) {
+            val text = buildString { repeat(random.nextInt(1, 9)) { append(parts.random(random)) } }
+            val bidi = java.text.Bidi(text, java.text.Bidi.DIRECTION_LEFT_TO_RIGHT)
+            val java = List(text.length) { bidi.getLevelAt(it) }.takeIf { levels -> levels.any { it != 0 } }
+            assertEquals(java, Unicode.bidiLevels(text)?.map { it.toInt() }, text.codePoints().toArray().joinToString { "U+%04X".format(it) })
+        }
+    }
+
     @Test
     fun everyCodePointNormalizesAsJavaDoes() {
         for (cp in 0..0x10FFFF) {

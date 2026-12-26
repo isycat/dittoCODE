@@ -16,8 +16,8 @@ internal expect object LanguageServices {
     /** The extensions of the files of the Kotlin dialects on the class path ([ditto.ide.code.kotlin.KotlinDialect]). */
     val kotlinDialectExtensions: List<String>
 
-    /** Teaches the spell checker the words of the project in [root]: its names and its libraries' classes. Blocks. */
-    fun learnProjectWords(root: FilePath)
+    /** The libraries a project's code is written with where its build names none, whose classes' names are words its prose may hold. */
+    fun libraries(): List<FilePath>
 
     /** A host's [CodeDocuments] were made. */
     fun documentsOpened()

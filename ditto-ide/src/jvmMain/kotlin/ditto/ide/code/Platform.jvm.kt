@@ -4,10 +4,6 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.utf16CodePoint
 import toolkit.ui.spell.installSystem
 
-actual fun nanoTime(): Long = System.nanoTime()
-
-actual fun isIdentifierPart(c: Char): Boolean = Character.isJavaIdentifierPart(c)
-
 internal actual val systemClipboard: CodeClipboard = object : CodeClipboard {
     override var text: String?
         get() = runCatching {

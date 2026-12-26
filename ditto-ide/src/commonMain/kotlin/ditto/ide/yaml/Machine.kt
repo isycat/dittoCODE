@@ -7,7 +7,7 @@ internal expect fun availableProcessors(): Int
  * Whether [failure] is the program running out of stack, which the JVM reports as an error a reader of deeply nested
  * text can catch; natively it is not reported (nothing to catch), so the answer there is no.
  */
-internal expect fun isStackOverflow(failure: Error): Boolean
+internal expect fun isStackOverflow(failure: Throwable): Boolean
 
 /**
  * How deep collections may nest as YAML is composed before the composer says the stack ran out, as the JVM's does where

@@ -1345,9 +1345,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         LaunchedEffect(spelling) { spelling.follow() }
         // The project's own words (its names, and its libraries' classes) are right in its prose: read once per project, away from the interface's thread.
         LaunchedEffect(documents.host.root, toolkit.ui.spell.SpellChecking.enabled) {
-            if (toolkit.ui.spell.SpellChecking.enabled) kotlinx.coroutines.withContext(ioDispatcher) {
-                LanguageServices.learnProjectWords(documents.host.root)
-            }
+            if (toolkit.ui.spell.SpellChecking.enabled) ditto.ide.code.ProjectSpelling.learn(documents.host.root)
         }
         // The words misspelled stand only while the text is as it was checked, so the marks with them are made only then.
         val misspelled = spelling.marks()

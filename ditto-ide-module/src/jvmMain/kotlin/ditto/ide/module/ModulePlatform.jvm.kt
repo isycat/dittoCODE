@@ -24,14 +24,6 @@ internal actual fun systemTrash(path: FilePath): Boolean {
     return desktop.isSupported(java.awt.Desktop.Action.MOVE_TO_TRASH) && runCatching { desktop.moveToTrash(path.path.toFile()) }.getOrDefault(false)
 }
 
-internal actual val productId: String get() = toolkit.files.Product.id
-
-internal actual fun gitIgnoreOf(dir: FilePath): toolkit.files.GitIgnore? =
-    kotlinx.coroutines.runBlocking { toolkit.files.GitIgnore.of(dir) }
-
-internal actual fun gitFilterWithin(visibility: toolkit.ui.FileVisibility, ignore: toolkit.files.GitIgnore?, within: FilePath): (name: String, directory: Boolean) -> Boolean =
-    kotlinx.coroutines.runBlocking { visibility.filter(ignore).within(within) }
-
 @Composable
 internal actual fun ModuleDialog(title: String, onClose: () -> Unit, onPreviewKey: (KeyEvent) -> Boolean, content: @Composable (Modifier) -> Unit) {
     toolkit.ui.host.AppDialog(

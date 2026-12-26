@@ -1,15 +1,26 @@
 package ditto.ide.code
 
 import androidx.compose.ui.input.key.KeyEvent
+import kotlin.time.TimeSource
 
 /** The time on a clock that only goes forward, in nanoseconds, for measuring how long work takes (Java's `System.nanoTime`). */
-expect fun nanoTime(): Long
+fun nanoTime(): Long = started.elapsedNow().inWholeNanoseconds
+
+private val started = TimeSource.Monotonic.markNow()
 
 /**
  * Whether [c] may be part of a word the caret and Find's whole-word matches step over: Java's identifier part on the
- * JVM, where the code view was made, and the same classes of character natively.
+ * JVM, where the code view was made: letters, currency symbols, connecting punctuation, digits, letter numbers, combining
+ * and non-spacing marks, and the characters Java ignores in identifiers.
  */
-expect fun isIdentifierPart(c: Char): Boolean
+fun isIdentifierPart(c: Char): Boolean = if (c < '\u0080') c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '$' || ignorable(c) else when (c.category) {
+    CharCategory.UPPERCASE_LETTER, CharCategory.LOWERCASE_LETTER, CharCategory.TITLECASE_LETTER, CharCategory.MODIFIER_LETTER,
+    CharCategory.OTHER_LETTER, CharCategory.CURRENCY_SYMBOL, CharCategory.CONNECTOR_PUNCTUATION, CharCategory.DECIMAL_DIGIT_NUMBER,
+    CharCategory.LETTER_NUMBER, CharCategory.COMBINING_SPACING_MARK, CharCategory.NON_SPACING_MARK, CharCategory.FORMAT -> true
+    else -> ignorable(c)
+}
+
+private fun ignorable(c: Char): Boolean = c in '\u0000'..'\u0008' || c in '\u000E'..'\u001B' || c in '\u007F'..'\u009F'
 
 /** The system's clipboard as plain text, or nothing where there is none, as on a machine without a display. */
 internal expect val systemClipboard: CodeClipboard

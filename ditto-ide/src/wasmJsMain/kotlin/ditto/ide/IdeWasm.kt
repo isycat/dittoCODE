@@ -1,27 +1,12 @@
 package ditto.ide
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import org.jetbrains.skia.Data
-import org.jetbrains.skia.svg.SVGDOM
-import org.jetbrains.skia.svg.SVGLengthUnit
 import toolkit.files.FilePath
 import toolkit.files.FileStore
 import toolkit.files.Preferences
-import toolkit.ui.spell.ProjectWords
-import toolkit.ui.spell.SpellChecking
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -68,20 +53,14 @@ internal actual fun foundModules(): List<LanguageModule> = emptyList()
 internal actual object LanguageServices {
     actual fun isLibrarySource(file: FilePath): Boolean = false
     actual fun dialectName(fileName: String): String? = null
-    actual fun learnProjectWords(root: FilePath) {
-        if (!learnt.add(root)) return
-        CoroutineScope(Dispatchers.Default).launch { SpellChecking.addProjectWords(ProjectWords.of(root, files = Unhurried())) }
-    }
-    /** The projects whose words were read in this visit. */
-    private val learnt = HashSet<FilePath>()
-
+    actual fun libraries(): List<FilePath> = emptyList()
     actual val kotlinDialectExtensions: List<String> get() = emptyList()
     actual fun documentsOpened() = Unit
     actual fun documentsClosed() = Unit
 }
 
 /** The page's files for work that reads many: between reads it lets the page, whose one thread it runs on, draw and take keys. */
-private class Unhurried : FileStore by PageFiles {
+internal class Unhurried : FileStore by PageFiles {
     private var since = TimeSource.Monotonic.markNow()
 
     override suspend fun read(file: FilePath): ByteArray {
@@ -143,54 +122,3 @@ actual class WeakKeyMap<K : Any, V : Any> actual constructor() {
 @Composable
 internal actual fun rememberThemeFileOpener(): suspend (title: String, patterns: List<String>, description: String) -> FilePath? =
     { _, patterns, _ -> chosenFile(patterns) }
-
-internal actual fun svgPainter(bytes: ByteArray, density: Density): Painter =
-    WasmSvgPainter(SVGDOM(Data.makeFromBytes(bytes)), density)
-
-private class WasmSvgPainter(private val dom: SVGDOM, private val density: Density) : Painter() {
-    private val defaultSize: Size = run {
-        val width = dom.root?.width?.withUnit(SVGLengthUnit.PX)?.value ?: 0f
-        val height = dom.root?.height?.withUnit(SVGLengthUnit.PX)?.value ?: 0f
-        if (width == 0f && height == 0f) Size.Unspecified else Size(width, height)
-    }
-
-    override val intrinsicSize: Size = if (defaultSize.isSpecified) defaultSize * density.density else Size.Unspecified
-
-    private var alpha = 1f
-    private var colorFilter: ColorFilter? = null
-    private var containerSize = Size.Unspecified
-
-    override fun applyAlpha(alpha: Float): Boolean {
-        this.alpha = alpha
-        return true
-    }
-
-    override fun applyColorFilter(colorFilter: ColorFilter?): Boolean {
-        this.colorFilter = colorFilter
-        return true
-    }
-
-    override fun DrawScope.onDraw() {
-        if (alpha < 1f || colorFilter != null) {
-            drawIntoCanvas { canvas ->
-                val paint = androidx.compose.ui.graphics.Paint().also {
-                    it.alpha = alpha
-                    it.colorFilter = colorFilter
-                }
-                canvas.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height), paint)
-                drawSvg()
-                canvas.restore()
-            }
-        } else drawSvg()
-    }
-
-    private fun DrawScope.drawSvg() {
-        drawIntoCanvas { canvas ->
-            if (containerSize != size) {
-                dom.setContainerSize(size.width, size.height)
-                containerSize = size
-            }
-            dom.render(canvas.nativeCanvas)
-        }
-    }
-}

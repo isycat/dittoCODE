@@ -1,27 +1,9 @@
 package ditto.ide
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.input.key.KeyEvent
-import ditto.ide.code.CodeEditor
-import ditto.ide.code.CodeLayoutInfo
-import ditto.ide.code.CodeMark
-import ditto.ide.code.CodeThemes
-import ditto.ide.code.Place
 import ditto.ide.code.kotlin.KotlinColouring
-import ditto.ide.code.rust.RustAnalyzer
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.launch
 import toolkit.files.FilePath
-import toolkit.ui.spell.learnProject
 import toolkit.files.filePath
 import toolkit.files.path
 
@@ -36,9 +18,7 @@ internal actual object LanguageServices {
 
     actual fun documentsClosed() = ditto.ide.gradle.GradleBuilds.documentsClosed()
 
-    actual fun learnProjectWords(root: FilePath) {
-        toolkit.ui.spell.SpellChecking.learnProject(root.path, runCatching { KotlinColouring.classpath() }.getOrDefault(emptyList()))
-    }
+    actual fun libraries(): List<FilePath> = runCatching { KotlinColouring.classpath() }.getOrDefault(emptyList()).map { it.filePath }
 }
 
 internal actual fun openOutside(link: String): Boolean = runCatching { toolkit.shell.Outside.browse(java.net.URI(link)) }.getOrDefault(false)
