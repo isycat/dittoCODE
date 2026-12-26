@@ -46,7 +46,8 @@
             return !!gl;
         } catch { return false; }
     })();
-    const files = typeof navigator.storage?.getDirectory === 'function';
+    // Safari keeps such files since 15.2, but lets a page write them as the program does since 26 only.
+    const files = typeof navigator.storage?.getDirectory === 'function' && typeof window.FileSystemFileHandle?.prototype.createWritable === 'function';
     const missing = [
         gc ? null : 'WebAssembly garbage collection',
         webgl2 ? null : 'WebGL 2',
@@ -126,7 +127,7 @@
         say('dittoCODE needs a secure page', 'Browsers let a page keep files only when it is served over HTTPS, or from this computer itself. Open it at its https:// address.');
     } else if (missing.length > 0) {
         say('This browser cannot run dittoCODE', 'It needs ' + missing.join(', ') + ', which this browser does not have or has turned off. '
-            + 'It runs in Chrome or Edge 119 or later, Firefox 120 or later, and Safari 18.2 or later, on Windows, macOS and Linux.');
+            + 'It runs in Chrome or Edge 119 or later, Firefox 120 or later, and Safari 26 or later, on Windows, macOS and Linux.');
     } else {
         load().catch(failure => say('dittoCODE did not start', String(failure)));
     }
