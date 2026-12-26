@@ -5,7 +5,7 @@ plugins {
 }
 
 // SVG's language module (IDE-146): its files are text, coloured by VS Code's XML grammar, with the picture they are in
-// Split and Preview, drawn by resvg (the native IDE library, ditto-ide-native).
+// Split and Preview, drawn by resvg (the native IDE library, ditto-ide-native), in a page by the browser.
 kotlin {
     jvmToolchain(21)
     jvm()
@@ -19,10 +19,14 @@ kotlin {
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
         common {
-            group("native") {
-                group("composeNative") {
-                    withLinuxX64()
-                    withMingwX64()
+            group("desktop") {
+                withJvm()
+                group("native") {
+                    group("composeNative") {
+                        withLinuxX64()
+                        withMingwX64()
+                    }
+                    withMacosArm64()
                 }
             }
         }
@@ -32,8 +36,17 @@ kotlin {
         commonMain.dependencies {
             api(project(":ditto-ide"))
             api(libs.editor.module.api.ui)
-            implementation(project(":ditto-ide-native"))
             implementation(libs.kotlinx.coroutines.core)
+        }
+        getByName("desktopMain").dependencies {
+            implementation(project(":ditto-ide-native"))
+        }
+        wasmJsMain.dependencies {
+            implementation(libs.toolkit.widgets)
+        }
+        wasmJsTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
         }
         jvmMain.dependencies {
             api(libs.toolkit.ui)
@@ -70,3 +83,6 @@ tasks.withType<Test>().configureEach {
 // compose-native publishes each native desktop's library alone: the code shared by Linux and Windows (composeNativeMain)
 // compiles into each system's library, never as metadata of its own (as ditto-ide's).
 tasks.matching { it.name == "compileComposeNativeMainKotlinMetadata" }.configureEach { enabled = false }
+
+// Skiko's WebAssembly, which its browser tests draw with.
+ditto.gradle.WasmSkiko.add(project, libs.versions.skiko.get())

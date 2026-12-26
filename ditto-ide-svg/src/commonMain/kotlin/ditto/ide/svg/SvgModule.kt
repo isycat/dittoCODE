@@ -14,7 +14,6 @@ import ditto.ide.code.IndentFolding
 import ditto.ide.code.Language
 import ditto.ide.code.Lexer
 import ditto.ide.code.languages.KeyGrammars
-import ditto.ide.library.ParserLibrary
 import toolkit.text.loc
 import toolkit.ui.Icons
 
@@ -44,8 +43,8 @@ object SvgModule : LanguageModule(SvgLanguage) {
     override val mark: FileMark get() = FileMark.Picture
     override val grammars: List<String> get() = listOf("svg")
 
-    override fun modes(document: CodeDocument): DocumentModes? =
-        if (ParserLibrary.available) DocumentModes(listOf(SvgPreview(document)), DocumentMode.Split, sourceTip = "Edit the image as it is written".loc) else null
+    override fun modes(document: CodeDocument): DocumentModes =
+        DocumentModes(listOf(SvgPreview(document)), DocumentMode.Split, sourceTip = "Edit the image as it is written".loc)
 }
 
 /** The picture a file is. */
