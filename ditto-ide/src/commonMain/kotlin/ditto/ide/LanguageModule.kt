@@ -94,11 +94,11 @@ abstract class LanguageModule(vararg languages: Language) {
     @Composable
     open fun Floating(document: CodeDocument) {}
 
-    /** What the status line shows of [document], before its encoding (a table's separator). */
+    /** What the [StatusPill] shows of [document], before its encoding (a table's separator). */
     @Composable
     open fun StatusEnd(document: CodeDocument) {}
 
-    /** What the status bar calls [language] in a file named [fileName]: a dialect's own name where the file is one. */
+    /** What the [StatusPill] calls [language] in a file named [fileName]: a dialect's own name where the file is one. */
     open fun nameIn(language: Language, fileName: String): String = language.displayName
 
     /** The declarations of a text, for File Structure where its analysis gives none; null where the language cannot say. */

@@ -56,6 +56,9 @@ class FindUsagesState(
     /** Which of the places drawing it shows its popup: one, as [ProjectFindState.drawnBy]. */
     internal var drawnBy: Any? by mutableStateOf(null)
 
+    /** Where its popup begins in the window, null while it does not show. */
+    internal var left: Float? by mutableStateOf(null)
+
     /** Counts the times it was shown, so its list takes the keyboard each time. */
     var shown by mutableIntStateOf(0)
         private set
@@ -168,7 +171,7 @@ fun FindUsagesPopup(state: FindUsagesState) {
         onDispose { if (state.drawnBy === me) state.drawnBy = null }
     }
     if (state.drawnBy == null) SideEffect { if (state.drawnBy == null) state.drawnBy = me }
-    HitsPopup(state.visible && state.drawnBy === me, state::close, state::key) { FindUsagesContent(state, it) }
+    HitsPopup(state.visible && state.drawnBy === me, { state.left = it }, state::close, state::key) { FindUsagesContent(state, it) }
 }
 
 /** Find Usages' own content: the name, its uses and the chosen one in its file. */

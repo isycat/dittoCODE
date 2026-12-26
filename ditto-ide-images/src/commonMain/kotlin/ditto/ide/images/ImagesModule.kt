@@ -28,6 +28,8 @@ import com.isycat.editormodule.extension.EditorExtension
 import com.isycat.editormodule.extension.EditorExtensionHost
 import com.isycat.editormodule.extension.FileDocumentType
 import ditto.ide.Disk
+import ditto.ide.StatusPill
+import ditto.ide.StatusText
 import ditto.ide.pictures.Picture
 import ditto.ide.pictures.playing
 import kotlin.math.min
@@ -99,6 +101,7 @@ class ImageDocument(override val file: FilePath, val picture: Picture) : EditorD
     override fun Content(modifier: Modifier) {
         Box(modifier.fillMaxSize().viewGround(), contentAlignment = Alignment.Center) {
             PictureView(picture, file.name)
+            StatusPill { StatusText("{kind}, {width} × {height}".loc("kind" to file.name.substringAfterLast('.').uppercase(), "width" to picture.first.width, "height" to picture.first.height)) }
         }
     }
 }

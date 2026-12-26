@@ -13,7 +13,7 @@ Excel's grid, in looks, speed and UX.
   (distribution, missing and distinct counts), go to column.
 - Rainbow CSV: colours each column in the text, aligns columns, a sticky header line, a query language.
 - Excel: frozen header, an autofilter on each column, sort, find, fit a column by double-clicking its edge, numbers
-  right-aligned, the count, sum and average of the selection in the status bar. 1,048,576 rows at most.
+  right-aligned, the count, sum and average of the selection over its tools. 1,048,576 rows at most.
 
 ## What "good" means here (measured, not judged by eye)
 
@@ -45,7 +45,7 @@ Looks and UX:
    the caret is in, and the caret at the cell.
 8. The selection's count, and sum and average where it holds numbers, over the foot, as Excel, beside what sorts and
    filters the rows, each with a cross that ends it. The table's tools float under them; how its values are separated is
-   in the status line.
+   in the pill at the bottom right.
 9. RFC 4180 throughout: quoted fields, doubled quotes, line breaks inside quotes, ragged rows shown as they are.
 
 10. Sort by several columns: Shift+click on a column's sort arrow adds it after those sorted by (or turns it, or takes
@@ -104,7 +104,7 @@ What "good" means here:
    with Select all and Clear; the list of 100 k distinct values opens in under 0.5 s and scrolls at frame rate.
 5. Quick filters from a cell's right-click: show only rows with this value, hide rows with this value; and Clear the
    column's filter, Clear every filter.
-6. A filtered column's header says by what in the accent colour, as a sorted one shows its arrow; the status line
+6. A filtered column's header says by what in the accent colour, as a sorted one shows its arrow; the pill at the bottom right
    says "N of M rows".
 7. Search: Find (Ctrl+F) as now; the value list searchable; the filters' text kept per column while the table is
    open, put back on undoing a write.

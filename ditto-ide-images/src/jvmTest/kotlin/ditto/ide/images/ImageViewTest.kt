@@ -109,8 +109,9 @@ class ImageViewTest {
             }
             waitForIdle()
             val shown = onRoot().captureToImage().toAwtImage()
+            // Round the picture, clear of what is said of it at the foot.
             val colours = HashSet<Int>()
-            for (y in 0 until shown.height) for (x in 0 until shown.width) colours += shown.getRGB(x, y)
+            for (y in 90 until 310) for (x in 0 until shown.width) colours += shown.getRGB(x, y)
             assertEquals(setOf(0xFF0B0B10.toInt(), 0xFF8F63FF.toInt()), colours, "one ground, under the picture's clear parts too")
             save("clear")
         }

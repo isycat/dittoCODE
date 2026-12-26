@@ -1,6 +1,7 @@
 package ditto.ide.csv
 
 import androidx.compose.foundation.gestures.Orientation
+import ditto.ide.LocalDocumentFoot
 import ditto.ide.LocalSwitchReach
 import ditto.ide.LocalSwitchRoom
 import ditto.ide.code.LaneBar
@@ -249,7 +250,7 @@ fun TableView(
     val bodyHeight = max(0f, viewHeight - layout.headerHeight)
     val bodyWidth = max(0f, viewWidth - gutter)
     // The tools over its foot leave the last rows clear once it is scrolled to its end.
-    val foot = TABLE_FOOT.value * density
+    val foot = (TABLE_FOOT + LocalDocumentFoot.current.lift).value * density
     val maxY = max(0f, state.topRoom + rowCount * rowHeight - bodyHeight + foot)
     // Scrolled down, the header stands at the view's top, where the switch floats over its right end: a table reaching that
     // far scrolls on past its last column, so that every column's name can be brought clear of it.

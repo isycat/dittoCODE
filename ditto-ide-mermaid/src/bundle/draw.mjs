@@ -101,6 +101,18 @@ function colours({ background, foreground, accents, error }) {
   };
 }
 
+/**
+ * [svg] with a flowchart's plain boxes rounded: a `[box]` a little, a `(box)` twice as much, so the two still tell apart.
+ * Mermaid has no setting for it: it draws the first square and the second with 5. Shapes with lines of their own stay.
+ */
+const rounded = (svg) => svg.includes('aria-roledescription="flowchart"')
+  ? svg.replaceAll(/(<g class="node [^>]*>(?:<a [^>]*>)?<rect )([^>]*)(?=\/><(?:text|\/g|\/a))/g, (whole, start, box) => {
+    const radius = /\brx="([^"]*)"/.exec(box)?.[1];
+    if (radius === undefined) return `${start}rx="8" ${box}`;
+    return radius === '5' ? start + box.replace('rx="5"', 'rx="16"') : whole;
+  })
+  : svg;
+
 let engine = null;
 let made = null;
 
@@ -116,7 +128,7 @@ function engineFor(look, family) {
       fontFamily: family,
       fontTables: [trebuchet, verdana],
       output: { cssVariables: false },
-      flowchart: { diagramPadding: 48 },
+      flowchart: { diagramPadding: 48, curve: 'basis' },
       gantt: { useWidth: 1200 },
       journey: { actorColours: look.accents },
       pie: { useWidth: 1200 },
@@ -135,7 +147,7 @@ globalThis.draw = async (given) => {
   const { text, look, family } = JSON.parse(given);
   try {
     const { svg, width, height } = await engineFor(look, family).render('diagram', text);
-    return JSON.stringify({ svg, width, height });
+    return JSON.stringify({ svg: rounded(svg), width, height });
   } catch (error) {
     if (error?.code === undefined) throw error;
     return JSON.stringify({ error: error.shortMessage ?? String(error.message), line: error.line, column: error.column });

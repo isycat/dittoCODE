@@ -53,6 +53,7 @@ import com.isycat.compose.ditto.IconButton
 import com.isycat.compose.ditto.Side
 import ditto.ide.Disk
 import ditto.ide.DocumentBar
+import ditto.ide.FootBar
 import ditto.ide.code.CodeTheme
 import kotlin.math.max
 import kotlin.math.min
@@ -197,7 +198,7 @@ internal fun DiagramFile(text: String, theme: CodeTheme, onLink: (String) -> Uni
                 val scale = fitting(drawn, size, density)
                 Standing(Offset((size.width - drawn.width * scale) / 2, (size.height - drawn.height * scale) / 2), scale)
             }
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { ZoomBar(place, drawn) }
+            FootBar(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp).padding(bottom = 12.dp)) { ZoomBar(place, drawn) }
         }
         failed?.let { Failure(it, theme, Modifier.align(Alignment.TopStart).fillMaxWidth().padding(16.dp)) }
     }

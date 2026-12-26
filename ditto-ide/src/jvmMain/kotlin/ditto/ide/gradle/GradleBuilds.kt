@@ -309,9 +309,9 @@ object GradleBuilds {
         stopDaemons()
     }
 
-    /** Reads [build] by its files' text, where Gradle gave no model of it. */
+    /** Reads [build] by its files' text, where Gradle gave no model of it, and by the paths Gradle would name. */
     private fun readText(build: Build) {
-        val read = runCatching { GradleText.read(build.root) }.getOrNull() ?: return
+        val read = runCatching { GradleText.read(build.inModel(build.root)) }.getOrNull() ?: return
         build.asText = read
         build.codeRoots = read.codeRoots.mapKeys { build.inIde(it.key) }
         changed()

@@ -6,16 +6,12 @@ import androidx.compose.ui.platform.LocalDensity
 import toolkit.appshell.keys.chordOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import com.isycat.editormodule.ui.DocumentModeContent
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +37,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import toolkit.text.loc
 import toolkit.ui.model.UndoStack
-import toolkit.ui.Label
 import toolkit.ui.Theme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1380,14 +1375,32 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request, find)
         var switchReach by remember(document) { mutableStateOf(0.dp) }
         val density = LocalDensity.current
-        CompositionLocalProvider(LocalCodePanel provides panel, LocalSwitchRoom provides if (modes != null) SWITCH_ROOM else 0.dp, LocalSwitchReach provides switchReach) {
+        val foot = remember(document) { DocumentFoot { documents.projectFind.left ?: documents.usages.left } }
+        CompositionLocalProvider(
+            LocalCodePanel provides panel, LocalSwitchRoom provides if (modes != null) SWITCH_ROOM else 0.dp, LocalSwitchReach provides switchReach,
+            LocalDocumentFoot provides foot, LocalStatusRoom provides if (modes?.sourceShown == false) STATUS_ROOM else 0.dp,
+        ) {
             val switching = rememberResting()
             val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.onSizeChanged { switchReach = with(density) { it.width.toDp() } + 12.dp }.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
+            val status: @Composable BoxScope.() -> Unit = {
+                StatusPill {
+                    val caret = editor.primary.caret
+                    if (shownView?.Status() != true) StatusText("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1))
+                    analysis?.Status()
+                    if (editor.selections.size > 1) StatusText("{count} caret".loc(editor.selections.size, "{count} carets"))
+                    // Whether it is saved its tab's mark says (ux-standards W8).
+                    module?.StatusEnd(document)
+                    StatusText(document.encoding.label)
+                    StatusText(if (editor.buffer.lineSeparator == "\r\n") "CRLF" else "LF")
+                    val language = editor.language
+                    LanguageStatus(LanguageModule.of(language)?.nameIn(language, document.file.name) ?: language.displayName, language, document.languageChosen, document.file, document::chooseLanguage)
+                }
+            }
             documents.symbols?.let { GoToSymbolPopup(it) }
             FileStructurePopup(documents.structure)
             val source: @Composable (Modifier) -> Unit = { sourceModifier -> Box(sourceModifier) {
                 CodeView(
-                    editor, CodeThemes.current, Modifier.fillMaxSize(), topRoom = LocalSwitchRoom.current, marks = shown, hints = marks.hints, stripes = marks.stripes,
+                    editor, CodeThemes.current, Modifier.fillMaxSize(), topRoom = LocalSwitchRoom.current, corner = { foot.corner(density) }, marks = shown, hints = marks.hints, stripes = marks.stripes,
                     visions = marks.visions, onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
                     bulb = analysis?.bulb, onBulb = { analysis?.onBulb() }, onBlur = { analysis?.onBlur() }, focusRequester = focus, takeKeys = takeKeys,
                     onKey = { event -> inspecting?.key(event, inspects) == true || analysis?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
@@ -1398,7 +1411,8 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     linkAt = analysis?.linkAt,
                     onContextMenu = spellMenu::request,
                 ) { layout -> analysis?.Popups(layout) }
-                // Beside a preview it stays with the source.
+                // Beside a preview both stay with the source.
+                status()
                 if (!find.visible) switch(Modifier.align(Alignment.TopEnd))
                 EditorFindPanel(find, editor) { focus.requestFocus() }
             } }
@@ -1409,30 +1423,13 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     // Find in a view that finds in the source; beside the source it is the source's.
                     val findsInView = !modes.sourceShown && view?.findsInSource == true
                     if (!modes.sourceShown && view?.coversSwitch != true && !(findsInView && find.visible)) switch(Modifier.align(Alignment.TopEnd))
-                    module?.let { Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { it.Floating(document) } }
+                    if (!modes.sourceShown) status()
+                    module?.let { FootBar(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp).padding(bottom = 12.dp)) { it.Floating(document) } }
                     view?.run { Floats() }
                     if (findsInView) EditorFindPanel(find, editor) { focus.requestFocus() }
                 }
                 ProjectFindPopup(documents.projectFind)
                 FindUsagesPopup(documents.usages)
-            }
-        val caret = editor.primary.caret
-        Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (shownView?.Status() != true) Label("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1), style = Theme.type.small, color = Theme.colors.textSecondary)
-            analysis?.Status()
-            if (editor.selections.size > 1) {
-                Spacer(Modifier.width(10.dp))
-                Label("{count} caret".loc(editor.selections.size, "{count} carets"), style = Theme.type.small, color = Theme.colors.textSecondary)
-            }
-            Spacer(Modifier.weight(1f))
-            // Whether it is saved its tab's mark says (ux-standards W8).
-            module?.StatusEnd(document)
-            Label(document.encoding.label, style = Theme.type.small, color = Theme.colors.textMuted)
-            Spacer(Modifier.width(12.dp))
-            Label(if (editor.buffer.lineSeparator == "\r\n") "CRLF" else "LF", style = Theme.type.small, color = Theme.colors.textMuted)
-            Spacer(Modifier.width(9.dp))
-            val language = editor.language
-            LanguageStatus(LanguageModule.of(language)?.nameIn(language, document.file.name) ?: language.displayName, language, document.languageChosen, document.file, document::chooseLanguage)
             }
         }
     }
