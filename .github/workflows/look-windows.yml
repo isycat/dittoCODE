@@ -12,7 +12,7 @@ permissions:
 
 jobs:
     look:
-        strategy: { fail-fast: false, matrix: { run: [ 51875107467, 51883252160 ] } }
+        strategy: { fail-fast: false, matrix: { run: [ 51890504082 ] } }
         runs-on: windows-latest
         timeout-minutes: 15
         steps:

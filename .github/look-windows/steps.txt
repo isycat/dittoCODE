@@ -1,53 +1,25 @@
-click 400 72
-key ^,
-key {ESC}
-shot a-notice-pressed-prefs-escaped
 click 806 76
 click 612 76
-key ^ 
-key o
-key a
-key k
-shot b-quick-search
-key {ESC}
-key {ESC}
-key ^+f
-key l
-key e
-key a
-key v
-key e
-key s
-shot c-find-in-files
-key {ESC}
-key {ESC}
-key ^f
-key l
-key e
-key a
-key v
-key e
-key s
-shot d-find
-key {ESC}
-key {ESC}
-key x
-key ^a
-shot e-typed-all-selected
-key ^,
-shot f-preferences
-key {ESC}
 key {F12}
-key w
-key o
-key r
-key d
-key s
-shot g-feedback
+key words
+shot a-card
+click 802 580
+move 500 300
+shot b-dialog
+key C:\look trial\plants\Planets.csv
+shot c-path-typed
+key %o
+move 500 300
+shot d-attached
+key more
+shot e-typed-after
 key {ESC}
-shot h-feedback-cancelled
+shot f-cancelled
+key y
+shot g-typed-in-text
 key ^z
-key ^z
-shot i-undone
+key ^,
+key {ESC}
+shot h-undone
 close
-shot j-closed
+shot i-closed
