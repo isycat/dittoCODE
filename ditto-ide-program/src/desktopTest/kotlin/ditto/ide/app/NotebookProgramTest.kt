@@ -158,6 +158,6 @@ class NotebookProgramTest {
         const val RUN_X = 1128f
         const val FIRST_BLOCK_Y = 78f
         const val BAR_X = 655f
-        const val BAR_Y = 841f
+        const val BAR_Y = 865f
     }
 }

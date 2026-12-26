@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,15 +73,19 @@ private const val LIST_SHARE = 0.45f
 
 /**
  * [content] floating at the right of the place this is drawn in, as high as the place, while [shown]: it takes the keyboard,
- * and a click outside it closes it ([onDismiss]).
+ * and a click outside it closes it ([onDismiss]). [onLeft] is told where it begins in the window, null once it goes.
  */
 @Composable
-internal fun HitsPopup(shown: Boolean, onDismiss: () -> Unit, onKey: (KeyEvent) -> Boolean, content: @Composable (Modifier) -> Unit) {
+internal fun HitsPopup(shown: Boolean, onLeft: (Float?) -> Unit, onDismiss: () -> Unit, onKey: (KeyEvent) -> Boolean, content: @Composable (Modifier) -> Unit) {
     var place by remember { mutableStateOf(IntSize.Zero) }
-    Spacer(Modifier.size(0.dp).onGloballyPositioned { at -> at.parentLayoutCoordinates?.let { place = it.size } })
+    var right by remember { mutableStateOf(0f) }
+    Spacer(Modifier.size(0.dp).onGloballyPositioned { at -> at.parentLayoutCoordinates?.let { place = it.size; right = it.boundsInRoot().right } })
     if (!shown || place == IntSize.Zero) return
     val density = LocalDensity.current
     val margin = with(density) { ACTION_PANEL_MARGIN.roundToPx() }
+    val left = right - margin - with(density) { minOf(WIDTH.roundToPx(), place.width - 2 * margin) }
+    SideEffect { onLeft(left) }
+    DisposableEffect(Unit) { onDispose { onLeft(null) } }
     EditorPopup(
         onDismissRequest = onDismiss, alignment = Alignment.TopEnd, offset = IntOffset(-margin, margin), focusable = true, onPreviewKeyEvent = onKey,
     ) {

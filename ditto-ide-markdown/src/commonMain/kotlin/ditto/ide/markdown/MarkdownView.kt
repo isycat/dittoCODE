@@ -58,6 +58,8 @@ import com.isycat.compose.ditto.DittoIcons
 import ditto.ide.BAR_ROOM
 import ditto.ide.DittoParts
 import androidx.compose.ui.focus.focusProperties
+import ditto.ide.LocalDocumentFoot
+import ditto.ide.LocalStatusRoom
 import ditto.ide.LocalSwitchRoom
 import toolkit.text.loc
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -270,12 +272,13 @@ internal fun TopBlock(index: Int, starts: BlockStarts, above: Float, below: Floa
 /** Room round the document, as GitHub's file view pads its `markdown-body`: 32 px each side. */
 private val PAGE_PADDING = androidx.compose.foundation.layout.PaddingValues(32.dp)
 
-/** [PAGE_PADDING], and room for what floats over the document: the switch over its top, and [RunBar] over its foot once a block of it [ran]. */
+/** [PAGE_PADDING], and room for what floats over the document: the switch over its top, and over its foot what is said of it and, once a block of it [ran], [RunBar]. */
 @Composable
 internal fun pagePadding(ran: Boolean): androidx.compose.foundation.layout.PaddingValues {
-    val top = LocalSwitchRoom.current
-    if (top <= 32.dp && !ran) return PAGE_PADDING
-    return remember(top, ran) { androidx.compose.foundation.layout.PaddingValues(start = 32.dp, top = maxOf(32.dp, top), end = 32.dp, bottom = if (ran) BAR_ROOM else 32.dp) }
+    val top = maxOf(32.dp, LocalSwitchRoom.current)
+    val bottom = if (ran) BAR_ROOM + LocalDocumentFoot.current.lift else maxOf(32.dp, LocalStatusRoom.current)
+    if (top == 32.dp && bottom == 32.dp) return PAGE_PADDING
+    return remember(top, bottom) { androidx.compose.foundation.layout.PaddingValues(start = 32.dp, top = top, end = 32.dp, bottom = bottom) }
 }
 
 /**

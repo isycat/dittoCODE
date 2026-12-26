@@ -125,7 +125,7 @@ class IdeWindowTest {
     }
 
     @Test
-    fun theStatusBarsLanguageSetsTheFilesLanguageWhichItOpensInAgain() {
+    fun theStatusPillsLanguageSetsTheFilesLanguageWhichItOpensInAgain() {
         val config = write("deploy/settings.conf", "name: dittocode\nversion: 3\nplatforms:\n  - windows\n  - linux\n  - macos\n")
         val workspace = IdeTestWindow(directory)
         workspace.open(config)
@@ -134,7 +134,7 @@ class IdeWindowTest {
         CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
             scene.frames(5)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-language-status.png")) }
-            // The status bar's last entry, the language, at the window's bottom right.
+            // The status pill's last entry, the language, at the window's bottom right.
             scene.click(STATUS_LANGUAGE_X, STATUS_Y)
             scene.frames(5)
             CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-language-open.png")) }
@@ -717,8 +717,8 @@ class IdeWindowTest {
     private companion object {
         const val EYE_X = 301f
         const val EYE_Y = 54f
-        // Where the status bar's language label lies in the 1400 by 820 window.
-        const val STATUS_LANGUAGE_X = 1365f
-        const val STATUS_Y = 808f
+        // Where the status pill's language lies in the 1400 by 820 window.
+        const val STATUS_LANGUAGE_X = 1350f
+        const val STATUS_Y = 793f
     }
 }

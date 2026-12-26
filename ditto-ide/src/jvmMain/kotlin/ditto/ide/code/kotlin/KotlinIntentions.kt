@@ -70,9 +70,6 @@ object KotlinIntentions {
     fun at(resolved: KotlinAnalysis.Resolved, offset: Int): List<Action> {
         val file = resolved.file
         val out = ArrayList<Action>()
-        AddBraces.caret = offset
-        AddBracesToAllBranches.caret = offset
-        RemoveBraces.caret = offset
         for (intention in INTENTIONS) {
             runCatching { intention.find(resolved, file, offset) }.getOrNull()?.takeIf { it !== NONE }?.let { out += it }
         }
@@ -1134,20 +1131,13 @@ object KotlinIntentions {
             else -> null
         }
 
-        var caret = 0
-
-        override fun byPsi(element: KtElement): Boolean {
-            val expression = target(element, caret) ?: return false
-            if (expression is KtBlockExpression) return true
-            val parent = expression.parent
-            return if (parent is KtContainerNode) describe(parent) != null else parent is org.jetbrains.kotlin.psi.KtWhenEntry
-        }
+        override fun byPsi(element: KtElement): Boolean = element is org.jetbrains.kotlin.psi.KtIfExpression || element is org.jetbrains.kotlin.psi.KtLoopExpression || element is org.jetbrains.kotlin.psi.KtWhenEntry
 
         override fun offer(analysis: Analysis, element: KtElement): Action? {
-            val expression = target(element, caret) ?: return null
+            val expression = target(element, analysis.caret) ?: return null
             if (expression is KtBlockExpression) return NONE
             val parent = expression.parent
-            val text = if (parent is KtContainerNode) "Add braces to '${describe(parent) ?: return NONE}' statement" else if (parent is org.jetbrains.kotlin.psi.KtWhenEntry) "Add braces to 'when' entry" else return NONE
+            val text = if (parent is KtContainerNode) "Add braces to '${describe(parent) ?: return null}' statement" else if (parent is org.jetbrains.kotlin.psi.KtWhenEntry) "Add braces to 'when' entry" else return null
             return action(text) { KotlinChange(listOf(braced(element, expression))) }
         }
     }
@@ -1188,15 +1178,13 @@ object KotlinIntentions {
 
         override fun stopAt(element: PsiElement) = false
 
-        var caret = 0
-
         private fun targets(target: org.jetbrains.kotlin.psi.KtExpression): List<org.jetbrains.kotlin.psi.KtExpression> {
             val all = branches(target)
             return if (all.size <= 1) emptyList() else all.filter { it !is KtBlockExpression }
         }
 
-        /** Whether the caret is on the only branch that lacks braces (`caretIsOnSingleTargetBranch`). */
-        private fun onSingle(target: org.jetbrains.kotlin.psi.KtExpression, branches: List<org.jetbrains.kotlin.psi.KtExpression>): Boolean {
+        /** Whether [caret] is on the only branch that lacks braces (`caretIsOnSingleTargetBranch`). */
+        private fun onSingle(target: org.jetbrains.kotlin.psi.KtExpression, branches: List<org.jetbrains.kotlin.psi.KtExpression>, caret: Int): Boolean {
             val single = branches.singleOrNull() ?: return false
             val start = when (target) {
                 is org.jetbrains.kotlin.psi.KtIfExpression -> {
@@ -1208,15 +1196,12 @@ object KotlinIntentions {
             return caret >= start.textRange.startOffset && caret <= single.textRange.endOffset
         }
 
-        override fun byPsi(element: org.jetbrains.kotlin.psi.KtExpression): Boolean {
-            val target = targetIfOrWhen(element) ?: return false
-            val branches = targets(target)
-            return branches.isNotEmpty() && !onSingle(target, branches)
-        }
+        override fun byPsi(element: org.jetbrains.kotlin.psi.KtExpression): Boolean = targetIfOrWhen(element)?.let { targets(it).isNotEmpty() } == true
 
         override fun offer(analysis: Analysis, element: org.jetbrains.kotlin.psi.KtExpression): Action? {
             val target = targetIfOrWhen(element) ?: return null
             val branches = targets(target)
+            if (onSingle(target, branches, analysis.caret)) return null
             val text = if (target is org.jetbrains.kotlin.psi.KtIfExpression) "Add braces to all 'if' statements" else "Add braces to all 'when' entries"
             return action(text) {
                 KotlinChange(branches.map { branch -> braced(branch.parent as? org.jetbrains.kotlin.psi.KtWhenEntry ?: target, branch) })
@@ -1228,8 +1213,6 @@ object KotlinIntentions {
         override val family: SourceText = "Remove braces"
 
         override fun stopAt(element: PsiElement) = element is KtBlockExpression && element.parent !is org.jetbrains.kotlin.psi.KtWhenEntry
-
-        var caret = 0
 
         private fun childBlock(element: KtElement): KtBlockExpression? = when (element) {
             is KtBlockExpression -> element
@@ -1266,7 +1249,7 @@ object KotlinIntentions {
             val container = block.parent
             val text = if (container is KtContainerNode) "Remove braces from '${describe(container) ?: return null}' statement" else "Remove braces from 'when' entry"
             val statement = block.statements.single()
-            val after = caret >= statement.textRange.endOffset
+            val after = analysis.caret >= statement.textRange.endOffset
             return action(text) {
                 // The statement in place of the block; the caret at its end where it stood after it, else at its start.
                 val start = block.textRange.startOffset

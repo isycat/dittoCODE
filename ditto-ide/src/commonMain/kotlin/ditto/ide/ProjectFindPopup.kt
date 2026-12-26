@@ -65,6 +65,9 @@ class ProjectFindState(
      */
     internal var drawnBy: Any? by mutableStateOf(null)
 
+    /** Where its popup begins in the window, null while it does not show. */
+    internal var left: Float? by mutableStateOf(null)
+
     /** Counts the times it was opened, so its field takes the keyboard each time. */
     var opened by mutableIntStateOf(0)
         private set
@@ -170,7 +173,7 @@ fun ProjectFindPopup(state: ProjectFindState) {
             state.search()
         }
     }
-    HitsPopup(shown, state::close, state::key) { ProjectFindContent(state, it) }
+    HitsPopup(shown, { state.left = it }, state::close, state::key) { ProjectFindContent(state, it) }
 }
 
 /** Find in files' own content: the query and the mask, the matches and the chosen one in its file. */

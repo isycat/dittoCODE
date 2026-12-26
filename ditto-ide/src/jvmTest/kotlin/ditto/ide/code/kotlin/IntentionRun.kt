@@ -23,12 +23,12 @@ internal object IntentionRun {
             resolved.diagnostics.filter { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }.map { it.message }
     }
 
-    /** The actions offered with the caret at the `§` of [marked], by name. */
-    fun offered(marked: String): List<String> = KotlinAnalysis(libraries()).use { analysis ->
+    /** The actions offered with the caret at the `§` of [marked], by name; asked [times] over, all the answers' in turn. */
+    fun offered(marked: String, times: Int = 1): List<String> = KotlinAnalysis(libraries()).use { analysis ->
         val caret = marked.indexOf('§')
         val text = marked.removeRange(caret, caret + 1)
         val resolved = analysis.analyse(KotlinAnalysis.Source("Run.kt", text), emptyList()) ?: error("no tree")
-        KotlinIntentions.at(resolved, caret).map { it.text }
+        List(times) { KotlinIntentions.at(resolved, caret).map { it.text } }.flatten()
     }
 
     /** What [action] makes of [marked] (the caret at its `§`), after the analysis has found it error-free. */

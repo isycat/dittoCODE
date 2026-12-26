@@ -50,7 +50,7 @@ interface DocumentAnalysis {
     @Composable
     fun Popups(layout: CodeLayoutInfo)
 
-    /** What the status row says of a refactoring under way, after the caret's line and column. */
+    /** What the [StatusPill] says of a refactoring under way, after the caret's line and column. */
     @Composable
     fun Status()
 

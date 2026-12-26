@@ -91,7 +91,7 @@ fun languageOptions(query: String, detects: String): List<LanguageOption> {
 }
 
 /**
- * The status bar's language: the language [file] is read in, which a click turns into [LanguagePicker]. [label] is
+ * The status pill's language: the language [file] is read in, which a click turns into [LanguagePicker]. [label] is
  * what it shows; [chosen] says whether the file's language was set by hand.
  */
 @Composable
@@ -104,7 +104,7 @@ fun LanguageStatus(label: String, current: Language, chosen: Boolean, file: File
             Modifier.clip(Shape).background(if (hover.hovered || open) Theme.colors.fieldHover else Color.Transparent)
                 .hoverable(hover.source).clickable(hover.source, indication = null) { open = true }.pointerHoverIcon(PointerIcon.Hand)
                 .padding(horizontal = 5.dp, vertical = 1.dp),
-            style = Theme.type.small, color = if (hover.hovered || open) Theme.colors.text else Theme.colors.textMuted,
+            style = Theme.type.small, color = if (hover.hovered || open) Theme.colors.text else Theme.colors.textSecondary,
         )
         if (open) LanguagePicker(current, chosen, file, onPick = { language, everyFile ->
             open = false

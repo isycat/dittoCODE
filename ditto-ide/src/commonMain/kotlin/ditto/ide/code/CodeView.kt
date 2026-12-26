@@ -181,6 +181,8 @@ fun CodeView(
     font: CodeFont? = null,
     /** Empty room over the first line, which scrolls away with the text: what floats over the view's top leaves it clear. */
     topRoom: Dp = 0.dp,
+    /** The size of what floats at the view's bottom right, its margins with it; null for nothing. The text scrolls on where the caret would be under it. */
+    corner: () -> Size? = { null },
     marks: Anchored<CodeMark> = Anchored.none(),
     /** Hints drawn in the code, each before the text at its place (a parameter's name before its argument). */
     hints: Anchored<CodeHint> = Anchored.none(),
@@ -266,6 +268,7 @@ fun CodeView(
     state.onContextMenu = onContextMenu
     state.density = density
     state.topRoom = topRoom.value * density
+    state.corner = corner
 
     var focused by remember { mutableStateOf(false) }
     var viewOriginInRoot by remember { mutableStateOf(Offset.Zero) }
@@ -1033,6 +1036,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     /** Empty room over the first row, scrolled away with the rows, in pixels. */
     var topRoom = 0f
 
+    /** What floats at the view's bottom right, in pixels. */
+    var corner: () -> Size? = { null }
+
     /** Where the view's top is in the rows: below nought while the room over them shows. */
     private val rowsFrom: Float get() = editor.scrollY - topRoom
 
@@ -1222,18 +1228,20 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         pendingReveal = false
         val caret = editor.primary.caret
         val rows = rows()
-        val top = locate(rows, caret).first * lineHeight
+        val (row, across) = locate(rows, caret)
+        val top = row * lineHeight
         val margin = lineHeight
+        val under = corner()?.takeIf { across + faces.cell * 2 > viewWidth - it.width }?.height ?: 0f
         if (editor.revealCentre) {
             if (top < rowsFrom || top + lineHeight > rowsFrom + viewHeight) editor.scrollY = (topRoom + top - viewHeight / 3).coerceIn(0f, maxScrollY())
         } else if (rowsFrom > 0f && top - margin < rowsFrom) {
             // At the first row the room over it shows too.
             editor.scrollY = if (top > margin) topRoom + top - margin else 0f
-        } else if (top + lineHeight + margin > rowsFrom + viewHeight) {
-            editor.scrollY = min(maxScrollY(), topRoom + top + lineHeight + margin - viewHeight)
+        } else if (top + lineHeight + max(margin, under) > rowsFrom + viewHeight) {
+            editor.scrollY = min(maxScrollY(), topRoom + top + lineHeight + max(margin, under) - viewHeight)
         }
         if (editor.wrap) return
-        val x = locate(rows, caret).second - (textLeft - editor.scrollX)
+        val x = across - (textLeft - editor.scrollX)
         val width = viewWidth - textLeft
         if (x - faces.cell * 2 < editor.scrollX) editor.scrollX = max(0f, x - faces.cell * 4)
         else if (x + faces.cell * 2 > editor.scrollX + width) editor.scrollX = x + faces.cell * 4 - width

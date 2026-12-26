@@ -197,7 +197,7 @@ class TablePanelsTest {
         press(1072f, 28f)
         assertTrue(!table.filtering, "close")
         filter()
-        press(588f, 641f)
+        press(588f, 665f)
         assertTrue(!table.filtering, "the filters' tool")
         scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)
         scene.settled().close()
