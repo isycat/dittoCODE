@@ -164,6 +164,14 @@ jobs:
                   name: natives-${{ matrix.runner }}
                   path: ditto-ide-native/build/native
 
+            # Downloaded dependencies are not cached (check.yml).
+            - name: Downloaded dependencies stay out of the cache
+              if: always()
+              shell: bash
+              run: |
+                  ./gradlew --stop || true
+                  rm -rf "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2" || echo "::warning::Some downloaded dependencies could not be removed"
+
     # On macOS: ditto-ide, ditto-ide-textmate and ditto-ide-oniguruma have a macosArm64 target (Kotlin/Native cinterop) that only a Mac
     # builds, so one Mac publishes every target's publications (Kotlin/Native cross-compiles linuxX64 and mingwX64 from it).
     publish:
@@ -210,12 +218,6 @@ jobs:
                   find natives -type f
                   test "$(find natives -type f | wc -l)" -ge 4
 
-            - name: The publish's checks hold (scripts/test_publication_check.py)
-              run: python3 scripts/test_publication_check.py
-
-            # All or nothing: every artifact of every target is built and checked in a local stage before the first byte is
-            # uploaded, and the repository is checked after it. A version the repository has half of cannot be published
-            # again (it refuses a second upload), so nothing may reach it that is not whole.
             - name: Version and visibility
               id: version
               env:
@@ -231,29 +233,15 @@ jobs:
                   if [ -n "$RAW_VERSION" ]; then
                     VERSION=${RAW_VERSION#release-}
                   else
-                    VERSION=$(python3 scripts/publication-check.py snapshot gradle.properties "$REPO_URL")
+                    VERSION=$(sed -n 's/^version=//p' gradle.properties)
                   fi
                   echo "VERSION=$VERSION" >> "$GITHUB_ENV"
                   echo "REPO_URL=$REPO_URL" >> "$GITHUB_ENV"
                   echo "version=$VERSION" >> "$GITHUB_OUTPUT"
                   echo "Publishing $VERSION to $REPO_URL"
 
-            - name: Build every artifact into the stage, nothing uploaded
-              run: |
-                  ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$VERSION" publicationManifest publishAllPublicationsToStageRepository
-
-            - name: Check the promised artifacts are the ones built, whole, and not yet published
-              env:
-                  ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
-              run: |
-                  if [ -z "$ISYCAT_REPO_MASTER_TOKEN" ]; then
-                    echo "::error::The ISYCAT_REPO_MASTER_TOKEN secret is not set for this repository"
-                    exit 1
-                  fi
-                  python3 scripts/publication-check.py expected scripts/published-artifacts.txt build/publication-manifest.txt
-                  python3 scripts/publication-check.py stage build/publication-manifest.txt build/stage
-                  python3 scripts/publication-check.py absent build/publication-manifest.txt build/stage "$REPO_URL"
-                  python3 scripts/publication-check.py keeps build/publication-manifest.txt build/stage "$REPO_URL" scripts/allowed-losses.txt
+            - name: Build every package into build/stage, nothing uploaded
+              run: ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$VERSION" publishAllPublicationsToStageRepository
 
             - name: Every Linux library in the stage loads on every Linux it is for
               run: python3 scripts/glibc-check.py build/stage
@@ -261,21 +249,20 @@ jobs:
             - name: A program taking the staged modules, their test fixtures, sources and JDK parameter names, compiles against them
               run: ./gradlew -p consumer-check "-Pstage=$GITHUB_WORKSPACE/build/stage" "-Pversion=$VERSION" consumerCheck
 
-            # The stage itself goes up, the bytes the checks passed, 32 files at a time: Gradle's own upload built the
-            # publications again and sent them one request after another (3 to 4 minutes, 12-11).
-            - name: Upload the checked stage
+            # The plugin com.isycat.enhanced-maven-publish checks all packages, uploads them together and reads them back.
+            - name: Publish
               if: ${{ !inputs.dry_run }}
               env:
                   ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
-              run: |
-                  echo "Publishing $VERSION to $REPO_URL"
-                  python3 scripts/publication-check.py upload build/publication-manifest.txt build/stage "$REPO_URL"
+              run: ./gradlew "-Pditto.ide.natives=$GITHUB_WORKSPACE/natives" "-Pversion=$VERSION" "-PpublishTo=$REPO_URL" publishAllPublicationsToIsycatRepository
 
-            - name: Check the repository serves every artifact at the version, as staged
-              if: ${{ !inputs.dry_run }}
-              env:
-                  ISYCAT_REPO_MASTER_TOKEN: ${{ secrets.ISYCAT_REPO_MASTER_TOKEN }}
-              run: python3 scripts/publication-check.py remote build/publication-manifest.txt build/stage "$REPO_URL"
+            # Downloaded dependencies are not cached (check.yml).
+            - name: Downloaded dependencies stay out of the cache
+              if: always()
+              shell: bash
+              run: |
+                  ./gradlew --stop || true
+                  rm -rf "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2" || echo "::warning::Some downloaded dependencies could not be removed"
 
     # After a release, the file that numbers the snapshots moves past it. A push made with the workflow's own token starts
     # no workflow, so the next push to dev publishes the first snapshot of the new number.
@@ -298,7 +285,11 @@ jobs:
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
                   for attempt in 1 2 3 4; do
                     git fetch -q origin dev && git reset -q --hard origin/dev
-                    python3 scripts/publication-check.py next gradle.properties "$RELEASED"
+                    IFS=. read -r major minor _ <<< "$RELEASED"
+                    CURRENT=$(sed -n 's/^version=\(.*\)-SNAPSHOT$/\1/p' gradle.properties)
+                    # Past it already: the file names a newer version.
+                    if [ "$CURRENT" != "$RELEASED" ] && [ "$(printf '%s\n' "$CURRENT" "$RELEASED" | sort -V | tail -n 1)" = "$CURRENT" ]; then exit 0; fi
+                    sed -i "s/^version=.*/version=$major.$((minor + 1)).0-SNAPSHOT/" gradle.properties
                     if git diff --quiet; then exit 0; fi
                     git commit -qam "chore(version): the next snapshots follow $RELEASED"
                     if git push -q origin HEAD:dev; then exit 0; fi

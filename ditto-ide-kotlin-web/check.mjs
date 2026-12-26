@@ -1,0 +1,64 @@
+// Asks the analysis made for the page (build/page, or the directory given) a few of the page's questions, in Node 22 or later:
+//     node ditto-ide-kotlin-web/check.mjs [<directory>]
+import { readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+import { createRequire } from "node:module"
+
+const directory = resolve(process.argv[2] ?? join(import.meta.dirname, "build/page"))
+// Read as the script it is: it says where it is by __filename.
+const require = createRequire(import.meta.url), script = join(directory, "kotlin.js")
+new Function("require", "__filename", "__dirname", readFileSync(script, "utf8") + "\nglobalThis.GraalVM = GraalVM")(require, script, directory)
+const config = new GraalVM.Config()
+config.wasm_module = await WebAssembly.compile(readFileSync(join(directory, "kotlin.wasm")))
+await GraalVM.run([], config)
+
+// Messages as the editor module's MessageWriter writes them, a character a byte.
+const int = value => String.fromCharCode(value & 255, value >> 8 & 255, value >> 16 & 255, value >>> 24)
+const long = value => int(value) + int(0)
+const string = text => { const bytes = Buffer.from(text); return int(bytes.length) + bytes.toString("latin1") }
+const yes = "\x01", no = "\x00"
+
+/** What the analysis answers call [method] (KotlinAnalysesCodec's number of it), with the time it took. */
+function ask(what, method, request) {
+    const started = performance.now()
+    const reply = kotlinAnswer(method, request)
+    const text = Buffer.from(reply.slice(1), "latin1").toString()
+    console.log(`${what}: ${Math.round(performance.now() - started)} ms`)
+    if (reply[0] !== yes) throw Error(`${what} failed: ${text}`)
+    return text
+}
+function expect(what, answer, ...words) {
+    for (const word of words) if (!answer.includes(word)) throw Error(`${what}: no "${word}" in ${JSON.stringify(answer)}`)
+}
+
+const [FILES, COLOUR, INSPECT, USAGE_COUNTS, COMPLETE, INTENTIONS, CHANGE] = [-1, 1, 9, 11, 15, 16, 17]
+const main = "fun main() {\n    val circle = Circle(2.0)\n    println(sqrt(circle.radius) + Math.abs(-1.0))\n}\n"
+const file = string("/hello/src/Main.kt"), sources = yes + string("/hello/src"), open = int(0)
+ask("files", FILES, int(2) + file + yes + long(1) + string(main) + string("/hello/src/Shapes.kt") + yes + long(1) + string("class Circle(val radius: Double)\n"))
+const coloured = ask("first analysis", COLOUR, long(1) + file + string(main) + sources + open)
+expect("the problems", coloured, "Unresolved reference 'sqrt'", "Unresolved reference 'Math'")
+if (coloured.includes("'Circle'")) throw Error("the file beside it is not read")
+for (let i = 0; i < 5; i++) ask("analysis after an edit", COLOUR, long(1) + file + string(main + "\n".repeat(i)) + sources + open)
+ask("analysis", COLOUR, long(1) + file + string(main) + sources + open)
+const actions = word => ask(`actions on ${word}`, INTENTIONS, long(1) + string(main) + int(main.indexOf(word) + 1) + yes + file + sources + open)
+expect("the actions on sqrt", actions("sqrt"), "Import", "kotlin.math.sqrt")
+expect("the import", ask("the first action's edits", CHANGE, long(1)), "import kotlin.math.sqrt")
+expect("the actions on Math", actions("Math"), "kotlin.math.abs")
+const typed = main.replace("sqrt(", "sqr("), at = main.indexOf("sqrt")
+for (let i = 0; i < 5; i++) expect("completion", ask("completion", COMPLETE, file + string(typed) + int(at) + int(at + 3) + sources + open), "sqrt", "import kotlin.math.sqrt")
+const dotted = main.replace("Math.abs(-1.0)", "Clock.Syste"), dot = dotted.indexOf("Syste")
+expect("completion after a name not imported", ask("completion after a name not imported", COMPLETE, file + string(dotted) + int(dot) + int(dot + 5) + sources + open), "System", "import kotlin.time.Clock")
+const spent = main.replace("Math.abs(-1.0)", "5.secon"), five = spent.indexOf("secon")
+expect("completion of an object's extension", ask("completion of an object's extension", COMPLETE, file + string(spent) + int(five) + int(five + 5) + sources + open), "import kotlin.time.Duration.Companion.seconds")
+ask("completion of an object's extension", COMPLETE, file + string(spent) + int(five) + int(five + 5) + sources + open)
+const infix = main.replace("Math.abs(-1.0)", "(1 unt 2)"), word = infix.indexOf("unt 2")
+expect("completion of an infix function", ask("completion of an infix function", COMPLETE, file + string(infix) + int(word) + int(word + 3) + sources + open), "until")
+ask("uses counted", USAGE_COUNTS, file + string(main) + sources + open + no + no)
+const listed = "fun main() {\n    val x = listOf(1)\n}\n"
+ask("another text", COLOUR, long(1) + file + string(listed) + sources + open)
+const inspect = word => ask(`inspect ${word}`, INSPECT, long(1) + file + string(listed) + int(listed.indexOf(word)) + int(listed.indexOf(word) + word.length) + yes + sources + open)
+expect("inspect x", inspect("x"), "List<Int>")
+expect("inspect listOf", inspect("listOf"), "List<", "fun <T> listOf")
+const imported = "import kotlin.math.abs\nimport kotlin.math.max\n\nval most = max(1, 2)\n"
+expect("an import nothing uses", ask("analysis of imports", COLOUR, long(1) + file + string(imported) + sources + open), "Unused import directive", "KOTLIN_UNUSED_IMPORT")
+expect("its actions", ask("actions on it", INTENTIONS, long(1) + string(imported) + int(10) + yes + file + sources + open), "Remove unused import")

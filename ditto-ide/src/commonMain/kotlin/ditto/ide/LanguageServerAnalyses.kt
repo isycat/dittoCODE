@@ -12,6 +12,7 @@ import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.CodeMark
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
+import ditto.ide.code.Selection
 import ditto.ide.lsp.LanguageServerClient
 import ditto.ide.lsp.ServerAccess
 import kotlinx.coroutines.CoroutineScope
@@ -239,7 +240,7 @@ class ServerDocumentAnalysis(
         }
     }
 
-    override val documentation: suspend (Place) -> String? = { place -> access.running(document.file)?.hover(document.file, place) }
+    override val inspect: suspend (Selection, Boolean) -> Inspection? = { at, _ -> access.running(document.file)?.inspect(document.file, at.start) }
 
     /** Lists the uses of the name at a place across the project, as the server finds them (Find Usages). */
     override val findUsages: (Place, Boolean) -> Unit = { place, _ ->

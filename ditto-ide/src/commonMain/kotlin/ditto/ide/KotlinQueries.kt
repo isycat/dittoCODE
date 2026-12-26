@@ -10,6 +10,7 @@ import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.CodeStripe
 import ditto.ide.code.CodeThemes
 import ditto.ide.code.Place
+import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinAnalyses
 import ditto.ide.code.kotlin.KotlinFollow
 import ditto.ide.code.kotlin.KotlinOccurrenceMarks
@@ -172,7 +173,9 @@ internal class KotlinQueries(
 
     val linkable: suspend (Place) -> Boolean = { place -> analyses.hasDefinition(analysed, file, editor.text, editor.buffer.offsetOf(place)) }
 
-    val documentation: suspend (Place) -> String? = { place -> analyses.documentation(analysed, editor.text, editor.buffer.offsetOf(place)) }
+    val inspect: suspend (Selection, Boolean) -> Inspection? = { at, asked ->
+        analyses.inspect(analysed, file, editor.text, editor.buffer.offsetOf(at.start), editor.buffer.offsetOf(at.end), asked, sources, documents.openKotlinTexts())
+    }
 }
 
 /** The uses as Find Usages lists them. */

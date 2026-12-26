@@ -37,6 +37,12 @@ internal class CodeImeBridge(
     var composingRange by mutableStateOf<Pair<Place, Place>?>(null)
         private set
 
+    /**
+     * Whether the platform has the text as it is now. A browser tells where its caret is some time after it moved: while
+     * letters are typed faster than frames are drawn, that is where it was before the last ones, and no one moved it there.
+     */
+    var isTextSettled: () -> Boolean = { true }
+
     // Last window exposed to the platform IME so incoming window-relative offsets map back accurately.
     private var windowBase: Int = 0
     private var windowEnd: Int = 0
@@ -113,7 +119,7 @@ internal class CodeImeBridge(
                 continue
             }
             when (cmd) {
-                is SetSelectionCommand -> applySelection(cmd.start, cmd.end)
+                is SetSelectionCommand -> if (isTextSettled()) applySelection(cmd.start, cmd.end)
                 is SetComposingRegionCommand -> {
                     val (a, b) = windowRangeToPlaces(cmd.start, cmd.end)
                     composingRange = if (a < b) a to b else null

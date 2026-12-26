@@ -2,6 +2,8 @@
 
 package ditto.ide.code
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -21,6 +23,7 @@ import androidx.compose.ui.text.input.TextEditingScope
 import androidx.compose.ui.text.input.TextEditorState
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.js.JsAny
 import kotlin.js.JsString
@@ -69,6 +72,9 @@ private class CodeTextInputElement(
         return r
     }
 }
+
+/** How many frames after its last change a text is the browser's. */
+private const val SETTLED_AFTER = 4
 
 private class CodeTextInputNode(
     private var bridge: CodeImeBridge,
@@ -126,6 +132,15 @@ private class CodeTextInputNode(
         stopSession()
         val currentBridge = bridge
         sessionJob = coroutineScope.launch {
+            var settled = currentBridge.editor.revision
+            currentBridge.isTextSettled = { currentBridge.editor.revision == settled }
+            // A text is the browser's some frames after its last change: one sets it, the next hears the browser's caret again.
+            launch {
+                snapshotFlow { currentBridge.editor.revision }.collectLatest { revision ->
+                    repeat(SETTLED_AFTER) { withFrameNanos {} }
+                    settled = revision
+                }
+            }
             establishTextInputSession {
                 val request = object : PlatformTextInputMethodRequest {
                     override val value: () -> TextFieldValue = { currentBridge.textFieldValue() }

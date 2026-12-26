@@ -32,8 +32,8 @@ class WordCompletion(
     private val part: (Char) -> Boolean,
     private val offers: (String, Int) -> Pair<Int, List<CompletionItem>>?,
 ) {
-    /** Completion open at the caret: the offers, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<CompletionItem>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    /** Completion open at the caret: the offers, the one chosen (by the person, where they [moved] to it), where the word starts, and the text and caret it is for. */
+    class Open(val offers: List<CompletionItem>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val moved: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -49,8 +49,9 @@ class WordCompletion(
         val typed = text.substring(start, offset)
         val matching = found.filter { it.text != typed && ditto.ide.code.completionMatches(it.text, typed) }
         if (matching.isEmpty()) return close()
-        val chosen = open?.let { old -> matching.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 } ?: 0
-        open = Open(matching, editor.buffer.placeOf(start), editor.revision, caret, chosen)
+        // The offer a person moved to stays chosen where it is still offered; else the best is.
+        val moved = open?.takeIf { it.moved }?.let { old -> matching.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 }
+        open = Open(matching, editor.buffer.placeOf(start), editor.revision, caret, moved ?: 0, moved != null)
     }
 
     fun close() {
@@ -103,7 +104,7 @@ class WordCompletion(
                 else -> -1
             }
             if (nextChosen >= 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen)
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, moved = true)
                 return true
             }
             when (event.key) {

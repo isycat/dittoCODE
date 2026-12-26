@@ -53,6 +53,10 @@ object KotlinColouring {
         KotlinStandardLibrary.of(System.getProperty("java.class.path").split(java.io.File.pathSeparator)).map(Path::of)
     }
 
+    /** What code no build says the target of is compiled for, whose libraries [classpath] then are: the JVM, but in a page, which has no Java. */
+    @Volatile
+    var platform: ditto.ide.gradle.GradleModel.Platform = ditto.ide.gradle.GradleModel.Platform.JVM
+
     /**
      * Whether a Gradle source set's code is analysed against [classpath] too, ahead of what its build gives: on in the
      * editor, which compiles game code against the engine's runtime itself. Off, the build's classpath alone, as Gradle
@@ -113,9 +117,9 @@ object KotlinColouring {
     private fun libraries(file: Path, sources: List<KotlinAnalysis.Source>, set: ditto.ide.gradle.GradleModel.SourceSet? = sourceSetOf(file)): Environment {
         ditto.ide.gradle.GradleBuilds.scriptOf(file)?.let { script -> return Environment(script.classpath.map { java.io.File(it) }, script.imports) }
         val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(file) }
-        val platform = set?.platform ?: ditto.ide.gradle.GradleModel.Platform.JVM
+        val platform = set?.platform ?: platform
         // The editor's own classes are JVM classes: klib code is not read against them.
-        val host = if ((set == null || hostUnderBuild) && platform.jvm) classpath().map { it.toAbsolutePath().normalize().toFile() } else emptyList()
+        val host = if (set == null || hostUnderBuild && platform.jvm) classpath().map { it.toAbsolutePath().normalize().toFile() } else emptyList()
         // Files another build makes (an included build's classes) are read from its sources (gradleModules), not as built.
         val elsewhere = set?.let { producedElsewhere(it, model).keys }.orEmpty()
         val built = host + set?.classpath.orEmpty().filter { it !in elsewhere }.map { java.io.File(it) }
@@ -530,21 +534,22 @@ object KotlinColouring {
     }
 
     /**
-     * The documentation of what the name at [offset] of document [document]'s text, [text], stands for, from the last analysis of
-     * that text ([KotlinDocumentation]); null where that analysis was of other text, or the name has no declaration
-     * in the module's sources or a carried library's.
+     * What is from [start] to [end] of document [document]'s text, [text] ([KotlinInspection]). Resting on it, only a name,
+     * and from the last analysis of that text alone; [asked] for, an expression too, the text analysed first where the last
+     * analysis was of other text.
      */
-    suspend fun documentation(document: Long, text: String, offset: Int): String? = ahead {
-        val current = kept[document]?.takeIf { it.text == text } ?: return@ahead null
-        val symbol = KotlinColours.symbolAt(current.resolved, offset) ?: return@ahead null
-        val own = (symbol.source as? org.jetbrains.kotlin.KtPsiSourceElement)?.psi as? org.jetbrains.kotlin.psi.KtDeclaration
-        // A module source's tree is named as its file is.
-        val (name, declaration) = if (own != null) own.containingFile.name to own else {
-            val (path, found) = libraryDeclaration(current, symbol, fetch = false) ?: return@ahead null
-            path.fileName.toString() to found
+    suspend fun inspect(document: Long, file: Path, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: Path?, open: Map<Path, String>): ditto.ide.Inspection? =
+        ahead {
+            val current = kept[document]?.takeIf { it.text == text } ?: if (asked) {
+                colour(document, file, text, sourceDirectory, open)
+                kept[document]
+            } else null
+            if (current == null) return@ahead null
+            val inspection = KotlinInspection(current.resolved) { symbol ->
+                libraryDeclaration(current, symbol, fetch = false)?.let { (path, found) -> path.fileName.toString() to found }
+            }
+            if (asked) inspection.of(start, end) else inspection.ofName(start)
         }
-        KotlinDocumentation.of(declaration, symbol, name, (declaration.containingFile as? org.jetbrains.kotlin.psi.KtFile)?.packageFqName?.asString().orEmpty())
-    }
 
     /**
      * The completion offers for the word typed before [offset] of [text] ([prefix], from [wordStart]): the text is
@@ -556,9 +561,19 @@ object KotlinColouring {
             val target = file.toAbsolutePath().normalize()
             val sources = moduleSources(target, sourceDirectory, open).first
             // Resolved only: what is offered comes from the resolution, and no diagnostic of the placeholder's text shows.
-            val resolved = analysisFor(target, sources).analyse(KotlinAnalysis.Source(target.fileName.toString(), placed), sources, checks = false, passing = true, at = wordStart)
-                ?: return@ahead emptyList()
-            KotlinCompletions.at(resolved, wordStart, text.substring(wordStart, offset))
+            val analysis = analysisFor(target, sources)
+            fun resolve(text: String, at: Int) = analysis.analyse(KotlinAnalysis.Source(target.fileName.toString(), text), sources, checks = false, passing = true, at = at)
+            val resolved = resolve(placed, wordStart) ?: return@ahead emptyList()
+            val prefix = text.substring(wordStart, offset)
+            val missing = KotlinCompletions.missing(resolved, wordStart)
+            if (missing.isEmpty()) return@ahead KotlinCompletions.at(resolved, wordStart, prefix)
+            // A name before the dot is not imported: what it has is found in the text with its import.
+            KotlinCompletions.merged(prefix, missing.mapNotNull { name ->
+                val imports = KotlinIntentions.importEdits(resolved.file, listOf(name))
+                val at = wordStart + imports.sumOf { it.text.length }
+                resolve(imports.asReversed().fold(placed) { with, edit -> with.replaceRange(edit.start, edit.end, edit.text) }, at)
+                    ?.let { KotlinCompletions.at(it, at, prefix, name, resolved.file) }
+            })
         }
 
     /**
@@ -1577,10 +1592,12 @@ object KotlinColouring {
             return colour(document, file, text, sourceDirectory, open, stop)
         } ?: error("the compiler gave no tree for ${target.fileName}")
         val waits = awaitsModel(target)
-        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { !waits }))
+        // Nor is a library's source the person's to change.
+        val unused = if (waits || LibrarySources.isLibrarySource(target)) emptyList() else resolved.unusedImports
+        val lines = KotlinColours.byLine(text, KotlinColours.marks(resolved, unused = unused, problems = { !waits }))
         val problems = if (waits) emptyList() else resolved.diagnostics.filter { it.severity != org.jetbrains.kotlin.diagnostics.Severity.INFO }.flatMap { diagnostic ->
             diagnostic.ranges.map { Problem(it.startOffset, it.endOffset, diagnostic.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR, diagnostic.message, KotlinColours.diagnosticKey(diagnostic)) }
-        }
+        } + unused.map { Problem(it.textRange.startOffset, it.textRange.endOffset, false, KotlinUnusedImports.MESSAGE, KotlinColours.UNUSED_IMPORT) }
         kept[document] = Kept(text, resolved, resolved.others.zip(sourcePaths).toMap(), analysis)
         latest[target] = analysis
         freeLeft()
@@ -1591,7 +1608,7 @@ object KotlinColouring {
         // analysis with the build's libraries.
         if (!waits) runCatching {
             val errors = resolved.diagnostics.any { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }
-            val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
+            val calm = if (!errors) lines else KotlinColours.byLine(text, KotlinColours.marks(resolved, unused = unused, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
             keep(target, text) { kept -> KotlinStored(KotlinLines(calm), hints.map { KotlinHint(it.offset, it.text) }, kept?.counts) }
         }
         return Colouring(lines, problems, hints, read, arguments, given, pluginsLeftOut)

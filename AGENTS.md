@@ -55,7 +55,7 @@ These rules apply to every change, by people and agents alike. Read this file be
 - The tag `release-<x.y.z>` publishes that version, whatever the file says, and CI then moves the file past it. Where a
   tag cannot be pushed (the cloud refuses it), dispatch instead: `gh api -X POST
   repos/isycat/dittoCODE/actions/workflows/publish.yml/dispatches -f ref=dev -f "inputs[version]=<x.y.z>"`.
-- A publish is all or nothing (`scripts/publication-check.py`, the host's README says how). A published release is never
+- A publish is all or nothing (the Gradle plugin `com.isycat.enhanced-maven-publish`). A published release is never
   replaced or deleted.
 - Host programs embedding the IDE module raise their catalog to the new version once it is served
   (`https://repo.isycat.com/com/isycat/ditto-ide-module/maven-metadata.xml`).

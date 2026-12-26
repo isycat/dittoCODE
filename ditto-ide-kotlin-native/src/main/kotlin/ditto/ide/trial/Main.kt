@@ -102,7 +102,7 @@ private fun check(replies: File?, files: List<String>) = runBlocking(Dispatchers
         val names = places(text, Regex("""\b[A-Za-z_]\w*"""), most)
         for (at in names) {
             ask("$name definition $at") { analyses.definition(document, file, text, at, null, emptyList()) }
-            ask("$name documentation $at") { analyses.documentation(document, text, at) }
+            ask("$name inspect $at") { analyses.inspect(document, file, text, at, at, false, null, emptyList()) }
             ask("$name occurrences $at") { analyses.occurrences(document, text, at) }
         }
         for (at in names.filterIndexed { i, _ -> i % 2 == 0 }) ask("$name intentions $at") {

@@ -5,6 +5,8 @@ plugins {
     // The host's build logic on the root's class path: the display integration tests open windows on (HeadlessDisplay)
     // and file names in every character (Utf8Locale).
     id("com.isycat.native") apply false
+    // Uploads all modules' packages together, and fails a release that lacks a target the last one had.
+    id("com.isycat.enhanced-maven-publish")
 }
 
 val HOST_VERSION: String = libs.versions.editor.module.host.get()
@@ -75,19 +77,7 @@ allprojects {
 tasks.matching { it.name == "kotlinWasmToolingSetup" }.configureEach { mustRunAfter("kotlinWasmNpmInstall") }
 
 /** The standalone program (its common code and native main, its JVM app, its natively compiled Kotlin analysis), which ships packaged (`:ditto-ide-app:singleIde`) and is never published to Maven. */
-val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app", "ditto-ide-kotlin-native")
-
-/** Every publication of every module, as group:artifact:version: what a publish promises to upload, each or none. */
-val publicationCoordinates: ListProperty<String> = objects.listProperty<String>()
-tasks.register("publicationManifest") {
-    description = "Writes build/publication-manifest.txt: the publications a publish uploads (checked by scripts/publication-check.py)."
-    group = "publishing"
-    val coordinates = publicationCoordinates
-    val manifest = layout.buildDirectory.file("publication-manifest.txt")
-    inputs.property("coordinates", coordinates)
-    outputs.file(manifest)
-    doLast { manifest.get().asFile.writeText(coordinates.get().distinct().sorted().joinToString("\n", postfix = "\n")) }
-}
+val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-ide-app", "ditto-ide-kotlin-native", "ditto-ide-kotlin-web")
 
 /**
  * Test runs that may be under way at once, of every module and target: each is a process of up to 3 GB (a JVM, a browser,
@@ -110,15 +100,17 @@ subprojects {
     else plugins.withId("maven-publish") { throw GradleException("$name is a standalone program: it ships packaged, never to Maven") }
     if (name !in programs) extensions.configure<PublishingExtension> {
         repositories {
-            // The only repository a build publishes to: the stage, checked whole and uploaded by
-            // scripts/publication-check.py (no task sends one module to repo.isycat.com alone).
             maven {
-                name = "stage"
-                url = rootProject.layout.buildDirectory.dir("stage").get().asFile.toURI()
+                name = "isycat"
+                url = uri(providers.gradleProperty("publishTo").getOrElse("https://repo.isycat.com"))
+                credentials(HttpHeaderCredentials::class) {
+                    name = "Authorization"
+                    value = "Bearer " + System.getenv("ISYCAT_REPO_MASTER_TOKEN")
+                }
+                authentication { create<HttpHeaderAuthentication>("header") }
             }
         }
         publications.withType<MavenPublication>().configureEach {
-            publicationCoordinates.add(provider { "$groupId:$artifactId:$version" })
             pom {
                 url.set("https://github.com/isycat/dittoCODE")
                 scm {

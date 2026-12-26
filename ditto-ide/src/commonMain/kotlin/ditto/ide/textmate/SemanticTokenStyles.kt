@@ -1,5 +1,8 @@
 package ditto.ide.textmate
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
@@ -18,6 +21,19 @@ class SemanticTokenStyles(theme: VsCodeTheme, private val defaults: SemanticToke
     }
 
     val enabled: Boolean = theme.semanticHighlighting
+
+    /**
+     * What unnecessary code is drawn in: the theme's plain text faded as VS Code fades such code, by
+     * `editorUnnecessaryCode.opacity`'s alpha or its default, so it is grey whatever its own colours were.
+     */
+    val unnecessary: String = run {
+        fun colour(key: String) = theme.color(key)?.let(TextMateLexer::colorOf)
+        val background = colour("editor.background") ?: Color(0xFF1E1E1E)
+        val foreground = colour("editor.foreground") ?: Color(0xFFBBBBBB)
+        val alpha = colour("editorUnnecessaryCode.opacity")?.alpha ?: UNNECESSARY_ALPHA
+        val faded = foreground.copy(alpha = alpha).compositeOver(background).toArgb()
+        "#" + (faded and 0xFFFFFF).toString(16).padStart(6, '0')
+    }
 
     private class Rule(val selector: SemanticTokenDefaults.Selector, val style: Style)
 
@@ -112,6 +128,9 @@ class SemanticTokenStyles(theme: VsCodeTheme, private val defaults: SemanticToke
     }
 
     companion object {
+        /** VS Code's own `editorUnnecessaryCode.opacity`, `#000000aa`. */
+        private const val UNNECESSARY_ALPHA = 0xAA / 255f
+
         /** A style as a rule writes it (VS Code's TokenStyle.fromSettings): a `fontStyle` sets all four of bold, italic, underline and strikethrough. */
         fun styleOf(foreground: String?, fontStyle: String?, bold: Boolean? = null, underline: Boolean? = null, strikethrough: Boolean? = null, italic: Boolean? = null): Style? {
             var b = bold

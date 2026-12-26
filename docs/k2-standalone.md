@@ -30,8 +30,17 @@ with its sources and generated classes on return. Do not use a shared writable c
 
 The compiler runs in the page as WebAssembly, in a worker: the package `com.isycat:kotlin-compiler-multiplatform-browser` of
 [kotlin-compiler-multiplatform](https://github.com/isycat/kotlin-compiler-multiplatform), whose README has how a page takes and
-serves it, its requests, the browsers that have what it needs, its speed and its licences. dittoCODE's own page takes the version
-in `gradle/libs.versions.toml`.
+serves it, its requests, the browsers that have what it needs, its speed and its licences. A build of
+dittoCODE's page made by hand takes the version in `gradle/libs.versions.toml`.
+
+dittoCODE's page as CI publishes it has the desktop's own analysis instead: `ditto-ide-kotlin-web`, `KotlinColouring` and all it
+gives (colours, fixes and intentions, completion with imports, refactorings), compiled with the compiler. Making it takes 11 GB of
+memory and some 5 minutes, then the page is given it:
+
+```
+./gradlew :ditto-ide-kotlin-web:page --max-workers=1 && node ditto-ide-kotlin-web/check.mjs
+./gradlew :ditto-ide-program:webApp -Pditto.ide.web.analysis=ditto-ide-kotlin-web/build/page
+```
 
 A page with the editor includes the package's `browser.js` before the editor's bundle. Without it, or in a browser that can't
 run it, the provider is unavailable. It checks Wasm JS APIs, not JVM APIs. A new Kotlin version comes with a new version of the

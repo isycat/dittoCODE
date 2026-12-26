@@ -15,7 +15,78 @@ concurrency:
     cancel-in-progress: false
 
 jobs:
+    # The desktop's Kotlin analysis as WebAssembly (ditto-ide-kotlin-web), kept as the native one is (analysis.yml): made again
+    # only where what it is made of changed. On a machine of its own: it takes 11 GB.
+    kotlin:
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        permissions:
+            contents: read
+            actions: read
+        env:
+            GH_TOKEN: ${{ github.token }}
+            MODULE: ditto-ide-kotlin-web
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-java@v4
+              with:
+                  java-version: '21'
+                  distribution: 'temurin'
+
+            - uses: gradle/actions/setup-gradle@v4
+              env:
+                  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build-linux-jvm
+              with:
+                  cache-read-only: true
+
+            - name: The run that made it of the same
+              id: made
+              run: |
+                  ./gradlew :$MODULE:inputs && ./gradlew --stop
+                  NAME="analysis-page-$(cat $MODULE/build/inputs.txt)"
+                  echo "name=$NAME" >> "$GITHUB_OUTPUT"
+                  # This repository's own, no fork's.
+                  echo "run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')" >> "$GITHUB_OUTPUT"
+
+            - uses: actions/download-artifact@v4
+              if: steps.made.outputs.run != ''
+              with:
+                  name: ${{ steps.made.outputs.name }}
+                  path: ditto-ide-kotlin-web/build/page
+                  run-id: ${{ steps.made.outputs.run }}
+                  github-token: ${{ github.token }}
+
+            - name: Compile it
+              if: steps.made.outputs.run == ''
+              run: ./gradlew :$MODULE:page --max-workers=1 -Dorg.gradle.jvmargs=-Xmx1500m -Pkotlin.compiler.execution.strategy=in-process
+
+            # Garbage collected WebAssembly runs in Node from 22.
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: '22'
+
+            - name: It answers
+              run: node $MODULE/check.mjs
+
+            - uses: actions/upload-artifact@v4
+              if: steps.made.outputs.run == ''
+              with:
+                  name: ${{ steps.made.outputs.name }}
+                  path: ditto-ide-kotlin-web/build/page
+                  if-no-files-found: error
+                  overwrite: true
+                  retention-days: 30
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: analysis-page
+                  path: ditto-ide-kotlin-web/build/page
+                  if-no-files-found: error
+                  retention-days: 1
+
     page:
+        needs: kotlin
         runs-on: ubuntu-latest
         timeout-minutes: 90
         permissions:
@@ -44,11 +115,17 @@ jobs:
               with:
                   cache-read-only: true
 
+            - uses: actions/download-artifact@v4
+              if: steps.target.outputs.there
+              with:
+                  name: analysis-page
+                  path: build/analysis-page
+
             - name: The page
               if: steps.target.outputs.there
               run: |
-                  ./gradlew :ditto-ide-program:webApp
-                  test -s ditto-ide-program/build/web/browser-k2/k2.wasm
+                  ./gradlew :ditto-ide-program:webApp -Pditto.ide.web.analysis=build/analysis-page
+                  test -s ditto-ide-program/build/web/kotlin/kotlin.wasm
 
             - uses: google-github-actions/auth@v2
               if: steps.target.outputs.there

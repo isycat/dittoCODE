@@ -60,9 +60,13 @@ enum class KotlinSymbolKind { LOCAL, PARAMETER, PROPERTY, FUNCTION, CLASS, INTER
 
 /**
  * A completion's offer: [text] put in place of the typed word ([insert] where it differs, the caret [caretAt] characters
- * into it), its [kind], and a [detail] (a type, a signature or a package).
+ * into it), its [kind], and a [detail] (a type, a signature or a package); [imports], the edits that import it, before the
+ * word, where the file does not see it yet.
  */
-class KotlinOffer(val text: String, val kind: KotlinSymbolKind, val detail: String, val insert: String = text, val caretAt: Int = insert.length)
+class KotlinOffer(
+    val text: String, val kind: KotlinSymbolKind, val detail: String, val insert: String = text, val caretAt: Int = insert.length,
+    val imports: List<KotlinEdit> = emptyList(),
+)
 
 /** A place in a file: its path and an offset in its text. */
 class KotlinLocation(val file: String, val offset: Int)

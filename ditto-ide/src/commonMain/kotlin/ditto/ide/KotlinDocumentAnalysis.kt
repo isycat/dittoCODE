@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import ditto.ide.code.Place
+import ditto.ide.code.Selection
 import ditto.ide.code.kotlin.KotlinAnalyses
 import ditto.ide.code.kotlin.KotlinFollow
 import kotlinx.coroutines.CoroutineScope
@@ -135,7 +136,7 @@ class KotlinDocumentAnalysis internal constructor(
 
     override val linkable: suspend (Place) -> Boolean = queries.linkable
 
-    override val documentation: suspend (Place) -> String? = queries.documentation
+    override val inspect: suspend (Selection, Boolean) -> Inspection? = queries.inspect
 
     override val rename: () -> Unit = {
         introduce.finish()

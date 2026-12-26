@@ -266,6 +266,10 @@ val rustAnalyzer by tasks.registering {
 val composePluginOfBuild by configurations.creating { isTransitive = false }
 dependencies { composePluginOfBuild(libs.kotlin.compose.compiler.built) }
 
+/** Kotlin/Wasm's standard library, which Kotlin in a page is analysed over: for the tests of code that has no Java. */
+val wasmStdlib by configurations.creating { isTransitive = false }
+dependencies { wasmStdlib("org.jetbrains.kotlin:kotlin-stdlib-wasm-js:${libs.versions.embedded.kotlin.get()}@klib") }
+
 tasks.withType<Test>().configureEach {
     // Resolved before the tests run, so they find the sources in the cache rather than download them.
     inputs.files(stdlibSources).withPropertyName("stdlibSources").withNormalizer(ClasspathNormalizer::class.java)
@@ -288,6 +292,9 @@ tasks.withType<Test>().configureEach {
         inputs.files(composePluginOfBuild).withNormalizer(ClasspathNormalizer::class.java)
         val plugin = composePluginOfBuild.elements
         jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dditto.ide.composePlugin=${plugin.get().single().asFile.absolutePath}") }
+        inputs.files(wasmStdlib).withNormalizer(ClasspathNormalizer::class.java)
+        val stdlib = wasmStdlib.elements
+        jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dditto.ide.wasmStdlib=${stdlib.get().single().asFile.absolutePath}") }
     }
     // As the editor runs: AWT without Java2D's Direct3D pipeline.
     systemProperty("sun.java2d.d3d", "false")

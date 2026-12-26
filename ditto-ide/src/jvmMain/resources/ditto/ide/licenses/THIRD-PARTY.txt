@@ -11,6 +11,8 @@ What ditto-ide carries in its own resources has its notice beside it:
                               licence in vscode-themes/Dracula.LICENSE.txt)
   vscode-themes/Ayu-dark.json Ayu Dark, 1.5.0 (ayu-theme/vscode-ayu, MIT, Copyright (c) 2016 Ike Kurghinyan; licence in
                               vscode-themes/Ayu.LICENSE.txt)
+  vscode-themes/Tokyo-Night.json  Tokyo Night, 1.1.2 (tokyo-night/tokyo-night-vscode-theme, MIT, Copyright (c) 2018-present Enkia;
+                              semantic highlighting turned on; licence in vscode-themes/Tokyo-Night.LICENSE.txt)
   schemes/NOTICE.txt          IntelliJ IDEA's colour schemes (Apache 2.0), and what JetBrains' Rust plugin adds to them
                               (schemes/Rust*.xml, MIT; licence in schemes/intellij-rust.LICENSE.txt)
   fonts/SourceCodePro-*.ttf   Source Code Pro 2.042R-u/1.062R-i (adobe-fonts/source-code-pro, SIL Open Font License 1.1,

@@ -1,0 +1,67 @@
+import java.security.MessageDigest
+import java.util.HexFormat
+
+// ditto-ide's Kotlin analysis, as it is, compiled with the Kotlin compiler to WebAssembly (`webImage`), which dittoCODE's page
+// asks in a worker of its own as the native program asks its library: the desktop's colours, fixes and refactorings. CODE-68.
+plugins {
+    kotlin("jvm")
+    id("com.isycat.kotlin-compiler-multiplatform")
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+
+/** Kotlin/Wasm's standard library for JavaScript, which a page's Kotlin is analysed over. */
+val wasmStdlib by configurations.creating { isTransitive = false }
+
+dependencies {
+    // Gradle's Tooling API loads a build's own Gradle as it runs, which only Java can.
+    implementation(project(":ditto-ide")) { exclude("org.gradle") }
+    implementation(libs.editor.module.api)
+    implementation(libs.kotlinx.coroutines.core)
+    compileOnly("org.graalvm.sdk:nativeimage:25.0.4")
+    compileOnly("org.graalvm.sdk:webimage-preview:25.0.4")
+    wasmStdlib("org.jetbrains.kotlin:kotlin-stdlib-wasm-js:${libs.versions.embedded.kotlin.get()}@klib")
+}
+
+tasks.webImage {
+    mainClass = "ditto.ide.web.Page"
+    imageName = "kotlin"
+    inputs.files(wasmStdlib).withPropertyName("wasmStdlib").withPathSensitivity(PathSensitivity.NONE)
+    val klib: FileCollection = wasmStdlib
+    // Page holds the standard library, read as the image is built.
+    arguments.addAll(provider { listOf("-Dstdlib=${klib.singleFile}", "--initialize-at-build-time=ditto.ide.web.Page") })
+}
+
+/** What the page loads, in build/page: browser.js, which starts worker.js and in it the analysis. */
+val page by tasks.registering(Sync::class) {
+    from("src/page")
+    from(tasks.webImage) { rename { it.replace(".js.wasm", ".wasm") } }
+    into(layout.buildDirectory.dir("page"))
+    doLast {
+        // Served compressed, an answer doesn't say how much of the analysis is to come.
+        val worker = destinationDir.resolve("worker.js")
+        worker.writeText(worker.readText().replace("KOTLIN_SIZE", destinationDir.resolve("kotlin.wasm").length().toString()))
+    }
+}
+
+/** Writes build/inputs.txt: a hash of all [page] is made of. The same hash, the same page: page.yml then takes the one made before. */
+abstract class Inputs : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NONE) abstract val files: ConfigurableFileCollection
+    @get:OutputFile abstract val hash: RegularFileProperty
+
+    @TaskAction fun write() {
+        val all = MessageDigest.getInstance("SHA-256")
+        for (file in files.files.filter(File::isFile).sortedBy { it.name }) {
+            all.update(file.name.toByteArray())
+            all.update(MessageDigest.getInstance("SHA-256").digest(file.readBytes()))
+        }
+        hash.get().asFile.writeText(HexFormat.of().formatHex(all.digest()))
+    }
+}
+
+tasks.register<Inputs>("inputs") {
+    files.from(tasks.webImage.map { it.classpath }, wasmStdlib, fileTree("src/page"), "build.gradle.kts")
+    hash = layout.buildDirectory.file("inputs.txt")
+}

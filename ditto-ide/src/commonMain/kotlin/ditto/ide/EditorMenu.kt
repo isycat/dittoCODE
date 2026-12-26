@@ -38,7 +38,7 @@ class CodeCommands(
     val introduceVariable: (() -> Unit)? = null, val extractFunction: (() -> Unit)? = null, val inline: (() -> Unit)? = null,
     val find: ((replace: Boolean) -> Unit)? = null, val findStep: ((forward: Boolean) -> Unit)? = null, val findInFiles: (() -> Unit)? = null,
     val complete: (() -> Unit)? = null, val showIntentions: (() -> Unit)? = null,
-    val goToImplementation: ((Place) -> Unit)? = null, val parameterInfo: (() -> Unit)? = null, val goToSymbol: (() -> Unit)? = null,
+    val goToImplementation: ((Place) -> Unit)? = null, val parameterInfo: (() -> Unit)? = null, val inspect: (() -> Unit)? = null, val goToSymbol: (() -> Unit)? = null,
     val fileStructure: (() -> Unit)? = null, val expandMacro: ((Place) -> Unit)? = null,
     /** Whether the find bar shows, which find next and previous step through. */
     val findShown: () -> Boolean = { false },
@@ -50,6 +50,8 @@ class CodeCommands(
     val intentionsOffered: () -> List<String>? = { null },
     /** What Parameter Info shows now; null while it is closed. */
     val parameterInfoShown: () -> ParameterInfo? = { null },
+    /** What Inspect shows now; null while it is closed. */
+    val inspectionShown: () -> Inspection? = { null },
     /** The macro expansion shown now; null while none is. */
     val macroExpansionShown: () -> MacroExpansion? = { null },
     /** The light bulb shown on the caret's line, where there is one. */
@@ -153,7 +155,8 @@ class EditorMenuState(
         val introduce = here.introduceVariable
         val extract = here.extractFunction
         val inline = here.inline
-        if (definition != null || implementation != null || usages != null || here.expandMacro != null || rename != null || introduce != null || extract != null || inline != null) add(MenuLine)
+        if (definition != null || implementation != null || usages != null || here.inspect != null || here.expandMacro != null || rename != null || introduce != null || extract != null || inline != null) add(MenuLine)
+        here.inspect?.let { inspect -> add(MenuItem("Inspect".loc, keys = keysOf(CodeEditor.INSPECT)) { inspect() }) }
         if (definition != null) add(MenuItem("Go to definition".loc, keys = keysOf("go-to-definition")) { definition(open.place) })
         if (implementation != null) add(MenuItem("Go to implementation".loc, keys = keysOf("go-to-implementation")) { implementation(open.place) })
         if (usages != null) add(MenuItem("Find usages".loc, keys = keysOf("find-usages")) { usages(open.place) })

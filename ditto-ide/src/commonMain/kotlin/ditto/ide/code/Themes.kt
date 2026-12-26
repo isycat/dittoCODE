@@ -61,6 +61,7 @@ object Themes {
                 // What a Ctrl+click goes from, while Ctrl is held over it: in the accent's blue, underlined, as JetBrains shows it.
                 ditto.ide.code.languages.Links.CTRL_CLICKABLE.name to TokenStyle(Color(0xFF8AB4FF), effect = TextEffect.UNDERLINE, effectColor = Color(0xFF8AB4FF)),
                 DefaultKeys.BAD_CHARACTER.name to TokenStyle(effect = TextEffect.WAVE, effectColor = Color(0xFFEF5B5B)),
+                ditto.ide.code.kotlin.unusedImport.name to TokenStyle(Color(0xFF7D8494)),
                 // Slang's own kinds, by name, as a theme names any language's.
                 "SLANG_BUILTIN_TYPE" to type,
                 "SLANG_PREPROCESSOR" to TokenStyle(Color(0xFFE88AC0)),

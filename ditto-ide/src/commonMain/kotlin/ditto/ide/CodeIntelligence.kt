@@ -118,10 +118,13 @@ private suspend fun <T> asked(ask: suspend () -> T): T? = try {
     null
 }
 
-private suspend fun CodeIntelligence.describeAt(text: String, offset: Int): String? {
+/** What the name at the start of [at] in [editor] is, as [DocumentAnalysis.inspect] says it. */
+private suspend fun CodeIntelligence.inspectIn(editor: CodeEditor, at: Selection): Inspection? {
+    val text = editor.text
+    val offset = editor.buffer.offsetOf(at.start)
     val compiler = this as? AsyncAssistance
-    if (compiler != null && compiler.answers) return asked { compiler.describe(text, offset) }
-    return runCatching { documentation(text, offset) }.getOrNull()
+    if (compiler != null && compiler.answers) return asked { compiler.describe(text, offset) }?.let { Inspection(documentation = it) }
+    return runCatching { documentation(text, offset) }.getOrNull()?.let { Inspection(declaration = it) }
 }
 
 private suspend fun CodeIntelligence.checkText(text: String): List<CodeMark> = try {
@@ -150,6 +153,7 @@ class CodeAssistantCompletion(
         val caret: Place,
         val chosen: Int = 0,
         val asked: Boolean = false,
+        val moved: Boolean = false,
     )
 
     var open by mutableStateOf<Open?>(null)
@@ -211,9 +215,10 @@ class CodeAssistantCompletion(
             open = null
             return
         }
-        val chosen = open?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }
-            ?.takeIf { it >= 0 } ?: 0
-        open = Open(offers, starts, editor.revision, caret, chosen, asked)
+        // The offer a person moved to stays chosen where it is still offered; else the best is.
+        val moved = open?.takeIf { it.moved }?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }
+            ?.takeIf { it >= 0 }
+        open = Open(offers, starts, editor.revision, caret, moved ?: 0, asked, moved != null)
     }
 
     fun close() {
@@ -275,7 +280,7 @@ class CodeAssistantCompletion(
                 else -> -1
             }
             if (nextChosen >= 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked)
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked, moved = true)
                 return true
             }
             when (event.key) {
@@ -424,9 +429,7 @@ fun EmbeddedCodeView(
             completion?.typed(typed)
         },
         onGoTo = onGoTo,
-        documentation = intelligence?.let { intel ->
-            { place -> intel.describeAt(editor.text, editor.buffer.offsetOf(place)) }
-        },
+        inspect = intelligence?.let { intel -> { at, _ -> intel.inspectIn(editor, at) } },
         onContextMenu = onContextMenu,
         overlay = { layout ->
             completion?.Popup(layout)
@@ -479,9 +482,7 @@ class CodeIntelligenceAnalysis(
 
     override val offered: List<String>? get() = completion.open?.offers?.map { it.text }
 
-    override val documentation: suspend (Place) -> String? = { place ->
-        intelligence.describeAt(editor.text, editor.buffer.offsetOf(place))
-    }
+    override val inspect: suspend (Selection, Boolean) -> Inspection? = { at, _ -> intelligence.inspectIn(editor, at) }
 
     override fun onBlur() = completion.close()
 }

@@ -614,6 +614,12 @@ class KotlinAnalysis(
          */
         val operatorUses = HashMap<PsiElement, MutableList<FirBasedSymbol<*>>>()
 
+        /** Every function and property the code uses, by its name or by a convention, the compiler's own calls of them among them. */
+        internal val called = HashSet<org.jetbrains.kotlin.name.CallableId>()
+
+        /** The imports nothing in the file uses, in their order. */
+        internal val unusedImports: List<org.jetbrains.kotlin.psi.KtImportDirective> by lazy { KotlinUnusedImports.of(this) }
+
         /** Qualifier names that stand for their class's companion object (`Counter.make()`'s `Counter`). */
         val companionQualifiers = HashSet<PsiElement>()
 
@@ -1132,6 +1138,7 @@ class KotlinAnalysis(
                 val source = element.source as? KtPsiSourceElement
                 val real = source != null && source.kind == KtRealSourceElementKind
                 if (element is FirImplicitInvokeCall) invokes += element.calleeReference
+                if (element is FirResolvedNamedReference) (element.resolvedSymbol as? org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol<*>)?.callableId?.let { if (!it.isLocal) resolved.called += it }
                 if (element is org.jetbrains.kotlin.fir.declarations.FirDeclaration && source != null &&
                     (real || source.kind == KtFakeSourceElementKind.PropertyFromParameter || element is org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction)) {
                     resolved.declarations.getOrPut(source.psi) { ArrayList(2) } += element.symbol

@@ -13,6 +13,7 @@ import ditto.ide.code.CodeMark
 import ditto.ide.code.CodeStripe
 import ditto.ide.code.CodeVision
 import ditto.ide.code.Place
+import ditto.ide.code.Selection
 
 /**
  * What a code document's panel marks in its text, from the last analysis or check: problems, the parameters' names before
@@ -80,8 +81,11 @@ interface DocumentAnalysis {
     /** Follows the link at a place (Ctrl+click), where the language's links are not declarations to go to. */
     val followLink: ((Place) -> Unit)? get() = null
 
-    /** The documentation of what is at a place, as hover shows it. */
-    val documentation: (suspend (Place) -> String?)? get() = null
+    /**
+     * What is at a place or selected: its type, declaration and documentation. For the pointer resting there, of a name, if it
+     * is known by now; asked for by the person (Inspect), of any code that has a type, once it is known.
+     */
+    val inspect: (suspend (at: Selection, asked: Boolean) -> Inspection?)? get() = null
 
     val rename: (() -> Unit)? get() = null
     val introduceVariable: (() -> Unit)? get() = null

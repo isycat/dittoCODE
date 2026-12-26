@@ -26,7 +26,8 @@ class JvmKotlinAnalyses : KotlinAnalyses {
 
     override suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int) = KotlinColouring.hasDefinition(document, Path.of(file), text, offset)
 
-    override suspend fun documentation(document: Long, text: String, offset: Int) = KotlinColouring.documentation(document, text, offset)
+    override suspend fun inspect(document: Long, file: String, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.inspect(document, Path.of(file), text, start, end, asked, sourceDirectory?.let(Path::of), open.paths())
 
     override suspend fun occurrences(document: Long, text: String, offset: Int) = KotlinColouring.occurrences(document, text, offset)
 

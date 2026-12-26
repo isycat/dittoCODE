@@ -51,7 +51,8 @@ class KotlinAnalysesCodecTest {
 
         override suspend fun hasDefinition(document: Long, file: String, text: String, offset: Int) = offset == 3
 
-        override suspend fun documentation(document: Long, text: String, offset: Int) = if (offset == 0) null else "<b>$text</b>"
+        override suspend fun inspect(document: Long, file: String, text: String, start: Int, end: Int, asked: Boolean, sourceDirectory: String?, open: List<OpenText>) =
+            if (start == 0) null else ditto.ide.Inspection(type = "$text $document $file $start $end $asked", documentation = "<b>")
 
         override suspend fun occurrences(document: Long, text: String, offset: Int) =
             if (offset < 0) null else listOf(KotlinOccurrence(1, 4, false), KotlinOccurrence(9, 12, true))
@@ -69,7 +70,7 @@ class KotlinAnalysesCodecTest {
             ditto.ide.ParameterInfo(listOf(ditto.ide.ParameterInfo.Signature("a: Int, b: String = \"\"", listOf(0..5, 8..21), 1), ditto.ide.ParameterInfo.Signature("", emptyList(), -1)), chosen = 1)
 
         override suspend fun complete(file: String, text: String, wordStart: Int, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
-            listOf(KotlinOffer("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7), KotlinOffer("val", KotlinSymbolKind.KEYWORD, ""))
+            listOf(KotlinOffer("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7, listOf(KotlinEdit(1, 2, "import a.b"))), KotlinOffer("val", KotlinSymbolKind.KEYWORD, ""))
 
         override suspend fun intentions(document: Long, text: String, offset: Int, file: String?, sourceDirectory: String?, open: List<OpenText>) =
             if (file == null) null else listOf(
@@ -157,8 +158,8 @@ class KotlinAnalysesCodecTest {
         assertEquals("/p/B.kt" to 12, client.definition(2, "/p/A.kt", "", 10, null, emptyList())?.let { it.file to it.offset })
         assertNull(client.definition(2, "/p/A.kt", "", -1, null, emptyList()))
         assertEquals(listOf(true, false), listOf(client.hasDefinition(1, "/p/A.kt", "", 3), client.hasDefinition(1, "/p/A.kt", "", 4)))
-        assertEquals("<b>x</b>", client.documentation(1, "x", 1))
-        assertNull(client.documentation(1, "x", 0))
+        assertEquals(ditto.ide.Inspection(type = "x 1 /p/A.kt 1 3 true", documentation = "<b>"), client.inspect(1, "/p/A.kt", "x", 1, 3, true, null, emptyList()))
+        assertNull(client.inspect(1, "/p/A.kt", "x", 0, 0, false, null, emptyList()))
         assertEquals(listOf(Triple(1, 4, false), Triple(9, 12, true)), client.occurrences(1, "", 0)?.map { Triple(it.start, it.end, it.write) })
         assertNull(client.occurrences(1, "", -1))
         assertEquals(listOf(Triple(0, 6, 3)), client.usageCounts("/p/A.kt", "", null, emptyList(), null, false)?.map { Triple(it.start, it.name, it.count) })
@@ -173,8 +174,8 @@ class KotlinAnalysesCodecTest {
         assertEquals(1, info.chosen)
         assertEquals(listOf(Triple("a: Int, b: String = \"\"", listOf(0..5, 8..21), 1), Triple("", emptyList<IntRange>(), -1)), info.signatures.map { Triple(it.text, it.parameters, it.active) })
         assertEquals(
-            listOf(listOf<Any>("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7), listOf<Any>("val", KotlinSymbolKind.KEYWORD, "", "val", 3)),
-            client.complete("/p/A.kt", "", 0, 0, null, emptyList()).map { listOf(it.text, it.kind, it.detail, it.insert, it.caretAt) },
+            listOf(listOf<Any>("listOf", KotlinSymbolKind.FUNCTION, "(vararg T)", "listOf()", 7, listOf(Triple(1, 2, "import a.b"))), listOf<Any>("val", KotlinSymbolKind.KEYWORD, "", "val", 3, emptyList<Any>())),
+            client.complete("/p/A.kt", "", 0, 0, null, emptyList()).map { listOf(it.text, it.kind, it.detail, it.insert, it.caretAt, it.imports.map { edit -> Triple(edit.start, edit.end, edit.text) }) },
         )
         assertNull(client.intentions(1, "", 0, null, null, emptyList()))
         fun KotlinAction.shown(): List<Any?> = listOf(id, text, kind, choice?.title, choice?.actions?.map { it.shown() })

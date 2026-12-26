@@ -1321,6 +1321,8 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val scope = rememberCoroutineScope()
         // Its language's analysis, where it has one here.
         val analysis = remember(document, editor.language) { LanguageModule.analysisOf(document, documents, scope, marks) }
+        val inspecting = remember(analysis) { analysis?.inspect?.let { inspect -> InspectState(editor, scope) { at -> inspect(at, true) } } }
+        val inspects = { event: androidx.compose.ui.input.key.KeyEvent -> chordOf(event)?.let { documents.host.keys?.runsCode(CodeEditor.INSPECT, it) } == true }
         // They move with the text as it is edited, until the next analysis gives them again: those near each edit one
         // by one, those after it together, so a key costs the same however many there are.
         if (analysis != null) DisposableEffect(editor) {
@@ -1363,6 +1365,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                 goToDefinition = analysis?.goToDefinition, rename = analysis?.rename,
                 findUsages = analysis?.findUsages?.let { f -> { place -> f(place, false) } },
                 goToImplementation = analysis?.goToImplementation, parameterInfo = analysis?.parameterInfo,
+                inspect = inspecting?.let { it::show }, inspectionShown = { inspecting?.shown?.inspection },
                 introduceVariable = analysis?.introduceVariable, extractFunction = analysis?.extractFunction, inline = analysis?.inline,
                 find = if (searchable) find::open else null, findStep = if (searchable) find::step else null,
                 findInFiles = { documents.projectFind.open(editor.primary.takeIf { !it.empty }?.let(editor::selected)) },
@@ -1392,10 +1395,10 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
                     editor, CodeThemes.current, Modifier.fillMaxSize(), topRoom = LocalSwitchRoom.current, marks = shown, hints = marks.hints, stripes = marks.stripes,
                     visions = marks.visions, onVision = { vision -> analysis?.findUsages?.invoke(vision.target, true) },
                     bulb = analysis?.bulb, onBulb = { analysis?.onBulb() }, onBlur = { analysis?.onBlur() }, focusRequester = focus, takeKeys = takeKeys,
-                    onKey = { event -> analysis?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
+                    onKey = { event -> inspecting?.key(event, inspects) == true || analysis?.key(event) == true || find.escapeKey(event) || onKey(event) || find.editorKey(event) || documents.projectFind.editorKey(event, editor) },
                     onTyped = { typed -> analysis?.typed(typed) },
                     onGoTo = analysis?.let { a -> (a.goToDefinition ?: a.followLink)?.let { go -> { place -> a.closeCompletion(); go(place) } } },
-                    documentation = analysis?.documentation,
+                    inspect = analysis?.inspect, inspecting = inspecting,
                     linkable = analysis?.linkable,
                     linkAt = analysis?.linkAt,
                     onContextMenu = spellMenu::request,

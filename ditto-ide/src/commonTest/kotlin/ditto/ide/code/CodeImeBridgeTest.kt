@@ -61,6 +61,26 @@ class CodeImeBridgeTest {
     }
 
     @Test
+    fun aCaretToldLateDoesNotMoveTheEditorsBackWhileTyping() {
+        val editor = CodeEditor("", KotlinLanguage)
+        val bridge = CodeImeBridge(editor) {}
+        var settled = editor.revision
+        bridge.isTextSettled = { editor.revision == settled }
+        for (letter in "val") {
+            bridge.applyCommands(listOf(CommitTextCommand(letter.toString(), 1)))
+            // The browser's caret, from before the letter.
+            bridge.textFieldValue()
+            bridge.applyCommands(listOf(SetSelectionCommand(0, 0)))
+        }
+        assertEquals("val", editor.text)
+        assertEquals(Place(0, 3), editor.primary.caret)
+        // Once the browser has the text, its caret is one a person moved.
+        settled = editor.revision
+        bridge.applyCommands(listOf(SetSelectionCommand(1, 1)))
+        assertEquals(Place(0, 1), editor.primary.caret)
+    }
+
+    @Test
     fun singleCharacterCommitPreservesAutoPairingAndStepOver() {
         val editor = CodeEditor("foo", KotlinLanguage)
         editor.selectOne(Place(0, 3))

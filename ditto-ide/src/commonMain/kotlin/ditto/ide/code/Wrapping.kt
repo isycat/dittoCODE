@@ -109,19 +109,16 @@ interface Rows : RowMoves {
         return if (end == length) end else max(segmentStart(line, segment), end - 1)
     }
 
-    /** Home: first non-space character, then column 0; on a continuation row, the row start. */
+    /** Home: first non-space character, then column 0; on a continuation row, the row start, where it stays. */
     override fun home(buffer: TextBuffer, place: Place): Place {
         val segment = segmentOf(place)
-        val start = segmentStart(place.line, segment)
+        if (segment > 0) return Place(place.line, segmentStart(place.line, segment))
         val code = buffer.line(place.line).takeWhile { it == ' ' || it == '\t' }.length
-        return Place(place.line, if (segment > 0 && place.column != start) start else if (place.column == code) 0 else code)
+        return Place(place.line, if (place.column == code) 0 else code)
     }
 
-    /** End: row end, then line end. */
-    override fun end(buffer: TextBuffer, place: Place): Place {
-        val rowEnd = lastInRow(buffer, place.line, segmentOf(place))
-        return Place(place.line, if (place.column != rowEnd) rowEnd else buffer.lineLength(place.line))
-    }
+    /** End: the row's end, where it stays; never on to the next row. */
+    override fun end(buffer: TextBuffer, place: Place): Place = Place(place.line, lastInRow(buffer, place.line, segmentOf(place)))
 }
 
 /** Every line a row of its own, as without word wrap. */
