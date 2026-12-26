@@ -280,6 +280,8 @@ val packageIde by tasks.registering(Exec::class) {
             "--type", "app-image",
             "--name", "ditto-ide",
             *ditto.gradle.Packaging.macIdentity("com.isycat.dittocode").toTypedArray(),
+            // What macOS' menu bar and Dock name it by.
+            *(if (mac) arrayOf("--mac-package-name", "dittoCODE") else emptyArray()),
             // What Windows' taskbar and the file's properties name it by (its version information's description).
             "--description", "dittoCODE",
             "--vendor", "isycat",

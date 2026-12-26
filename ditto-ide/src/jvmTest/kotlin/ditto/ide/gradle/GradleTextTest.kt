@@ -317,4 +317,22 @@ class GradleTextTest {
             GradleBuilds.runs = GradleTooling
         }
     }
+
+    /** As the system's own temporary directory is on a Mac. */
+    @Test
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS, disabledReason = "links take rights of their own there")
+    fun aBuildOpenedThroughALinkIsKnownByIt() {
+        shop("package shop.app\n\nval price = shop.Price(1)\n")
+        val link = java.nio.file.Files.createSymbolicLink(root.resolve("link"), java.nio.file.Files.createDirectory(root.resolve("real")))
+        listOf("settings.gradle.kts", "core", "app").forEach { java.nio.file.Files.move(root.resolve(it), root.resolve("real").resolve(it)) }
+        try {
+            val file = link.resolve("app/src/main/kotlin/shop/app/App.kt")
+            GradleBuilds.buildOf(file)
+            assertTrue(GradleBuilds.awaitIdle(30_000))
+            assertEquals(listOf(":core:commonMain", ":core:jvmMain"), GradleBuilds.sourceSetOf(file)?.sees)
+            assertTrue(GradleBuilds.isCodeRoot(link.resolve("app/src/main/kotlin")))
+        } finally {
+            GradleBuilds.forget()
+        }
+    }
 }

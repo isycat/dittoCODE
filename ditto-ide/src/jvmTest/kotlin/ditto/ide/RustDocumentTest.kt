@@ -444,7 +444,8 @@ class RustDocumentTest {
                 structure.rows.map { "${it.node.name}${it.node.detail.orEmpty()}: ${it.depth}" },
             )
             scene.save(scene.render(), java.nio.file.Path.of("build/file-structure/rust.png"))
-            ditto.ide.code.onUi { structure.filter("mai") }
+            repeat(5) { scene.render().close() }
+            scene.type("mai")
             scene.key(java.awt.event.KeyEvent.VK_ENTER)
             scene.renderUntil("at main") { document.editor.primary.caret == Place(10, 3) }
         }
