@@ -6,6 +6,9 @@ import toolkit.files.FilePath
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
 import com.isycat.editormodule.extension.DocumentContext
 import com.isycat.editormodule.extension.EditorDocument
 import com.isycat.editormodule.extension.TextDocument
@@ -15,6 +18,8 @@ import ditto.ide.CodeDocuments
 import ditto.ide.CodeHost
 import ditto.ide.CodeLog
 import ditto.ide.ProjectFindState
+import ditto.ide.code.CodeEditor
+import toolkit.appshell.keys.chordOf
 import toolkit.ui.model.UndoStack
 import kotlin.concurrent.Volatile
 
@@ -238,7 +243,7 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
         else ditto.ide.code.Place(start.line + lines, replacement.length - replacement.lastIndexOf('\n') - 1)
         val typed = editor.change(
             ditto.ide.code.EditKind.TYPING,
-            listOf(ditto.ide.code.CodeEditor.Replacement(buffer.placeOf(from), buffer.placeOf(to), replacement)),
+            listOf(CodeEditor.Replacement(buffer.placeOf(from), buffer.placeOf(to), replacement)),
             listOf(ditto.ide.code.Selection(after, after)),
         )
         if (typed) editor.reveal(centre = true)
@@ -248,7 +253,16 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
     /** The tab's keys, as every host of the code editors has them ([ditto.ide.IdeKeys.actionsOf]), heard while its text has the keyboard. */
     override val keyActions: List<toolkit.appshell.keys.KeyAction> get() =
         // Quick search lists the menu's entries and these alike, so what the menu has is not here again. Its key reaches the text all the same.
-        if (IdeCode.findInMenu) document.keyActions.filter { it.id != ditto.ide.code.CodeEditor.FIND_IN_FILES } else document.keyActions
+        if (IdeCode.findInMenu) document.keyActions.filter { it.id != CodeEditor.FIND_IN_FILES } else document.keyActions
+
+    /** Find in files, of the whole project, from wherever the keyboard is beside its text: its table, its preview, the files. */
+    override fun keyLeft(event: KeyEvent): Boolean {
+        val chord = chordOf(event)?.takeIf { event.type == KeyEventType.KeyDown } ?: return false
+        if (code.documents.host.keys?.runsCode(CodeEditor.FIND_IN_FILES, chord) != true) return false
+        val find = document.commands.findInFiles ?: return false
+        find()
+        return true
+    }
 
     /** A document with a file writes it itself, as Save and closing its tab ask; whether its file then holds it all. */
     override suspend fun saveAndWait(): com.isycat.editormodule.extension.SaveOutcome = try {

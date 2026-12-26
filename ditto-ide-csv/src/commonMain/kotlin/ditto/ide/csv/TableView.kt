@@ -544,8 +544,8 @@ private fun tableKey(state: TableState, event: KeyEvent, page: Int, work: Corout
     val last = Cell(maxOf(0, state.rowCount - 1), maxOf(0, state.columns - 1))
     fun move(to: Cell) = state.select(to, extend = shift)
     when {
-        control && event.key == Key.F -> state.showFind(true)
-        control && event.key == Key.R -> state.showFind(true, replace = true)
+        control && event.key == Key.F && !shift -> state.showFind(true)
+        control && event.key == Key.R && !shift -> state.showFind(true, replace = true)
         control && event.key == Key.Z && !shift -> state.editor.undo.undo()
         control && (event.key == Key.Y || (event.key == Key.Z && shift)) -> state.editor.undo.redo()
         control && event.key == Key.C -> state.editor.clipboard.text = state.copied()
