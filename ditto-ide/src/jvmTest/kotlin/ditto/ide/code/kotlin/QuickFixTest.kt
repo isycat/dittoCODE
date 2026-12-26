@@ -340,6 +340,40 @@ class AddImportTest {
         assertEquals(emptyList(), offers("package app\n\nfun f(x: Int) = x.§shout()\n", listOf(own)).second.map { it.text })
     }
 
+    @Test fun infixFunctionsOperatorsAndConventionsAreOffered() {
+        val own = KotlinAnalysis.Source("Ops.kt", """
+            package ops
+            class Host
+            infix fun Host.shout(o: Int): Int = o
+            fun Host.shine() {}
+            operator fun Host.plus(o: Host) = o
+            operator fun Host.plusAssign(o: Int) {}
+            operator fun Host.inc() = this
+            operator fun Host.unaryMinus() = 1
+            operator fun Host.contains(o: Int) = true
+            operator fun Host.get(o: Int) = 1
+            operator fun Host.component1() = 1
+            operator fun Host.component2() = 1
+            operator fun Host.iterator() = listOf(1).iterator()
+            operator fun Host.getValue(t: Any?, p: Any?) = 1
+            operator fun Host.setValue(t: Any?, p: Any?, v: Int) {}
+            object Tools { fun Host.sharpen() {} }
+        """.trimIndent())
+        fun names(code: String) = offers("fun f(h: ops.Host) {\n    $code\n}\n", listOf(own)).second.flatMap { it.choose?.actions ?: listOf(it) }.map { it.text.removePrefix("Import ") }
+        for ((code, names) in listOf(
+            "h sh§out 1" to "'ops.shout'", "h §+ h" to "'ops.plus'", "-§h" to "'ops.unaryMinus'", "1 i§n h" to "'ops.contains'", "h§[1]" to "'ops.get'",
+            "var i = h; i+§+" to "'ops.inc'", "val (a, b) = h§" to "'ops.component1', 'ops.component2'", "listOf(h).map { (§a, b) -> a }" to "'ops.component1', 'ops.component2'",
+            "for (i in h§) {}" to "'ops.iterator'", "val d b§y h" to "'ops.getValue'", "var d b§y h" to "'ops.getValue', 'ops.setValue'",
+            "h.run { sh§ine() }" to "'ops.shine'", "h::sh§ine" to "'ops.shine'", "h.shar§pen()" to "'ops.Tools.sharpen'", "5.sec§onds" to "'kotlin.time.Duration.Companion.seconds'",
+        )) assertEquals(listOf(names), names(code), code)
+        assertEquals("'ops.plusAssign'", names("h +§= 1").first())
+        // Not for code that sees one, nor for what is in the loop.
+        assertEquals(emptyList(), names("1 §+ 1"))
+        assertEquals(emptyList(), names("for (i in h) { println(§i) }"))
+        val made = applied("fun f(h: ops.Host) {\n    var d b§y h\n}\n", listOf(own), "Import 'ops.getValue', 'ops.setValue'")
+        assertEquals("import ops.getValue\nimport ops.setValue\n\nfun f(h: ops.Host) {\n    var d by h\n}\n", made)
+    }
+
     @Test fun functionsAreNotOfferedAsTypes() {
         assertEquals(emptyList(), offers("package app\n\nfun f(x: §sqrt) {}\n", emptyList()).second.map { it.text })
     }
@@ -379,6 +413,7 @@ class AddImportTest {
         assertEquals(listOf("Import 'kotlin.math.sqrt'") to "import kotlin.math.sqrt\n\nfun f() = sqrt(2.0)", inPage("fun f() = §sqrt(2.0)", "Import"))
         assertEquals(listOf("Import 'kotlin.math.absoluteValue'") to "import kotlin.math.absoluteValue\n\nfun f(x: Int) = x.absoluteValue", inPage("fun f(x: Int) = x.absolute§Value", "Import"))
         assertEquals(listOf("Import 'kotlin.random.Random'") to "import kotlin.random.Random\n\nfun f() = Random.nextInt()", inPage("fun f() = §Random.nextInt()", "Import"))
+        assertEquals(listOf("Import 'kotlin.time.Duration.Companion.seconds'") to "import kotlin.time.Duration.Companion.seconds\n\nfun f() = 5.seconds", inPage("fun f() = 5.sec§onds", "Import"))
         assertEquals(emptyList<String>() to null, inPage("fun f(x: §LocalDate) {}", "Import"))
     }
 

@@ -29,11 +29,12 @@ class KotlinCompletionsTest {
     """.trimIndent() + "\n"
 
     /** The offers at the end of [before], in a file of the module with [declared], completed as the editor asks. */
-    private fun offers(before: String, after: String = "\n}\n"): List<KotlinOffer> = runBlocking {
+    private fun offers(before: String, after: String = "\n}\n", more: String? = null, head: String = ""): List<KotlinOffer> = runBlocking {
         val sources = Files.createTempDirectory("ditto-completion")
         try {
             sources.resolve("Bag.kt").toFile().writeText(declared)
-            val text = "package game\n\nfun use(bag: Bag, budget: Int) {\n    val bagged = 2\n    $before$after"
+            more?.let { sources.resolve("More.kt").toFile().writeText(it) }
+            val text = "package game\n\n$head\n\nfun use(bag: Bag, budget: Int) {\n    val bagged = 2\n    $before$after"
             val file = sources.resolve("Use.kt")
             file.toFile().writeText(text)
             val offset = text.lastIndexOf(before) + before.length
@@ -119,11 +120,7 @@ class KotlinCompletionsTest {
 
     @Test
     fun afterANameNotImportedItsMembersAreOfferedWithItsImport() {
-        val until = System.nanoTime() + 60_000_000_000
-        while (offers("sqr").none { it.text == "sqrt" }) {
-            check(System.nanoTime() < until) { "the libraries were not read" }
-            Thread.sleep(50)
-        }
+        librariesRead()
         fun List<KotlinOffer>.imports(name: String) = filter { it.text == name }.map { offer -> offer.imports.joinToString { it.text.trim() } }
         assertEquals(listOf("import kotlin.time.Clock"), offers("Clock.Syste").imports("System"), "a nested object")
         // Each class of the name has its own, Kotlin's before Java's; as soon as the dot is typed.
@@ -145,6 +142,71 @@ class KotlinCompletionsTest {
         assertTrue(offers("Shelf.").all { it.imports.isEmpty() })
         assertEquals(emptyList(), offers("nothingOfTheSort.").texts())
         assertEquals(emptyList(), offers("kotlin.").filter { it.imports.isNotEmpty() }.texts())
+    }
+
+    /** Waits for the libraries' names, which the first ask has read. */
+    private fun librariesRead() {
+        val until = System.nanoTime() + 60_000_000_000
+        while (offers("sqr").none { it.text == "sqrt" }) {
+            check(System.nanoTime() < until) { "the libraries were not read" }
+            Thread.sleep(50)
+        }
+    }
+
+    /** What else a project declares: extensions of each kind. */
+    private val extensions = """
+        package tools
+
+        infix fun game.Bag.holds(item: String): Boolean = item in items
+        infix fun <T> T.shouldBe(other: T) {}
+        fun game.Bag.shake() {}
+        val game.Bag.shape: Int get() = 1
+        val <T> List<T>.shortest: T get() = first()
+        fun <T : Comparable<T>> T.shrink(): T = this
+        fun (() -> Unit).shTwice() {}
+        object Shop { fun game.Bag.shop() {} }
+    """.trimIndent() + "\n"
+
+    private fun named(before: String, name: String, after: String = "\n}\n") = offers(before, after, extensions).filter { it.text == name }.map { offer -> offer.insert to offer.imports.joinToString { it.text.trim() } }
+
+    @Test
+    fun afterAValueAndASpaceInfixFunctions() {
+        librariesRead()
+        assertEquals(listOf("holds " to "import tools.holds"), named("bag hol", "holds"))
+        assertEquals(listOf("holds" to "import tools.holds"), named("bag hol", "holds", " \"a\"\n}\n"), "a space that is there is kept")
+        assertEquals(setOf("until " to ""), named("budget unt", "until").toSet())
+        assertEquals(setOf("until " to ""), named("1 unt", "until").toSet())
+        assertEquals(listOf("shouldBe " to "import tools.shouldBe"), named("bag.count() sho", "shouldBe"))
+        // Only infix ones, and only for the value's type; the keywords that follow a value.
+        val all = offers("bag sh", more = extensions)
+        assertEquals(listOf("shouldBe"), all.texts())
+        assertEquals(emptyList(), named("budget hol", "holds"))
+        assertEquals(listOf("is", "in"), offers("bag i").texts().filter { it.length == 2 }.sortedDescending())
+        assertTrue("else" in offers("if (budget > 1) 2 el").texts())
+        // A word that is no value is followed by any name.
+        assertTrue("class" in offers("data cla").texts())
+    }
+
+    @Test
+    fun extensionsOfEachKindWithTheirImports() {
+        librariesRead()
+        assertEquals(listOf("shake()" to "import tools.shake"), named("bag.sha", "shake"))
+        assertEquals(listOf("shape" to "import tools.shape"), named("bag.sha", "shape"))
+        assertEquals(listOf("shortest" to "import tools.shortest"), named("bag.items.sho", "shortest"))
+        assertEquals(listOf("shTwice()" to "import tools.shTwice"), named("{ }.shT", "shTwice"))
+        // One of what can be compared, not of a bag.
+        assertEquals(listOf("shrink()" to "import tools.shrink"), named("budget.shr", "shrink"))
+        assertEquals(emptyList(), named("bag.shr", "shrink"))
+        // An object's: the project's, a library's companion's, and once imported.
+        assertEquals(listOf("shop()" to "import tools.Shop.shop"), named("bag.sho", "shop"))
+        assertEquals(listOf("seconds" to "import kotlin.time.Duration.Companion.seconds"), named("5.sec", "seconds"))
+        assertEquals(listOf("seconds" to ""), offers("5.sec", head = "import kotlin.time.Duration.Companion.seconds").map { it.insert to it.imports.joinToString() })
+        // Of what is `this`: a lambda's receiver, an extension's own.
+        assertEquals(listOf("shake()" to "import tools.shake"), named("bag.apply {\n        sha", "shake", "\n    }\n}\n"))
+        assertEquals(listOf("shake()" to "import tools.shake"), named("}\nfun Bag.own() {\n    sha", "shake"))
+        assertEquals(listOf("items" to ""), named("}\nfun Bag.own() {\n    ite", "items"), "its members too")
+        // What a receiver around declares for others.
+        assertEquals(listOf("wrapped()" to ""), named("}\nclass Paper { fun Bag.wrapped() {} }\nfun Paper.wrap(bag: Bag) {\n    bag.wra", "wrapped"))
     }
 
     @Test
