@@ -631,7 +631,7 @@ object KotlinCompletions {
         val parameters = symbol.fir.valueParameters
         // A JDK method's names are its source's; another Java method's are its class file's (`p0`).
         val names = resolved.parameterNames(symbol)
-        val signature = parameters.withIndex().joinToString(", ", "(", ")") { (i, p) -> "${names?.getOrNull(i) ?: p.name}: ${render(p.returnTypeRef)}" } + ": " + render(symbol.fir.returnTypeRef)
+        val signature = parameters.withIndex().joinToString(", ", "(", ")") { (i, p) -> "${names?.getOrNull(i) ?: p.name}: ${render(p.returnTypeRef)}" } + render(symbol.fir.returnTypeRef).let { if (it.isEmpty()) "" else ": $it" }
         val lambdaOnly = parameters.size == 1 && (parameters[0].returnTypeRef as? FirResolvedTypeRef)?.coneType?.let(::isFunctionType) == true
         return when {
             lambdaOnly -> KotlinOffer(name, KotlinSymbolKind.FUNCTION, signature, "$name {  }", name.length + 3)

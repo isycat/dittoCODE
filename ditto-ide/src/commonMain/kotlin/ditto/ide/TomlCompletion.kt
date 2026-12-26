@@ -46,7 +46,7 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
     class Found(val from: Int, val offers: List<TomlSchema.Offer>, val letter: String, val tint: Color)
 
     /** Completion open at the caret: the offers that match, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<TomlSchema.Offer>, val letter: String, val tint: Color, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0)
+    class Open(val offers: List<TomlSchema.Offer>, val letter: String, val tint: Color, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val moved: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -82,8 +82,9 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
         val (found, typed) = read ?: return close()
         val offers = found.offers.filter { ditto.ide.code.completionMatches(it.label, typed) && it.insert != typed }
         if (offers.isEmpty()) return close()
-        val chosen = open?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 } ?: 0
-        open = Open(offers, found.letter, found.tint, buffer.placeOf(found.from), ask.revision, ask.caret, chosen)
+        // The offer a person moved to stays chosen where it is still offered; else the best is.
+        val moved = open?.takeIf { it.moved }?.let { old -> offers.indexOfFirst { it.label == old.offers.getOrNull(old.chosen)?.label } }?.takeIf { it >= 0 }
+        open = Open(offers, found.letter, found.tint, buffer.placeOf(found.from), ask.revision, ask.caret, moved ?: 0, moved != null)
     }
 
     /** Puts [offer] in place of the word, up to its end with [wholeWord]. */
@@ -139,7 +140,7 @@ class TomlCompletion(private val editor: CodeEditor, private val find: (CharSequ
                 else -> -1
             }
             if (nextChosen >= 0) {
-                open = Open(now.offers, now.letter, now.tint, now.starts, now.revision, now.caret, nextChosen)
+                open = Open(now.offers, now.letter, now.tint, now.starts, now.revision, now.caret, nextChosen, moved = true)
                 return true
             }
             when (event.key) {

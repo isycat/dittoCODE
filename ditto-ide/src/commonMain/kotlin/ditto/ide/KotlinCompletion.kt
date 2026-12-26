@@ -37,8 +37,8 @@ import ditto.ide.code.kotlin.KotlinAnalyses
  * ([KotlinAnalyses.complete]) and shown only if the text and caret are still as they were asked for.
  */
 class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor: CodeEditor, private val document: CodeDocument, private val documents: CodeDocuments, private val scope: CoroutineScope) {
-    /** Completion open at the caret: its offers, the one chosen, where the word starts, and the text and caret it is for. */
-    class Open(val offers: List<KotlinOffer>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val asked: Boolean = false)
+    /** Completion open at the caret: its offers, the one chosen (by the person, where they [moved] to it), where the word starts, and the text and caret it is for. */
+    class Open(val offers: List<KotlinOffer>, val starts: Place, val revision: Long, val caret: Place, val chosen: Int = 0, val asked: Boolean = false, val moved: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -82,9 +82,9 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
                     emptyList()
                 }
                 if (editor.revision != revision || editor.primary.caret != caret) return@during
-                // The chosen offer stays chosen where it is still offered.
-                val chosen = open?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 } ?: 0
-                open = if (offers.isEmpty()) null else Open(offers, starts, revision, caret, chosen, asked)
+                // The offer a person moved to stays chosen where it is still offered; else the best is.
+                val moved = open?.takeIf { it.moved }?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }?.takeIf { it >= 0 }
+                open = if (offers.isEmpty()) null else Open(offers, starts, revision, caret, moved ?: 0, asked, moved != null)
             }
         }.also { asking = it }
     }
@@ -152,7 +152,7 @@ class KotlinCompletion(private val analyses: KotlinAnalyses, private val editor:
                 else -> -1
             }
             if (nextChosen >= 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked)
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked, moved = true)
                 return true
             }
             when (event.key) {

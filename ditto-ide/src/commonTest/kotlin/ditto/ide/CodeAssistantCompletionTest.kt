@@ -152,5 +152,26 @@ class CodeAssistantCompletionTest {
         }
     }
 
+    /** The best offer is the chosen one as the word goes on; an offer the arrows went to stays chosen. */
+    @Test
+    fun theBestOfferIsChosenUntilAnotherIsMovedTo() {
+        val better = object : CodeIntelligence by fakeIntelligence {
+            override fun complete(text: String, wordStart: Int, offset: Int) =
+                (if (offset - wordStart > 2) listOf("sharpen", "short", "shortest") else listOf("short", "shortest")).map { CodeOffer(it, CodeSymbolKind.FUNCTION) }
+        }
+        fun chosen(move: Boolean): String {
+            val editor = CodeEditor("sh", KotlinLanguage)
+            editor.selectOne(Place(0, 2))
+            val completion = CodeAssistantCompletion(editor, better)
+            completion.offer(asked = false)
+            if (move) completion.key(KeyEvent(Key.DirectionDown, KeyEventType.KeyDown))
+            CodeActions.type(editor, "r")
+            completion.offer(asked = false)
+            return assertNotNull(completion.open).let { it.offers[it.chosen].text }
+        }
+        assertEquals("sharpen", chosen(move = false))
+        assertEquals("shortest", chosen(move = true))
+    }
+
     private fun CodeAssistantCompletion.offered() = open?.offers?.map { it.text }
 }

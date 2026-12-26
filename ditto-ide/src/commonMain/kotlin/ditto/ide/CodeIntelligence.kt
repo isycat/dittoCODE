@@ -153,6 +153,7 @@ class CodeAssistantCompletion(
         val caret: Place,
         val chosen: Int = 0,
         val asked: Boolean = false,
+        val moved: Boolean = false,
     )
 
     var open by mutableStateOf<Open?>(null)
@@ -214,9 +215,10 @@ class CodeAssistantCompletion(
             open = null
             return
         }
-        val chosen = open?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }
-            ?.takeIf { it >= 0 } ?: 0
-        open = Open(offers, starts, editor.revision, caret, chosen, asked)
+        // The offer a person moved to stays chosen where it is still offered; else the best is.
+        val moved = open?.takeIf { it.moved }?.let { old -> offers.indexOfFirst { it.text == old.offers.getOrNull(old.chosen)?.text } }
+            ?.takeIf { it >= 0 }
+        open = Open(offers, starts, editor.revision, caret, moved ?: 0, asked, moved != null)
     }
 
     fun close() {
@@ -278,7 +280,7 @@ class CodeAssistantCompletion(
                 else -> -1
             }
             if (nextChosen >= 0) {
-                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked)
+                open = Open(now.offers, now.starts, now.revision, now.caret, nextChosen, now.asked, moved = true)
                 return true
             }
             when (event.key) {
