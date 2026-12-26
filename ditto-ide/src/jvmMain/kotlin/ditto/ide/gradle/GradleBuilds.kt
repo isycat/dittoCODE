@@ -88,8 +88,13 @@ object GradleBuilds {
         /** The model's code roots as the IDE names them, each with whether it holds tests. */
         @Volatile internal var codeRoots: Map<Path, Boolean> = emptyMap()
 
+        /** Gradle's model of it; null until it is read. */
         @Volatile var model: GradleModel? = null
             internal set
+        /** What its files say of it ([GradleText]) while there is no [model]: not read yet, or Gradle failed, or none runs here. */
+        @Volatile internal var asText: GradleModel? = null
+        /** The best known of it: Gradle's [model], else [asText]. */
+        internal val known: GradleModel? get() = model ?: asText
         /** Whether it is no longer followed ([forget]). */
         @Volatile internal var forgotten = false
         @Volatile var syncing = false
@@ -140,15 +145,15 @@ object GradleBuilds {
         val outer = root.parent?.let(::rootOf) ?: return root
         val owner = ownerOf(outer)
         val build = builds[owner] ?: return root
-        val model = build.model ?: return root
+        val model = build.known ?: return root
         return if (model.hasProject(build.inModel(root))) owner else root
     }
 
     /** What is read of [file]'s build now: its model and why its last read failed; null outside a build. */
-    fun readOf(file: Path): Pair<GradleModel?, String?>? = buildOf(file)?.let { it.model to it.failure }
+    fun readOf(file: Path): Pair<GradleModel?, String?>? = buildOf(file)?.let { it.known to it.failure }
 
-    /** The model of the build [file] belongs to, as it is now (null until one is read, or outside a build). */
-    fun modelOf(file: Path): GradleModel? = buildOf(file)?.model
+    /** The model of the build [file] belongs to, as it is now: Gradle's, else as its files say (null until either is read, or outside a build). */
+    fun modelOf(file: Path): GradleModel? = buildOf(file)?.known
 
     /**
      * The model of the build [file] belongs to, once the model kept for it has been read: what an analysis is made with,
@@ -170,11 +175,21 @@ object GradleBuilds {
     fun unreadBuildOf(file: Path): Build? = keptBuildOf(file)?.takeIf { it.model == null }
 
     /** The source set [file] is code of, where its build says ([keptModelOf]). */
-    fun sourceSetOf(file: Path): GradleModel.SourceSet? = keptBuildOf(file)?.let { build -> build.model?.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) }
+    fun sourceSetOf(file: Path): GradleModel.SourceSet? = keptBuildOf(file)?.let { build -> build.known?.sourceSetOf(build.inModel(file.toAbsolutePath().normalize())) }
+
+    /**
+     * What [file]'s code may use that is not known, where its build has no model of Gradle's and is known by its text
+     * ([GradleText]); null where Gradle read it, or could say what the script [file] is compiled with, or outside a build.
+     */
+    internal fun unreadOf(file: Path): GradleModel.Unread? {
+        val build = keptBuildOf(file) ?: return null
+        if (build.model != null || build.asText == null || scriptOf(file) != null) return null
+        return sourceSetOf(file)?.unread ?: GradleModel.Unread.ALL
+    }
 
     /** The source set the Kotlin script [file] is analysed with, where no set's code holds it ([GradleModel.scriptSetOf]). */
     fun scriptSetOf(file: Path, carries: (GradleModel.SourceSet) -> Boolean): GradleModel.SourceSet? =
-        keptBuildOf(file)?.let { build -> build.model?.scriptSetOf(build.inModel(file.toAbsolutePath().normalize()), carries) }
+        keptBuildOf(file)?.let { build -> build.known?.scriptSetOf(build.inModel(file.toAbsolutePath().normalize()), carries) }
 
     /**
      * Where [file]'s code is compiled with what a task of its build makes ([GradleModel.made]: a library's file, a compiler plugin's, or a
@@ -207,6 +222,9 @@ object GradleBuilds {
     /** What [directory] is as a code root of the build it is in: [CodeRoot.SOURCE], [CodeRoot.TEST], or null where it is none. Never waits. */
     fun codeRootOf(directory: Path): CodeRoot? =
         buildOf(directory)?.codeRoots?.get(directory.toAbsolutePath().normalize())?.let { if (it) CodeRoot.TEST else CodeRoot.SOURCE }
+
+    /** Whether [file] is under a code root of a build read, or in no build. Never waits. */
+    fun isCodeRootAbove(file: Path): Boolean = builds.isEmpty() || !inBuild(file) || codeRoots().keys.any(file::startsWith)
 
     // A directory's build root, found once: what is under a directory belongs to the build its directory does.
     private val roots = ConcurrentHashMap<Path, Optional<Path>>()
@@ -241,7 +259,8 @@ object GradleBuilds {
     /** The source roots of every build read, as the IDE names them: true for a test set's. */
     internal fun codeRoots(): Map<Path, Boolean> = builds.values.fold(emptyMap()) { all, build -> all + build.codeRoots }
 
-    private fun build(root: Path): Build = builds[root] ?: builds.computeIfAbsent(root) { made -> Build(made).also { keptReader.execute { load(it) } } }
+    /** Read once it is held: where there is one thread its read is done here, and holds the builds it includes. */
+    private fun build(root: Path): Build = builds[root] ?: Build(root).let { made -> builds.putIfAbsent(root, made) ?: made.also { keptReader.execute { load(it) } } }
 
     /** Reads the models kept on disk, apart from [executor], so a build's kept model never waits on another's Gradle run. */
     internal val keptReader = Executors.newSingleThreadExecutor { task ->
@@ -290,10 +309,18 @@ object GradleBuilds {
         stopDaemons()
     }
 
-    /** The kept model, then Gradle's where the build's files changed since or none is kept. */
+    /** Reads [build] by its files' text, where Gradle gave no model of it. */
+    private fun readText(build: Build) {
+        val read = runCatching { GradleText.read(build.root) }.getOrNull() ?: return
+        build.asText = read
+        build.codeRoots = read.codeRoots.mapKeys { build.inIde(it.key) }
+        changed()
+    }
+
+    /** The kept model, else what its files say, then Gradle's where the build's files changed since or none is kept. */
     private fun load(build: Build) {
         try {
-            readCache(build.root)?.let { publish(build, it) }
+            readCache(build.root)?.let { publish(build, it) } ?: readText(build)
         } finally {
             build.kept.countDown()
         }
@@ -424,6 +451,7 @@ object GradleBuilds {
         } catch (failure: Exception) {
             // The model before stays: a build broken while edited is analysed as it last built.
             build.madeInPart = false
+            if (build.model == null) readText(build)
             build.failure = failure.message ?: failure.toString()
             build.failedScripts = (failure as? GradleRunFailure)?.scripts.orEmpty()
             changed()
@@ -479,13 +507,14 @@ object GradleBuilds {
 
     /** The stamp of what [build]'s model depends on: its build files, and the files of its build's own code. */
     private fun stampOf(build: Build): Long {
-        val model = build.model
+        val model = build.known
         return BuildFiles.stamp(model?.buildFiles ?: defaultBuildFiles(build.root), model?.buildCode ?: emptyList())
     }
 
     private fun publish(build: Build, model: GradleModel) {
         build.codeRoots = model.codeRoots.mapKeys { build.inIde(it.key) }
         build.model = model
+        build.asText = null
         // The builds it includes (and its buildSrc) are read too: its code compiles against theirs (producerOf).
         for (dir in model.buildCode) Path.of(dir).takeIf { rootOf(it) == it }?.let(::build)
         changed()
@@ -536,8 +565,8 @@ object GradleBuilds {
         }
     }
 
-    /** Forgets every build: what is still queued for one is not run. */
-    internal fun forget() {
+    /** Forgets every build, each read again as it is next asked for: what is still queued for one is not run. */
+    fun forget() {
         builds.values.forEach { it.forgotten = true }
         builds.clear()
         roots.clear()

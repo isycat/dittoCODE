@@ -58,7 +58,7 @@ class StartInteractionBenchmark {
                     }
                     if (folds < 0 && editor.folds.all.isNotEmpty()) { folds = ms(); println("bench folds $folds ms, ${(System.nanoTime() - opened) / 1_000_000} ms after open") }
                 }
-                if (model < 0 && GradleBuilds.modelOf(file) != null) { model = ms(); println("bench model $model ms") }
+                if (model < 0 && GradleBuilds.buildOf(file)?.model != null) { model = ms(); println("bench model $model ms") }
                 if (analysed < 0 && ditto.ide.code.kotlin.KotlinFollow.analysed > 0) { analysed = ms(); println("bench first analysis given $analysed ms (${KotlinColouring.lastMillis} ms)") }
                 if (asRead < 0 && model >= 0 && KotlinColouring.givenWithBuildAsRead(file)) { asRead = ms(); println("bench analysed with its model $asRead ms (${KotlinColouring.lastMillis} ms)") }
             }

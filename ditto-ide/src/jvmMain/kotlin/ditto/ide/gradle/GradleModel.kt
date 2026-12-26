@@ -85,6 +85,8 @@ class GradleModel(
         val javaArgs: List<String> = emptyList(),
         /** The files the compiler plugins its compilation's Kotlin is compiled with are loaded from. */
         val pluginClasspath: List<String> = emptyList(),
+        /** What its code may use that is not known, where its build was read as text ([GradleText]); null where Gradle read it. */
+        val unread: Unread? = null,
     ) {
         /**
          * This set as one of another build's sets is named among the analysed build's: its id and the ids it names
@@ -94,7 +96,7 @@ class GradleModel(
             fun of(id: String) = "$root|$id"
             return SourceSet(
                 of(id), module, multiplatform, roots, resources, classpath, friendsClasspath, friends.map(::of), sees.map(::of), dependsOn.map(::of),
-                filters, directory, compilerPlugins, platform, optIns, test, makes, arguments, javaRelease, javaArgs, pluginClasspath,
+                filters, directory, compilerPlugins, platform, optIns, test, makes, arguments, javaRelease, javaArgs, pluginClasspath, unread,
             )
         }
 
@@ -115,6 +117,19 @@ class GradleModel(
                 else -> null
             }
             return (of.filter { it.language == language }.ifEmpty { of }).any { it.patterns.takes(relative) }
+        }
+    }
+
+    /**
+     * What a source set of a build read as text is not known to have: its libraries, always; Java's and the Kotlin/JVM
+     * standard library's own names where it is [java]'s; what its own platform has where it is analysed for another
+     * ([foreign]); code its build [generated], for itself or for a project it uses ([generatedElsewhere]); and declarations
+     * of [names], written in another language than Kotlin or made by the build's plugins.
+     */
+    class Unread(val java: Boolean, val foreign: Boolean, val generated: Boolean, val generatedElsewhere: Boolean = false, val names: Set<String> = emptySet()) {
+        companion object {
+            /** Of a file of the build that no source set found is known to hold: anything may be missing. */
+            val ALL = Unread(java = true, foreign = true, generated = true)
         }
     }
 

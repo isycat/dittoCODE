@@ -34,7 +34,9 @@ serves it, its requests, the browsers that have what it needs, its speed and its
 dittoCODE's page made by hand takes the version in `gradle/libs.versions.toml`.
 
 dittoCODE's page as CI publishes it has the desktop's own analysis instead: `ditto-ide-kotlin-web`, `KotlinColouring` and all it
-gives (colours, fixes and intentions, completion with imports, refactorings), with Kotlin's folding, ktlint and Go to Symbol, compiled with the compiler. Making it takes 11 GB of
+gives (colours, fixes and intentions, completion with imports, refactorings), with Kotlin's folding, ktlint and Go to Symbol, compiled with the compiler. A Gradle
+build is known there by its files' text (`GradleText`): its projects, source sets and what each uses, as on the desktop until
+Gradle has read the build, or where it can't. What only a library not found can explain is no error then (`KotlinUnread`). Making it takes 11 GB of
 memory and some 5 minutes, then the page is given it:
 
 ```

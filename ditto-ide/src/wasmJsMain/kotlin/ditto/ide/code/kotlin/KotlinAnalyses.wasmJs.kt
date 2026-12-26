@@ -26,7 +26,7 @@ private fun cancel(reply: Promise<JsString?>): Unit = js("reply.cancel()")
  * in a worker, which starts with the first. The page's Kotlin files are told to it as they change, before a question.
  */
 internal actual val kotlinAnalyses: KotlinAnalyses? = if (!kotlinInPage) null else object : KotlinAnalyses by KotlinAnalysesCodec.client(PageWorker.service(0)) {
-    // No Gradle runs in a page: no build is read anew.
+    // No Gradle runs in a page: a build is read as text, with the question that needs it.
     override suspend fun buildRead(revision: Long): Long = awaitCancellation()
 
     // Asked of every file that opens, which is not to load Kotlin's compiler: a page has no dialects but its own.
@@ -67,8 +67,13 @@ internal object PageWorker {
         val now = HashMap<FilePath, ByteArray>()
         fun look(directory: FilePath) {
             for (entry in PageFiles.entriesNow(directory)) when {
-                entry.kind != FileKind.DIRECTORY -> if (isRead(entry.path.name)) PageFiles.bytesNow(entry.path)?.let { now[entry.path] = it }
-                entry.path.name != "build" && !entry.path.name.startsWith('.') -> look(entry.path)
+                entry.kind != FileKind.DIRECTORY -> when {
+                    isRead(entry.path.name) -> PageFiles.bytesNow(entry.path)?.let { now[entry.path] = it }
+                    // Only that it is there: its class' name is known by it.
+                    entry.path.name.endsWith(".java") -> now[entry.path] = NOTHING
+                }
+                // What a build makes, but a package may be called so.
+                (entry.path.name != "build" || "/src/" in entry.path.text) && !entry.path.name.startsWith('.') -> look(entry.path)
             }
         }
         look(FilePath.of("/"))
@@ -91,8 +96,9 @@ internal object PageWorker {
         return message.toBytes()
     }
 
-    /** Whether the analysis reads files named [name]: Kotlin, what says where a Gradle build begins, and how to format. */
-    private fun isRead(name: String) = name.endsWith(".kt") || name.endsWith(".kts") || name == "settings.gradle" || name == ".editorconfig"
+    /** Whether the analysis reads files named [name]: Kotlin, what a Gradle build is read from (GradleText), and how to format. */
+    private fun isRead(name: String) = name.endsWith(".kt") || name.endsWith(".kts") || name.endsWith(".gradle") || name.endsWith(".versions.toml") || name == ".editorconfig"
+    private val NOTHING = ByteArray(0)
 
     private fun ByteArray.asString(): String = CharArray(size) { (this[it].toInt() and 0xff).toChar() }.concatToString()
     private fun String.asBytes(): ByteArray = ByteArray(length) { this[it].code.toByte() }

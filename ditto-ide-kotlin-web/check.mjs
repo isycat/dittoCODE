@@ -75,3 +75,31 @@ expect("formatted as .editorconfig says", ask("a format after .editorconfig chan
 ask("symbols begun", READ, string("/hello"))
 ask("symbols read", NEXT, string("/hello") + long(0))
 expect("the symbols", ask("symbols found", FIND, string("/hello") + string("Circ")), "Circle", "Shapes.kt")
+
+// A Gradle build, read as text: a multiplatform module, one that uses it, a source set between them, Java beside them, and a library.
+const shop = {
+    "settings.gradle.kts": 'rootProject.name = "shop"\ninclude(":core", ":app")\n',
+    "gradle/libs.versions.toml": '[versions]\nkotlin = "2.3.0"\n[plugins]\nmultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }\n',
+    "core/build.gradle.kts": 'plugins { alias(libs.plugins.multiplatform) }\nkotlin {\n    jvm()\n    linuxX64()\n    sourceSets {\n        val posixMain by creating { dependsOn(commonMain.get()) }\n        linuxX64Main.get().dependsOn(posixMain)\n    }\n}\n',
+    "core/src/commonMain/kotlin/shop/Price.kt": "package shop\n\nclass Price(val cents: Int)\nexpect fun today(): String\ninternal val hidden = 1\n",
+    "core/src/posixMain/kotlin/shop/Clock.kt": "package shop\n\nfun ticks(): Int = Price(1).cents\n",
+    "core/src/linuxX64Main/kotlin/shop/Today.kt": "package shop\n\nactual fun today(): String = ticks().toString()\n",
+    "core/src/jvmMain/kotlin/shop/Today.kt": "package shop\n\nactual fun today(): String = java.time.LocalDate.now().toString()\n",
+    "app/build.gradle.kts": 'plugins { kotlin("jvm") }\ndependencies {\n    implementation(project(":core"))\n    implementation("org.example:library:1.0")\n}\n',
+    "app/src/main/java/shop/app/Till.java": "",
+    "app/src/main/kotlin/shop/app/Basket.kt": "package shop.app\n\nclass Basket\n",
+}
+const files = changed => int(Object.keys(changed).length) + Object.entries(changed).map(([path, text]) => string("/shop/" + path) + yes + long(3) + string(text)).join("")
+ask("the build's files", FILES, files(shop))
+const problems = (what, path, text) => ask(what, COLOUR, long(9) + string("/shop/" + path) + string(text) + int(0) + open)
+function none(what, answer, ...words) {
+    for (const word of words) if (answer.includes(word)) throw Error(`${what}: "${word}" in ${JSON.stringify(answer)}`)
+}
+const app = "app/src/main/kotlin/shop/app/App.kt"
+const uses = 'package shop.app\n\nimport org.example.Library\nimport shop.Price\nimport shop.today\n\nfun main() {\n    Library.start { shown -> println(shown) }\n    val price = Price(5)\n    println(price.cents + today().length + Till.count(Basket()))\n    println(System.nanoTime())\n'
+none("a module that uses another", problems("first analysis in a build", app, uses + "}\n"), "Unresolved", "KOTLIN_ERROR", "Cannot")
+expect("what is wrong whatever the library is", problems("mistakes in a build", app, uses + "    price.centz\n    val n: Int = today()\n    Prise(1)\n    shop.hidden\n}\n"), "'centz'", "mismatch", "'Prise'", "hidden")
+none("a source set of the build's own", problems("analysis of a platform's code", "core/src/linuxX64Main/kotlin/shop/Today.kt", shop["core/src/linuxX64Main/kotlin/shop/Today.kt"]), "Unresolved")
+expect("what common code can't use", problems("analysis of common code", "core/src/commonMain/kotlin/shop/Price.kt", shop["core/src/commonMain/kotlin/shop/Price.kt"] + "val n = ticks()\n"), "'ticks'")
+ask("a build file's change", FILES, files({ "app/build.gradle.kts": 'plugins { kotlin("jvm") }\n' }))
+expect("a module no longer used", problems("analysis after a build file changed", app, uses + "}\n"), "'today'")

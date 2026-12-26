@@ -423,16 +423,17 @@ class GradleBuildsTest {
     }
 
     @Test
-    fun aBuildNotReadAnalysesAFileWithItsOwnProjectsCodeAlone() = runBlocking {
+    fun aBuildNotReadAnalysesAFileWithWhatItsFilesSay() = runBlocking {
         write("settings.gradle.kts", "rootProject.name = \"game\"\ninclude(\"app\", \"lib\")\n")
         write("app/src/main/kotlin/acme/app/Rules.kt", "package acme.app\n\nobject Rules {\n    const val NAME = \"rules\"\n}\n")
         write("lib/src/main/kotlin/acme/lib/Other.kt", "package acme.lib\n\nobject Other\n")
-        val text = "package acme.app\n\nfun name(): String = Rules.NAME + acme.lib.Other.toString()\n"
+        // Another project's code it doesn't use may be a library's too.
+        val text = "package acme.app\n\nfun name(): String = Rules.NAME + acme.lib.Other.toString()\nfun title(): String = Rules.TITLE\n"
         val code = write("app/src/test/kotlin/acme/app/RulesTest.kt", text)
         val root = build.toRealPath()
         assertNotNull(GradleBuilds.buildOf(root.resolve(build.relativize(code))), "the file is in a build")
-        // Its project's main code resolves; another project's is not analysed with it.
-        assertEquals(listOf("lib: Unresolved reference 'lib'."), errorsIn(root.resolve(build.relativize(code)), text, root))
+        // Its project's main code resolves.
+        assertEquals(listOf("TITLE: Unresolved reference 'TITLE'."), errorsIn(root.resolve(build.relativize(code)), text, root))
     }
 
     /**

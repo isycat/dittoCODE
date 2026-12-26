@@ -9,10 +9,12 @@ import ditto.ide.code.kotlin.KotlinAnalysesCodec
 import ditto.ide.code.kotlin.KotlinColouring
 import ditto.ide.code.kotlin.KotlinFormat
 import ditto.ide.code.kotlin.KotlinSymbolsCodec
+import ditto.ide.code.kotlin.KotlinUnread
 import ditto.ide.code.kotlin.KtlintLinks
 import ditto.ide.code.kotlin.PageKotlin
 import ditto.ide.gradle.GradleBuilds
 import ditto.ide.gradle.GradleModel
+import ditto.ide.gradle.GradleText
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
@@ -27,19 +29,21 @@ import kotlin.io.path.writeBytes
  * The Kotlin analysis in a page's worker, which asks it as [KotlinAnalysesCodec] says (ditto-ide's KotlinAnalyses.wasmJs.kt):
  * and for Kotlin's folding, formatter and symbols, as [PageKotlin] numbers the calls: one at a time, each run to its end.
  * The page's Kotlin files are given to it first ([PageKotlin.FILES]): it has a file system of
- * its own, in memory. Code is analysed for a page, over Kotlin's standard library there; no Gradle runs, and there is no JDK.
+ * its own, in memory. Code is analysed for a page, over Kotlin's standard library there; there is no JDK, and no Gradle runs:
+ * a build is known by its files' text ([GradleText]), as on the desktop until Gradle has read it.
  */
 object WebAnalysis {
     private val analyses by lazy(::JvmKotlinAnalyses)
 
-    /** [library]: the standard library's directory. Before any call. */
-    fun start(library: Path) {
+    /** [library]: the standard library's directory; [javaNames]: [KotlinUnread.javaNames]. Before any call. */
+    fun start(library: Path, javaNames: Set<String>) {
         // As the program's launcher names it.
         System.setProperty("toolkit.product", "dittocode")
-        GradleBuilds.reads = false
+        KotlinUnread.javaNames = javaNames
         KtlintLinks.made = true
         KotlinColouring.classpath = { listOf(library) }
         KotlinColouring.platform = GradleModel.Platform(GradleModel.Platform.WASM, "js")
+        GradleBuilds.reads = false
     }
 
     /** The reply to call [method], after a 1; a failure's words after a 0. */
@@ -69,13 +73,25 @@ object WebAnalysis {
         checkNotNull(ended) { "the analysis waits for what a page has not" }.getOrThrow()
     }
 
-    private fun files(changed: MessageReader) = repeat(changed.int()) {
+    private fun files(changed: MessageReader) {
+        var builds = false
+        repeat(changed.int()) { if (file(changed)) builds = true }
+        // Read again as one of their files is next asked about.
+        if (builds) GradleBuilds.forget()
+    }
+
+    /** Takes in one file that changed. Whether a build may be read otherwise for it: by its scripts, its Java, or Kotlin in a source set not there before. */
+    private fun file(changed: MessageReader): Boolean {
         val file = Path.of(changed.string())
-        if (changed.boolean()) {
+        val before = Files.exists(file)
+        val there = changed.boolean()
+        if (there) {
             val modified = changed.long()
             file.createParentDirectories().writeBytes(changed.bytes())
             Files.setLastModifiedTime(file, FileTime.fromMillis(modified))
         } else file.deleteIfExists()
-        if (file.fileName.toString() == ".editorconfig") KotlinFormat.reloadEditorConfig(file)
+        val name = file.fileName.toString()
+        if (name == ".editorconfig") KotlinFormat.reloadEditorConfig(file)
+        return GradleText.reads(name) || before != there && (name.endsWith(".java") || name.endsWith(".kt") && !GradleBuilds.isCodeRootAbove(file))
     }
 }
