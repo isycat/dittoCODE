@@ -47,7 +47,7 @@ object IdeKeys {
         return CodeKeyCommands.ALL.map { command ->
             KeyAction(of(CODE_KEYS, command.id), enabled = { command.canRun(editor) }, fromWindow = command.id in WINDOW_COMMANDS) { command.perform(editor) }
         } + DocumentCommands.ALL.map { command ->
-            KeyAction(of(CODE_KEYS, command.id), enabled = { command.canRun(document) }, hold = command.holdIn(document)) { command.run(document) }
+            KeyAction(of(CODE_KEYS, command.id), enabled = { command.canRun(document) }) { command.run(document) }
         } + StringManipulation.commands.map { command ->
             KeyAction(of(STRING_KEYS, command.id), enabled = { command.applies(editor) }) { command.run(editor) }
         }

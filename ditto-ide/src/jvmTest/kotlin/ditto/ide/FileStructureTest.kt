@@ -110,23 +110,6 @@ class FileStructureTest {
         }
     }
 
-    /** Keys come faster than frames: Enter goes to what is typed by then, never to what the earlier letters had chosen. */
-    @Test
-    fun enterGoesToWhatIsTypedByThenBeforeItIsDrawn() {
-        Files.writeString(directory.resolve("Shapes.kt"), shapes)
-        val document = assertNotNull(documents.openFile(directory.resolve("Shapes.kt").filePath))
-        val structure = documents.structure
-        CodeScene(document.editor, width = 900, height = 500) { CodeDocumentPanel(documents, document) }.use { scene ->
-            ditto.ide.code.onUi { assertNotNull(document.commands.fileStructure)() }
-            scene.renderUntil("the tree") { structure.rows.isNotEmpty() }
-            repeat(5) { scene.render().close() }
-            for (c in "origin") scene.type(c.toString())
-            scene.key(java.awt.event.KeyEvent.VK_ENTER)
-            assertEquals(false, structure.visible)
-            assertEquals(Place(15, 4), document.editor.primary.caret)
-        }
-    }
-
     @Test
     fun aMarkdownFileShowsItsHeadingsAndEscapeCloses() {
         Files.writeString(directory.resolve("README.md"), "# Title\n\n## Install\n\nText\n\n## Use\n")

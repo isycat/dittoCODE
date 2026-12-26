@@ -107,54 +107,6 @@ class GoToSymbolTest {
         }
     }
 
-    /** Keys come faster than a search: Enter opens what is typed by then, never what the earlier letters had found. */
-    @Test
-    fun enterOpensWhatIsTypedByThenBeforeItIsSearchedFor() {
-        Files.writeString(directory.resolve("Shapes.kt"), "class Square\nfun squareArea() = 1\n")
-        val document = assertNotNull(documents.openFile(directory.resolve("Shapes.kt").filePath))
-        val declared = listOf(Triple("squareArea", 1, 4), Triple("Square", 0, 6)).map { (name, line, column) -> CodeSymbol(name, "f", androidx.compose.ui.graphics.Color.Red, null, document.file, Place(line, column)) }
-        val answers = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val source = object : SymbolSource {
-            override val changes = kotlinx.coroutines.flow.MutableStateFlow(0)
-            override fun refresh() = Unit
-            override fun find(pattern: String) = kotlinx.coroutines.flow.flow {
-                if (pattern != "sq") answers.await()
-                emit(declared)
-            }
-        }
-        val symbols = GoToSymbolState(source, { directory.filePath }, { document.editor })
-        CodeScene(document.editor, width = 900, height = 500) { GoToSymbolPopup(symbols) }.use { scene ->
-            ditto.ide.code.onUi { symbols.open(null) }
-            repeat(5) { scene.render().close() }
-            scene.type("sq")
-            scene.renderUntil("both listed") { symbols.found.map { it.symbol.name } == listOf("squareArea", "Square") }
-            repeat(3) { scene.render().close() }
-            for (c in "uare") scene.type(c.toString())
-            scene.key(java.awt.event.KeyEvent.VK_ENTER)
-            repeat(5) { scene.render().close() }
-            assertEquals(true, symbols.visible, "waits for the search")
-            answers.complete(Unit)
-            scene.renderUntil("opened") { !symbols.visible }
-            assertEquals(Place(0, 6), document.editor.primary.caret)
-        }
-    }
-
-    /** As every quick search: Escape empties it, and closes it empty. */
-    @Test
-    fun escapeClearsThenCloses() {
-        Files.writeString(directory.resolve("Shapes.kt"), "class Square\n")
-        val document = assertNotNull(documents.openFile(directory.resolve("Shapes.kt").filePath))
-        val symbols = assertNotNull(documents.symbols)
-        CodeScene(document.editor, width = 900, height = 500) { CodeDocumentPanel(documents, document) }.use { scene ->
-            ditto.ide.code.onUi { symbols.open("Square") }
-            repeat(5) { scene.render().close() }
-            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
-            assertEquals("" to true, symbols.query to symbols.visible)
-            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
-            assertEquals(false, symbols.visible)
-        }
-    }
-
     @Test
     fun aCargoPackagesFunctionsAreListedAsRustAnalyzerFindsThem() {
         org.junit.jupiter.api.Assumptions.assumeTrue(ditto.ide.code.rust.RustAnalyzer.command(directory.filePath) != null, "a rust-analyzer")

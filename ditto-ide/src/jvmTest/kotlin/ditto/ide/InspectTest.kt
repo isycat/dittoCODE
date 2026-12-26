@@ -1,14 +1,10 @@
 package ditto.ide
 
-import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Place
 import ditto.ide.code.onUi
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import toolkit.appshell.keys.KeyChord
-import toolkit.appshell.keys.KeyCodes
-import toolkit.appshell.keys.KeyHold
 import toolkit.files.FilePath
 import toolkit.files.filePath
 import java.awt.event.InputEvent
@@ -18,10 +14,8 @@ import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.time.TimeSource
-import kotlin.time.Duration.Companion.milliseconds
 
-/** Inspect by its key, a chosen one (Shift+F1) or Alt alone: tapped, it stays until it is put away; held, it goes as the key is let go of. */
+/** Inspect by its key: tapped, it stays until it is put away; held, it goes as the key is let go of. */
 class InspectTest {
     private val directory: Path = Files.createTempDirectory("ditto-inspect")
     private val documents = CodeDocuments(object : CodeHost {
@@ -34,7 +28,7 @@ class InspectTest {
         }
         override fun show(document: CodeDocument) = Unit
         override val projectFind: ProjectFindState = ProjectFindState({ directory.filePath }, { emptyMap() }, { null })
-        override val keys = DocumentKeys({ null }) { action, chord -> chord in if (action.id == CodeEditor.INSPECT) listOf(KeyChord(KeyCodes.F1, shift = true)) else action.defaults }
+        override val keys = DocumentKeys({ null }) { action, chord -> chord in action.defaults }
     })
     private val text = "package game\n\n/** The numbers drawn. */\nval numbers = listOf(1, 2)\nval names = numbers.map { it.toString() }\n\n\n\n\n\n\n"
 
@@ -90,55 +84,6 @@ class InspectTest {
         assertNotNull(shown(), "the key's repeats leave it")
         scene.release(KeyEvent.VK_F1, InputEvent.SHIFT_DOWN_MASK)
         assertNull(shown())
-    }
-
-    /** What the window's keymap gives Alt alone, as the document declares it. */
-    private fun altOf(document: CodeDocument): KeyHold {
-        val action = document.keyActions.single { KeyChord.alone(KeyCodes.ALT) in it.defaults }
-        assertEquals(CodeEditor.INSPECT, action.id)
-        return assertNotNull(action.hold)
-    }
-
-    private fun CodeScene.wait(millis: Long) {
-        val until = TimeSource.Monotonic.markNow() + millis.milliseconds
-        renderUntil("$millis ms") { until.hasPassedNow() }
-    }
-
-    @Test
-    fun altTappedKeepsItOpenAndHeldPeeks() = shows { scene, document, shown ->
-        val alt = altOf(document)
-        onUi { alt.pressed(); alt.released() }
-        scene.renderUntil("shown by a tap") { document.commands.inspectionShown() != null }
-        scene.wait(2 * InspectState.PEEK_MILLIS)
-        assertNotNull(shown(), "a tap leaves it")
-        onUi { alt.pressed(); alt.released() }
-        scene.wait(2 * InspectState.PEEK_MILLIS)
-        assertNull(shown(), "another tap")
-        onUi { alt.pressed() }
-        scene.renderUntil("shown while held") { document.commands.inspectionShown() != null }
-        onUi { alt.released() }
-        scene.wait(2 * InspectState.PEEK_MILLIS)
-        assertNull(shown(), "let go of")
-    }
-
-    /** Alt+Enter, Alt+Tab, Alt and a press: what Alt began is cancelled, and nothing shows, scrolls or is said. */
-    @Test
-    fun altAsPartOfAnotherKeyShowsNothing() = shows { scene, document, shown ->
-        val alt = altOf(document)
-        onUi { alt.pressed() }
-        scene.frames(3)
-        assertNull(shown(), "not before it is held")
-        onUi { alt.cancelled() }
-        scene.wait(3 * InspectState.PEEK_MILLIS)
-        assertNull(shown(), "at once")
-        onUi { alt.pressed() }
-        scene.renderUntil("shown while held") { document.commands.inspectionShown() != null }
-        onUi { alt.cancelled() }
-        scene.wait(2 * InspectState.PEEK_MILLIS)
-        assertNull(shown(), "after a while")
-        onUi { document.editor.selectOne(Place(7, 0)); alt.pressed(); alt.cancelled() }
-        scene.wait(2 * InspectState.PEEK_MILLIS)
-        assertNull(document.editor.hint)
     }
 
     @Test

@@ -1,27 +1,53 @@
 package ditto.ide
 
+import androidx.compose.foundation.layout.fillMaxSize
+import com.isycat.compose.ditto.ScrollHints
+import toolkit.ui.middleButtonAutoScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
-import com.isycat.compose.ditto.QuickSearch
-import com.isycat.compose.ditto.SearchItem
-import com.isycat.compose.ditto.SearchState
-import ditto.ide.code.CodeEditor
-import ditto.ide.code.Place
-import ditto.ide.code.SymbolMatch
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -29,6 +55,12 @@ import kotlinx.coroutines.flow.combine
 import toolkit.files.FilePath
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
+import toolkit.ui.Label
+import toolkit.ui.TextInput
+import toolkit.ui.Theme
+import ditto.ide.code.CodeEditor
+import ditto.ide.code.Place
+import ditto.ide.code.SymbolMatch
 
 /**
  * A declaration Go to Symbol lists: its [name], a one-letter [mark] of its kind in [tint] (as the completion list marks
@@ -50,8 +82,8 @@ interface SymbolSource {
 
 /**
  * Go to Symbol, as IntelliJ's (Ctrl+Alt+Shift+N; VS Code's Ctrl+T): a name typed lists the project's declarations it
- * matches as typed, best first, each with what it is declared in and its file and line. Its box, and what its keys do,
- * are the shared quick search's ([QuickSearch]).
+ * matches as typed, best first, each with what it is declared in and its file and line; Up and Down choose, Enter opens
+ * the chosen one at its name, Escape closes.
  */
 class GoToSymbolState(
     private val source: SymbolSource,
@@ -63,45 +95,34 @@ class GoToSymbolState(
 ) {
     var visible by mutableStateOf(false)
         private set
-
-    /** What is typed and chosen, made anew each time it opens. */
-    internal var search by mutableStateOf(SearchState())
-        private set
-    val query: String get() = search.query
-    val chosen: Int get() = search.chosen
-
-    /** What the last search found, and the text it searched for: the one before what is typed while a search goes on. */
+    var query by mutableStateOf("")
     var found by mutableStateOf(emptyList<Shown>())
         private set
-    private var foundBy by mutableStateOf("")
+    var chosen by mutableIntStateOf(0)
 
     /** Whether the last search is still finding more. */
     var searching by mutableStateOf(false)
         private set
 
-    /** Whether nothing matches what is typed now, and nothing more is looked for. */
-    internal val none: Boolean get() = query.isNotBlank() && foundBy == query && !searching
-
-    /** Enter was pressed before what is typed was searched for: the first found is opened as it is. */
-    private var opensFirst = false
-
     /** A symbol as listed: where the pattern's letters fall in its name, to mark them. */
     class Shown(val symbol: CodeSymbol, val at: IntArray)
 
     internal var drawnBy: Any? by mutableStateOf(null)
+    var opened by mutableIntStateOf(0)
+        private set
+    val focus = FocusRequester()
 
     val root: FilePath get() = directory()
 
     /** Counts the times more of the project was read ([SymbolSource.changes]). */
     val changes: StateFlow<Int> get() = source.changes
 
-    /** Opens it, [selected] text (a name on one line) as what to look for, else what was last, for typing over. */
+    /** Opens it, [selected] text (a name on one line) as what to look for. */
     fun open(selected: String?) {
-        val name = selected?.trim()?.takeIf { it.isNotEmpty() && '\n' !in selected }
-        search = SearchState(name ?: query, selected = true)
-        opensFirst = false
+        if (!selected.isNullOrBlank() && '\n' !in selected) query = selected.trim()
         source.refresh()
         visible = true
+        opened++
     }
 
     fun close() {
@@ -113,24 +134,18 @@ class GoToSymbolState(
         val pattern = query
         if (pattern.isBlank()) {
             found = emptyList()
-            foundBy = pattern
             return
         }
         searching = true
         try {
             source.find(pattern).collect { symbols ->
                 if (pattern != query) return@collect
-                // More found for the same text leaves the choice where it was.
-                val kept = if (foundBy == pattern) found.getOrNull(chosen)?.symbol else null
+                val keptChoice = found.getOrNull(chosen)?.symbol
                 found = symbols.mapNotNull { symbol -> SymbolMatch.indices(symbol.name, pattern)?.let { Shown(symbol, it) } }
                     .sortedWith(compareByDescending<Shown> { SymbolMatch.score(it.symbol.name, pattern, it.at) }.thenBy { it.symbol.name }.thenBy { it.symbol.file.toString() })
                     .take(LIMIT)
-                if (foundBy != pattern) search.chosen = search.chosen.coerceIn(0, found.lastIndex.coerceAtLeast(0))
-                else search.chosen = found.indexOfFirst { it.symbol === kept }.coerceAtLeast(0)
-                foundBy = pattern
-                if (opensFirst) found.firstOrNull()?.let { go(it.symbol) }
+                chosen = keptChoice?.let { kept -> found.indexOfFirst { it.symbol === kept } }?.takeIf { it >= 0 } ?: 0
             }
-            if (pattern == query) opensFirst = false
         } finally {
             searching = false
         }
@@ -138,7 +153,6 @@ class GoToSymbolState(
 
     /** Opens [symbol]'s file at its name. */
     fun go(symbol: CodeSymbol) {
-        opensFirst = false
         close()
         jump {
             val editor = opener(symbol.file) ?: return@jump
@@ -148,19 +162,25 @@ class GoToSymbolState(
         }
     }
 
-    /**
-     * Sees each key before the box does: Enter opens what the text finds as it is now. Keys come faster than frames and
-     * than a search, so what is drawn, or found so far, may be an earlier text's.
-     */
     fun key(event: KeyEvent): Boolean {
         if (event.type != KeyEventType.KeyDown) return false
-        val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
-        opensFirst = enter && query.isNotBlank() && (foundBy != query || found.isEmpty() && searching)
-        if (enter && !opensFirst) found.getOrNull(chosen)?.let { go(it.symbol) }
-        return enter
+        val last = found.lastIndex.coerceAtLeast(0)
+        when (event.key) {
+            Key.Escape -> close()
+            Key.DirectionDown -> chosen = (chosen + 1).coerceAtMost(last)
+            Key.DirectionUp -> chosen = (chosen - 1).coerceAtLeast(0)
+            Key.PageDown -> chosen = (chosen + ROWS).coerceAtMost(last)
+            Key.PageUp -> chosen = (chosen - ROWS).coerceAtLeast(0)
+            Key.Enter, Key.NumPadEnter -> found.getOrNull(chosen)?.let { go(it.symbol) } ?: return false
+            else -> return false
+        }
+        return true
     }
 
     companion object {
+        /** How many rows show at once. */
+        const val ROWS = 14
+
         /** How many symbols are listed at most. */
         const val LIMIT = 500
     }
@@ -179,32 +199,77 @@ fun GoToSymbolPopup(state: GoToSymbolState) {
     LaunchedEffect(state) {
         combine(snapshotFlow { state.query }, state.changes) { query, _ -> query }.collectLatest { state.search() }
     }
-    SearchPopup(state::close, state::key) { GoToSymbolContent(state) }
+    EditorPopup(
+        onDismissRequest = state::close, alignment = Alignment.TopCenter, offset = IntOffset(0, 60), focusable = true,
+        onPreviewKeyEvent = state::key,
+    ) { GoToSymbolContent(state) }
 }
 
 /** Go to Symbol's own content: the name typed and the symbols it matches. */
 @Composable
 fun GoToSymbolContent(state: GoToSymbolState) {
+    LaunchedEffect(state.opened) { state.focus.requestFocus() }
+    val colors = Theme.colors
     val found = state.found
-    val items = remember(found) {
-        found.map { shown ->
-            val symbol = shown.symbol
-            SearchItem(
-                symbol.name, "${symbol.file.name} ${symbol.place.line + 1}", detail = symbol.container.orEmpty(), verb = "opens".loc,
-                mark = symbol.mark, iconColor = symbol.tint, matched = shown.at.asList(),
-            ) { state.go(symbol) }
-        }
-    }
-    val find = remember(items) { { query: String -> if (query.isBlank()) emptyList() else items } }
-    DittoParts {
-        QuickSearch(
-            state.search, find, state::close, placeholder = "Go to symbol".loc, shades = true,
-            nothing = { if (state.none) "No symbols match".loc else "" },
+    Column(
+        Modifier.width(680.dp).background(colors.panelRaised, RoundedCornerShape(8.dp))
+            .border(1.dp, colors.borderStrong, RoundedCornerShape(8.dp)).padding(10.dp),
+    ) {
+        TextInput(
+            state.query, { state.query = it }, placeholder = "Go to symbol".loc, live = true,
+            // What was looked for last selected as it opens, to type over, as IntelliJ's popup keeps it.
+            focusRequester = state.focus, selectOnFocus = true,
         )
+        Spacer(Modifier.height(6.dp))
+        val list = rememberLazyListState()
+        // The chosen row clear of the fade below it, two rows high.
+        LaunchedEffect(state.chosen, found) { if (found.isNotEmpty()) list.scrollToItem((state.chosen - GoToSymbolState.ROWS + 3).coerceAtLeast(0)) }
+        Box(Modifier.fillMaxWidth().height((22 * GoToSymbolState.ROWS).dp)) {
+            if (found.isEmpty() && state.query.isNotBlank() && !state.searching) {
+                Label("No symbols match".loc, Modifier.padding(6.dp), style = Theme.type.small, color = colors.textMuted)
+            }
+            DittoParts {
+                ScrollHints(list, Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxWidth().middleButtonAutoScroll(list), state = list) {
+                        itemsIndexed(found) { index, shown ->
+                            SymbolRow(shown, state.root, index == state.chosen) { state.go(shown.symbol) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
-/** [content], a [QuickSearch], over the whole window it is drawn in, [onKey] seeing each key first. */
+/** One symbol: its kind's mark, its name with the typed letters bold, what it is declared in, and its file and line. */
 @Composable
-internal fun SearchPopup(onDismiss: () -> Unit, onKey: (KeyEvent) -> Boolean, content: @Composable () -> Unit) =
-    EditorPopup(onDismissRequest = onDismiss, at = IntOffset.Zero, focusable = true, onPreviewKeyEvent = onKey, content = content)
+private fun SymbolRow(shown: GoToSymbolState.Shown, root: FilePath, chosen: Boolean, onOpen: () -> Unit) {
+    val colors = Theme.colors
+    val symbol = shown.symbol
+    Row(
+        Modifier.fillMaxWidth().height(22.dp).background(if (chosen) colors.selection else Color.Transparent)
+            .pointerInput(symbol) { detectTapGestures(onTap = { onOpen() }) }.padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(symbol.tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Label(symbol.mark, style = Theme.type.small, color = symbol.tint)
+        }
+        Spacer(Modifier.width(8.dp))
+        BasicText(marked(symbol.name, shown.at), style = Theme.type.mono.copy(color = colors.text), maxLines = 1, softWrap = false)
+        Spacer(Modifier.width(10.dp))
+        Label(symbol.container.orEmpty(), Modifier.weight(1f), style = Theme.type.small, color = colors.textSecondary, maxLines = 1)
+        Spacer(Modifier.width(10.dp))
+        Label("${relativePath(symbol.file, root).substringAfterLast('/')} ${symbol.place.line + 1}", style = Theme.type.small, color = colors.textMuted, maxLines = 1)
+    }
+}
+
+/** [name], the letters at [at] bold. */
+private fun marked(name: String, at: IntArray): AnnotatedString = buildAnnotatedString {
+    var next = 0
+    for ((i, c) in name.withIndex()) {
+        if (next < at.size && at[next] == i) {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(c) }
+            next++
+        } else append(c)
+    }
+}

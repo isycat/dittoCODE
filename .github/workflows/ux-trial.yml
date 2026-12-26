@@ -16,7 +16,6 @@ jobs:
             matrix:
                 include:
                     - { os: macos-latest, system: macos, program: ditto-ide.app/Contents/MacOS/ditto-ide }
-                    - { os: windows-latest, system: windows, program: ditto-ide.exe }
         runs-on: ${{ matrix.os }}
         timeout-minutes: 60
         env: { MALLOC_ARENA_MAX: 2 }

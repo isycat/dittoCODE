@@ -50,8 +50,6 @@ class CodeCommands(
     val intentionsOffered: () -> List<String>? = { null },
     /** What Parameter Info shows now; null while it is closed. */
     val parameterInfoShown: () -> ParameterInfo? = { null },
-    /** What Inspect does as Alt alone, or another modifier it is bound to, goes down and is let go of. */
-    val inspectHold: toolkit.appshell.keys.KeyHold? = null,
     /** What Inspect shows now; null while it is closed. */
     val inspectionShown: () -> Inspection? = { null },
     /** The macro expansion shown now; null while none is. */
