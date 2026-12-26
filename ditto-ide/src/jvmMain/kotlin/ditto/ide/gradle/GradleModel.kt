@@ -126,9 +126,12 @@ class GradleModel(
      * ([foreign]); code its build [generated], for itself or for a project it uses ([generatedElsewhere]); and declarations
      * of [names], written in another language than Kotlin or made by the build's plugins.
      */
-    class Unread(val java: Boolean, val foreign: Boolean, val generated: Boolean, val generatedElsewhere: Boolean = false, val names: Set<String> = emptySet(), libraries: () -> Boolean = { true }) {
-        /** Asked only of code that is looked at: it is found out by reading them. */
-        val libraries: Boolean by lazy(libraries)
+    class Unread internal constructor(val java: Boolean, val foreign: Boolean, val generated: Boolean, val generatedElsewhere: Boolean = false, val names: Set<String> = emptySet(), private val classpath: LaterClasspath? = null) {
+        /** Whether a library may be missing or another version. Asked only of code that is looked at: it is found out by reading them. */
+        val libraries: Boolean get() = classpath?.isWhole != true
+
+        /** Whether the library that [file] is of is another version than the build asks for. */
+        fun isOther(file: String): Boolean = classpath?.isOther(file) == true
 
         companion object {
             /** Of a file of the build that no source set found is known to hold: anything may be missing. */

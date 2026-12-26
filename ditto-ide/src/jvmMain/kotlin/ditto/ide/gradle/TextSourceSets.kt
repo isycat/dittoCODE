@@ -239,6 +239,8 @@ internal class TextSourceSets(
         /** What [name] is compiled for: every target whose code it is part of. */
         private fun kindsOf(name: String): Set<String> {
             if (!multiplatform) return setOf(if (android) "android" else "jvm")
+            // A test set between others is for the targets whose tests depend on it, whether there is main code of its name or not.
+            if (isTest(name)) targets.filter { (target, _) -> "${target}Test" == name || name in closure("${target}Test") }.values.toSet().let { if (it.isNotEmpty()) return it }
             val main = mainOf(name) ?: name
             return targets.filter { (target, _) -> "${target}Main" == main || main in closure("${target}Main") }.values.toSet()
         }
@@ -299,8 +301,8 @@ internal class TextSourceSets(
                 for (use in uses[set].orEmpty()) add(projects.getValue(use.on), use)
                 libraries[set]?.mapTo(named) { it.name }
             }
-            // No script says what it uses.
-            if (scripts.all { it.statements.isEmpty() }) named += BuildLibraries.UNNAMED
+            // No script says what it uses, or it has Gradle's own code by being a plugin of its.
+            if (scripts.all { it.statements.isEmpty() } || project.plugins.any(GRADLES::contains)) named += BuildLibraries.UNNAMED
             return seen.toList()
         }
 
@@ -325,10 +327,10 @@ internal class TextSourceSets(
             return GradleModel.SourceSet(
                 id(name), project.path, multiplatform, rootsOf(name).map { it.toString() }, listOf(src.resolve(name).resolve("resources").toString()), classpath, emptyList(),
                 friends.map(::id), sees.filter { it != id(name) }, dependsOn.map(::id), emptyList(), project.directory.toString(), emptyList(), platform,
-                optIns = all.flatMap { text -> OPT_IN.findAll(text).map { it.groupValues[1] } }.distinct(), test = isTest(name),
+                optIns = all.flatMap { text -> OPT_IN.findAll(text).flatMap { BuildScriptText.strings(it.value) } }.distinct(), test = isTest(name),
                 arguments = project.build.kotlin?.let { listOf("-language-version", it, "-api-version", it) }.orEmpty() + all.flatMap { text -> ARGUMENT.findAll(text).map { it.groupValues[1] } }.distinct(),
-                unread = GradleModel.Unread(java && !platform.jvm, if (platform.jvm) kinds.isNotEmpty() && kinds.none { it == "jvm" || it == "android" } else kinds.none { familyOf(it) == "web" }, generated,
-                    (dependsOn.asSequence().map(::id) + friends.map(::id) + sees).any { sets[it]?.first?.generated == true }, namesGiven(listOf(id(name)) + friends.map(::id) + sees)) { !classpath.isWhole },
+                unread = GradleModel.Unread(java && !platform.jvm, if (platform.jvm) (if (kinds.isEmpty()) multiplatform && name != "commonMain" && name != "commonTest" else kinds.none { it == "jvm" || it == "android" }) else kinds.none { familyOf(it) == "web" }, generated,
+                    (dependsOn.asSequence().map(::id) + friends.map(::id) + sees).any { sets[it]?.first?.generated == true }, namesGiven(listOf(id(name)) + friends.map(::id) + sees), classpath),
             )
         }
 
@@ -336,7 +338,7 @@ internal class TextSourceSets(
         private fun namesGiven(ids: List<String>): Set<String> {
             val names = HashSet<String>()
             for ((id, of) in sets) if (id in ids) names += of.first.javaClasses(of.second)
-            if (project.plugins.any { "serialization" in it }) names += "serializer"
+            if (projects.keys.any { of -> of.plugins.any { "serialization" in it } }) names += "serializer"
             if ("org.jetbrains.compose" in project.plugins) names += "Res"
             if (android || targets.containsValue("android")) names += listOf("R", "BuildConfig")
             return names
@@ -431,7 +433,10 @@ internal class TextSourceSets(
             "runtime" to "runtime:runtime", "runtimeSaveable" to "runtime:runtime-saveable", "foundation" to "foundation:foundation", "animation" to "animation:animation", "material" to "material:material",
             "material3" to "material3:material3", "ui" to "ui:ui", "components.resources" to "components:components-resources", "materialIconsExtended" to "material:material-icons-extended",
         ).associate { (name, library) -> name to "org.jetbrains.compose.$library" }
-        val OPT_IN = Regex("""\boptIn(?:\.add|\.addAll)?\(\s*"([\w.]+)"""")
+        val OPT_IN = Regex("""\boptIn(?:\.add|\.addAll)?\([^)]*\)""")
+
+        /** The plugins that give a project Gradle's own code. */
+        val GRADLES = setOf("java-gradle-plugin", "kotlin-dsl", "org.gradle.kotlin.kotlin-dsl", "groovy-gradle-plugin")
         val ARGUMENT = Regex("""["'](-X[\w-]+(?:=[\w,:.-]+)?)["']""")
     }
 }

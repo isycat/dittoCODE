@@ -246,6 +246,23 @@ class GradleTextTest {
     }
 
     @Test
+    fun whatAScriptLeavesOpenIsNotTakenForAll() {
+        write("settings.gradle.kts", "include(\":threads\", \":net\", \":plugin\", \":plain\", \":bare\")\n")
+        val middle = { kind: String -> "kotlin {\n jvm()\n wasmJs()\n linuxX64()\n compilerOptions { optIn.addAll(\"a.First\", \"a.Second\") }\n sourceSets {\n val threads$kind by creating { dependsOn(common$kind.get()) }\n jvm$kind { dependsOn(threads$kind) }\n native$kind { dependsOn(threads$kind) }\n" }
+        write("threads/build.gradle.kts", "plugins { kotlin(\"multiplatform\") }\n" + middle("Main") + " }\n}\n")
+        write("net/build.gradle.kts", "plugins { kotlin(\"multiplatform\") }\n" + middle("Test") + " commonMain.dependencies { api(project(\":threads\")) }\n }\n}\n")
+        write("plugin/build.gradle.kts", "plugins { `kotlin-dsl` }\n")
+        write("plain/build.gradle.kts", "plugins { kotlin(\"jvm\") }\n")
+        code("threads/src/commonMain", "threads/src/threadsMain", "net/src/commonMain", "net/src/commonTest", "net/src/threadsTest", "plugin/src/main", "plain/src/main", "bare/src/main")
+        val sets = with(Held(emptyMap()), ::sets)
+        assertEquals(setOf(":threads:commonMain", ":threads:threadsMain"), sets.getValue(":net:threadsTest").sees.filter { it.startsWith(":threads") }.toSet())
+        assertEquals(listOf(":threads:commonMain"), sets.getValue(":net:commonTest").sees.filter { it.startsWith(":threads") })
+        assertEquals(listOf("a.First", "a.Second"), sets.getValue(":net:commonMain").optIns)
+        fun lacks(id: String) = with(Held(emptyMap())) { sets.getValue(id).unread!!.libraries }
+        assertEquals(listOf(true, false, true), listOf(":plugin:main", ":plain:main", ":bare:main").map(::lacks), "Gradle's own code, nothing, and no script to say")
+    }
+
+    @Test
     fun aLibraryHadIsAnalysedWithAndItsOtherVersionIsSaid() {
         val coroutines = Path.of(kotlinx.coroutines.CoroutineScope::class.java.protectionDomain.codeSource.location.toURI()).toString()
         val text = "import kotlinx.coroutines.CoroutineScope\nimport kotlinx.coroutines.delay\n\nsuspend fun main() {\n    delay(\"5\")\n    delay(5)\n    CoroutineScope(1)\n    kotlinx.coroutines.nothing()\n}\n"
@@ -267,7 +284,8 @@ class GradleTextTest {
         val (errors, place) = shown("1.11.0")
         assertEquals(setOf("delay", "1", "nothing"), errors.toSet())
         assertTrue("the build names" !in place.orEmpty(), place)
-        val (_, other) = shown("1.10.1")
+        val (unsure, other) = shown("1.10.1")
+        assertEquals(emptyList(), unsure, "it may take other values in the version named")
         assertTrue("kotlinx-coroutines-core 1.11.0, the build names 1.10.1" in other.orEmpty(), other)
     }
 

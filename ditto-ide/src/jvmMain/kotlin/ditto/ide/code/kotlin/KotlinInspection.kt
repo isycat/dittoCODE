@@ -8,21 +8,14 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.fir.analysis.diagnostics.FirDiagnosticRenderers
-import org.jetbrains.kotlin.fir.declarations.utils.sourceElement
-import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassifierSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
-import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
-import org.jetbrains.kotlin.fir.symbols.impl.FirTypeAliasSymbol
 import org.jetbrains.kotlin.fir.types.ConeErrorType
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.renderReadable
-import org.jetbrains.kotlin.library.metadata.KlibDeserializedContainerSource
-import org.jetbrains.kotlin.load.kotlin.JvmPackagePartSource
-import org.jetbrains.kotlin.load.kotlin.KotlinJvmBinarySourceElement
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtBreakExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -146,23 +139,7 @@ internal class KotlinInspection(
     }
 
     /** [libraryNote] of the library [symbol] comes from. */
-    private fun noteOf(symbol: FirBasedSymbol<*>): String? {
-        val callable = symbol as? FirCallableSymbol<*>
-        // A member's class says where it is from.
-        val owner = callable?.callableId?.classId?.let { resolved.session.symbolProvider.getClassLikeSymbolByClassId(it) } ?: symbol
-        val source = when (owner) {
-            is FirRegularClassSymbol -> owner.fir.sourceElement
-            is FirTypeAliasSymbol -> owner.fir.sourceElement
-            is FirCallableSymbol<*> -> owner.fir.containerSource
-            else -> null
-        }
-        return when (source) {
-            is KlibDeserializedContainerSource -> source.klib.path.toString()
-            is KotlinJvmBinarySourceElement -> source.binaryClass.location
-            is JvmPackagePartSource -> source.knownJvmBinaryClass?.location
-            else -> null
-        }?.let(libraryNote)
-    }
+    private fun noteOf(symbol: FirBasedSymbol<*>): String? = KotlinLibraryFiles.of(symbol, resolved.session)?.let(libraryNote)
 
     private fun packageOf(symbol: FirBasedSymbol<*>): String? = when (symbol) {
         is FirCallableSymbol<*> -> symbol.callableId?.let { it.classId?.asSingleFqName() ?: it.packageName }
