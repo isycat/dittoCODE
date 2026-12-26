@@ -1,0 +1,49 @@
+name: UX trial
+
+# Only on this branch: pictures of the finished program on each system as its menus, dialogs and fields are used (CODE-79).
+on:
+    push:
+        branches: [ 'rbt/project-thread-pgv5sk' ]
+        paths: [ '.github/ux-trial/**' ]
+
+permissions:
+    contents: read
+
+jobs:
+    look:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { os: ubuntu-latest, system: linux, program: ditto-ide }
+                    - { os: macos-latest, system: macos, program: ditto-ide.app/Contents/MacOS/ditto-ide }
+                    - { os: windows-latest, system: windows, program: ditto-ide.exe }
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 60
+        env: { MALLOC_ARENA_MAX: 2 }
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with: { java-version: '21', distribution: 'temurin' }
+            - uses: gradle/actions/setup-gradle@v4
+              env: { GRADLE_BUILD_ACTION_CACHE_KEY_JOB: "build-${{ matrix.system }}-package" }
+              with: { cache-read-only: true }
+            - run: rustup component add rust-analyzer rust-src
+            - if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libegl-mesa0 openbox xdotool imagemagick
+            - if: runner.os == 'Windows'
+              shell: bash
+              run: .github/scripts/windows-opengl.sh
+            - name: The program
+              shell: bash
+              run: ./gradlew :ditto-ide-app:singleIdeNative
+            - name: Used
+              shell: bash
+              run: |
+                  python -m venv "$RUNNER_TEMP/v" || python3 -m venv "$RUNNER_TEMP/v"
+                  python="$(ls "$RUNNER_TEMP"/v/bin/python "$RUNNER_TEMP"/v/Scripts/python.exe 2>/dev/null | head -1)"
+                  "$python" -m pip install -q pillow $([ "$RUNNER_OS" = macOS ] && echo pyobjc-framework-Quartz)
+                  cp -r .github/ux-trial/p "$RUNNER_TEMP/hello"
+                  if [ "$RUNNER_OS" = Linux ]; then export DISPLAY=:77; Xvfb :77 -screen 0 1280x760x24 & sleep 2; openbox & sleep 2; fi
+                  "$python" .github/ux-trial/look.py "$PWD/ditto-ide-app/build/package-native/${{ matrix.program }}" "$RUNNER_TEMP/hello"
+                  kill $(jobs -p) 2>/dev/null || true

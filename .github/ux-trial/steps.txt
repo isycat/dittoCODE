@@ -1,0 +1,64 @@
+shot 01-start
+click 757 72
+wait 1
+right 700 420
+shot 02-preview-menu
+key escape
+click 80 112
+wait 3
+shot 03-html
+right 80 112
+shot 04-tree-menu
+key up
+key enter
+wait 1
+shot 05-delete
+key escape
+key ctrl+space
+wait 1
+shot 06-quick
+type sizes
+wait 1
+shot 07-quick-typed
+key enter
+wait 3
+right 300 122
+shot 08-column-menu
+key escape
+right 500 230
+shot 09-cell-menu
+key escape
+key ctrl+space
+wait 1
+type main
+wait 1
+key enter
+wait 30
+click 330 210
+wait 1
+key alt
+wait 2
+shot 10-inspect
+key escape
+key mod+f
+wait 1
+type val
+wait 1
+shot 11-find
+key escape
+key mod+shift+f
+wait 1
+type zzq
+wait 1
+shot 12-find-in-files-none
+key escape
+key mod+f12
+wait 1
+shot 13-structure
+key escape
+key mod+comma
+wait 2
+shot 14-preferences
+size 640 700
+wait 2
+shot 15-narrow
