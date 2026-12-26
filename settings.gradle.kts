@@ -22,7 +22,7 @@ pluginManagement {
         id("com.isycat.native") version host
         id("com.isycat.packaging") version host
         id("com.isycat.enhanced-maven-publish") version "1.0.0"
-        id("com.isycat.kotlin-compiler-multiplatform") version "0.2.0-SNAPSHOT"
+        id("com.isycat.kotlin-compiler-multiplatform") version "0.2.0"
     }
 }
 

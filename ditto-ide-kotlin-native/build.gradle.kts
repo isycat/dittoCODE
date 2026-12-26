@@ -17,7 +17,7 @@ dependencies {
     implementation(libs.editor.module.api)
     implementation(libs.toolkit.files)
     implementation(libs.kotlinx.coroutines.core)
-    imageOnly("com.isycat:kotlin-compiler-multiplatform:0.2.0-SNAPSHOT")
+    imageOnly("com.isycat:kotlin-compiler-multiplatform:0.2.0")
 }
 
 /** Writes the class path of the analysis and all it runs with into build/image/lists/classpath, and [settings] beside it, an entry a line, for image.py. */
