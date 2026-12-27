@@ -46,7 +46,7 @@ class IdeWindowTest {
             scene.frames(5)
             assertFalse(keymap.asking)
             assertEquals(ditto.ide.code.keysHere("Alt+F7"), keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, "find-usages")))
-            assertEquals("Double Shift", keymap.label(com.isycat.editormodule.Command.QUICK_SEARCH))
+            assertEquals(ditto.ide.code.keysHere("Double Shift"), keymap.label(com.isycat.editormodule.Command.QUICK_SEARCH))
         }
     }
 
@@ -366,6 +366,40 @@ class IdeWindowTest {
             }
         }
         workspace.close()
+    }
+
+    @Test
+    fun findInFilesOpensByItsKeyWithNoFileInFrontAndInPreferences() {
+        val workspace = IdeTestWindow(directory)
+        val keys = com.isycat.editormodule.host.InputRouter(workspace.documents, toolkit.ui.TextFocus()) {}
+        val chord = ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, CodeEditor.FIND_IN_FILES).defaults.first()
+        val find = workspace.code.projectFind
+        assertEquals(null, workspace.front)
+        assertTrue(keys.only(chord) && find.visible, "with no file in front")
+        find.close()
+        workspace.documents.openPreferences()
+        assertTrue(keys.only(chord) && find.visible, "in Preferences")
+        workspace.close()
+    }
+
+    @Test
+    fun theFilesShowBesideADirectoryAloneAndQuickSearchShowsAFileAsTheyDo() {
+        val place = object : com.isycat.editormodule.extension.PanelPlace {
+            lateinit var window: IdeTestWindow
+            override val documents get() = window.documents.documentContext
+        }
+        place.window = IdeTestWindow()
+        assertFalse(ditto.ide.module.FilesPanel.showsAlone(place), "beside the start page")
+        place.window.close()
+        place.window = IdeTestWindow(directory)
+        assertTrue(ditto.ide.module.FilesPanel.showsAlone(place), "with a directory open")
+        for (name in listOf("Main.kt", "data.csv", "picture.png", "plain")) {
+            val file = directory.resolve(name).filePath
+            val mark = ditto.ide.FileMark.of(file)
+            val shown = assertNotNull(toolkit.ui.FileIcons.of(file), name)
+            assertEquals(mark, ditto.ide.FileMark(shown.icon, shown.color), name)
+        }
+        place.window.close()
     }
 
     @Test

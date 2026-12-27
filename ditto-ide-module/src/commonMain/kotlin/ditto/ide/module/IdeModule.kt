@@ -6,9 +6,12 @@ import com.isycat.editormodule.extension.EditorExtension
 import com.isycat.editormodule.extension.EditorExtensionHost
 import com.isycat.editormodule.extension.FileDocumentType
 import toolkit.text.SourceText
+import ditto.ide.FileMark
 import ditto.ide.codePage
 import ditto.ide.IdeKeys
 import ditto.ide.code.CodeThemes
+import toolkit.ui.FileIcon
+import toolkit.ui.FileIcons
 import toolkit.ui.Icons
 
 /**
@@ -42,6 +45,8 @@ class IdeModule : EditorExtension {
         host.files(CodeFiles)
         // The directory's files at the left, in a host that works in a directory.
         host.panel(FilesPanel)
+        // Quick search shows a file as the tree does.
+        FileIcons.of = { file -> FileMark.of(file).let { FileIcon(it.icon, it.color) } }
         host.layer { place -> IdeLayer(place) }
     }
 

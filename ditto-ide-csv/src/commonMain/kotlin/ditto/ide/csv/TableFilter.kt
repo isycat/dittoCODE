@@ -59,6 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
+import toolkit.ui.clearOfNotice
 
 /**
  * The columns' filters, floating at the table's right: a field for each column, the one with the keyboard having its value
@@ -79,7 +80,7 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
     PartsBox(actionPanel()) {
         Panel(
             "Filter".loc,
-            Modifier.takesPointer().onPreviewKeyEvent { event ->
+            Modifier.clearOfNotice().takesPointer().onPreviewKeyEvent { event ->
                 val closes = event.type == KeyEventType.KeyDown && event.key == Key.Escape && state.filters[open].orEmpty() == before
                 if (closes) close()
                 closes

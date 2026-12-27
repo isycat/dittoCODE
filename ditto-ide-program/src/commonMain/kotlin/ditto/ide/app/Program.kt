@@ -51,6 +51,8 @@ fun ideProgram(
         pages = pages,
         titleBar = { state -> IdeTitleBar.titleBarText(state.workspace?.name, IdeTitleBar.showProductName, Theme.colors.textMuted) },
         overText = true,
+        // No view of the IDE's fits a selection in.
+        without = setOf(Command.FRAME),
         about = ProgramAbout(tagline(), DITTO_CODE_VERSION, mark, wordmark),
         start = { state -> if (state.workspace == null) Start(state, program) else Empty() },
     )

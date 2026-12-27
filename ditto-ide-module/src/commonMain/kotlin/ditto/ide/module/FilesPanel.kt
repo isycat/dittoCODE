@@ -1,10 +1,12 @@
 package ditto.ide.module
 
 import ditto.ide.tell
+import com.isycat.compose.ditto.Button
 import com.isycat.compose.ditto.Dialog
 import com.isycat.compose.ditto.Tone
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -12,7 +14,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.isycat.editormodule.extension.EditorPanel
+import ditto.ide.CODE_KEYS
 import ditto.ide.Disk
+import ditto.ide.DittoParts
+import ditto.ide.IdeKeys
+import ditto.ide.code.CodeEditor
+import toolkit.appshell.keys.KeyAction
 import toolkit.files.FilePath
 import com.isycat.editormodule.extension.PanelPlace
 import com.isycat.editormodule.extension.PanelSide
@@ -25,7 +32,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * The IDE's file tree as a panel of any host that works in a directory ([IdeDirectory]): docked at the left, its files and
- * directories, the README previewed as the directory opens, and deleting asked first. With no directory open, it says so.
+ * directories, the README previewed as the directory opens, and deleting asked first. With no directory open it offers to open one beside a
+ * document, and is not there beside the start page.
  */
 object FilesPanel : EditorPanel<PanelPlace> {
     override val id = "FILES"
@@ -33,12 +41,20 @@ object FilesPanel : EditorPanel<PanelPlace> {
     override val icon = Icons.Directory
     override val side = PanelSide.LEFT
 
+    override fun showsAlone(place: PanelPlace): Boolean = place.documents.workspace != null
+
+    /** Find in files, with no file open and in Preferences too; a file in front hears its key itself ([IdeTab.keyLeft]). */
+    override fun keyActions(place: PanelPlace): List<KeyAction> = listOf(
+        KeyAction(IdeKeys.of(CODE_KEYS, CodeEditor.FIND_IN_FILES), enabled = { place.documents.workspace != null }) { IdeCode.of(place.documents).projectFind.open(null) },
+    )
+
     @Composable
     override fun Content(place: PanelPlace, modifier: Modifier) {
         val directory = IdeDirectory.of(place.documents)
         if (directory == null) {
-            Box(modifier.fillMaxSize().background(Theme.colors.panel).padding(12.dp)) {
+            Column(modifier.fillMaxSize().background(Theme.colors.panel).padding(12.dp), Arrangement.spacedBy(8.dp)) {
                 Label("No directory open".loc, style = Theme.type.small, color = Theme.colors.textMuted)
+                DittoParts { Button("Open a directory…".loc, place.documents::chooseDirectory) }
             }
             return
         }

@@ -50,6 +50,7 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeLayoutInfo
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
+import toolkit.ui.keyCaps
 
 /** The icons of the selection bar the shared set has none for, from the same Material Symbols (rounded, weight 400; Apache License 2.0). */
 internal object MarkdownIcons {
@@ -143,7 +144,7 @@ fun MarkdownSelectionBar(
     fun toggle(menu: BarMenu) {
         state.menu = if (state.menu == menu) null else menu
     }
-    fun letter(id: String): String? = barKeys(id)?.substringAfterLast('+')
+    fun letter(id: String): String? = keyCaps(barKeys(id)).lastOrNull()
     // A row of a menu shows the Alt key while Alt is held, as the buttons do, and its usual keys otherwise.
     fun row(action: MarkdownAction, checked: Boolean, icon: ImageVector? = null) =
         MenuItem(action.title.loc, icon, (if (state.altHeld) barKeys(action.id) else null) ?: keys(action).orEmpty(), checked) { perform(action) }
@@ -155,7 +156,7 @@ fun MarkdownSelectionBar(
             ) {
                 FloatingContent {
                     for ((action, icon) in BUTTONS) Keyed(state, letter(action.id)) {
-                        IconButton(icon, action.title.loc, { perform(action) }, keys = keys(action)?.split(BETWEEN_KEYS).orEmpty())
+                        IconButton(icon, action.title.loc, { perform(action) }, keys = keyCaps(keys(action)))
                     }
                     Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(Ditto.colors.outlineVariant))
                     Keyed(state, letter("emoji")) {
@@ -185,9 +186,6 @@ fun MarkdownSelectionBar(
         }
     }
 }
-
-/** What parts the keys of one shortcut, as Ctrl+B; the last + of Ctrl++ is a key. */
-private val BETWEEN_KEYS = Regex("\\+(?=.)")
 
 /** A bar button that opens a menu, by its [name]; [on] where what the menu chooses is in effect. */
 @Composable

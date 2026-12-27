@@ -46,6 +46,7 @@ import com.isycat.compose.ditto.Tooltip
 import com.isycat.compose.ditto.pressable
 import ditto.ide.code.FindQuery
 import toolkit.text.loc
+import toolkit.ui.clearOfNotice
 
 /** How wide the panels that find in a text and filter a table are, and how far they float from its edges. */
 val ACTION_PANEL_WIDTH = 340.dp
@@ -93,7 +94,7 @@ private fun FoundPanel(
     replaceTip: String, replaceAllTip: String, more: @Composable ColumnScope.() -> Unit,
 ) {
     Panel(
-        "Find and replace".loc, Modifier.takesPointer().onPreviewKeyEvent(onKey), DittoIcons.Search,
+        "Find and replace".loc, Modifier.clearOfNotice().takesPointer().onPreviewKeyEvent(onKey), DittoIcons.Search,
         actions = { ClosePanel(onClose) },
     ) {
         AskedField(query, onQuery, placeholder, opened, count)
