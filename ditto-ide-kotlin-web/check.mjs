@@ -50,7 +50,7 @@ function expect(what, answer, ...words) {
 }
 
 const FILES = ["ditto.ide.AnalysisFiles", 1, 0]
-const [COLOUR, INSPECT, USAGE_COUNTS, COMPLETE, INTENTIONS, CHANGE] = [1, 9, 11, 15, 16, 17].map(method => ["ditto.ide.code.kotlin.KotlinAnalyses", 9, method])
+const [COLOUR, INSPECT, USAGE_COUNTS, COMPLETE, INTENTIONS, CHANGE] = [1, 9, 11, 15, 16, 17].map(method => ["ditto.ide.code.kotlin.KotlinAnalyses", 10, method])
 const main = "fun main() {\n    val circle = Circle(2.0)\n    println(sqrt(circle.radius) + Math.abs(-1.0))\n}\n"
 const file = string("/hello/src/Main.kt"), sources = yes + string("/hello/src"), open = int(0)
 ask("files", FILES, int(2) + file + long(1) + yes + string(main) + string("/hello/src/Shapes.kt") + long(1) + yes + string("class Circle(val radius: Double)\n"))

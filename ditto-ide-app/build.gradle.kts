@@ -393,36 +393,41 @@ val smokeIde by tasks.registering {
     outputs.file(picture)
     val execs = objects.newInstance<SmokeExec>().operations
     doLast {
-        val projectDir = scratch.resolve("project").apply { deleteRecursively(); mkdirs() }
+        val projectDir = Files.createTempDirectory("ditto-ide-smoke").toFile()
         val home = scratch.resolve("home").apply { deleteRecursively(); mkdirs() }
-        projectDir.resolve("src/Main.kt").apply {
-            parentFile.mkdirs()
-            writeText("class Greeter(private val target: String) {\n    fun greet(): String {\n        return \"Hello, \$target\"\n    }\n}\n\nfun main() {\n    println(Greeter(\"world\").greet())\n}\n")
+        try {
+            projectDir.resolve("src/Main.kt").apply {
+                parentFile.mkdirs()
+                writeText("class Greeter(private val target: String) {\n    fun greet(): String {\n        return \"Hello, \$target\"\n    }\n}\n\nfun main() {\n    println(Greeter(\"world\").greet())\n}\n")
+            }
+            projectDir.resolve("src/main.rs").apply {
+                parentFile.mkdirs()
+                writeText("fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    println!(\"{}\", add_one(41));\n}\n")
+            }
+            val outPicture = picture.get().asFile.apply { parentFile.mkdirs(); delete() }
+            val exe = if (windows) single.get().asFile.absolutePath else packaged.get().file(ditto.gradle.Packaging.launcher("ditto-ide")).asFile.absolutePath
+            val said = ByteArrayOutputStream()
+            val started = System.nanoTime()
+            val ended = execs.exec {
+                commandLine(exe, "--smoke", projectDir.absolutePath, outPicture.absolutePath)
+                environment("HOME", home.absolutePath)
+                environment("USERPROFILE", home.absolutePath)
+                environment("JAVA_TOOL_OPTIONS", "-Dditto.ide.gradle.read=false")
+                display.get().display()?.let { environment("DISPLAY", it) }
+                standardOutput = said
+                errorOutput = said
+                isIgnoreExitValue = true
+            }
+            val log = said.toString().trim()
+            println("smokeIde: ended with ${ended.exitValue} after ${(System.nanoTime() - started) / 1_000_000_000} s\n$log")
+            check(ended.exitValue == 0) { "packaged JVM smoke test ended with ${ended.exitValue}:\n$log" }
+            check(outPicture.isFile && outPicture.length() > 0) { "smokeIde wrote no picture at $outPicture" }
+            val decoded = checkNotNull(javax.imageio.ImageIO.read(outPicture)) { "smokeIde picture is not a valid PNG: $outPicture" }
+            check(decoded.width > 0 && decoded.height > 0) { "smokeIde picture has zero size: ${decoded.width}x${decoded.height}" }
+            println("smokeIde picture: ${outPicture.absolutePath} (${decoded.width}x${decoded.height}, ${outPicture.length()} bytes)")
+        } finally {
+            projectDir.deleteRecursively()
         }
-        projectDir.resolve("src/main.rs").apply {
-            parentFile.mkdirs()
-            writeText("fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    println!(\"{}\", add_one(41));\n}\n")
-        }
-        val outPicture = picture.get().asFile.apply { parentFile.mkdirs(); delete() }
-        val exe = if (windows) single.get().asFile.absolutePath else packaged.get().file(ditto.gradle.Packaging.launcher("ditto-ide")).asFile.absolutePath
-        val said = ByteArrayOutputStream()
-        val started = System.nanoTime()
-        val ended = execs.exec {
-            commandLine(exe, "--smoke", projectDir.absolutePath, outPicture.absolutePath)
-            environment("HOME", home.absolutePath)
-            environment("USERPROFILE", home.absolutePath)
-            display.get().display()?.let { environment("DISPLAY", it) }
-            standardOutput = said
-            errorOutput = said
-            isIgnoreExitValue = true
-        }
-        val log = said.toString().trim()
-        println("smokeIde: ended with ${ended.exitValue} after ${(System.nanoTime() - started) / 1_000_000_000} s\n$log")
-        check(ended.exitValue == 0) { "packaged JVM smoke test ended with ${ended.exitValue}:\n$log" }
-        check(outPicture.isFile && outPicture.length() > 0) { "smokeIde wrote no picture at $outPicture" }
-        val decoded = checkNotNull(javax.imageio.ImageIO.read(outPicture)) { "smokeIde picture is not a valid PNG: $outPicture" }
-        check(decoded.width > 0 && decoded.height > 0) { "smokeIde picture has zero size: ${decoded.width}x${decoded.height}" }
-        println("smokeIde picture: ${outPicture.absolutePath} (${decoded.width}x${decoded.height}, ${outPicture.length()} bytes)")
     }
 }
 
