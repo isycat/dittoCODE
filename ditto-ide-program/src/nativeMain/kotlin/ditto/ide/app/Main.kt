@@ -1,6 +1,7 @@
 package ditto.ide.app
 
 import com.isycat.editormodule.frame.runEditor
+import com.isycat.editormodule.host.HostDocuments
 import ditto.ide.module.IdeModule
 import toolkit.files.Product
 
@@ -21,6 +22,7 @@ fun main(args: Array<String>) {
         toolkit.appshell.nativeLauncherFile(),
         DittoCodeBrand.NAME,
     )
+    var documents: HostDocuments? = null
     // The person's keys and settings where the JVM program keeps them, and its documents: a file opened works in its directory.
     runEditor(
         program, args, listOf(IdeModule(), ditto.ide.images.ImagesModule(), EditorPlugins),
@@ -28,6 +30,7 @@ fun main(args: Array<String>) {
         titleBarIcon = titleBarMark ?: windowIcon,
         fileTypes = fileTypes,
         settings = ideSettings(program, toolkit.files.Preferences.shared()),
-        makeDocuments = { session -> ideDocuments(session).also { reportAs(DittoCodeBrand.ID, DittoCodeBrand.NAME, "native", it) } },
+        makeDocuments = { session -> ideDocuments(session).also { reportAs(DittoCodeBrand.ID, DittoCodeBrand.NAME, "native", it) }.also { documents = it } },
+        files = ideFiles { documents?.workspace },
     )
 }

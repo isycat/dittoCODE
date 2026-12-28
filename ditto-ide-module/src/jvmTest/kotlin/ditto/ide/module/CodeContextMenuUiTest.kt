@@ -235,12 +235,12 @@ class CodeContextMenuUiTest {
         waitForIdle()
         assertEquals(0, editor.primary.caret.line, "the click is on the first line")
         assertTrue(editor.primary.empty)
-        // Each submenu opens as the pointer rests on it, or on a click.
-        onNodeWithText("String manipulation").performMouseInput { moveTo(center) }
+        // Each submenu opens as the pointer rests on it, or on a click: a pointer that moves there, not one a new menu finds lying under it.
+        onNodeWithText("String manipulation").performMouseInput { moveTo(center); moveBy(Offset(1f, 0f)) }
         waitUntil(timeoutMillis = 3_000) { onAllNodesWithText("Case").fetchSemanticsNodes().isNotEmpty() }
         for (family in listOf("Case", "Lines")) assertTrue(onAllNodesWithText(family).fetchSemanticsNodes().isNotEmpty(), "$family is a submenu")
         assertTrue(onAllNodesWithText("Escape").fetchSemanticsNodes().isEmpty(), "nothing is selected to escape")
-        onNodeWithText("Case").performMouseInput { moveTo(center) }
+        onNodeWithText("Case").performMouseInput { moveTo(center); moveBy(Offset(1f, 0f)) }
         waitUntil(timeoutMillis = 3_000) { onAllNodesWithText("To UPPER CASE").fetchSemanticsNodes().isNotEmpty() }
         System.getenv("DITTO_IDE_TEST_SHOTS")?.let { directory ->
             java.io.File(directory).mkdirs()

@@ -1,10 +1,9 @@
 package ditto.ide
 
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import com.isycat.compose.ditto.Setting
 import com.isycat.compose.ditto.SettingsSection
-import com.isycat.compose.ditto.settingWidth
+import com.isycat.compose.ditto.asSettingWide
 import toolkit.appshell.PreferencesPage
 import toolkit.appshell.switchSetting
 import toolkit.text.loc
@@ -32,6 +31,6 @@ private fun <T> setting(setting: LanguageSetting<T>, extra: String? = null): Set
         is LanguageSetting.Choice<T> -> Setting(
             setting.label.loc, tip,
             default = setting.nameOf(setting.default).loc.takeIf { setting.value != setting.default }, onDefault = { setting.choose(setting.default) },
-        ) { Dropdown(setting.value, setting.choices, { setting.name(it).loc }, setting::choose, Modifier.width(settingWidth)) }
+        ) { Dropdown(setting.value, setting.choices, { setting.name(it).loc }, setting::choose, Modifier.asSettingWide()) }
     }
 }

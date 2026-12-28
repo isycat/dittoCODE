@@ -3,15 +3,23 @@ package ditto.ide.app
 import com.isycat.editormodule.host.EditorSession
 import com.isycat.editormodule.host.HostDialogs
 import com.isycat.editormodule.host.SessionHome
+import ditto.ide.FileMark
+import ditto.ide.module.DittoLanguages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import toolkit.bugs.BugFiling
 import toolkit.files.FilePath
+import toolkit.files.Product
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class IdePartsTest {
+    init {
+        // As the program's main does, before anything reads the person's settings: every test here shares them.
+        Product.start(DittoCodeBrand.ID, DittoCodeBrand.COMPANY)
+    }
+
     @Test
     fun ideDirectoryOfReturnsNullForFileInMissingDirectory() {
         val missing = FilePath.of("/definitely-nonexistent-ditto-dir-99999/sub/missing.kt")
@@ -29,6 +37,21 @@ class IdePartsTest {
             assertEquals(listOf("dittocode", "dittoCODE", null), listOf(source.app, source.name, source.project()))
         } finally {
             BugFiling.source = before
+        }
+    }
+
+    /** The file dialogs offer the directory worked in as the open project, as it stands when they open, and show a file with its language's icon. */
+    @Test
+    fun fileDialogsShowTheOpenDirectoryAndTheLanguagesIcons() {
+        DittoLanguages.install()
+        var worked: FilePath? = null
+        val files = ideFiles { worked }
+        assertEquals(emptyList(), files.places())
+        val directory = FilePath.of("/projects/hello")
+        worked = directory
+        assertEquals(listOf("hello" to directory), files.places().map { it.name to it.directory })
+        for (name in listOf("README.md", "sizes.csv", "Main.kt", "data.json")) {
+            assertEquals(FileMark.of(FilePath.of(name)).icon.name, files.kinds[name.substringAfterLast('.')]?.name, name)
         }
     }
 

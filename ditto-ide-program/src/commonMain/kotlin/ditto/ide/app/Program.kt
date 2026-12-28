@@ -45,12 +45,13 @@ fun ideProgram(
         showsWarnings = true,
         // No tab for the start: with a directory open the middle is bare, and with none open the start page is the window.
         startTab = false,
+        // Files open from the tree and from search, so no plus stands after the tabs.
+        newTab = false,
         // Its first start asks which keys the person wants: dittoCODE's, or IntelliJ IDEA's or VS Code's as they ship.
         keyPresets = ditto.ide.keys.KeyPresets.forThisSystem,
         menu = { state -> listOf(MenuItem("Find in files…".loc, state.settings.keymap.label(ditto.ide.IdeKeys.of(ditto.ide.CODE_KEYS, ditto.ide.code.CodeEditor.FIND_IN_FILES)), Icons.Search, enabled = state.workspace != null) { IdeCode.of(state.documentContext).projectFind.open(null) }) },
         pages = pages,
         titleBar = { state -> IdeTitleBar.titleBarText(state.workspace?.name, IdeTitleBar.showProductName, Theme.colors.textMuted) },
-        overText = true,
         // No view of the IDE's fits a selection in.
         without = setOf(Command.FRAME),
         about = ProgramAbout(tagline(), DITTO_CODE_VERSION, mark, wordmark),

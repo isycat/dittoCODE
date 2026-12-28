@@ -17,7 +17,7 @@ import com.isycat.editormodule.host.HostSettings
 import com.isycat.editormodule.host.SessionHome
 import com.isycat.editormodule.host.sessionHome
 import com.isycat.editormodule.frame.HostWindows
-import com.isycat.editormodule.frame.SystemDialogs
+import com.isycat.editormodule.frame.WindowDialogs
 import com.isycat.editormodule.frame.rememberHostWindowState
 import ditto.ide.module.IdeDirectory
 import toolkit.files.Preferences
@@ -184,7 +184,8 @@ fun runIde(args: Array<String>, product: IdeProduct) {
         // Its windows' taskbar wears the rounded-tile logo; the top-left title bar wears the borderless transparent mark.
         val icon = toolkit.ui.drawnIcon(product.logo)
         val titleBarIcon = toolkit.ui.drawnIcon(product.splashLogo)
-        androidx.compose.runtime.CompositionLocalProvider(toolkit.ui.LocalAppIcon provides titleBarIcon, LocalIdeProduct provides product) {
+        val files = androidx.compose.runtime.remember { ideFiles { state.workspace } }
+        androidx.compose.runtime.CompositionLocalProvider(toolkit.ui.LocalAppIcon provides titleBarIcon, LocalIdeProduct provides product, toolkit.ui.LocalFilesInWindow provides files) {
             HostWindows(state, program, rememberHostWindowState(preferences), icon, fileTypes) {
                 if (timed) androidx.compose.runtime.remember { startStep("window made") }
                 // Put away once the window's first frame is drawn.
@@ -278,7 +279,7 @@ internal fun ideSession(
     scope: kotlinx.coroutines.CoroutineScope,
     parts: IdeParts = IdeParts.of(program),
     home: SessionHome = SessionHome.NOTHING,
-    dialogs: com.isycat.editormodule.host.HostDialogs = SystemDialogs,
+    dialogs: com.isycat.editormodule.host.HostDialogs = WindowDialogs,
     platform: com.isycat.editormodule.host.HostPlatform = com.isycat.editormodule.host.systemHost,
     onQuit: () -> Unit = {},
 ): EditorSession = EditorSession(

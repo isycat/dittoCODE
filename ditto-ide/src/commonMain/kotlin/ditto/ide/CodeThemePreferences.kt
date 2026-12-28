@@ -1,7 +1,6 @@
 package ditto.ide
 
 import toolkit.files.shown
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,7 +13,7 @@ import com.isycat.compose.ditto.Setting
 import com.isycat.compose.ditto.SettingsPage
 import com.isycat.compose.ditto.SettingsPageBody
 import com.isycat.compose.ditto.SettingsSection
-import com.isycat.compose.ditto.settingWidth
+import com.isycat.compose.ditto.asSettingWide
 import kotlinx.coroutines.launch
 import toolkit.appshell.PreferencesPage
 import toolkit.appshell.switchSetting
@@ -62,7 +61,7 @@ private fun codeSections(): List<SettingsSection> =
 
 /** A setting chosen from a list, as wide as every page has it; [default] is what it starts as, while it is another. */
 private fun <T> listed(name: String, about: String, default: String?, onDefault: () -> Unit, chosen: T, choices: List<T>, named: (T) -> String, choose: (T) -> Unit) =
-    Setting(name, about, default = default, onDefault = onDefault) { Dropdown(chosen, choices, named, choose, Modifier.width(settingWidth)) }
+    Setting(name, about, default = default, onDefault = onDefault) { Dropdown(chosen, choices, named, choose, Modifier.asSettingWide()) }
 
 @Composable
 private fun themeSection(): SettingsSection {
