@@ -36,6 +36,40 @@ class IdeFileTest {
         assertNull(host.documents.front, "closed")
     }
 
+    /** Save as: the file it was keeps what it held, and the tab is the new file's, read in the language its name says. */
+    @Test
+    fun aFileIsSavedAsAnother() {
+        val file = scratch.file("Bag.kt", "class Bag\r\n")
+        val other = scratch.dir.resolve("bag.md")
+        host.open(file)
+        val tab = host.documents.front as IdeTab
+        tab.type(tab.text.length, 0, "val x = 1\n")
+        assertEquals(SaveOutcome.Saved, awaited { tab.saveAndWait(other) })
+        assertEquals("class Bag\r\n", Disk.text(file), "left as it was")
+        assertEquals("class Bag\r\nval x = 1\r\n", Disk.text(other), "in its line ends")
+        assertEquals(listOf<Any>(other, "bag.md", "markdown", false), listOf(tab.file, tab.title, tab.document.editor.language.id, tab.dirty))
+        // Saved to the new file from now on.
+        tab.type(0, 0, "# ")
+        assertTrue(tab.dirty)
+        assertEquals(SaveOutcome.Saved, awaited { tab.saveAndWait() })
+        assertEquals("# class Bag\r\nval x = 1\r\n", Disk.text(other))
+        assertEquals("class Bag\r\n", Disk.text(file))
+    }
+
+    /** One that could not be written stays the file's it was, its text unsaved. */
+    @Test
+    fun aFailedSaveAsLeavesTheFileItWas() {
+        val file = scratch.file("a.txt", "a")
+        host.open(file)
+        val tab = host.documents.front as IdeTab
+        tab.type(1, 0, "b")
+        // A directory stands there.
+        val outcome = awaited { tab.saveAndWait(scratch.directory("taken")) }
+        assertTrue(outcome is SaveOutcome.NotSaved, "$outcome")
+        assertEquals(listOf<Any>(file, "ab", true), listOf(tab.file, tab.text, tab.dirty))
+        assertEquals("a", Disk.text(file))
+    }
+
     @Test
     fun aDialectsFileTheProgramNamesOpensAsKotlin() {
         val plain = scratch.file("Before.ink", "fun f() = 1\n")

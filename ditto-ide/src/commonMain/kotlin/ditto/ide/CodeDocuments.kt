@@ -585,6 +585,20 @@ class CodeDocuments(val host: CodeHost) : AutoCloseable {
         document.relanguage()
     }
 
+    /**
+     * Save as: [document]'s text as it stands is written by [write], to [file], which is its file from then on ([savedAs]).
+     * The file it was keeps what it held. A failure of [write] leaves the document as it was.
+     */
+    suspend fun saveAs(document: CodeDocument, file: FilePath, write: suspend (CodeContents) -> Unit) {
+        val contents = document.contents()
+        write(contents)
+        // A save to the file it was, begun before or meanwhile, ends first: it says what that file holds, not this one.
+        underWay[document]?.ended?.await()
+        savedAs(document, file, contents.text)
+        document.notSaved = null
+        putAwayNotSaved(document)
+    }
+
     /** [file] as a document shows it: from the project's root where it is in it. */
     private fun shownPath(file: FilePath): String = if (file.startsWith(host.root)) file.relativeTo(host.root) else displayPath(file)
 

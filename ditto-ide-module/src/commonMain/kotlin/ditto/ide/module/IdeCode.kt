@@ -21,6 +21,7 @@ import ditto.ide.ProjectFindState
 import ditto.ide.code.CodeEditor
 import toolkit.appshell.keys.chordOf
 import toolkit.ui.model.UndoStack
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
 
 /**
@@ -186,6 +187,10 @@ class IdeCode private constructor(private val context: DocumentContext) : AutoCl
     /** [document]'s tab, made the first time it is asked for. */
     fun tabOf(document: CodeDocument): IdeTab = tabsOf.getOrPut(document) { hosting?.tab(this, document) ?: IdeTab(this, document) }
 
+    /** Writes [contents] to [file] through the host's files, off the interface's thread. */
+    internal suspend fun write(file: FilePath, contents: ditto.ide.CodeContents) =
+        withContext(ditto.ide.ioDispatcher) { context.files.write(file, contents.bytes()) }
+
     internal fun closed(tab: IdeTab) {
         tabsOf.remove(tab.document)
     }
@@ -273,6 +278,19 @@ open class IdeTab(private val code: IdeCode, val document: CodeDocument) : TextD
         throw cancelled
     } catch (failure: Exception) {
         com.isycat.editormodule.extension.SaveOutcome.NotSaved(failure.message ?: failure::class.simpleName ?: "its save failed".loc)
+    }
+
+    /** Save as of one with a file: that file stays as it is, and the tab is [file]'s from then on. One kept in a store, or only read, stays its own. */
+    override suspend fun saveAndWait(file: FilePath): com.isycat.editormodule.extension.SaveOutcome {
+        if (document.store != null || document.readOnly) return super.saveAndWait(file)
+        return try {
+            code.documents.saveAs(document, file) { contents -> code.write(file, contents) }
+            com.isycat.editormodule.extension.SaveOutcome.Saved
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            com.isycat.editormodule.extension.SaveOutcome.NotSaved(failure.message ?: failure::class.simpleName ?: "its save failed".loc)
+        }
     }
 
     private fun notSaved() = com.isycat.editormodule.extension.SaveOutcome.NotSaved(
