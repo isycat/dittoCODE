@@ -373,28 +373,56 @@ val singleIde = singleFileTask(
 )
 
 /**
- * The packaged dittoCODE's smoke test (`ditto-ide --smoke`): it opens this module's own sources, draws the window off the
- * screen into build/ide-smoke/smoke.png and reads the first Kotlin file's folds, failing the build where any of it fails.
- * On Windows it runs the single program as it ships, unpacking beside itself.
+ * The packaged JVM dittoCODE's smoke test (`ditto-ide --smoke`): it opens a scratch project with Kotlin and Rust
+ * sources, draws the window off the screen into build/ide-smoke/smoke-jvm.png, analyses the Kotlin file and reads both
+ * Kotlin and Rust folds, failing the build where any of it fails. On Windows it runs the single program as it ships.
  */
-val smokeIde by tasks.registering(Exec::class) {
-    description = "Runs the packaged dittoCODE's smoke test."
+val smokeIde by tasks.registering {
+    description = "Runs the packaged JVM dittoCODE's smoke test."
     group = "verification"
-    dependsOn(packageIde, singleIde)
+    val windows = System.getProperty("os.name").startsWith("Windows")
+    dependsOn(if (windows) singleIde else packageIde)
     val packageDir = layout.buildDirectory.dir(providers.gradleProperty("ditto.ide.packageDir").orElse("package"))
     val packaged = layout.buildDirectory.dir("image/${ditto.gradle.Packaging.image("ditto-ide")}")
     val single = packageDir.map { it.file("ditto-ide.exe") }
-    val picture = layout.buildDirectory.file("ide-smoke/smoke.png")
-    val sources = layout.projectDirectory.dir("src")
-    val windows = System.getProperty("os.name").startsWith("Windows")
+    val picture = layout.buildDirectory.file("ide-smoke/smoke-jvm.png")
+    val scratch = temporaryDir
     val display = ditto.gradle.HeadlessDisplay.own(this)
     usesService(display)
     if (windows) inputs.file(single).withPropertyName("program") else inputs.dir(packaged).withPropertyName("package")
     outputs.file(picture)
-    doFirst {
-        executable = if (windows) single.get().asFile.absolutePath else packaged.get().file(ditto.gradle.Packaging.launcher("ditto-ide")).asFile.absolutePath
-        args("--smoke", sources.asFile.absolutePath, picture.get().asFile.absolutePath)
-        display.get().display()?.let { environment("DISPLAY", it) }
+    val execs = objects.newInstance<SmokeExec>().operations
+    doLast {
+        val projectDir = scratch.resolve("project").apply { deleteRecursively(); mkdirs() }
+        val home = scratch.resolve("home").apply { deleteRecursively(); mkdirs() }
+        projectDir.resolve("src/Main.kt").apply {
+            parentFile.mkdirs()
+            writeText("class Greeter(private val target: String) {\n    fun greet(): String {\n        return \"Hello, \$target\"\n    }\n}\n\nfun main() {\n    println(Greeter(\"world\").greet())\n}\n")
+        }
+        projectDir.resolve("src/main.rs").apply {
+            parentFile.mkdirs()
+            writeText("fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    println!(\"{}\", add_one(41));\n}\n")
+        }
+        val outPicture = picture.get().asFile.apply { parentFile.mkdirs(); delete() }
+        val exe = if (windows) single.get().asFile.absolutePath else packaged.get().file(ditto.gradle.Packaging.launcher("ditto-ide")).asFile.absolutePath
+        val said = ByteArrayOutputStream()
+        val started = System.nanoTime()
+        val ended = execs.exec {
+            commandLine(exe, "--smoke", projectDir.absolutePath, outPicture.absolutePath)
+            environment("HOME", home.absolutePath)
+            environment("USERPROFILE", home.absolutePath)
+            display.get().display()?.let { environment("DISPLAY", it) }
+            standardOutput = said
+            errorOutput = said
+            isIgnoreExitValue = true
+        }
+        val log = said.toString().trim()
+        println("smokeIde: ended with ${ended.exitValue} after ${(System.nanoTime() - started) / 1_000_000_000} s\n$log")
+        check(ended.exitValue == 0) { "packaged JVM smoke test ended with ${ended.exitValue}:\n$log" }
+        check(outPicture.isFile && outPicture.length() > 0) { "smokeIde wrote no picture at $outPicture" }
+        val decoded = checkNotNull(javax.imageio.ImageIO.read(outPicture)) { "smokeIde picture is not a valid PNG: $outPicture" }
+        check(decoded.width > 0 && decoded.height > 0) { "smokeIde picture has zero size: ${decoded.width}x${decoded.height}" }
+        println("smokeIde picture: ${outPicture.absolutePath} (${decoded.width}x${decoded.height}, ${outPicture.length()} bytes)")
     }
 }
 
@@ -687,12 +715,14 @@ val smokeIdeNative by tasks.registering {
     val windows = os.startsWith("Windows")
     val mac = os.startsWith("Mac")
     val program = layout.buildDirectory.file("package-native/" + if (mac) "ditto-ide.app/Contents/MacOS/ditto-ide" else ditto.gradle.Packaging.program("ditto-ide"))
+    val picture = layout.buildDirectory.file("ide-smoke/smoke-native.png")
     val scratch = temporaryDir
     val display = ditto.gradle.HeadlessDisplay.own(this)
     usesService(display)
     val tool = files(configurations.named("packagingTool"))
     val plugin = files(smokePluginJar)
     val execs = objects.newInstance<SmokeExec>().operations
+    outputs.file(picture)
     doLast {
         val desktop = ditto.gradle.ClassArchive.desktopProgram(tool.files, scratch.resolve("desktop"))
         for ((name, text) in listOf("Main.kt" to "fun twice(x: Int) = x * 2\n\nfun main() = println(twice(21))\n", "Notes.md" to "# Notes\n\nSome **bold** text.\n", "Plugin.smoke" to "")) {
@@ -732,5 +762,35 @@ val smokeIdeNative by tasks.registering {
             if (name.endsWith(".kt")) check(root.resolve("project").walkTopDown().any { it.isFile && "kotlin-marks" in it.path }) { "its JVM part did not analyse $name; the project holds ${root.resolve("project").walkTopDown().filter { it.isFile }.toList()}" }
             if (name.endsWith(".smoke")) check(File("$file.drawn").isFile) { "the plugin's editor did not draw $name" }
         }
+        // Also capture the native program's rendered smoke picture and verify Rust folds via the linked native library.
+        val picRoot = scratch.resolve("picture-project").apply { deleteRecursively(); mkdirs() }
+        val picHome = scratch.resolve("picture-home").apply { deleteRecursively(); mkdirs() }
+        picRoot.resolve("src/Main.kt").apply {
+            parentFile.mkdirs()
+            writeText("class Greeter(private val target: String) {\n    fun greet(): String {\n        return \"Hello, \$target\"\n    }\n}\n\nfun main() {\n    println(Greeter(\"world\").greet())\n}\n")
+        }
+        picRoot.resolve("src/main.rs").apply {
+            parentFile.mkdirs()
+            writeText("fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    println!(\"{}\", add_one(41));\n}\n")
+        }
+        val outPicture = picture.get().asFile.apply { parentFile.mkdirs(); delete() }
+        val picSaid = ByteArrayOutputStream()
+        val picStarted = System.nanoTime()
+        val picEnded = execs.exec {
+            commandLine(program.get().asFile.absolutePath, "--smoke", picRoot.absolutePath, outPicture.absolutePath)
+            environment("HOME", picHome.absolutePath)
+            environment("USERPROFILE", picHome.absolutePath)
+            display.get().display()?.let { environment("DISPLAY", it) }
+            standardOutput = picSaid
+            errorOutput = picSaid
+            isIgnoreExitValue = true
+        }
+        val picLog = picSaid.toString().trim()
+        println("smokeIdeNative picture run: ended with ${picEnded.exitValue} after ${(System.nanoTime() - picStarted) / 1_000_000_000} s\n$picLog")
+        check(picEnded.exitValue == 0) { "native smoke picture ended with ${picEnded.exitValue}:\n$picLog" }
+        check(outPicture.isFile && outPicture.length() > 0) { "smokeIdeNative wrote no picture at $outPicture" }
+        val decoded = checkNotNull(javax.imageio.ImageIO.read(outPicture)) { "smokeIdeNative picture is not a valid PNG: $outPicture" }
+        check(decoded.width > 0 && decoded.height > 0) { "smokeIdeNative picture has zero size: ${decoded.width}x${decoded.height}" }
+        println("smokeIdeNative picture: ${outPicture.absolutePath} (${decoded.width}x${decoded.height}, ${outPicture.length()} bytes)")
     }
 }

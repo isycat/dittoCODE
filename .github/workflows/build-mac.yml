@@ -49,8 +49,8 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    # The packaged program, made and started, and the rust-analyzer it ships, over a Cargo fixture.
-                    - { os: macos-latest, system: macos, part: package, tasks: ':ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
+                    # The packaged program, made and started (JVM and native smoke tests), and the rust-analyzer it ships, over a Cargo fixture.
+                    - { os: macos-latest, system: macos, part: package, tasks: ':ditto-ide-app:smokeIde :ditto-ide-app:singleIdeNative :ditto-ide-app:smokeIdeNative :ditto-ide-app:smokeRustAnalyzer' }
                     # The native analysis asked as the program asks it, and Java where it can't answer.
                     - { os: macos-latest, system: macos, part: analysis, tasks: ':ditto-ide:macosArm64Test --tests *AnalysisLibraryTest* -Pkotlin.native.disableCompilerDaemon=true --max-workers=2' }
         uses: ./.github/workflows/check.yml

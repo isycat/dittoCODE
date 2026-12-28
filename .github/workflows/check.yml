@@ -88,6 +88,28 @@ jobs:
               if: inputs.system == 'linux' && inputs.part == 'package'
               run: python3 scripts/glibc-check.py ditto-ide-app/build/native-image ditto-ide-app/build/package-native
 
+            # The JVM and native packaged smoke pictures, printed to the log and kept with the run on every system (IDE-151).
+            - name: Smoke pictures
+              if: always() && inputs.part == 'package'
+              shell: bash
+              run: |
+                  shopt -s nullglob
+                  pictures=(ditto-ide-app/build/ide-smoke/*.png)
+                  if [ ${#pictures[@]} -eq 0 ]; then
+                      echo "No smoke pictures produced under ditto-ide-app/build/ide-smoke"
+                  else
+                      ls -lh "${pictures[@]}"
+                      sha256sum "${pictures[@]}"
+                  fi
+
+            - uses: actions/upload-artifact@v4
+              if: inputs.part == 'package'
+              with:
+                  name: smoke-pictures-${{ inputs.system }}
+                  path: ditto-ide-app/build/ide-smoke/*.png
+                  if-no-files-found: error
+                  retention-days: 14
+
             # What a person installs: this commit's program for Windows, to take once the whole run has passed.
             - name: The Windows program's commit and SHA-256
               if: inputs.system == 'windows' && inputs.part == 'package'
