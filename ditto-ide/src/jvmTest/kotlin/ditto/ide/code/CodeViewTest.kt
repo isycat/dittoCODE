@@ -590,6 +590,18 @@ class CodeViewTest {
         }
     }
 
+    /** Letters of 13 in lines 22 high, a gutter 56 wide and the code 8 after it; the gutter is wider only for the numbers of a long file. */
+    @Test
+    fun codeStandsAsTheDesignHasIt() {
+        fun measured(lines: Int): List<Float> = CodeScene(CodeEditor("\n".repeat(lines - 1), Language.PLAIN)).use { scene ->
+            scene.render()
+            (scene.layout as CodeViewState).run { listOf(lineHeight, gutterWidth, textLeft) }
+        }
+        assertEquals(13f, DEFAULT_FONT.size)
+        assertEquals(listOf(22f, 56f, 64f), measured(999))
+        assertTrue(measured(100_000)[1] > 56f)
+    }
+
     @Test
     fun aClickPutsTheCaretWhereItLands() {
         val editor = CodeEditor(shader, SlangLanguage)
@@ -597,7 +609,7 @@ class CodeViewTest {
             val state = CodeViewState(editor)
             scene.render()
             // The fourth line, a little in: the caret lands on a character there.
-            scene.click(200f, 3.5f * 16f)
+            scene.click(200f, 3.5f * DEFAULT_FONT.lineSpacing)
             scene.render()
             assertEquals(3, editor.primary.caret.line)
             assertTrue(editor.primary.caret.column > 0)

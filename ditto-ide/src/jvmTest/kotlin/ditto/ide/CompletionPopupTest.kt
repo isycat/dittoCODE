@@ -52,7 +52,7 @@ class CompletionPopupTest {
     /** Under the line where the window has room, else over it, and never on it. */
     @Test
     fun theOffersNeverCoverTheLine() {
-        for ((line, over) in listOf(2 to false, 27 to true)) {
+        for ((line, over) in listOf(2 to false, 20 to true)) {
             val editor = CodeEditor(List(30) { "args." }.joinToString("\n"), ditto.ide.code.languages.KotlinLanguage)
             var layout by mutableStateOf<CodeLayoutInfo?>(null)
             var offers by mutableStateOf<List<CompletionItem>?>(null)

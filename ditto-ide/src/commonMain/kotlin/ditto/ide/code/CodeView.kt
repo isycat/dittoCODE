@@ -598,8 +598,8 @@ private const val TOUCH_REST_MILLIS = 40L
 /** How a flung text slows: its speed falls to 1/e in a fifth of a second. */
 private const val FLING_FRICTION = 5f
 
-/** The IDE's own code font: the editor's monospaced one at 12 points, lines 16 high. */
-val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 12f, 16f, lineHeightPixels = true)
+/** The IDE's own code font: the editor's monospaced one at 13 points, lines 22 high. */
+val DEFAULT_FONT = CodeFont(CodeFaces.FALLBACK.drop(2), 13f, 22f, lineHeightPixels = true)
 
 /** What a code view works out as it draws and as it is pointed at: where lines lie, what is in sight, the gutter. */
 internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
@@ -956,7 +956,8 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     private var widest = 0f
 
     override val lineHeight: Float get() = faces.lineHeight
-    val gutterWidth: Float get() = ceil(max(3, editor.buffer.lineCount.toString().length) * faces.cell + GUTTER_LEAD * density + GUTTER_ICONS * density + GUTTER_GAP * density)
+    val gutterWidth: Float get() =
+        ceil(max(GUTTER * density, editor.buffer.lineCount.toString().length * faces.cell + (GUTTER_LEAD + GUTTER_ICONS + GUTTER_GAP) * density))
     val textLeft: Float get() = gutterWidth + TEXT_INSET * density
 
     /** How many rows fit in the view, for Page Up and Page Down. */
@@ -2661,9 +2662,11 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         /** How many characters a bracket's pair is looked for across on ultra-long lines. */
         const val BRACKET_CHARS = 500_000
 
-        /** The lane left of the line numbers where marks show, the gap after them, and the space before the code, in dp. */
-        /** Room before the line numbers, as IntelliJ leaves at the gutter's left. */
-        const val GUTTER_LEAD = 6f
+        /** How wide the gutter is, wider only where the line numbers and the marks beside them need it. */
+        const val GUTTER = 56f
+
+        /** The least room before the line numbers. */
+        const val GUTTER_LEAD = 4f
 
         /** How long the text stays unchanged before its fold regions are found again. */
         const val FOLD_PAUSE_MILLIS = 300L
@@ -2676,7 +2679,7 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         /** The lane for the light bulb, between the line numbers and the code, and the bulb's size, in dp. */
         const val GUTTER_ICONS = 18f
         const val BULB = 14f
-        const val TEXT_INSET = 6f
+        const val TEXT_INSET = 8f
         const val SCROLLBAR = ScrollLane.WIDTH
 
         /** How far a press on the scrollbar may move and still be a click. */

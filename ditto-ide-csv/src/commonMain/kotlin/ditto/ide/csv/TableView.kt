@@ -226,7 +226,7 @@ fun TableView(
 ) {
     val density = LocalDensity.current.density
     state.topRoom = LocalSwitchRoom.current.value * density
-    // The interface's letters, at the size the code's are chosen in: 13 where the code is at its own 12.
+    // The interface's letters, at the size the code's are chosen in: 13, as the code's own ([DEFAULT_FONT]).
     val scale = density * (theme.font ?: DEFAULT_FONT).size / DEFAULT_FONT.size
     val faces = remember(scale) { CodeFaces.interfaceLetters(13f * scale) }
     val small = remember(scale) { CodeFaces.interfaceLetters(11f * scale) }
