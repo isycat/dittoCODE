@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,12 +77,15 @@ fun Modifier.resting(resting: Resting): Modifier = hoverable(resting.source).onF
     }
 }
 
-/** A bar of a document's own tools, floating over its foot ([LanguageModule.Floating]). */
+/** A bar of a document's own tools, floating over its foot ([LanguageModule.Floating]). Wraps onto another row where the document is too narrow to hold every tool on one. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DocumentBar(tools: @Composable RowScope.() -> Unit) = DittoParts {
-    Row(
-        Modifier.resting(rememberResting()).floating(Floating.Bar).height(46.dp).padding(horizontal = 6.dp),
-        Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
+    FlowRow(
+        Modifier.resting(rememberResting()).floating(Floating.Bar).heightIn(min = 46.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) { FloatingContent { tools() } }
 }
 

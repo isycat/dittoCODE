@@ -1,5 +1,11 @@
 package ditto.ide.csv
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.dp
 import ditto.ide.CodeDocument
 import ditto.ide.CodeDocumentPanel
 import ditto.ide.CodeDocuments
@@ -263,6 +269,66 @@ class TablePanelsTest {
         scene.key(KeyEvent.VK_ENTER)
         scene.renderUntil("written") { !table.editor.text.contains("Ash") }
         assertEquals("tree,height,girth,ground,planted\nOak,21.5,310,marl,1911-03-02\nElm,24,205,clay,1932-10-01\nAlder,15,95,clay,1976-01-30\n", table.editor.text)
+    }
+
+    @Test
+    fun narrowTableToolsWrapInsideThePaneWithoutClipping() {
+        Files.writeString(directory.resolve("trees.csv"), trees)
+        LanguageModule.install(listOf(CsvModule))
+        val document = assertNotNull(documents.openFile(directory.resolve("trees.csv").filePath))
+        val table = assertNotNull(CsvModule.table(document))
+        // Capture both a narrow 250 dp pane (wraps onto two rows) and a 340 dp pane (fits on one row) so neither clips.
+        for (width in listOf(250, 340)) {
+            CodeScene(document.editor, width = width, height = 500) { CodeDocumentPanel(documents, document) }.use { scene ->
+                val image = scene.settled()
+                CodeScene.captures?.let { scene.save(image, it.resolve("table-narrow-$width.png")) }
+                image.close()
+                assertTrue(table.header)
+            }
+        }
+        // Directly verify DocumentBar stays within a narrow 250 dp pane (wrapping onto > 46 dp) and keeps 46 dp when wide.
+        var narrowRect: androidx.compose.ui.geometry.Rect? = null
+        CodeScene(document.editor, width = 250, height = 300) {
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            ) {
+                ditto.ide.FootBar {
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.onGloballyPositioned { narrowRect = it.boundsInRoot() },
+                    ) {
+                        ditto.ide.DocumentBar {
+                            repeat(7) {
+                                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.size(36.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }.use { it.settled().close() }
+        val narrow = assertNotNull(narrowRect)
+        assertTrue(narrow.left >= 15f && narrow.right <= 235f, "narrow DocumentBar must fit inside pane margins: $narrow")
+        assertTrue(narrow.height > 46f, "narrow DocumentBar should wrap onto a second row: $narrow")
+
+        var wideRect: androidx.compose.ui.geometry.Rect? = null
+        CodeScene(document.editor, width = 600, height = 300) {
+            androidx.compose.foundation.layout.Box(
+                androidx.compose.ui.Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            ) {
+                ditto.ide.FootBar {
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.onGloballyPositioned { wideRect = it.boundsInRoot() },
+                    ) {
+                        ditto.ide.DocumentBar {
+                            repeat(7) {
+                                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.size(36.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }.use { it.settled().close() }
+        val wide = assertNotNull(wideRect)
+        assertEquals(46f, wide.height, "wide DocumentBar must keep its exact 46 dp single-row height: $wide")
     }
 
     @Test
