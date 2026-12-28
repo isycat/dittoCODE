@@ -31,7 +31,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.InputMode
@@ -51,8 +50,6 @@ import com.isycat.editormodule.ui.DocumentMode
 import com.isycat.editormodule.ui.DocumentModes
 import kotlin.math.roundToInt
 import toolkit.text.loc
-import toolkit.ui.Label
-import toolkit.ui.Theme
 
 /**
  * Whether what floats over a document is in use: the pointer or the keys are on it. It is drawn at half strength until
@@ -160,11 +157,6 @@ fun BoxScope.StatusPill(parts: @Composable () -> Unit) {
         ) { FloatingContent { parts() } }
     }
 }
-
-/** One part of a [StatusPill]. */
-@Composable
-fun StatusText(text: String, modifier: Modifier = Modifier, color: Color = Theme.colors.textSecondary) =
-    Label(text, modifier.padding(horizontal = 5.dp, vertical = 1.dp), style = Theme.type.small, color = color)
 
 /** Which of its ways a document shows, floating at the top right of its pane; [chosen] once one is pressed. */
 @Composable

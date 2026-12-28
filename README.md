@@ -128,6 +128,28 @@ person's keys, window and recent files, and recovers unsaved work after a crash.
 window closes. The parameters in `EditorProgram` (menu entries, Preferences pages, colours, an icon) and in `runEditor`
 add to that.
 
+#### The caret's place, encoding, line ends and language in your own status line
+
+By default they float in a pill at the bottom right of each document. A program with a status line can say them there
+instead, each with its menu. `body` turns the pill off in the main window, and `statusBar` draws the line under it:
+
+```kotlin
+EditorProgram(
+    id = "myeditor",
+    name = "My Editor",
+    body = { content -> CompositionLocalProvider(LocalStatusPill provides false) { content() } },
+    statusBar = { documents ->
+        Row(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 7.dp), Arrangement.End, Alignment.CenterVertically) {
+            // Your own facts at the left. Nothing shows here while no code is in front.
+            (documents.front as? IdeTab)?.let { tab -> DocumentStatus(tab.document) { documents.keysToFront = true } }
+        }
+    },
+) { Label("Open a file or a directory") }
+```
+
+`LocalStatusPill` and `DocumentStatus` are in `ditto.ide`, `IdeTab` in `ditto.ide.module`. The status line is the main
+window's alone, so a tab dragged out to a window of its own keeps the pill there.
+
 ### 2. In a window of your own (harder)
 
 Use this path when your program already owns its window and the IDE is one part of it. Use the same repositories and

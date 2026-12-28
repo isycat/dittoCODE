@@ -25,10 +25,10 @@ import java.nio.file.Path
 
 /**
  * The standalone IDE's window as [runIde] makes it, drawn by a test ([Content]) in the program's own colours: its documents, keys and interface
- * settings kept in memory alone, its files opened at once and no dialog asked; working in [directory] where one is given.
+ * settings kept in memory alone, its files opened at once and no dialog asked; working in [directory] where one is given;
+ * or [program]'s, one that embeds the editors.
  */
-internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_DIALOGS, firstStart: Boolean = false, home: SessionHome = SessionHome.NOTHING) : AutoCloseable {
-    val program = ideProgram(TestIde)
+internal class IdeTestWindow(directory: Path? = null, dialogs: HostDialogs = NO_DIALOGS, firstStart: Boolean = false, home: SessionHome = SessionHome.NOTHING, val program: com.isycat.editormodule.host.EditorProgram = ideProgram(TestIde)) : AutoCloseable {
 
     val documents: HostDocuments = ideSession(
         program, CoroutineScope(Dispatchers.Unconfined), IdeParts.of(program, shared = null), home, dialogs = dialogs, platform = com.isycat.editormodule.host.DesktopHost(Dispatchers.Unconfined),

@@ -71,7 +71,7 @@ it from a language server with no Kotlin.
 | Dialects (an embedding program's Kotlin) | `KotlinDialectFiles` (names and extensions, given as any program starts), `KotlinDialect` (its analysis, on the JVM's class path) (module API) | Kotlin | none |
 | The JVM a native program that embeds the editor already runs beside itself, for Kotlin's analysis, folding, formatting, symbols and Gradle | `configureEditorRuntime(jvm)` (native API) | Kotlin | none |
 | Sources an embedding program gives from its memory, on no disk: imports, going to definitions, a dialect's module | `GivenSources` (module API) | Kotlin's dialects, Slang (not slangd's problems) | none |
-| Refactoring status in the status row | status | Kotlin | none |
+| Refactoring status in the status pill, or the embedding program's status line (`DocumentStatus`) | status | Kotlin | none |
 
 The project's build model (Gradle, Cargo read as a terminal would) is not a language's: it stays the editor's, and a
 language module reads it through the extension.

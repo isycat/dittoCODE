@@ -80,6 +80,9 @@ class CodeDocument internal constructor(
     /** Whether its text, as its analysis last checked it, has errors: false until one has, and for a language with none. */
     var hasErrors by mutableStateOf(false)
 
+    /** Its analysis while a panel shows it; null while none does, and for a language with none. */
+    internal var analysis by mutableStateOf<DocumentAnalysis?>(null)
+
     /** Whether Alt is held over its text, read from the keys that reach it: a selection bar then shows its buttons' keys. */
     var altHeld by mutableStateOf(false)
 
@@ -1358,6 +1361,11 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val problems = marks.problems
         val shown = remember(problems, misspelled) { if (misspelled.isEmpty()) problems else ditto.ide.code.anchoredMarks(problems.toList() + misspelled) }
         analysis?.Run()
+        // What it says of a refactoring under way, for a status line outside this panel ([DocumentStatus]).
+        DisposableEffect(document, analysis) {
+            document.analysis = analysis
+            onDispose { if (document.analysis === analysis) document.analysis = null }
+        }
         val shownView = modes?.shownView as? CodeDocumentView
         val find = remember(document) { FindState(editor) }
         // Find reads the source: where the source or a view that finds in it shows.
@@ -1389,25 +1397,19 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
         val panel = CodePanel(documents, document, focus, takeKeys, onKey, spelling, spellMenu::request, find)
         var switchReach by remember(document) { mutableStateOf(0.dp) }
         val density = LocalDensity.current
+        val pill = LocalStatusPill.current
         val foot = remember(document) { DocumentFoot { documents.projectFind.left ?: documents.usages.left } }
         CompositionLocalProvider(
             LocalCodePanel provides panel, LocalSwitchRoom provides if (modes != null) SWITCH_ROOM else 0.dp, LocalSwitchReach provides switchReach,
-            LocalDocumentFoot provides foot, LocalStatusRoom provides if (modes?.sourceShown == false) STATUS_ROOM else 0.dp,
+            LocalDocumentFoot provides foot, LocalStatusRoom provides if (pill && modes?.sourceShown == false) STATUS_ROOM else 0.dp,
         ) {
             val switching = rememberResting()
             val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.onSizeChanged { switchReach = with(density) { it.width.toDp() } + 12.dp }.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
             val status: @Composable BoxScope.() -> Unit = {
-                StatusPill {
-                    val caret = editor.primary.caret
-                    if (shownView?.Status() != true) StatusText("Ln {line}, Col {column}".loc("line" to caret.line + 1, "column" to caret.column + 1))
+                if (pill) StatusPill {
+                    DocumentPlace(document)
                     analysis?.Status()
-                    if (editor.selections.size > 1) StatusText("{count} caret".loc(editor.selections.size, "{count} carets"))
-                    // Whether it is saved its tab's mark says (ux-standards W8).
-                    module?.StatusEnd(document)
-                    StatusText(document.encoding.label)
-                    StatusText(if (editor.buffer.lineSeparator == "\r\n") "CRLF" else "LF")
-                    val language = editor.language
-                    LanguageStatus(LanguageModule.of(language)?.nameIn(language, document.file.name) ?: language.displayName, language, document.languageChosen, document.file, document::chooseLanguage)
+                    DocumentFacts(document)
                 }
             }
             documents.symbols?.let { GoToSymbolPopup(it) }

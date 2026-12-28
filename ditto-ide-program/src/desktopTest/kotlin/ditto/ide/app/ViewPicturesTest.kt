@@ -2,10 +2,17 @@ package ditto.ide.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -16,6 +23,7 @@ import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.isycat.compose.ditto.Tone
 import com.isycat.editormodule.Log
 import com.isycat.editormodule.extension.DocumentContext
@@ -28,6 +36,8 @@ import ditto.ide.CompletionItem
 import ditto.ide.CompletionList
 import ditto.ide.Disk
 import ditto.ide.DiskFailure
+import ditto.ide.DocumentStatus
+import ditto.ide.LocalStatusPill
 import ditto.ide.ProjectFindContent
 import ditto.ide.FileStructureContent
 import ditto.ide.FileStructureState
@@ -162,6 +172,13 @@ class ViewPicturesTest {
             code.document.editor.clipboard = object : CodeClipboard { override var text: String? = "oak" }
         }
         picture("menu", rightPress = Offset(400f, 60f)) { code.Content(Modifier.fillMaxSize()) }
+        // As a program that embeds the editors has them: what the pill says in its own status line instead.
+        picture("status-line") {
+            Column(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalStatusPill provides false) { code.Content(Modifier.weight(1f)) }
+                Row(Modifier.fillMaxWidth().height(24.dp).background(Theme.colors.header), Arrangement.End, Alignment.CenterVertically) { DocumentStatus(code.document) }
+            }
+        }
         // What is told of a document, over it as the window shows it.
         val documents = onInterface { IdeCode.of(host.documentContext).documents }
         val told = listOf<Pair<String, () -> Unit>>(

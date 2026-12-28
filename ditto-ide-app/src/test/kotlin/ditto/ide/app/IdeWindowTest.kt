@@ -1,5 +1,16 @@
 package ditto.ide.app
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import ditto.ide.DocumentStatus
+import ditto.ide.LocalStatusPill
 import toolkit.files.path
 import toolkit.files.filePath
 import toolkit.crash.Crashes
@@ -9,6 +20,7 @@ import ditto.ide.code.CodeScene
 import ditto.ide.code.Language
 import ditto.ide.code.Place
 import ditto.ide.code.waitFor
+import ditto.ide.module.IdeTab
 import ditto.ide.textmate.TextMateWarmup
 import java.nio.file.Files
 import java.nio.file.Path
@@ -745,6 +757,39 @@ class IdeWindowTest {
         workspace.documents.close(tabOf(assertNotNull(workspace.tabs.firstOrNull { it.name == "README.md" })))
         assertNull(workspace.documents.asking, "nothing unsaved: it closes at once")
         assertTrue(workspace.tabs.size == 1 && workspace.front === front)
+        workspace.close()
+    }
+
+    /** As README's "in your own status line" has it. */
+    @Test
+    fun aProgramThatEmbedsItSaysThePillsWordsInItsOwnStatusLine() {
+        val program = com.isycat.editormodule.host.EditorProgram(
+            id = "embedding", name = "Embedding", directories = true,
+            body = { content -> CompositionLocalProvider(LocalStatusPill provides false) { content() } },
+            statusBar = { documents ->
+                Row(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 7.dp), Arrangement.End, Alignment.CenterVertically) {
+                    (documents.front as? IdeTab)?.let { tab -> DocumentStatus(tab.document) { documents.keysToFront = true } }
+                }
+            },
+        ) {}
+        val config = write("settings.conf", "name: dittocode\n")
+        val workspace = IdeTestWindow(directory, program = program)
+        workspace.open(config)
+        val document = assertNotNull(workspace.front)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            scene.frames(5)
+            scene.click(1375f, 808f)
+            assertTrue(workspace.documents.frontTakesKeys, "the document keeps its keys")
+            scene.frames(5)
+            CodeScene.captures?.let { scene.save(scene.render(), it.resolve("ide-app-own-status-line.png")) }
+            scene.type("yml")
+            scene.frames(5)
+            scene.key(java.awt.event.KeyEvent.VK_ENTER, char = '\n')
+            scene.frames(5)
+            assertEquals(ditto.ide.code.languages.YamlLanguage, document.editor.language)
+            scene.type("x")
+            assertEquals("xname: dittocode\n", document.text, "typing goes on in it")
+        }
         workspace.close()
     }
 
