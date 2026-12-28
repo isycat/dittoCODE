@@ -4,6 +4,7 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Language
 import ditto.ide.code.Themes
+import org.jetbrains.skia.Bitmap
 import org.junit.jupiter.api.Test
 import java.awt.event.KeyEvent.CTRL_DOWN_MASK
 import java.awt.event.KeyEvent.SHIFT_DOWN_MASK
@@ -36,6 +37,38 @@ class TableViewTest {
             val inked = (0 until 120 step 2).sumOf { y -> (0 until 400 step 2).count { x -> bitmap.getColor(x, y) != background } }
             assertTrue(inked > 300, "the header, numbers and cells draw: $inked points inked")
             assertEquals(2, state.rowCount)
+        }
+    }
+
+    /** The design's table: a heading over the row numbers too, grounds that take turns as the rows are shown, and one outline round what is selected. */
+    @Test
+    fun rowsTakeTurnsAsTheyAreShownAndTheSelectionIsOneShape() {
+        val (state, scene) = scene("name,age\nAnn,31\nBo,7\nCy,55\nDi,12\nEd,3\n")
+        scene.use {
+            val colors = com.isycat.compose.ditto.DarkColors
+            fun Bitmap.at(x: Int, y: Int) = androidx.compose.ui.graphics.Color(getColor(x, y))
+            fun drawn(): Bitmap = it.frames(3).let { _ -> Bitmap.makeFromImage(it.render()) }
+            fun checkGrounds(map: Bitmap, rows: Int) {
+                for (x in listOf(4, 800)) {
+                    assertEquals(colors.surfaceHighest, map.at(x, 4), "the heading at $x")
+                    for (row in 0 until rows) assertEquals(if (row % 2 == 0) colors.surfaceLow else colors.surfaceContainer, map.at(x, 48 + row * 32 + 3), "row $row at $x")
+                    assertEquals(colors.surface, map.at(x, 48 + rows * 32 + 3), "under the last row at $x")
+                }
+            }
+            state.select(Cell(4, 0))
+            checkGrounds(drawn(), 5)
+            // Every second row filtered out: the grounds still take turns.
+            state.filters[1] = ">=12"
+            it.renderUntil("rows filtered") { state.rows?.order?.toList() == listOf(1, 3, 4) && !state.working }
+            state.select(Cell(0, 0))
+            state.select(Cell(1, 1), extend = true)
+            val map = drawn()
+            checkGrounds(map, 3)
+            // No line where selected cells touch, below the first row's as beside it: down the first column's left padding.
+            val column = (48 + 3 until 48 + 61).map { y -> map.at(62, y) }.distinct()
+            assertEquals(listOf(colors.secondaryContainer), column, "one ground, with nothing between the cells")
+            assertEquals(colors.primary, map.at(80, 48), "the outline runs along the top")
+            assertEquals(colors.primary, map.at(80, 48 + 63), "and along the foot")
         }
     }
 
@@ -133,7 +166,7 @@ class TableViewTest {
             it.renderUntil("rows filtered") { state.rows?.order?.toList() == listOf(1, 3) && !state.working }
             val filtered = org.jetbrains.skia.Bitmap.makeFromImage(it.render())
             // What filters it: points in the header in the accent, where none were before.
-            fun blue(colour: Int) = (colour and 0xFF) > 180 && (colour and 0xFF) > ((colour shr 16) and 0xFF) + 40
+            fun blue(colour: Int) = (colour and 0xFF) > 180 && (colour and 0xFF) > ((colour shr 16) and 0xFF) + 28
             val header = 48
             assertTrue((0 until header).none { y -> (0 until 300).any { x -> blue(plain.getColor(x, y)) } })
             val changed = (0 until header).flatMap { y -> (0 until 300).filter { x -> blue(filtered.getColor(x, y)) }.map { x -> x to y } }

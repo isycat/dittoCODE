@@ -138,7 +138,7 @@ private fun ColumnFilter(state: TableState, column: Int, open: Boolean, field: M
             val error = remember(typed) { CellFilter.read(typed).error }
             SaysWhatFilters(shows = error == null, Modifier.weight(1f)) {
                 Field(
-                    typed, { set(it); onKeep(it) }, name, field.fillMaxWidth().onFocusChanged { if (it.hasFocus) onOpen() }, "Filter".loc,
+                    typed, { set(it); onKeep(it) }, name, field.fillMaxWidth().onFocusChanged { if (it.hasFocus) onOpen() }, "Any".loc,
                     error = error, onDraft = { set(it ?: before()) },
                 )
             }

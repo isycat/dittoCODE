@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
@@ -70,6 +71,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.isycat.compose.ditto.Ditto
+import com.isycat.compose.ditto.DittoColors
 import ditto.ide.code.CodeFaces
 import ditto.ide.code.CodeTheme
 import ditto.ide.code.DEFAULT_FONT
@@ -149,15 +152,13 @@ private const val EDIT_SETTLE_MS = 150L
 /** Shaped values, by their text, kept while drawn often: a frame shapes only what scrolled into sight. */
 private class ShapedCache(private val faces: CodeFaces) : AutoCloseable {
     // Least recently used first: a value shown again moves to the end; past [LIMIT] the first is closed and dropped.
-    private val shaped = LinkedHashMap<String, ShapedText>()
-    private val bold = HashMap<String, ShapedText>()
+    private val plain = LinkedHashMap<String, ShapedText>()
+    private val bold = LinkedHashMap<String, ShapedText>()
 
-    fun of(text: String, strong: Boolean = false): ShapedText =
-        if (strong) bold.getOrPut(text) { faces.shape(text, bold = true, italic = false) } else plain(text)
-
-    private fun plain(text: String): ShapedText {
+    fun of(text: String, strong: Boolean = false): ShapedText {
+        val shaped = if (strong) bold else plain
         shaped.remove(text)?.let { return it.also { kept -> shaped[text] = kept } }
-        val made = faces.shape(text, bold = false, italic = false)
+        val made = faces.shape(text, bold = strong, italic = false)
         shaped[text] = made
         if (shaped.size > LIMIT) {
             val eldest = shaped.entries.iterator().next()
@@ -168,10 +169,10 @@ private class ShapedCache(private val faces: CodeFaces) : AutoCloseable {
     }
 
     override fun close() {
-        shaped.values.forEach { it.close() }
-        shaped.clear()
-        bold.values.forEach { it.close() }
-        bold.clear()
+        for (shaped in listOf(plain, bold)) {
+            shaped.values.forEach { it.close() }
+            shaped.clear()
+        }
     }
 
     companion object {
@@ -233,8 +234,7 @@ fun TableView(
     val smallCache = remember(small) { ShapedCache(small) }
     val paints = remember { TablePaints() }
     DisposableEffect(faces) { onDispose { cache.close(); smallCache.close(); faces.close(); small.close() } }
-    val palette = theme.palette
-    val colors = Theme.colors
+    val colors = Ditto.colors
     TableRowsRunner(state)
     val work = rememberCoroutineScope()
 
@@ -281,7 +281,7 @@ fun TableView(
         else if (right > state.scrollX + bodyWidth) state.scrollX = if (c == columns - 1) maxX else min(maxX, right - bodyWidth)
     }
 
-    BoxWithConstraints(modifier.background(palette.background)) {
+    BoxWithConstraints(modifier) {
         viewWidth = constraints.maxWidth.toFloat()
         viewHeight = constraints.maxHeight.toFloat()
         LaunchedEffect(takeKeys) { if (takeKeys > 0 && state.editing == null) focusRequester.requestFocus() }
@@ -444,7 +444,7 @@ fun TableView(
                     state.filters.toMap()
                     state.valueFilters.toMap()
                     state.composing
-                    drawTable(state, layout, faces, cache, small, smallCache, paints, theme, colors.accent, hovered)
+                    drawTable(state, layout, faces, cache, small, smallCache, paints, colors, hovered)
                 },
         )
         menu?.let { shownMenu ->
@@ -454,7 +454,7 @@ fun TableView(
             }
         }
         valueList?.let { list -> ValueList(state, list) { valueList = null; focusRequester.requestFocus() } }
-        state.editing?.let { cell -> CellEditor(state, cell, layout, faces, theme, focusRequester) }
+        state.editing?.let { cell -> CellEditor(state, cell, layout, faces, colors, focusRequester) }
         LaneBar(
             remember(state) { TableScrollbar(state, vertical = true) }.also { it.update(state.topRoom + rowCount * rowHeight + foot, bodyHeight, maxY) },
             Orientation.Vertical, theme.palette, Modifier.align(Alignment.TopEnd).fillMaxHeight().padding(top = (layout.headerHeight / density).dp, bottom = ScrollLane.WIDTH.dp),
@@ -467,6 +467,9 @@ fun TableView(
 }
 
 private const val DOUBLE_CLICK_MS = 400L
+
+/** How much of the accent lightens the caret's cell among those selected. */
+private const val CARET_LIGHTER = 0.16f
 
 /** How wide [column] is fitted to its values. */
 private fun fittedWidth(state: TableState, column: Int, faces: CodeFaces, pad: Float): Float = state.fittedChars(column) * faces.cell + 2 * pad
@@ -598,11 +601,13 @@ private fun tableKey(state: TableState, event: KeyEvent, page: Int, work: Corout
     return true
 }
 
-/** Draws the cells in sight, the header over them, the row numbers beside them. */
+/**
+ * Draws the cells in sight, the header over them, the row numbers beside them, as the design's tables look (compose-lib's
+ * `Table`, which keeps every row it shows in memory, where this one draws a million out of the file's text).
+ */
 private fun DrawScope.drawTable(
-    state: TableState, layout: TableLayout, faces: CodeFaces, cache: ShapedCache, small: CodeFaces, smallCache: ShapedCache, paints: TablePaints, theme: CodeTheme, accent: Color, hovered: Int,
+    state: TableState, layout: TableLayout, faces: CodeFaces, cache: ShapedCache, small: CodeFaces, smallCache: ShapedCache, paints: TablePaints, colors: DittoColors, hovered: Int,
 ) {
-    val palette = theme.palette
     val width = size.width
     val height = size.height
     val rowCount = state.rowCount
@@ -615,9 +620,13 @@ private fun DrawScope.drawTable(
     val rows = state.rows
     val (from, to) = state.selected
     val sort = state.sort
-    val foreground = palette.foreground.toArgb()
-    val muted = palette.lineNumber.toArgb()
-    val found = accent.copy(alpha = 0.24f).toArgb()
+    val foreground = colors.onSurface.toArgb()
+    val muted = colors.onSurfaceVariant.toArgb()
+    val picked = colors.secondaryContainer.toArgb()
+    val pickedText = colors.onSecondaryContainer.toArgb()
+    val caretCell = lerp(colors.secondaryContainer, colors.primary, CARET_LIGHTER).toArgb()
+    // What Find matches in a selected cell, the caret's too, stands out from both grounds.
+    val foundPicked = lerp(colors.secondaryContainer, colors.primary, 2 * CARET_LIGHTER).toArgb()
     val hair = max(1f, floor(density))
     val paint = paints.text
     val fill = paints.fill
@@ -628,18 +637,33 @@ private fun DrawScope.drawTable(
         fun colX(c: Int) = x0 + layout.lefts[c.coerceIn(0, state.columns)]
         fun rowY(r: Int) = layout.top + r * rh - state.rowsFrom
 
+        // The rows' grounds take turns as the rows are shown, sorted or filtered too, across the whole view.
+        skia.save()
+        skia.clipRect(Rect.makeLTRB(0f, layout.top, width, height))
+        for (row in firstRow..lastRow) {
+            fill.color = (if (row % 2 == 0) colors.surfaceLow else colors.surfaceContainer).toArgb()
+            skia.drawRect(Rect.makeLTRB(0f, rowY(row), width, rowY(row + 1)), fill)
+        }
+        skia.restore()
+        // The window's own ground only where nothing of the table lies: painted under the rows too, it cost a frame a tenth more.
+        fill.color = colors.surface.toArgb()
+        if (layout.head > 0f) skia.drawRect(Rect.makeLTRB(0f, 0f, width, layout.head), fill)
+        val under = max(layout.top, rowY(lastRow + 1))
+        if (under < height) skia.drawRect(Rect.makeLTRB(0f, under, width, height), fill)
+
         // Cells.
         skia.save()
         skia.clipRect(Rect.makeLTRB(layout.gutter, layout.top, width, height))
-        // The cells selected, the caret's stronger, in one rounded outline.
+        // The cells selected are one shape, the caret's a step lighter.
         val chosen = if (rowCount == 0) null else org.jetbrains.skia.RRect.makeLTRB(
             colX(from.column), rowY(from.row).coerceIn(-rh, height + rh), colX(to.column + 1), rowY(to.row + 1).coerceIn(-rh, height + rh), 6f * scale,
         )
         if (chosen != null) {
             skia.save()
             skia.clipRRect(chosen, org.jetbrains.skia.ClipMode.INTERSECT, true)
-            fill.color = accent.copy(alpha = 0.14f).toArgb()
+            fill.color = picked
             skia.drawRect(chosen, fill)
+            fill.color = caretCell
             skia.drawRect(Rect.makeLTRB(colX(state.caret.column), rowY(state.caret.row), colX(state.caret.column + 1), rowY(state.caret.row + 1)), fill)
             skia.restore()
         }
@@ -650,35 +674,39 @@ private fun DrawScope.drawTable(
             for (c in firstColumn..lastColumn) {
                 val left = colX(c) + layout.pad
                 val right = colX(c + 1) - layout.pad
+                val chosenCell = row in from.row..to.row && c in from.column..to.column
+                val ink = if (chosenCell) pickedText else foreground
                 if (row == state.caret.row && c == state.caret.column && state.composing.isNotEmpty()) {
                     // Text an input method is composing shows in place of the cell's value, underlined, as it will type over it.
                     val shaped = cache.of(state.composing)
-                    paint.color = foreground
+                    paint.color = ink
                     shaped.blob?.let { skia.drawTextBlob(it, left, baseline(y, faces), paint) }
-                    fill.color = foreground
+                    fill.color = ink
                     val underline = baseline(y, faces) + 2f * scale
                     skia.drawRect(Rect.makeLTRB(left, underline, min(right, left + shaped.width), underline + hair), fill)
                     continue
                 }
                 val value = values.getOrNull(c) ?: continue
                 if (value.isEmpty()) continue
-                val ground = if (rows != null && rows.matches.isNotEmpty() && rows.matches(record, c)) found else null
+                val ground = if (rows != null && rows.matches.isNotEmpty() && rows.matches(record, c)) (if (chosenCell) foundPicked else picked) else null
                 val number = state.numeric.getOrElse(c) { false } && value.trim().toDoubleOrNull() != null
-                drawValue(skia, cache, faces, value, left, right, y, layout, foreground, paint, number, ground = ground, fill = fill)
+                drawValue(skia, cache, faces, value, left, right, y, layout, ink, paint, number, strong = row == state.caret.row && c == state.caret.column, ground = ground, fill = fill)
             }
         }
         if (chosen != null) {
             val stroke = paints.stroke.apply {
                 isAntiAlias = true
-                color = accent.toArgb()
-                strokeWidth = 1.5f * scale
+                color = colors.primary.toArgb()
+                strokeWidth = 2f * scale
             }
-            val inside = 0.75f * scale
+            val inside = scale
             skia.drawRRect(org.jetbrains.skia.RRect.makeLTRB(chosen.left + inside, chosen.top + inside, chosen.right - inside, chosen.bottom - inside, 6f * scale - inside), stroke)
         }
         skia.restore()
 
-        // Header, staying at the top once scrolled there.
+        // Header, staying at the top once scrolled there, over the row numbers too.
+        fill.color = colors.surfaceHighest.toArgb()
+        skia.drawRect(Rect.makeLTRB(0f, layout.head, width, layout.top), fill)
         skia.save()
         skia.translate(0f, layout.head)
         skia.clipRect(Rect.makeLTRB(layout.gutter, 0f, width, layout.headerHeight))
@@ -689,15 +717,15 @@ private fun DrawScope.drawTable(
             val middle = if (said.isEmpty()) layout.headerHeight / 2f else layout.headerHeight * 0.36f
             drawValue(skia, cache, faces, state.columnName(c), x0 + head.name.start, x0 + head.name.endInclusive, middle - rh / 2f, layout, if (state.header) foreground else muted, paint, numeric = false, strong = state.header)
             if (said.isNotEmpty()) {
-                drawValue(skia, smallCache, small, said, colX(c) + layout.pad, colX(c + 1) - layout.pad, layout.headerHeight * 0.69f - rh / 2f, layout, accent.toArgb(), paint, numeric = head.right)
+                drawValue(skia, smallCache, small, said, colX(c) + layout.pad, colX(c + 1) - layout.pad, layout.headerHeight * 0.69f - rh / 2f, layout, colors.accentText.toArgb(), paint, numeric = head.right)
             }
             // The sort arrow: lit where the column sorts the rows, with its place where several do; faint under the pointer, to say a click there sorts.
             val at = sort.indexOfFirst { it.column == c }
             if (at >= 0 || c == hovered) {
-                drawArrow(x0 + head.arrow.start, middle, layout.icon, if (at >= 0) accent else palette.lineNumber, up = at < 0 || !sort[at].descending, down = at < 0 || sort[at].descending)
+                drawArrow(x0 + head.arrow.start, middle, layout.icon, if (at >= 0) colors.primary else colors.onSurfaceVariant, up = at < 0 || !sort[at].descending, down = at < 0 || sort[at].descending)
             }
             if (at >= 0 && sort.size > 1) {
-                paint.color = accent.toArgb()
+                paint.color = colors.accentText.toArgb()
                 val place = smallCache.of((at + 1).toString())
                 place.blob?.let { skia.drawTextBlob(it, x0 + head.arrow.endInclusive - place.width, baseline(middle - rh / 2f, small), paint) }
             }
@@ -705,14 +733,12 @@ private fun DrawScope.drawTable(
                 // Under the pointer: the funnel that opens its value list, and the edge that drags it wider.
                 val w = layout.icon * 0.8f
                 val filtered = state.filtered(c)
-                drawFunnel(x0 + head.funnel.start + (layout.icon - w) / 2f, middle - w * 7f / 16f, w, if (filtered) accent else palette.lineNumber, filled = filtered)
-                fill.color = palette.lineNumber.toArgb()
+                drawFunnel(x0 + head.funnel.start + (layout.icon - w) / 2f, middle - w * 7f / 16f, w, if (filtered) colors.primary else colors.onSurfaceVariant, filled = filtered)
+                fill.color = colors.outline.toArgb()
                 skia.drawRect(Rect.makeLTRB(floor(colX(c + 1)) - hair, layout.headerHeight * 0.25f, floor(colX(c + 1)), layout.headerHeight * 0.75f), fill)
             }
         }
         skia.restore()
-        fill.color = palette.indentGuide.toArgb()
-        skia.drawRect(Rect.makeLTRB(0f, layout.top - hair, width, layout.top), fill)
 
         // Row numbers down the left.
         skia.save()
@@ -720,7 +746,7 @@ private fun DrawScope.drawTable(
         for (row in firstRow..lastRow) {
             // The record's own number in the file, as written: the same row keeps its number sorted or filtered.
             val shaped = smallCache.of((state.recordOf(row) + 1 - state.headerRecords).toString())
-            paint.color = (if (row in from.row..to.row) palette.lineNumberCaret else palette.lineNumber).toArgb()
+            paint.color = muted
             shaped.blob?.let { skia.drawTextBlob(it, layout.gutter - 14f * scale - shaped.width, baseline(rowY(row), small), paint) }
         }
         skia.restore()
@@ -819,7 +845,7 @@ private class TableScrollbar(private val state: TableState, private val vertical
 
 /** The field the caret's cell is typed into, over the cell: Enter or Tab keeps what was typed and moves on, Esc puts it back. */
 @Composable
-private fun CellEditor(state: TableState, cell: Cell, layout: TableLayout, faces: CodeFaces, theme: CodeTheme, tableFocus: FocusRequester) {
+private fun CellEditor(state: TableState, cell: Cell, layout: TableLayout, faces: CodeFaces, colors: DittoColors, tableFocus: FocusRequester) {
     val density = LocalDensity.current.density
     val focus = remember(cell) { FocusRequester() }
     var value by remember(cell) {
@@ -827,7 +853,6 @@ private fun CellEditor(state: TableState, cell: Cell, layout: TableLayout, faces
         mutableStateOf(TextFieldValue(text, TextRange(text.length)))
     }
     val family = remember(faces) { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.platform.Typeface(faces.typeface)) }
-    val palette = theme.palette
     val column = cell.column.coerceAtMost(state.columns - 1)
     val left = layout.gutter + layout.lefts[column] - state.scrollX
     val top = layout.top + cell.row * layout.rowHeight - state.rowsFrom
@@ -846,8 +871,8 @@ private fun CellEditor(state: TableState, cell: Cell, layout: TableLayout, faces
         value, { value = it; state.editText = it.text },
         Modifier.offset(x = (left / density).dp, y = (top / density).dp)
             .size(width = (width / density).dp, height = (layout.rowHeight / density).dp)
-            .background(palette.background, RoundedCornerShape(6.dp))
-            .border(2.dp, Theme.colors.accent, RoundedCornerShape(6.dp))
+            .background(colors.surfaceLowest, RoundedCornerShape(6.dp))
+            .border(2.dp, colors.primary, RoundedCornerShape(6.dp))
             .padding(horizontal = (layout.pad / density).dp)
             .wrapContentHeight()
             .focusRequester(focus)
@@ -882,8 +907,8 @@ private fun CellEditor(state: TableState, cell: Cell, layout: TableLayout, faces
                     else -> false
                 }
             },
-        textStyle = TextStyle(fontFamily = family, fontSize = (faces.sizePx / density).sp, color = palette.foreground, lineHeight = (faces.lineHeight / density).sp),
-        cursorBrush = SolidColor(palette.caret),
+        textStyle = TextStyle(fontFamily = family, fontSize = (faces.sizePx / density).sp, color = colors.onSurface, lineHeight = (faces.lineHeight / density).sp),
+        cursorBrush = SolidColor(colors.primary),
         singleLine = '\n' !in value.text,
     )
 }
