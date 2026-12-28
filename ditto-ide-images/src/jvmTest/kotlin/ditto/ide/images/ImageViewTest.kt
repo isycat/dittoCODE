@@ -120,4 +120,62 @@ class ImageViewTest {
     private fun androidx.compose.ui.test.ComposeUiTest.save(name: String) {
         System.getProperty("ditto.ide.captures")?.let { dir -> ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(dir, "image-$name.png")) }
     }
+
+    private fun animatedGif(frames: Int = 3): ByteArray {
+        val writer = ImageIO.getImageWritersByFormatName("gif").next()
+        val out = java.io.ByteArrayOutputStream()
+        val stream = ImageIO.createImageOutputStream(out)
+        writer.output = stream
+        writer.prepareWriteSequence(null)
+        val palette = arrayOf(java.awt.Color.RED, java.awt.Color.GREEN, java.awt.Color.BLUE)
+        for (i in 0 until frames) {
+            val image = BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB)
+            image.createGraphics().apply { color = palette[i % palette.size]; fillRect(0, 0, 16, 16); dispose() }
+            val meta = writer.getDefaultImageMetadata(javax.imageio.ImageTypeSpecifier.createFromRenderedImage(image), null)
+            val root = meta.getAsTree(meta.nativeMetadataFormatName) as javax.imageio.metadata.IIOMetadataNode
+            val control = javax.imageio.metadata.IIOMetadataNode("GraphicControlExtension")
+            control.setAttribute("disposalMethod", "none")
+            control.setAttribute("userInputFlag", "FALSE")
+            control.setAttribute("transparentColorFlag", "FALSE")
+            control.setAttribute("delayTime", "2")
+            control.setAttribute("transparentColorIndex", "0")
+            root.appendChild(control)
+            meta.setFromTree(meta.nativeMetadataFormatName, root)
+            writer.writeToSequence(javax.imageio.IIOImage(image, null, meta), null)
+        }
+        writer.endWriteSequence()
+        stream.close()
+        return out.toByteArray()
+    }
+
+    /** Playing an animated GIF in PictureView never recomposes its surrounding view on frame ticks (IDE-77). */
+    @Test
+    fun animatedPictureDoesNotRecomposeOnFrameTicks() {
+        val picture = ditto.ide.pictures.Picture.decode(animatedGif(3))
+        assertEquals(3, picture.frames, "animated fixture has 3 frames")
+        var compositions = 0
+        try {
+            runComposeUiTest {
+                mainClock.autoAdvance = false
+                setContent {
+                    EditorTheme {
+                        compositions++
+                        androidx.compose.foundation.layout.Box(Modifier.size(200.dp, 200.dp)) {
+                            PictureView(picture, "rgb.gif")
+                        }
+                    }
+                }
+                mainClock.advanceTimeByFrame()
+                val afterFirst = compositions
+                repeat(4) {
+                    mainClock.advanceTimeBy(30L)
+                    mainClock.advanceTimeByFrame()
+                }
+                assertEquals(afterFirst, compositions, "PictureView host must not recompose when animated frames advance")
+                assertTrue(picture.cachedFrame(1) != null, "frames are cached for lock-free playback after first pass")
+            }
+        } finally {
+            picture.release()
+        }
+    }
 }

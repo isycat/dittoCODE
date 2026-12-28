@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -1829,13 +1830,16 @@ private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, I
     val padding = remember(density) {
         BLANK_INLINE.associateWith { InlineTextContent(paddingPlaceholder(it, density)!!) {} }
     }
+    if (built.images.isEmpty()) return padding
     val pictures = built.images.mapValues { (id, image) ->
         // Each picture takes the room of its own size once it is read, a 1 sp mark until then; one read before takes
         // its room in the first frame, so a block drawn again (as each edit does) never lays out without it.
         val picture by key(id) { produceState(Pictures.kept(image), image.path, image.url, Pictures.changes) { value = Pictures.read(image) } }
         // An animated one shows each frame its time, round and round, for as long as it is on the screen. Only the
-        // drawing reads the frame: a new frame is drawn again, the text is not composed or laid out again.
+        // isolated graphicsLayer drawing reads the frame: a new frame invalidates only the picture's layer, never
+        // re-composing or re-recording the surrounding document (IDE-77).
         val shown = picture?.first
+        val animated = (picture?.frames ?: 0) > 1
         val frame = key(id, picture) { playing(picture) }
         // A picture is as many CSS pixels as it has pixels, at every scale, standing on the line's baseline, as a
         // browser's img is.
@@ -1843,9 +1847,16 @@ private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, I
         else with(density) { Placeholder(shown.width.dp.toSp(), shown.height.dp.toSp(), PlaceholderVerticalAlign.AboveBaseline) }
         InlineTextContent(size) { _ ->
             if (shown != null) Spacer(
-                Modifier.fillMaxSize().semantics { contentDescription = image.alt }.drawBehind {
-                    frame.value?.let { drawImage(it, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())) }
-                },
+                Modifier.fillMaxSize()
+                    .then(if (animated) Modifier.graphicsLayer() else Modifier)
+                    .semantics { contentDescription = image.alt }
+                    .drawBehind {
+                        frame.value?.let {
+                            val dst = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())
+                            val quality = if (dst.width == it.width && dst.height == it.height) androidx.compose.ui.graphics.FilterQuality.None else androidx.compose.ui.graphics.FilterQuality.Low
+                            drawImage(it, dstSize = dst, filterQuality = quality)
+                        }
+                    },
             )
         }
     }

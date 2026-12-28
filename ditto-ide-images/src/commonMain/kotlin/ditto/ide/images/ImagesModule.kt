@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -141,15 +142,21 @@ private val WELL = Color(0x4D000000)
 /** [picture] at its own size, a pixel of it one CSS pixel, scaled down evenly to fit where larger; [name] said for it. */
 @Composable
 fun PictureView(picture: Picture, name: String) {
-    val frame by playing(picture)
+    val frame = playing(picture)
+    val animated = picture.frames > 1
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val width = picture.first.width.toFloat()
         val height = picture.first.height.toFloat()
         val scale = min(1f, min(maxWidth.value / width, maxHeight.value / height))
         val shownWidth: Dp = (width * scale).dp
         val shownHeight: Dp = (height * scale).dp
-        Canvas(Modifier.size(shownWidth, shownHeight).semantics { contentDescription = name }) {
-            frame?.let {
+        Canvas(
+            Modifier.size(shownWidth, shownHeight)
+                .then(if (animated) Modifier.graphicsLayer() else Modifier)
+                .semantics { contentDescription = name },
+        ) {
+            // Read frame inside draw so animated ticks invalidate only this isolated layer without recomposing.
+            frame.value?.let {
                 // Drawn to whole device pixels, smoothed only where it is scaled down.
                 val size = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt())
                 drawImage(it, IntOffset.Zero, IntSize(it.width, it.height), IntOffset.Zero, size, filterQuality = if (scale < 1f) FilterQuality.Medium else FilterQuality.None)
