@@ -101,16 +101,61 @@ internal object CssText {
         text: AnnotatedString, start: Int, end: Int, style: TextStyle, families: Map<FontFamily, String>,
         placeholders: List<AnnotatedString.Range<*>>, scale: Float,
     ): Int {
-        val spans = text.spanStyles.filter { it.start < end && it.end > start && (it.item.fontFamily != null || it.item.fontSize.isSpecified || it.item.baselineShift != null) }
-        val cuts = (listOf(start, end) + spans.flatMap { listOf(it.start.coerceIn(start, end), it.end.coerceIn(start, end)) }).distinct().sorted()
         val baseName = style.fontFamily?.let(families::get) ?: generic(SANS_SERIF)
+        val baseSize = style.fontSize.value
+        val baseShift = style.baselineShift?.multiplier ?: 0f
+
+        var hasRelevantSpan = false
+        for (span in text.spanStyles) {
+            if (span.start < end && span.end > start && (span.item.fontFamily != null || span.item.fontSize.isSpecified || span.item.baselineShift != null)) {
+                hasRelevantSpan = true
+                break
+            }
+        }
+        var hasPlaceholder = false
+        for (p in placeholders) {
+            if (p.start < end && p.end > start) {
+                hasPlaceholder = true
+                break
+            }
+        }
+        // Fast path: plain line with no font/size/baseline spans and no inline objects.
+        if (!hasRelevantSpan && !hasPlaceholder) {
+            val px = baseSize * scale
+            var above = metrics(baseName, px).let { it.ascent + it.leading / 2f } + baseShift * px
+            val raw = text.text
+            var own: Typeface? = null
+            var ownLoaded = false
+            var i = start
+            while (i < end) {
+                val ch = raw[i]
+                if (ch.code < 0x80) {
+                    i++
+                    continue
+                }
+                val c = codePointAt(raw, i)
+                i += if (c > 0xFFFF) 2 else 1
+                if ((Unicode.isSpaceOrControl(c) && c !in 0x80..0x9F) || Unicode.isFormat(c)) continue
+                if (!ownLoaded) {
+                    own = face(baseName)
+                    ownLoaded = true
+                }
+                if (own != null && own.getUTF32Glyph(c) != 0.toShort()) continue
+                val fallback = fallback(baseName, c) ?: continue
+                above = maxOf(above, metrics(fallback, px).let { it.ascent + it.leading / 2f } + baseShift * px)
+            }
+            return above.roundToInt()
+        }
+
+        val spans = if (!hasRelevantSpan) emptyList() else text.spanStyles.filter { it.start < end && it.end > start && (it.item.fontFamily != null || it.item.fontSize.isSpecified || it.item.baselineShift != null) }
+        val cuts = if (spans.isEmpty()) listOf(start, end) else (listOf(start, end) + spans.flatMap { listOf(it.start.coerceIn(start, end), it.end.coerceIn(start, end)) }).distinct().sorted()
         var above = Float.NEGATIVE_INFINITY
         var from = start
         for (to in cuts) {
             if (to <= from) continue
             var name = baseName
-            var size = style.fontSize.value
-            var shift = style.baselineShift?.multiplier ?: 0f
+            var size = baseSize
+            var shift = baseShift
             for (span in spans) if (span.start <= from && span.end >= to) {
                 span.item.fontFamily?.let { name = families[it] ?: name }
                 val spanSize = span.item.fontSize
@@ -127,7 +172,7 @@ internal object CssText {
                 i += if (c > 0xFFFF) 2 else 1
                 // An inline object is a placeholder, no glyph of the run's; one aligned to the text (inline code's
                 // padding, in the line's own font where code's is another) still has the run's font's room, as Skia sets it.
-                val placeholder = placeholders.firstOrNull { at >= it.start && at < it.end }
+                val placeholder = if (!hasPlaceholder) null else placeholders.firstOrNull { at >= it.start && at < it.end }
                 if (placeholder != null) {
                     val align = (placeholder.item as? androidx.compose.ui.text.Placeholder)?.placeholderVerticalAlign
                     if (align == androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter || align == androidx.compose.ui.text.PlaceholderVerticalAlign.TextTop) held = true
@@ -143,7 +188,7 @@ internal object CssText {
             if (held) above = maxOf(above, metrics(name, px).let { it.ascent + it.leading / 2f } + shift * px)
             from = to
         }
-        if (above == Float.NEGATIVE_INFINITY) above = metrics(baseName, style.fontSize.value * scale).let { it.ascent + it.leading / 2f }
+        if (above == Float.NEGATIVE_INFINITY) above = metrics(baseName, baseSize * scale).let { it.ascent + it.leading / 2f }
         return above.roundToInt()
     }
 

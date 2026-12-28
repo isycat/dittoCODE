@@ -38,7 +38,8 @@ internal class LaidLines {
     private class Pass(val setting: Setting, val text: AnnotatedString, val placeholders: List<AnnotatedString.Range<Placeholder>>) {
         val breaks = HashMap<Int, Break>()
         val drawn = HashMap<Int, Drawn>()
-        private val objects = placeholders.mapTo(HashSet()) { it.start }
+        var wholeSingleLine: TextLayoutResult? = null
+        private val objects = if (placeholders.isEmpty()) emptySet() else placeholders.mapTo(HashSet()) { it.start }
 
         /** Whether a space or a line break stands at [at]; an inline object is none, whatever text stands for it. */
         fun space(at: Int) = text[at].isWhitespace() && at !in objects
@@ -143,6 +144,9 @@ internal class LaidLines {
         now!!.drawn[start] = Drawn(end, layout, first)
     }
 
+    /** The whole text's layout when [lines] broke it into a single unwrapped line that fits its width. */
+    fun singleLine(): TextLayoutResult? = now?.wholeSingleLine
+
     /** The break of the line from [start] as the last layout had it, where nothing it was found by changed. */
     private fun taken(start: Int): Break? {
         val change = change ?: return null
@@ -176,9 +180,13 @@ internal class LaidLines {
             val part = if (whole) text else text.subSequence(from, to)
             val within = if (whole) pass.placeholders
             else pass.placeholders.filter { it.start >= from && it.end <= to }.map { it.copy(start = it.start - from, end = it.end - from) }
-            val laid = layOut(part, within, if (setting.wraps) setting.width - (if (from == 0) setting.indent else 0) else null)
+            val wrapWidth = if (setting.wraps) (setting.width - (if (from == 0) setting.indent else 0)).coerceAtLeast(1) else null
+            val laid = layOut(part, within, wrapWidth)
             parts++
             val count = laid.lineCount
+            if (whole && count == 1 && !laid.didOverflowWidth && (wrapWidth == null || laid.size.width < wrapWidth) && (text.isEmpty() || text[text.lastIndex] != '\n')) {
+                pass.wholeSingleLine = laid
+            }
             // Of a part of the text, the last line would go on, and so may a word that makes the lines before it end where they do.
             var sure = if (to == text.length) count else count - 3
             // Under a first line with a width of its own every line is laid out from its own start.

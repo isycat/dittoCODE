@@ -236,10 +236,13 @@ fun MarkdownView(
         scrollbar.lineHeight = look.lineHeight * density
     }
     Box(modifier.background(look.background).markdownScrollbar(scrollbar)) {
-        SelectableText {
-            LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list, contentPadding = pagePadding(ran)) {
-                itemsIndexed(blocks) { index, block ->
-                    TopBlock(index, starts, context.gapAbove(seenBefore(index) { blocks.getOrNull(it) }, block), 0f) { exact -> Block(block, context, Nest(), exact) }
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 0)
+        androidx.compose.runtime.CompositionLocalProvider(LocalMarkdownTextMeasurer provides measurer) {
+            SelectableText {
+                LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(list), state = list, contentPadding = pagePadding(ran)) {
+                    itemsIndexed(blocks) { index, block ->
+                        TopBlock(index, starts, context.gapAbove(seenBefore(index) { blocks.getOrNull(it) }, block), 0f) { exact -> Block(block, context, Nest(), exact) }
+                    }
                 }
             }
         }
@@ -1744,11 +1747,17 @@ private fun Inline(node: Node, context: RenderContext, style: TextStyle, exact: 
         val kept: (Int) -> Boolean = { at -> at in held || (at > 0 && at < text.length && text[at - 1] == '/' && !text[at].isWhitespace()) }
         kept
     }
+    val decorate: DrawScope.(TextLayoutResult, Int, Float) -> Unit =
+        if (built.boxes.isEmpty() && built.underlines.isEmpty()) NO_DECORATE
+        else { layout, start, baseline ->
+            drawBoxes(layout, start, baseline, built.boxes, look, CodeSet.of(node))
+            drawUnderlines(layout, start, baseline, built.underlines, look)
+        }
     TextLines(
         built.text, style, lineHeight, baseline, look.families, place = exact, report = exact,
         modifier = Modifier.fillMaxWidth(), inset = inset, extra = extra, boxes = codeBoxes, kept = kept, firstLine = firstLine,
         inlineContent = inlineContent(built, look), blank = BLANK_INLINE,
-        decorate = { layout, start -> drawBoxes(layout, start, built.boxes, look, CodeSet.of(node)); drawUnderlines(layout, start, built.underlines, look) },
+        decorate = decorate,
         leaf = leaf,
     )
 }
@@ -1849,7 +1858,8 @@ private fun inlineContent(built: BuiltInline, look: MarkdownLook): Map<String, I
  * from the line's baseline; a key's is 10 px of line in 4 px of padding and a 1 px border, its middle half the text's
  * x-height over the baseline (`vertical-align: middle`).
  */
-private fun DrawScope.drawBoxes(layout: TextLayoutResult, start: Int, boxes: List<Triple<Int, Int, BoxKind>>, look: MarkdownLook, set: CodeSet) {
+private fun DrawScope.drawBoxes(layout: TextLayoutResult, start: Int, baseline: Float, boxes: List<Triple<Int, Int, BoxKind>>, look: MarkdownLook, set: CodeSet) {
+    if (boxes.isEmpty()) return
     val length = layout.layoutInput.text.length
     val size = layout.layoutInput.style.fontSize.value
     val codeSize = set.scale * size
@@ -1858,9 +1868,6 @@ private fun DrawScope.drawBoxes(layout: TextLayoutResult, start: Int, boxes: Lis
     val keyHalf = (KEY_LINE + 2f * KEY_PADDING) / 2f
     val keyMiddle = CssText.metrics(look.bodyFamilyName, size).xHeight / 2f
     val scale = density
-    // The pixel row the line's glyphs stand on.
-    val input = layout.layoutInput
-    val baseline = CssText.glyphBaseline(input.text, 0, length, input.style, look.families, input.placeholders, scale * fontScale).toFloat()
     for ((from, to, kind) in boxes) {
         val a = (from - start).coerceIn(0, length)
         val b = (to - start).coerceIn(0, length)
@@ -1889,11 +1896,10 @@ private fun DrawScope.drawBoxes(layout: TextLayoutResult, start: Int, boxes: Lis
  * (`text-underline-offset: .2rem`): 0.2 of the page's 16 px below the baseline the glyphs stand on, as thick as the text
  * font's underline, a pixel at least, in the link's colour.
  */
-private fun DrawScope.drawUnderlines(layout: TextLayoutResult, start: Int, underlines: List<IntRange>, look: MarkdownLook) {
+private fun DrawScope.drawUnderlines(layout: TextLayoutResult, start: Int, baseline: Float, underlines: List<IntRange>, look: MarkdownLook) {
     if (underlines.isEmpty()) return
     val input = layout.layoutInput
     val length = input.text.length
-    val baseline = CssText.glyphBaseline(input.text, 0, length, input.style, look.families, input.placeholders, density * fontScale).toFloat()
     val metrics = CssText.metrics(look.bodyFamilyName, input.style.fontSize.value)
     val top = kotlin.math.round(baseline + UNDERLINE_OFFSET * density)
     val thick = max(1f, kotlin.math.round(metrics.underline * density))

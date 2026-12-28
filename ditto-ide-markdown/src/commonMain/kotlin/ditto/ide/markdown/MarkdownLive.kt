@@ -274,9 +274,12 @@ fun MarkdownLive(
             .pointerInput(state) { state.pointer(this, focusRequester) },
     ) {
         // Laid out as the preview is: its padding, its gaps.
-        LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(state.list), state = state.list, userScrollEnabled = false, contentPadding = pagePadding(ran)) {
-            itemsIndexed(items, key = { _, entry -> entry.id }) { index, entry ->
-                LiveItem(state, entry, context, index, starts, context.gapAbove(seenBefore(index) { items.getOrNull(it)?.node }, entry.node), 0f)
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 0)
+        androidx.compose.runtime.CompositionLocalProvider(LocalMarkdownTextMeasurer provides measurer) {
+            LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(state.list), state = state.list, userScrollEnabled = false, contentPadding = pagePadding(ran)) {
+                itemsIndexed(items, key = { _, entry -> entry.id }) { index, entry ->
+                    LiveItem(state, entry, context, index, starts, context.gapAbove(seenBefore(index) { items.getOrNull(it)?.node }, entry.node), 0f)
+                }
             }
         }
         val layout = remember(state) {
