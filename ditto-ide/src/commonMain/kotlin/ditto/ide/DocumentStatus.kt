@@ -36,21 +36,27 @@ val LocalStatusPill = staticCompositionLocalOf { true }
  */
 @Composable
 fun DocumentStatus(document: CodeDocument, modifier: Modifier = Modifier, onPress: () -> Unit = {}) {
-    val pressed by rememberUpdatedState(onPress)
     Row(
-        modifier.pointerInput(document) {
-            awaitPointerEventScope {
-                while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) {
-                    document.takeKeyboard()
-                    pressed()
-                }
-            }
-        },
+        modifier.givesKeyboard(document, onPress),
         Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f, fill = false)) { document.analysis?.Status() }
         DocumentPlace(document)
         DocumentFacts(document)
+    }
+}
+
+/** Gives [document] the keyboard at a press on it, before what is pressed opens, so a menu closed again leaves it there; then [onPress]. */
+@Composable
+internal fun Modifier.givesKeyboard(document: CodeDocument, onPress: () -> Unit = {}): Modifier {
+    val pressed by rememberUpdatedState(onPress)
+    return pointerInput(document) {
+        awaitPointerEventScope {
+            while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) {
+                document.takeKeyboard()
+                pressed()
+            }
+        }
     }
 }
 

@@ -1406,7 +1406,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
             val switching = rememberResting()
             val switch: @Composable (Modifier) -> Unit = { at -> if (modes != null) Box(at.onSizeChanged { switchReach = with(density) { it.width.toDp() } + 12.dp }.padding(top = 12.dp, end = 20.dp)) { DocumentSwitch(modes, switching) { document.takeKeyboard() } } }
             val status: @Composable BoxScope.() -> Unit = {
-                if (pill) StatusPill {
+                if (pill) StatusPill(Modifier.givesKeyboard(document)) {
                     DocumentPlace(document)
                     analysis?.Status()
                     DocumentFacts(document)

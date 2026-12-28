@@ -180,6 +180,28 @@ class IdeWindowTest {
     }
 
     @Test
+    fun typingGoesOnInTheFileOnceThePillsLanguagePickerIsClosed() {
+        val workspace = IdeTestWindow(directory)
+        workspace.open(write("settings.conf", "name: dittocode\n"))
+        val document = assertNotNull(workspace.front)
+        CodeScene(CodeEditor("", Language.PLAIN), width = 1400, height = 820, content = { workspace.Content() }).use { scene ->
+            scene.frames(5)
+            scene.click(STATUS_LANGUAGE_X, STATUS_Y)
+            scene.frames(5)
+            scene.type("ab")
+            assertEquals("name: dittocode\n", document.text, "the picker is open and has the keys")
+            // The first empties its field, the second closes it.
+            repeat(2) {
+                scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+                scene.frames(5)
+            }
+            scene.type("x")
+            assertEquals("xname: dittocode\n", document.text)
+        }
+        workspace.close()
+    }
+
+    @Test
     fun thePickersEveryFileSetsTheLanguageOfEachFileWithTheExtension() {
         val first = write("deploy/first.conf", "name: first\n")
         val second = write("deploy/second.conf", "name: second\nlist:\n  - a\n")

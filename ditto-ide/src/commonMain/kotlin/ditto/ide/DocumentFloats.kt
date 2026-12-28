@@ -137,7 +137,7 @@ fun FootBar(modifier: Modifier = Modifier, bar: @Composable () -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BoxScope.StatusPill(parts: @Composable () -> Unit) {
+fun BoxScope.StatusPill(modifier: Modifier = Modifier, parts: @Composable () -> Unit) {
     val foot = LocalDocumentFoot.current
     var left by remember { mutableFloatStateOf(0f) }
     DisposableEffect(foot) { onDispose { foot.status = null } }
@@ -153,7 +153,7 @@ fun BoxScope.StatusPill(parts: @Composable () -> Unit) {
         }.onGloballyPositioned { foot.status = it.boundsInRoot() },
     ) {
         FlowRow(
-            Modifier.takesPointer().floating(Floating.Bar, RoundedCornerShape(10.dp)).heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+            modifier.takesPointer().floating(Floating.Bar, RoundedCornerShape(10.dp)).heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 5.dp),
             Arrangement.spacedBy(4.dp, Alignment.End), Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) { FloatingContent { parts() } }
     }
