@@ -956,8 +956,12 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     private var widest = 0f
 
     override val lineHeight: Float get() = faces.lineHeight
-    val gutterWidth: Float get() =
-        ceil(max(GUTTER * density, editor.buffer.lineCount.toString().length * faces.cell + (GUTTER_LEAD + GUTTER_ICONS + GUTTER_GAP) * density))
+
+    /** The same for every file of up to 999 lines, and a digit wider for each digit more. */
+    val gutterWidth: Float get() {
+        val usual = max(GUTTER * density, GUTTER_DIGITS * faces.cell + (GUTTER_LEAD + GUTTER_ICONS + GUTTER_GAP) * density)
+        return ceil(usual + max(0, editor.buffer.lineCount.toString().length - GUTTER_DIGITS) * faces.cell)
+    }
     val textLeft: Float get() = gutterWidth + TEXT_INSET * density
 
     /** How many rows fit in the view, for Page Up and Page Down. */
@@ -2662,8 +2666,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         /** How many characters a bracket's pair is looked for across on ultra-long lines. */
         const val BRACKET_CHARS = 500_000
 
-        /** How wide the gutter is, wider only where the line numbers and the marks beside them need it. */
+        /** How wide the gutter is for line numbers of up to [GUTTER_DIGITS] digits, wider where a large letter needs it. */
         const val GUTTER = 56f
+        const val GUTTER_DIGITS = 3
 
         /** The least room before the line numbers. */
         const val GUTTER_LEAD = 4f

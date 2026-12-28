@@ -590,7 +590,7 @@ class CodeViewTest {
         }
     }
 
-    /** Letters of 13 in lines 22 high, a gutter 56 wide and the code 8 after it; the gutter is wider only for the numbers of a long file. */
+    /** Letters of 13 in lines 22 high, a gutter 56 wide and the code 8 after it; the gutter is a digit wider for each digit past 999. */
     @Test
     fun codeStandsAsTheDesignHasIt() {
         fun measured(lines: Int): List<Float> = CodeScene(CodeEditor("\n".repeat(lines - 1), Language.PLAIN)).use { scene ->
@@ -599,7 +599,9 @@ class CodeViewTest {
         }
         assertEquals(13f, DEFAULT_FONT.size)
         assertEquals(listOf(22f, 56f, 64f), measured(999))
-        assertTrue(measured(100_000)[1] > 56f)
+        // A digit is 7.8 wide.
+        assertEquals(64f, measured(1_000)[1])
+        assertEquals(72f, measured(10_000)[1])
     }
 
     @Test
