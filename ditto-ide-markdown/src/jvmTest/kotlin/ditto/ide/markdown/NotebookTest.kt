@@ -207,7 +207,7 @@ class NotebookTest {
         fun text(above: IntRange): Boolean {
             val picture = pixels(scene.render())
             val foot = picture.size
-            return above.any { y -> (32..300).map { x -> picture[foot - y][x] }.distinct().size > 5 }
+            return above.any { y -> (32..260).map { x -> picture[foot - y][x] }.distinct().size > 5 }
         }
         // The output may still be coming into the view, which then is no longer at its end: scrolled on until it is.
         scene.renderUntil("the last line just over the bar's room", limitSeconds = 20) {
@@ -639,14 +639,162 @@ Last line.
         }
     }
 
+    @Test
+    fun insertingCodeAndTextBlocksBetweenBlocksNeverSplitsOutputAndUndoesCleanly() {
+        val withOutput = "# Notebook\n\n```kotl\nval x = 1\n```\n\n<!-- output -->\n```\n1\n```\n<!-- /output -->\n\nAfter.\n"
+        val editor = CodeEditor(withOutput, MarkdownLanguage)
+        val notebook = Notebook(editor)
+        val afterFence = withOutput.indexOf("```", withOutput.indexOf("val x = 1")) + 3
+        notebook.insertBlock(afterFence, code = true)
+        assertEquals(
+            "# Notebook\n\n```kotl\nval x = 1\n```\n\n<!-- output -->\n```\n1\n```\n<!-- /output -->\n\n```kotl\n\n```\n\nAfter.\n",
+            editor.text,
+            "new kotl fence inserted after output, never splitting fence from output",
+        )
+        assertEquals("", editor.buffer.line(editor.primary.caret.line), "caret stands on the empty line inside the new fence")
+        assertEquals("```kotl", editor.buffer.line(editor.primary.caret.line - 1))
+        assertEquals("```", editor.buffer.line(editor.primary.caret.line + 1))
+
+        assertNotNull(editor.undo.undo())
+        assertEquals(withOutput, editor.text)
+
+        notebook.insertBlock(withOutput.indexOf("After."), code = false)
+        assertEquals(
+            "# Notebook\n\n```kotl\nval x = 1\n```\n\n<!-- output -->\n```\n1\n```\n<!-- /output -->\n\n\n\nAfter.\n",
+            editor.text,
+        )
+        assertEquals("", editor.buffer.line(editor.primary.caret.line))
+        notebook.close()
+    }
+
+    @Test
+    fun exportHtmlCleanMarkdownAndScriptsWorkAndWriteSiblingFiles() {
+        val dir = Files.createTempDirectory("ditto-notebook-export")
+        try {
+            val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+            Files.write(dir.resolve("chart.png"), png)
+            val md = """
+                # Report
+
+                Intro with **bold** and ![chart](chart.png).
+
+                ```kotl
+                val a = 2
+                a + 3
+                ```
+
+                <!-- output -->
+                ```
+                5
+                ```
+                <!-- /output -->
+
+                > [!NOTE]
+                > Helpful note.
+
+                | Name | Value |
+                | :--- | ---: |
+                | a | 2 |
+
+                ```kotl
+                println(a * 10)
+                ```
+
+                <!-- output -->
+                ```
+                20
+                ```
+                <!-- /output -->
+            """.trimIndent() + "\n"
+
+            val clean = NotebookExport.stripOutputs(md)
+            assertFalse("<!-- output -->" in clean)
+            assertFalse("<!-- /output -->" in clean)
+            assertTrue("val a = 2" in clean && "println(a * 10)" in clean && "> [!NOTE]" in clean)
+
+            val kotl = NotebookExport.script(md, "kotl")
+            assertEquals("val a = 2\na + 3\n\nprintln(a * 10)\n", kotl)
+
+            val html = NotebookExport.html(md, title = "Report", base = dir.filePath)
+            assertTrue(html.startsWith("<!DOCTYPE html>"))
+            assertTrue("<h1>Report</h1>" in html)
+            assertTrue("<strong>bold</strong>" in html)
+            assertTrue("data:image/png;base64," in html, "local image inlined as base64 data URI")
+            assertTrue("<div class=\"alert alert-note\">" in html)
+            assertTrue("<table>" in html && "style=\"text-align:right\"" in html)
+            assertFalse("<!-- output -->" in html)
+            assertTrue("<code>5\n</code>" in html)
+
+            val told = ArrayList<String>()
+            val documents = CodeDocuments(object : CodeHost {
+                override val root: FilePath get() = dir.filePath
+                override val sourceDirectory: FilePath? get() = null
+                override val log: CodeLog = object : CodeLog {
+                    override fun info(message: String) = Unit
+                    override fun warning(message: String) = Unit
+                    override fun error(message: String, failure: Throwable?) = Unit
+                }
+                override fun show(document: CodeDocument) = Unit
+                override val projectFind: ProjectFindState = ProjectFindState({ dir.filePath }, { emptyMap() }, { null })
+                override fun tell(message: ditto.ide.CodeMessage): Boolean {
+                    told += message.text
+                    return true
+                }
+            })
+            try {
+                val file = dir.resolve("report.md").also { it.writeText(md) }
+                val document = assertNotNull(documents.openFile(file.filePath))
+                kotlinx.coroutines.runBlocking {
+                    val outHtml = assertNotNull(NotebookExport.export(document, documents, NotebookExport.Kind.Html))
+                    val outClean = assertNotNull(NotebookExport.export(document, documents, NotebookExport.Kind.CleanMarkdown))
+                    val outScript = assertNotNull(NotebookExport.export(document, documents, NotebookExport.Kind.Script("kotl")))
+                    assertEquals("report.html", outHtml.name)
+                    assertEquals("report-clean.md", outClean.name)
+                    assertEquals("report.kotl", outScript.name)
+                    assertTrue(Files.readString(dir.resolve("report.html")).contains("<h1>Report</h1>"))
+                    assertFalse(Files.readString(dir.resolve("report-clean.md")).contains("<!-- output -->"))
+                    assertEquals(kotl, Files.readString(dir.resolve("report.kotl")))
+                }
+                assertEquals(listOf("Exported report.html", "Exported report-clean.md", "Exported report.kotl"), told)
+            } finally {
+                onUi { documents.close() }
+            }
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun hoveringGapBetweenBlocksAfterRunShowsInsertSeamAndInsertsBlock() = inProgram(text) { scene, document, notebook ->
+        scene.caret("val a = 20")
+        scene.key(VK_ENTER, COMMAND_MASK)
+        scene.until(output("first"))
+        assertTrue(notebook.started)
+        scene.frames(3)
+        // "After." has lineHeight ~24 px (centre +12 px below its top) and a 16 px gap above it -> gap centre is -20 px.
+        val afterY = scene.y("After.")
+        val gapY = afterY - 20f
+        val beforeHover = pixels(scene.render())
+        scene.move(425f, gapY)
+        scene.frames(3)
+        val onHover = pixels(scene.render())
+        save(scene, scene.render(), "notebook-insert-seam")
+        val changed = differ(beforeHover, onHover, 350..550)
+        assertTrue(changed.isNotEmpty(), "hovering the gap between blocks reveals the + Code / + Text seam")
+        val pillY = (changed.first() + changed.last()) / 2f
+        scene.click(425f, pillY)
+        scene.frames(3)
+        assertEquals(3, Notebook.fences(document.editor.text).size, "clicking + Code inserted a third runnable kotl block")
+    }
+
     /** The middle of the line holding [code], in the scene. */
     private fun CodeScene.y(code: String): Float = onUi { (editor.keyboardIn as LiveState).let { live -> live.caretRect(editor.buffer.placeOf(editor.text.indexOf(code)))!!.center.y + live.root!!.positionInRoot().y } }
 
     private companion object {
-        /** Run all's and Stop's place in the bar over the foot of a document 800 high, beside Variables and on its own. */
-        const val BAR_BUTTON = 505f
-        const val ALONE = 450f
-        const val VARIABLES = 400f
+        /** Run all's, Stop's and Variables' place in the bar over the foot of a document 800 high (with Export beside them). */
+        const val BAR_BUTTON = 545f
+        const val ALONE = 490f
+        const val VARIABLES = 360f
         const val BAR_Y = 765f
     }
 }

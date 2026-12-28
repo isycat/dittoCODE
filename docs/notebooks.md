@@ -102,7 +102,13 @@ panel against dev (120 blocks, JVM, median of 10): open 73.1 ms and 2,985 KB (de
 - `ditto.ide.markdown.Notebook` (ditto-ide-markdown): finds the blocks, runs them and writes what they did
   (`NotebookOutput`) into the document; its Run button is in the corner of Markdown's own code block.
 
+- Once a block has run, hovering the gap between blocks (or the end of the document) in the live view shows `+ Code` and
+  `+ Text` controls that insert a new fenced code block (matching the nearest runnable language above) or text paragraph
+  as one undoable step without shifting block layout or splitting a block from its output.
+- Export in the bar writes a standalone HTML document (`.html`, with local pictures inlined and output marker comments
+  omitted), clean Markdown without outputs (`-clean.md`), or a runnable script joining all blocks of a language (`.kotl`,
+  `.py`) beside the file (or copies to the clipboard for an unsaved document).
+
 ## Not done yet
 
-Adding a block between blocks; other languages' runners; export.
-kotl has no pictures to give.
+Other languages' runners; kotl has no pictures to give.

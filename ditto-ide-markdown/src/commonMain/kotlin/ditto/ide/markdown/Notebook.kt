@@ -124,6 +124,60 @@ class Notebook(internal val editor: CodeEditor) : AutoCloseable {
         stop?.stop()
     }
 
+    /** The distinct runnable languages in the document, in order of appearance. */
+    fun languages(): List<String> = blocks().map { it.word }.distinct()
+
+    /** The fence language to use when inserting a new code block at [atOffset]: the nearest runnable fence above, else the first, else `kotl`. */
+    fun defaultLanguage(atOffset: Int): String {
+        val found = blocks()
+        return found.lastOrNull { it.start <= atOffset }?.word ?: found.firstOrNull()?.word ?: DEFAULT_LANGUAGE
+    }
+
+    /**
+     * Inserts a new code block ([code] = true, fenced in [language]) or text paragraph ([code] = false) at [atOffset]
+     * between existing blocks as one undoable step, placing the caret inside the new block. Never splits a runnable
+     * fence from its own output block.
+     */
+    fun insertBlock(atOffset: Int, code: Boolean, language: String? = null) {
+        if (editor.readOnly) return
+        val text = editor.text
+        var at = atOffset.coerceIn(0, text.length)
+        for (fence in blocks()) {
+            val blockEnd = fence.output?.last ?: fence.end
+            if (at > fence.start && at <= blockEnd) {
+                at = blockEnd
+                break
+            }
+        }
+        var left = at
+        while (left > 0 && text[left - 1] == '\n') left--
+        var right = at
+        while (right < text.length && text[right] == '\n') right++
+        val prefix = if (left == 0) "" else "\n\n"
+        val suffix = if (right == text.length) "\n" else "\n\n"
+        val body: String
+        val caretInBody: Int
+        if (code) {
+            val word = language?.takeIf { it.isNotBlank() } ?: defaultLanguage(at)
+            body = "```$word\n\n```"
+            caretInBody = word.length + 4
+        } else {
+            body = ""
+            caretInBody = 0
+        }
+        val inserted = prefix + body + suffix
+        val buffer = editor.buffer
+        val after = text.substring(0, left) + inserted + text.substring(right)
+        val caretOffset = left + prefix.length + caretInBody
+        val caret = TextBuffer(after).placeOf(caretOffset)
+        editor.change(
+            EditKind.OTHER,
+            listOf(CodeEditor.Replacement(buffer.placeOf(left), buffer.placeOf(right), inserted)),
+            listOf(Selection(caret, caret)),
+            title = if (code) "Insert code block".loc else "Insert text block".loc,
+        )
+    }
+
     /**
      * Runs the block [at] an offset of the text lies in, with the blocks of its language above it; every block that
      * can run, each language's as a program of its own, where [at] is null. [next] is told at once where the code of
@@ -262,6 +316,8 @@ class Notebook(internal val editor: CodeEditor) : AutoCloseable {
 
         /** How long a run goes on before it shows as one. */
         private const val SHOWN_AFTER_MS = 60L
+
+        private const val DEFAULT_LANGUAGE = "kotl"
 
         /** The blocks of [text] that can run, in order; code a block put out is no block of the document's. */
         fun fences(text: String): List<Fence> {

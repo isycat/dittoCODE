@@ -61,7 +61,7 @@ object MarkdownModule : LanguageModule(MarkdownLanguage) {
     @androidx.compose.runtime.Composable
     override fun Floating(document: CodeDocument) {
         val notebook = notebook(document)
-        if (notebook.started) RunBar(notebook, done = document::takeKeyboard)
+        if (notebook.started) RunBar(notebook, document, ditto.ide.LocalCodePanel.current.documents, done = document::takeKeyboard)
     }
 
     // Live unless chosen otherwise (OPENS_IN), its source and its preview beside it a click away.

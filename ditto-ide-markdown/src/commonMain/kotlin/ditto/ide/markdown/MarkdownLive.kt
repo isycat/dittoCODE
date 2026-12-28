@@ -6,11 +6,18 @@ import toolkit.ui.wheelLines
 import toolkit.ui.wheelNotches
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,7 +31,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.isycat.compose.ditto.Ditto
+import com.isycat.compose.ditto.Text as DittoText
+import ditto.ide.DittoParts
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -275,10 +288,16 @@ fun MarkdownLive(
     ) {
         // Laid out as the preview is: its padding, its gaps.
         val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 0)
+        // Output block positions are tracked only once a block has run, so an unrun document allocates nothing extra.
+        val inOutput = if (ran) remember(items) { outputMask(items) } else null
         androidx.compose.runtime.CompositionLocalProvider(LocalMarkdownTextMeasurer provides measurer) {
             LazyColumn(Modifier.fillMaxSize().middleButtonAutoScroll(state.list), state = state.list, userScrollEnabled = false, contentPadding = pagePadding(ran)) {
                 itemsIndexed(items, key = { _, entry -> entry.id }) { index, entry ->
-                    LiveItem(state, entry, context, index, starts, context.gapAbove(seenBefore(index) { items.getOrNull(it)?.node }, entry.node), 0f)
+                    val above = context.gapAbove(seenBefore(index) { items.getOrNull(it)?.node }, entry.node)
+                    val seamAt = if (inOutput != null && index > 0 && !inOutput[index] && entry.node !is Gap) {
+                        entry.from?.let { it + entry.shift }
+                    } else null
+                    LiveItem(state, entry, context, index, starts, above, 0f, cells = if (seamAt != null) cells else null, insertAt = seamAt)
                 }
             }
         }
@@ -297,12 +316,136 @@ fun MarkdownLive(
     }
 }
 
+/** Marks every top-level entry that belongs to a `<!-- output --> ... <!-- /output -->` region. */
+private fun outputMask(items: List<TopEntry>): BooleanArray {
+    val mask = BooleanArray(items.size)
+    var inside = false
+    for ((i, entry) in items.withIndex()) {
+        val node = entry.node
+        if (node is HtmlBlock) {
+            val trimmed = node.literal.trim()
+            if (trimmed == "<!-- output -->") {
+                mask[i] = true
+                inside = true
+                continue
+            }
+            if (trimmed == "<!-- /output -->") {
+                mask[i] = true
+                inside = false
+                continue
+            }
+        }
+        if (inside) mask[i] = true
+    }
+    return mask
+}
+
 /** One top-level block. All parameters are stable, so unchanged blocks skip recomposition and layout. */
 @Composable
-private fun LiveItem(state: LiveState, entry: TopEntry, context: RenderContext, index: Int, starts: BlockStarts, above: Float, below: Float) {
+private fun LiveItem(
+    state: LiveState,
+    entry: TopEntry,
+    context: RenderContext,
+    index: Int,
+    starts: BlockStarts,
+    above: Float,
+    below: Float,
+    cells: Notebook? = null,
+    insertAt: Int? = null,
+) {
     val block = remember(entry) { LiveBlock(state, entry) }
     val blockContext = remember(context, block) { context.inBlock(block) }
-    TopBlock(index, starts, above, below) { exact -> Block(entry.node, blockContext, Nest(), exact) }
+    if (cells == null || insertAt == null) {
+        TopBlock(index, starts, above, below) { exact -> Block(entry.node, blockContext, Nest(), exact) }
+        return
+    }
+    Box(Modifier.fillMaxWidth()) {
+        TopBlock(index, starts, above, below) { exact -> Block(entry.node, blockContext, Nest(), exact) }
+        val seamHeight = above.coerceAtLeast(20f)
+        InsertBlockSeam(
+            seamHeight,
+            cells,
+            { insertAt },
+            state,
+            Modifier.align(Alignment.TopCenter).offset(y = ((above - seamHeight) / 2f).dp),
+        )
+    }
+}
+
+/**
+ * Hover zone between notebook blocks (IDE-163): invisible until hovered, reveals a subtle hairline and `+ Code` / `+ Text`
+ * pills without shifting block layout. Active only once a block in the document has run.
+ */
+@Composable
+private fun InsertBlockSeam(
+    heightDp: Float,
+    notebook: Notebook,
+    offset: () -> Int,
+    state: LiveState,
+    modifier: Modifier = Modifier,
+) {
+    var hovered by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(heightDp.dp)
+            .pointerHoverIcon(PointerIcon.Default)
+            .pointerInput(notebook) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        when (event.type) {
+                            PointerEventType.Enter, PointerEventType.Move -> hovered = true
+                            PointerEventType.Exit -> hovered = false
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (hovered) {
+            DittoParts {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val colors = Ditto.colors
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
+                    Row(
+                        Modifier
+                            .background(colors.surface, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                        Arrangement.spacedBy(4.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        InsertPill("+ Code".loc, "Insert code block".loc) {
+                            hovered = false
+                            notebook.insertBlock(offset(), code = true)
+                            state.requestFocus?.invoke()
+                        }
+                        InsertPill("+ Text".loc, "Insert text block".loc) {
+                            hovered = false
+                            notebook.insertBlock(offset(), code = false)
+                            state.requestFocus?.invoke()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsertPill(label: String, description: String, onClick: () -> Unit) {
+    val colors = Ditto.colors
+    Box(
+        Modifier
+            .semantics { contentDescription = description }
+            .pointerHoverIcon(PointerIcon.Hand)
+            .background(colors.surfaceHigh, RoundedCornerShape(999.dp))
+            .pressed(label) { onClick() }
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        DittoText(label, style = Ditto.type.caption, color = colors.accentText)
+    }
 }
 
 /** A blank line between blocks with the caret on it, shown as an empty paragraph. */
