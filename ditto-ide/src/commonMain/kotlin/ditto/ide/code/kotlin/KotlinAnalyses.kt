@@ -79,6 +79,12 @@ interface KotlinAnalyses {
      */
     suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean): KotlinUses?
 
+    /**
+     * The uses across the project's Kotlin files of the Java declaration ([packageName], [className], [member], [arity]:
+     * parameter count for a method or constructor, -1 otherwise), starting from [file]; null where none use it.
+     */
+    suspend fun javaUses(file: String, packageName: String, className: String, member: String?, arity: Int, sourceDirectory: String?, open: List<OpenText>): KotlinUses?
+
     /** The implementations across the module of the class, interface or member at [offset]. */
     suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>): KotlinUses?
 
@@ -155,7 +161,7 @@ class KotlinHint(val offset: Int, val text: String)
  */
 object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     override val id = "ditto.ide.code.kotlin.KotlinAnalyses"
-    override val version = 9
+    override val version = 10
 
     /** The JVM's implementation, with [classPath] (ditto-ide's jars and theirs). */
     const val IMPLEMENTATION = "ditto.ide.code.kotlin.JvmKotlinAnalyses"
@@ -187,6 +193,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
     private const val INLINE = 24
     private const val STRUCTURE = 25
     private const val READY = 26
+    private const val JAVA_USES = 27
 
     override fun client(calls: ServiceCalls): KotlinAnalyses = object : KotlinAnalyses {
         override suspend fun prepare(file: String, sourceDirectory: String?) =
@@ -232,6 +239,9 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
 
         override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
             calls.call(USES, { string(file); string(text); int(offset); optional(sourceDirectory); open(open); boolean(exact); boolean(conventions) }) { uses() }
+
+        override suspend fun javaUses(file: String, packageName: String, className: String, member: String?, arity: Int, sourceDirectory: String?, open: List<OpenText>) =
+            calls.call(JAVA_USES, { string(file); string(packageName); string(className); optional(member); int(arity); optional(sourceDirectory); open(open) }) { uses() }
 
         override suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
             calls.call(IMPLEMENTATIONS, { string(file); string(text); int(offset); optional(sourceDirectory); open(open) }) { uses() }
@@ -347,6 +357,7 @@ object KotlinAnalysesCodec : ServiceCodec<KotlinAnalyses> {
             Unit
         }
         USES -> reply.uses(service.uses(request.string(), request.string(), request.int(), request.optional(), request.open(), request.boolean(), request.boolean()))
+        JAVA_USES -> reply.uses(service.javaUses(request.string(), request.string(), request.string(), request.optional(), request.int(), request.optional(), request.open()))
         IMPLEMENTATIONS -> reply.uses(service.implementations(request.string(), request.string(), request.int(), request.optional(), request.open()))
         PARAMETER_INFO -> reply.parameterInfo(service.parameterInfo(request.string(), request.string(), request.int(), request.optional(), request.open()))
         COMPLETE -> reply.list(service.complete(request.string(), request.string(), request.int(), request.int(), request.optional(), request.open())) { offer ->

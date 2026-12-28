@@ -37,6 +37,9 @@ class JvmKotlinAnalyses : KotlinAnalyses {
     override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
         KotlinColouring.uses(Path.of(file), text, offset, sourceDirectory?.let(Path::of), open.paths(), exact, conventions)?.named()
 
+    override suspend fun javaUses(file: String, packageName: String, className: String, member: String?, arity: Int, sourceDirectory: String?, open: List<OpenText>) =
+        KotlinColouring.javaUses(Path.of(file), packageName, className, member, arity, sourceDirectory?.let(Path::of), open.paths())?.named()
+
     override suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
         KotlinColouring.implementations(Path.of(file), text, offset, sourceDirectory?.let(Path::of), open.paths())?.named()
 

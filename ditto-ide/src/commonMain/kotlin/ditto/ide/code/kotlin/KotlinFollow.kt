@@ -29,7 +29,7 @@ import toolkit.files.FilePath
 private val analyses by lazy { AnalysisServices.of(KotlinAnalysesCodec, KotlinAnalysesCodec.IMPLEMENTATION) }
 
 /** Kotlin's analysis, where this program has one. */
-internal val kotlinAnalyses: KotlinAnalyses? get() = if (AnalysisServices.available) analyses else null
+val kotlinAnalyses: KotlinAnalyses? get() = if (AnalysisServices.available) analyses else null
 
 /**
  * IntelliJ's Kotlin colours for an open file, from [KotlinAnalyses]: after typing pauses for [PAUSE_MILLIS] (IntelliJ's

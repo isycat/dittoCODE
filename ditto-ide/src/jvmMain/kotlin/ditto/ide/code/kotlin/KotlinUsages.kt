@@ -46,8 +46,11 @@ import org.jetbrains.kotlin.psi.psiUtil.getQualifiedExpressionForSelectorOrThis
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.types.expressions.OperatorConventions
 import org.jetbrains.kotlin.fir.symbols.impl.FirEnumEntrySymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirFieldSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirSyntheticPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirVariableSymbol
+import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.psi.KtImportDirective
 import org.jetbrains.kotlin.psi.KtValueArgumentName
 import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
@@ -376,14 +379,111 @@ object KotlinUsages {
         element.parent !is KtValueArgumentName && element.parent !is org.jetbrains.kotlin.psi.KtInstanceExpressionWithLabel &&
         (element !is KtOperationReferenceExpression || element.getReferencedNameElementType() == KtTokens.IDENTIFIER)
 
-    /** What [name] refers to, as its original declaration; a constructor as the class it makes. */
-    internal fun symbolOf(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression): FirBasedSymbol<*>? {
+    /**
+     * Every use in [module]'s Kotlin files of the Java declaration ([packageName], [className], [member], [arity]:
+     * parameter count for a method or constructor, -1 otherwise), resolved through K2 FIR: type references, constructor
+     * calls, method calls (including overrides and JavaBean synthetic property accesses), fields, enum constants and imports.
+     */
+    fun javaUsages(
+        module: List<KotlinAnalysis.Resolved?>, packageName: String, className: String, member: String?, arity: Int,
+    ): List<Usage> {
+        fun classMatches(classId: ClassId?): Boolean =
+            classId != null && classId.packageFqName.asString() == packageName && classId.relativeClassName.asString() == className
+
+        fun ownerMatches(resolved: KotlinAnalysis.Resolved, symbol: FirCallableSymbol<*>): Boolean {
+            if (classMatches(symbol.containingClassLookupTag()?.classId)) return true
+            return overriddenOf(resolved, symbol).any { base ->
+                (base as? FirCallableSymbol<*>)?.containingClassLookupTag()?.classId?.let(::classMatches) == true
+            }
+        }
+
+        fun matches(resolved: KotlinAnalysis.Resolved, raw: FirBasedSymbol<*>): Boolean {
+            val own = original(raw)
+            return when {
+                member == null ->
+                    (own is FirClassSymbol<*> && classMatches(own.classId)) ||
+                        (own is FirConstructorSymbol && classMatches(own.containingClassLookupTag()?.classId))
+                member == "<init>" ->
+                    own is FirConstructorSymbol && classMatches(own.containingClassLookupTag()?.classId) &&
+                        (arity < 0 || own.valueParameterSymbols.size == arity)
+                else -> when (own) {
+                    is FirNamedFunctionSymbol ->
+                        own.name.asString() == member && (arity < 0 || own.valueParameterSymbols.size == arity) && ownerMatches(resolved, own)
+                    is FirSyntheticPropertySymbol -> {
+                        val getter = own.getterSymbol?.delegateFunctionSymbol?.let { original(it) as? FirNamedFunctionSymbol }
+                        val setter = own.setterSymbol?.delegateFunctionSymbol?.let { original(it) as? FirNamedFunctionSymbol }
+                        (getter != null && getter.name.asString() == member && (arity < 0 || arity == 0) && ownerMatches(resolved, getter)) ||
+                            (setter != null && setter.name.asString() == member && (arity < 0 || arity == 1) && ownerMatches(resolved, setter))
+                    }
+                    is FirFieldSymbol, is FirEnumEntrySymbol, is FirPropertySymbol ->
+                        arity < 0 && own is FirCallableSymbol<*> && own.name.asString() == member && ownerMatches(resolved, own)
+                    else -> false
+                }
+            }
+        }
+
+        val targetFqName = buildString {
+            if (packageName.isNotEmpty()) append(packageName).append('.')
+            append(className)
+            if (member != null && member != "<init>") append('.').append(member)
+        }
+
+        val out = ArrayList<Usage>()
+        for ((index, resolved) in module.withIndex()) {
+            if (resolved == null) continue
+            val found = sortedSetOf<Pair<Int, Int>>(compareBy({ it.first }, { it.second }))
+            resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
+                override fun visitElement(element: PsiElement) {
+                    if (element is KtImportDirective && !element.isAllUnder) {
+                        if (element.importedFqName?.asString() == targetFqName) {
+                            val ref = element.importedReference
+                            val selector = (ref as? org.jetbrains.kotlin.psi.KtDotQualifiedExpression)?.selectorExpression ?: ref
+                            if (selector is KtSimpleNameExpression) {
+                                val name = selector.getReferencedNameElement()
+                                found += name.textRange.startOffset to name.textRange.endOffset
+                            }
+                        }
+                    }
+                    if (element is KtNamedDeclaration && member != null && member != "<init>") {
+                        val name = element.nameIdentifier
+                        if (name != null && resolved.declarations[element].orEmpty().any { decl ->
+                            val own = original(decl)
+                            own is FirCallableSymbol<*> && own.name.asString() == member &&
+                                (arity < 0 || (own as? FirNamedFunctionSymbol)?.valueParameterSymbols?.size == arity) &&
+                                overriddenOf(resolved, own).any { base -> (base as? FirCallableSymbol<*>)?.containingClassLookupTag()?.classId?.let(::classMatches) == true }
+                        }) {
+                            found += name.textRange.startOffset to name.textRange.endOffset
+                        }
+                    }
+                    if (named(element)) {
+                        element as KtSimpleNameExpression
+                        val raw = rawSymbolOf(resolved, element)
+                        if (raw != null && matches(resolved, raw)) {
+                            val name = element.getReferencedNameElement()
+                            found += name.textRange.startOffset to name.textRange.endOffset
+                        }
+                    }
+                    super.visitElement(element)
+                }
+            })
+            for ((start, end) in found) out += Usage(index, start, end)
+        }
+        return out
+    }
+
+    /** What [name] refers to, as its original declaration; constructors are kept as constructors. */
+    private fun rawSymbolOf(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression): FirBasedSymbol<*>? {
         val call = name.parent as? KtCallExpression
         val symbol = resolved.references[name]
             ?: call?.takeIf { it.calleeExpression === name && it !in resolved.implicitInvokes }?.let { resolved.calls[it] }
             ?: KotlinColours.classifierAt(resolved, name)
             ?: return null
-        val own = original(symbol)
+        return original(symbol)
+    }
+
+    /** What [name] refers to, as its original declaration; a constructor as the class it makes. */
+    internal fun symbolOf(resolved: KotlinAnalysis.Resolved, name: KtSimpleNameExpression): FirBasedSymbol<*>? {
+        val own = rawSymbolOf(resolved, name) ?: return null
         if (own is FirConstructorSymbol) {
             val classId = own.containingClassLookupTag()?.classId ?: return own
             return resolved.session.symbolProvider.getClassLikeSymbolByClassId(classId) as? FirClassSymbol<*> ?: own

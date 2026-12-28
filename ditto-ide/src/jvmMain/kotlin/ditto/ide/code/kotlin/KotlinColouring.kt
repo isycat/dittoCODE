@@ -1005,6 +1005,116 @@ object KotlinColouring {
         }
 
     /**
+     * The uses across the project's Kotlin files of the Java declaration ([packageName], [className], [member], [arity]),
+     * starting from [file]; null where no Kotlin file uses it.
+     */
+    suspend fun javaUses(
+        file: Path, packageName: String, className: String, member: String?, arity: Int, sourceDirectory: Path?, open: Map<Path, String>,
+    ): Uses? = ahead {
+        val target = file.toAbsolutePath().normalize()
+        val simple = if (member == null || member == "<init>") className.substringAfterLast('.') else member
+        val words = javaCandidateWords(simple, member, arity)
+        if (words.isEmpty()) return@ahead null
+        fun mentionsTarget(text: String): Boolean = words.any { it in text }
+
+        val model = ditto.ide.gradle.GradleBuilds.modelOf(target)
+        val set = model?.let { m ->
+            m.sourceSetOf(target) ?: m.sourceSets.firstOrNull { s -> javaBeside(s).any { target.startsWith(it) } }
+        }
+        val byFile = LinkedHashMap<Path, MutableList<IntRange>>()
+        val texts = LinkedHashMap<Path, String>()
+
+        if (set != null && model != null) {
+            val sets = (listOf(set) + dependentsOf(set, model)).filter { it.platform.jvm }
+            // Find one Kotlin file per candidate set (starting with the first mentioning the symbol) to analyse its module.
+            val matching = LinkedHashMap<ditto.ide.gradle.GradleModel.SourceSet, MutableList<Path>>()
+            for (s in sets) {
+                for (root in s.roots) for (kt in sourceFiles(Path.of(root))) {
+                    val normal = kt.toAbsolutePath().normalize()
+                    if (normal.extension != "kt" || !s.holds(normal)) continue
+                    val content = open[normal] ?: fileText(normal) ?: continue
+                    if (mentionsTarget(content)) matching.getOrPut(s) { ArrayList() }.add(normal)
+                }
+            }
+            if (matching.isEmpty()) return@ahead null
+            val seenFiles = HashSet<Path>()
+            for ((s, ktFiles) in matching) {
+                val anchor = ktFiles.first()
+                val anchorText = open[anchor] ?: fileText(anchor) ?: continue
+                val (others, otherPaths) = moduleSources(anchor, sourceDirectory, open, withKotlin = true, set = s)
+                val analysis = analysisFor(libraries(anchor, others, s))
+                val all = listOf(KotlinAnalysis.Source(anchor.fileName.toString(), anchorText)) + others
+                val allPaths = listOf(anchor) + otherPaths
+                val resolved = analysis.analyseModule(all)
+                analysis.releaseDependents()
+                for (usage in KotlinUsages.javaUsages(resolved, packageName, className, member, arity)) {
+                    val path = allPaths[usage.file]
+                    if (seenFiles.add(path) || path in byFile) {
+                        val range = usage.start until usage.end
+                        val list = byFile.getOrPut(path) { ArrayList() }
+                        if (range !in list) list += range
+                        texts.putIfAbsent(path, all[usage.file].text)
+                    }
+                }
+            }
+        } else {
+            val javaRoot = javaPackageRoot(target, packageName, sourceDirectory)
+            val searchDirs = listOfNotNull(sourceDirectory?.toAbsolutePath()?.normalize(), javaRoot).distinct()
+            val ktPaths = searchDirs.flatMap { sourceFiles(it) }.map { it.toAbsolutePath().normalize() }.filter { it.extension == "kt" }.distinct()
+            val ktTexts = ktPaths.mapNotNull { path -> (open[path] ?: fileText(path))?.let { path to it } }
+            if (ktTexts.none { (_, text) -> mentionsTarget(text) }) return@ahead null
+            val all = ktTexts.map { (path, text) -> KotlinAnalysis.Source(path.fileName.toString(), text) }
+            val javaDirs = listOfNotNull(javaRoot?.toFile()?.takeIf { it.isDirectory }, sourceDirectory?.toAbsolutePath()?.normalize()?.toFile()?.takeIf { it.isDirectory }).distinct()
+            val env = libraries(ktTexts.first().first, all, set = null).let {
+                Environment(it.classpath, it.gradleScripts, it.multiplatform, (it.javaSources + javaDirs).distinct(), it.compilerPlugins, it.moduleClasspath, it.platform, it.optIns, it.arguments, it.made, it.scripts)
+            }
+            val analysis = analysisFor(env)
+            val resolved = analysis.analyseModule(all)
+            for (usage in KotlinUsages.javaUsages(resolved, packageName, className, member, arity)) {
+                val (path, text) = ktTexts[usage.file]
+                val range = usage.start until usage.end
+                val list = byFile.getOrPut(path) { ArrayList() }
+                if (range !in list) list += range
+                texts.putIfAbsent(path, text)
+            }
+        }
+
+        if (byFile.isEmpty()) null else Uses(simple, byFile.mapValues { (_, list) -> list.sortedBy { it.first } }, emptyMap(), texts)
+    }
+
+    private fun javaCandidateWords(simple: String, member: String?, arity: Int): Set<String> {
+        val out = LinkedHashSet<String>()
+        if (simple.isNotEmpty()) out += simple
+        if (member != null && member != "<init>") {
+            if (member.startsWith("get") && member.length > 3 && member[3].isUpperCase() && (arity < 0 || arity == 0)) {
+                out += member[3].lowercaseChar() + member.substring(4)
+            } else if (member.startsWith("is") && member.length > 2 && member[2].isUpperCase() && (arity < 0 || arity == 0)) {
+                out += member
+                out += member[2].lowercaseChar() + member.substring(3)
+            } else if (member.startsWith("set") && member.length > 3 && member[3].isUpperCase() && (arity < 0 || arity == 1)) {
+                out += member[3].lowercaseChar() + member.substring(4)
+            }
+        }
+        return out
+    }
+
+    private fun javaPackageRoot(file: Path, packageName: String, sourceDirectory: Path?): Path? {
+        var root: Path? = file.parent
+        if (packageName.isNotEmpty()) {
+            for (segment in packageName.split('.').asReversed()) {
+                root = root?.takeIf { it.fileName?.toString() == segment }?.parent
+            }
+        }
+        return root ?: sourceDirectory?.toAbsolutePath()?.normalize()
+    }
+
+    private fun javaBeside(set: ditto.ide.gradle.GradleModel.SourceSet): List<Path> {
+        val name = set.id.substringAfterLast(':')
+        val java = Path.of(set.directory, "src", name, "java")
+        return if (set.multiplatform && java.isDirectory()) listOf(java) else emptyList()
+    }
+
+    /**
      * What the call round [offset] of [file] holding [text] can be given ([KotlinParameterInfo]), the file analysed with
      * its module's sources; null where the offset is in no call.
      */
@@ -1524,7 +1634,7 @@ object KotlinColouring {
      */
     private fun javaSources(set: ditto.ide.gradle.GradleModel.SourceSet, model: ditto.ide.gradle.GradleModel?): List<java.io.File> {
         val sets = listOf(set) + (set.friends + set.sees).mapNotNull { id -> model?.sourceSets?.firstOrNull { it.id == id } }
-        return sets.flatMap { it.roots }.distinct().map(::File).filter { it.isDirectory }
+        return (sets.flatMap { it.roots }.map(::File) + sets.flatMap(::javaBeside).map(Path::toFile)).distinct().filter { it.isDirectory }
     }
 
     /** Whether multiplatform code is among what [set]'s code is analysed with: its own, its friends' or its projects'. */

@@ -63,6 +63,9 @@ class KotlinAnalysesCodecTest {
         override suspend fun uses(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>, exact: Boolean, conventions: Boolean) =
             if (!exact) null else KotlinUses("a", mapOf("/p/A.kt" to listOf(4..4, 9..10)), mapOf("/p/A.kt" to setOf(4)), mapOf("/p/A.kt" to "val a = a"))
 
+        override suspend fun javaUses(file: String, packageName: String, className: String, member: String?, arity: Int, sourceDirectory: String?, open: List<OpenText>) =
+            if (member == null) null else KotlinUses(member, mapOf("/p/Use.kt" to listOf(10..13)), emptyMap(), mapOf("/p/Use.kt" to "val x = S.area(2)"))
+
         override suspend fun implementations(file: String, text: String, offset: Int, sourceDirectory: String?, open: List<OpenText>) =
             KotlinUses("I", mapOf("/p/C.kt" to listOf(6..6)))
 
@@ -169,6 +172,9 @@ class KotlinAnalysesCodecTest {
         val uses = client.uses("/p/A.kt", "", 4, null, emptyList(), exact = true, conventions = false)!!
         assertEquals(listOf("a", mapOf("/p/A.kt" to listOf(4..4, 9..10)), mapOf("/p/A.kt" to setOf(4)), mapOf("/p/A.kt" to "val a = a")), listOf(uses.name, uses.byFile, uses.declared, uses.texts))
         assertNull(client.uses("/p/A.kt", "", 4, null, emptyList(), exact = false, conventions = false))
+        val javaUses = client.javaUses("/p/S.java", "demo", "S", "area", 1, "/p", emptyList())!!
+        assertEquals(listOf("area", mapOf("/p/Use.kt" to listOf(10..13)), mapOf("/p/Use.kt" to "val x = S.area(2)")), listOf(javaUses.name, javaUses.byFile, javaUses.texts))
+        assertNull(client.javaUses("/p/S.java", "demo", "S", null, -1, null, emptyList()))
         assertEquals(mapOf("/p/C.kt" to listOf(6..6)), client.implementations("/p/A.kt", "", 0, null, emptyList())?.byFile)
         val info = client.parameterInfo("/p/A.kt", "", 0, null, emptyList())!!
         assertEquals(1, info.chosen)

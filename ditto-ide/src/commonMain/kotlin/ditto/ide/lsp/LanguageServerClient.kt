@@ -601,7 +601,7 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
     }
 
     /** Where the name at [place] is used across the project, with its declaration where [declaration]; empty where it finds none. */
-    suspend fun references(file: FilePath, place: Place, declaration: Boolean = false): List<Span> {
+    open suspend fun references(file: FilePath, place: Place, declaration: Boolean = false): List<Span> {
         if (!started()) return emptyList()
         val asked = buildJsonObject {
             put("textDocument", document(file))
@@ -707,7 +707,7 @@ open class LanguageServerClient(val root: FilePath, val kind: ServerKind) : Auto
     }
 
     /** The edits renaming what the name at [place] stands for to [newName] across the project, its files renamed with it (`textDocument/rename`). */
-    suspend fun rename(file: FilePath, place: Place, newName: String): Changes {
+    open suspend fun rename(file: FilePath, place: Place, newName: String): Changes {
         if (!started()) return Changes(emptyList(), failure ?: "${kind.name} is not running")
         val asked = buildJsonObject {
             put("textDocument", document(file))

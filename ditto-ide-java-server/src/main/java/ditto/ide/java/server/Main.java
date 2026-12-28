@@ -87,10 +87,15 @@ public final class Main {
                 return Json.object("capabilities", Json.object(
                     "textDocumentSync", 2, "definitionProvider", true, "referencesProvider", true, "hoverProvider", true,
                     "documentSymbolProvider", true,
+                    "documentHighlightProvider", true,
+                    "completionProvider", Json.object("triggerCharacters", List.of(".")),
+                    "renameProvider", Json.object("prepareProvider", true),
                     "diagnosticProvider", Json.object("interFileDependencies", true, "workspaceDiagnostics", false)));
             case "ditto/context":
                 project.contexts.put((String) params.get("uri"), Context.of(params));
                 return null;
+            case "ditto/symbol":
+                return project.symbolAt(uri(params), at(params, "line"), at(params, "character"));
             case "textDocument/didOpen":
                 project.open.put(uri(params), (String) ((Map<?, ?>) params.get("textDocument")).get("text"));
                 return null;
@@ -114,6 +119,14 @@ public final class Main {
             case "textDocument/references":
                 boolean declaration = params.get("context") instanceof Map<?, ?> context && Boolean.TRUE.equals(context.get("includeDeclaration"));
                 return project.references(uri(params), at(params, "line"), at(params, "character"), declaration);
+            case "textDocument/documentHighlight":
+                return project.highlights(uri(params), at(params, "line"), at(params, "character"));
+            case "textDocument/completion":
+                return project.complete(uri(params), at(params, "line"), at(params, "character"));
+            case "textDocument/prepareRename":
+                return project.prepareRename(uri(params), at(params, "line"), at(params, "character"));
+            case "textDocument/rename":
+                return project.rename(uri(params), at(params, "line"), at(params, "character"), (String) params.get("newName"));
             case "textDocument/documentSymbol":
                 return project.symbols(uri(params));
             default:
