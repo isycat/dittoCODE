@@ -595,13 +595,12 @@ class CodeViewTest {
     fun codeStandsAsTheDesignHasIt() {
         fun measured(lines: Int): List<Float> = CodeScene(CodeEditor("\n".repeat(lines - 1), Language.PLAIN)).use { scene ->
             scene.render()
-            (scene.layout as CodeViewState).run { listOf(lineHeight, gutterWidth, textLeft) }
+            (scene.layout as CodeViewState).run { listOf(lineHeight, gutterWidth, textLeft, faces.cell) }
         }
         assertEquals(13f, DEFAULT_FONT.size)
-        assertEquals(listOf(22f, 56f, 64f), measured(999))
-        // A digit is 7.8 wide.
-        assertEquals(64f, measured(1_000)[1])
-        assertEquals(72f, measured(10_000)[1])
+        assertEquals(listOf(22f, 56f, 64f), measured(999).take(3))
+        // A digit wider for each digit more: 7.8 in JetBrains Mono, less in Windows' own.
+        for ((lines, more) in listOf(1_000 to 1, 10_000 to 2)) measured(lines).let { assertEquals(kotlin.math.ceil(56f + more * it[3]), it[1], "$lines lines") }
     }
 
     @Test
