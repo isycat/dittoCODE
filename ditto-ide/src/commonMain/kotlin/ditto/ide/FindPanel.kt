@@ -98,7 +98,7 @@ private fun FoundPanel(
         actions = { ClosePanel(onClose) },
     ) {
         AskedField(query, onQuery, placeholder, opened, count)
-        Row(Modifier.fillMaxWidth().height(28.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(32.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
             CountText(count, Modifier.weight(1f))
             IconButton(DittoIcons.KeyboardArrowUp, "Previous occurrence".loc, { onStep(false) }, keys = listOf("Shift", "Enter"))
             IconButton(DittoIcons.KeyboardArrowDown, "Next occurrence".loc, { onStep(true) }, keys = listOf("Enter"))

@@ -263,7 +263,7 @@ private val VALUES_SHOWN = 280.dp
 @Composable
 private fun ValueRow(text: String, count: Int, checked: Boolean, toggle: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().pressable(RoundedCornerShape(6.dp), onClick = toggle).heightIn(min = 28.dp).padding(horizontal = 6.dp),
+        Modifier.fillMaxWidth().pressable(RoundedCornerShape(6.dp), onClick = toggle).heightIn(min = 32.dp).padding(horizontal = 6.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         Checkbox(checked, { toggle() }, text)

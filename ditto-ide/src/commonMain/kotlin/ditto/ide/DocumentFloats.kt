@@ -152,7 +152,7 @@ fun BoxScope.StatusPill(parts: @Composable () -> Unit) {
         }.onGloballyPositioned { foot.status = it.boundsInRoot() },
     ) {
         FlowRow(
-            Modifier.takesPointer().floating(Floating.Bar, RoundedCornerShape(10.dp)).heightIn(min = 30.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+            Modifier.takesPointer().floating(Floating.Bar, RoundedCornerShape(10.dp)).heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 5.dp),
             Arrangement.spacedBy(4.dp, Alignment.End), Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) { FloatingContent { parts() } }
     }
@@ -190,7 +190,7 @@ val BAR_ROOM = 70.dp
 val LocalStatusRoom = staticCompositionLocalOf { 0.dp }
 
 /** The empty room under a view's end where the [StatusPill] floats: its height, and 12 over and under it. */
-internal val STATUS_ROOM = 54.dp
+internal val STATUS_ROOM = 56.dp
 
 /** The room between what stands side by side at a document's foot. */
 private val FOOT_GAP = 8.dp

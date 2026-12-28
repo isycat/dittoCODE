@@ -57,7 +57,7 @@ import toolkit.ui.Theme
 import toolkit.ui.Tip
 
 /** How much the table scrolls on past its last row, for the tools over its foot to leave every row clear. */
-internal val TABLE_FOOT = 108.dp
+internal val TABLE_FOOT = 112.dp
 
 /**
  * What floats over the table's foot: how its rows are sorted and filtered, each with a cross that ends it, where the caret
@@ -124,7 +124,7 @@ private fun TableChip(text: String, icon: ImageVector, onEnd: () -> Unit) = Chip
 
 @Composable
 private fun Chip(end: androidx.compose.ui.unit.Dp = 10.dp, content: @Composable RowScope.() -> Unit) = Row(
-    Modifier.takesPointer().floating(Floating.Bar, RoundedCornerShape(9.dp)).height(28.dp).padding(start = 10.dp, end = end),
+    Modifier.takesPointer().floating(Floating.Bar, RoundedCornerShape(9.dp)).height(32.dp).padding(start = 10.dp, end = end),
     Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
 ) { FloatingContent { content() } }
 

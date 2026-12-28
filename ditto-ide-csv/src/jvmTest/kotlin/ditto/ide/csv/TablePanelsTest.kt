@@ -191,7 +191,7 @@ class TablePanelsTest {
         press(784f, 294f)
         assertTrue(table.valueFilters.isNotEmpty(), "a value")
         press(940f, 162f)
-        press(834f, 436f)
+        press(834f, 456f)
         assertTrue(!table.holdsBack, "clear every filter")
         press(940f, 162f)
         press(1072f, 28f)

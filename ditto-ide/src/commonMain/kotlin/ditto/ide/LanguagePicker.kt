@@ -180,7 +180,7 @@ fun LanguagePicker(current: Language, chosen: Boolean, file: FilePath, onPick: (
                     if (extension != null) {
                         Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp).height(1.dp).background(Ditto.colors.outlineVariant))
                         Row(
-                            Modifier.fillMaxWidth().height(30.dp).pressable(ROW) { everyFile = !everyFile }.padding(horizontal = 10.dp),
+                            Modifier.fillMaxWidth().height(32.dp).pressable(ROW) { everyFile = !everyFile }.padding(horizontal = 10.dp),
                             Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
                         ) {
                             val every = "Every .{extension} file".loc("extension" to extension)

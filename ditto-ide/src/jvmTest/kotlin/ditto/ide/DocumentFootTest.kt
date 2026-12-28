@@ -59,6 +59,7 @@ class DocumentFootTest {
         val pill = scene.pill()
         assertEquals(980f, pill.right)
         assertEquals(388f, pill.bottom)
+        assertEquals(32f, pill.height)
         assertEquals(500f, bar.center.x)
         assertEquals(388f, bar.bottom)
         assertEquals(0.dp, foot.lift)
