@@ -976,6 +976,8 @@ object KotlinColouring {
             val allPaths = listOf(target) + paths
             val found = KotlinUsages.usages(module, targets, conventions)
             val byFile = HashMap(found.groupBy({ allPaths[it.file] }, { it.start until it.end }))
+            val declared = HashMap<Path, MutableSet<Int>>()
+            for (own in KotlinUsages.declared(module, targets)) declared.getOrPut(allPaths[own.file]) { HashSet() } += own.start
             val texts = HashMap<Path, String>()
             // A common set's, in the code of each other platform too.
             val set = sourceSetOf(target)
@@ -991,14 +993,13 @@ object KotlinColouring {
                         byFile[seenPaths[i - 1]] = found.map { it.start until it.end }
                         texts[seenPaths[i - 1]] = all[i - 1].text
                     }
+                    for (own in KotlinUsages.declared(there, asSeen)) if (uses[own.file]) declared.getOrPut(seenPaths[own.file - 1]) { HashSet() } += own.start
                 }
             }
             // The name, from a use by it: an operator's sign is not.
             val byName = found.filter { !it.convention }.ifEmpty { return@ahead null }
             val at = byName.firstOrNull { it.file == 0 && offset in it.start..it.end } ?: byName.first()
             val name = module[at.file]!!.file.text.substring(at.start, at.end)
-            val declared = HashMap<Path, MutableSet<Int>>()
-            for (own in KotlinUsages.declared(module, targets)) declared.getOrPut(allPaths[own.file]) { HashSet() } += own.start
             texts[target] = text
             for ((i, path) in paths.withIndex()) if (path in byFile) texts[path] = others[i].text
             Uses(name, byFile, declared, texts)
@@ -1024,8 +1025,8 @@ object KotlinColouring {
         val byFile = LinkedHashMap<Path, MutableList<IntRange>>()
         val texts = LinkedHashMap<Path, String>()
 
-        if (set != null && model != null) {
-            val sets = (listOf(set) + dependentsOf(set, model)).filter { it.platform.jvm }
+        if (set != null) {
+            val sets = (listOf(set) + dependentsOf(set, model!!)).filter { it.platform.jvm }
             // Find one Kotlin file per candidate set (starting with the first mentioning the symbol) to analyse its module.
             val matching = LinkedHashMap<ditto.ide.gradle.GradleModel.SourceSet, MutableList<Path>>()
             for (s in sets) {
@@ -1226,6 +1227,18 @@ object KotlinColouring {
     /** How many files at most hold a name whose uses are counted before the others'. */
     private const val QUICK_FILES = 64
 
+    /**
+     * Uses of a file's counted declarations in its own source set (and what it depends on), each declaration's in order,
+     * null for one not counted yet, and [from] what they were counted. Reused across the incremental passes (visible
+     * quick -> visible all -> whole file) so no declaration is counted twice for the same source texts.
+     */
+    private class OwnCounted(val from: List<String>, val counts: Array<Int?>)
+
+    // Those of the files last counted, by target file. On the analysis' thread.
+    private val ownCounts = object : LinkedHashMap<Path, OwnCounted>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Path, OwnCounted>): Boolean = size > MOST_COUNTED
+    }
+
     /** The counts of [usageCounts], empty where it gives none, null where it gave way to a question, to go on with [counting]. */
     private suspend fun usageCounts(
         file: Path, text: String, sourceDirectory: Path?, open: Map<Path, String>, within: IntRange?, quick: Boolean, counting: Counting,
@@ -1247,13 +1260,35 @@ object KotlinColouring {
                 // Only the module's own code, and the multiplatform code it gives the `actual`s of, can use its declarations:
                 // the projects it uses and its friends cannot, so their bodies are not resolved.
                 val sources = listOf(source) + others
-                val mentions = KotlinUsages.countedMentions(parsed, asked::get)
+                val ownSources = sources.filter { it.module?.use != KotlinAnalysis.Module.Use.DEPENDENT }
+                val ownFrom = ownSources.map { it.text }
+                val keptOwn = ownCounts[target]?.takeIf { it.from == ownFrom && it.counts.size == declarations.size }
+                    ?: OwnCounted(ownFrom, arrayOfNulls(declarations.size)).also { ownCounts[target] = it }
                 val texts = sources.map { it.text }
                 if (texts != counting.texts) { counting.texts = texts; counting.own = null; counting.declared = null }
-                val own = counting.own ?: KotlinUsages.counts(analysis.analyseMentions(sources, mentions, within = { i -> sources[i].module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON } }, stop = stop), 0).also { counting.own = it }
-                freeOthers(analysis)
+
+                val missingOutside = BooleanArray(declarations.size) { asked[it] && keptOwn.counts[it] == null }
+                val missingPrivate = declarations.indices.any { !outside[it] && keptOwn.counts[it] == null }
+                if (missingPrivate || true in missingOutside) {
+                    val ownMentions = KotlinUsages.countedMentions(parsed, missingOutside::get)
+                    val ownWithin: (Int) -> Boolean = if (ownMentions == null) { i -> i == 0 }
+                    else { i -> sources[i].module.let { it == null || it.use == KotlinAnalysis.Module.Use.DEPENDS_ON } }
+                    val computed = KotlinUsages.counts(analysis.analyseMentions(sources, ownMentions, within = ownWithin, stop = stop), 0)
+                    for (i in declarations.indices) {
+                        if (missingOutside[i] || (!outside[i] && keptOwn.counts[i] == null)) keptOwn.counts[i] = computed[i].count
+                    }
+                    freeOthers(analysis)
+                }
+
+                val mentions = KotlinUsages.countedMentions(parsed, asked::get)
                 val beyond = if (mentions == null) null else countedBeyond(target, source, parsed, outside, asked, sources, analysis, counting, sourceDirectory, open, stop)
-                val counts = own.indices.filter { asked[it] || !outside[it] }.map { i -> own[i].let { KotlinUsageCount(it.start, it.name, it.count + (beyond?.get(i) ?: 0)) } }
+                val counts = declarations.indices.filter { asked[it] || !outside[it] }.map { i ->
+                    val decl = declarations[i]
+                    val start = generateSequence(decl.firstChild) { it.nextSibling }
+                        .firstOrNull { it !is org.jetbrains.kotlin.com.intellij.psi.PsiComment && it !is org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace }
+                        ?.textRange?.startOffset ?: decl.textRange.startOffset
+                    KotlinUsageCount(start, decl.nameIdentifier!!.textRange.startOffset, (keptOwn.counts[i] ?: 0) + (beyond?.get(i) ?: 0))
+                }
                 if (within == null) {
                     analysis.releaseDependents()
                     if (!awaitsModel(target)) runCatching { keep(target, text) { kept -> kept?.let { KotlinStored(it.lines, it.hints, counts) } } }
@@ -1717,7 +1752,7 @@ object KotlinColouring {
         freeLeft()
         lastMillis = (System.nanoTime() - started) / 1_000_000
         // Read here, off the interface's thread, with the rest of the analysis, so drawing only draws.
-        val hints = (KotlinParameterHints.of(resolved) + KotlinParameterHints.types(resolved)).sortedBy { it.offset }
+        val hints = KotlinParameterHints.all(resolved)
         // In the analysis, which a closing IDE may not wait past. Not while its build's model is awaited: what is kept is an
         // analysis with the build's libraries.
         if (!awaits) runCatching {

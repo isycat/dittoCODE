@@ -61,8 +61,10 @@ internal class KotlinQueries(
         // Those in sight first, as the rest of a large file's can take many times as long; and of them, those few files
         // name, as `text` or `start` can take many times as long as all others.
         if (!document.readOnly) LaunchedEffect(editor, document.file) {
-            snapshotFlow { editor.revision to KotlinFollow.analysed }.collectLatest { (revision, _) ->
-                delay(KotlinFollow.PAUSE_MILLIS)
+            var countedRevision = -1L
+            snapshotFlow { editor.revision to KotlinFollow.analysed }.collectLatest { (revision, analysed) ->
+                if (analysed == 0L) return@collectLatest
+                if (countedRevision >= 0L) delay(KotlinFollow.PAUSE_MILLIS)
                 val text = editor.text
                 val shown = shown()
                 for ((within, quick) in listOfNotNull(shown?.let { it to true }, shown?.let { it to false }, null to false)) {
@@ -77,6 +79,7 @@ internal class KotlinQueries(
                     if (editor.revision != revision) return@collectLatest
                     marks.visions = kotlinVisions(editor, counted, besides = marks.visions.takeIf { within != null })
                 }
+                countedRevision = revision
             }
         }
         // The uses of the name at the caret, read and written, from the last analysis of the text as it is, with a tick

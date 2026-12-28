@@ -6,6 +6,10 @@ import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiRecursiveElementWalkingVisitor
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
+import org.jetbrains.kotlin.fir.declarations.FirMemberDeclaration
+import org.jetbrains.kotlin.fir.declarations.expectForActual
+import org.jetbrains.kotlin.fir.declarations.getSingleMatchedExpectForActualOrNull
+import org.jetbrains.kotlin.fir.declarations.processAllDeclarations
 import org.jetbrains.kotlin.fir.containingClassLookupTag
 import org.jetbrains.kotlin.fir.originalForSubstitutionOverride
 import org.jetbrains.kotlin.fir.FirSession
@@ -20,6 +24,7 @@ import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClass
@@ -79,7 +84,8 @@ object KotlinUsages {
      * The declarations the name at [offset] of the module's file [file] stands for: the one declared there, or the one it
      * refers to; empty where it is no such name or refers to nothing in the module's sources.
      */
-    fun targets(module: List<KotlinAnalysis.Resolved?>, file: Int, offset: Int): Set<FirBasedSymbol<*>> = withOverrides(module, symbolsAt(module, file, offset, ownOnly = true))
+    fun targets(module: List<KotlinAnalysis.Resolved?>, file: Int, offset: Int): Set<FirBasedSymbol<*>> =
+        withExpectActual(module, withOverrides(module, symbolsAt(module, file, offset, ownOnly = true)))
 
     /**
      * What the name at [offset] stands for, original declarations only: with [ownOnly], those the module's sources
@@ -104,9 +110,73 @@ object KotlinUsages {
             out += own
             // A constructor's `val` parameter is the parameter and the property both.
             if (source != null) for (other in module) out += other?.declarations?.get(source).orEmpty()
+            // An `actual` declaration (or a call resolved to it) stands for its `expect` declaration too.
+            for (expected in expectOf(own)) {
+                if (!ownOnly || (expected.source as? KtPsiSourceElement)?.psi != null) out += expected
+            }
         }
         return out
     }
+
+    /** The `expect` declarations matched to an `actual` [symbol], if any (top-level, class, typealias, or class member). */
+    internal fun expectOf(symbol: FirBasedSymbol<*>): List<FirBasedSymbol<*>> {
+        val out = ArrayList<FirBasedSymbol<*>>(2)
+        fun add(candidate: FirBasedSymbol<*>?) {
+            if (candidate == null) return
+            val own = original(candidate)
+            if (own !== symbol && own !in out) out += own
+        }
+        add(symbol.getSingleMatchedExpectForActualOrNull())
+        symbol.expectForActual?.values?.forEach { list -> list.forEach(::add) }
+        if (out.isEmpty() && symbol is FirCallableSymbol<*>) {
+            val owner = symbol.containingClassLookupTag()?.toClassSymbol(symbol.moduleData.session)
+            if (owner != null) {
+                for (expectOwner in expectOf(owner)) {
+                    if (expectOwner !is FirClassSymbol<*>) continue
+                    expectOwner.processAllDeclarations(expectOwner.moduleData.session) { member ->
+                        val match = when {
+                            symbol is FirNamedFunctionSymbol && member is FirNamedFunctionSymbol ->
+                                member.name == symbol.name && member.valueParameterSymbols.size == symbol.valueParameterSymbols.size
+                            symbol is FirPropertySymbol && member is FirPropertySymbol ->
+                                member.name == symbol.name
+                            else -> false
+                        }
+                        if (match) add(member)
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun isExpectSymbol(symbol: FirBasedSymbol<*>): Boolean =
+        (symbol.fir as? FirMemberDeclaration)?.status?.isExpect == true
+
+    /** [targets] together with each `actual` declaration in [module] matched to an `expect` in [targets] and vice versa. */
+    internal fun withExpectActual(module: List<KotlinAnalysis.Resolved?>, targets: Set<FirBasedSymbol<*>>): Set<FirBasedSymbol<*>> {
+        if (targets.isEmpty()) return targets
+        val out = LinkedHashSet(targets)
+        for (target in targets) out += expectOf(target)
+        val hasExpect = out.any { target ->
+            isExpectSymbol(target) || ((target.source as? KtPsiSourceElement)?.psi?.let(::isInsideExpect) == true)
+        }
+        if (!hasExpect) return out
+        for (resolved in module) {
+            if (resolved == null) continue
+            for (list in resolved.declarations.values) {
+                for (decl in list) {
+                    val own = original(decl)
+                    if (own !in out && expectOf(own).any { it in out }) out += own
+                }
+            }
+        }
+        return out
+    }
+
+    private fun isInsideExpect(element: PsiElement): Boolean =
+        generateSequence(element) { it.parent }
+            .filterIsInstance<org.jetbrains.kotlin.psi.KtModifierListOwner>()
+            .any { it.hasModifier(KtTokens.EXPECT_KEYWORD) }
 
     /**
      * Where one of [symbols] is declared, as [resolved] sees it: which of its other files ([KotlinAnalysis.Resolved.others];
@@ -203,10 +273,18 @@ object KotlinUsages {
     }
 
     /** The own names of [targets]' declarations in [module]'s files: those of [usages] that are not uses. */
-    fun declared(module: List<KotlinAnalysis.Resolved?>, targets: Set<FirBasedSymbol<*>>): List<Usage> = targets.mapNotNull { symbol ->
-        val name = ((symbol.source as? KtPsiSourceElement)?.psi as? KtNamedDeclaration)?.nameIdentifier ?: return@mapNotNull null
-        val file = module.indexOfFirst { it?.file === name.containingFile }
-        if (file < 0) null else Usage(file, name.textRange.startOffset, name.textRange.endOffset)
+    fun declared(module: List<KotlinAnalysis.Resolved?>, targets: Set<FirBasedSymbol<*>>): List<Usage> {
+        val all = withExpectActual(module, targets)
+        val out = ArrayList<Usage>()
+        val seen = HashSet<Pair<Int, Int>>()
+        for (symbol in all) {
+            val name = ((symbol.source as? KtPsiSourceElement)?.psi as? KtNamedDeclaration)?.nameIdentifier ?: continue
+            val file = module.indexOfFirst { it?.file === name.containingFile }
+            if (file >= 0 && seen.add(file to name.textRange.startOffset)) {
+                out += Usage(file, name.textRange.startOffset, name.textRange.endOffset)
+            }
+        }
+        return out
     }
 
     /**
@@ -214,6 +292,8 @@ object KotlinUsages {
      * the operators' uses by their conventions too, as Find Usages lists them (a rename leaves them as they are).
      */
     fun usages(module: List<KotlinAnalysis.Resolved?>, targets: Set<FirBasedSymbol<*>>, conventions: Boolean = false): List<Usage> {
+        val all = withExpectActual(module, targets)
+        fun matches(symbol: FirBasedSymbol<*>): Boolean = symbol in all || expectOf(symbol).any { it in all }
         val out = ArrayList<Usage>()
         for ((index, resolved) in module.withIndex()) {
             if (resolved == null) continue
@@ -222,16 +302,16 @@ object KotlinUsages {
                 override fun visitElement(element: PsiElement) {
                     if (element is KtNamedDeclaration) {
                         val name = element.nameIdentifier
-                        if (name != null && resolved.declarations[element].orEmpty().any { original(it) in targets }) found += name.textRange.startOffset to name.textRange.endOffset
+                        if (name != null && resolved.declarations[element].orEmpty().any { matches(original(it)) }) found += name.textRange.startOffset to name.textRange.endOffset
                     }
                     // A named argument names its function's parameter.
-                    if (element is KtValueArgumentName && namedParameter(resolved, element) in targets) {
+                    if (element is KtValueArgumentName && namedParameter(resolved, element)?.let(::matches) == true) {
                         found += element.referenceExpression.textRange.let { it.startOffset to it.endOffset }
                     }
                     if (named(element)) {
                         element as KtSimpleNameExpression
                         val symbol = symbolOf(resolved, element)
-                        if (symbol != null && symbol in targets) {
+                        if (symbol != null && matches(symbol)) {
                             val name = element.getReferencedNameElement()
                             found += name.textRange.startOffset to name.textRange.endOffset
                         }
@@ -241,7 +321,7 @@ object KotlinUsages {
             })
             // Operators used by their conventions, where the use is written.
             val signs = HashSet<Pair<Int, Int>>()
-            if (conventions) for ((use, symbols) in resolved.operatorUses) if (symbols.any { original(it) in targets }) {
+            if (conventions) for ((use, symbols) in resolved.operatorUses) if (symbols.any { matches(original(it)) }) {
                 val at = use.textRange.startOffset to use.textRange.endOffset
                 if (at !in found) signs += at
                 found += at
@@ -348,16 +428,35 @@ object KotlinUsages {
         val resolved = checkNotNull(module[file])
         val declarations = counted(resolved.file)
         val slots = HashMap<FirBasedSymbol<*>, Int>()
-        for ((index, declaration) in declarations.withIndex()) for (symbol in resolved.declarations[declaration].orEmpty()) slots.putIfAbsent(original(symbol), index)
+        val expectSlots = HashMap<FirBasedSymbol<*>, Int>()
+        for ((index, declaration) in declarations.withIndex()) {
+            val expects = isInsideExpect(declaration)
+            for (symbol in resolved.declarations[declaration].orEmpty()) {
+                val own = original(symbol)
+                slots.putIfAbsent(own, index)
+                if (expects) expectSlots.putIfAbsent(own, index)
+            }
+        }
+        fun slotOf(symbol: FirBasedSymbol<*>): Int? {
+            slots[symbol]?.let { return it }
+            if (expectSlots.isEmpty()) return null
+            for (expected in expectOf(symbol)) {
+                expectSlots[expected]?.let { found ->
+                    slots[symbol] = found
+                    return found
+                }
+            }
+            return null
+        }
         val counts = IntArray(declarations.size)
         if (slots.isNotEmpty()) for ((i, other) in module.withIndex()) if (other != null && uses(i)) other.file.accept(object : PsiRecursiveElementWalkingVisitor() {
             override fun visitElement(element: PsiElement) {
-                if (named(element)) symbolOf(other, element as KtSimpleNameExpression)?.let { symbol -> slots[symbol]?.let { counts[it]++ } }
+                if (named(element)) symbolOf(other, element as KtSimpleNameExpression)?.let { symbol -> slotOf(symbol)?.let { counts[it]++ } }
                 super.visitElement(element)
             }
         }).also {
             // Operators used by their conventions: once each where a use calls several (`a[i] += 1`, `for`).
-            for (uses in other.operatorUses.values) for (symbol in uses.mapTo(HashSet()) { original(it) }) slots[symbol]?.let { counts[it]++ }
+            for (uses in other.operatorUses.values) for (symbol in uses.mapTo(HashSet()) { original(it) }) slotOf(symbol)?.let { counts[it]++ }
         }
         return declarations.mapIndexed { index, declaration ->
             // After its documentation and the comments before it, where its annotations or keywords begin.
@@ -416,7 +515,7 @@ object KotlinUsages {
                             (setter != null && setter.name.asString() == member && (arity < 0 || arity == 1) && ownerMatches(resolved, setter))
                     }
                     is FirFieldSymbol, is FirEnumEntrySymbol, is FirPropertySymbol ->
-                        arity < 0 && own is FirCallableSymbol<*> && own.name.asString() == member && ownerMatches(resolved, own)
+                        arity < 0 && own.name.asString() == member && ownerMatches(resolved, own)
                     else -> false
                 }
             }

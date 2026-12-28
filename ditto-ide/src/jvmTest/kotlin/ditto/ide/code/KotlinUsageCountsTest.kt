@@ -418,4 +418,122 @@ class KotlinUsageCountsTest {
         assertEquals(1, all["Rare"])
         assertEquals(all - "often", counts(quick = true))
     }
+
+    /** Uses of an `expect` declaration that resolve to its `actual` in a platform source set are counted and found. */
+    @Test
+    fun expectDeclarationsCountAndFindUsesResolvedToTheirActuals() {
+        val commonText = """
+            package mp
+
+            expect fun greet(name: String): String
+            expect val platformId: String
+            expect class Box(value: Int) {
+                val value: Int
+                fun double(): Int
+            }
+            expect object Registry {
+                fun count(): Int
+            }
+
+            fun inCommon(): Int = greet(platformId).length + Box(2).value + Box(3).double() + Registry.count()
+        """.trimIndent() + "\n"
+        val actualText = """
+            package mp
+
+            actual fun greet(name: String): String = "jvm:${'$'}name"
+            actual val platformId: String = "jvm"
+            actual class Box actual constructor(actual val value: Int) {
+                actual fun double(): Int = value * 2
+            }
+            actual object Registry {
+                actual fun count(): Int = 1
+            }
+
+            fun inJvm(): Int = greet(platformId).length + Box(4).value + Box(5).double() + Registry.count()
+        """.trimIndent() + "\n"
+        val testText = """
+            package mp
+
+            fun inJvmTest(): Int = greet("t").length + Box(6).double() + Registry.count()
+        """.trimIndent() + "\n"
+
+        val jvm = ditto.ide.code.kotlin.KotlinAnalysis.Module(
+            "jvmMain", ditto.ide.code.kotlin.KotlinAnalysis.Module.Use.DEPENDENT,
+            dependsOn = listOf(ditto.ide.code.kotlin.KotlinAnalysis.Module.OWN),
+        )
+        val jvmTest = ditto.ide.code.kotlin.KotlinAnalysis.Module(
+            "jvmTest", ditto.ide.code.kotlin.KotlinAnalysis.Module.Use.DEPENDENT,
+            friends = listOf(jvm),
+        )
+        val sources = listOf(
+            ditto.ide.code.kotlin.KotlinAnalysis.Source("Common.kt", commonText),
+            ditto.ide.code.kotlin.KotlinAnalysis.Source("Actual.kt", actualText, jvm),
+            ditto.ide.code.kotlin.KotlinAnalysis.Source("JvmTest.kt", testText, jvmTest),
+        )
+        ditto.ide.code.kotlin.KotlinAnalysis(
+            KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() },
+            features = setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects),
+        ).use { analysis ->
+            val mentions = ditto.ide.code.kotlin.KotlinUsages.countedMentions(analysis.parse("Common.kt", commonText))
+            val module = analysis.analyseMentions(sources, mentions, within = { true })
+            val counted = ditto.ide.code.kotlin.KotlinUsages.counts(module, 0)
+            val byName = counted.associate { Regex("""\w+""").find(commonText, it.name)!!.value to it.count }
+            assertEquals(
+                mapOf(
+                    "greet" to 3, // common + jvm + jvmTest
+                    "platformId" to 2, // common + jvm
+                    "Box" to 5, // 2 in common + 2 in jvm + 1 in jvmTest
+                    "value" to 3, // common + jvm + `value * 2` inside actual Box.double()
+                    "double" to 3, // common + jvm + jvmTest
+                    "Registry" to 3, // common + jvm + jvmTest
+                    "count" to 3, // common + jvm + jvmTest
+                    "inCommon" to 0,
+                ),
+                byName,
+            )
+            // Find Usages from each expect declaration lists the exact same number of non-declared usages AND includes the actual declaration in declared/usages (for Rename).
+            for (declaration in counted) {
+                val targets = ditto.ide.code.kotlin.KotlinUsages.targets(module, 0, declaration.name)
+                val uses = ditto.ide.code.kotlin.KotlinUsages.usages(module, targets, conventions = true)
+                val declared = ditto.ide.code.kotlin.KotlinUsages.declared(module, targets).map { it.file to it.start }.toSet()
+                val nonDeclared = uses.count { (it.file to it.start) !in declared }
+                val name = Regex("""\w+""").find(commonText, declaration.name)!!.value
+                assertEquals(declaration.count, nonDeclared, "Find Usages non-declared count for expect $name")
+                if (name != "inCommon") {
+                    assertEquals(2, declared.size, "expect + actual both marked declared for $name")
+                }
+            }
+            // Starting from an actual declaration (`actual fun greet` in Actual.kt) also finds common + jvm + jvmTest uses.
+            val fromActual = ditto.ide.code.kotlin.KotlinUsages.targets(module, 1, actualText.indexOf("greet"))
+            val actualUses = ditto.ide.code.kotlin.KotlinUsages.usages(module, fromActual)
+            val actualDeclared = ditto.ide.code.kotlin.KotlinUsages.declared(module, fromActual).map { it.file to it.start }.toSet()
+            assertEquals(3, actualUses.count { (it.file to it.start) !in actualDeclared }, "Find Usages from actual fun greet")
+            assertEquals(2, actualDeclared.size, "expect + actual declared from actual fun greet")
+        }
+    }
+
+    /** Incremental passes (visible quick -> visible all -> whole file) reuse own-set counts and invalidate cleanly on edits. */
+    @Test
+    fun incrementalPassesMatchWholeFileAndInvalidateOnEdit() = module { sources ->
+        val file = sources.resolve("Shapes.kt")
+        val shown = 0..shapes.indexOf("val unit")
+        fun runPass(text: String, within: IntRange?, quick: Boolean): Map<Int, Int> {
+            var res: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+            while (res == null) res = runBlocking { KotlinColouring.usageCounts(file, text, sources, emptyMap(), within, quick) }
+            return res.associate { it.name to it.count }
+        }
+        val p1 = runPass(shapes, shown, quick = true)
+        val p2 = runPass(shapes, shown, quick = false)
+        val p3 = runPass(shapes, null, quick = false)
+        assertEquals(p1, p2)
+        assertEquals(p1, p3.filterKeys { it in p1 })
+        // Editing another file's call invalidates the cached own-set counts immediately.
+        val editedUse = use.replace("Square(3.0).twice()", "0.0")
+        val afterEdit = runBlocking {
+            var res: List<ditto.ide.code.kotlin.KotlinUsageCount>? = null
+            while (res == null) res = KotlinColouring.usageCounts(file, shapes, sources, mapOf(sources.resolve("Use.kt") to editedUse), null, false)
+            res.associate { Regex("""\w+""").find(shapes, it.name)!!.value to it.count }
+        }
+        assertEquals(0, afterEdit["twice"], "removing the sole call to twice drops its count to 0")
+    }
 }

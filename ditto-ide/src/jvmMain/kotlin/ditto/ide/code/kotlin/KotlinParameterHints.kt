@@ -3,12 +3,15 @@
 package ditto.ide.code.kotlin
 
 import ditto.ide.code.warn
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.com.intellij.psi.PsiRecursiveElementWalkingVisitor
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtLambdaArgument
 import org.jetbrains.kotlin.psi.KtPrefixExpression
+import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
@@ -23,24 +26,55 @@ internal object KotlinParameterHints {
     /** [text] to draw before the argument at [offset] of the analysed text. */
     class Hint(val offset: Int, val text: String)
 
+    /** Parameter-name and type hints of [resolved] in one tree walk, sorted by offset. */
+    fun all(resolved: KotlinAnalysis.Resolved): List<Hint> {
+        val analysis = KotlinIntentions.Analysis(resolved)
+        val typeText = KotlinTypeText(resolved)
+        val out = ArrayList<Hint>()
+        var saidCall = false
+        var saidType = false
+        resolved.file.accept(object : PsiRecursiveElementWalkingVisitor() {
+            override fun visitElement(element: PsiElement) {
+                when (element) {
+                    is KtCallExpression -> try {
+                        collectCallHints(analysis, element, out)
+                    } catch (failure: Throwable) {
+                        if (!saidCall) warn("a hint of ${element.containingFile.name} could not be read: ${failure.stackTraceToString()}")
+                        saidCall = true
+                    }
+                    is KtProperty -> try {
+                        collectTypeHint(analysis, typeText, element, out)
+                    } catch (failure: Throwable) {
+                        if (!saidType) warn("a hint of ${element.containingFile.name} could not be read: ${failure.stackTraceToString()}")
+                        saidType = true
+                    }
+                }
+                super.visitElement(element)
+            }
+        })
+        return out.sortedBy { it.offset }
+    }
+
     fun of(resolved: KotlinAnalysis.Resolved): List<Hint> {
         val analysis = KotlinIntentions.Analysis(resolved)
         val out = ArrayList<Hint>()
-        read(resolved.file.collectDescendantsOfType<KtCallExpression>()) { call ->
-            val arguments = call.valueArgumentList?.arguments?.takeIf { list -> list.any { !it.isNamed() && !it.isSpread && literal(it.getArgumentExpression()) } } ?: return@read
-            val function = analysis.function(call) ?: return@read
-            // A JDK method's names are its source's; another Java method's, read from a class file, name nothing.
-            val names = analysis.resolved.parameterNames(function) ?: return@read
-            val parameters = analysis.parameters(call) ?: return@read
-            for (argument in arguments) {
-                if (argument.isNamed() || argument.isSpread || argument is KtLambdaArgument || !literal(argument.getArgumentExpression())) continue
-                val parameter = parameters[argument]?.takeIf { !it.isVararg } ?: continue
-                val name = names.getOrNull(function.fir.valueParameters.indexOf(parameter)) ?: continue
-                if (name.isEmpty() || name.startsWith("<") || name.startsWith("_")) continue
-                out += Hint(argument.textRange.startOffset, "$name:")
-            }
-        }
+        read(resolved.file.collectDescendantsOfType<KtCallExpression>()) { call -> collectCallHints(analysis, call, out) }
         return out.sortedBy { it.offset }
+    }
+
+    private fun collectCallHints(analysis: KotlinIntentions.Analysis, call: KtCallExpression, out: MutableList<Hint>) {
+        val arguments = call.valueArgumentList?.arguments?.takeIf { list -> list.any { !it.isNamed() && !it.isSpread && literal(it.getArgumentExpression()) } } ?: return
+        val function = analysis.function(call) ?: return
+        // A JDK method's names are its source's; another Java method's, read from a class file, name nothing.
+        val names = analysis.resolved.parameterNames(function) ?: return
+        val parameters = analysis.parameters(call) ?: return
+        for (argument in arguments) {
+            if (argument.isNamed() || argument.isSpread || argument is KtLambdaArgument || !literal(argument.getArgumentExpression())) continue
+            val parameter = parameters[argument]?.takeIf { !it.isVararg } ?: continue
+            val name = names.getOrNull(function.fir.valueParameters.indexOf(parameter)) ?: continue
+            if (name.isEmpty() || name.startsWith("<") || name.startsWith("_")) continue
+            out += Hint(argument.textRange.startOffset, "$name:")
+        }
     }
 
     /**
@@ -52,16 +86,18 @@ internal object KotlinParameterHints {
         val analysis = KotlinIntentions.Analysis(resolved)
         val text = KotlinTypeText(resolved)
         val out = ArrayList<Hint>()
-        read(resolved.file.collectDescendantsOfType<org.jetbrains.kotlin.psi.KtProperty>()) { property ->
-            if (property.typeReference != null) return@read
-            val initializer = KtPsiUtil.safeDeparenthesize(property.initializer ?: return@read) ?: return@read
-            if (literal(initializer) || constructed(analysis, initializer)) return@read
-            val type = with(KotlinIntentions) { analysis.declaredType(property) } ?: return@read
-            if (type is org.jetbrains.kotlin.fir.types.ConeErrorType) return@read
-            val name = property.nameIdentifier ?: return@read
-            out += Hint(name.textRange.endOffset, ": " + text.render(text.approximate(type)).ifEmpty { return@read })
-        }
+        read(resolved.file.collectDescendantsOfType<KtProperty>()) { property -> collectTypeHint(analysis, text, property, out) }
         return out
+    }
+
+    private fun collectTypeHint(analysis: KotlinIntentions.Analysis, text: KotlinTypeText, property: KtProperty, out: MutableList<Hint>) {
+        if (property.typeReference != null) return
+        val initializer = KtPsiUtil.safeDeparenthesize(property.initializer ?: return) ?: return
+        if (literal(initializer) || constructed(analysis, initializer)) return
+        val type = with(KotlinIntentions) { analysis.declaredType(property) } ?: return
+        if (type is org.jetbrains.kotlin.fir.types.ConeErrorType) return
+        val name = property.nameIdentifier ?: return
+        out += Hint(name.textRange.endOffset, ": " + text.render(text.approximate(type)).ifEmpty { return })
     }
 
     /**
