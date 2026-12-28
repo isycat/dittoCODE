@@ -2,20 +2,47 @@ package ditto.ide.code.kotlin
 
 import com.sunnychung.lib.multiplatform.kotlite.Parser
 import com.sunnychung.lib.multiplatform.kotlite.SemanticAnalyzer
+import com.sunnychung.lib.multiplatform.kotlite.error.ExecutionLimitException
 import com.sunnychung.lib.multiplatform.kotlite.error.ParseException
 import com.sunnychung.lib.multiplatform.kotlite.error.SemanticException
+import com.sunnychung.lib.multiplatform.kotlite.error.TypeMismatchException
 import com.sunnychung.lib.multiplatform.kotlite.lexer.Lexer
+import com.sunnychung.lib.multiplatform.kotlite.model.ASTNode
+import com.sunnychung.lib.multiplatform.kotlite.model.AsOpNode
+import com.sunnychung.lib.multiplatform.kotlite.model.AssignmentNode
+import com.sunnychung.lib.multiplatform.kotlite.model.BinaryOpNode
+import com.sunnychung.lib.multiplatform.kotlite.model.BlockNode
+import com.sunnychung.lib.multiplatform.kotlite.model.ClassDeclarationNode
 import com.sunnychung.lib.multiplatform.kotlite.model.ClassDefinition
 import com.sunnychung.lib.multiplatform.kotlite.model.CustomFunctionDeclarationNode
 import com.sunnychung.lib.multiplatform.kotlite.model.CustomFunctionDefinition
+import com.sunnychung.lib.multiplatform.kotlite.model.DeclarationsNode
+import com.sunnychung.lib.multiplatform.kotlite.model.DestructuringDeclarationNode
+import com.sunnychung.lib.multiplatform.kotlite.model.DoWhileNode
+import com.sunnychung.lib.multiplatform.kotlite.model.ElvisOpNode
 import com.sunnychung.lib.multiplatform.kotlite.model.ExecutionEnvironment
 import com.sunnychung.lib.multiplatform.kotlite.model.ExtensionProperty
+import com.sunnychung.lib.multiplatform.kotlite.model.ForNode
 import com.sunnychung.lib.multiplatform.kotlite.model.FrontendLimits
+import com.sunnychung.lib.multiplatform.kotlite.model.FunctionBodyFormat
+import com.sunnychung.lib.multiplatform.kotlite.model.FunctionCallNode
 import com.sunnychung.lib.multiplatform.kotlite.model.FunctionDeclarationNode
 import com.sunnychung.lib.multiplatform.kotlite.model.GlobalProperty
+import com.sunnychung.lib.multiplatform.kotlite.model.IfNode
+import com.sunnychung.lib.multiplatform.kotlite.model.IndexOpNode
+import com.sunnychung.lib.multiplatform.kotlite.model.InfixFunctionCallNode
 import com.sunnychung.lib.multiplatform.kotlite.model.LibraryModule
+import com.sunnychung.lib.multiplatform.kotlite.model.NavigationNode
+import com.sunnychung.lib.multiplatform.kotlite.model.PropertyDeclarationNode
 import com.sunnychung.lib.multiplatform.kotlite.model.ProvidedClassDefinition
+import com.sunnychung.lib.multiplatform.kotlite.model.ReturnNode
+import com.sunnychung.lib.multiplatform.kotlite.model.ScriptNode
 import com.sunnychung.lib.multiplatform.kotlite.model.SourcePosition
+import com.sunnychung.lib.multiplatform.kotlite.model.TryNode
+import com.sunnychung.lib.multiplatform.kotlite.model.TypeAliasDeclarationNode
+import com.sunnychung.lib.multiplatform.kotlite.model.UnaryOpNode
+import com.sunnychung.lib.multiplatform.kotlite.model.WhenNode
+import com.sunnychung.lib.multiplatform.kotlite.model.WhileNode
 import com.sunnychung.lib.multiplatform.kotlite.stdlib.AllStdLibModules
 import ditto.ide.CodeIntelligence
 import ditto.ide.CodeOffer
@@ -82,20 +109,647 @@ class KotlIntelligence(
 
     private val catalog: StdlibCatalog by lazy { buildCatalog() }
 
+    private sealed interface CheckOutcome {
+        data object Ok : CheckOutcome
+        data object Stop : CheckOutcome
+        data class SyntaxError(val position: SourcePosition, val message: String) : CheckOutcome
+        data class SemanticError(
+            val ast: ScriptNode,
+            val position: SourcePosition,
+            val message: String,
+            val isTypeMismatch: Boolean,
+        ) : CheckOutcome
+    }
+
+    private data class StatementSpan(
+        val node: ASTNode,
+        val startOffset: Int,
+        val endOffset: Int,
+        val enclosingFunctionStart: Int? = null,
+    )
+
     override fun diagnose(text: String): List<CodeMark> {
         if (text.isBlank()) return emptyList()
+        val frontendLimits = limits(text.length)
+        val first = checkOnce(text, frontendLimits)
+        if (first is CheckOutcome.Ok || first is CheckOutcome.Stop) return emptyList()
+
+        val lines = text.split('\n')
+        val lineStarts = IntArray(lines.size)
+        var acc = 0
+        for (i in lines.indices) {
+            lineStarts[i] = acc
+            acc += lines[i].length + 1
+        }
+
+        val working = text.toCharArray()
+        val marks = ArrayList<CodeMark>()
+        val seenKeys = HashSet<String>()
+        val failedDecls = HashSet<String>()
+        val maskedReturnFnStarts = HashSet<Int>()
+        val maxPasses = if (text.length > LARGE_TEXT_RECOVERY_THRESHOLD) LARGE_TEXT_RECOVERY_PASSES else MAX_RECOVERY_PASSES
+
+        var outcome: CheckOutcome = first
+        for (pass in 0 until maxPasses) {
+            when (outcome) {
+                is CheckOutcome.Ok, is CheckOutcome.Stop -> break
+                is CheckOutcome.SyntaxError -> {
+                    val mark = markFromPosition(text, lines, lineStarts, outcome.position, outcome.message, isSemantic = false)
+                    val key = "${mark.start.line}:${mark.start.column}:${mark.end.column}:${mark.message}"
+                    if (seenKeys.add(key)) marks += mark
+                    if (marks.size >= MAX_DIAGNOSTICS) break
+
+                    val errLine = mark.start.line.coerceIn(0, lines.lastIndex)
+                    val lineToMask = pickSyntaxMaskLine(working, lines, lineStarts, errLine, mark.start.column)
+                    if (!maskLine(working, lines, lineStarts, lineToMask, failedDecls)) {
+                        if (lineToMask == errLine || !maskLine(working, lines, lineStarts, errLine, failedDecls)) break
+                    }
+                }
+                is CheckOutcome.SemanticError -> {
+                    val errorOffset = offsetOf(lines, lineStarts, outcome.position)
+                    val exprEnd = if (outcome.isTypeMismatch) findExpressionEndOffset(outcome.ast, errorOffset, text, lines, lineStarts) else null
+                    val mark = markFromPosition(text, lines, lineStarts, outcome.position, outcome.message, isSemantic = true, exprEndOffset = exprEnd)
+                    val isCascade = isCascadeDiagnostic(outcome.message, outcome.position, failedDecls, maskedReturnFnStarts)
+                    if (!isCascade) {
+                        val key = "${mark.start.line}:${mark.start.column}:${mark.end.column}:${mark.message}"
+                        if (seenKeys.add(key)) marks += mark
+                        if (marks.size >= MAX_DIAGNOSTICS) break
+                    }
+
+                    val masked = maskEnclosingSemanticStatement(
+                        working = working,
+                        ast = outcome.ast,
+                        errorOffset = errorOffset,
+                        failedDecls = failedDecls,
+                        maskedReturnFnStarts = maskedReturnFnStarts,
+                    )
+                    if (!masked) {
+                        val errLine = mark.start.line.coerceIn(0, lines.lastIndex)
+                        if (!maskLine(working, lines, lineStarts, errLine, failedDecls)) break
+                    }
+                }
+            }
+            outcome = checkOnce(working.concatToString(), frontendLimits)
+        }
+
+        return marks.sortedWith(
+            compareBy<CodeMark> { it.start.line }.thenBy { it.start.column }.thenBy { it.end.line }.thenBy { it.end.column },
+        )
+    }
+
+    private fun checkOnce(source: String, frontendLimits: FrontendLimits): CheckOutcome {
+        if (source.isBlank()) return CheckOutcome.Ok
+        val ast = try {
+            Parser(Lexer(filename, source), frontendLimits).script()
+        } catch (_: ExecutionLimitException) {
+            return CheckOutcome.Stop
+        } catch (e: ParseException) {
+            return CheckOutcome.SyntaxError(e.position ?: SourcePosition.NONE, cleanMessage(e.detail.ifBlank { e.message ?: "Syntax error" }))
+        } catch (_: Throwable) {
+            return CheckOutcome.Stop
+        }
         return try {
-            val ast = Parser(Lexer(filename, text), limits(text.length)).script()
             val env = baseEnvironment.forProgram()
             SemanticAnalyzer(ast, env).analyze()
-            emptyList()
-        } catch (e: ParseException) {
-            listOf(markFromPosition(text, e.position ?: SourcePosition.NONE, e.detail.ifBlank { e.message ?: "Syntax error" }))
+            CheckOutcome.Ok
+        } catch (_: ExecutionLimitException) {
+            CheckOutcome.Stop
         } catch (e: SemanticException) {
-            listOf(markFromPosition(text, e.position, e.detail.ifBlank { e.message ?: "Semantic error" }))
+            CheckOutcome.SemanticError(
+                ast = ast,
+                position = e.position,
+                message = cleanMessage(e.detail.ifBlank { e.message ?: "Semantic error" }),
+                isTypeMismatch = e is TypeMismatchException,
+            )
         } catch (_: Throwable) {
-            emptyList()
+            CheckOutcome.Stop
         }
+    }
+
+    private fun cleanMessage(raw: String): String = raw.replace(PLACE_SUFFIX, "").trim()
+
+    private fun offsetOf(lines: List<String>, lineStarts: IntArray, pos: SourcePosition): Int {
+        if (pos.index > 0) return pos.index.coerceIn(0, (lineStarts.lastOrNull() ?: 0) + (lines.lastOrNull()?.length ?: 0))
+        val lineIdx = (pos.lineNum - 1).coerceIn(0, maxOf(0, lines.lastIndex))
+        val col = (pos.col - 1).coerceIn(0, lines.getOrElse(lineIdx) { "" }.length)
+        return lineStarts[lineIdx] + col
+    }
+
+    private fun isCascadeDiagnostic(
+        message: String,
+        pos: SourcePosition,
+        failedDecls: Set<String>,
+        maskedReturnFnStarts: Set<Int>,
+    ): Boolean {
+        if (failedDecls.isNotEmpty()) {
+            CASCADE_NAME_REGEX.find(message)?.let { m ->
+                val symbol = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }
+                if (symbol != null && symbol in failedDecls) return true
+            }
+        }
+        if (maskedReturnFnStarts.isNotEmpty() && pos.index in maskedReturnFnStarts && ("return" in message.lowercase())) {
+            return true
+        }
+        return false
+    }
+
+    private fun pickSyntaxMaskLine(
+        working: CharArray,
+        lines: List<String>,
+        lineStarts: IntArray,
+        errLine: Int,
+        errCol: Int,
+    ): Int {
+        if (errLine > 0) {
+            val lineText = currentLineText(working, lines, lineStarts, errLine)
+            val beforeError = lineText.substring(0, errCol.coerceIn(0, lineText.length))
+            if (beforeError.isBlank()) {
+                var prev = errLine - 1
+                while (prev >= 0 && currentLineText(working, lines, lineStarts, prev).isBlank()) prev--
+                if (prev >= 0 && looksIncompleteLine(currentLineText(working, lines, lineStarts, prev))) {
+                    return prev
+                }
+            }
+        }
+        return errLine
+    }
+
+    private fun looksIncompleteLine(raw: String): Boolean {
+        val trimmed = stripLineComment(raw).trimEnd()
+        if (trimmed.isEmpty()) return false
+        val last = trimmed.last()
+        if (last in charArrayOf('=', '(', '[', ',', '.', '+', '-', '*', '/', '%', ':', '&', '|', '?', '<', '>')) return true
+        var parens = 0
+        var brackets = 0
+        var inString = false
+        for (i in trimmed.indices) {
+            val c = trimmed[i]
+            if (c == '"' && (i == 0 || trimmed[i - 1] != '\\')) inString = !inString
+            if (inString) continue
+            when (c) {
+                '(' -> parens++
+                ')' -> parens--
+                '[' -> brackets++
+                ']' -> brackets--
+            }
+        }
+        return parens > 0 || brackets > 0
+    }
+
+    private fun currentLineText(working: CharArray, lines: List<String>, lineStarts: IntArray, lineIdx: Int): String {
+        val start = lineStarts[lineIdx]
+        val end = (start + lines[lineIdx].length).coerceAtMost(working.size)
+        return working.concatToString(start, end)
+    }
+
+    private fun maskLine(
+        working: CharArray,
+        lines: List<String>,
+        lineStarts: IntArray,
+        lineIdx: Int,
+        failedDecls: MutableSet<String>,
+    ): Boolean {
+        if (lineIdx !in lines.indices) return false
+        val start = lineStarts[lineIdx]
+        val end = (start + lines[lineIdx].length).coerceAtMost(working.size)
+        val content = working.concatToString(start, end)
+        if (content.isBlank()) return false
+        recordDeclaredNamesFromLine(content, failedDecls)
+        return blankRange(working, start, end)
+    }
+
+    private fun recordDeclaredNamesFromLine(rawLine: String, failedDecls: MutableSet<String>) {
+        val line = stripLineComment(rawLine).trim()
+        if (line.isEmpty()) return
+        VAL_REGEX.find(line)?.let { failedDecls += it.groupValues[2] }
+        FUN_REGEX.find(line)?.let { failedDecls += it.groupValues[2] }
+        CLASS_REGEX.find(line)?.let { failedDecls += it.groupValues[2] }
+    }
+
+    private fun maskEnclosingSemanticStatement(
+        working: CharArray,
+        ast: ScriptNode,
+        errorOffset: Int,
+        failedDecls: MutableSet<String>,
+        maskedReturnFnStarts: MutableSet<Int>,
+    ): Boolean {
+        val candidates = ArrayList<StatementSpan>()
+        collectRemovableStatements(working, ast.nodes, 0, working.size, null, candidates)
+        // Pick the innermost removable statement containing errorOffset that still has non-whitespace characters.
+        val target = candidates
+            .filter { errorOffset in it.startOffset..it.endOffset && hasNonWhitespace(working, it.startOffset, it.endOffset) }
+            .minByOrNull { it.endOffset - it.startOffset }
+            ?: candidates
+                .filter { hasNonWhitespace(working, it.startOffset, it.endOffset) }
+                .minByOrNull { minOf(kotlin.math.abs(errorOffset - it.startOffset), kotlin.math.abs(errorOffset - it.endOffset)) }
+            ?: return false
+
+        recordDeclaredNamesFromNode(target.node, failedDecls)
+        if (target.node is ReturnNode && target.enclosingFunctionStart != null) {
+            maskedReturnFnStarts += target.enclosingFunctionStart
+        }
+        return blankRange(working, target.startOffset, target.endOffset)
+    }
+
+    private fun collectRemovableStatements(
+        working: CharArray,
+        nodes: List<ASTNode>,
+        containerStart: Int,
+        containerEnd: Int,
+        enclosingFunctionStart: Int?,
+        out: MutableList<StatementSpan>,
+    ) {
+        if (nodes.isEmpty()) return
+        val starts = IntArray(nodes.size) { i ->
+            val raw = leftmostStart(nodes[i]).coerceIn(containerStart, containerEnd)
+            val prevEnd = if (i == 0) containerStart else leftmostStart(nodes[i - 1]).coerceIn(containerStart, raw)
+            expandStartAcrossModifiers(working, raw, prevEnd)
+        }
+        for (i in nodes.indices) {
+            val node = nodes[i]
+            val start = starts[i]
+            val end = if (i + 1 < nodes.size) starts[i + 1] else containerEnd
+            if (end <= start) continue
+            out += StatementSpan(node, start, end, enclosingFunctionStart)
+            descendIntoNode(working, node, start, end, enclosingFunctionStart, out)
+        }
+    }
+
+    private fun descendIntoNode(
+        working: CharArray,
+        node: ASTNode,
+        start: Int,
+        end: Int,
+        enclosingFunctionStart: Int?,
+        out: MutableList<StatementSpan>,
+    ) {
+        when (node) {
+            is FunctionDeclarationNode -> {
+                val body = node.body ?: return
+                if (body.format == FunctionBodyFormat.Block) {
+                    val range = findBracedRange(working, body.position.index.coerceIn(start, end), end) ?: return
+                    collectRemovableStatements(working, body.statements, range.first + 1, range.second, node.position.index, out)
+                }
+            }
+            is ClassDeclarationNode -> {
+                val braceOpen = findFirstCharOutsideStrings(working, '{', start, end) ?: return
+                val range = findBracedRange(working, braceOpen, end) ?: return
+                collectRemovableStatements(working, node.declarations, range.first + 1, range.second, null, out)
+            }
+            is BlockNode -> {
+                if (node.format == FunctionBodyFormat.Block) {
+                    val range = findBracedRange(working, node.position.index.coerceIn(start, end), end) ?: return
+                    collectRemovableStatements(working, node.statements, range.first + 1, range.second, enclosingFunctionStart, out)
+                }
+            }
+            is IfNode -> {
+                descendIfBlock(working, node.trueBlock, start, end, enclosingFunctionStart, out)
+                descendIfBlock(working, node.falseBlock, start, end, enclosingFunctionStart, out)
+            }
+            is ForNode -> descendIfBlock(working, node.body, start, end, enclosingFunctionStart, out)
+            is WhileNode -> descendIfBlock(working, node.body, start, end, enclosingFunctionStart, out)
+            is DoWhileNode -> descendIfBlock(working, node.body, start, end, enclosingFunctionStart, out)
+            is TryNode -> {
+                descendIfBlock(working, node.mainBlock, start, end, enclosingFunctionStart, out)
+                node.catchBlocks.forEach { descendIfBlock(working, it.block, start, end, enclosingFunctionStart, out) }
+                descendIfBlock(working, node.finallyBlock, start, end, enclosingFunctionStart, out)
+            }
+            is WhenNode -> {
+                node.entries.forEach { entry ->
+                    descendIfBlock(working, entry.body, start, end, enclosingFunctionStart, out)
+                }
+            }
+            is DeclarationsNode -> {
+                collectRemovableStatements(working, node.nodes, start, end, enclosingFunctionStart, out)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun descendIfBlock(
+        working: CharArray,
+        block: BlockNode?,
+        parentStart: Int,
+        parentEnd: Int,
+        enclosingFunctionStart: Int?,
+        out: MutableList<StatementSpan>,
+    ) {
+        if (block == null || block.format != FunctionBodyFormat.Block) return
+        val range = findBracedRange(working, block.position.index.coerceIn(parentStart, parentEnd), parentEnd) ?: return
+        collectRemovableStatements(working, block.statements, range.first + 1, range.second, enclosingFunctionStart, out)
+    }
+
+    private fun leftmostStart(node: ASTNode): Int {
+        var best = node.position.index
+        fun check(child: ASTNode?) {
+            if (child == null) return
+            val s = leftmostStart(child)
+            if (s < best) best = s
+        }
+        when (node) {
+            is FunctionCallNode -> check(node.function)
+            is BinaryOpNode -> check(node.node1)
+            is InfixFunctionCallNode -> check(node.node1)
+            is NavigationNode -> check(node.subject)
+            is IndexOpNode -> check(node.subject)
+            is AssignmentNode -> check(node.subject)
+            is ElvisOpNode -> check(node.primaryNode)
+            is AsOpNode -> check(node.expression)
+            is UnaryOpNode -> check(node.node)
+            else -> Unit
+        }
+        return best
+    }
+
+    private fun rightmostStart(node: ASTNode): Int {
+        var best = node.position.index
+        fun check(child: ASTNode?) {
+            if (child == null) return
+            val s = rightmostStart(child)
+            if (s > best) best = s
+        }
+        when (node) {
+            is BinaryOpNode -> check(node.node2)
+            is InfixFunctionCallNode -> check(node.node2)
+            is ElvisOpNode -> check(node.fallbackNode)
+            is UnaryOpNode -> check(node.node)
+            is AsOpNode -> check(node.type)
+            is FunctionCallNode -> node.arguments.lastOrNull()?.let { check(it.value) }
+            is IndexOpNode -> node.arguments.lastOrNull()?.let(::check)
+            else -> Unit
+        }
+        return best
+    }
+
+    /**
+     * For a type-mismatch error pointing to the start of a compound expression (e.g. `val x: Int = ("a" + "b")`),
+     * finds the full end offset of that expression so the mark spans the whole mismatched expression.
+     */
+    private fun findExpressionEndOffset(
+        ast: ScriptNode,
+        errorOffset: Int,
+        text: String,
+        lines: List<String>,
+        lineStarts: IntArray,
+    ): Int? {
+        var bestEnd: Int? = null
+        fun considerExpr(expr: ASTNode?) {
+            if (expr == null) return
+            if (leftmostStart(expr) == errorOffset) {
+                val tailStart = rightmostStart(expr).coerceIn(0, text.length)
+                // Map tailStart back to line/col to extend across the final token of the expression.
+                val lineIdx = lineIndexForOffset(lineStarts, tailStart)
+                val col = (tailStart - lineStarts[lineIdx]).coerceIn(0, lines[lineIdx].length)
+                val endOffset = lineStarts[lineIdx] + tokenSpanEnd(lines[lineIdx], col, isSemantic = true)
+                if (bestEnd == null || endOffset > bestEnd!!) bestEnd = endOffset
+            }
+        }
+        fun walk(node: ASTNode?) {
+            if (node == null) return
+            when (node) {
+                is ScriptNode -> node.nodes.forEach(::walk)
+                is BlockNode -> node.statements.forEach(::walk)
+                is DeclarationsNode -> node.nodes.forEach(::walk)
+                is PropertyDeclarationNode -> {
+                    considerExpr(node.initialValue)
+                    walk(node.initialValue)
+                }
+                is ReturnNode -> {
+                    considerExpr(node.value)
+                    walk(node.value)
+                }
+                is AssignmentNode -> {
+                    considerExpr(node.value)
+                    walk(node.value)
+                }
+                is FunctionDeclarationNode -> walk(node.body)
+                is ClassDeclarationNode -> node.declarations.forEach(::walk)
+                is FunctionCallNode -> {
+                    node.arguments.forEach {
+                        considerExpr(it.value)
+                        walk(it.value)
+                    }
+                    walk(node.function)
+                }
+                is IfNode -> {
+                    walk(node.condition)
+                    walk(node.trueBlock)
+                    walk(node.falseBlock)
+                }
+                is ForNode -> walk(node.body)
+                is WhileNode -> walk(node.body)
+                is DoWhileNode -> walk(node.body)
+                is TryNode -> {
+                    walk(node.mainBlock)
+                    node.catchBlocks.forEach { walk(it.block) }
+                    walk(node.finallyBlock)
+                }
+                is WhenNode -> node.entries.forEach { walk(it.body) }
+                else -> Unit
+            }
+        }
+        walk(ast)
+        return bestEnd
+    }
+
+    private fun lineIndexForOffset(lineStarts: IntArray, offset: Int): Int {
+        var low = 0
+        var high = lineStarts.lastIndex
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (lineStarts[mid] <= offset) low = mid else high = mid - 1
+        }
+        return low
+    }
+
+    private fun expandStartAcrossModifiers(working: CharArray, pos: Int, floor: Int): Int {
+        var cur = pos
+        while (cur > floor) {
+            var i = cur - 1
+            while (i >= floor && (working[i] == ' ' || working[i] == '\t')) i--
+            if (i < floor || !isWordChar(working[i])) break
+            val wordEnd = i + 1
+            while (i >= floor && isWordChar(working[i])) i--
+            val wordStart = i + 1
+            val word = working.concatToString(wordStart, wordEnd)
+            if (word in DECL_MODIFIERS) {
+                cur = wordStart
+            } else {
+                break
+            }
+        }
+        return cur
+    }
+
+    private fun findFirstCharOutsideStrings(working: CharArray, target: Char, from: Int, to: Int): Int? {
+        var i = from
+        var inStr = false
+        var inChar = false
+        var inLineComment = false
+        var inBlockComment = false
+        while (i < to) {
+            val c = working[i]
+            val next = if (i + 1 < to) working[i + 1] else '\u0000'
+            if (inLineComment) {
+                if (c == '\n') inLineComment = false
+                i++
+                continue
+            }
+            if (inBlockComment) {
+                if (c == '*' && next == '/') {
+                    inBlockComment = false
+                    i += 2
+                    continue
+                }
+                i++
+                continue
+            }
+            if (inStr) {
+                if (c == '\\') {
+                    i += 2
+                    continue
+                }
+                if (c == '"') inStr = false
+                i++
+                continue
+            }
+            if (inChar) {
+                if (c == '\\') {
+                    i += 2
+                    continue
+                }
+                if (c == '\'') inChar = false
+                i++
+                continue
+            }
+            if (c == '/' && next == '/') {
+                inLineComment = true
+                i += 2
+                continue
+            }
+            if (c == '/' && next == '*') {
+                inBlockComment = true
+                i += 2
+                continue
+            }
+            if (c == '"') {
+                inStr = true
+                i++
+                continue
+            }
+            if (c == '\'') {
+                inChar = true
+                i++
+                continue
+            }
+            if (c == target) return i
+            i++
+        }
+        return null
+    }
+
+    private fun findBracedRange(working: CharArray, from: Int, limit: Int): Pair<Int, Int>? {
+        val open = findFirstCharOutsideStrings(working, '{', from, limit) ?: return null
+        var depth = 0
+        var i = open
+        var inStr = false
+        var inChar = false
+        var inLineComment = false
+        var inBlockComment = false
+        while (i < limit) {
+            val c = working[i]
+            val next = if (i + 1 < limit) working[i + 1] else '\u0000'
+            if (inLineComment) {
+                if (c == '\n') inLineComment = false
+                i++
+                continue
+            }
+            if (inBlockComment) {
+                if (c == '*' && next == '/') {
+                    inBlockComment = false
+                    i += 2
+                    continue
+                }
+                i++
+                continue
+            }
+            if (inStr) {
+                if (c == '\\') {
+                    i += 2
+                    continue
+                }
+                if (c == '"') inStr = false
+                i++
+                continue
+            }
+            if (inChar) {
+                if (c == '\\') {
+                    i += 2
+                    continue
+                }
+                if (c == '\'') inChar = false
+                i++
+                continue
+            }
+            if (c == '/' && next == '/') {
+                inLineComment = true
+                i += 2
+                continue
+            }
+            if (c == '/' && next == '*') {
+                inBlockComment = true
+                i += 2
+                continue
+            }
+            if (c == '"') {
+                inStr = true
+                i++
+                continue
+            }
+            if (c == '\'') {
+                inChar = true
+                i++
+                continue
+            }
+            if (c == '{') depth++
+            else if (c == '}') {
+                depth--
+                if (depth == 0) return open to i
+            }
+            i++
+        }
+        return null
+    }
+
+    private fun recordDeclaredNamesFromNode(node: ASTNode, failedDecls: MutableSet<String>) {
+        when (node) {
+            is PropertyDeclarationNode -> failedDecls += node.name
+            is FunctionDeclarationNode -> failedDecls += node.name
+            is ClassDeclarationNode -> failedDecls += node.name
+            is TypeAliasDeclarationNode -> failedDecls += node.name
+            is DestructuringDeclarationNode -> node.parts.forEach { failedDecls += it.name }
+            is DeclarationsNode -> node.nodes.forEach { recordDeclaredNamesFromNode(it, failedDecls) }
+            else -> Unit
+        }
+    }
+
+    private fun hasNonWhitespace(working: CharArray, start: Int, end: Int): Boolean {
+        for (i in start.coerceAtLeast(0) until end.coerceAtMost(working.size)) {
+            if (!working[i].isWhitespace()) return true
+        }
+        return false
+    }
+
+    private fun blankRange(working: CharArray, start: Int, end: Int): Boolean {
+        var changed = false
+        for (i in start.coerceAtLeast(0) until end.coerceAtMost(working.size)) {
+            val c = working[i]
+            if (c != '\n' && c != '\r' && c != ' ') {
+                working[i] = ' '
+                changed = true
+            }
+        }
+        return changed
     }
 
     override fun complete(text: String, wordStart: Int, offset: Int): List<CodeOffer> {
@@ -648,8 +1302,15 @@ class KotlIntelligence(
         return null
     }
 
-    private fun markFromPosition(text: String, pos: SourcePosition, message: String): CodeMark {
-        val lines = text.split('\n')
+    private fun markFromPosition(
+        text: String,
+        lines: List<String>,
+        lineStarts: IntArray,
+        pos: SourcePosition,
+        message: String,
+        isSemantic: Boolean,
+        exprEndOffset: Int? = null,
+    ): CodeMark {
         var lineIdx = (pos.lineNum - 1).coerceIn(0, maxOf(0, lines.lastIndex))
         var lineText = lines.getOrElse(lineIdx) { "" }
         var col = (pos.col - 1).coerceIn(0, lineText.length)
@@ -665,21 +1326,194 @@ class KotlIntelligence(
                 col = lineText.length
             }
         }
-        var endCol = col
-        if (endCol < lineText.length) {
-            if (isWordChar(lineText[endCol])) {
-                while (endCol < lineText.length && isWordChar(lineText[endCol])) endCol++
-            } else {
-                endCol = (col + 1).coerceAtMost(lineText.length)
+        var startCol = if (col == lineText.length && col > 0) col - 1 else col
+        var endCol = if (col == lineText.length) {
+            lineText.length
+        } else {
+            val tokenEnd = tokenSpanEnd(lineText, col, isSemantic)
+            val exprEndCol = exprEndOffset?.let { (it - lineStarts[lineIdx]).coerceIn(tokenEnd, lineText.length) }
+            maxOf(tokenEnd, exprEndCol ?: tokenEnd)
+        }
+        // If a semantic mismatch highlights an expression immediately wrapped in matching `(...)` on this line, include the parens.
+        if (isSemantic && exprEndOffset != null) {
+            while (startCol > 0 && endCol < lineText.length && lineText[startCol - 1] == '(' && lineText[endCol] == ')') {
+                startCol--
+                endCol++
             }
         }
-        val startCol = if (col == lineText.length && col > 0) col - 1 else col
         return CodeMark(
             start = Place(lineIdx, startCol),
             end = Place(lineIdx, maxOf(startCol + 1, endCol).coerceAtMost(lineText.length)),
             error = true,
             message = trimmed,
         )
+    }
+
+    /**
+     * Computes the end column (exclusive) of the token, literal, or parenthesized expression starting at [col] on [line].
+     */
+    private fun tokenSpanEnd(line: String, col: Int, isSemantic: Boolean): Int {
+        if (col >= line.length) return line.length
+        val c = line[col]
+
+        // Triple-quoted string literal `"""..."""`.
+        if (c == '"' && col + 2 < line.length && line[col + 1] == '"' && line[col + 2] == '"') {
+            val close = line.indexOf("\"\"\"", col + 3)
+            return if (close >= 0) close + 3 else line.length
+        }
+
+        // Double-quoted string literal `"..."` (respecting escapes and `${...}` template braces).
+        if (c == '"') {
+            var i = col + 1
+            var braceDepth = 0
+            while (i < line.length) {
+                val ch = line[i]
+                if (ch == '\\' && braceDepth == 0) {
+                    i += 2
+                    continue
+                }
+                if (ch == '$' && i + 1 < line.length && line[i + 1] == '{') {
+                    braceDepth++
+                    i += 2
+                    continue
+                }
+                if (braceDepth > 0) {
+                    if (ch == '{') braceDepth++
+                    else if (ch == '}') braceDepth--
+                    i++
+                    continue
+                }
+                if (ch == '"') return i + 1
+                i++
+            }
+            return line.length
+        }
+
+        // Character literal `'...'`.
+        if (c == '\'') {
+            var i = col + 1
+            while (i < line.length) {
+                if (line[i] == '\\') {
+                    i += 2
+                    continue
+                }
+                if (line[i] == '\'') return i + 1
+                i++
+            }
+            return line.length
+        }
+
+        // Backtick-quoted identifier `` `...` ``.
+        if (c == '`') {
+            val close = line.indexOf('`', col + 1)
+            return if (close >= 0) close + 1 else line.length
+        }
+
+        // Numeric literal (`123`, `3.14`, `0xFF_00`, `1_000L`, `1.5e-2f`).
+        if (c.isDigit()) {
+            return scanNumberEnd(line, col)
+        }
+
+        // Identifier or keyword.
+        if (isWordChar(c)) {
+            var end = col + 1
+            while (end < line.length && isWordChar(line[end])) end++
+            return end
+        }
+
+        // Parenthesized expression on a semantic error (e.g. `val x: Int = ("a" + "b")`).
+        if (isSemantic && c == '(') {
+            val close = findMatchingParenOnLine(line, col)
+            if (close > col) return close + 1
+        }
+
+        // Member navigation `.member` or `?.member` (highlight the whole access, not only `.`).
+        if (c == '.' && (col + 1 >= line.length || line[col + 1] != '.')) {
+            val memberEnd = scanFollowingIdentifierEnd(line, col + 1)
+            if (memberEnd > col + 1) return memberEnd
+        }
+        if (c == '?' && col + 1 < line.length && line[col + 1] == '.') {
+            val memberEnd = scanFollowingIdentifierEnd(line, col + 2)
+            return if (memberEnd > col + 2) memberEnd else col + 2
+        }
+
+        // Multi-character Kotlin operators (`===`, `!==`, `..<`, `==`, `!=`, `<=`, `>=`, `&&`, `||`, `+=`, `?:`, `!!`, `->`, `::`, `..`, ...).
+        for (op in MULTI_CHAR_OPERATORS) {
+            if (line.startsWith(op, col)) return col + op.length
+        }
+
+        return (col + 1).coerceAtMost(line.length)
+    }
+
+    private fun scanNumberEnd(line: String, start: Int): Int {
+        var i = start
+        if (line[i] == '0' && i + 1 < line.length && (line[i + 1] == 'x' || line[i + 1] == 'X' || line[i + 1] == 'b' || line[i + 1] == 'B')) {
+            i += 2
+            while (i < line.length && (line[i].isDigit() || line[i] in 'a'..'f' || line[i] in 'A'..'F' || line[i] == '_')) i++
+        } else {
+            while (i < line.length && (line[i].isDigit() || line[i] == '_')) i++
+            if (i + 1 < line.length && line[i] == '.' && line[i + 1].isDigit()) {
+                i++
+                while (i < line.length && (line[i].isDigit() || line[i] == '_')) i++
+            }
+            if (i < line.length && (line[i] == 'e' || line[i] == 'E')) {
+                var j = i + 1
+                if (j < line.length && (line[j] == '+' || line[j] == '-')) j++
+                if (j < line.length && line[j].isDigit()) {
+                    i = j
+                    while (i < line.length && (line[i].isDigit() || line[i] == '_')) i++
+                }
+            }
+        }
+        while (i < line.length && line[i] in charArrayOf('u', 'U', 'l', 'L', 'f', 'F')) i++
+        return i
+    }
+
+    private fun scanFollowingIdentifierEnd(line: String, from: Int): Int {
+        var i = from
+        while (i < line.length && (line[i] == ' ' || line[i] == '\t')) i++
+        if (i >= line.length || !(line[i].isLetter() || line[i] == '_')) return from
+        while (i < line.length && isWordChar(line[i])) i++
+        return i
+    }
+
+    private fun findMatchingParenOnLine(line: String, openCol: Int): Int {
+        var depth = 0
+        var inStr = false
+        var inChar = false
+        var i = openCol
+        while (i < line.length) {
+            val ch = line[i]
+            if (inStr) {
+                if (ch == '\\') {
+                    i += 2
+                    continue
+                }
+                if (ch == '"') inStr = false
+                i++
+                continue
+            }
+            if (inChar) {
+                if (ch == '\\') {
+                    i += 2
+                    continue
+                }
+                if (ch == '\'') inChar = false
+                i++
+                continue
+            }
+            when (ch) {
+                '"' -> inStr = true
+                '\'' -> inChar = true
+                '(' -> depth++
+                ')' -> {
+                    depth--
+                    if (depth == 0) return i
+                }
+            }
+            i++
+        }
+        return -1
     }
 
     private fun stripLineComment(line: String): String {
@@ -739,6 +1573,24 @@ class KotlIntelligence(
         }
 
         private const val MAX_OFFERS = 200
+        private const val MAX_DIAGNOSTICS = 20
+        private const val MAX_RECOVERY_PASSES = 24
+        private const val LARGE_TEXT_RECOVERY_THRESHOLD = 50_000
+        private const val LARGE_TEXT_RECOVERY_PASSES = 4
+        private val PLACE_SUFFIX = Regex("""\s+at \[[^\]]*:\d+:\d+]$""")
+        private val CASCADE_NAME_REGEX = Regex(
+            """(?:^|Function or class )`([A-Za-z_][A-Za-z0-9_]*)` is not declared|(?:Super class|Class|Unknown type) `([A-Za-z_][A-Za-z0-9_]*)` not found""",
+        )
+        private val DECL_MODIFIERS = setOf(
+            "private", "protected", "internal", "public", "open", "final", "abstract", "override",
+            "sealed", "data", "enum", "inner", "value", "inline", "infix", "operator", "tailrec",
+            "const", "lateinit", "vararg", "suspend", "companion",
+        )
+        private val MULTI_CHAR_OPERATORS = listOf(
+            "===", "!==", "..<",
+            "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=",
+            "++", "--", "?:", "?.", "!!", "..", "->", "::",
+        )
         private val COMMON_MEMBERS = setOf(
             "size", "length", "isEmpty", "isNotEmpty", "first", "last", "firstOrNull", "lastOrNull",
             "map", "filter", "forEach", "forEachIndexed", "joinToString", "count", "any", "all", "none",

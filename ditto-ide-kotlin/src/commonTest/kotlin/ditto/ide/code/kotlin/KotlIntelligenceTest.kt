@@ -46,6 +46,72 @@ class KotlIntelligenceTest {
     }
 
     @Test
+    fun reportsMultipleSemanticErrorsAcrossTopLevelAndFunctionBody() {
+        val code = """
+            val a = unknownOne + 1
+            val b: Int = "hello"
+            fun helper(n: Int): Int {
+                val x = missingInFun
+                val y = alsoMissingInFun
+                return n + 1
+            }
+            println(unknownTail)
+        """.trimIndent()
+        val errs = intel.diagnose(code)
+        assertEquals(listOf(0, 1, 3, 4, 7), errs.map { it.start.line }, "Expected all five semantic errors: $errs")
+    }
+
+    @Test
+    fun suppressesCascadeForFailedDeclarationWhileStillReportingLaterErrors() {
+        val code = """
+            val broken = unknownInit + 1
+            println(broken)
+            val other = unknownSecond
+        """.trimIndent()
+        val errs = intel.diagnose(code)
+        assertEquals(listOf(0, 2), errs.map { it.start.line }, "Expected cascade on 'broken' to be suppressed: $errs")
+    }
+
+    @Test
+    fun reportsMultipleSyntaxAndSemanticErrorsInOneScript() {
+        val code = """
+            val a = (1 + 2
+            val b = unknownAfterSyntax
+            val c =
+            val d: Int = "wrong"
+        """.trimIndent()
+        val errs = intel.diagnose(code)
+        val lines = errs.map { it.start.line }
+        assertTrue(0 in lines, "Expected syntax error on line 0: $errs")
+        assertTrue(1 in lines, "Expected semantic error on line 1: $errs")
+        assertTrue(3 in lines, "Expected semantic error on line 3: $errs")
+        assertTrue(errs.size >= 3, "Expected at least 3 diagnostics, got: $errs")
+    }
+
+    @Test
+    fun marksFullTokenAndLiteralSpansNotSingleCharacters() {
+        val strCode = """val x: Int = "hello""""
+        val strErr = intel.diagnose(strCode).single()
+        assertEquals("\"hello\"", strCode.substring(strErr.start.column, strErr.end.column), "String literal span: $strErr")
+
+        val floatCode = "val x: Int = 3.14"
+        val floatErr = intel.diagnose(floatCode).single()
+        assertEquals("3.14", floatCode.substring(floatErr.start.column, floatErr.end.column), "Float literal span: $floatErr")
+
+        val charCode = "val x: Int = 'z'"
+        val charErr = intel.diagnose(charCode).single()
+        assertEquals("'z'", charCode.substring(charErr.start.column, charErr.end.column), "Char literal span: $charErr")
+
+        val identCode = "val x = unknownSymbol + 1"
+        val identErr = intel.diagnose(identCode).single()
+        assertEquals("unknownSymbol", identCode.substring(identErr.start.column, identErr.end.column), "Identifier span: $identErr")
+
+        val parenCode = """val x: Int = ("a" + "b")"""
+        val parenErr = intel.diagnose(parenCode).single()
+        assertEquals("(\"a\" + \"b\")", parenCode.substring(parenErr.start.column, parenErr.end.column), "Parenthesized expr span: $parenErr")
+    }
+
+    @Test
     fun topLevelCompletionOffersStdlibAndBufferSymbols() {
         val code = """
             fun greet(name: String): String = "Hi ${'$'}name"
