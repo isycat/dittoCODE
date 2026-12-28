@@ -1059,9 +1059,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
      * Where line [line]'s row [segment] draws its text from: the text's left, less the columns earlier rows hold and
      * the view's scroll across, more the indent a wrapped row keeps.
      */
-    private fun rowShift(rows: Rows, line: Int, segment: Int, laid: LaidLine): Float =
+    private fun rowShift(rows: Rows, line: Int, segment: Int, from: Int, laid: LaidLine): Float =
         if (segment == 0) textLeft - editor.scrollX
-        else textLeft + rows.indent(line) * faces.cell - laid.xStart(rows.segmentStart(line, segment))
+        else textLeft + rows.indent(line) * faces.cell - laid.xStart(from)
 
     fun laid(line: Int): LaidLine {
         val text = editor.buffer.line(line)
@@ -1165,9 +1165,11 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             val last = spans.last()
             return rows.rowOf(row.line) + last.segment to last.x + last.width
         }
-        val segment = rows.segmentOf(place)
+        val breaks = rows.breaks(place.line)
+        val segment = Rows.segmentOf(breaks, place.column)
+        val from = Rows.segmentStart(breaks, segment)
         val laid = laid(place.line)
-        return rows.rowOf(place.line) + segment to rowShift(rows, place.line, segment, laid) + laid.x(place.column)
+        return rows.rowOf(place.line) + segment to rowShift(rows, place.line, segment, from, laid) + laid.x(place.column)
     }
 
     /** Where selecting [line] whole ends: the start of the line after its row, a folded row's last line included. */
@@ -1213,14 +1215,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             }
         }
         // A vision's row, above the line's text, as its first row.
-        val segment = max(0, row - rows.rowOf(line))
+        val breaks = rows.breaks(line)
+        val segment = (row - rows.rowOf(line)).coerceIn(0, breaks.size)
         val laid = laid(line)
         val length = editor.buffer.lineLength(line)
-        val start = rows.segmentStart(line, segment)
-        val end = rows.segmentEnd(line, segment, length)
+        val start = Rows.segmentStart(breaks, segment)
+        val end = Rows.segmentEnd(breaks, segment, length)
         // Past a wrapped row's end, the caret stands before the space it ends with, which shows at the row's end.
         val last = if (end == length) end else max(start, end - 1)
-        return Place(line, laid.column(point.x - rowShift(rows, line, segment, laid)).coerceIn(start, last))
+        return Place(line, laid.column(point.x - rowShift(rows, line, segment, start, laid)).coerceIn(start, last))
     }
 
     /** Scrolls so the primary caret is in sight, a line's margin kept round it; a third of the way down when asked. */
@@ -1900,8 +1903,9 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         val x = editor.rows.xOf(editor.buffer, place)
         // Past a line's end the rectangle reaches as far as the pointer, as IntelliJ's goes into virtual space; not past
         // a wrapped row's break or on a folded row, whose ends are not the line's.
+        val breaks = rows.breaks(place.line)
         val atEnd = place.column == editor.buffer.lineLength(place.line) && folding().foldedOf(place.line) == null &&
-            rows.segmentOf(place) == rows.breaks(place.line).size
+            Rows.segmentOf(breaks, place.column) == breaks.size
         if (!atEnd) return row to x
         val beyond = floor((point.x - caretRect(place).left) / faces.cell + 0.5f).toInt()
         return row to x + max(0, beyond)
@@ -2002,18 +2006,19 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                 }
                 val laid = laid(line)
                 val length = buffer.lineLength(line)
-                val segments = rows.breaks(line).size + 1
+                val breaks = rows.breaks(line)
+                val segments = breaks.size + 1
                 // Only the rows in sight: a long line wrapped stands in tens of thousands.
                 val lineRow = rows.rowOf(line)
                 for (segment in max(0, firstRow - lineRow)..min(segments - 1, lastRow - lineRow)) {
                     val row = lineRow + segment
                     val top = row * lh - scrollY
-                    val from = rows.segmentStart(line, segment)
-                    val to = rows.segmentEnd(line, segment, length)
+                    val from = Rows.segmentStart(breaks, segment)
+                    val to = Rows.segmentEnd(breaks, segment, length)
                     // What of a long line this row shows is shaped before it is placed: a wrapped row its columns, a
                     // line's only row what lies across the view.
                     if (segments > 1) laid.showingColumns(from, to) else laid.showing(gutter - (textLeft - editor.scrollX), size.width - (textLeft - editor.scrollX))
-                    val shift = rowShift(rows, line, segment, laid)
+                    val shift = rowShift(rows, line, segment, from, laid)
                     val lastSegment = segment == segments - 1
                     drawRow(skia, line, segment, lastSegment, laid, top, shift, from, to, selections, caretLines, bracket, marksByLine, found, plain, palette, size.width)
                 }
@@ -2109,14 +2114,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
                         if (folding.folded(line) != null) continue
                         val laid = laid(line)
                         val length = buffer.lineLength(line)
-                        val segments = rows.breaks(line).size + 1
+                        val breaks = rows.breaks(line)
+                        val segments = breaks.size + 1
                         val lineRow = rows.rowOf(line)
                         for (segment in max(0, lFirstRow - lineRow)..min(segments - 1, lLastRow - lineRow)) {
                             val row = lineRow + segment
                             val top = row * lh - scrollY
-                            val from = rows.segmentStart(line, segment)
-                            val to = rows.segmentEnd(line, segment, length)
-                            val shift = rowShift(rows, line, segment, laid)
+                            val from = Rows.segmentStart(breaks, segment)
+                            val to = Rows.segmentEnd(breaks, segment, length)
+                            val shift = rowShift(rows, line, segment, from, laid)
                             drawRow(skia, line, segment, segment == segments - 1, laid, top, shift, from, to, selections, caretLines, bracket, marksByLine, found, plain, palette, size.width, guides = false)
                         }
                     }
