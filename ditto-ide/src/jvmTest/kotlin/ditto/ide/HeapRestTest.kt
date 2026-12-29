@@ -61,11 +61,7 @@ internal object HeapRestProgram {
         HeapRest.start()
         if (System.getProperty("ditto.test.moving") != null) return println(moving())
         // Small objects, as an analysis makes, so regions are left partly in use.
-        val kept = ArrayList<ByteArray>()
-        run {
-            val all = List(6_000_000) { ByteArray(80) }
-            for (i in all.indices step 100) kept += all[i]
-        }
+        val kept = keptOf(6_000_000, 100)
         val filled = Runtime.getRuntime().totalMemory()
         if (Thread.getAllStackTraces().keys.none { it.name == "ditto heap rest" }) return println("not followed")
         // Used for longer than it takes to rest, drawing as an editor does.
@@ -91,13 +87,18 @@ internal object HeapRestProgram {
         println("given back, then left alone")
     }
 
+    /**
+     * Makes [count] small objects and keeps one in every [step]. In a function of its own, whose end lets go of the rest:
+     * one that waits after its loop holds them for as long as it is interpreted, which on a loaded machine is long.
+     */
+    private fun keptOf(count: Int, step: Int): List<ByteArray> {
+        val all = List(count) { ByteArray(80) }
+        return all.indices.step(step).mapTo(ArrayList()) { all[it] }
+    }
+
     /** Loads a model, its parts scattered among the load's garbage, then draws it moving, and says what became of the heap. */
     private fun moving(): String {
-        val kept = ArrayList<ByteArray>()
-        run {
-            val all = List(3_000_000) { ByteArray(80) }
-            for (i in all.indices step 5) kept += all[i]
-        }
+        val kept = keptOf(3_000_000, 5)
         val memory = ManagementFactory.getMemoryMXBean()
         fun held() = memory.heapMemoryUsage.used shr 20
         val loaded = held()
