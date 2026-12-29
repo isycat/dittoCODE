@@ -22,6 +22,9 @@ interface BuildLibraries {
     /** The files [library]'s declarations are read from; empty where they can't be had. */
     fun files(library: String): List<String>
 
+    /** The files of [library] in that exact version without listing all [versions], or null to fall back to [versions]. */
+    fun exactFiles(library: String): List<String>? = null
+
     /** Told that the files of all of [libraries] are read next: what has to fetch them can do so at once. */
     fun ready(libraries: List<String>) {}
 
@@ -66,12 +69,17 @@ internal class ResolvedLibraries(named: Collection<String>, libraries: BuildLibr
         private set
 
     init {
+        val versionsByModule = HashMap<String, List<String>>()
         val waiting = ArrayDeque(named.map { it to false })
         while (waiting.isNotEmpty()) {
             val (library, other) = waiting.removeFirst()
             val module = library.substringBeforeLast(':')
             val asked = library.substringAfterLast(':')
-            val version = if (library == BuildLibraries.UNNAMED) null else BuildLibraries.nearest(libraries.versions(module), asked)
+            val version = when {
+                library == BuildLibraries.UNNAMED -> null
+                asked.isNotEmpty() && libraries.exactFiles(library) != null -> asked
+                else -> BuildLibraries.nearest(versionsByModule.getOrPut(module) { libraries.versions(module) }, asked)
+            }
             if (version == null) {
                 isWhole = false
                 continue
@@ -125,6 +133,35 @@ internal class LaterClasspath(private val before: List<String>, private val name
     }
 }
 
+/**
+ * Memoizes [delegate]'s [versions], [uses] and [files] lookups across all source sets of one [GradleText] model,
+ * avoiding repeated filesystem scans and POM reads when dozens of source sets share transitive dependencies.
+ */
+internal class CachedBuildLibraries(private val delegate: BuildLibraries) : BuildLibraries {
+    private val versionsCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+    private val usesCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+    private val filesCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    override fun versions(module: String): List<String> = versionsCache.computeIfAbsent(module, delegate::versions)
+
+    override fun uses(library: String): List<String> = usesCache.computeIfAbsent(library, delegate::uses)
+
+    override fun files(library: String): List<String> = filesCache.computeIfAbsent(library, delegate::files)
+
+    override fun exactFiles(library: String): List<String>? {
+        filesCache[library]?.let { return it.takeIf { it.isNotEmpty() } }
+        val found = delegate.exactFiles(library) ?: return null
+        filesCache.putIfAbsent(library, found)
+        return found
+    }
+
+    override fun ready(libraries: List<String>) {
+        // A provider that fetches files lazily in ready() may now return non-empty results for previously empty entries.
+        for (library in libraries) if (filesCache[library]?.isEmpty() == true) filesCache.remove(library)
+        delegate.ready(libraries)
+    }
+}
+
 /** The libraries Gradle's builds fetched to this computer before, for code of Java's platform: what a build names it mostly has here. */
 internal object FetchedLibraries : BuildLibraries {
     private val directory: Path by lazy {
@@ -134,14 +171,27 @@ internal object FetchedLibraries : BuildLibraries {
     /** The names a module's library for Java is published under, by the target it was compiled as. */
     private val VARIANTS = listOf("", "-jvm", "-desktop")
 
-    override fun versions(module: String): List<String> =
-        if (!KotlinColouring.platform.jvm) emptyList() else VARIANTS.flatMap { variant -> directoriesOf(directory.resolve(module.replace(':', '/') + variant)).map { it.name } }
-            .distinct().filter { files("$module:$it").isNotEmpty() }
+    override fun versions(module: String): List<String> {
+        if (!KotlinColouring.platform.jvm) return emptyList()
+        val group = module.substringBefore(':')
+        val name = module.substringAfter(':')
+        val found = LinkedHashSet<String>()
+        for (variant in VARIANTS) {
+            for (dir in directoriesOf(directory.resolve("$group/$name$variant"))) {
+                val version = dir.name
+                if (version !in found && heldIn(dir, "$name$variant-$version.jar") != null) found += version
+            }
+        }
+        return found.toList()
+    }
 
     override fun files(library: String): List<String> {
         val (group, name, version) = library.split(':')
         return VARIANTS.firstNotNullOfOrNull { variant -> held("$group/$name$variant/$version", "$name$variant-$version.jar") }?.let { listOf(it.toString()) }.orEmpty()
     }
+
+    override fun exactFiles(library: String): List<String>? =
+        if (!KotlinColouring.platform.jvm) null else files(library).takeIf { it.isNotEmpty() }
 
     override fun uses(library: String): List<String> {
         val (group, name, version) = library.split(':')
@@ -150,19 +200,28 @@ internal object FetchedLibraries : BuildLibraries {
         val pom = VARIANTS.reversed().firstNotNullOfOrNull { variant -> held("$group/$name$variant/$version", "$name$variant-$version.pom") } ?: return framework
         val text = runCatching { pom.readText() }.getOrDefault("").substringAfterLast("</dependencyManagement>")
         return framework + DEPENDENCY.findAll(text).mapNotNull { found ->
-            fun of(tag: String) = Regex("<$tag>([^<$]*)</$tag>").find(found.value)?.groupValues?.get(1)?.trim()
-            if (of("scope").let { it != null && it != "compile" }) return@mapNotNull null
-            val used = of("artifactId") ?: return@mapNotNull null
-            "${of("groupId") ?: return@mapNotNull null}:${VARIANTS.firstOrNull { it.isNotEmpty() && used.endsWith(it) }?.let(used::removeSuffix) ?: used}:${of("version").orEmpty().trim('[', ']')}"
+            val block = found.value
+            val scope = SCOPE.find(block)?.groupValues?.get(1)?.trim()
+            if (scope != null && scope != "compile") return@mapNotNull null
+            val used = ARTIFACT_ID.find(block)?.groupValues?.get(1)?.trim() ?: return@mapNotNull null
+            val groupId = GROUP_ID.find(block)?.groupValues?.get(1)?.trim() ?: return@mapNotNull null
+            val ver = VERSION.find(block)?.groupValues?.get(1)?.trim().orEmpty().trim('[', ']')
+            "$groupId:${VARIANTS.firstOrNull { it.isNotEmpty() && used.endsWith(it) }?.let(used::removeSuffix) ?: used}:$ver"
         }.toList()
     }
 
     /** The file called [name] of the module kept in [at], each of whose files lies in a directory named by its hash. */
-    private fun held(at: String, name: String): Path? = directoriesOf(directory.resolve(at)).map { it.resolve(name) }.firstOrNull { it.exists() }
+    private fun held(at: String, name: String): Path? = heldIn(directory.resolve(at), name)
+
+    private fun heldIn(at: Path, name: String): Path? = directoriesOf(at).map { it.resolve(name) }.firstOrNull { it.exists() }
 
     private fun directoriesOf(at: Path): List<Path> =
         if (!at.isDirectory()) emptyList() else runCatching { Files.list(at).use { list -> list.filter { it.isDirectory() }.toList() } }.getOrDefault(emptyList())
 
     private const val KOTLIN_TEST = "org.jetbrains.kotlin:kotlin-test"
     private val DEPENDENCY = Regex("<dependency>.*?</dependency>", RegexOption.DOT_MATCHES_ALL)
+    private val SCOPE = Regex("<scope>([^<$]*)</scope>")
+    private val ARTIFACT_ID = Regex("<artifactId>([^<$]*)</artifactId>")
+    private val GROUP_ID = Regex("<groupId>([^<$]*)</groupId>")
+    private val VERSION = Regex("<version>([^<$]*)</version>")
 }

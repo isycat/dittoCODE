@@ -246,6 +246,79 @@ class GradleTextTest {
     }
 
     @Test
+    fun libraryLookupsAreCachedAcrossTransitiveEdgesAndSourceSets() {
+        write("settings.gradle.kts", "include(\":a\", \":b\")\n")
+        write("a/build.gradle.kts", "plugins { kotlin(\"jvm\") }\ndependencies { implementation(\"org.a:x:1.0\")\n implementation(\"org.a:y:1.0\") }\n")
+        write("b/build.gradle.kts", "plugins { kotlin(\"jvm\") }\ndependencies { implementation(\"org.a:x:1.0\")\n implementation(\"org.a:z:1.0\") }\n")
+        code("a/src/main", "b/src/main")
+        var versionCalls = 0
+        var usesCalls = 0
+        var filesCalls = 0
+        val counting = object : BuildLibraries {
+            private val graph = mapOf(
+                "org.a:x:1.0" to listOf("org.a:shared:1.0"),
+                "org.a:y:1.0" to listOf("org.a:shared:1.0"),
+                "org.a:z:1.0" to listOf("org.a:shared:1.0"),
+                "org.a:shared:1.0" to emptyList(),
+            )
+            override fun versions(module: String): List<String> {
+                versionCalls++
+                return graph.keys.filter { it.substringBeforeLast(':') == module }.map { it.substringAfterLast(':') }
+            }
+            override fun uses(library: String): List<String> {
+                usesCalls++
+                return graph.getValue(library)
+            }
+            override fun files(library: String): List<String> {
+                filesCalls++
+                return listOf("/libraries/$library")
+            }
+        }
+        with(counting) {
+            val sets = sets()
+            sets.getValue(":a:main").classpath.size
+            sets.getValue(":b:main").classpath.size
+            // 4 unique modules (x, y, z, shared) across both source sets and 3 transitive edges to shared.
+            assertEquals(4, versionCalls, "each module's versions should be looked up once across all source sets")
+            assertEquals(4, usesCalls, "each library's POM uses should be read once across all source sets")
+            assertEquals(4, filesCalls, "each library's files should be resolved once across all source sets")
+        }
+    }
+
+    @Test
+    fun exactVersionFastPathSkipsScanningAllVersionsAndReusesFiles() {
+        write("settings.gradle.kts", "include(\":a\")\n")
+        write("a/build.gradle.kts", "plugins { kotlin(\"jvm\") }\ndependencies { implementation(\"org.a:exact:1.0\")\n implementation(\"org.a:missing:2.0\") }\n")
+        code("a/src/main")
+        var versionCalls = 0
+        var exactCalls = 0
+        var filesCalls = 0
+        val exact = object : BuildLibraries {
+            override fun versions(module: String): List<String> {
+                versionCalls++
+                return if (module == "org.a:missing") listOf("1.9") else listOf("1.0")
+            }
+            override fun uses(library: String) = emptyList<String>()
+            override fun files(library: String): List<String> {
+                filesCalls++
+                return listOf("/libraries/$library")
+            }
+            override fun exactFiles(library: String): List<String>? {
+                exactCalls++
+                return if (library == "org.a:exact:1.0") listOf("/libraries/$library") else null
+            }
+        }
+        with(exact) {
+            val classpath = sets().getValue(":a:main").classpath.toList()
+            assertTrue(classpath.contains("/libraries/org.a:exact:1.0"))
+            assertTrue(classpath.contains("/libraries/org.a:missing:1.9"))
+            assertEquals(1, versionCalls, "only missing version should fall back to scanning all versions")
+            assertEquals(2, exactCalls)
+            assertEquals(1, filesCalls, "exact match should reuse files cached by exactFiles without calling files() again")
+        }
+    }
+
+    @Test
     fun whatAScriptLeavesOpenIsNotTakenForAll() {
         write("settings.gradle.kts", "include(\":threads\", \":net\", \":plugin\", \":plain\", \":bare\")\n")
         val middle = { kind: String -> "kotlin {\n jvm()\n wasmJs()\n linuxX64()\n compilerOptions { optIn.addAll(\"a.First\", \"a.Second\") }\n sourceSets {\n val threads$kind by creating { dependsOn(common$kind.get()) }\n jvm$kind { dependsOn(threads$kind) }\n native$kind { dependsOn(threads$kind) }\n" }
