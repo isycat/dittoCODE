@@ -597,7 +597,8 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
     /**
      * Puts [text] in place of the whole text, changing only what differs, as an undo step named [title]: a change made
      * to the text from outside it, as a dial beside the code sets a value in it. Such steps of the same [what], made
-     * within one gesture of [undo] (a drag of the dial), fold into one. The carets move with the change.
+     * within one gesture of [undo] (a drag of the dial), fold into one; a gesture that leaves the text as it was (a drag
+     * given up with Escape) leaves no step. The carets move with the change.
      */
     fun setText(text: String, title: String, what: Any) {
         if (readOnly) return
@@ -609,9 +610,11 @@ class CodeEditor(val buffer: TextBuffer, language: Language, val readOnly: Boole
         val most = minOf(old.length, text.length) - prefix
         while (suffix < most && old[old.length - 1 - suffix] == text[text.length - 1 - suffix]) suffix++
         val before = selections
-        val change = buffer.replace(buffer.placeOf(prefix), buffer.placeOf(old.length - suffix), text.substring(prefix, text.length - suffix))
+        val put = text.substring(prefix, text.length - suffix)
+        val net = NetChange(prefix, old.substring(prefix, old.length - suffix), put)
+        val change = buffer.replace(buffer.placeOf(prefix), buffer.placeOf(old.length - suffix), put)
         select(before.map { Selection(change.map(it.anchor), change.map(it.caret)) }, primaryIndex, keepRun = true)
-        undo.record(TextEdit(this, EditKind.OTHER, listOf(change), before, selections, title, what))
+        undo.record(TextEdit(this, EditKind.OTHER, listOf(change), before, selections, title, what, net))
         onChange?.invoke()
     }
 
@@ -710,10 +713,14 @@ private class TextEdit(
     private val title: String? = null,
     /** What a step made from outside the text changed, which only a step changing the same carries on. */
     private val what: Any? = null,
+    /** What such a step changed all told, to tell a drag taken back; null for a step made in the text. */
+    private var net: NetChange? = null,
 ) : Edit {
     private val changes = ArrayList(changes)
 
     override val name: String get() = title ?: kind.title.loc
+
+    override val changesNothing: Boolean get() = net?.let { it.was == it.now } == true
 
     override fun apply() = editor.restore(changes, after)
 
@@ -735,6 +742,24 @@ private class TextEdit(
         val later = next as TextEdit
         changes += later.changes
         after = later.after
+        // [next] is made already, so the editor's text is as it left it.
+        net = net?.let { first -> later.net?.let { first.then(it, editor.text) } }
         return true
+    }
+}
+
+/** A change of the whole text as one stretch of it: [was], which began [start] characters in, is now [now]. */
+private class NetChange(val start: Int, val was: String, val now: String) {
+    /** This change and then [next], made to the text this one left, as one; [text] is the text after both. */
+    fun then(next: NetChange, text: String): NetChange {
+        val from = minOf(start, next.start)
+        // How much of the end neither touched, counted in the text between the two and in the one after both.
+        val between = text.length - next.now.length + next.was.length
+        val end = minOf(between - start - now.length, text.length - next.start - next.now.length)
+        val joined = text.substring(from, text.length - end)
+        // Taken back, the later change first, to the stretch as it was before either.
+        val halfway = joined.replaceRange(next.start - from, next.start - from + next.now.length, next.was)
+        val before = halfway.replaceRange(start - from, start - from + now.length, was)
+        return NetChange(from, before, joined)
     }
 }
