@@ -36,7 +36,7 @@ allprojects {
                 if (konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MINGW_X64) {
                     freeCompilerArgs += "-Xoverride-clang-options=-cc1,-emit-llvm-bc,-disable-llvm-passes,-x,ir,-femulated-tls,-ffunction-sections,-fdata-sections,-triple,x86_64-pc-windows-gnu,-O0"
                     freeCompilerArgs += "-Xllvm-lto-passes=internalize<preserve-gv=Kotlin_mm_safePointFunctionPrologue>,globaldce,strip"
-                    linkerOpts("-Wl,-Xlink=/opt:lldltopartitions=4,-Xlink=/opt:lldlto=0,-Xlink=/opt:lldltocgo=0,-mllvm,-emulated-tls")
+                    linkerOpts("-Wl,-Xlink=/opt:lldltopartitions=8,-Xlink=/opt:lldlto=0,-Xlink=/opt:lldltocgo=0,-mllvm,-emulated-tls")
                 }
             }
         }
@@ -87,13 +87,18 @@ allprojects {
             val apart = (part == "jvm" && of(own) && testOrLink) ||
                 (part == "native" && (
                     project.path in nativeSkipProjects ||
+                        name == "rustAnalyzer" ||
                         (name in jvmTestRunTasks && path != ":ditto-ide-program:jvmTest") ||
                         (name in jvmTestBuildTasks && project.path !in nativeKeepJvmTestBuild)
                     ))
             // The browser's tests, and the bundles only they run, have a job of their own (wasmJsBrowserTest): a compiler,
             // Chrome and the JVM's tests at once are more than a machine's 16 GB, as is the page's program linked and
             // optimised beside them (:ditto-ide-program:webApp) and its wasm32 Rust library (:ditto-ide-native:pageLibrary).
-            val ofBrowser = part != null && (name == "pageLibrary" || (name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || name.contains("Executable") || part == "native")))
+            val ofBrowser = part != null && (
+                name == "pageLibrary" ||
+                    (name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || name.contains("Executable") || part == "native")) ||
+                    (part == "native" && (name.startsWith("kotlinWasm") || name == "wasmRootPackageJson"))
+                )
             if (ofOther || apart || ofBrowser) onlyIf("another job checks this") { false }
         }
     }
