@@ -110,7 +110,7 @@ class InterfaceInlineTest {
         val libraries = System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(Path::of)
             .filter { jar -> jar.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) || jar.fileName.toString().matches(Regex("""runtime-desktop-.*\.jar""")) }.map { it.toFile() }
         // The component's own file is read as the call is put back, so the analysis lasts until that is done.
-        return KotlinAnalysis(libraries).use { analysis ->
+        return SharedTestAnalysis.use(libraries) { analysis ->
             fun analysed(text: String) = analysis.analyse(KotlinAnalysis.Source("Hud.kt", text), listOf(KotlinAnalysis.Source("Parts.kt", parts))) ?: error("no tree")
             val before = analysed(hud)
             assertNull(InterfaceExtract.broken(before, before))

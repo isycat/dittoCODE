@@ -9,7 +9,7 @@ class TypeHintsTest {
         .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }.map { it.toFile() }
 
     /** [text] with each type hint written in after its name. */
-    private fun hinted(text: String): String = KotlinAnalysis(libraries()).use { analysis ->
+    private fun hinted(text: String): String = SharedTestAnalysis.use(libraries()) { analysis ->
         val resolved = analysis.analyse(KotlinAnalysis.Source("Types.kt", text), emptyList()) ?: error("no tree")
         val out = StringBuilder(text)
         for (hint in KotlinParameterHints.types(resolved).sortedByDescending { it.offset }) out.insert(hint.offset, "‹${hint.text}›")

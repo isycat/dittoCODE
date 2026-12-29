@@ -45,7 +45,7 @@ class UnusedImportsTest {
     private fun unused(text: String, features: Set<LanguageFeature> = emptySet()): List<String> {
         val libraries = System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(Path::of)
             .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }.map { it.toFile() }
-        return KotlinAnalysis(libraries, features).use { analysis ->
+        return SharedTestAnalysis.use(libraries, features) { analysis ->
             val sources = listOf(KotlinAnalysis.Source("Library.kt", library), KotlinAnalysis.Source("Other.kt", other))
             analysis.analyse(KotlinAnalysis.Source("Run.kt", text), sources)!!.unusedImports.map { it.importPath.toString() }
         }

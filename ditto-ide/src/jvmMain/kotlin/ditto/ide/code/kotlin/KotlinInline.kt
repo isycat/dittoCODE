@@ -260,9 +260,18 @@ object KotlinInline {
         var texts = first.texts ?: return first
         var written = if (converted == null) first.written
         else first.written.indices.map { i -> converted[i].map { moved(it, first.changes!![i]) } + first.written[i] }
+        var cachedTexts: List<String>? = null
+        var cachedResolved: List<KotlinAnalysis.Resolved>? = null
+        fun current(): List<KotlinAnalysis.Resolved>? {
+            if (cachedTexts == texts) return cachedResolved
+            val built = reanalyse(texts) ?: return null
+            cachedTexts = texts.toList()
+            cachedResolved = built
+            return built
+        }
         // Each pass inlines one call, as each changes the code the others are in; a lambda's calls are as many as the code has.
         while (true) {
-            val again = reanalyse(texts) ?: break
+            val again = current() ?: break
             val next = calledLambdaIn(again, written) ?: break
             val made = Inliner(again, next, Options()).run()
             texts = made.texts ?: break
@@ -271,7 +280,7 @@ object KotlinInline {
         // Each type argument list the code has that a call infers the same without (`RemoveExplicitTypeArgumentsIntention`), left out.
         val kept = HashSet<Pair<Int, Int>>()
         while (true) {
-            val again = reanalyse(texts) ?: break
+            val again = current() ?: break
             val (i, list) = typeArgumentsIn(again, written, kept) ?: break
             val call = list.parent as KtCallExpression
             val before = typeArgumentsOf(again[i], call)
@@ -287,17 +296,19 @@ object KotlinInline {
             kept.clear()
             kept += shifted
             texts = without
+            cachedTexts = without.toList()
+            cachedResolved = after
         }
         // Each lambda the code gives a call as its last argument, after the parentheses (`moveLambdaOutsideParentheses`).
         while (true) {
-            val again = reanalyse(texts) ?: break
+            val again = current() ?: break
             val (i, edit) = lambdaToMove(again, written) ?: break
             val change = KotlinChange(listOf(edit))
             texts = texts.toMutableList().also { it[i] = KotlinChanges.apply(it[i], change) }
             written = written.indices.map { f -> if (f == i) written[f].map { moved(it, change) } else written[f] }
         }
-        // Each `this@label.` the code was given that the call names the same without, left out.
-        reanalyse(texts)?.let { again ->
+        // Each `this.` / `this@label.` the code was given that the call names the same without, left out.
+        current()?.let { again ->
             val candidates = labelledReceivers(again, written)
             if (candidates.all { it.isEmpty() }) return@let
             val all = candidates.map { list -> if (list.isEmpty()) null else KotlinChange(list.map { it.edit }) }
@@ -306,8 +317,12 @@ object KotlinInline {
             val kept = keptOut(after, candidates, all).map { list -> if (list.isEmpty()) null else KotlinChange(list.map { it.edit }) }
             texts = texts.mapIndexed { i, t -> kept[i]?.let { KotlinChanges.apply(t, it) } ?: t }
             written = written.indices.map { f -> written[f].map { moved(it, kept[f]) } }
+            if (texts == without) {
+                cachedTexts = without.toList()
+                cachedResolved = after
+            }
         }
-        reanalyse(texts)?.let { again ->
+        if (texts.any { '@' in it }) current()?.let { again ->
             val labels = redundantLabels(again, written)
             texts = texts.mapIndexed { i, t -> labels[i]?.let { KotlinChanges.apply(t, it) } ?: t }
             written = written.indices.map { f -> written[f].map { moved(it, labels[f]) } }

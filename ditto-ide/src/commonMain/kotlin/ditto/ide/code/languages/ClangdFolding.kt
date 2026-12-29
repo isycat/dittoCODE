@@ -19,48 +19,51 @@ object ClangdFolding {
         val end: Int get() = start + length
     }
 
+    private class Lexed(val tokens: List<Token>, val lineStarts: IntArray, val lineCount: Int)
+
     fun lineFolds(text: String): IntArray = lineFolds(text, lineFoldingOnly = true)
 
     fun lineFolds(text: String, lineFoldingOnly: Boolean): IntArray {
         val last = if (lineFoldingOnly) 1 else 0
-        val tokens = lex(text)
+        val lexed = lex(text)
+        val tokens = lexed.tokens
+        val lineStarts = lexed.lineStarts
+        val lineCount = lexed.lineCount
         val tree = Parser(tokens, text).parse()
         Chooser(tokens, text).walk(tree)
-        val out = ArrayList<Int>()
-        val lineStarts = IntArray(text.count { it == '\n' } + 1).also { starts ->
-            var at = 1
-            for (i in text.indices) if (text[i] == '\n') starts[at++] = i + 1
-        }
+        var out = IntArray(64)
+        var outSize = 0
         fun lineOf(offset: Int): Int {
             var lo = 0
-            var hi = lineStarts.size - 1
+            var hi = lineCount - 1
             while (lo < hi) {
-                val mid = (lo + hi + 1) / 2
+                val mid = (lo + hi + 1) ushr 1
                 if (lineStarts[mid] <= offset) lo = mid else hi = mid - 1
             }
             return lo
         }
         fun add(start: Int, end: Int) {
             if (start >= end) return
-            out += start
-            out += end
+            if (outSize + 2 > out.size) out = out.copyOf(out.size * 2)
+            out[outSize++] = start
+            out[outSize++] = end
         }
         // Preprocessor directives: each branch of a conditional to the next directive of it.
         for ((begin, end) in pairDirectiveRanges(tree, tokens)) {
             val b = tokens[begin]
             val e = tokens[end]
             if (e.kind == Kind.EOF || b.line >= e.line) continue
-            add(lineOf(b.end), lineOf(e.start) - last)
+            add(lineOf(b.end), e.line - last)
         }
         // The code the chosen branches leave, its brackets paired.
-        val parseable = ArrayList<Token>().also { strip(tree, tokens, it) }
+        val parseable = ArrayList<Token>(tokens.size).also { strip(tree, tokens, it) }
         val pairs = pairBrackets(parseable)
         for (i in parseable.indices) {
             val paired = pairs[i]
             if (paired < 0) continue
             val open = parseable[i]
             val close = parseable[paired]
-            if (open.line < close.line) add(lineOf(1 + open.start), lineOf(close.start) - last)
+            if (open.line < close.line) add(open.line, close.line - last)
         }
         // Runs of comments.
         var t = 0
@@ -72,7 +75,7 @@ object ClangdFolding {
             val first = parseable[t]
             val start = lineOf(2 + first.start)
             var end = lineOf(first.end)
-            while (t < parseable.size && parseable[t].kind == Kind.COMMENT && lineOf(parseable[t].start) <= end + 1) {
+            while (t < parseable.size && parseable[t].kind == Kind.COMMENT && parseable[t].line <= end + 1) {
                 end = lineOf(parseable[t].end)
                 t++
             }
@@ -80,21 +83,43 @@ object ClangdFolding {
             add(start, if (block(first, text)) end - last else end)
         }
         // `#pragma region` to its `#pragma endregion`.
-        for ((begin, end) in pragmaRegions(tree, tokens, text)) add(lineOf(tokens[begin].end), lineOf(tokens[end].start) - last)
-        return out.toIntArray()
+        for ((begin, end) in pragmaRegions(tree, tokens, text)) add(lineOf(tokens[begin].end), tokens[end].line - last)
+        return out.copyOf(outSize)
     }
 
     private fun block(token: Token, text: String) = token.length >= 2 && text.startsWith("/*", token.start)
 
     // The lexer: clang's in raw mode, keeping comments, as far as folding sees its tokens.
 
-    private fun lex(text: String): List<Token> {
-        val out = ArrayList<Token>()
+    private fun isIdentStart(c: Char): Boolean =
+        c in 'a'..'z' || c in 'A'..'Z' || c == '_' || c == '$' || c.code >= 0x80
+
+    private fun isIdentPart(c: Char): Boolean =
+        c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '$' || c.code >= 0x80
+
+    private fun isAsciiDigit(c: Char): Boolean = c in '0'..'9'
+
+    private fun lex(text: String): Lexed {
         val n = text.length
+        val out = ArrayList<Token>(n / 6 + 8)
+        var lineStarts = IntArray(n / 32 + 8)
+        var lineCount = 1
         var i = 0
         var line = 0
         var atLineStart = true
-        var lastStart = 0
+        var lastScanned = 0
+        fun recordLines(until: Int) {
+            var k = lastScanned
+            while (k < until) {
+                if (text[k] == '\n') {
+                    line++
+                    if (lineCount == lineStarts.size) lineStarts = lineStarts.copyOf(lineStarts.size * 2)
+                    lineStarts[lineCount++] = k + 1
+                }
+                k++
+            }
+            lastScanned = until
+        }
         fun splice(at: Int): Int {
             // A backslash, any spaces or tabs, and a line break: nothing at all, as clang reads a line splice.
             if (at >= n || text[at] != '\\') return 0
@@ -108,9 +133,8 @@ object ClangdFolding {
             }
         }
         fun emit(kind: Kind, start: Int, end: Int) {
-            for (k in lastStart until start) if (text[k] == '\n') line++
+            recordLines(start)
             out += Token(kind, start, end - start, line, atLineStart, out.size)
-            lastStart = start
             atLineStart = false
         }
         while (i < n) {
@@ -118,14 +142,17 @@ object ClangdFolding {
             when {
                 c == '\n' -> { atLineStart = true; i++ }
                 c == ' ' || c == '\t' || c == '\r' || c == '\u000B' || c == '\u000C' -> i++
-                splice(i) > 0 -> i += splice(i)
+                c == '\\' && splice(i) > 0 -> i += splice(i)
                 c == '/' && i + 1 < n && text[i + 1] == '/' -> {
                     val start = i
                     i += 2
                     while (i < n) {
-                        val s = splice(i)
-                        if (s > 0) { i += s; continue }
-                        if (text[i] == '\n' || (text[i] == '\r' && i + 1 < n && text[i + 1] == '\n')) break
+                        val d = text[i]
+                        if (d == '\\') {
+                            val s = splice(i)
+                            if (s > 0) { i += s; continue }
+                        }
+                        if (d == '\n' || (d == '\r' && i + 1 < n && text[i + 1] == '\n')) break
                         i++
                     }
                     emit(Kind.COMMENT, start, i)
@@ -136,27 +163,30 @@ object ClangdFolding {
                     i = if (close < 0) n else close + 2
                     emit(Kind.COMMENT, start, i)
                 }
-                c.isLetter() || c == '_' || c == '$' || c.code >= 0x80 -> {
+                isIdentStart(c) -> {
                     val start = i
-                    while (i < n && (text[i].isLetterOrDigit() || text[i] == '_' || text[i] == '$' || text[i].code >= 0x80)) i++
+                    i++
+                    while (i < n && isIdentPart(text[i])) i++
                     // The word made only where a literal follows it, as one of its prefixes (`u8"…"`).
-                    if (i < n && (text[i] == '"' || text[i] == '\'') && text.substring(start, i) in PREFIXES) {
+                    if (i < n && (text[i] == '"' || text[i] == '\'') && i - start <= 3 && text.substring(start, i) in PREFIXES) {
                         i = literal(text, start, i)
                         emit(Kind.OTHER, start, i)
                     } else {
                         emit(Kind.IDENTIFIER, start, i)
                     }
                 }
-                c.isDigit() || (c == '.' && i + 1 < n && text[i + 1].isDigit()) -> {
+                isAsciiDigit(c) || (c == '.' && i + 1 < n && isAsciiDigit(text[i + 1])) -> {
                     val start = i
                     i++
                     while (i < n) {
                         val d = text[i]
-                        if (d.isLetterOrDigit() || d == '_' || d == '.') {
+                        if (d in 'a'..'z' || d in 'A'..'Z' || d in '0'..'9' || d == '_' || d == '.') {
                             i++
-                        } else if ((d == '+' || d == '-') && text[i - 1] in "eEpP") {
+                        } else if ((d == '+' || d == '-') && (text[i - 1] == 'e' || text[i - 1] == 'E' || text[i - 1] == 'p' || text[i - 1] == 'P')) {
                             i++
-                        } else if (d == '\'' && i + 1 < n && (text[i + 1].isLetterOrDigit() || text[i + 1] == '_')) {
+                        } else if (d == '\'' && i + 1 < n && (text[i + 1] in 'a'..'z' || text[i + 1] in 'A'..'Z' || text[i + 1] in '0'..'9' || text[i + 1] == '_')) {
+                            i++
+                        } else if (d.code >= 0x80 && d.isLetterOrDigit()) {
                             i++
                         } else {
                             break
@@ -189,9 +219,9 @@ object ClangdFolding {
                 else -> { emit(Kind.OTHER, i, i + 1); i++ }
             }
         }
-        for (k in lastStart until n) if (text[k] == '\n') line++
+        recordLines(n)
         out += Token(Kind.EOF, n, 0, line, true, out.size)
-        return out
+        return Lexed(out, lineStarts, lineCount)
     }
 
     /** The prefixes a string or character literal may carry. */
@@ -409,24 +439,27 @@ object ClangdFolding {
     /** Each bracket's partner among [tokens], by index, or -1: paired as a stack would pair them, a stray closer emptying it. */
     private fun pairBrackets(tokens: List<Token>): IntArray {
         val pairs = IntArray(tokens.size) { -1 }
-        val stack = ArrayList<Int>()
+        var stack = IntArray(64)
+        var top = 0
         fun kindOf(t: Token): Int = when (t.kind) {
             Kind.L_PAREN, Kind.R_PAREN -> 0
             Kind.L_BRACE, Kind.R_BRACE -> 1
             Kind.L_SQUARE, Kind.R_SQUARE -> 2
             else -> -1
         }
-        for ((i, t) in tokens.withIndex()) {
+        for (i in tokens.indices) {
+            val t = tokens[i]
             val kind = kindOf(t)
             if (kind < 0) continue
             if (t.kind == Kind.L_PAREN || t.kind == Kind.L_BRACE || t.kind == Kind.L_SQUARE) {
-                stack += i
-            } else if (stack.isNotEmpty() && kindOf(tokens[stack.last()]) == kind) {
-                val open = stack.removeAt(stack.lastIndex)
+                if (top == stack.size) stack = stack.copyOf(stack.size * 2)
+                stack[top++] = i
+            } else if (top > 0 && kindOf(tokens[stack[top - 1]]) == kind) {
+                val open = stack[--top]
                 pairs[open] = i
                 pairs[i] = open
             } else {
-                stack.clear()
+                top = 0
             }
         }
         return pairs

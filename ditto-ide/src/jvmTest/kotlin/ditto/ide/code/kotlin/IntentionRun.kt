@@ -13,18 +13,22 @@ import kotlin.test.assertTrue
 internal object IntentionRun {
     private val WANTED = Regex("""kotlin-stdlib-\d.*\.jar""")
 
-    private fun libraries() = System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(Path::of)
-        .filter { jar -> jar.fileName.toString().matches(WANTED) }.map { it.toFile() }
+    private val stdlib: List<java.io.File> by lazy {
+        System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(Path::of)
+            .filter { jar -> jar.fileName.toString().matches(WANTED) }.map { it.toFile() }
+    }
 
-    /** The errors the analysis finds in [text]. */
-    fun errors(text: String): List<String> = KotlinAnalysis(libraries()).use { analysis ->
+    private fun errorsIn(analysis: KotlinAnalysis, text: String): List<String> {
         val resolved = analysis.analyse(KotlinAnalysis.Source("Run.kt", text), emptyList()) ?: error("no tree")
-        resolved.file.collectDescendantsOfType<PsiErrorElement>().map { it.errorDescription } +
+        return resolved.file.collectDescendantsOfType<PsiErrorElement>().map { it.errorDescription } +
             resolved.diagnostics.filter { it.severity == org.jetbrains.kotlin.diagnostics.Severity.ERROR }.map { it.message }
     }
 
+    /** The errors the analysis finds in [text]. */
+    fun errors(text: String): List<String> = SharedTestAnalysis.use(stdlib) { errorsIn(it, text) }
+
     /** The actions offered with the caret at the `§` of [marked], by name; asked [times] over, all the answers' in turn. */
-    fun offered(marked: String, times: Int = 1): List<String> = KotlinAnalysis(libraries()).use { analysis ->
+    fun offered(marked: String, times: Int = 1): List<String> = SharedTestAnalysis.use(stdlib) { analysis ->
         val caret = marked.indexOf('§')
         val text = marked.removeRange(caret, caret + 1)
         val resolved = analysis.analyse(KotlinAnalysis.Source("Run.kt", text), emptyList()) ?: error("no tree")
@@ -32,17 +36,15 @@ internal object IntentionRun {
     }
 
     /** What [action] makes of [marked] (the caret at its `§`), after the analysis has found it error-free. */
-    fun apply(marked: String, action: String): String {
+    fun apply(marked: String, action: String): String = SharedTestAnalysis.use(stdlib) { analysis ->
         val caret = marked.indexOf('§')
         val text = marked.removeRange(caret, caret + 1)
-        val made = KotlinAnalysis(libraries()).use { analysis ->
-            val resolved = analysis.analyse(KotlinAnalysis.Source("Run.kt", text), emptyList()) ?: error("no tree")
-            val listed = KotlinIntentions.at(resolved, caret)
-            val taken = listed.firstOrNull { it.text == action } ?: error("'$action' is not offered; ${listed.map { it.text }}")
-            KotlinChanges.apply(text, taken.change())
-        }
-        assertEquals(emptyList(), errors(made), "the result has errors:\n$made")
-        return made
+        val resolved = analysis.analyse(KotlinAnalysis.Source("Run.kt", text), emptyList()) ?: error("no tree")
+        val listed = KotlinIntentions.at(resolved, caret)
+        val taken = listed.firstOrNull { it.text == action } ?: error("'$action' is not offered; ${listed.map { it.text }}")
+        val made = KotlinChanges.apply(text, taken.change())
+        assertEquals(emptyList(), errorsIn(analysis, made), "the result has errors:\n$made")
+        made
     }
 
     /** [apply] and the result's text compared with [expected]. */

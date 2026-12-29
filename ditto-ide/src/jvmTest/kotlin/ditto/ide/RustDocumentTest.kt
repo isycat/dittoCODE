@@ -19,48 +19,81 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** A Rust file open in its panel: rust-analyzer's problems on it, gone as they are fixed, and completion putting a call in. */
+@org.junit.jupiter.api.TestInstance(org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS)
 class RustDocumentTest {
+    private val defaultMain = "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    let wrong: i32 = \"text\";\n}\n"
+    private lateinit var sharedDir: Path
     private lateinit var dir: Path
     private lateinit var documents: CodeDocuments
 
     /** What the editor told its log. */
     private val told = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    private fun newDocuments(root: Path): CodeDocuments = CodeDocuments(object : CodeHost {
+        override val root: FilePath get() = root.filePath
+        override val sourceDirectory: FilePath? get() = null
+        override val log: CodeLog = object : CodeLog {
+            override fun info(message: String) { told += message }
+            override fun warning(message: String) = Unit
+            override fun error(message: String, failure: Throwable?) = Unit
+        }
+        override fun show(document: CodeDocument) = Unit
+        override val projectFind: ProjectFindState = ProjectFindState({ root.filePath }, { emptyMap() }, { null })
+    })
+
+    private fun newWorkspace(prefix: String = "rust-document"): Path = Files.createTempDirectory(prefix).also { root ->
+        Files.writeString(root.resolve("Cargo.toml"), "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+        Files.createDirectories(root.resolve("src"))
+        Files.writeString(root.resolve("src/main.rs"), defaultMain)
+    }
+
+    /** Runs [body] with a fresh Cargo workspace and rust-analyzer of its own, closed when done. */
+    private fun <T> withIsolatedWorkspace(body: (Path, CodeDocuments) -> T): T {
+        val isolated = newWorkspace("rust-document-iso")
+        val docs = newDocuments(isolated)
+        return try {
+            body(isolated, docs)
+        } finally {
+            docs.close()
+            RustAnalyzer.runningIn(isolated.filePath).forEach { it.close() }
+            isolated.toFile().deleteRecursively()
+        }
+    }
+
+    @org.junit.jupiter.api.BeforeAll
+    fun startSharedWorkspace() {
+        Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
+        sharedDir = newWorkspace("rust-document-shared")
+    }
+
     @BeforeEach
     fun fixture() {
-        Assumptions.assumeTrue(RustAnalyzer.command(java.nio.file.Path.of(".").filePath) != null, "a rust-analyzer: the one dittoCODE ships (the build gives it), else the toolchain's")
-        dir = Files.createTempDirectory("rust-document")
-        Files.writeString(dir.resolve("Cargo.toml"), "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
-        Files.createDirectories(dir.resolve("src"))
-        Files.writeString(dir.resolve("src/main.rs"), "fn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    let wrong: i32 = \"text\";\n}\n")
-        documents = CodeDocuments(object : CodeHost {
-            override val root: FilePath get() = dir.filePath
-            override val sourceDirectory: FilePath? get() = null
-            override val log: CodeLog = object : CodeLog {
-                override fun info(message: String) { told += message }
-                override fun warning(message: String) = Unit
-                override fun error(message: String, failure: Throwable?) = Unit
-            }
-            override fun show(document: CodeDocument) = Unit
-            override val projectFind: ProjectFindState = ProjectFindState({ dir.filePath }, { emptyMap() }, { null })
-        })
+        told.clear()
+        dir = sharedDir
+        Files.writeString(dir.resolve("src/main.rs"), defaultMain)
+        documents = newDocuments(dir)
     }
 
     @AfterEach
     fun cleanUp() {
         if (!::documents.isInitialized) return
         documents.close()
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    fun closeSharedWorkspace() {
+        if (!::sharedDir.isInitialized) return
         RustAnalyzer.closeAll()
-        dir.toFile().deleteRecursively()
+        sharedDir.toFile().deleteRecursively()
     }
 
     @Test
-    fun problemsShowAndGoAsTheyAreFixed() {
-        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+    fun problemsShowAndGoAsTheyAreFixed() = withIsolatedWorkspace { isoDir, isoDocs ->
+        val document = assertNotNull(isoDocs.openFile(isoDir.resolve("src/main.rs").filePath))
         val file = document.file.path
         // What passed between rust-analyzer and the editor, said where a wait fails.
         val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
-        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(isoDocs, document) }.use { scene ->
             // Frames drawn only as answers come from rust-analyzer: nothing is looked at again and again.
             scene.renderAsWorkComes("rust-analyzer's problems", said = notes) { document.hasErrors }
             // The wrong value made right and saved: rust-analyzer's own problem goes with the change, `cargo check`'s as it
@@ -98,8 +131,8 @@ class RustDocumentTest {
 
     /** As a dot typed right after the program starts, while rust-analyzer still reads the workspace and answers nothing. */
     @Test
-    fun completionAskedWhileTheWorkspaceLoadsOpensOnceItHas() = runBlocking {
-        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+    fun completionAskedWhileTheWorkspaceLoadsOpensOnceItHas() = withIsolatedWorkspace { isoDir, isoDocs -> runBlocking {
+        val document = assertNotNull(isoDocs.openFile(isoDir.resolve("src/main.rs").filePath))
         val file = document.file.path
         val server = assertNotNull(RustAnalyzer.start(file.filePath))
         assertTrue(server.started())
@@ -113,7 +146,7 @@ class RustDocumentTest {
         val open = assertNotNull(completion.open, "offers for the string\n${server.notes()}")
         assertTrue(open.offers.any { it.label.startsWith("len") }, open.offers.joinToString { it.label })
         server.closed(file.filePath)
-    }
+    } }
 
     @Test
     fun completionOfAnItemNotImportedAddsItsUseLine() = runBlocking {
@@ -138,33 +171,33 @@ class RustDocumentTest {
     }
 
     @Test
-    fun findUsagesListsTheUsesInEveryFileAndOpensTheChosenOne() {
-        Files.writeString(dir.resolve("src/main.rs"), "mod other;\n\nfn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    let two = add_one(1);\n}\n")
-        Files.writeString(dir.resolve("src/other.rs"), "pub fn three() -> i32 {\n    crate::add_one(2)\n}\n")
-        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+    fun findUsagesListsTheUsesInEveryFileAndOpensTheChosenOne() = withIsolatedWorkspace { isoDir, isoDocs ->
+        Files.writeString(isoDir.resolve("src/main.rs"), "mod other;\n\nfn add_one(x: i32) -> i32 {\n    x + 1\n}\n\nfn main() {\n    let two = add_one(1);\n}\n")
+        Files.writeString(isoDir.resolve("src/other.rs"), "pub fn three() -> i32 {\n    crate::add_one(2)\n}\n")
+        val document = assertNotNull(isoDocs.openFile(isoDir.resolve("src/main.rs").filePath))
         val file = document.file.path
         val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
-        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(isoDocs, document) }.use { scene ->
             scene.renderAsWorkComes("rust-analyzer loaded", said = notes) { RustAnalyzer.running(file.filePath)?.loaded?.value == true }
             // Alt+F7 on the declaration's name.
             ditto.ide.code.onUi { assertNotNull(document.commands.findUsages)(Place(2, 4)) }
-            scene.renderAsWorkComes("the usages listed", said = notes) { documents.usages.visible }
-            val hits = documents.usages.hits
-            assertEquals("add_one", documents.usages.name)
+            scene.renderAsWorkComes("the usages listed", said = notes) { isoDocs.usages.visible }
+            val hits = isoDocs.usages.hits
+            assertEquals("add_one", isoDocs.usages.name)
             assertEquals(listOf("main.rs" to 7, "other.rs" to 1), hits.map { it.file.path.fileName.toString() to it.line }.sortedBy { it.first }, hits.toString())
             val other = hits.first { it.file.path.fileName.toString() == "other.rs" }
-            ditto.ide.code.onUi { documents.usages.go(other) }
-            scene.renderAsWorkComes("the chosen use opened") { documents.documents.any { it.file.path.fileName.toString() == "other.rs" } }
-            val opened = documents.documents.first { it.file.path.fileName.toString() == "other.rs" }.editor
+            ditto.ide.code.onUi { isoDocs.usages.go(other) }
+            scene.renderAsWorkComes("the chosen use opened") { isoDocs.documents.any { it.file.path.fileName.toString() == "other.rs" } }
+            val opened = isoDocs.documents.first { it.file.path.fileName.toString() == "other.rs" }.editor
             assertEquals(Place(1, 11) to Place(1, 18), opened.primary.let { it.anchor to it.caret }, "its name selected")
         }
     }
 
     // Shift+F6 at [at] in [document], [newName] typed over the name at every use here, then Enter; done once [done].
-    private fun renameInPlace(document: CodeDocument, at: Place, newName: String, done: () -> Boolean) {
+    private fun renameInPlace(document: CodeDocument, at: Place, newName: String, docs: CodeDocuments = documents, done: () -> Boolean) {
         val file = document.file.path
         val notes = { RustAnalyzer.running(file.filePath)?.notes() ?: "no rust-analyzer runs for ${file.fileName}" }
-        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(docs, document) }.use { scene ->
             // Loading gives the scene no work of its own to wake it: waited for as it comes.
             runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(file.filePath)).loaded.first { it } } }
             ditto.ide.code.onUi { document.editor.selectOne(at) }
@@ -182,20 +215,20 @@ class RustDocumentTest {
     }
 
     @Test
-    fun renameInPlaceRenamesAStructInEveryFileAsOneStep() {
-        Files.writeString(dir.resolve("src/main.rs"), "mod other;\n\npub struct Point {\n    pub x: i32,\n}\n\nfn main() {\n    let p: Point = Point { x: 1 };\n    other::show(&p);\n}\n")
-        Files.writeString(dir.resolve("src/other.rs"), "use crate::Point;\n\npub fn show(p: &Point) -> i32 {\n    p.x\n}\n")
-        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+    fun renameInPlaceRenamesAStructInEveryFileAsOneStep() = withIsolatedWorkspace { isoDir, isoDocs ->
+        Files.writeString(isoDir.resolve("src/main.rs"), "mod other;\n\npub struct Point {\n    pub x: i32,\n}\n\nfn main() {\n    let p: Point = Point { x: 1 };\n    other::show(&p);\n}\n")
+        Files.writeString(isoDir.resolve("src/other.rs"), "use crate::Point;\n\npub fn show(p: &Point) -> i32 {\n    p.x\n}\n")
+        val document = assertNotNull(isoDocs.openFile(isoDir.resolve("src/main.rs").filePath))
         val editor = document.editor
-        renameInPlace(document, Place(2, 12), "Spot") { Files.readString(dir.resolve("src/other.rs")).contains("Spot") }
+        renameInPlace(document, Place(2, 12), "Spot", isoDocs) { Files.readString(isoDir.resolve("src/other.rs")).contains("Spot") }
         assertEquals("pub struct Spot {", editor.buffer.line(2))
         assertEquals("    let p: Spot = Spot { x: 1 };", editor.buffer.line(7))
-        assertEquals("use crate::Spot;\n\npub fn show(p: &Spot) -> i32 {\n    p.x\n}\n", Files.readString(dir.resolve("src/other.rs")))
+        assertEquals("use crate::Spot;\n\npub fn show(p: &Spot) -> i32 {\n    p.x\n}\n", Files.readString(isoDir.resolve("src/other.rs")))
         // One step, here and in the file on disk: undone from here, both are as they were.
         ditto.ide.code.onUi { editor.undo.undo() }
         assertEquals("pub struct Point {", editor.buffer.line(2))
         assertEquals("    let p: Point = Point { x: 1 };", editor.buffer.line(7))
-        assertTrue(Files.readString(dir.resolve("src/other.rs")).startsWith("use crate::Point;"))
+        assertTrue(Files.readString(isoDir.resolve("src/other.rs")).startsWith("use crate::Point;"))
     }
 
     @Test
@@ -211,20 +244,20 @@ class RustDocumentTest {
     }
 
     @Test
-    fun renameInPlaceOfAModuleRenamesItsFile() {
-        Files.writeString(dir.resolve("src/main.rs"), "mod other;\n\nfn main() {\n    other::show();\n}\n")
-        Files.writeString(dir.resolve("src/other.rs"), "pub fn show() {}\n")
-        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
+    fun renameInPlaceOfAModuleRenamesItsFile() = withIsolatedWorkspace { isoDir, isoDocs ->
+        Files.writeString(isoDir.resolve("src/main.rs"), "mod other;\n\nfn main() {\n    other::show();\n}\n")
+        Files.writeString(isoDir.resolve("src/other.rs"), "pub fn show() {}\n")
+        val document = assertNotNull(isoDocs.openFile(isoDir.resolve("src/main.rs").filePath))
         val editor = document.editor
-        renameInPlace(document, Place(0, 5), "shown") { Files.exists(dir.resolve("src/shown.rs")) }
+        renameInPlace(document, Place(0, 5), "shown", isoDocs) { Files.exists(isoDir.resolve("src/shown.rs")) }
         assertEquals("mod shown;", editor.buffer.line(0))
         assertEquals("    shown::show();", editor.buffer.line(3))
-        assertTrue(!Files.exists(dir.resolve("src/other.rs")))
-        assertEquals("pub fn show() {}\n", Files.readString(dir.resolve("src/shown.rs")))
+        assertTrue(!Files.exists(isoDir.resolve("src/other.rs")))
+        assertEquals("pub fn show() {}\n", Files.readString(isoDir.resolve("src/shown.rs")))
         // Undone, the file has its old name again.
         ditto.ide.code.onUi { editor.undo.undo() }
         assertEquals("mod other;", editor.buffer.line(0))
-        assertTrue(Files.exists(dir.resolve("src/other.rs")) && !Files.exists(dir.resolve("src/shown.rs")))
+        assertTrue(Files.exists(isoDir.resolve("src/other.rs")) && !Files.exists(isoDir.resolve("src/shown.rs")))
     }
 
     @Test
@@ -408,12 +441,12 @@ class RustDocumentTest {
     }
 
     @Test
-    fun goToSymbolListsAFunctionOfAnotherFileByAPartialNameAndEnterOpensIt() {
-        Files.writeString(dir.resolve("src/main.rs"), "mod shapes;\n\nfn main() {\n    let _ = shapes::square_area(2);\n}\n")
-        Files.writeString(dir.resolve("src/shapes.rs"), "pub struct Square;\n\npub fn square_area(side: u32) -> u32 {\n    side * side\n}\n")
-        val document = assertNotNull(documents.openFile(dir.resolve("src/main.rs").filePath))
-        val symbols = assertNotNull(documents.symbols)
-        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(documents, document) }.use { scene ->
+    fun goToSymbolListsAFunctionOfAnotherFileByAPartialNameAndEnterOpensIt() = withIsolatedWorkspace { isoDir, isoDocs ->
+        Files.writeString(isoDir.resolve("src/main.rs"), "mod shapes;\n\nfn main() {\n    let _ = shapes::square_area(2);\n}\n")
+        Files.writeString(isoDir.resolve("src/shapes.rs"), "pub struct Square;\n\npub fn square_area(side: u32) -> u32 {\n    side * side\n}\n")
+        val document = assertNotNull(isoDocs.openFile(isoDir.resolve("src/main.rs").filePath))
+        val symbols = assertNotNull(isoDocs.symbols)
+        CodeScene(document.editor, width = 900, height = 400) { CodeDocumentPanel(isoDocs, document) }.use { scene ->
             runBlocking { kotlinx.coroutines.withTimeout(120_000) { assertNotNull(RustAnalyzer.start(document.file)).loaded.first { it } } }
             ditto.ide.code.onUi { assertNotNull(document.commands.goToSymbol)() }
             scene.renderUntil("opened") { symbols.visible }
@@ -423,7 +456,7 @@ class RustDocumentTest {
             assertEquals("shapes.rs", symbols.found.first().symbol.file.name)
             scene.save(scene.render(), java.nio.file.Path.of("build/go-to-symbol/rust.png"))
             scene.key(java.awt.event.KeyEvent.VK_ENTER)
-            scene.renderUntil("shapes.rs opened at the name") { documents.documents.any { it.file.name == "shapes.rs" && it.editor.primary.caret == Place(2, 7) } }
+            scene.renderUntil("shapes.rs opened at the name") { isoDocs.documents.any { it.file.name == "shapes.rs" && it.editor.primary.caret == Place(2, 7) } }
         }
     }
 
@@ -495,11 +528,11 @@ class RustDocumentTest {
     }
 
     @Test
-    fun aServerThatCannotStartIsNotStartedAgainAtOnce() = runBlocking {
-        val first = assertNotNull(RustAnalyzer.start(dir.resolve("src/main.rs").filePath))
+    fun aServerThatCannotStartIsNotStartedAgainAtOnce() = withIsolatedWorkspace { isoDir, _ -> runBlocking {
+        val first = assertNotNull(RustAnalyzer.start(isoDir.resolve("src/main.rs").filePath))
         first.close()
         // Stopped, it is still the one asked for within the retry time, and nothing runs for hover or completion.
-        assertTrue(RustAnalyzer.start(dir.resolve("src/main.rs").filePath) === first)
-        assertEquals(null, RustAnalyzer.running(dir.resolve("src/main.rs").filePath))
-    }
+        assertTrue(RustAnalyzer.start(isoDir.resolve("src/main.rs").filePath) === first)
+        assertEquals(null, RustAnalyzer.running(isoDir.resolve("src/main.rs").filePath))
+    } }
 }

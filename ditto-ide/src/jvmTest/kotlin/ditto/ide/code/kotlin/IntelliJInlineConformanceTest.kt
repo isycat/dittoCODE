@@ -45,20 +45,24 @@ class IntelliJInlineConformanceTest {
         val groups = cases.groupBy { features(sources.getValue(it)) to ConformanceJava.of(it).takeIf { java -> java.isNotEmpty() } }
         for ((key, group) in groups.entries.sortedBy { it.key.first.size + (if (it.key.second != null) 100 else 0) }) {
             val (features, java) = key
-            KotlinAnalysis(ConformanceJava.classpath(java != null), features, javaSources = ConformanceJava.root(java.orEmpty())).use { analysis -> for (case in group) {
-                val name = corpus.relativize(case).invariantSeparatorsPathString
-                val source = sources.getValue(case)
-                // IntelliJ's test skips a case whose last line says `// IGNORE_K2`.
-                if (source.trimEnd().lines().last().startsWith("// IGNORE_K2")) continue
-                if (only != null && !only.containsMatchIn(name)) continue
-                run++
-                val outcome = runCatching { outcome(analysis, case, source) }.getOrElse { "threw ${it.stackTraceToString().lines().take(14).joinToString("\n    ")}" }
-                if (outcome == null) same++ else {
-                    differ += name
-                    full.append("$name: $outcome\n")
-                    if (name !in known) report.append("$name: $outcome\n")
+            fun runGroup(analysis: KotlinAnalysis) {
+                for (case in group) {
+                    val name = corpus.relativize(case).invariantSeparatorsPathString
+                    val source = sources.getValue(case)
+                    // IntelliJ's test skips a case whose last line says `// IGNORE_K2`.
+                    if (source.trimEnd().lines().last().startsWith("// IGNORE_K2")) continue
+                    if (only != null && !only.containsMatchIn(name)) continue
+                    run++
+                    val outcome = runCatching { outcome(analysis, case, source) }.getOrElse { "threw ${it.stackTraceToString().lines().take(14).joinToString("\n    ")}" }
+                    if (outcome == null) same++ else {
+                        differ += name
+                        full.append("$name: $outcome\n")
+                        if (name !in known) report.append("$name: $outcome\n")
+                    }
                 }
-            } }
+            }
+            if (java == null) SharedTestAnalysis.use(ConformanceJava.classpath(false), features, ::runGroup)
+            else KotlinAnalysis(ConformanceJava.classpath(true), features, javaSources = ConformanceJava.root(java)).use(::runGroup)
         }
         val unexpected = differ - known
         val fixed = known - differ.toSet()

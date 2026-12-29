@@ -261,9 +261,24 @@ class HighlighterTest {
         // Each character's key is the lexer's with every mark over it stacked, in the order given.
         val keyAt = IntArray(length) { -1 }
         for (i in merged.indices step 3) for (c in merged[i] until merged[i + 1]) keyAt[c] = merged[i + 2]
-        for (c in (0 until length).shuffled(random).take(20_000)) {
+        // Bucket marks by start/64 (every mark is <= 41 chars wide) so verifying 20,000 columns checks only overlapping marks.
+        val buckets = Array((length shr 6) + 2) { ArrayList<Int>(2) }
+        for (i in 0 until 3_000) {
+            val s = marks[i * 3]
+            val e = marks[i * 3 + 1]
+            for (b in (s shr 6)..((e - 1) shr 6)) buckets[b].add(i)
+        }
+        val seen = java.util.BitSet(length)
+        var checked = 0
+        val over = ArrayList<HighlightKey>(4)
+        while (checked < 20_000) {
+            val c = random.nextInt(length)
+            if (seen.get(c)) continue
+            seen.set(c)
+            checked++
             val lexed = if (c % 2 == 0) (if (c % 4 == 0) spanA else spanB) else null
-            val over = (0 until 3_000).filter { marks[it * 3] <= c && c < marks[it * 3 + 1] }.map { HighlightKey.byId(marks[it * 3 + 2]) }
+            over.clear()
+            for (i in buckets[c shr 6]) if (marks[i * 3] <= c && c < marks[i * 3 + 1]) over.add(HighlightKey.byId(marks[i * 3 + 2]))
             val expected = when {
                 lexed == null && over.isEmpty() -> -1
                 over.isEmpty() -> lexed!!.id

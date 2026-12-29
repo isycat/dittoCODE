@@ -912,6 +912,11 @@ class KotlinAnalysis(
      */
     private fun buildFir(session: FirSession, files: List<KtFile>, stop: () -> Boolean): List<FirFile> {
         val provider = session.firProvider as FirProviderImpl
+        if (files.size <= 1) {
+            if (files.isEmpty()) return emptyList()
+            if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped")
+            return listOf(PsiRawFirBuilder(session, provider.kotlinScopeProvider).buildFirFile(files[0]).also(provider::recordFile))
+        }
         val ended = java.util.concurrent.atomic.AtomicBoolean()
         val building = files.map { file ->
             java.util.concurrent.CompletableFuture.supplyAsync({
@@ -940,7 +945,7 @@ class KotlinAnalysis(
      */
     private fun resolveDeclarations(session: FirSession, firFiles: List<FirFile>, stop: () -> Boolean = { false }): Pair<ScopeSession, KotlinLazyResolution> {
         val scopeSession = ScopeSession()
-        val phases = FirResolvePhase.entries.filter { !it.noProcessor }
+        val phases = PROCESSABLE_PHASES
         val processors = createAllCompilerResolveProcessors(session, scopeSession)
         check(phases.size == processors.size) { "${processors.size} resolve processors for ${phases.size} phases" }
         fun check() { if (stop()) throw java.util.concurrent.CancellationException("the analysis was stopped") }
@@ -1298,6 +1303,8 @@ class KotlinAnalysis(
 
         /** How many klibs are kept open at most, those last read. */
         private const val KLIBS_OPEN = 64
+
+        private val PROCESSABLE_PHASES = FirResolvePhase.entries.filter { !it.noProcessor }
 
         /** The threads a module's trees are built on ([buildFir]): a core is left for the interface. Ended once idle. */
         private val treeBuilders = Runtime.getRuntime().availableProcessors().let { cores ->

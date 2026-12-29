@@ -39,24 +39,23 @@ class IntelliJIntroduceVariableConformanceTest {
         var same = 0
         var differ = 0
         // Two analyses for every case, with the standard library and without it, as the IDE keeps one for a project.
-        val plain = KotlinAnalysis(emptyList())
-        val withStdlib = KotlinAnalysis(stdlib())
-        try { for (case in cases) {
-            val name = corpus.relativize(case).invariantSeparatorsPathString
-            val source = case.readText().replace("\r\n", "\n")
-            if (source.lines().any { it.startsWith("// IGNORE_K2") }) continue
-            if (name in JDK_NAMES && !jdkSources) continue
-            run++
-            // A case with Java beside it has an analysis of its own, its Java its module's ([ConformanceJava]).
-            val java = ConformanceJava.of(case)
-            val outcome = runCatching {
-                if (java.isEmpty()) outcome(if ("// WITH_STDLIB" in source) withStdlib else plain, case, source)
-                else KotlinAnalysis(if ("// WITH_STDLIB" in source) ConformanceJava.classpath(withJava = true) else emptyList(), javaSources = ConformanceJava.root(java)).use { outcome(it, case, source) }
-            }.getOrElse { "threw ${it.stackTraceToString().lines().take(6).joinToString("\n    ")}" }
-            if (outcome != null) { differ++; report.append("$name: $outcome\n") } else same++
-        } } finally {
-            plain.close()
-            withStdlib.close()
+        SharedTestAnalysis.use(emptyList()) { plain ->
+            SharedTestAnalysis.use(stdlib()) { withStdlib ->
+                for (case in cases) {
+                    val name = corpus.relativize(case).invariantSeparatorsPathString
+                    val source = case.readText().replace("\r\n", "\n")
+                    if (source.lines().any { it.startsWith("// IGNORE_K2") }) continue
+                    if (name in JDK_NAMES && !jdkSources) continue
+                    run++
+                    // A case with Java beside it has an analysis of its own, its Java its module's ([ConformanceJava]).
+                    val java = ConformanceJava.of(case)
+                    val outcome = runCatching {
+                        if (java.isEmpty()) outcome(if ("// WITH_STDLIB" in source) withStdlib else plain, case, source)
+                        else KotlinAnalysis(if ("// WITH_STDLIB" in source) ConformanceJava.classpath(withJava = true) else emptyList(), javaSources = ConformanceJava.root(java)).use { outcome(it, case, source) }
+                    }.getOrElse { "threw ${it.stackTraceToString().lines().take(6).joinToString("\n    ")}" }
+                    if (outcome != null) { differ++; report.append("$name: $outcome\n") } else same++
+                }
+            }
         }
         println("Introduce variable: $same of $run IntelliJ cases the same, $differ differ${if (jdkSources) "" else " (${JDK_NAMES.size} left out: the JDK has no sources, lib/src.zip; run scripts/cloud-native-setup.sh)"}\n$report")
         assertEquals(0, differ, "cases that differ from IntelliJ's:\n$report")

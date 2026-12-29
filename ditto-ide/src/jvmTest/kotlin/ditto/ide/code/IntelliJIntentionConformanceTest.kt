@@ -143,7 +143,7 @@ class IntelliJIntentionConformanceTest {
                 sources += KotlinAnalysis.Source(entry.name, zip.readAllBytes().decodeToString().replace("\r\n", "\n"))
             }
         }
-        KotlinAnalysis(stdlib).use { analysis -> body(analysis.analyse(KotlinAnalysis.Source(path.name, text), sources) ?: error("no tree for ${path.name}")) }
+        ditto.ide.code.kotlin.SharedTestAnalysis.use(stdlib) { analysis -> body(analysis.analyse(KotlinAnalysis.Source(path.name, text), sources) ?: error("no tree for ${path.name}")) }
     }
 
     private companion object {

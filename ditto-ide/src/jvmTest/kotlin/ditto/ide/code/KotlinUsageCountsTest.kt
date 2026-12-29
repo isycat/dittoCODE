@@ -299,7 +299,7 @@ class KotlinUsageCountsTest {
             val file = Files.writeString(directory.resolve("Point.kt"), declared)
             val counted = counted(file, declared, directory).map { it.name to it.count }
             val sources = (mapOf("Point.kt" to declared) + others).map { (name, text) -> ditto.ide.code.kotlin.KotlinAnalysis.Source(name, text) }
-            val all = ditto.ide.code.kotlin.KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
+            val all = ditto.ide.code.kotlin.SharedTestAnalysis.use(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }) { analysis ->
                 ditto.ide.code.kotlin.KotlinUsages.counts(analysis.analyseModule(sources), 0).map { it.name to it.count }
             }
             assertEquals(all, counted, "the counts are those of every body read")
@@ -366,7 +366,7 @@ class KotlinUsageCountsTest {
             val file = Files.writeString(directory.resolve("Dot.kt"), seen)
             val counted = counted(file, seen, directory).map { it.name to it.count }
             val sources = (mapOf("Dot.kt" to seen) + seers).map { (name, text) -> ditto.ide.code.kotlin.KotlinAnalysis.Source(name, text) }
-            val all = ditto.ide.code.kotlin.KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
+            val all = ditto.ide.code.kotlin.SharedTestAnalysis.use(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }) { analysis ->
                 ditto.ide.code.kotlin.KotlinUsages.counts(analysis.analyseModule(sources), 0).map { it.name to it.count }
             }
             assertEquals(all, counted, "the counts are those of every body read")
@@ -470,10 +470,10 @@ class KotlinUsageCountsTest {
             ditto.ide.code.kotlin.KotlinAnalysis.Source("Actual.kt", actualText, jvm),
             ditto.ide.code.kotlin.KotlinAnalysis.Source("JvmTest.kt", testText, jvmTest),
         )
-        ditto.ide.code.kotlin.KotlinAnalysis(
+        ditto.ide.code.kotlin.SharedTestAnalysis.use(
             KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() },
             features = setOf(org.jetbrains.kotlin.config.LanguageFeature.MultiPlatformProjects),
-        ).use { analysis ->
+        ) { analysis ->
             val mentions = ditto.ide.code.kotlin.KotlinUsages.countedMentions(analysis.parse("Common.kt", commonText))
             val module = analysis.analyseMentions(sources, mentions, within = { true })
             val counted = ditto.ide.code.kotlin.KotlinUsages.counts(module, 0)

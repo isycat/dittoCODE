@@ -278,14 +278,14 @@ class AddImportTest {
     private fun libs() = System.getProperty("java.class.path").split(java.io.File.pathSeparator).map(java.nio.file.Path::of)
         .filter { it.fileName.toString().matches(Regex("""kotlin-stdlib-\d.*\.jar""")) }.map { it.toFile() }
 
-    private fun offers(marked: String, others: List<KotlinAnalysis.Source>): Pair<String, List<KotlinIntentions.Action>> = KotlinAnalysis(libs()).use { analysis ->
+    private fun offers(marked: String, others: List<KotlinAnalysis.Source>): Pair<String, List<KotlinIntentions.Action>> = SharedTestAnalysis.use(libs()) { analysis ->
         val caret = marked.indexOf('§')
         val text = marked.removeRange(caret, caret + 1)
         val resolved = analysis.analyse(KotlinAnalysis.Source("Use.kt", text), others) ?: error("no tree")
         text to KotlinIntentions.at(resolved, caret).filter { it.family == "Import" }
     }
 
-    private fun applied(marked: String, others: List<KotlinAnalysis.Source>, pick: String): String = KotlinAnalysis(libs()).use { analysis ->
+    private fun applied(marked: String, others: List<KotlinAnalysis.Source>, pick: String): String = SharedTestAnalysis.use(libs()) { analysis ->
         val caret = marked.indexOf('§')
         val text = marked.removeRange(caret, caret + 1)
         val resolved = analysis.analyse(KotlinAnalysis.Source("Use.kt", text), others) ?: error("no tree")

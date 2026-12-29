@@ -54,19 +54,23 @@ class IntelliJExtractFunctionConformanceTest {
         }
         for ((key, group) in groups.entries.sortedBy { it.key.first.size + (if (it.key.second != null) 100 else 0) }) {
             val (features, java) = key
-            KotlinAnalysis(ConformanceJava.classpath(java != null), features, javaSources = ConformanceJava.root(java.orEmpty())).use { analysis -> for (case in group) {
-                val name = corpus.relativize(case).invariantSeparatorsPathString
-                val source = sources.getValue(case)
-                if (source.lines().any { it.startsWith("// IGNORE_K2") }) continue
-                if (only != null && !only.containsMatchIn(name)) continue
-                run++
-                val outcome = runCatching { outcome(analysis, case, source) }.getOrElse { "threw ${it.stackTraceToString().lines().take(8).joinToString("\n    ")}" }
-                if (outcome == null) same++ else {
-                    differ += name
-                    full.append("$name: $outcome\n")
-                    if (name !in known) report.append("$name: $outcome\n")
+            fun runGroup(analysis: KotlinAnalysis) {
+                for (case in group) {
+                    val name = corpus.relativize(case).invariantSeparatorsPathString
+                    val source = sources.getValue(case)
+                    if (source.lines().any { it.startsWith("// IGNORE_K2") }) continue
+                    if (only != null && !only.containsMatchIn(name)) continue
+                    run++
+                    val outcome = runCatching { outcome(analysis, case, source) }.getOrElse { "threw ${it.stackTraceToString().lines().take(8).joinToString("\n    ")}" }
+                    if (outcome == null) same++ else {
+                        differ += name
+                        full.append("$name: $outcome\n")
+                        if (name !in known) report.append("$name: $outcome\n")
+                    }
                 }
-            } }
+            }
+            if (java == null) SharedTestAnalysis.use(ConformanceJava.classpath(false), features, ::runGroup)
+            else KotlinAnalysis(ConformanceJava.classpath(true), features, javaSources = ConformanceJava.root(java)).use(::runGroup)
         }
         val unexpected = differ - known
         val fixed = known - differ.toSet()
@@ -105,7 +109,7 @@ class IntelliJExtractFunctionConformanceTest {
         }
         val sibling = text.indexOf("// SIBLING:").takeIf { it >= 0 }
         return run {
-            val before = analysis.analyse(KotlinAnalysis.Source(fileName, text), others) ?: return "no tree"
+            val before = analysis.analyse(KotlinAnalysis.Source(fileName, text), others, checks = false) ?: return "no tree"
             // A caret with no selection: what it offers, the first as IntelliJ's test chooses it.
             val range = if (start >= 0) start until end else KotlinExtractFunction.atCaret(before, marked.substring(0, caret).length).first()
             val found = KotlinExtractFunction.find(before, range.first, range.last + 1, sibling)
@@ -126,9 +130,11 @@ class IntelliJExtractFunctionConformanceTest {
             // As IntelliJ's test compares them (`assertEqualsToFile`): blanks at the ends of lines left out.
             if (lines(made) != lines(want)) return "text\n  IntelliJ:\n${want.prependIndent("    ")}\n  dittocode:\n${made.prependIndent("    ")}"
             if (conflicts.isNotEmpty()) return "conflicts IntelliJ has not: ${conflicts.joinToString(" | ")}"
-            // No error the code had not before, unless IntelliJ's result has it too (read only then: the texts are the same).
-            val added = (result?.made?.let(::errors) ?: listOf("no tree")) - errors(before).toSet()
-            if (added.isNotEmpty() && (added - errors(analysis, fileName, want, others).toSet()).isNotEmpty()) return "errors IntelliJ's has not: $added"
+            // No error the code had not before, unless IntelliJ's result has it too (read only when texts differ: identical texts have identical errors).
+            if (made != want) {
+                val added = (result.made?.let(::errors) ?: listOf("no tree")) - errors(analysis, fileName, text, others).toSet()
+                if (added.isNotEmpty() && (added - errors(analysis, fileName, want, others).toSet()).isNotEmpty()) return "errors IntelliJ's has not: $added"
+            }
             null
         }
     }

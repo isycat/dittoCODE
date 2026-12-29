@@ -172,7 +172,7 @@ class KotlinColouringTest {
     @Test
     fun aCallAnAnonymousObjectMakesOnItselfIsColoured() {
         val source = "package game\n\ninterface Walker { fun step() = Unit; fun walk() }\n\nval walker = object : Walker {\n    override fun walk() { step(); rest { step() } }\n    fun rest(then: () -> Unit) = then()\n}\n"
-        KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
+        ditto.ide.code.kotlin.SharedTestAnalysis.use(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }) { analysis ->
             val marks = KotlinColours.marks(analysis.analyse(KotlinAnalysis.Source("Walker.kt", source), emptyList())!!)
             assertTrue(marks.any { source.startsWith("rest {", it.start) }, "the call is coloured")
         }
@@ -217,7 +217,7 @@ class KotlinColouringTest {
         val others = listOf(KotlinAnalysis.Source("Bag.kt", declared), KotlinAnalysis.Source("Other.kt", "package game\n\nval other = listOf(1).size\n"))
         fun target(n: Int) = KotlinAnalysis.Source("Use.kt", "package game\n\nfun use(bag: Bag?): Int = bag?.first ?: bag!!.items.size + $n\n")
         val classpath = KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }
-        val fresh = KotlinAnalysis(classpath).use { analysis -> KotlinColours.marks(analysis.analyse(target(2), others)!!).map { Triple(it.start, it.end, it.key) } }
+        val fresh = ditto.ide.code.kotlin.SharedTestAnalysis.use(classpath) { analysis -> KotlinColours.marks(analysis.analyse(target(2), others)!!).map { Triple(it.start, it.end, it.key) } }
         KotlinAnalysis(classpath).use { analysis ->
             val first = analysis.analyse(target(1), others)!!
             analysis.analyseModule(listOf(target(1)) + others)
@@ -289,7 +289,7 @@ class KotlinColouringTest {
             while (counts == null) counts = KotlinColouring.usageCounts(file, text, sources, emptyMap())
             val kept = KotlinColouring.stored(file, text)!!
             assertTrue(Files.list(sources.resolve(".${toolkit.files.Product.id}/cache/kotlin-marks")).use { files -> files.map { it.fileName.toString() }.sorted().toList() }.let { it.size == 2 && it.last() == "last" }, "beside the project, one file, and which was last")
-            val fresh = KotlinAnalysis(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }).use { analysis ->
+            val fresh = ditto.ide.code.kotlin.SharedTestAnalysis.use(KotlinColouring.classpath().map { it.toAbsolutePath().normalize().toFile() }) { analysis ->
                 val resolved = analysis.analyse(KotlinAnalysis.Source("Use.kt", text), listOf(KotlinAnalysis.Source("Bag.kt", declared)))!!
                 KotlinColours.byLine(text, KotlinColours.marks(resolved, problems = { it.severity != org.jetbrains.kotlin.diagnostics.Severity.ERROR }))
             }

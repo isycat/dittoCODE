@@ -48,6 +48,7 @@ import org.jetbrains.kotlin.kdoc.psi.impl.KDocName
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
@@ -154,6 +155,12 @@ object KotlinOccurrences {
 
         /** Where the package directive and the imports end: names past it are in neither. */
         val headerEnd = maxOf(resolved.file.packageDirective?.textRange?.endOffset ?: 0, resolved.file.importList?.textRange?.endOffset ?: 0)
+
+        /** Inverted indices over [candidates], built lazily on the first lookup so later carets visit only matching uses. */
+        @Volatile
+        var indexed = false
+        val bySymbol = HashMap<FirBasedSymbol<*>, ArrayList<Int>>()
+        val byCallableName = HashMap<Name, ArrayList<Int>>()
     }
 
     // The last few analyses' (an analysis is of one text, which the caret moves over until it changes; one for each
@@ -601,9 +608,99 @@ object KotlinOccurrences {
             return false
         }
 
+        private fun <K> addIndex(map: HashMap<K, ArrayList<Int>>, key: K, index: Int) {
+            val list = map.getOrPut(key) { ArrayList(4) }
+            if (list.isEmpty() || list[list.size - 1] != index) list.add(index)
+        }
+
+        private fun indexSymbol(symbol: FirBasedSymbol<*>?, index: Int) {
+            if (symbol == null) return
+            addIndex(known.bySymbol, symbol, index)
+            if (symbol is FirConstructorSymbol) classOf(symbol)?.let { addIndex(known.bySymbol, it, index) }
+            if (symbol is FirCallableSymbol<*> && (symbol is FirNamedFunctionSymbol || symbol is FirPropertySymbol)) {
+                val unwrapped = own(symbol.unwrapFakeOverrides())
+                if (unwrapped !== symbol) addIndex(known.bySymbol, unwrapped, index)
+                addIndex(known.byCallableName, symbol.name, index)
+                if (unwrapped is FirCallableSymbol<*> && unwrapped.name != symbol.name) addIndex(known.byCallableName, unwrapped.name, index)
+            }
+        }
+
+        /** Builds [Known.bySymbol] and [Known.byCallableName] once for this analysis. */
+        private fun ensureIndex() {
+            if (known.indexed) return
+            synchronized(known) {
+                if (known.indexed) return
+                val candidates = known.candidates
+                for (index in candidates.indices) {
+                    val element = candidates[index]
+                    if (element is KtSimpleNameExpression && element !is KtLabelReferenceExpression && element !is KtOperationReferenceExpression) {
+                        val use = nameUse(index, element) ?: continue
+                        val imported = use.imported
+                        if (imported != null) {
+                            for (s in imported) indexSymbol(s, index)
+                        } else {
+                            indexSymbol(use.referenced, index)
+                            if (use.companion || use.raw is FirConstructorSymbol) indexSymbol(use.raw, index)
+                        }
+                    } else {
+                        when (element) {
+                            is KtNamedDeclaration -> if (element.nameIdentifier != null) for (s in ownSymbols(element)) indexSymbol(s, index)
+                            is KtValueArgumentName -> indexSymbol(namedParameter(element), index)
+                            is KDocName -> for (s in known.links.getOrPut(element) { kdoc.symbols(element) }) indexSymbol(own(s), index)
+                            is KtConstructorDelegationCall -> indexSymbol(resolved.calls[element]?.let(::own), index)
+                            is KtSuperTypeCallEntry -> indexSymbol(resolved.calls[element]?.let(::own), index)
+                            is KtPropertyDelegate -> (element.parent as? KtProperty)?.let(::delegateAccessors)?.forEach { indexSymbol(it, index) }
+                            is KtArrayAccessExpression -> indexSymbol(arrayCall(element)?.let(::own), index)
+                            is KtCallExpression -> if (element in resolved.implicitInvokes) indexSymbol(resolved.calls[element]?.let(::own), index)
+                            is KtLabelReferenceExpression -> {
+                                val symbol = resolved.references[element]?.let(::own)
+                                    ?: (element.parent?.parent as? KtReturnExpression)?.let { returned -> lambdaLabelled(returned, element.getReferencedName()) }
+                                        ?.let { literal -> (literal.parent?.parent?.getParentOfType<KtCallExpression>(false))?.let { resolved.calls[it] }?.let(::own) }
+                                indexSymbol(symbol, index)
+                            }
+                            is KtOperationReferenceExpression -> if (element.operationSignTokenType != KtTokens.EQ) {
+                                val symbol = (resolved.assignmentOperators[element.parent] ?: equalsOf(element) ?: resolved.references[element] ?: resolved.calls[element.parent])?.let(::own)
+                                indexSymbol(symbol, index)
+                            }
+                            else -> {}
+                        }
+                    }
+                }
+                known.indexed = true
+            }
+        }
+
         fun collect() {
+            ensureIndex()
             val candidates = known.candidates
-            for (index in candidates.indices) {
+            var single: ArrayList<Int>? = null
+            var merged: java.util.BitSet? = null
+            fun take(list: ArrayList<Int>?) {
+                if (list == null || list.isEmpty()) return
+                if (merged != null) {
+                    for (i in 0 until list.size) merged!!.set(list[i])
+                } else if (single == null) {
+                    single = list
+                } else if (single !== list) {
+                    val first = single!!
+                    val bits = java.util.BitSet(candidates.size)
+                    for (i in 0 until first.size) bits.set(first[i])
+                    for (i in 0 until list.size) bits.set(list[i])
+                    merged = bits
+                }
+            }
+            for (target in targets) {
+                take(known.bySymbol[target])
+                if (target is FirCallableSymbol<*> && (target is FirNamedFunctionSymbol || target is FirPropertySymbol)) {
+                    val unwrapped = own(target.unwrapFakeOverrides())
+                    if (unwrapped != target) take(known.bySymbol[unwrapped])
+                    if (target.fir.origin == FirDeclarationOrigin.Source) {
+                        take(known.byCallableName[target.name])
+                        if (unwrapped is FirCallableSymbol<*> && unwrapped.name != target.name) take(known.byCallableName[unwrapped.name])
+                    }
+                }
+            }
+            fun runAt(index: Int) {
                 val element = candidates[index]
                 // A simple name (a label's and an operator's are visit's), compared by what it was found to refer to.
                 if (element is KtSimpleNameExpression && element !is KtLabelReferenceExpression && element !is KtOperationReferenceExpression) {
@@ -611,6 +708,17 @@ object KotlinOccurrences {
                 } else {
                     visit(element)
                 }
+            }
+            val bits = merged
+            if (bits != null) {
+                var index = bits.nextSetBit(0)
+                while (index >= 0) {
+                    runAt(index)
+                    index = bits.nextSetBit(index + 1)
+                }
+            } else {
+                val list = single ?: return
+                for (i in 0 until list.size) runAt(list[i])
             }
         }
 
