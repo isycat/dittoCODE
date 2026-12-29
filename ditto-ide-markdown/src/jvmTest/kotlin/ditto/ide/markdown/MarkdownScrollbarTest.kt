@@ -89,4 +89,25 @@ class MarkdownScrollbarTest {
             assertEquals(-1, thumbTop(scene.render()), "no thumb where everything shows")
         }
     }
+
+    @Test
+    fun laneBlocksPrefixSumsAndLineLookupMatchAcrossThousandsOfBlocks() {
+        val spans = IntArray(20_000) { (it % 5) + 1 }
+        val firsts = IntArray(spans.size)
+        var line = 0
+        for (i in spans.indices) {
+            firsts[i] = line
+            line += spans[i] + 1 // blank separator line between blocks
+        }
+        val blocks = LaneBlocks(List(spans.size) { it.toLong() }, spans) { firsts }
+        assertEquals(spans.sum(), blocks.totalLines)
+        assertEquals(0, blocks.linesBefore(0))
+        assertEquals(spans.take(500).sum(), blocks.linesBefore(500))
+        assertEquals(blocks.totalLines, blocks.linesBefore(spans.size))
+        for (i in listOf(0, 1, 500, 10_000, 19_999)) {
+            assertEquals(i, blocks.indexOfLine(firsts[i]), "start of block $i")
+            assertEquals(i, blocks.indexOfLine(blocks.last(i)), "end of block $i")
+        }
+        assertEquals(spans.size, blocks.indexOfLine(blocks.last(spans.size - 1) + 5))
+    }
 }
