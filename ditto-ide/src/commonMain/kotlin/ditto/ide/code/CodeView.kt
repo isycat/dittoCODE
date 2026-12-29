@@ -1004,11 +1004,51 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
     // The rows wrapped lines stand in, kept while the width they wrap at stands.
     private var wrapped: WrapRows? = null
 
-    /** Lets go of the wrapped rows, which follow the text's changes, as the view goes. */
+    /** Lets go of the wrapped rows, which follow the text's changes, and cached Skia objects as the view goes. */
     fun closeRows() {
         longEditing.close()
         wrapped?.close()
         wrapped = null
+        closeSkiaCache()
+    }
+
+    private var skiaCacheDensity = -1f
+    private var dottedEffect: PathEffect? = null
+    private var foldPath: org.jetbrains.skia.Path? = null
+    private var foldBottomPath: org.jetbrains.skia.Path? = null
+    private var unfoldPath: org.jetbrains.skia.Path? = null
+
+    private fun closeSkiaCache() {
+        dottedEffect?.close()
+        dottedEffect = null
+        foldPath?.close()
+        foldPath = null
+        foldBottomPath?.close()
+        foldBottomPath = null
+        unfoldPath?.close()
+        unfoldPath = null
+        skiaCacheDensity = -1f
+    }
+
+    private fun ensureSkiaCache() {
+        if (skiaCacheDensity == density && dottedEffect != null) return
+        closeSkiaCache()
+        skiaCacheDensity = density
+        dottedEffect = PathEffect.makeDash(floatArrayOf(2f * density, 2f * density), 0f)
+        fun chevronPath(points: FloatArray): org.jetbrains.skia.Path {
+            val builder = org.jetbrains.skia.PathBuilder()
+            return try {
+                builder.moveTo(points[0] * density, points[1] * density)
+                builder.lineTo(points[2] * density, points[3] * density)
+                builder.lineTo(points[4] * density, points[5] * density)
+                builder.detach()
+            } finally {
+                builder.close()
+            }
+        }
+        foldPath = chevronPath(FOLD)
+        foldBottomPath = chevronPath(FOLD_BOTTOM)
+        unfoldPath = chevronPath(UNFOLD)
     }
     private var lines: LineRows? = null
 
@@ -2648,16 +2688,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         strokePaint.color = (if (palette.background.luminance() < 0.5f) Color(0xFF6F737A) else Color(0xFF818594)).toArgb()
         strokePaint.strokeWidth = density
         strokePaint.pathEffect = null
+        ensureSkiaCache()
         val drawn = HashSet<Int>()
-        fun chevron(row: Int, points: FloatArray) {
+        fun chevron(row: Int, path: org.jetbrains.skia.Path) {
             if (row !in firstRow..lastRow || !drawn.add(row)) return
             val top = row * lh - scrollY + (lh - size) / 2
-            val builder = org.jetbrains.skia.PathBuilder()
-            builder.moveTo(left + points[0] * density, top + points[1] * density)
-            builder.lineTo(left + points[2] * density, top + points[3] * density)
-            builder.lineTo(left + points[4] * density, top + points[5] * density)
-            builder.detach().let { path -> try { skia.drawPath(path, strokePaint) } finally { path.close() } }
-            builder.close()
+            skia.save()
+            skia.translate(left, top)
+            skia.drawPath(path, strokePaint)
+            skia.restore()
         }
         // Only the folds starting or ending on the lines in sight: a big file holds tens of thousands.
         val firstLine = rows.lineAt(firstRow.coerceIn(0, max(0, rows.total - 1)))
@@ -2666,15 +2705,15 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
         // Where the pointer is over the gutter, the ends of those starting above the view, then each in sight in order.
         if (hover) for (fold in editor.folds.endingOn(firstLine, lastLine)) {
             if (fold.collapsed || fold.start.line >= firstLine || rows.hidden(fold.start.line) || rows.hidden(fold.end.line)) continue
-            chevron(rows.rowOf(fold.end.line), FOLD_BOTTOM)
+            chevron(rows.rowOf(fold.end.line), foldBottomPath!!)
         }
         for (fold in editor.folds.startingOn(firstLine, lastLine)) {
             if (rows.hidden(fold.start.line)) continue
             val start = rows.rowOf(fold.start.line)
-            if (fold.collapsed) chevron(start, UNFOLD)
+            if (fold.collapsed) chevron(start, unfoldPath!!)
             else if (hover) {
-                chevron(start, FOLD)
-                if (!rows.hidden(fold.end.line)) chevron(rows.rowOf(fold.end.line), FOLD_BOTTOM)
+                chevron(start, foldPath!!)
+                if (!rows.hidden(fold.end.line)) chevron(rows.rowOf(fold.end.line), foldBottomPath!!)
             }
         }
     }
@@ -2728,9 +2767,10 @@ internal class CodeViewState(val editor: CodeEditor) : CodeLayoutInfo, KeyView {
             }
             TextEffect.BOX, TextEffect.ROUNDED_BOX -> stroke(skia, colour, x0, top + 0.5f, x1, top + lineHeight - 0.5f, 1f)
             TextEffect.BOLD_DOTTED -> {
+                ensureSkiaCache()
                 strokePaint.color = colour.toArgb()
                 strokePaint.strokeWidth = 2f * density
-                strokePaint.pathEffect = PathEffect.makeDash(floatArrayOf(2f * density, 2f * density), 0f)
+                strokePaint.pathEffect = dottedEffect
                 skia.drawLine(x0, under + density, x1, under + density, strokePaint)
                 strokePaint.pathEffect = null
             }

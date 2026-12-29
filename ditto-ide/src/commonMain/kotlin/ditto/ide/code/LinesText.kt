@@ -69,6 +69,14 @@ class LinesText private constructor(val lines: List<String>, override val length
         return if (found >= 0) found else -found - 2
     }
 
+    /** The line and column of [offset], clamped to the text, matching [TextBuffer.placeOf]. */
+    fun placeOf(offset: Int): Place {
+        if (starts.isEmpty()) return Place.START
+        val at = offset.coerceIn(0, length)
+        val l = lineOf(at).coerceIn(0, starts.lastIndex)
+        return Place(l, at - starts[l])
+    }
+
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
         if (startIndex == endIndex) return ""
         if (startIndex >= start && endIndex <= end) return current.substring(startIndex - start, endIndex - start)

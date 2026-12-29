@@ -65,4 +65,4 @@ internal fun kotlinVisions(editor: CodeEditor, counted: List<KotlinUsageCount>, 
  * text as it stands, unsaved edits included, as the analysis reads them.
  */
 internal suspend fun CodeDocuments.openKotlinTexts(): List<OpenText> =
-    documents.toList().filter { KotlinFollow.readWithModule(it.file) }.map { OpenText(it.file.text, it.editor.text) }
+    documents.toList().distinctBy { it.file }.filter { KotlinFollow.readWithModule(it.file) }.map { OpenText(it.file.text, it.editor.text) }
