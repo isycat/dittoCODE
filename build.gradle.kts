@@ -119,6 +119,15 @@ val programs = setOf("ditto-ide-program", "ditto-ide-program-library", "ditto-id
 abstract class TestRuns : BuildService<BuildServiceParameters.None>
 val testRuns = gradle.sharedServices.registerIfAbsent("testRuns", TestRuns::class) { maxParallelUsages = 2 }
 
+// NativeLinks caps links by Gradle's own heap (maxMemory / 2 GiB -> 1 at -Xmx2560m) for in-process linking. When each
+// link runs in its own process (kotlin.native.disableCompilerDaemon=true), two links fit comfortably in 16 GB under
+// --max-workers=2 and overlap single-threaded IR lowering and codegen across cores (IDE-130).
+if (providers.gradleProperty("kotlin.native.disableCompilerDaemon").orNull == "true") {
+    gradle.sharedServices.registerIfAbsent("kotlinNativeLinks", ditto.gradle.NativeLinks::class) {
+        maxParallelUsages = 2
+    }
+}
+
 subprojects {
     tasks.withType<AbstractTestTask>().configureEach { usesService(testRuns) }
     // The browser's tests, where a module says nothing of its own (its karma.config.d), wait as long as a busy machine takes.

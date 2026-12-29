@@ -49,6 +49,7 @@ jobs:
                   cache-cleanup: always
 
             - name: rust-analyzer and the standard library's sources, which the Rust tests analyse with (runners have rustup)
+              if: inputs.part == 'jvm'
               shell: bash
               run: rustup component add rust-analyzer rust-src
 
