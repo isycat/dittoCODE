@@ -1661,14 +1661,17 @@ internal class LiveState(
     private class Row(val leaf: Leaf, val line: Int, val top: Float, val bottom: Float, val left: Float, val right: Float)
 
     private fun rows(): List<Row> {
+        val root = root ?: return emptyList()
         val out = ArrayList<Row>()
         for (leaf in ordered()) {
             val hits = leaf.hits
+            if (hits.lineCount <= 0) continue
+            val coordinates = leaf.coordinates?.takeIf { it.isAttached } ?: continue
+            val origin = root.localPositionOf(coordinates, Offset.Zero)
+            val left = origin.x
+            val right = left + coordinates.size.width
             for (line in 0 until hits.lineCount) {
-                val topLeft = inView(leaf, Offset(hits.xs[line].toFloat(), hits.tops[line])) ?: break
-                val width = leaf.coordinates?.size?.width ?: 0
-                val left = inView(leaf, Offset(0f, 0f))?.x ?: topLeft.x
-                out += Row(leaf, line, topLeft.y, topLeft.y + hits.bottoms[line] - hits.tops[line], left, left + width)
+                out += Row(leaf, line, origin.y + hits.tops[line], origin.y + hits.bottoms[line], left, right)
             }
         }
         out.sortWith(compareBy<Row> { it.top }.thenBy { it.left })
