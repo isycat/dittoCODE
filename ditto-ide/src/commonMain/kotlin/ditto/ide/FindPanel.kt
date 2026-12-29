@@ -16,6 +16,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -29,6 +31,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -119,10 +122,9 @@ private fun FoundPanel(
         WrongText(count)
         more()
         if (replacement != null) {
-            Field(
+            LiveField(
                 replacement, onReplacement, "Replace".loc,
                 Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(replace).tabsBack { search.requestFocus() }, "Replace".loc, PartIcons.FindReplace,
-                onDraft = { if (it != null) onReplacement(it) }, onEscape = { false },
             )
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
                 Tooltip(replaceTip, keys = listOf("Alt", "R")) { Button("Replace".loc, onReplace, enabled = canReplace) }
@@ -154,6 +156,20 @@ private fun WrongText(count: State<FindCount>) {
 /** [content], the standard's parts, in a box placed by [modifier] in what holds it, which the parts' theme would come between. */
 @Composable
 fun PartsBox(modifier: Modifier, content: @Composable () -> Unit) = Box(modifier) { DittoParts(content) }
+
+/**
+ * A field whose [value] is used as it is typed: Escape puts back what it was as the field was entered or last kept, and
+ * with nothing typed goes on to what it stands in.
+ */
+@Composable
+internal fun LiveField(value: String, onValue: (String) -> Unit, name: String, modifier: Modifier, placeholder: String, icon: ImageVector? = null) {
+    val now = rememberUpdatedState(value)
+    var before by remember { mutableStateOf(value) }
+    Field(
+        value, { before = it; onValue(it) }, name, modifier.onFocusChanged { if (it.hasFocus) before = now.value }, placeholder, icon,
+        onDraft = { onValue(it ?: before) }, onEscape = { false },
+    )
+}
 
 /**
  * Hears keys before what is inside, as [onKey] takes them, but Escape only after it: a field with something typed takes

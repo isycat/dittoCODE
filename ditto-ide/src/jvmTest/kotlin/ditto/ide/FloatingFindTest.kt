@@ -160,6 +160,21 @@ class FloatingFindTest {
             scene.settled().close()
             scene.key(KeyEvent.VK_A, InputEvent.ALT_DOWN_MASK)
             scene.renderUntil("replaced with what was typed there") { "worth" in document.editor.text && "other" !in document.editor.text }
+            // Something typed in the replacement: Escape puts back what was there, and the panel stays.
+            scene.key(KeyEvent.VK_TAB)
+            scene.settled().close()
+            scene.type("more")
+            scene.settled().close()
+            scene.key(KeyEvent.VK_ESCAPE)
+            scene.settled().close()
+            assertTrue(onUi { document.commands.findShown() }, "still open")
+            scene.key(KeyEvent.VK_A, InputEvent.ALT_DOWN_MASK)
+            scene.key(KeyEvent.VK_TAB, InputEvent.SHIFT_DOWN_MASK)
+            scene.settled().close()
+            scene.type("worth")
+            scene.settled().close()
+            scene.key(KeyEvent.VK_A, InputEvent.ALT_DOWN_MASK)
+            scene.renderUntil("replaced by what was kept") { "worth" in document.editor.text && "more" !in document.editor.text }
             // Something typed: Escape takes it back and the panel stays; then it leaves the field, then closes.
             scene.type("x")
             scene.settled().close()

@@ -47,6 +47,21 @@ class ProjectFindTypingTest {
             }
             assertEquals("needle", find.query.text)
             scene.renderUntil("found") { find.result.hits.size == 1 }
+            // Tab to the file mask; Escape puts it back as it was, and only the next closes.
+            scene.key(java.awt.event.KeyEvent.VK_TAB)
+            repeat(3) { scene.render().close() }
+            for (c in "txt") {
+                scene.type(c.toString())
+                repeat(3) { scene.render().close() }
+            }
+            assertEquals("txt", find.mask)
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            repeat(10) { scene.render().close() }
+            assertEquals("", find.mask)
+            assertEquals(true, find.visible)
+            scene.key(java.awt.event.KeyEvent.VK_ESCAPE)
+            repeat(10) { scene.render().close() }
+            assertEquals(false, find.visible)
         }
     }
 }

@@ -1,7 +1,6 @@
 package ditto.ide
 
 import com.isycat.compose.ditto.DittoIcons
-import com.isycat.compose.ditto.Field
 import com.isycat.compose.ditto.PropertyRow
 import toolkit.files.FilePath
 import toolkit.files.shown
@@ -204,10 +203,7 @@ fun ProjectFindContent(state: ProjectFindState, modifier: Modifier = Modifier.fi
             Modifier.focusRequester(search), onTab = { mask.requestFocus() },
         )
         PropertyRow("File mask".loc) {
-            Field(
-                state.mask, { state.mask = it }, "File mask".loc, Modifier.weight(1f).focusRequester(mask).tabsBack { search.requestFocus() }, "*.kt, !*.md",
-                onDraft = { if (it != null) state.mask = it }, onEscape = { false },
-            )
+            LiveField(state.mask, { state.mask = it }, "File mask".loc, Modifier.weight(1f).focusRequester(mask).tabsBack { search.requestFocus() }, "*.kt, !*.md")
         }
     }
 }
