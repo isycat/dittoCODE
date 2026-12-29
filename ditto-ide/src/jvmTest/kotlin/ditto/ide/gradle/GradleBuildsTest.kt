@@ -540,31 +540,53 @@ class GradleBuildsTest {
         assertEquals(setOf("Mood.kt", "Calm.kt", "Loud.kt"), moods.byFile.keys.mapTo(HashSet()) { it.fileName.toString() })
     }
 
-    /** Code is inlined with each project's as Gradle compiles it, not all of them as one module: what is `internal` in one is not seen by another. */
+    /** Code is inlined with each project's as Gradle compiles it, not all of them as one module: what is `internal` in one is not seen by another, and dependent projects and tests update together. */
     private fun inliningKeepsProjectsApart() {
         write("core/src/commonMain/kotlin/demo/more/Twice.kt", "package demo.more\n\nfun twice(n: Int) = n + n\n")
-        write("shared/src/commonMain/kotlin/demo/Twice.kt", "package demo\n\ninternal fun twice(n: Int) = n * 2\n\nfun grown(n: Int) = n + 1\n")
+        val sharedTwiceText = "package demo\n\ninternal fun twice(n: Int) = n * 2\n\nfun grown(n: Int) = n + 1\n"
+        val sharedTwice = write("shared/src/commonMain/kotlin/demo/Twice.kt", sharedTwiceText).toRealPath()
+        val sharedTestText = "package demo\n\nfun checkTwice() = twice(2) + grown(6)\n"
+        write("shared/src/commonTest/kotlin/demo/TwiceTest.kt", sharedTestText)
+        val appUseText = "package demo.app\n\nimport demo.grown\n\nfun appGrown() = grown(5)\n"
+        write("app/src/main/kotlin/demo/app/GrownUse.kt", appUseText)
         val use = "package demo\n\nimport demo.more.*\n\nfun size(): Int {\n    val start = 3\n    return twice(start) + grown(4)\n}\n"
         val file = write("core/src/commonMain/kotlin/demo/Size.kt", use).toRealPath()
-        fun inlined(at: String): Map<String, String> {
-            val made = runBlocking { KotlinColouring.inline(file, use, use.indexOf(at), 0, null, emptyMap()) }
+        fun inlined(from: Path, text: String, at: String, choice: Int = 0): Map<String, String> {
+            val made = runBlocking { KotlinColouring.inline(from, text, text.indexOf(at), choice, null, emptyMap()) }
             assertEquals(listOf(null, null), listOf(made.why, made.conflict))
             return made.files.entries.associate { (path, change) ->
                 val (project, inside) = path.replace('\\', '/').split("/src/").takeLast(2)
-                "${project.substringAfterLast('/')}/$inside" to change.second.sortedByDescending { it.start }.fold(change.first) { text, edit -> text.replaceRange(edit.start, edit.end, edit.text) }
+                "${project.substringAfterLast('/')}/$inside" to change.second.sortedByDescending { it.start }.fold(change.first) { t, edit -> t.replaceRange(edit.start, edit.end, edit.text) }
             }
         }
         val path = "commonMain/kotlin/demo"
-        assertEquals(mapOf("core/$path/Size.kt" to use.replace("    val start = 3\n", "").replace("start", "3")), inlined("start"))
+        assertEquals(mapOf("core/$path/Size.kt" to use.replace("    val start = 3\n", "").replace("start", "3")), inlined(file, use, "start"))
         // The one its own project gives, never the other's of that name.
-        val own = inlined("twice")
+        val own = inlined(file, use, "twice")
         assertEquals(use.replace("twice(start)", "start + start"), own["core/$path/Size.kt"]?.replace("(start + start)", "start + start"))
         assertEquals(setOf("core/$path/Size.kt", "core/$path/more/Twice.kt"), own.keys)
-        // Another project's, asked for where it is used.
-        assertEquals(
-            mapOf("core/$path/Size.kt" to use.replace("grown(4)", "(4 + 1)"), "shared/$path/Twice.kt" to "package demo\n\ninternal fun twice(n: Int) = n * 2\n\n"),
-            inlined("grown"),
+        // Another project's public function, inlined from a call site OR from its declaration: updates every dependent project and test.
+        val expectedAllGrown = mapOf(
+            "core/$path/Size.kt" to use.replace("grown(4)", "(4 + 1)"),
+            "shared/$path/Twice.kt" to "package demo\n\ninternal fun twice(n: Int) = n * 2\n\n",
+            "shared/commonTest/kotlin/demo/TwiceTest.kt" to sharedTestText.replace("grown(6)", "(6 + 1)"),
+            "app/main/kotlin/demo/app/GrownUse.kt" to appUseText.replace("import demo.grown\n\n", "").replace("grown(5)", "5 + 1"),
         )
+        assertEquals(expectedAllGrown, inlined(file, use, "grown"))
+        assertEquals(expectedAllGrown, inlined(sharedTwice, sharedTwiceText, "grown"))
+        // Offer at a call site in another project reports all 3 choices and highlights the local call.
+        val callOffer = assertNotNull(runBlocking { KotlinColouring.inlineOffer(file, use, use.indexOf("grown"), null, emptyMap()) })
+        assertEquals(3, callOffer.choices.size, callOffer.choices.toString())
+        assertEquals(listOf(use.indexOf("grown") until use.indexOf("grown") + "grown".length), callOffer.marks.first())
+        // Inlining a single call site ("Inline this only and keep") updates only that call and keeps the declaration and other callers.
+        assertEquals(
+            mapOf("core/$path/Size.kt" to use.replace("grown(4)", "(4 + 1)")),
+            inlined(file, use, "grown", choice = 2),
+        )
+        // An internal declaration inlines into its own friend test source set, leaving other projects' same-named functions untouched.
+        val internalInlined = inlined(sharedTwice, sharedTwiceText, "twice")
+        assertEquals(setOf("shared/$path/Twice.kt", "shared/commonTest/kotlin/demo/TwiceTest.kt"), internalInlined.keys)
+        assertEquals("package demo\n\nfun checkTwice() = 2 * 2 + grown(6)\n", internalInlined["shared/commonTest/kotlin/demo/TwiceTest.kt"])
     }
 
     /**

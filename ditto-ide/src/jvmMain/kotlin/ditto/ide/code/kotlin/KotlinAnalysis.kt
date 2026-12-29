@@ -1023,9 +1023,10 @@ class KotlinAnalysis(
     fun analyseModule(sources: List<Source>, bodies: (Int) -> Boolean = { true }, stop: () -> Boolean = { false }): List<Resolved> {
         val whole = wholeModules(sources, bodies)
         val files = parsedAll(sources, whole)
-        val sessions = moduleSessions(sources, files, whole, stop)
-        val own = ownModule(sources, files, sessions, keep = true, stop = stop)
-        for (file in own.files) sessions.ofFile[file] = own
+        val before = moduleSessions(sources, files, whole, stop)
+        val own = ownModule(sources, files, before, keep = true, stop = stop)
+        for (file in own.files) before.ofFile[file] = own
+        val sessions = if (sources.none { it.module?.use == Module.Use.DEPENDENT }) before else moduleSessions(sources, files, whole, stop, before to own.session)
         return files.mapIndexed { i, file ->
             val made = sessions.ofFile.getValue(file)
             val fir = made.firOf(file)

@@ -783,50 +783,65 @@ object KotlinColouring {
     suspend fun inlineOffer(file: Path, text: String, offset: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinInlineOffer? =
         ahead {
             val sources = InlineModule(file, text, sourceDirectory, open)
-            val (module, found) = sources.find(offset)
-            val target = found.target ?: return@ahead found.why?.let { KotlinInlineOffer("Inline".loc, emptyList(), emptyList(), it) }
-            val offer = KotlinInline.offer(module, target)
-            val here = offer.uses.filter { it.first == 0 }.map { it.second }
-            val declared = offer.declared?.takeIf { it.first == 0 }?.second
-            val asked = here.filter { use -> offset in use.first..use.last + 1 }.ifEmpty { here.take(1) }
-            val marks = if (offer.choices.isEmpty()) listOf(here + listOfNotNull(declared))
-            else offer.choices.map { (_, options) -> if (options.only) asked else here + listOfNotNull(declared.takeIf { !options.keep }) }
-            KotlinInlineOffer(target.title, offer.choices.map { it.first }, marks, null)
+            try {
+                val (module, found) = sources.find(offset)
+                val target = found.target ?: return@ahead found.why?.let { KotlinInlineOffer("Inline".loc, emptyList(), emptyList(), it) }
+                val offer = KotlinInline.offer(module, target)
+                val here = offer.uses.filter { it.first == sources.current }.map { it.second }
+                val declared = offer.declared?.takeIf { it.first == sources.current }?.second
+                val asked = here.filter { use -> offset in use.first..use.last + 1 }.ifEmpty { here.take(1) }
+                val marks = if (offer.choices.isEmpty()) listOf(here + listOfNotNull(declared))
+                else offer.choices.map { (_, options) -> if (options.only) asked else here + listOfNotNull(declared.takeIf { !options.keep }) }
+                KotlinInlineOffer(target.title, offer.choices.map { it.first }, marks, null)
+            } finally {
+                sources.release()
+            }
         }
 
     suspend fun inline(file: Path, text: String, offset: Int, choice: Int, sourceDirectory: Path?, open: Map<Path, String>): KotlinInlined =
         ahead {
             val sources = InlineModule(file, text, sourceDirectory, open)
-            val (module, found) = sources.find(offset)
-            val target = found.target ?: return@ahead KotlinInlined("Inline".loc, emptyMap(), found.why ?: "nothing here can be inlined".loc)
-            val options = KotlinInline.offer(module, target).choices.getOrNull(choice)?.second ?: KotlinInline.Options()
-            val result = KotlinInline.inline(module, target, options, sources::analyse)
-            val changes = result.changes ?: return@ahead KotlinInlined(target.title, emptyMap(), result.why ?: "it could not be worked out".loc)
-            val files = LinkedHashMap<String, Pair<String, List<KotlinEdit>>>()
-            for ((i, change) in changes.withIndex()) if (change != null) files[sources.paths[i].toString()] = sources.texts[i] to change.edits
-            // Each file changed checked, before and after, as it is checked open.
-            val made = result.texts ?: sources.texts
-            val conflict = changes.indices.firstNotNullOfOrNull { i ->
-                if (changes[i] == null) return@firstNotNullOfOrNull null
-                val before = sources.checked(i, sources.texts) ?: return@firstNotNullOfOrNull null
-                val after = sources.checked(i, made) ?: return@firstNotNullOfOrNull "the code made could not be read"
-                InterfaceExtract.broken(before, after)
+            try {
+                val (module, found) = sources.find(offset)
+                val target = found.target ?: return@ahead KotlinInlined("Inline".loc, emptyMap(), found.why ?: "nothing here can be inlined".loc)
+                val options = KotlinInline.offer(module, target).choices.getOrNull(choice)?.second ?: KotlinInline.Options()
+                val result = KotlinInline.inline(module, target, options, sources::analyse)
+                val changes = result.changes ?: return@ahead KotlinInlined(target.title, emptyMap(), result.why ?: "it could not be worked out".loc)
+                val files = LinkedHashMap<String, Pair<String, List<KotlinEdit>>>()
+                for ((i, change) in changes.withIndex()) if (change != null) files[sources.paths[i].toString()] = sources.texts[i] to change.edits
+                // Each file changed checked, before and after, as it is checked open.
+                val made = result.texts ?: sources.texts
+                val conflict = changes.indices.firstNotNullOfOrNull { i ->
+                    if (changes[i] == null) return@firstNotNullOfOrNull null
+                    val before = sources.checked(i, sources.texts) ?: return@firstNotNullOfOrNull null
+                    val after = sources.checked(i, made) ?: return@firstNotNullOfOrNull "the code made could not be read"
+                    InterfaceExtract.broken(before, after)
+                }
+                KotlinInlined(target.title, files, null, conflict?.let { "The code made has an error: $it" })
+            } finally {
+                sources.release()
             }
-            KotlinInlined(target.title, files, null, conflict?.let { "The code made has an error: $it" })
         }
 
     /**
-     * The module [file] is in, [file] holding [text] first, with those it is compiled with and uses: its files' [paths] and
-     * [texts]. Only the files that may use what is inlined ([find]) are resolved in full, as the rest of a project's code
-     * takes more memory than there is.
+     * The module [file] is in, [file] holding [text] first, with those it is compiled with and uses, and (once the
+     * declaration is found) the dependent source sets that may use it: its files' [paths] and [texts]. Only the files
+     * that may use what is inlined ([find]) are resolved in full, as the rest of a project's code takes more memory
+     * than there is.
      */
     private class InlineModule(file: Path, text: String, private val sourceDirectory: Path?, private val open: Map<Path, String>) {
         private val target = file.toAbsolutePath().normalize()
+        private val openWithTarget = open + (target to text)
         private val others = moduleSources(target, sourceDirectory, open)
-        private val sources = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others.first
-        private val analysis = analysisFor(target, others.first)
-        val paths = listOf(target) + others.second
-        val texts = sources.map { it.text }
+        private var sources = listOf(KotlinAnalysis.Source(target.fileName.toString(), text)) + others.first
+        private var analysis = analysisFor(target, others.first)
+        var paths = listOf(target) + others.second
+            private set
+        var texts = sources.map { it.text }
+            private set
+        /** Index of [file] in [paths] and [texts]. */
+        var current = 0
+            private set
 
         /** The files whose bodies are resolved. */
         private var using = setOf(0)
@@ -836,13 +851,48 @@ object KotlinColouring {
         /** The module with its files holding [texts]. */
         fun analyse(texts: List<String>): List<KotlinAnalysis.Resolved> = analysis.analyseModule(holding(texts), bodies = using::contains)
 
+        /** Frees any dependent modules built to inline across source sets. */
+        fun release() = analysis.releaseDependents()
+
         /** What there is to inline at [offset] of the file, and the module with each file that may use it resolved. */
         fun find(offset: Int): Pair<List<KotlinAnalysis.Resolved>, KotlinInline.Found> {
-            fun found() = analyse(texts).let { it to KotlinInline.find(it, 0, offset, analysis::librarySource) }
+            fun found() = analyse(texts).let { it to KotlinInline.find(it, current, offset, analysis::librarySource) }
             using = setOf(0)
             val first = found()
-            using = usersOf(first.second.target ?: return first)
+            val chosen = first.second.target ?: return first
+            if (expandDependents(chosen)) return found()
+            using = usersOf(chosen)
             return if (using.size == 1) first else found()
+        }
+
+        /**
+         * Where [chosen] is a non-private, non-local declaration of a Gradle source set whose dependent source sets
+         * (tests, other projects) may mention it, rebuilds the module list around the declaring file with those
+         * dependents included so every caller across the build is updated together.
+         */
+        private fun expandDependents(chosen: KotlinInline.Target): Boolean {
+            if (chosen.library != null) return false
+            val declaration = chosen.declaration as? KtNamedDeclaration ?: return false
+            if (declaration.name == null || KtPsiUtil.isLocal(declaration) || KotlinUsages.isWithin(declaration, KtTokens.PRIVATE_KEYWORD)) return false
+            val declPath = paths[chosen.file]
+            if (sourceSetOf(declPath) == null) return false
+            val mentions = KotlinUsages.mentionsOf(declaration)
+            val (expandedOthers, expandedPaths) = moduleSources(declPath, sourceDirectory, openWithTarget, withKotlin = true, usedIn = mentions::mayBeIn)
+            if (expandedOthers.none { it.module?.use == KotlinAnalysis.Module.Use.DEPENDENT }) return false
+            val allPaths = listOf(declPath) + expandedPaths
+            val newCurrent = allPaths.indexOf(target)
+            if (newCurrent < 0) return false
+            val allSources = listOf(KotlinAnalysis.Source(declPath.fileName.toString(), texts[chosen.file])) + expandedOthers
+            sources = allSources
+            paths = allPaths
+            texts = allSources.map { it.text }
+            current = newCurrent
+            analysis = analysisFor(declPath, expandedOthers)
+            using = setOf(0, current) + sources.indices.filter { i ->
+                val use = sources[i].module?.use
+                (use == null || use == KotlinAnalysis.Module.Use.DEPENDENT) && mentions.mayBeIn(sources[i].name, sources[i].text, internals = true, unimported = false)
+            }
+            return true
         }
 
         /** The files that may use [target], and its own. */
@@ -864,7 +914,7 @@ object KotlinColouring {
         /** The file [index] holding its text of [texts], checked as an editor checks it: its diagnostics found. */
         fun checked(index: Int, texts: List<String>): KotlinAnalysis.Resolved? {
             val all = holding(texts)
-            if (all[index].module == null) return analysis.analyse(all[index], all - all[index], checkDialects = false)
+            if (all[index].module == null) return analysis.analyse(all[index], all.filterIndexed { i, s -> i != index && s.module?.use != KotlinAnalysis.Module.Use.DEPENDENT }, checkDialects = false)
             // Of another module, which sees what that is compiled with.
             val there = moduleSources(paths[index], sourceDirectory, open + paths.zip(texts)).first
             return analysisFor(libraries(paths[index], there)).analyse(KotlinAnalysis.Source(all[index].name, all[index].text), there, checkDialects = false)
