@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import toolkit.text.loc
 
 /** How long after a document opens the counts of uses above its declarations are asked for, in milliseconds. */
 private const val COUNT_PAUSE_MILLIS = 400L
@@ -227,9 +228,9 @@ class ServerDocumentAnalysis(
     override fun Status() = renaming.Status()
 
     override val rename: () -> Unit = { renaming.start() }
-    override val introduceVariable: () -> Unit = { refactoring.run(listOf("Extract into variable"), "Nothing here to introduce a variable for") }
-    override val extractFunction: () -> Unit = { refactoring.run(listOf("Extract into function"), "Nothing here to extract a function from") }
-    override val inline: () -> Unit = { refactoring.run(listOf("Inline variable", "Inline call", "Inline"), "Nothing here to inline") }
+    override val introduceVariable: () -> Unit = { refactoring.run(listOf("Extract into variable"), "Nothing here to introduce a variable for".loc) }
+    override val extractFunction: () -> Unit = { refactoring.run(listOf("Extract into function"), "Nothing here to extract a function from".loc) }
+    override val inline: () -> Unit = { refactoring.run(listOf("Inline variable", "Inline call", "Inline"), "Nothing here to inline".loc) }
 
     /** Goes to where the name at a place is declared, as the server finds it: here, in another file, or in a library's source. */
     override val goToDefinition: (Place) -> Unit = { place ->
@@ -259,7 +260,7 @@ class ServerDocumentAnalysis(
             if (editor.revision != revision) return@launch
             val uses = usagesOf(name, found)
             if (name.isEmpty() || !documents.usages.show(uses)) {
-                documents.tellAt(editor, if (name.isEmpty()) "Nothing here to find the usages of" else "No usages of $name found in the project", Tone.Quiet)
+                documents.tellAt(editor, if (name.isEmpty()) "Nothing here to find the usages of".loc else "No usages of {name} found in the project".loc("name" to name), Tone.Quiet)
             }
         }
     }
@@ -287,7 +288,7 @@ class ServerDocumentAnalysis(
             val server = access.running(document.file) ?: return@launch
             val found = server.implementations(document.file, place)
             if (editor.revision != revision) return@launch
-            if (!documents.usages.showImplementations(usagesOf(nameAt(place), found))) documents.tellAt(editor, "No implementations found", Tone.Quiet)
+            if (!documents.usages.showImplementations(usagesOf(nameAt(place), found))) documents.tellAt(editor, "No implementations found".loc, Tone.Quiet)
         }
     }
 

@@ -12,6 +12,7 @@ import ditto.ide.code.Selection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import toolkit.text.loc
 
 /**
  * TOML's problems (its schema's among them, read from the web the first time, as Taplo reads it), completion and hover
@@ -66,13 +67,13 @@ internal class TomlAnalysis(
     override val findUsages: ((Place, Boolean) -> Unit)? get() = if (!catalog) null else { place, _ ->
         val (read, offset) = catalogAt(place)
         val found = read.aliasAt(offset)
-        if (found == null) documents.tellAt(editor, "Nothing here to find the usages of", Tone.Quiet) else {
+        if (found == null) documents.tellAt(editor, "Nothing here to find the usages of".loc, Tone.Quiet) else {
             val (section, alias) = found
             val key = read.aliases(section)[alias]
             val file = document.file
             val ranges = listOfNotNull(key?.let { it.start until it.end }) + read.usages(section, alias).map { it.start + 1 until it.end - 1 }
             val uses = Usages(alias, mapOf(file to ranges), mapOf(file to setOfNotNull(key?.start)), mapOf(file to editor.text))
-            if (!documents.usages.show(uses)) documents.tellAt(editor, "No usages of $alias found in this catalog", Tone.Quiet)
+            if (!documents.usages.show(uses)) documents.tellAt(editor, "No usages of {name} found in this catalog".loc("name" to alias), Tone.Quiet)
         }
     }
 

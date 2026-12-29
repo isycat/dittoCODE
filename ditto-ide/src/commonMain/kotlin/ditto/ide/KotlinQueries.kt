@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import toolkit.files.FilePath
+import toolkit.text.loc
 
 /**
  * What a Kotlin document asks of its analysis beside its colours, in both programs: the uses of the name at the caret,
@@ -144,13 +145,13 @@ internal class KotlinQueries(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                documents.tellFailed("Finding the usages", document, failure)
+                documents.tellFailed("Finding the usages".loc, document, failure)
                 return@launch
             }
             // Text typed meanwhile moved what was found.
             if (editor.revision != revision) return@launch
             if (uses == null || !documents.usages.show(uses.listed())) {
-                documents.tellAt(editor, if (uses == null) "Nothing here to find the usages of" else "No usages of ${uses.name} found in the project", Tone.Quiet)
+                documents.tellAt(editor, if (uses == null) "Nothing here to find the usages of".loc else "No usages of {name} found in the project".loc("name" to uses.name), Tone.Quiet)
             }
         }
     }
@@ -166,11 +167,11 @@ internal class KotlinQueries(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                documents.tellFailed("Finding the implementations", document, failure)
+                documents.tellFailed("Finding the implementations".loc, document, failure)
                 return@launch
             }
             if (editor.revision != revision) return@launch
-            if (found == null || !documents.usages.showImplementations(found.listed())) documents.tellAt(editor, "No implementations found", Tone.Quiet)
+            if (found == null || !documents.usages.showImplementations(found.listed())) documents.tellAt(editor, "No implementations found".loc, Tone.Quiet)
         }
     }
 

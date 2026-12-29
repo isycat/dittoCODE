@@ -2,6 +2,7 @@ package ditto.ide
 
 import com.isycat.compose.ditto.Tone
 import ditto.ide.code.CodeEditor
+import toolkit.text.loc
 
 /**
  * What the code documents tell the person, for their host to show as its window's notice ([CodeHost.tell]): one sentence,
@@ -30,7 +31,7 @@ internal fun CodeDocuments.tellOf(document: CodeDocument, tone: Tone, failure: T
 /** Tells the person that [what] in [document] failed; the log also has the kind of [failure]. */
 internal fun CodeDocuments.tellFailed(what: String, document: CodeDocument, failure: Throwable) {
     log.error("$what in ${document.name} failed (${failure::class.simpleName}: ${failure.message})", failure)
-    host.tell(CodeMessage("$what in ${document.name} failed", Tone.Failed, document, failure.message.orEmpty()))
+    host.tell(CodeMessage("{what} in {file} failed".loc("what" to what, "file" to document.name), Tone.Failed, document, failure.message.orEmpty()))
 }
 
 /** Tells the person what came of something asked for at [editor]'s caret, where it is said if the host shows no notices. */
@@ -43,6 +44,6 @@ fun CodeDocuments.tellAt(editor: CodeEditor, text: String, tone: Tone) {
  * it of the one it was typed in, where it shows by itself, and where something was left, which is told instead.
  */
 internal fun CodeDocuments.tellRenamed(oldName: String, newName: String, files: Int, document: CodeDocument, whole: Boolean) {
-    val text = "Renamed $oldName to $newName in $files file${if (files == 1) "" else "s"}"
+    val text = "Renamed {old} to {new} in {count} file".loc(files, "Renamed {old} to {new} in {count} files", "old" to oldName, "new" to newName)
     if (whole && files > 1) tell(text, Tone.Good, document) else log.info(text)
 }

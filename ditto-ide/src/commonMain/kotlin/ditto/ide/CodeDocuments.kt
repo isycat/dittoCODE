@@ -1453,11 +1453,7 @@ fun CodeDocumentPanel(documents: CodeDocuments, document: CodeDocument, modifier
 
 
 /** What IntelliJ's code vision says of [count] usages: "no usages", "1 usage", "4 usages". */
-internal fun usagesText(count: Int): String = when (count) {
-    0 -> "no usages"
-    1 -> "1 usage"
-    else -> "$count usages"
-}
+internal fun usagesText(count: Int): String = if (count == 0) "no usages".loc else "{count} usage".loc(count, "{count} usages")
 
 
 /** The declarations of [editor]'s text as its language's own outline reads them, for File Structure; null for none. */
