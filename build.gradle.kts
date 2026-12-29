@@ -36,7 +36,7 @@ allprojects {
                 if (konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MINGW_X64) {
                     freeCompilerArgs += "-Xoverride-clang-options=-cc1,-emit-llvm-bc,-disable-llvm-passes,-x,ir,-femulated-tls,-ffunction-sections,-fdata-sections,-triple,x86_64-pc-windows-gnu,-O0"
                     freeCompilerArgs += "-Xllvm-lto-passes=internalize<preserve-gv=Kotlin_mm_safePointFunctionPrologue>,globaldce,strip"
-                    linkerOpts("-Wl,-Xlink=/opt:lldltopartitions=8,-Xlink=/opt:lldlto=0,-Xlink=/opt:lldltocgo=0,-mllvm,-emulated-tls")
+                    linkerOpts("-Wl,-Xlink=/opt:lldltopartitions=4,-Xlink=/opt:lldlto=0,-Xlink=/opt:lldltocgo=0,-mllvm,-emulated-tls")
                 }
             }
         }
@@ -66,17 +66,30 @@ allprojects {
         val own = targets[system] ?: throw GradleException("ditto.system is linux, windows or macos, not $system")
         val others = targets.values - own
         // A system's job in two parts (-Pditto.part): `jvm` leaves out this system's native tests and links; `native`
-        // skips the pure-JVM app (:ditto-ide-app) and the JVM's test runs (their classes are built still, as
-        // :ditto-ide's native bridge tests put them on their JVM class path), except :ditto-ide-program:jvmTest, whose
-        // pictures the native ones are compared with (:ditto-ide-program:nativePictures).
+        // skips the pure-JVM/web programs (:ditto-ide-app, :ditto-ide-kotlin-native, :ditto-ide-kotlin-web) and the
+        // JVM's tests (and their test-class compiles, except :ditto-ide, whose test classes :ditto-ide's native bridge
+        // tests put on their JVM class path, and :ditto-ide-program:jvmTest, whose pictures :ditto-ide-program:nativePictures
+        // compares against).
         val part = providers.gradleProperty("ditto.part").orNull
+        val nativeSkipProjects = setOf(":ditto-ide-app", ":ditto-ide-kotlin-native", ":ditto-ide-kotlin-web")
+        val jvmTestRunTasks = setOf("test", "jvmTest", "jvmGradleTest", "jvmRustTest", "integrationTest")
+        val jvmTestBuildTasks = setOf(
+            "compileTestKotlinJvm", "compileJvmTestJava", "jvmTestClasses", "jvmTestProcessResources",
+            "compileTestKotlin", "compileTestJava", "testClasses",
+            "compileIntegrationTestKotlin", "compileIntegrationTestJava", "integrationTestClasses",
+        )
+        val nativeKeepJvmTestBuild = setOf(":ditto-ide", ":ditto-ide-program")
         tasks.configureEach {
             // A target's tasks are named for it either way: `mingwX64Test`, `linkDebugTestMingwX64`.
             fun of(target: String) = name.startsWith(target) || name.endsWith(target.replaceFirstChar(Char::uppercase))
             val testOrLink = name.contains("Test") || name.startsWith("link")
             val ofOther = others.any(::of) && (system != "linux" || testOrLink)
             val apart = (part == "jvm" && of(own) && testOrLink) ||
-                (part == "native" && (project.path == ":ditto-ide-app" || (name in setOf("test", "jvmTest", "jvmGradleTest", "jvmRustTest", "integrationTest") && path != ":ditto-ide-program:jvmTest")))
+                (part == "native" && (
+                    project.path in nativeSkipProjects ||
+                        (name in jvmTestRunTasks && path != ":ditto-ide-program:jvmTest") ||
+                        (name in jvmTestBuildTasks && project.path !in nativeKeepJvmTestBuild)
+                    ))
             // The browser's tests, and the bundles only they run, have a job of their own (wasmJsBrowserTest): a compiler,
             // Chrome and the JVM's tests at once are more than a machine's 16 GB, as is the page's program linked and
             // optimised beside them (:ditto-ide-program:webApp) and its wasm32 Rust library (:ditto-ide-native:pageLibrary).
