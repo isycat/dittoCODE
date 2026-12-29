@@ -28,9 +28,16 @@ allprojects {
         }
         val targets = the<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension>().targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
         // Debug test binaries link without whole-program LTO, so parallel LLVM codegen uses all cores (IDE-130).
+        // On Windows, konan.properties omits clangDebugFlags.mingw_x64 (falling back to -O1) and runs clang -cc1
+        // single-threaded; handing bitcode to ld.lld runs -O0 codegen in parallel, as ditto-ide-program-library does at -O3.
         targets.configureEach {
             binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
                 freeCompilerArgs += "-Xbackend-threads=0"
+                if (konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MINGW_X64) {
+                    freeCompilerArgs += "-Xoverride-clang-options=-cc1,-emit-llvm-bc,-disable-llvm-passes,-x,ir,-femulated-tls,-ffunction-sections,-fdata-sections,-triple,x86_64-pc-windows-gnu,-O0"
+                    freeCompilerArgs += "-Xllvm-lto-passes=internalize<preserve-gv=Kotlin_mm_safePointFunctionPrologue>,globaldce,strip"
+                    linkerOpts("-Wl,-Xlink=/opt:lldltopartitions=8,-Xlink=/opt:lldlto=0,-Xlink=/opt:lldltocgo=0,-mllvm,-emulated-tls")
+                }
             }
         }
         // Windows tests link on Windows, where they run: linked on Linux they only took CI's build minutes (12-11).
@@ -58,20 +65,27 @@ allprojects {
         val targets = mapOf("linux" to "linuxX64", "windows" to "mingwX64", "macos" to "macosArm64")
         val own = targets[system] ?: throw GradleException("ditto.system is linux, windows or macos, not $system")
         val others = targets.values - own
-        // A system's job in two parts (-Pditto.part): `jvm` leaves out this system's native tests and links, `native`
-        // the JVM's test runs (their classes are built still) but the program's, whose pictures the native ones are compared
-        // with (:ditto-ide-program:nativePictures).
+        // A system's job in two parts (-Pditto.part): `jvm` leaves out this system's native tests and links; `native`
+        // skips the pure-JVM app (:ditto-ide-app) and other modules' JVM tests (their main classes still build where
+        // :ditto-ide-program:jvmTest needs them to compare pictures with native ones in :ditto-ide-program:nativePictures).
         val part = providers.gradleProperty("ditto.part").orNull
         tasks.configureEach {
             // A target's tasks are named for it either way: `mingwX64Test`, `linkDebugTestMingwX64`.
             fun of(target: String) = name.startsWith(target) || name.endsWith(target.replaceFirstChar(Char::uppercase))
             val testOrLink = name.contains("Test") || name.startsWith("link")
             val ofOther = others.any(::of) && (system != "linux" || testOrLink)
-            val apart = (part == "jvm" && of(own) && testOrLink) || (part == "native" && name in setOf("test", "jvmTest", "jvmGradleTest", "jvmRustTest", "integrationTest") && path != ":ditto-ide-program:jvmTest")
+            val jvmTestTask = name in setOf(
+                "test", "jvmTest", "jvmGradleTest", "jvmRustTest", "integrationTest",
+                "compileTestKotlinJvm", "compileTestKotlin", "compileJvmTestJava", "compileTestJava",
+                "compileIntegrationTestKotlin", "compileIntegrationTestJava",
+                "jvmTestClasses", "testClasses", "integrationTestClasses",
+            )
+            val apart = (part == "jvm" && of(own) && testOrLink) ||
+                (part == "native" && (project.path == ":ditto-ide-app" || (project.path != ":ditto-ide-program" && jvmTestTask)))
             // The browser's tests, and the bundles only they run, have a job of their own (wasmJsBrowserTest): a compiler,
             // Chrome and the JVM's tests at once are more than a machine's 16 GB, as is the page's program linked and
-            // optimised beside them (:ditto-ide-program:webApp).
-            val ofBrowser = part != null && name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || name.contains("Executable") || part == "native")
+            // optimised beside them (:ditto-ide-program:webApp) and its wasm32 Rust library (:ditto-ide-native:pageLibrary).
+            val ofBrowser = part != null && (name == "pageLibrary" || (name.contains("wasmJs", ignoreCase = true) && (name.contains("Test") || name.contains("Executable") || part == "native")))
             if (ofOther || apart || ofBrowser) onlyIf("another job checks this") { false }
         }
     }
