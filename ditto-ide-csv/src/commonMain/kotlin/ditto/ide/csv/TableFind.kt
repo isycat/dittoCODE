@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import toolkit.text.loc
 
 /** Where a table's find and filter panels stand: at its right, over the cells, of which neither moves any. */
-internal fun BoxScope.actionPanel(): Modifier = Modifier.align(Alignment.TopEnd).padding(ACTION_PANEL_MARGIN).widthIn(max = ACTION_PANEL_WIDTH).fillMaxWidth()
+internal fun BoxScope.actionPanel(): Modifier = Modifier.matchParentSize()
 
 /**
  * Find over every cell, floating at the table's right ([FindPanel]), with a switch showing only the rows that match.

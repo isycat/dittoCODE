@@ -348,7 +348,7 @@ fun BoxScope.EditorFindPanel(state: FindState, editor: CodeEditor, backToEditor:
             backToEditor()
         },
         onKey = { state.fieldKey(it, backToEditor) },
-        modifier = Modifier.align(Alignment.TopEnd).padding(ACTION_PANEL_MARGIN).widthIn(max = ACTION_PANEL_WIDTH).fillMaxWidth(),
+        modifier = Modifier.matchParentSize(),
         replacement = if (state.replacing) state.replacement else null, onReplacement = { state.replacement = it },
         canReplace = !editor.readOnly && found.size > 0, onReplace = state::replaceOne, onReplaceAll = state::replaceAll,
         replaceOff = when {

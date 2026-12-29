@@ -43,24 +43,21 @@ import com.isycat.compose.ditto.Checkbox
 import com.isycat.compose.ditto.Ditto
 import com.isycat.compose.ditto.DittoIcons
 import com.isycat.compose.ditto.Field
-import com.isycat.compose.ditto.Panel
 import com.isycat.compose.ditto.Popover
 import com.isycat.compose.ditto.ScrollHints
 import com.isycat.compose.ditto.SearchField
 import com.isycat.compose.ditto.Text
 import com.isycat.compose.ditto.middleScroll
 import com.isycat.compose.ditto.pressable
-import ditto.ide.ClosePanel
+import ditto.ide.ActionPanel
 import ditto.ide.DittoParts
 import ditto.ide.PartIcons
-import ditto.ide.PartsBox
 import ditto.ide.takesPointer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import toolkit.text.loc
 import toolkit.ui.EditorPopup
-import toolkit.ui.clearOfNotice
 
 /**
  * The columns' filters, floating at the table's right: a field for each column, the one with the keyboard having its value
@@ -81,17 +78,17 @@ internal fun BoxScope.TableFilterPanel(state: TableState, work: CoroutineScope, 
         state.filtering = false
         backToTable()
     }
-    PartsBox(actionPanel()) {
-        Panel(
-            "Filter".loc,
-            Modifier.clearOfNotice().takesPointer().onPreviewKeyEvent { event ->
-                val closes = event.type == KeyEventType.KeyDown && event.key == Key.Escape && state.filters[open].orEmpty() == before &&
-                    !(searching && search.value.isNotEmpty())
-                if (closes) close()
-                closes
-            },
-            PartIcons.Filter, actions = { ClosePanel(::close) }, scrolls = false,
-        ) {
+    ActionPanel(
+        "filter", "Filter".loc, PartIcons.Filter, ::close, opened = 0,
+        Modifier.onPreviewKeyEvent { event ->
+            val closes = event.type == KeyEventType.KeyDown && event.key == Key.Escape && state.filters[open].orEmpty() == before &&
+                !(searching && search.value.isNotEmpty())
+            if (closes) close()
+            closes
+        },
+        actionPanel(), scrolls = false,
+    ) {
+        Column(Modifier.weight(1f, fill = false).takesPointer(), Arrangement.spacedBy(Ditto.sizes.gap)) {
             val list = rememberLazyListState(first)
             val focus = remember { FocusRequester() }
             var entered by remember { mutableStateOf(false) }

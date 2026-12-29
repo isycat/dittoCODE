@@ -2,7 +2,9 @@ package ditto.ide
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,8 +52,11 @@ import com.isycat.compose.ditto.Button
 import com.isycat.compose.ditto.Ditto
 import com.isycat.compose.ditto.DittoIcons
 import com.isycat.compose.ditto.Field
+import com.isycat.compose.ditto.Edge
 import com.isycat.compose.ditto.IconButton
-import com.isycat.compose.ditto.Panel
+import com.isycat.compose.ditto.PanelArea
+import com.isycat.compose.ditto.PanelPlaces
+import com.isycat.compose.ditto.PanelSpec
 import com.isycat.compose.ditto.SearchField
 import com.isycat.compose.ditto.Text
 import com.isycat.compose.ditto.Tooltip
@@ -66,11 +72,33 @@ val ACTION_PANEL_MARGIN = 10.dp
 /** What the search of a [FindPanel] came to: how many matches and which ([count]), and what is [wrong] with the query. */
 class FindCount(val count: String, val none: Boolean = false, val wrong: String? = null, val working: Boolean = false)
 
+/** Where Find and replace and a table's filters stand: at the view's right at first, and then where they are taken. */
+internal val ACTION_PLACES = PanelPlaces(emptyList(), listOf("find", "filter"), emptySet(), mapOf(Edge.Right to ACTION_PANEL_WIDTH))
+
+/**
+ * A panel over a view, [modifier] filling it, as the shared column places one: moved by its heading, folded by a press
+ * on it, sized by its edges, and what else it can do on a right press; the view under it keeps its size. Each new
+ * [opened] shows it unfolded. [keys] hears the keys pressed in it.
+ */
+@Composable
+fun ActionPanel(
+    key: String, title: String, icon: ImageVector, onClose: () -> Unit, opened: Int, keys: Modifier, modifier: Modifier,
+    scrolls: Boolean = true, content: @Composable ColumnScope.() -> Unit,
+) {
+    LaunchedEffect(opened) { ACTION_PLACES.show(key) }
+    PartsBox(modifier) {
+        PanelArea(
+            ACTION_PLACES, listOf(PanelSpec(key, title, icon, actions = { ClosePanel(onClose) }, scrolls = scrolls, content = content)),
+            Modifier.clearOfNotice().then(keys), PaddingValues(ACTION_PANEL_MARGIN),
+        )
+    }
+}
+
 /**
  * Find and replace over a text or a table, as a panel that floats at its right: what to look for, with its case, words
  * and regular expression toggles, how many matches and which, the steps between them, [more] of the view's own, and
  * where [replacement] is given, what to put and the two replaces. Each new [opened] gives the search field the keyboard,
- * its text selected to type over. [onKey] hears every key pressed in it first, but Escape only once no field has used it:
+ * its text selected to type over. [modifier] fills the view it is over ([ActionPanel]). [onKey] hears every key pressed in it first, but Escape only once no field has used it:
  * a field with something typed takes that back first. Tab goes from the search to the replacement, and Shift+Tab back.
  */
 @Composable
@@ -98,21 +126,19 @@ fun FindPanel(
     // Read where they show, not here: a letter typed, and what it finds, compose the field and the count again, not the panel.
     val asked = rememberUpdatedState(query)
     val counted = rememberUpdatedState(count)
-    PartsBox(modifier) { FoundPanel(asked, onQuery, placeholder, opened, counted, onStep, onClose, onKey, replacement, onReplacement, canReplace, onReplace, onReplaceAll, replaceOff ?: replaceTip, replaceOff ?: replaceAllTip, more) }
+    FoundPanel(asked, onQuery, placeholder, opened, counted, onStep, onClose, onKey, replacement, onReplacement, canReplace, onReplace, onReplaceAll, replaceOff ?: replaceTip, replaceOff ?: replaceAllTip, more, modifier)
 }
 
 @Composable
 private fun FoundPanel(
     query: State<FindQuery>, onQuery: (FindQuery) -> Unit, placeholder: String, opened: Int, count: State<FindCount>, onStep: (forward: Boolean) -> Unit, onClose: () -> Unit,
     onKey: (KeyEvent) -> Boolean, replacement: String?, onReplacement: (String) -> Unit, canReplace: Boolean, onReplace: () -> Unit, onReplaceAll: () -> Unit,
-    replaceTip: String, replaceAllTip: String, more: @Composable ColumnScope.() -> Unit,
+    replaceTip: String, replaceAllTip: String, more: @Composable ColumnScope.() -> Unit, modifier: Modifier,
 ) {
     val search = remember { FocusRequester() }
     val replace = remember { FocusRequester() }
-    Panel(
-        "Find and replace".loc, Modifier.clearOfNotice().takesPointer().escapesLast(onKey), DittoIcons.Search,
-        actions = { ClosePanel(onClose) },
-    ) {
+    ActionPanel("find", "Find and replace".loc, DittoIcons.Search, onClose, opened, Modifier.escapesLast(onKey), modifier) {
+        Column(Modifier.takesPointer(), Arrangement.spacedBy(Ditto.sizes.gap)) {
         AskedField(query, onQuery, placeholder, opened, count, Modifier.focusRequester(search), replacement?.let { { replace.requestFocus() } })
         Row(Modifier.fillMaxWidth().height(32.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
             CountText(count, Modifier.weight(1f))
@@ -130,6 +156,7 @@ private fun FoundPanel(
                 Tooltip(replaceTip, keys = listOf("Alt", "R")) { Button("Replace".loc, onReplace, enabled = canReplace) }
                 Tooltip(replaceAllTip, keys = listOf("Alt", "A")) { Button("Replace all".loc, onReplaceAll, enabled = canReplace) }
             }
+        }
         }
     }
 }

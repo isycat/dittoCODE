@@ -205,7 +205,7 @@ class TablePanelsTest {
         press(834f, 480f)
         assertTrue(!table.holdsBack, "clear every filter")
         press(940f, 176f)
-        press(1072f, 28f)
+        press(1038f, 28f)
         assertTrue(!table.filtering, "close")
         filter()
         press(588f, 665f)
@@ -214,7 +214,7 @@ class TablePanelsTest {
         scene.settled().close()
         scene.type("clay")
         scene.settled().close()
-        press(1072f, 28f)
+        press(1038f, 28f)
         assertTrue(!table.findShown, "close find")
     }
 

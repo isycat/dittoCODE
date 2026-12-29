@@ -1,5 +1,6 @@
 package ditto.ide
 
+import androidx.compose.ui.geometry.Offset
 import ditto.ide.code.CodeScene
 import ditto.ide.code.FindQuery
 import ditto.ide.code.Place
@@ -135,7 +136,7 @@ class FloatingFindTest {
             assertEquals(59, text().split("value").size - 1, "replace")
             press(831f, 172f)
             assertEquals(0, text().split("value").size - 1, "replace all")
-            press(872f, 28f)
+            press(838f, 28f)
             assertTrue(onUi { !document.commands.findShown() }, "close")
         }
     }
@@ -185,6 +186,35 @@ class FloatingFindTest {
             scene.settled().close()
             assertTrue(onUi { !document.commands.findShown() }, "closed")
         }
+    }
+
+    @Test
+    fun itsHeadingMovesItAndFoldsItAndFindUnfoldsIt() {
+        val document = open("Main.txt", code)
+        scene(document).use { scene ->
+            scene.key(KeyEvent.VK_R, InputEvent.CTRL_DOWN_MASK)
+            val atFirst = scene.settled()
+            val caret = onUi { document.editor.primary }
+            // Carried by its heading to the left, where it floats over the code.
+            scene.drag(Offset(650f, 28f), listOf(Offset(500f, 150f), Offset(300f, 300f)))
+            val moved = scene.settled()
+            CodeScene.captures?.let { scene.save(moved, it.resolve("find-moved.png")) }
+            assertTrue(!left(atFirst, 480).contentEquals(left(moved, 480)), "it lies over the left now")
+            assertEquals(caret, onUi { document.editor.primary }, "the code did not hear the drag")
+            // A press on the heading folds it, and Ctrl+F unfolds it, the keyboard in the search.
+            scene.click(200f, 300f)
+            CodeScene.captures?.let { scene.save(scene.settled(), it.resolve("find-folded.png")) }
+            scene.settled().close()
+            // Its fields went with the fold: a press in the code gives that the keyboard, whose Ctrl+F opens the panel.
+            scene.click(100f, 600f)
+            scene.settled().close()
+            scene.key(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK)
+            scene.settled().close()
+            scene.type("other")
+            scene.renderUntil("typed") { document.editor.selected(document.editor.primary) == "other" }
+        }
+        // The panels keep their places while the program runs: put back for the tests after this one.
+        onUi { ACTION_PLACES.putBack() }
     }
 
     @Test
