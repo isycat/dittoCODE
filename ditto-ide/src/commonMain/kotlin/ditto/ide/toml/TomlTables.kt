@@ -155,4 +155,116 @@ class TomlTables private constructor(val root: Table, val errors: List<TomlError
             return null
         }
     }
+
+    /**
+     * Streaming table-rule check for [TomlChecks.streamProblems]: checks every rule [TomlTables.of] checks while
+     * dropping closed values, arrays, inline tables and earlier `[[header]]` items as statements arrive.
+     */
+    internal class Stream {
+        private sealed class Entry
+        private data object Leaf : Entry()
+        private data object StaticArray : Entry()
+        private data object FrozenTable : Entry()
+        private class ArrayOfTables(var last: OpenTable) : Entry()
+        private class OpenTable(var kind: Kind) : Entry() {
+            val entries = HashMap<String, Entry>()
+        }
+
+        val errors = ArrayList<TomlError>()
+        private val root = OpenTable(Kind.HEADER)
+        private var current = root
+
+        fun feed(statement: TomlSyntax.Statement) {
+            current = when (statement) {
+                is Header -> header(statement) ?: OpenTable(Kind.HEADER)
+                is Pair -> { pair(current, statement, errors); current }
+                is TomlSyntax.BrokenHeader -> OpenTable(Kind.HEADER)
+            }
+        }
+
+        fun hasErrors(table: InlineTable): Boolean {
+            val found = ArrayList<TomlError>()
+            checkInline(table, found)
+            return found.isNotEmpty()
+        }
+
+        private fun header(header: Header): OpenTable? {
+            val parts = header.key.parts
+            var table = root
+            for (part in parts.dropLast(1)) {
+                table = when (val node = table.entries[part.name]) {
+                    null -> OpenTable(Kind.IMPLICIT).also { table.entries[part.name] = it }
+                    is OpenTable -> node
+                    FrozenTable -> return refuse(errors, part, "'${part.name}' is an inline table: nothing can be added to it.")
+                    is ArrayOfTables -> node.last
+                    StaticArray -> return refuse(errors, part, "'${part.name}' is a static array: no table can be added to it.")
+                    Leaf -> return refuse(errors, part, "'${part.name}' is a value, not a table.")
+                }
+            }
+            val last = parts.last()
+            val node = table.entries[last.name]
+            if (header.array) {
+                return when (node) {
+                    null -> OpenTable(Kind.ARRAY_ITEM).also { table.entries[last.name] = ArrayOfTables(it) }
+                    is ArrayOfTables -> OpenTable(Kind.ARRAY_ITEM).also { node.last = it }
+                    StaticArray -> refuse(errors, last, "'${header.key}' is a static array: no table can be added to it.")
+                    is OpenTable, FrozenTable -> refuse(errors, last, "'${header.key}' is a table, not an array of tables.")
+                    Leaf -> refuse(errors, last, "'${header.key}' is a value, not an array of tables.")
+                }
+            }
+            return when (node) {
+                null -> OpenTable(Kind.HEADER).also { table.entries[last.name] = it }
+                is OpenTable -> when (node.kind) {
+                    Kind.IMPLICIT -> node.also { it.kind = Kind.HEADER }
+                    Kind.DOTTED -> refuse(errors, last, "Table '${header.key}' is already defined by dotted keys.")
+                    else -> refuse(errors, last, "Table '${header.key}' is defined twice.")
+                }
+                FrozenTable -> refuse(errors, last, "'${header.key}' is an inline table: nothing can be added to it.")
+                is ArrayOfTables -> refuse(errors, last, "'${header.key}' is an array of tables: name it with '[[${header.key}]]'.")
+                StaticArray -> refuse(errors, last, "'${header.key}' is a static array, not a table.")
+                Leaf -> refuse(errors, last, "'${header.key}' is a value, not a table.")
+            }
+        }
+
+        private fun pair(into: OpenTable, pair: Pair, out: MutableList<TomlError>) {
+            val parts = pair.key.parts
+            var table = into
+            for (part in parts.dropLast(1)) {
+                table = when (val node = table.entries[part.name]) {
+                    null -> OpenTable(Kind.DOTTED).also { table.entries[part.name] = it }
+                    is OpenTable -> if (node.kind == Kind.DOTTED) node else return refuse(out, part, "Table '${part.name}' is defined by a header: a dotted key cannot add to it.").let {}
+                    FrozenTable -> return refuse(out, part, "'${part.name}' is an inline table: nothing can be added to it.").let {}
+                    is ArrayOfTables, StaticArray -> return refuse(out, part, "'${part.name}' is an array: a dotted key cannot add to it.").let {}
+                    Leaf -> return refuse(out, part, "'${part.name}' is a value, not a table.").let {}
+                }
+            }
+            val last = parts.last()
+            if (table.entries[last.name] != null) return refuse(out, last, "Key '${pair.key}' is defined twice.").let {}
+            table.entries[last.name] = entry(pair.value, out)
+        }
+
+        private fun entry(value: TomlSyntax.Value, out: MutableList<TomlError>): Entry = when (value) {
+            is InlineTable -> { checkInline(value, out); FrozenTable }
+            is ArrayValue -> { checkArray(value, out); StaticArray }
+            else -> Leaf
+        }
+
+        private fun checkInline(table: InlineTable, out: MutableList<TomlError>) {
+            val open = OpenTable(Kind.INLINE)
+            for (pair in table.pairs) pair(open, pair, out)
+        }
+
+        private fun checkArray(array: ArrayValue, out: MutableList<TomlError>) {
+            for (item in array.items) when (item) {
+                is InlineTable -> checkInline(item, out)
+                is ArrayValue -> checkArray(item, out)
+                else -> {}
+            }
+        }
+
+        private fun refuse(out: MutableList<TomlError>, part: KeyPart, message: String): OpenTable? {
+            out += TomlError(part.start, part.end, message)
+            return null
+        }
+    }
 }

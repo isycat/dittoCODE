@@ -12,6 +12,9 @@ object CheckMemory {
     /** TOML's syntax tree and tables (25 measured). */
     const val TOML = 30
 
+    /** TOML's streamed syntax and table-rule checks: only open table keys are kept. */
+    const val TOML_STREAM = 4
+
     /** JSON's checks: streamed in place over LinesText without copying the text. */
     const val JSON = 1
 

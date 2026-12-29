@@ -33,13 +33,17 @@ internal class TomlAnalysis(
 
     @Composable
     override fun Run() {
-        RunChecks(document, marks, CheckMemory.TOML) { text ->
-            val schemas = schemas
-            val syntax = ditto.ide.toml.TomlSyntax.read(text)
-            val tables = ditto.ide.toml.TomlTables.of(syntax)
-            // Its schema read on the IO threads, a download stopped once the text changes again.
-            val schema = ditto.ide.schema.readingWeb { schemas.problems(syntax, tables, document.file) }
-            ditto.ide.toml.TomlChecks.problems(syntax, tables, catalog, schema).map { TextProblem(it.start, it.end, it.error, it.message) }
+        RunChecks(document, marks, CheckMemory.TOML_STREAM) { text ->
+            if (CheckMemory.fits(text.length, CheckMemory.TOML)) {
+                val schemas = schemas
+                val syntax = ditto.ide.toml.TomlSyntax.read(text)
+                val tables = ditto.ide.toml.TomlTables.of(syntax)
+                // Its schema read on the IO threads, a download stopped once the text changes again.
+                val schema = ditto.ide.schema.readingWeb { schemas.problems(syntax, tables, document.file) }
+                ditto.ide.toml.TomlChecks.problems(syntax, tables, catalog, schema).map { TextProblem(it.start, it.end, it.error, it.message) }
+            } else {
+                ditto.ide.toml.TomlChecks.streamProblems(text).map { TextProblem(it.start, it.end, it.error, it.message) }
+            }
         }
         LaunchedEffect(completion) { completion.follow() }
     }

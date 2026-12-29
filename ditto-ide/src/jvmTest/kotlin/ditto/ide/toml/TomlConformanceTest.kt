@@ -1,5 +1,8 @@
 package ditto.ide.toml
 
+import ditto.ide.code.LinesText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -108,6 +111,52 @@ class TomlConformanceTest {
             messages(text).let { listOf(it[0], it[1]) },
         )
         assertEquals(7, TomlChecks.problems(text)[1].start)
+    }
+
+    @Test
+    fun streamProblemsMatchesFullProblemsOnEveryConformanceFile() {
+        fun signature(problems: List<TomlError>) = problems.map { listOf(it.start, it.end, it.error, it.message) }
+        val tomlFiles = files.filter { it.endsWith(".toml") }
+        assertTrue(tomlFiles.size > 600)
+        val diffs = tomlFiles.mapNotNull { path ->
+            val text = text(resource(path)) ?: return@mapNotNull null
+            val expected = signature(TomlChecks.problems(text))
+            val streamed = signature(TomlChecks.streamProblems(text))
+            if (streamed != expected) return@mapNotNull "$path (String): expected $expected, got $streamed"
+            val lines = text.split('\n')
+            val fromLines = signature(TomlChecks.streamProblems(LinesText(lines, text.length)))
+            if (fromLines != expected) "$path (LinesText): expected $expected, got $fromLines" else null
+        }
+        assertEquals(emptyList(), diffs, "${diffs.size} of ${tomlFiles.size} conformance files differed")
+    }
+
+    @Test
+    fun streamProblemsMatchesFullProblemsOnNestedInlineArraysAndRepeatedArrayTables() {
+        val samples = listOf(
+            "a = 1\na = [{ x = 1, x = 2 }]\n",
+            "a = [{ x = 1, x = 2 }, { y = 3 }]\n",
+            "a = { b = 1 }\n[a]\nc = 2\n[a.d]\ne = 3\n[[a]]\nf = 4\n",
+            "[[items]]\nname = \"first\"\n[items.sub]\nx = 1\n[[items]]\nname = \"second\"\n[items.sub]\nx = 2\n[items.sub]\nx = 3\n",
+        )
+        for (sample in samples) {
+            val expected = TomlChecks.problems(sample).map { listOf(it.start, it.end, it.error, it.message) }
+            val streamed = TomlChecks.streamProblems(sample).map { listOf(it.start, it.end, it.error, it.message) }
+            assertEquals(expected, streamed, "sample:\n$sample")
+        }
+    }
+
+    @Test
+    fun streamProblemsStopsWhenLinesTextJobIsCancelled() {
+        val lines = List(5_000) { i -> "[[items]]\nid = $i\nname = \"item-$i\"" }
+        val length = lines.sumOf { it.length } + lines.size - 1
+        val job = Job().apply { cancel() }
+        var cancelled = false
+        try {
+            TomlChecks.streamProblems(LinesText(lines, length, job))
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
     }
 
     /** toml-test's tagged JSON of a node. */
