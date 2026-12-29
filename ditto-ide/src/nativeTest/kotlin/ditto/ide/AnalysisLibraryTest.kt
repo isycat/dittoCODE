@@ -6,6 +6,7 @@ import ditto.ide.code.LanguageFoldingCodec
 import ditto.ide.code.LanguageFormatsCodec
 import ditto.ide.code.kotlin.KotlinAnalyses
 import ditto.ide.code.kotlin.KotlinAnalysesCodec
+import ditto.ide.code.kotlin.OpenText
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.runBlocking
@@ -20,6 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.TimeSource
 
 /** The analysis compiled natively, in the program's process, and Java in its place where it can't answer. */
 @OptIn(ExperimentalForeignApi::class)
@@ -44,8 +46,19 @@ class AnalysisLibraryTest {
     fun cleanUp() = runBlocking {
         systemFiles.delete(cfg)
         systemFiles.delete(app)
-        for (entry in systemFiles.entries(dir)) systemFiles.delete(entry.path)
-        systemFiles.delete(dir)
+        deleteTree(dir)
+    }
+
+    private suspend fun deleteTree(path: FilePath) {
+        if (Disk.isDirectory(path)) {
+            for (entry in systemFiles.entries(path)) deleteTree(entry.path)
+        }
+        systemFiles.delete(path)
+    }
+
+    private fun writeFile(relative: String, content: String): FilePath = dir.resolve(relative).also { file ->
+        file.parent?.let(Disk::makeDirectories)
+        Disk.write(file, content)
     }
 
     private fun part(library: FilePath): JvmPart {
@@ -96,5 +109,147 @@ class AnalysisLibraryTest {
         assertTrue("JvmGradleRunner" in failure.detail, "nothing to run is what Java's own service was asked: ${failure.detail}")
         answers(part)
         assertEquals(true, part.libraryAnswers, "Kotlin is still the library's")
+    }
+
+    /**
+     * Multi-module Kotlin Multiplatform graph (expect/actual, internal visibility across modules, cross-module
+     * definition, completion, Find Usages, and edit invalidation): the native analysis library gives the exact same
+     * answers as K2 on Java across all three desktop systems (CODE-49).
+     */
+    @Test
+    fun multiModuleProjectAnswersMatchJavaAndInvalidateOnEdits() = runBlocking {
+        val libraryPath = FilePath.of(made ?: return@runBlocking println("Not run: no library was given (-Pditto.ide.library=<file>)"))
+        writeFile("settings.gradle.kts", "rootProject.name = \"multi\"\ninclude(\":core\", \":feature\", \":app\")\n")
+        writeFile("core/build.gradle.kts", "plugins { kotlin(\"multiplatform\") }\nkotlin { jvm() }\n")
+        writeFile("feature/build.gradle.kts", "plugins { kotlin(\"jvm\") }\ndependencies { implementation(project(\":core\")) }\n")
+        writeFile("app/build.gradle.kts", "plugins { kotlin(\"jvm\") }\ndependencies { implementation(project(\":core\")); implementation(project(\":feature\")) }\n")
+
+        val coreText = """
+            package core
+
+            expect fun platformTag(): String
+
+            class Counter(val step: Int) {
+                fun next(value: Int): Int = value + step
+            }
+
+            internal fun secretCode(): Int = 42
+        """.trimIndent() + "\n"
+        val coreJvmText = """
+            package core
+
+            actual fun platformTag(): String = "jvm"
+        """.trimIndent() + "\n"
+        val featureText = """
+            package feature
+
+            import core.Counter
+            import core.platformTag
+
+            class Formatter(private val counter: Counter) {
+                fun label(n: Int): String = "${'$'}{platformTag()}:${'$'}{counter.next(n)}"
+            }
+        """.trimIndent() + "\n"
+        val appText = """
+            package app
+
+            import core.Counter
+            import core.secretCode
+            import feature.Formatter
+
+            fun runApp(): String {
+                val fmt = Formatter(Counter(2))
+                val bad = secretCode()
+                return fmt.label(bad)
+            }
+        """.trimIndent() + "\n"
+
+        val coreFile = writeFile("core/src/commonMain/kotlin/core/Core.kt", coreText)
+        val coreJvmFile = writeFile("core/src/jvmMain/kotlin/core/CoreJvm.kt", coreJvmText)
+        val featureFile = writeFile("feature/src/main/kotlin/feature/Feature.kt", featureText)
+        val appFile = writeFile("app/src/main/kotlin/app/App.kt", appText)
+
+        val appCleanText = appText.replace("import core.secretCode\n", "").replace("val bad = secretCode()", "val bad = 7")
+        val appCompleteText = appCleanText.replace("return fmt.label(bad)", "return fmt.")
+        val coreBrokenText = coreText.replace("fun next(value: Int): Int = value + step", "fun next(value: String): Int = value.length + step")
+
+        data class Snapshot(
+            val appProblems: List<String>,
+            val appHints: List<String>,
+            val coreProblems: List<String>,
+            val coreJvmProblems: List<String>,
+            val featureProblems: List<String>,
+            val defFormatter: String?,
+            val defCounter: String?,
+            val defPlatformTag: String?,
+            val completeHasLabel: Boolean,
+            val counterUseFiles: Set<String>,
+            val cleanAppProblems: List<String>,
+            val brokenFeatureProblems: List<String>,
+            val restoredFeatureProblems: List<String>,
+        )
+
+        suspend fun runAll(label: String, part: JvmPart): Snapshot {
+            val started = TimeSource.Monotonic.markNow()
+            val analyses = part.analyses()
+            val appRes = analyses.colour(1, appFile.text, appText, dir.text, emptyList())
+            val coreRes = analyses.colour(2, coreFile.text, coreText, dir.text, emptyList())
+            val coreJvmRes = analyses.colour(3, coreJvmFile.text, coreJvmText, dir.text, emptyList())
+            val featureRes = analyses.colour(4, featureFile.text, featureText, dir.text, emptyList())
+
+            val defFormatter = analyses.definition(1, appFile.text, appText, appText.indexOf("Formatter("), dir.text, emptyList())?.file
+            val defCounter = analyses.definition(1, appFile.text, appText, appText.indexOf("Counter("), dir.text, emptyList())?.file
+            val defPlatformTag = analyses.definition(4, featureFile.text, featureText, featureText.indexOf("platformTag()"), dir.text, emptyList())?.file
+
+            val dotOffset = appCompleteText.indexOf("fmt.") + "fmt.".length
+            val offers = analyses.complete(appFile.text, appCompleteText, dotOffset, dotOffset, dir.text, emptyList())
+            val uses = analyses.uses(coreFile.text, coreText, coreText.indexOf("Counter"), dir.text, emptyList(), exact = true, conventions = false)
+
+            // In-body edit in app, then signature edit in core (invalidating feature), then restore.
+            val editStarted = TimeSource.Monotonic.markNow()
+            val cleanApp = analyses.colour(1, appFile.text, appCleanText, dir.text, emptyList())
+            val brokenFeature = analyses.colour(4, featureFile.text, featureText, dir.text, listOf(OpenText(coreFile.text, coreBrokenText)))
+            val restoredFeature = analyses.colour(4, featureFile.text, featureText, dir.text, listOf(OpenText(coreFile.text, coreText)))
+            val editMs = editStarted.elapsedNow().inWholeMilliseconds
+            val totalMs = started.elapsedNow().inWholeMilliseconds
+            for (doc in 1L..4L) analyses.forget(doc)
+            println("CODE-49 multi-module ($label): total ${totalMs} ms, 3 edit invalidations ${editMs} ms")
+            return Snapshot(
+                appProblems = appRes.problems.filter { it.error }.map { it.message },
+                appHints = appRes.hints.map { "${it.offset}:${it.text}" },
+                coreProblems = coreRes.problems.filter { it.error }.map { it.message },
+                coreJvmProblems = coreJvmRes.problems.filter { it.error }.map { it.message },
+                featureProblems = featureRes.problems.filter { it.error }.map { it.message },
+                defFormatter = defFormatter,
+                defCounter = defCounter,
+                defPlatformTag = defPlatformTag,
+                completeHasLabel = offers.any { it.text == "label" },
+                counterUseFiles = uses?.byFile?.keys?.map { FilePath.of(it).name }?.toSet().orEmpty(),
+                cleanAppProblems = cleanApp.problems.filter { it.error }.map { it.message },
+                brokenFeatureProblems = brokenFeature.problems.filter { it.error }.map { it.message },
+                restoredFeatureProblems = restoredFeature.problems.filter { it.error }.map { it.message },
+            )
+        }
+
+        val nativePart = part(libraryPath)
+        val nativeSnap = runAll("native", nativePart)
+        assertEquals(true, nativePart.libraryAnswers, "multi-module graph answered natively without Java")
+
+        val jvmPart = part(dir.resolve(AnalysisLibrary.FILE).also { Disk.write(it, "not a library") })
+        val jvmSnap = runAll("jvm", jvmPart)
+        assertEquals(false, jvmPart.libraryAnswers)
+
+        assertEquals(jvmSnap, nativeSnap, "native K2 answers must match JVM K2 byte-for-byte across multi-module graph")
+        assertTrue(nativeSnap.appProblems.isNotEmpty(), "internal secretCode() across modules must error: $nativeSnap")
+        assertEquals(emptyList(), nativeSnap.coreProblems)
+        assertEquals(emptyList(), nativeSnap.coreJvmProblems)
+        assertEquals(emptyList(), nativeSnap.featureProblems)
+        assertEquals(featureFile, nativeSnap.defFormatter?.let(FilePath::of))
+        assertEquals(coreFile, nativeSnap.defCounter?.let(FilePath::of))
+        assertTrue(nativeSnap.completeHasLabel, "completion after fmt. must offer label")
+        assertTrue("Feature.kt" in nativeSnap.counterUseFiles && "App.kt" in nativeSnap.counterUseFiles, "Counter uses across modules: ${nativeSnap.counterUseFiles}")
+        assertEquals(emptyList(), nativeSnap.cleanAppProblems)
+        assertTrue(nativeSnap.brokenFeatureProblems.isNotEmpty(), "signature change in :core must invalidate :feature")
+        assertEquals(emptyList(), nativeSnap.restoredFeatureProblems)
     }
 }
