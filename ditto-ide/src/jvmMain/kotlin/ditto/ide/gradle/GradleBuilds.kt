@@ -473,7 +473,20 @@ object GradleBuilds {
         changed()
         maker.execute {
             try {
+                val precompiledRoots = precompiledMadeRoots(model)
+                val beforeGenerated = if (precompiledRoots.isEmpty()) emptyMap() else generatedSnapshot(precompiledRoots)
                 runs.make(build.root, tasks) { reads && !build.forgotten }
+                if (precompiledRoots.isNotEmpty() && beforeGenerated != generatedSnapshot(precompiledRoots)) {
+                    // Precompiled script plugins' Kotlin DSL accessor imports are only present in Gradle's script model
+                    // once their generator tasks have populated those source roots (CODE-54).
+                    val before = BuildFiles.fingerprint(model.buildFiles, model.buildCode)
+                    val refreshed = runs.read(build.root) { reads && !build.forgotten }
+                    val updated = if (refreshed.buildFiles == model.buildFiles && refreshed.buildCode == model.buildCode) refreshed.withFingerprint(before) else refreshed
+                    if (build.model === model) {
+                        writeCache(build.root, updated)
+                        publish(build, updated)
+                    }
+                }
                 keepMade(build)
                 build.failure = null
                 build.madeInPart = false
@@ -488,6 +501,34 @@ object GradleBuilds {
                 executor.execute { for (shown in builds.values) runCatching { warm(shown) } }
             }
         }
+    }
+
+    /** Generated source roots made by tasks of [model] for source sets that hold precompiled `.gradle.kts` scripts. */
+    private fun precompiledMadeRoots(model: GradleModel): List<Path> {
+        if (model.scripts.isEmpty() || model.made.isEmpty()) return emptyList()
+        val madeFiles = model.made.mapTo(HashSet()) { it.file }
+        val roots = LinkedHashSet<Path>()
+        for (script in model.scripts) {
+            val set = model.sourceSetOf(Path.of(script.file)) ?: continue
+            for (root in set.roots) if (root in madeFiles) roots.add(Path.of(root))
+        }
+        return roots.toList()
+    }
+
+    /** File paths and timestamps under [roots], to tell whether generator tasks created or updated generated sources. */
+    private fun generatedSnapshot(roots: List<Path>): Map<Path, Long> {
+        val snapshot = HashMap<Path, Long>()
+        for (root in roots) {
+            if (!Files.isDirectory(root)) continue
+            runCatching {
+                Files.walk(root).use { stream ->
+                    stream.filter { Files.isRegularFile(it) }.forEach { file ->
+                        snapshot[file] = runCatching { Files.getLastModifiedTime(file).toMillis() }.getOrDefault(0L)
+                    }
+                }
+            }
+        }
+        return snapshot
     }
 
     /**

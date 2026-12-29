@@ -709,6 +709,73 @@ class GradleBuildsTest {
         assertEquals(0, result.errors, out.toString())
     }
 
+    /**
+     * A precompiled script plugin (`kotlin-dsl`, `src/main/kotlin/my.conventions.gradle.kts`) using another plugin's
+     * generated Kotlin DSL accessors (`kotlin { jvmToolchain(21) }`, `dependencies { implementation(...) }`) resolves
+     * with zero errors on the very first read from a clean checkout (CODE-54).
+     */
+    @Test
+    fun aPrecompiledScriptPluginResolvesFromACleanCheckout() {
+        GradleBuilds.reads = true
+        write("gradle/wrapper/gradle-wrapper.properties", Path.of(System.getProperty("user.dir")).resolve("../gradle/wrapper/gradle-wrapper.properties").toFile().readText())
+        write("gradle.properties", "org.gradle.daemon.idletimeout=20000\n")
+        write("settings.gradle.kts", "rootProject.name = \"conventions\"\n")
+        write(
+            "build.gradle.kts",
+            """
+            plugins {
+                `kotlin-dsl`
+            }
+            repositories {
+                mavenCentral()
+                gradlePluginPortal()
+            }
+            dependencies {
+                implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:$KOTLIN")
+            }
+            """.trimIndent() + "\n",
+        )
+        write(
+            "src/main/kotlin/my.conventions.gradle.kts",
+            """
+            plugins {
+                id("org.jetbrains.kotlin.jvm")
+            }
+            kotlin {
+                jvmToolchain(21)
+            }
+            dependencies {
+                implementation("org.jetbrains:annotations:24.0.0")
+            }
+            """.trimIndent() + "\n",
+        )
+        val root = build.toRealPath()
+        val plugin = root.resolve("src/main/kotlin/my.conventions.gradle.kts")
+        val out = java.io.ByteArrayOutputStream()
+        val result = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(out), gradleMinutes = 5)
+        ditto.ide.code.kotlin.ResolutionCheck.report(root, result, java.io.PrintStream(out))
+        assertEquals(emptyMap(), result.buildFailures, out.toString())
+        assertTrue(result.files.any { it.file == plugin }, "the precompiled script plugin is checked: $out")
+        assertEquals(0, result.errors, out.toString())
+
+        // Stored model preserves the generated accessor imports on a fresh start without re-syncing.
+        GradleBuilds.forget()
+        val syncsBefore = GradleBuilds.syncs.get()
+        val cachedOut = java.io.ByteArrayOutputStream()
+        val cached = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(cachedOut), gradleMinutes = 5)
+        ditto.ide.code.kotlin.ResolutionCheck.report(root, cached, java.io.PrintStream(cachedOut))
+        assertEquals(syncsBefore, GradleBuilds.syncs.get(), "cached model reused without re-sync")
+        assertEquals(0, cached.errors, cachedOut.toString())
+
+        // Deleting only the stored model and re-reading still resolves with zero errors.
+        Files.deleteIfExists(root.resolve("build/ditto/ide-gradle.model"))
+        GradleBuilds.forget()
+        val rereadOut = java.io.ByteArrayOutputStream()
+        val reread = ditto.ide.code.kotlin.ResolutionCheck.check(root, root, java.io.PrintStream(rereadOut), gradleMinutes = 5)
+        ditto.ide.code.kotlin.ResolutionCheck.report(root, reread, java.io.PrintStream(rereadOut))
+        assertEquals(0, reread.errors, rereadOut.toString())
+    }
+
     /** The errors the IDE's analysis finds in [file] holding [text]. */
     private suspend fun errorsIn(file: Path, text: String, sourceDirectory: Path? = null): List<String> = kotlinx.coroutines.coroutineScope {
         var problems: List<ditto.ide.code.kotlin.KotlinProblem>? = null

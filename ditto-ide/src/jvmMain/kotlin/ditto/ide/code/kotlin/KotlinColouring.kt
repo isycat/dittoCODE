@@ -115,7 +115,9 @@ object KotlinColouring {
      * [KotlinDialect]'s library where its files are among them, or its project uses it. [set]: as [moduleSources]'.
      */
     private fun libraries(file: Path, sources: List<KotlinAnalysis.Source>, set: ditto.ide.gradle.GradleModel.SourceSet? = sourceSetOf(file)): Environment {
-        ditto.ide.gradle.GradleBuilds.scriptOf(file)?.let { script -> return Environment(script.classpath.map { java.io.File(it) }, script.imports) }
+        ditto.ide.gradle.GradleBuilds.scriptOf(file)?.let { script ->
+            return Environment(script.classpath.map { java.io.File(it) }, script.imports, made = ditto.ide.gradle.GradleBuilds.madeFor(file)?.second ?: 0)
+        }
         val model = set?.let { ditto.ide.gradle.GradleBuilds.modelOf(file) }
         val platform = set?.platform ?: platform
         // The editor's own classes are JVM classes: klib code is not read against them.
