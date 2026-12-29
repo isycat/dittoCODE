@@ -13,10 +13,8 @@
 
 # The native program's start. Windows' single-file launcher runs it as a library in its own process (ProgramLibrary.kt,
 # ditto-ide.dll), so its windows are the pinned file's on the taskbar; Linux's and macOS' start the executable's main.
-# macOS has no native package yet (IDE-150), so its start has never run.
 seam native-start = ditto-ide-program-library/src/mingwX64Main/kotlin/ditto/ide/app/ProgramLibrary.kt ditto-ide-program/src/nativeMain/kotlin/ditto/ide/app/Main.kt
-covers native-start linux
-untested native-start macos
+covers native-start linux macos
 
 # The native editor's interface thread and clipboards: compose-native's window on Linux and Windows, Compose's own
 # macOS build (AppKit's main queue, NSPasteboard) on macOS.
@@ -27,7 +25,7 @@ seam text-clipboard = ditto-ide/src/composeNativeMain/kotlin/ditto/ide/code/Clip
 covers text-clipboard linux windows
 untested text-clipboard macos
 seam image-clipboard = ditto-ide/src/mingwX64Main/kotlin/ditto/ide/code/ClipboardImage.mingw.kt ditto-ide/src/linuxX64Main/kotlin/ditto/ide/code/ClipboardImage.linux.kt ditto-ide/src/macosMain/kotlin/ditto/ide/code/ClipboardImage.macos.kt
-untested image-clipboard linux macos
+untested image-clipboard macos
 seam file-clipboard = ditto-ide-module/src/composeNativeMain/kotlin/ditto/ide/module/FileClipboard.composeNative.kt ditto-ide-module/src/macosMain/kotlin/ditto/ide/module/FileClipboard.macos.kt
 covers file-clipboard linux windows
 untested file-clipboard macos
