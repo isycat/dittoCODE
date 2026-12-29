@@ -79,6 +79,14 @@ class YamlPartsTest {
         same(whole, YamlFolding.inParts(text, cuts, {}, 4096), "items")
         same(whole, YamlFolding.regions(text, 4096, 8, 1 shl 16), "items, as the folding reads it")
         assertEquals("items: <20000 items>", whole.first { it.start == text.indexOf("items:") }.placeholder)
+        // Repeated fold placeholders across parallel parts share a single String instance in Folds to keep large-file memory low.
+        val buffer = ditto.ide.code.TextBuffer(text)
+        val folds = ditto.ide.code.Folds(buffer)
+        folds.update(folds.found(text, YamlFolding.regions(text, 4096, 8, 1 shl 16)))
+        val distinctRefs = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<String, Boolean>())
+        for (fold in folds.all) distinctRefs += fold.placeholder
+        assertTrue(folds.all.size >= 40_000, "expected >=40k folds, got ${folds.all.size}")
+        assertTrue(distinctRefs.size <= 10, "expected repeated placeholders to share String refs, got ${distinctRefs.size} distinct instances across ${folds.all.size} folds")
     }
 
     @Test

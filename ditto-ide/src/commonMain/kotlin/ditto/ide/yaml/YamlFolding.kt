@@ -188,6 +188,10 @@ object YamlFolding : FoldingProvider {
         val colon = YamlKinds.of(YamlTokenTypes.COLON)
         val keyValueKind = YamlKinds.of(YamlElements.KEY_VALUE_PAIR).toByte()
         val sequenceItemKind = YamlKinds.of(YamlElements.SEQUENCE_ITEM).toByte()
+        private val placeholders = HashMap<String, String>(128)
+
+        private fun intern(text: String): String =
+            placeholders[text] ?: text.also { if (placeholders.size < 4096) placeholders[it] = it }
 
         /** The regions under [node], each moved on by [shift]. */
         fun regions(node: Int): MutableList<FoldRegion> = ArrayList<FoldRegion>().also { collect(node, it) }
@@ -234,13 +238,13 @@ object YamlFolding : FoldingProvider {
                     }
                     if (value >= 0 && type(value) in COMPOUND) {
                         val key = if (!sawColon || keyId < 0) "" else keyTextOf(keyComposite, keyId)
-                        out += FoldRegion(start + shift, end + shift, normalise(key) + ": " + compoundPlaceholder(value))
+                        out += FoldRegion(start + shift, end + shift, intern(normalise(key) + ": " + compoundPlaceholder(value)))
                     }
                 }
                 type === YamlElements.SEQUENCE_ITEM -> {
                     val value = itemValueOf(node)
                     if (value >= 0 && type(value) in COMPOUND) {
-                        out += FoldRegion(start + shift, end + shift, "- " + compoundPlaceholder(value))
+                        out += FoldRegion(start + shift, end + shift, itemCompoundPlaceholder(value))
                     }
                 }
             }
@@ -262,17 +266,36 @@ object YamlFolding : FoldingProvider {
             return when (type(node)) {
                 YamlElements.ARRAY -> {
                     val size = countDirect(node, sequenceItemKind) + extra
-                    "[$size ${if (size == 1) "item" else "items"}]"
+                    if (size in ARRAY_PLACEHOLDERS.indices) ARRAY_PLACEHOLDERS[size] else "[$size items]"
                 }
                 YamlElements.SEQUENCE -> {
                     val size = countDirect(node, sequenceItemKind) + extra
-                    "<$size ${if (size == 1) "item" else "items"}>"
+                    if (size in SEQUENCE_PLACEHOLDERS.indices) SEQUENCE_PLACEHOLDERS[size] else "<$size items>"
                 }
                 YamlElements.MAPPING, YamlElements.HASH -> {
                     val size = countDirect(node, keyValueKind) + extra
-                    "{$size ${if (size == 1) "key" else "keys"}}"
+                    if (size in MAPPING_PLACEHOLDERS.indices) MAPPING_PLACEHOLDERS[size] else "{$size keys}"
                 }
                 else -> "..."
+            }
+        }
+
+        private fun itemCompoundPlaceholder(node: Int): String {
+            val extra = if (node == collection) added else 0
+            return when (type(node)) {
+                YamlElements.ARRAY -> {
+                    val size = countDirect(node, sequenceItemKind) + extra
+                    if (size in ITEM_ARRAY_PLACEHOLDERS.indices) ITEM_ARRAY_PLACEHOLDERS[size] else "- [$size items]"
+                }
+                YamlElements.SEQUENCE -> {
+                    val size = countDirect(node, sequenceItemKind) + extra
+                    if (size in ITEM_SEQUENCE_PLACEHOLDERS.indices) ITEM_SEQUENCE_PLACEHOLDERS[size] else "- <$size items>"
+                }
+                YamlElements.MAPPING, YamlElements.HASH -> {
+                    val size = countDirect(node, keyValueKind) + extra
+                    if (size in ITEM_MAPPING_PLACEHOLDERS.indices) ITEM_MAPPING_PLACEHOLDERS[size] else "- {$size keys}"
+                }
+                else -> "- ..."
             }
         }
 
@@ -410,7 +433,14 @@ object YamlFolding : FoldingProvider {
                 }
                 found
             }
-            YamlElements.SCALAR_QUOTED_STRING -> (start until end).any { text[it] == '\n' }
+            YamlElements.SCALAR_QUOTED_STRING -> {
+                var i = start
+                while (i < end) {
+                    if (text[i] == '\n') return true
+                    i++
+                }
+                false
+            }
             else -> true
         }
 
@@ -439,6 +469,14 @@ object YamlFolding : FoldingProvider {
     // One core reads nothing side by side.
     private val PARTS = availableProcessors().let { if (it < 2) 0 else 2 * it }
     private const val MIN_PART = 1 shl 20
+
+    private const val CACHED_COUNTS = 65
+    private val ARRAY_PLACEHOLDERS = Array(CACHED_COUNTS) { "[$it ${if (it == 1) "item" else "items"}]" }
+    private val SEQUENCE_PLACEHOLDERS = Array(CACHED_COUNTS) { "<$it ${if (it == 1) "item" else "items"}>" }
+    private val MAPPING_PLACEHOLDERS = Array(CACHED_COUNTS) { "{$it ${if (it == 1) "key" else "keys"}}" }
+    private val ITEM_ARRAY_PLACEHOLDERS = Array(CACHED_COUNTS) { "- ${ARRAY_PLACEHOLDERS[it]}" }
+    private val ITEM_SEQUENCE_PLACEHOLDERS = Array(CACHED_COUNTS) { "- ${SEQUENCE_PLACEHOLDERS[it]}" }
+    private val ITEM_MAPPING_PLACEHOLDERS = Array(CACHED_COUNTS) { "- ${MAPPING_PLACEHOLDERS[it]}" }
 
     /** YAMLFoldingBuilder.normalizePlaceHolderText at the settings' defaults: past 20 characters, its middle left out. */
     private fun normalise(text: String): String {
