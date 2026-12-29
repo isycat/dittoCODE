@@ -53,7 +53,11 @@ class FindPatternTest {
         val out = StringBuilder()
         while (matcher.find()) matcher.appendReplacement(out, "\${rest}\$1ay\\$")
         assertEquals("neoay\$ wotay\$!", matcher.appendTail(out).toString())
+        val single = it.matcher("one two!").region(4, 8)
+        assertTrue(single.lookingAt())
+        assertEquals("wotay\$", single.expandReplacement("\${rest}\$1ay\\$"))
         assertFailsWith<IndexOutOfBoundsException> { it.matcher("one").also { m -> m.find() }.appendReplacement(StringBuilder(), "\$7") }
+        assertFailsWith<IndexOutOfBoundsException> { it.matcher("one").also { m -> m.find() }.expandReplacement("\$7") }
     }
 
     @Test
