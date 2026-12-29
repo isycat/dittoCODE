@@ -509,4 +509,32 @@ class HighlighterTest {
         assertContentEquals(afterEdit.tokens(10_000), jsonHighlighter.tokens(10_000))
         assertContentEquals(afterEdit.tokens(jsonBuffer.lineCount - 1), jsonHighlighter.tokens(jsonBuffer.lineCount - 1))
     }
+
+    @Test
+    fun textMateLongJumpRunsOffTheUiThreadWhileFirstScreenStaysSynchronous() {
+        val grammars = Grammars.installed
+        val registry = grammars.registry(VsCodeThemes.bundled("Dark 2026")!!.textMateTheme())
+        val lexer = TextMateLexer(grammars.grammar(registry, "yaml")!!)
+        val text = (0 until 2_000).joinToString("\n") { "item_$it: \"value_$it\"" }
+
+        // First screenful (< RUN_APART_LINES) colours synchronously on the first frame.
+        val firstScreen = Highlighter(TextBuffer(text), lexer)
+        holdingLongLines(LongLines.reader) {
+            assertTrue(firstScreen.tokens(40, budgetNanos = Long.MAX_VALUE / 4).isNotEmpty())
+            assertTrue(firstScreen.caughtUp, "first viewport colours synchronously")
+        }
+
+        // A long jump (>= RUN_APART_LINES, e.g. Ctrl+End) runs on LongLines.reader instead of blocking UI frames.
+        val jumped = Highlighter(TextBuffer(text), lexer)
+        holdingLongLines(LongLines.reader) {
+            jumped.tokens(1_999)
+            assertEquals(0L, jumped.linesRead, "long TextMate jump does not lex on the UI thread")
+            assertTrue(!jumped.caughtUp)
+        }
+        readAll(jumped)
+        val exact = Highlighter(TextBuffer(text), lexer).also { it.readUpTo(1_999) }
+        for (line in listOf(0, 500, 1_500, 1_999)) {
+            assertContentEquals(exact.tokens(line), jumped.tokens(line), "line $line")
+        }
+    }
 }
