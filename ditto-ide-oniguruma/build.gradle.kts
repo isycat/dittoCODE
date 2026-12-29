@@ -68,17 +68,13 @@ val wasmClassesCompile by tasks.registering(JavaCompile::class) {
     destinationDirectory.set(layout.buildDirectory.dir("wasm-classes"))
     javaCompiler.set(javaToolchains.compilerFor { languageVersion.set(JavaLanguageVersion.of(21)) })
 }
-val onigurumaMachine by tasks.registering(JavaExec::class) {
+val onigurumaMachine by tasks.registering(CompileOnigurumaMachine::class) {
     description = "Compiles Oniguruma's WebAssembly to the JVM's classes."
-    val module = layout.projectDirectory.file("src/jvmMain/resources/ditto/ide/textmate/onig.wasm")
-    val out = layout.buildDirectory.dir("oniguruma-machine")
-    inputs.file(module).withPropertyName("module")
-    outputs.dir(out)
-    classpath = files(wasmClassesCompile) + wasmCompiler
-    mainClass.set("ditto.ide.textmate.WasmClasses")
+    wasmModule.set(layout.projectDirectory.file("src/jvmMain/resources/ditto/ide/textmate/onig.wasm"))
+    targetClassName.set("ditto.ide.textmate.OnigurumaMachine")
+    compilerClasspath.from(wasmClassesCompile, wasmCompiler)
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
-    doFirst { out.get().asFile.deleteRecursively() }
-    argumentProviders += CommandLineArgumentProvider { listOf(module.asFile.absolutePath, "ditto.ide.textmate.OnigurumaMachine", out.get().asFile.absolutePath) }
+    outputDir.set(layout.buildDirectory.dir("oniguruma-machine"))
 }
 kotlin.jvm().compilations.getByName("main").compileDependencyFiles += files(onigurumaMachine)
 tasks.named<Jar>("jvmJar") { from(onigurumaMachine) }
@@ -114,6 +110,27 @@ fun oniguruma(target: KotlinNativeTarget) {
     // The interop is each target's own (a target's cinterop runs only on a system that can build it, so no shared
     // nativeMain one): the native side that calls it is compiled into each target, not into nativeMain.
     kotlin.sourceSets.getByName("${target.name}Main").kotlin.srcDir("src/onigurumaNative/kotlin")
+}
+
+/** Compiles Oniguruma's WebAssembly module to JVM classes with Chicory, cacheable across machines and worktrees. */
+@CacheableTask
+abstract class CompileOnigurumaMachine @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val wasmModule: RegularFileProperty
+    @get:Input abstract val targetClassName: Property<String>
+    @get:Classpath abstract val compilerClasspath: ConfigurableFileCollection
+    @get:Nested abstract val javaLauncher: Property<JavaLauncher>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun compile() {
+        val out = outputDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+        exec.javaexec {
+            executable = javaLauncher.get().executablePath.asFile.absolutePath
+            classpath = compilerClasspath
+            mainClass.set("ditto.ide.textmate.WasmClasses")
+            args(wasmModule.get().asFile.absolutePath, targetClassName.get(), out.absolutePath)
+        }
+    }
 }
 
 /** Compiles Oniguruma's [sources] for [konanTarget] with Kotlin/Native's clang, into [outputDir]'s libonig.a. */

@@ -27,6 +27,12 @@ allprojects {
             attributes { attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.CLASSES)) }
         }
         val targets = the<org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension>().targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>()
+        // Debug test binaries link without whole-program LTO, so parallel LLVM codegen uses all cores (IDE-130).
+        targets.configureEach {
+            binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {
+                freeCompilerArgs += "-Xbackend-threads=0"
+            }
+        }
         // Windows tests link on Windows, where they run: linked on Linux they only took CI's build minutes (12-11).
         targets.matching { it.konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.MINGW_X64 }.configureEach {
             binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>().configureEach {

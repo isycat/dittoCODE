@@ -2,6 +2,8 @@
 // by Taplo (the crate in src/native), built with the Rust its rust-toolchain.toml pins. On the JVM a shared library in the
 // jar, called through JNI, with QuickJS (ditto-ide-quickjs's C sources, compiled by the crate's build.rs) in it too; on each
 // native target a static one, called through C and linked into the program; for a page a WebAssembly module beside it.
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.konan.target.GccConfigurables
 import org.jetbrains.kotlin.konan.target.HostManager
@@ -23,14 +25,32 @@ fun cargo(): String {
 }
 
 /**
- * The Rust the crate's rust-toolchain.toml pins, which rustup installs as Cargo first runs there: once, before the
- * builds that run beside each other, as two that installed it at once each removed the other's.
+ * Runs `cargo --version` once per build when a Rust task actually executes (never when all Rust tasks hit cache),
+ * so parallel Cargo builds do not race to install the toolchain in `rust-toolchain.toml`.
  */
-val pinnedRust by tasks.registering(Exec::class) {
-    description = "Installs the Rust the native IDE library is built with, where it is not yet."
-    workingDir("src/native")
-    environment.remove("RUSTUP_TOOLCHAIN")
-    commandLine(cargo(), "--version")
+abstract class PinnedRust : BuildService<PinnedRust.Params> {
+    interface Params : BuildServiceParameters {
+        val cargo: Property<String>
+        val crate: DirectoryProperty
+    }
+
+    private var installed = false
+
+    @Synchronized
+    fun ensure(exec: ExecOperations) {
+        if (installed) return
+        exec.exec {
+            workingDir = parameters.crate.get().asFile
+            environment.remove("RUSTUP_TOOLCHAIN")
+            commandLine(parameters.cargo.get(), "--version")
+        }
+        installed = true
+    }
+}
+
+val pinnedRustService = gradle.sharedServices.registerIfAbsent("dittoIdePinnedRust", PinnedRust::class) {
+    parameters.cargo.set(cargo())
+    parameters.crate.set(layout.projectDirectory.dir("src/native"))
 }
 
 /** Kotlin/Native's distribution, whose LLVM archives for Rust's MinGW target and links for Linux, as the Kotlin Gradle plugin provisions it. */
@@ -125,19 +145,23 @@ val pageLibrary by tasks.registering(RustPageLibrary::class) {
     sources.from(fileTree("src/native") { exclude("target/**") })
     targetDirectory.set(layout.buildDirectory.dir("cargo/page"))
     cargo.set(cargo())
+    pinnedRust.set(pinnedRustService)
+    usesService(pinnedRustService)
     outputDir.set(layout.buildDirectory.dir("page"))
-    dependsOn(pinnedRust)
 }
 
 /** The crate of this task, built for [target] by the pinned Rust with Kotlin/Native's LLVM. */
 fun RustLibrary.from(target: KonanTarget) {
     konanTarget.set(target.name)
+    kotlinVersion.set(libs.versions.kotlin)
     konanHome.set(konanDistribution)
     crate.set(layout.projectDirectory.dir("src/native"))
     // Each target's build in a directory of its own, so two run beside each other.
     targetDirectory.set(layout.buildDirectory.dir("cargo/${target.name}"))
     cargo.set(cargo())
-    dependsOn("downloadKotlinNativeDistribution", pinnedRust)
+    pinnedRust.set(pinnedRustService)
+    usesService(pinnedRustService)
+    dependsOn("downloadKotlinNativeDistribution")
 }
 
 /** [target] links the crate, built into a static library its interop names. */
@@ -173,8 +197,10 @@ fun linked(target: KotlinNativeTarget) {
  */
 abstract class RustLibrary @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:Input abstract val konanTarget: Property<String>
-    @get:Input abstract val konanHome: Property<String>
+    @get:Input abstract val kotlinVersion: Property<String>
+    @get:Internal abstract val konanHome: Property<String>
     @get:Internal abstract val cargo: Property<String>
+    @get:Internal abstract val pinnedRust: Property<PinnedRust>
     @get:Internal abstract val crate: DirectoryProperty
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Internal abstract val targetDirectory: DirectoryProperty
@@ -182,6 +208,7 @@ abstract class RustLibrary @Inject constructor(private val exec: ExecOperations)
 
     /** Builds the library [kind] says (Cargo's own arguments) and returns the directory it is in. */
     protected fun build(vararg kind: String): File {
+        pinnedRust.get().ensure(exec)
         val target = when (konanTarget.get()) {
             KonanTarget.LINUX_X64.name -> "x86_64-unknown-linux-gnu"
             KonanTarget.MINGW_X64.name -> "x86_64-pc-windows-gnu"
@@ -268,6 +295,7 @@ abstract class RustSharedLibrary @Inject constructor(exec: ExecOperations) : Rus
 @CacheableTask
 abstract class RustPageLibrary @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:Internal abstract val cargo: Property<String>
+    @get:Internal abstract val pinnedRust: Property<PinnedRust>
     @get:Internal abstract val crate: DirectoryProperty
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Internal abstract val targetDirectory: DirectoryProperty
@@ -275,6 +303,7 @@ abstract class RustPageLibrary @Inject constructor(private val exec: ExecOperati
 
     @TaskAction
     fun build() {
+        pinnedRust.get().ensure(exec)
         val target = "wasm32-wasip1"
         exec.exec {
             workingDir = crate.get().asFile

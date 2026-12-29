@@ -1,4 +1,5 @@
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 import ditto.gradle.fileServices
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -151,6 +152,7 @@ val slangd by tasks.registering {
     inputs.property("shipped", shipped)
     val dir = layout.buildDirectory.dir("slangd")
     outputs.dir(dir)
+    outputs.cacheIf { true }
     doLast {
         val bytes = URI(url).toURL().openStream().use { it.readAllBytes() }
         val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -242,10 +244,21 @@ tasks.named("check") { dependsOn(everySystemNotices, "packageJars", "dittoCodeIc
 object StoredJars {
     fun store(directory: File) {
         val epoch = FileTime.fromMillis(0)
-        directory.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty().sorted().forEach { jar ->
-            rewrite(jar, epoch)?.let { stored ->
-                Files.move(stored.toPath(), jar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        val jars = directory.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty().sorted()
+        if (jars.isEmpty()) return
+        val workers = minOf(jars.size, Runtime.getRuntime().availableProcessors().coerceIn(1, 8))
+        val pool = Executors.newFixedThreadPool(workers)
+        try {
+            val futures = jars.map { jar ->
+                pool.submit(Runnable {
+                    rewrite(jar, epoch)?.let { stored ->
+                        Files.move(stored.toPath(), jar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                })
             }
+            for (future in futures) future.get()
+        } finally {
+            pool.shutdownNow()
         }
     }
 
