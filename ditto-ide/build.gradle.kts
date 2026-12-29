@@ -348,7 +348,42 @@ val TIMED = listOf(
     // How long ktlint takes on a file of the IDE's own code, warm.
     "ditto.ide.code.KotlinFormatTest.timesKtlintOnDittocodesOwnCode",
 )
-tasks.named<Test>("jvmTest") { filter { TIMED.forEach { excludeTestsMatching(it) } } }
+
+/*
+ * The tests that start Gradle, and those that start rust-analyzer or Cargo: about half of the time the tests take. Each
+ * kind runs in a process of its own, beside the others. In one with all of them they came last, nothing beside the Gradle
+ * ones, and a slow Mac's run was stopped at its limit.
+ */
+val TOOLS = mapOf(
+    "jvmGradleTest" to listOf(
+        "ditto.ide.gradle.GradleBuildsTest",
+        "ditto.ide.gradle.GradleDaemonsTest",
+    ),
+    "jvmRustTest" to listOf(
+        "ditto.ide.RustDocumentTest",
+        "ditto.ide.RustColoursTest",
+        "ditto.ide.GoToSymbolTest",
+        "ditto.ide.code.rust.BuildCauseTest",
+        "ditto.ide.code.rust.CompilerCheckedTest",
+        "ditto.ide.code.rust.CompilerTruthTest",
+        "ditto.ide.code.rust.ErrorsAsYouTypeTest",
+        "ditto.ide.code.rust.RustAnalyzerTest",
+        "ditto.ide.code.rust.RustResolutionCheckTest",
+    ),
+)
+tasks.named<Test>("jvmTest") { filter { (TIMED + TOOLS.values.flatten()).forEach { excludeTestsMatching(it) } } }
+for ((task, classes) in TOOLS) {
+    val tests = tasks.register<Test>(task) {
+        description = "Runs the JVM tests that start ${if (task == "jvmGradleTest") "Gradle" else "rust-analyzer or Cargo"}."
+        group = "verification"
+        val test = kotlin.jvm().compilations.getByName("test")
+        testClassesDirs = test.output.classesDirs
+        classpath = files(test.output.allOutputs, test.runtimeDependencyFiles)
+        filter { classes.forEach { includeTestsMatching(it) } }
+        useJUnitPlatform()
+    }
+    tasks.named("check") { dependsOn(tests) }
+}
 val timingBudgets by tasks.registering(Test::class) {
     description = "Runs the timed tests alone: how long completion, analysis, Find Usages and formatting take, warm."
     group = "verification"

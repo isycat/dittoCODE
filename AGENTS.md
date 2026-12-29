@@ -25,7 +25,8 @@ These rules apply to every change, by people and agents alike. Read this file be
 
 - All work lives on `dev`. Commit small, push each commit as soon as it builds and its tests pass. No long-lived
   branches; unpushed work is pretend work. Push fast-forward only; never force-push `dev`.
-- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, `:ditto-ide-module:test`, ...) before
+- The gate for a change: the changed modules' tests (`./gradlew :ditto-ide:jvmTest`, with `:ditto-ide:jvmGradleTest` and
+  `:ditto-ide:jvmRustTest` for those that start Gradle, rust-analyzer or Cargo, `:ditto-ide-module:test`, ...) before
   pushing, then Build (`.github/workflows/build.yml`) on the pushed commit: every test, and the packaged program started,
   on Linux, Windows and macOS. Look at your commit's run, and fix or revert at once what it breaks. The repository is
   public, so GitHub's standard runners are free: use those only, never larger ones. Its jobs are

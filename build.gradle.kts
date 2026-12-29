@@ -61,7 +61,7 @@ allprojects {
             fun of(target: String) = name.startsWith(target) || name.endsWith(target.replaceFirstChar(Char::uppercase))
             val testOrLink = name.contains("Test") || name.startsWith("link")
             val ofOther = others.any(::of) && (system != "linux" || testOrLink)
-            val apart = (part == "jvm" && of(own) && testOrLink) || (part == "native" && (name == "test" || name == "jvmTest" || name == "integrationTest") && path != ":ditto-ide-program:jvmTest")
+            val apart = (part == "jvm" && of(own) && testOrLink) || (part == "native" && name in setOf("test", "jvmTest", "jvmGradleTest", "jvmRustTest", "integrationTest") && path != ":ditto-ide-program:jvmTest")
             // The browser's tests, and the bundles only they run, have a job of their own (wasmJsBrowserTest): a compiler,
             // Chrome and the JVM's tests at once are more than a machine's 16 GB, as is the page's program linked and
             // optimised beside them (:ditto-ide-program:webApp).
