@@ -43,14 +43,17 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
     internal object TomlLexer : Lexer {
         data class State(val string: String?, val nesting: String, val expectsKey: Boolean)
 
-        override val start: Any = State(null, "", true)
+        private val TOP_KEY = State(null, "", true)
+        private val TOP_VAL = State(null, "", false)
+
+        override val start: Any = TOP_KEY
         // Keeps nothing but its locals: a long line may be read on a thread of its own.
         override val concurrent: Boolean get() = true
 
         override fun line(line: String, state: Any, out: LineTokens): Any {
             val prev = state as State
             var string = prev.string
-            val nesting = StringBuilder(prev.nesting)
+            var nesting: StringBuilder? = if (prev.nesting.isEmpty()) null else StringBuilder(prev.nesting)
             var expectsKey = prev.expectsKey
             var i = 0
             val n = line.length
@@ -59,7 +62,7 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
                 if (end < 0) return state
                 i = end
                 string = null
-            } else if (nesting.isEmpty()) expectsKey = true
+            } else if (nesting == null) expectsKey = true
             else {
                 // A line that can only start a statement is outside any array or inline table left open as it is typed.
                 val first = line.indexOfFirst { it != ' ' && it != '\t' }
@@ -75,7 +78,7 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
                 when {
                     c == ' ' || c == '\t' || c == '\r' -> i++
                     c == '#' -> { out.add(i, n, COMMENT); i = n }
-                    expectsKey && nesting.isEmpty() && !header && c == '[' -> { header = true; i += if (i + 1 < n && line[i + 1] == '[') 2 else 1 }
+                    expectsKey && (nesting == null || nesting.isEmpty()) && !header && c == '[' -> { header = true; i += if (i + 1 < n && line[i + 1] == '[') 2 else 1 }
                     header && c == ']' -> { header = false; expectsKey = false; i++ }
                     c == '.' && expectsKey -> i++
                     c == '=' -> { expectsKey = false; i++ }
@@ -83,7 +86,7 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
                         if (!expectsKey && line.startsWith(if (c == '"') "\"\"\"" else "'''", i)) {
                             val quotes = if (c == '"') "\"\"\"" else "'''"
                             val end = multiline(line, i + 3, quotes, out, from = i)
-                            if (end < 0) return State(quotes, if (nesting.isEmpty()) "" else nesting.toString(), false)
+                            if (end < 0) return State(quotes, if (nesting == null || nesting.isEmpty()) "" else nesting.toString(), false)
                             i = end
                         } else i = quoted(line, i, c, out)
                     }
@@ -93,10 +96,10 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
                         out.add(i, j, KEY)
                         i = j
                     }
-                    c == '[' -> { nesting.append('['); expectsKey = false; i++ }
-                    c == '{' -> { nesting.append('{'); expectsKey = true; i++ }
-                    c == ']' || c == '}' -> { if (nesting.isNotEmpty()) nesting.deleteAt(nesting.length - 1); expectsKey = false; i++ }
-                    c == ',' -> { expectsKey = nesting.lastOrNull() == '{'; i++ }
+                    c == '[' -> { (nesting ?: StringBuilder().also { nesting = it }).append('['); expectsKey = false; i++ }
+                    c == '{' -> { (nesting ?: StringBuilder().also { nesting = it }).append('{'); expectsKey = true; i++ }
+                    c == ']' || c == '}' -> { if (nesting != null && nesting.isNotEmpty()) nesting.deleteAt(nesting.length - 1); expectsKey = false; i++ }
+                    c == ',' -> { expectsKey = nesting?.lastOrNull() == '{'; i++ }
                     isScalar(c) -> {
                         var j = i + 1
                         while (j < n && isScalar(line[j])) j++
@@ -111,7 +114,10 @@ object TomlLanguage : Language("toml", "TOML", "toml") {
                     else -> { out.add(i, i + 1, DefaultKeys.BAD_CHARACTER); i++ }
                 }
             }
-            val nextNesting = if (nesting.isEmpty()) "" else nesting.toString()
+            if (nesting == null || nesting.isEmpty()) {
+                return if (expectsKey) TOP_KEY else TOP_VAL
+            }
+            val nextNesting = nesting.toString()
             return if (prev.string == null && nextNesting == prev.nesting && expectsKey == prev.expectsKey) {
                 prev
             } else {

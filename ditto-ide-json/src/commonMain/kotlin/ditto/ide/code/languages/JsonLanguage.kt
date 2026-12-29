@@ -50,7 +50,7 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
 
         override fun line(line: String, state: Any, out: LineTokens): Any {
             val prev = state as State
-            val nesting = StringBuilder(prev.nesting)
+            var nesting: StringBuilder? = null
             var expectsKey = prev.expectsKey
             var inComment = prev.inComment
             var i = 0
@@ -78,25 +78,31 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
                     }
                     c == '{' -> {
                         out.add(i, i + 1, BRACES)
-                        nesting.append('{')
+                        (nesting ?: StringBuilder(prev.nesting).also { nesting = it }).append('{')
                         expectsKey = true
                         i++
                     }
                     c == '[' -> {
                         out.add(i, i + 1, BRACKETS)
-                        nesting.append('[')
+                        (nesting ?: StringBuilder(prev.nesting).also { nesting = it }).append('[')
                         expectsKey = false
                         i++
                     }
                     c == '}' || c == ']' -> {
                         out.add(i, i + 1, if (c == '}') BRACES else BRACKETS)
-                        if (nesting.isNotEmpty()) nesting.deleteAt(nesting.length - 1)
+                        val open = nesting
+                        if (open != null) {
+                            if (open.isNotEmpty()) open.deleteAt(open.length - 1)
+                        } else if (prev.nesting.isNotEmpty()) {
+                            nesting = StringBuilder(prev.nesting.length - 1).append(prev.nesting, 0, prev.nesting.length - 1)
+                        }
                         expectsKey = false
                         i++
                     }
                     c == ',' -> {
                         out.add(i, i + 1, COMMA)
-                        expectsKey = nesting.lastOrNull() == '{'
+                        val top = if (nesting != null) nesting.lastOrNull() else prev.nesting.lastOrNull()
+                        expectsKey = top == '{'
                         i++
                     }
                     c == ':' -> {
@@ -105,7 +111,8 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
                         i++
                     }
                     c == '"' || c == '\'' -> {
-                        i = string(line, i, c, expectsKey && nesting.lastOrNull() == '{', out)
+                        val top = if (nesting != null) nesting.lastOrNull() else prev.nesting.lastOrNull()
+                        i = string(line, i, c, expectsKey && top == '{', out)
                         expectsKey = false
                     }
                     c == '-' || c.isDigit() -> {
@@ -118,8 +125,10 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
                     c.isLetter() || c == '_' || c == '$' -> {
                         var j = i + 1
                         while (j < n && (line[j].isLetterOrDigit() || line[j] == '_' || line[j] == '$')) j++
-                        val word = line.substring(i, j)
-                        out.add(i, j, if (word == "true" || word == "false" || word == "null") KEYWORD else IDENTIFIER)
+                        val len = j - i
+                        val keyword = (len == 4 && (line.regionMatches(i, "true", 0, 4) || line.regionMatches(i, "null", 0, 4))) ||
+                            (len == 5 && line.regionMatches(i, "false", 0, 5))
+                        out.add(i, j, if (keyword) KEYWORD else IDENTIFIER)
                         i = j
                         expectsKey = false
                     }
@@ -129,11 +138,16 @@ object JsonLanguage : Language("json", "JSON", "json", "jsonc", "code-workspace"
                     }
                 }
             }
-            val nextNesting = if (nesting.isEmpty()) "" else nesting.toString()
-            return if (nextNesting == prev.nesting && expectsKey == prev.expectsKey && inComment == prev.inComment) {
-                prev
-            } else {
-                State(nextNesting, expectsKey, inComment)
+            val open = nesting
+            val nextNesting = when {
+                open == null -> prev.nesting
+                open.isEmpty() -> ""
+                else -> open.toString()
+            }
+            return when {
+                nextNesting == prev.nesting && expectsKey == prev.expectsKey && inComment == prev.inComment -> prev
+                nextNesting.isEmpty() && !expectsKey && !inComment -> start
+                else -> State(nextNesting, expectsKey, inComment)
             }
         }
 

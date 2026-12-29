@@ -139,16 +139,21 @@ private object KotlinLexer : Lexer {
     /** Code inside `${…}` in a string, [braces] deep in braces of its own. */
     data class Template(val braces: Int) : Mode
 
+    private val BLOCK_COMMENT_1 = State(listOf(Comment(1, false)))
+    private val DOC_COMMENT_1 = State(listOf(Comment(1, true)))
+    private val RAW_STRING = State(listOf(RawString))
+
     override val start: Any = State(emptyList())
     // Keeps nothing but its locals: a long line may be read on a thread of its own.
     override val concurrent: Boolean get() = true
 
     override fun line(line: String, state: Any, out: LineTokens): Any {
-        val modes = ArrayList((state as State).modes)
+        val prev = state as State
+        var modes: ArrayList<Mode>? = if (prev.modes.isEmpty()) null else ArrayList(prev.modes)
         var i = 0
         val n = line.length
         while (i < n) {
-            when (val mode = modes.lastOrNull()) {
+            when (val mode = modes?.lastOrNull()) {
                 is Comment -> {
                     i = comment(line, i, modes, mode, out)
                     continue
@@ -166,14 +171,14 @@ private object KotlinLexer : Lexer {
                     out.add(i, n, KotlinLanguage.LINE_COMMENT)
                     i = n
                 }
-                c == '#' && i == 0 && line.startsWith("#!") && modes.isEmpty() -> {
+                c == '#' && i == 0 && line.startsWith("#!") && (modes == null || modes.isEmpty()) -> {
                     out.add(i, n, KotlinLanguage.LINE_COMMENT)
                     i = n
                 }
                 c == '/' && line.startsWith("/*", i) -> {
                     val doc = line.startsWith("/**", i) && !line.startsWith("/**/", i)
                     val mode = Comment(1, doc)
-                    modes += mode
+                    (modes ?: ArrayList<Mode>(2).also { modes = it }) += mode
                     val key = if (doc) KotlinLanguage.DOC_COMMENT else KotlinLanguage.BLOCK_COMMENT
                     out.add(i, i + 2 + if (doc) 1 else 0, key)
                     i += 2 + if (doc) 1 else 0
@@ -181,9 +186,11 @@ private object KotlinLexer : Lexer {
                 c == '"' && line.startsWith("\"\"\"", i) -> {
                     out.add(i, i + 3, KotlinLanguage.STRING)
                     i += 3
-                    modes += RawString
+                    (modes ?: ArrayList<Mode>(2).also { modes = it }) += RawString
                 }
-                c == '"' -> i = string(line, i, modes, out)
+                c == '"' -> i = string(line, i, out) {
+                    (modes ?: ArrayList<Mode>(2).also { modes = it }) += Template(0)
+                }
                 c == '\'' -> i = character(line, i, out)
                 c.isDigit() || (c == '.' && i + 1 < n && line[i + 1].isDigit() && (i == 0 || line[i - 1] != '.')) -> i = number(line, i, out)
                 c == '`' -> {
@@ -209,20 +216,24 @@ private object KotlinLexer : Lexer {
                     }
                 }
                 c == '{' -> {
-                    (modes.lastOrNull() as? Template)?.let { modes[modes.lastIndex] = Template(it.braces + 1) }
+                    val list = modes
+                    if (list != null) {
+                        (list.lastOrNull() as? Template)?.let { list[list.lastIndex] = Template(it.braces + 1) }
+                    }
                     out.add(i, i + 1, KotlinLanguage.BRACES)
                     i++
                 }
                 c == '}' -> {
-                    val template = modes.lastOrNull() as? Template
+                    val list = modes
+                    val template = list?.lastOrNull() as? Template
                     if (template != null && template.braces == 0) {
                         // The template's end, back in the string around it.
-                        modes.removeAt(modes.lastIndex)
+                        list.removeAt(list.lastIndex)
                         out.add(i, i + 1, KotlinLanguage.STRING_ESCAPE)
                         i++
-                        if (modes.lastOrNull() != RawString) i = stringBody(line, i, modes, out)
+                        if (list.lastOrNull() != RawString) i = stringBody(line, i, out) { list += Template(0) }
                     } else {
-                        if (template != null) modes[modes.lastIndex] = Template(template.braces - 1)
+                        if (template != null) list[list.lastIndex] = Template(template.braces - 1)
                         out.add(i, i + 1, KotlinLanguage.BRACES)
                         i++
                     }
@@ -230,17 +241,27 @@ private object KotlinLexer : Lexer {
                 else -> i = operator(line, i, out)
             }
         }
-        return State(modes.toList())
+        val list = modes
+        if (list == null || list.isEmpty()) return start
+        if (list == prev.modes) return prev
+        if (list.size == 1) {
+            when (val only = list[0]) {
+                RawString -> return RAW_STRING
+                is Comment -> if (only.depth == 1) return if (only.doc) DOC_COMMENT_1 else BLOCK_COMMENT_1
+                else -> {}
+            }
+        }
+        return State(list)
     }
 
     /** A regular string from its opening quote, its templates and escapes coloured as theirs. */
-    private fun string(line: String, from: Int, modes: MutableList<Mode>, out: LineTokens): Int {
+    private inline fun string(line: String, from: Int, out: LineTokens, onTemplate: () -> Unit): Int {
         out.add(from, from + 1, KotlinLanguage.STRING)
-        return stringBody(line, from + 1, modes, out)
+        return stringBody(line, from + 1, out, onTemplate)
     }
 
     /** The rest of a regular string from [from]: to its closing quote, a template's start, or the line's end. */
-    private fun stringBody(line: String, from: Int, modes: MutableList<Mode>, out: LineTokens): Int {
+    private inline fun stringBody(line: String, from: Int, out: LineTokens, onTemplate: () -> Unit): Int {
         var i = from
         val n = line.length
         var run = i
@@ -261,7 +282,7 @@ private object KotlinLexer : Lexer {
                 c == '$' && i + 1 < n && line[i + 1] == '{' -> {
                     out.add(run, i, KotlinLanguage.STRING)
                     out.add(i, i + 2, KotlinLanguage.STRING_ESCAPE)
-                    modes += Template(0)
+                    onTemplate()
                     return i + 2
                 }
                 c == '$' && i + 1 < n && (isNameStart(line[i + 1]) || line[i + 1] == '`') -> {
@@ -417,7 +438,7 @@ private object KotlinLexer : Lexer {
             }
         }
         out.add(run, n, key)
-        modes[modes.lastIndex] = Comment(depth, mode.doc)
+        if (depth != mode.depth) modes[modes.lastIndex] = Comment(depth, mode.doc)
         return n
     }
 

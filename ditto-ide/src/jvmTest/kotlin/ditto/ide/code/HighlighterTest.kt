@@ -1,12 +1,16 @@
 package ditto.ide.code
 
 import ditto.ide.code.languages.JsonLanguage
+import ditto.ide.code.languages.KotlinLanguage
+import ditto.ide.code.languages.TomlLanguage
+import ditto.ide.code.languages.YamlLanguage
 import ditto.ide.slang.SlangLanguage
 import ditto.ide.textmate.Grammars
 import ditto.ide.textmate.TextMateLexer
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** Highlighting worked out line by line as asked, and read again after a change only as far as it has to be. */
@@ -357,5 +361,74 @@ class HighlighterTest {
         // An edit lets the guesses go.
         buffer.replace(Place(far, 6), Place(far, 6), "x")
         assertTrue(highlighter.tokens(far, budgetNanos = 0, guess = true).isNotEmpty())
+    }
+
+    @Test
+    fun lexerStatesAreReusedAcrossPlainLines() {
+        val out = LineTokens()
+
+        // YAML: plain lines and flow lines reuse cached State instances instead of allocating per line.
+        val yaml = YamlLanguage.lexer()
+        var yState = yaml.start
+        for (line in listOf("a: 1", "  - item", "  - b: 2", "c: [1, 2]", "d: |", "  block line", "e: 3")) {
+            out.clear()
+            yState = yaml.line(line, yState, out)
+        }
+        assertSame(yaml.start, yState, "YAML returns to start singleton after block scalar")
+        out.clear()
+        val yFlow1 = yaml.line("a: [", yaml.start, out)
+        out.clear()
+        val yFlow2 = yaml.line("  1,", yFlow1, out)
+        assertSame(yFlow1, yFlow2, "YAML reuses cached flow state across lines")
+        out.clear()
+        val yClosed = yaml.line("]", yFlow2, out)
+        assertSame(yaml.start, yClosed, "YAML returns to start singleton when flow closes")
+
+        // TOML: top-level headers, pairs, and blank lines reuse TOP_KEY / TOP_VAL singletons.
+        val toml = TomlLanguage.lexer()
+        out.clear()
+        val tHeader = toml.line("[section]", toml.start, out)
+        out.clear()
+        val tPair = toml.line("key = \"value\"", tHeader, out)
+        assertSame(tHeader, tPair, "TOML reuses top-level post-value state singleton")
+        out.clear()
+        val tBlank = toml.line("", tPair, out)
+        assertSame(toml.start, tBlank, "TOML reuses start singleton on blank top-level line")
+
+        // Kotlin: plain lines, KDoc lines, and raw string lines reuse State singletons.
+        val kotlin = KotlinLanguage.lexer()
+        out.clear()
+        val kPlain = kotlin.line("val x = \"hello \$name\" + 1", kotlin.start, out)
+        assertSame(kotlin.start, kPlain, "Kotlin reuses start singleton on plain line")
+        out.clear()
+        val kTemplate = kotlin.line("val y = \"a \${1 + 2} b\"", kotlin.start, out)
+        assertSame(kotlin.start, kTemplate, "Kotlin reuses start singleton after single-line template")
+        out.clear()
+        val kDoc1 = kotlin.line("/**", kotlin.start, out)
+        out.clear()
+        val kDoc2 = kotlin.line(" * @param x value", kDoc1, out)
+        assertSame(kDoc1, kDoc2, "Kotlin reuses KDoc state singleton")
+        out.clear()
+        val kDocEnd = kotlin.line(" */", kDoc2, out)
+        assertSame(kotlin.start, kDocEnd, "Kotlin returns to start singleton after KDoc closes")
+        out.clear()
+        val kRaw1 = kotlin.line("val s = \"\"\"", kotlin.start, out)
+        out.clear()
+        val kRaw2 = kotlin.line("  body", kRaw1, out)
+        assertSame(kRaw1, kRaw2, "Kotlin reuses raw string state singleton")
+        out.clear()
+        val kRawEnd = kotlin.line("\"\"\"", kRaw2, out)
+        assertSame(kotlin.start, kRawEnd, "Kotlin returns to start singleton after raw string closes")
+
+        // JSON: unchanged nested lines reuse prev; returning to top level reuses start singleton.
+        val json = JsonLanguage.lexer()
+        out.clear()
+        val jOpen = json.line("{", json.start, out)
+        out.clear()
+        val jProp = json.line("  \"a\": true,", jOpen, out)
+        assertSame(jOpen, jProp, "JSON reuses state when nesting and expectsKey stay equal")
+        out.clear()
+        val jClose = json.line("}", jProp, out)
+        assertSame(json.start, jClose, "JSON returns to start singleton when root closes")
     }
 }
