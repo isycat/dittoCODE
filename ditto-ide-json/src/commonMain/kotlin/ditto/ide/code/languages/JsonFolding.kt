@@ -4,7 +4,6 @@ package ditto.ide.code.languages
 
 import ditto.ide.code.FoldRegion
 import ditto.ide.code.FoldingProvider
-import ditto.ide.code.search
 import toolkit.text.loc
 
 /**
@@ -22,23 +21,17 @@ object JsonFolding : FoldingProvider {
 
     private class Reader(val text: CharSequence, val out: MutableList<FoldRegion>) {
         var at = 0
+        // Count of '\n' before [at], tracked in one pass so huge files neither build a line-start table nor binary-search it.
+        private var line = 0
 
-        // Where each line starts, to find an offset's line by search.
-        private val starts = ditto.ide.code.lineStarts(text)
-        private val lines = starts.size - 1
-
-        /** The line [offset] is on. */
-        fun lineOf(offset: Int): Int {
-            val found = starts.search(offset)
-            return if (found >= 0) found else -found - 2
+        private fun advance() {
+            if (text[at++] == '\n') line++
         }
-
-        fun spansLines(start: Int, end: Int): Boolean = lineOf(start) < (if (end < text.length) lineOf(end) else lines)
 
         fun document() {
             space()
             while (at < text.length) {
-                if (!value()) at++
+                if (!value()) advance()
                 space()
             }
         }
@@ -48,12 +41,16 @@ object JsonFolding : FoldingProvider {
             while (at < text.length) {
                 val c = text[at]
                 when {
-                    space(c) -> at++
+                    space(c) -> {
+                        if (c == '\n') line++
+                        at++
+                    }
                     c != '/' || at + 1 >= text.length -> return
                     text[at + 1] == '/' -> lineComments()
                     text[at + 1] == '*' -> {
                         val start = at
                         val end = text.indexOf("*/", at + 2).let { if (it < 0) text.length else it + 2 }
+                        for (i in at + 2 until end) if (text[i] == '\n') line++
                         out += FoldRegion(start, end, "/*...*/")
                         at = end
                     }
@@ -65,17 +62,25 @@ object JsonFolding : FoldingProvider {
         /** A run of line comments, siblings with only white space between, folded where it spans lines. */
         fun lineComments() {
             val start = at
+            val startLine = line
             var end = at
+            var endLine = line
             while (text.startsWith("//", at)) {
                 end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+                endLine = line
                 at = end
                 // Only white space between it and the next.
                 var next = at
-                while (next < text.length && space(text[next])) next++
+                var nextLine = line
+                while (next < text.length && space(text[next])) {
+                    if (text[next] == '\n') nextLine++
+                    next++
+                }
                 if (!text.startsWith("//", next)) break
                 at = next
+                line = nextLine
             }
-            if (spansLines(start, end) && lineOf(start) != lineOf(end)) out += FoldRegion(start, end, "//...")
+            if (startLine < endLine) out += FoldRegion(start, end, "//...")
         }
 
         /** A value, read past; false where none starts here. Nothing is made of it but its folds: a huge text is read without copies. */
@@ -105,17 +110,22 @@ object JsonFolding : FoldingProvider {
             while (at < text.length) {
                 val c = text[at]
                 if (c == quote || c == '\n') break
-                if (c == '\\') at++
+                if (c == '\\') {
+                    at++
+                    if (at >= text.length) break
+                    if (text[at] == '\n') line++
+                }
                 at++
             }
             if (at < text.length && text[at] == quote) at++
         }
 
-        // The objects and arrays open around [at], innermost last: where each opened, whether it is an object, what it
-        // holds so far (keys or elements), and where its current member or element started. A stack of their own, not
-        // the thread's: a file nested deeper than a thread's stack holds folds as any other (IDE-131).
+        // The objects and arrays open around [at], innermost last: where each opened (offset and line), whether it is an
+        // object, what it holds so far (keys or elements), and where its current member or element started. A stack of
+        // their own, not the thread's: a file nested deeper than a thread's stack holds folds as any other (IDE-131).
         private var open = 0
         private var opened = IntArray(16)
+        private var openedLine = IntArray(16)
         private var isObject = BooleanArray(16)
         private var counts = IntArray(16)
         private var marks = IntArray(16)
@@ -126,11 +136,13 @@ object JsonFolding : FoldingProvider {
         private fun push() {
             if (open == opened.size) {
                 opened = opened.copyOf(open * 2)
+                openedLine = openedLine.copyOf(open * 2)
                 isObject = isObject.copyOf(open * 2)
                 counts = counts.copyOf(open * 2)
                 marks = marks.copyOf(open * 2)
             }
             opened[open] = at
+            openedLine[open] = line
             isObject[open] = text[at] == '{'
             counts[open] = 0
             open++
@@ -147,7 +159,7 @@ object JsonFolding : FoldingProvider {
                 if (at >= text.length || text[at] == (if (isObject[top]) '}' else ']')) {
                     if (at < text.length) at++
                     val start = opened[top]
-                    if (spansLines(start, at)) out += FoldRegion(start, at, if (isObject[top]) placeholder(counts[top]) else elements(counts[top]))
+                    if (openedLine[top] < line) out += FoldRegion(start, at, if (isObject[top]) placeholder(counts[top]) else elements(counts[top]))
                     open--
                     // The one it closes was its parent's value.
                     if (open > base) member(open - 1, counted = true)
@@ -183,11 +195,11 @@ object JsonFolding : FoldingProvider {
             space()
             if (isObject[index]) {
                 if (at < text.length && text[at] == ',') at++ else if (at < text.length && text[at] != '}') {
-                    if (marks[index] == at) at++
+                    if (marks[index] == at) advance()
                 }
             } else {
                 if (at < text.length && text[at] == ',') at++
-                if (at == marks[index]) at++
+                if (at == marks[index]) advance()
             }
             space()
         }

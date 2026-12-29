@@ -35,6 +35,36 @@ class DeepNestingTest {
     }
 
     @Test
+    fun jsonFoldingTracksLinesAcrossCommentsStringsAndEof() {
+        // Single-line collections followed by a newline must not fold; multiline ones must.
+        assertEquals(emptyList(), JsonFolding.regions("{}\n"))
+        assertEquals(emptyList(), JsonFolding.regions("[1, 2]\n"))
+        val sample = """
+            // one
+            // two
+            {
+              /* multi
+                 line */
+              "a": "line1\
+            line2",
+              "b": [1, 2],
+              "c": [
+                3
+              ]
+            }
+        """.trimIndent()
+        val regions = JsonFolding.regions(sample)
+        assertEquals(listOf("//...", "/*...*/", "[ 1 element ]", "{ 3 keys }"), regions.map { it.placeholder })
+        assertTrue(regions.all { it.start in 0..sample.length && it.end in it.start..sample.length })
+        // Truncated string ending in a trailing backslash at EOF must stay within bounds.
+        val truncated = "{\n  \"a\": \"\\"
+        val truncatedRegions = JsonFolding.regions(truncated)
+        assertEquals(1, truncatedRegions.size)
+        assertEquals(0, truncatedRegions[0].start)
+        assertEquals(truncated.length, truncatedRegions[0].end)
+    }
+
+    @Test
     fun jsonOutlinesEachLevel() = onSmallStack {
         var nodes = DataOutlines.json(nested("{\"a\":\n", "}\n", DEEP))
         var depth = 0
