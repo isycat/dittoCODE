@@ -71,6 +71,12 @@ internal fun BoxScope.TableFindPanel(state: TableState, backToTable: () -> Unit)
         replacement = if (state.replacing) state.replacement else null, onReplacement = { state.replacement = it },
         canReplace = !state.editor.readOnly && !state.working && state.busy == null && rows?.matches?.isNotEmpty() == true,
         onReplace = { state.replaceOne() }, onReplaceAll = { work.launch { state.replaceAll() } },
+        replaceOff = when {
+            state.editor.readOnly -> "The file is read-only".loc
+            state.working || state.busy != null -> "Wait until the table is done".loc
+            rows?.matches?.isNotEmpty() != true -> "Nothing found to replace".loc
+            else -> null
+        },
         replaceTip = "Replace in the selected cell and go to the next".loc, replaceAllTip = "Replace in every cell shown, as one step to undo".loc,
     ) {
         SwitchRow("Show only the rows that match".loc, state.onlyMatching, { state.onlyMatching = it })

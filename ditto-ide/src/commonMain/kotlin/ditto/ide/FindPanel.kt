@@ -88,12 +88,14 @@ fun FindPanel(
     onReplaceAll: () -> Unit = {},
     replaceTip: String = "Replace the selected match and go to the next".loc,
     replaceAllTip: String = "Replace every match, as one step to undo".loc,
+    /** Why the replaces are off, said in place of their tips. */
+    replaceOff: String? = null,
     more: @Composable ColumnScope.() -> Unit = {},
 ) {
     // Read where they show, not here: a letter typed, and what it finds, compose the field and the count again, not the panel.
     val asked = rememberUpdatedState(query)
     val counted = rememberUpdatedState(count)
-    PartsBox(modifier) { FoundPanel(asked, onQuery, placeholder, opened, counted, onStep, onClose, onKey, replacement, onReplacement, canReplace, onReplace, onReplaceAll, replaceTip, replaceAllTip, more) }
+    PartsBox(modifier) { FoundPanel(asked, onQuery, placeholder, opened, counted, onStep, onClose, onKey, replacement, onReplacement, canReplace, onReplace, onReplaceAll, replaceOff ?: replaceTip, replaceOff ?: replaceAllTip, more) }
 }
 
 @Composable

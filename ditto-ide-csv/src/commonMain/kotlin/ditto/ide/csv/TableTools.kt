@@ -84,8 +84,10 @@ internal fun BoxScope.TableTools(state: TableState, work: CoroutineScope, backTo
         FootBar {
             DocumentBar {
                 val writable = !state.editor.readOnly
-                Tool(DittoIcons.Add, "Add a row below".loc, listOf("Alt", "Insert"), enabled = writable) { state.addRow(); backToTable() }
-                Tool(DittoIcons.Delete, "Delete the selected rows".loc, listOf("Ctrl", "Delete"), enabled = writable) { state.deleteRows(); backToTable() }
+                // A greyed button says why in place of what it does.
+                val locked = "The file is read-only".loc
+                Tool(DittoIcons.Add, if (writable) "Add a row below".loc else locked, listOf("Alt", "Insert"), enabled = writable) { state.addRow(); backToTable() }
+                Tool(DittoIcons.Delete, if (writable) "Delete the selected rows".loc else locked, listOf("Ctrl", "Delete"), enabled = writable) { state.deleteRows(); backToTable() }
                 Box {
                     var open by remember { mutableStateOf(false) }
                     IconButton(PartIcons.Columns, "Add or delete columns".loc, { open = !open }, size = IconSize.Tool, opensMenu = true, tipSide = Side.Above)
@@ -99,12 +101,20 @@ internal fun BoxScope.TableTools(state: TableState, work: CoroutineScope, backTo
                 Rule()
                 Tool(DittoIcons.Search, "Find and replace in the cells".loc, listOf("Ctrl", "F"), on = state.findShown) { state.showFind(!state.findShown); if (!state.findShown) backToTable() }
                 Tool(PartIcons.Filter, "Filter the rows by their columns' values".loc, on = state.filtering) { state.filtering = !state.filtering; if (!state.filtering) backToTable() }
-                Tool(PartIcons.Save, "Apply the sort and filters to the file".loc, enabled = state.appliable) { state.askApply() }
+                Tool(PartIcons.Save, applyName(state), enabled = state.appliable) { state.askApply() }
                 Rule()
                 Tool(PartIcons.HeaderRow, "First row names the columns".loc, on = state.header) { state.header = !state.header }
             }
         }
     }
+}
+
+/** What the Apply button is called: what it does, or why it can't just now. */
+private fun applyName(state: TableState): String = when {
+    state.appliable -> "Apply the sort and filters to the file".loc
+    state.editor.readOnly -> "The file is read-only".loc
+    state.busy != null || state.working -> "Wait until the table is done".loc
+    else -> "Sort or filter the rows first, then apply that to the file".loc
 }
 
 @Composable

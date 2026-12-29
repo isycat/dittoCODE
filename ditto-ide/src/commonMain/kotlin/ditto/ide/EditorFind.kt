@@ -351,5 +351,10 @@ fun BoxScope.EditorFindPanel(state: FindState, editor: CodeEditor, backToEditor:
         modifier = Modifier.align(Alignment.TopEnd).padding(ACTION_PANEL_MARGIN).widthIn(max = ACTION_PANEL_WIDTH).fillMaxWidth(),
         replacement = if (state.replacing) state.replacement else null, onReplacement = { state.replacement = it },
         canReplace = !editor.readOnly && found.size > 0, onReplace = state::replaceOne, onReplaceAll = state::replaceAll,
+        replaceOff = when {
+            editor.readOnly -> "The file is read-only".loc
+            found.size == 0 -> "Nothing found to replace".loc
+            else -> null
+        },
     )
 }
