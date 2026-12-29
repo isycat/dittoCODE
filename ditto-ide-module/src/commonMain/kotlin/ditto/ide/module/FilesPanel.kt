@@ -60,17 +60,32 @@ object FilesPanel : EditorPanel<PanelPlace> {
         }
         LaunchedEffect(directory) { directory.previewReadme() }
         FileTree(directory, modifier) { directory.deleting = it }
-        directory.deleting?.let { path ->
-            DeletePrompt(path, directory.unsavedUnder(path), onDelete = { directory.deleting = null; directory.delete(path) }, onCancel = { directory.deleting = null })
-        }
+        val paths = directory.deleting
+        if (paths.isNotEmpty()) DeletePrompt(
+            paths, directory.unsavedUnder(paths),
+            onDelete = { directory.deleting = emptyList(); paths.forEach(directory::delete) }, onCancel = { directory.deleting = emptyList() },
+        )
     }
 }
 
-/** Asks before [path] is deleted (to the recycle bin where the system has one), naming the unsaved files that go with it. */
+/** Asks before [paths] are deleted (to the recycle bin where the system has one), naming the unsaved files that go with it. */
 @Composable
-internal fun DeletePrompt(path: FilePath, unsaved: List<IdeTab>, onDelete: () -> Unit, onCancel: () -> Unit) = OverWindow {
-    val directory = Disk.isDirectory(path)
+internal fun DeletePrompt(paths: List<FilePath>, unsaved: List<IdeTab>, onDelete: () -> Unit, onCancel: () -> Unit) = OverWindow {
     val names = unsaved.joinToString { it.title }
+    val path = paths.singleOrNull()
+    if (path == null) {
+        Dialog(
+            "Delete {count} items?".loc("count" to paths.size.toString()), "Delete".loc, onDelete, onCancel, deletes = true,
+            about = when {
+                !hasTrash && unsaved.isEmpty() -> "They are deleted for good, with everything in the directories among them.".loc
+                !hasTrash -> "They are deleted for good, with everything in the directories among them and the unsaved changes to {files}.".loc("files" to names)
+                unsaved.isEmpty() -> "They go to the recycle bin, with everything in the directories among them.".loc
+                else -> "They go to the recycle bin, with everything in the directories among them, and the unsaved changes to {files} are lost.".loc("files" to names)
+            },
+        )
+        return@OverWindow
+    }
+    val directory = Disk.isDirectory(path)
     Dialog(
         "Delete {file}?".loc("file" to path.name), "Delete".loc, onDelete, onCancel, deletes = true,
         about = when {

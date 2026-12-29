@@ -153,10 +153,10 @@ class IdeDirectory internal constructor(private val context: DocumentContext, pr
     }
 
     /** The file or directory the person asked to delete, which the files panel asks about before it goes; null while none is. */
-    var deleting: FilePath? by androidx.compose.runtime.mutableStateOf(null)
+    var deleting: List<FilePath> by androidx.compose.runtime.mutableStateOf(emptyList())
 
     /** The code documents open under [path] with unsaved changes, which deleting it loses. */
-    fun unsavedUnder(path: FilePath): List<IdeTab> = code.tabs.filter { it.dirty && it.file.startsWith(path) }
+    fun unsavedUnder(paths: List<FilePath>): List<IdeTab> = code.tabs.filter { tab -> tab.dirty && paths.any { tab.file.startsWith(it) } }
 
     /** Deletes [path], to the system's recycle bin where it has one; its tabs close. */
     fun delete(path: FilePath) {

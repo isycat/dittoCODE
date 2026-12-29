@@ -5,6 +5,7 @@ import ditto.ide.code.CodeEditor
 import ditto.ide.code.CodeScene
 import ditto.ide.code.Language
 import ditto.ide.code.onUi
+import androidx.compose.ui.geometry.Offset
 import java.awt.event.KeyEvent
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -90,6 +91,31 @@ class FileTreeScreenTest {
             tap(KeyEvent.VK_DOWN)
             tap(KeyEvent.VK_ENTER, '\n')
             assertEquals("d.txt", front)
+        }
+    }
+
+    @Test
+    fun ctrlAndShiftChooseSeveralWhichDeleteTogether() {
+        write("a.txt")
+        write("b.txt")
+        write("c.txt")
+        write("d.txt")
+        shown {
+            rowsShow(4)
+            row(0)
+            settle()
+            drag(Offset(120f, 2 * 33f + 16f), ctrl = true)
+            settle()
+            assertEquals("a.txt", front, "Ctrl chooses and opens nothing")
+            tap(KeyEvent.VK_DELETE, '\u007f')
+            assertEquals(listOf("a.txt", "c.txt"), deleting.map { it.name })
+            deleting.clear()
+            row(1)
+            settle()
+            drag(Offset(120f, 3 * 33f + 16f), shift = true)
+            settle()
+            tap(KeyEvent.VK_DELETE, '\u007f')
+            assertEquals(listOf("b.txt", "c.txt", "d.txt"), deleting.map { it.name }.sorted())
         }
     }
 

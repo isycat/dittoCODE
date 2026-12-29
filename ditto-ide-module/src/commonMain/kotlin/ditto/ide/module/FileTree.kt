@@ -48,18 +48,20 @@ import toolkit.ui.middleButtonAutoScroll
  * what tools keep (`.git`, `build`, `.gradle`) dimmed. Read as directories open, so a large directory costs only what shows.
  *
  * A right-click offers a new file or directory in the directory clicked (or the one the file clicked is in, or the top directory
- * clicked beside the rows), and renaming or deleting what was clicked; a name is typed in a row where it will go, Enter
+ * clicked beside the rows), and renaming or deleting what was clicked. Ctrl and Shift choose several, which copy and
+ * delete together; a name is typed in a row where it will go, Enter
  * making it, Escape leaving it. Each kind of file has its own icon and colour ([FileMark]). Deleting asks first, through [onDelete].
  */
 @Composable
-fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (FilePath) -> Unit) {
+fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (List<FilePath>) -> Unit) {
     val dir = workspace.dir
     val front = workspace.front
     val open = remember(dir) { androidx.compose.runtime.mutableStateListOf(dir) }
     var refresh by remember { mutableStateOf(0) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     // What a click picked, which F2 renames, Enter opens and Delete deletes (ux-standards K13) while the tree has the keys; the file in front, till one is clicked.
-    var selected by remember(dir) { mutableStateOf<FilePath?>(null) }
+    // Several with Ctrl or Shift, the one chosen last at the end, which what takes one file acts on.
+    var selected by remember(dir) { mutableStateOf(emptyList<FilePath>()) }
     // Read again now and then, so files other programs make or delete show.
     LaunchedEffect(dir) {
         while (true) {
@@ -67,7 +69,7 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
             refresh++
         }
     }
-    LaunchedEffect(front) { if (front != null) selected = front }
+    LaunchedEffect(front) { if (front != null) selected = listOf(front) }
     // The file in front shows: the directories it lies in open, as VS Code's explorer reveals it.
     LaunchedEffect(front) {
         var at = front?.parent
@@ -109,7 +111,7 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
         val copied = FileClipboard.paths().mapNotNull { workspace.copy(it, into) }
         if (copied.isNotEmpty()) {
             if (into != dir && into !in open) open.add(into)
-            selected = copied.last()
+            selected = listOf(copied.last())
             refresh++
         }
     }
@@ -121,6 +123,8 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
         if (opens) { if (directory !in open) open.add(directory) } else open.remove(directory)
         refresh++
     }
+    // What a delete takes of [paths]: not the directory shown, and nothing that goes with a directory among them.
+    fun deletable(paths: List<FilePath>): List<FilePath> = paths.filter { path -> path != dir && paths.none { it != path && path.startsWith(it) } }
     // What a right click on [row] offers, or beside the rows where null: in the top directory.
     fun menu(row: TreeRow?): List<MenuEntry> {
         val into = when {
@@ -129,16 +133,22 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
             else -> row.path.parent ?: dir
         }
         fun keys(command: Command) = workspace.label(command).orEmpty()
+        // A right click on one of several chosen acts on them all; on another row, the tree has chosen that one alone.
+        val on = when {
+            row == null -> emptyList()
+            row.path in selected -> selected
+            else -> listOf(row.path)
+        }
         return buildList {
             add(MenuItem("New file".loc, DittoIcons.NoteAdd) { startNaming(into, directory = false) })
             add(MenuItem("New directory".loc, DittoIcons.CreateNewFolder) { startNaming(into, directory = true) })
             add(MenuLine)
-            if (row != null) add(MenuItem("Copy".loc, DittoIcons.ContentCopy, keys(Command.COPY)) { FileClipboard.copy(listOf(row.path)) })
+            if (row != null) add(MenuItem("Copy".loc, DittoIcons.ContentCopy, keys(Command.COPY)) { FileClipboard.copy(on) })
             add(MenuItem("Paste".loc, DittoIcons.ContentPaste, keys(Command.PASTE), enabled = FileClipboard.paths().isNotEmpty()) { pasteInto(into) })
             if (row != null) {
                 add(MenuLine)
-                add(MenuItem("Rename…".loc, DittoIcons.Edit, keys(Command.RENAME)) { rename(row.path) })
-                add(MenuItem("Delete".loc, DittoIcons.Delete, keys(Command.DELETE), deletes = true) { onDelete(row.path) })
+                if (on.size == 1) add(MenuItem("Rename…".loc, DittoIcons.Edit, keys(Command.RENAME)) { rename(row.path) })
+                add(MenuItem("Delete".loc, DittoIcons.Delete, keys(Command.DELETE), deletes = true) { deletable(on).takeIf { it.isNotEmpty() }?.let(onDelete) })
             }
         }
     }
@@ -166,12 +176,12 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
                 // typed, whose keys reach its field.
                 if (event.type != KeyEventType.KeyDown || naming != null) return@onPreviewKeyEvent false
                 val command = workspace.commandOf(event) ?: return@onPreviewKeyEvent false
-                val path = selected
+                val path = selected.lastOrNull()
                 when (command) {
                     FileCommand.PASTE -> pasteInto(path?.let { if (Disk.isDirectory(it)) it else it.parent } ?: dir)
-                    FileCommand.COPY -> FileClipboard.copy(listOf(path ?: return@onPreviewKeyEvent false))
+                    FileCommand.COPY -> FileClipboard.copy(selected.ifEmpty { return@onPreviewKeyEvent false })
                     FileCommand.RENAME -> if (path != null && path != dir) rename(path) else return@onPreviewKeyEvent false
-                    FileCommand.DELETE -> if (path != null && path != dir) onDelete(path) else return@onPreviewKeyEvent false
+                    FileCommand.DELETE -> onDelete(deletable(selected).ifEmpty { return@onPreviewKeyEvent false })
                     FileCommand.OPEN_CHOSEN -> {
                         if (path == null) return@onPreviewKeyEvent false
                         // A file in its own tab (kept), a directory open or closed (K13b).
@@ -185,9 +195,11 @@ fun FileTree(workspace: IdeDirectory, modifier: Modifier = Modifier, onDelete: (
             ContextMenu({ menu(null) }, Modifier.fillMaxSize()) {
                 ScrollHints(list, Modifier.fillMaxSize().middleButtonAutoScroll(list)) {
                     Tree<Any>(
-                        items, setOfNotNull(selected),
-                        // One file at a time, as every command here takes one: a run or a second one chosen changes nothing.
-                        onChoose = { if (it.size <= 1) selected = it.firstOrNull() as? FilePath },
+                        items, selected.toSet(),
+                        onChoose = { chosen ->
+                            val paths = chosen.filterIsInstance<FilePath>()
+                            selected = selected.filter { it in paths } + paths.filter { it !in selected }
+                        },
                         Modifier.fillMaxSize().padding(horizontal = 4.dp),
                         onOpen = { path, opens -> fold(path as FilePath, opens) },
                         // A second press soon after the first keeps a file's tab (ux-standards W13); a directory's own press has folded it.

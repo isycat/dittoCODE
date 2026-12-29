@@ -738,7 +738,7 @@ class IdeWindowTest {
             assertTrue(!workspace.previews(workspace.tabs.single()), "Enter keeps its tab")
             scene.key(java.awt.event.KeyEvent.VK_DELETE, char = java.awt.event.KeyEvent.CHAR_UNDEFINED)
             scene.frames(5)
-            assertEquals(directory.resolve("Plan.md").filePath, workspace.files.deleting, "Delete asks about the file chosen")
+            assertEquals(listOf(directory.resolve("Plan.md").filePath), workspace.files.deleting, "Delete asks about the file chosen")
         }
         workspace.close()
     }
