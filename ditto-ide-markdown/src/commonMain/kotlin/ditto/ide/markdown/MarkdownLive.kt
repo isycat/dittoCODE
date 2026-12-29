@@ -1015,7 +1015,7 @@ internal class LiveState(
      * footnotes exist, or a link definition may have changed.
      */
     private fun reparseAround(): List<TopEntry>? {
-        if (entries.isEmpty() || definitions == null || entries.any { it.node is Footnotes }) return null
+        if (entries.isEmpty() || definitions == null || entries.last().node is Footnotes) return null
         val text = text
         val delta = grown
         val oldLength = text.length - delta
@@ -1043,8 +1043,8 @@ internal class LiveState(
             while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
             return i >= text.length || text[i] == '\n'
         }
-        val first = entries.indices.firstOrNull { to(it) >= changeFrom - 1 } ?: entries.size
-        val last = entries.indices.lastOrNull { from(it) <= oldEnd + 1 } ?: -1
+        val first = firstEndingAtOrAfter(entries, changeFrom - 1)
+        val last = firstStartingAfter(entries, oldEnd + 1) - 1
         var a = (min(first, last + 1) - 1).coerceIn(0, entries.lastIndex)
         var b = (max(last, first - 1) + 1).coerceIn(0, entries.lastIndex)
         // A part not read beside the change stays so where the text can be read apart from it ([MarkdownSections]).
@@ -1141,6 +1141,54 @@ internal class LiveState(
         return false
     }
 
+    /** Number of source-ordered entries before any trailing synthetic [Footnotes] block. */
+    private fun orderedCount(list: List<TopEntry>): Int =
+        if (list.isNotEmpty() && list.last().node is Footnotes) list.size - 1 else list.size
+
+    /** First index in [list]'s source-ordered prefix whose end offset is `>= offset`, or [orderedCount]. */
+    private fun firstEndingAtOrAfter(list: List<TopEntry>, offset: Int): Int {
+        val count = orderedCount(list)
+        var low = 0
+        var high = count
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            val entry = list[mid]
+            val to = entry.to?.let { it + entry.shift } ?: return linearEndingAtOrAfter(list, count, offset)
+            if (to < offset) low = mid + 1 else high = mid
+        }
+        return low
+    }
+
+    private fun linearEndingAtOrAfter(list: List<TopEntry>, count: Int, offset: Int): Int {
+        for (i in 0 until count) {
+            val to = (list[i].to ?: continue) + list[i].shift
+            if (to >= offset) return i
+        }
+        return count
+    }
+
+    /** First index in [list]'s source-ordered prefix whose start offset is `> offset`, or [orderedCount]. */
+    private fun firstStartingAfter(list: List<TopEntry>, offset: Int): Int {
+        val count = orderedCount(list)
+        var low = 0
+        var high = count
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            val entry = list[mid]
+            val from = entry.from?.let { it + entry.shift } ?: return linearStartingAfter(list, count, offset)
+            if (from <= offset) low = mid + 1 else high = mid
+        }
+        return low
+    }
+
+    private fun linearStartingAfter(list: List<TopEntry>, count: Int, offset: Int): Int {
+        for (i in 0 until count) {
+            val from = (list[i].from ?: continue) + list[i].shift
+            if (from > offset) return i
+        }
+        return count
+    }
+
     /** The blank line between top-level blocks the primary caret is on, if any. */
     fun gapAt(): GapAt? {
         val buffer = editor.buffer
@@ -1148,17 +1196,21 @@ internal class LiveState(
         if (away || editor.selections.size != 1 || !editor.primary.empty) return null
         if (buffer.line(caret.line).isNotBlank()) return null
         val offset = buffer.offsetOf(caret)
-        var index = 0
-        for (entry in entries) {
-            if (entry.node is Footnotes) break
-            val from = (entry.from ?: continue) + entry.shift
-            val to = (entry.to ?: continue) + entry.shift
-            if (offset in from..to) return null
-            if (offset == to + 1 && trailingParagraph(entry.node)?.let { pendingHardBreak(it, entry.shift) } == true) return null
-            if (to < offset) index++
+        val count = orderedCount(entries)
+        val i = firstEndingAtOrAfter(entries, offset)
+        if (i > 0) {
+            val prev = entries[i - 1]
+            val prevTo = prev.to?.let { it + prev.shift }
+            if (prevTo != null && offset == prevTo + 1 && trailingParagraph(prev.node)?.let { pendingHardBreak(it, prev.shift) } == true) return null
+        }
+        if (i < count) {
+            val cur = entries[i]
+            val from = cur.from?.let { it + cur.shift }
+            val to = cur.to?.let { it + cur.shift }
+            if (from != null && to != null && offset in from..to) return null
         }
         val start = buffer.offsetOf(Place(caret.line, 0))
-        return GapAt(index, caret.line, start, buffer.lineLength(caret.line))
+        return GapAt(i, caret.line, start, buffer.lineLength(caret.line))
     }
 
     /** [entries] plus the blank-line paragraph for [gap]. */
@@ -1523,12 +1575,8 @@ internal class LiveState(
 
     /** Index in [items] of the block containing [offset], or the next one. */
     private fun itemIndexOf(offset: Int): Int {
-        for ((index, entry) in items.withIndex()) {
-            if (entry.node is Footnotes) return index
-            val to = (entry.to ?: continue) + entry.shift
-            if (offset <= to) return index
-        }
-        return items.lastIndex
+        val i = firstEndingAtOrAfter(items, offset)
+        return if (i < items.size) i else items.lastIndex
     }
 
     /**
@@ -1896,34 +1944,35 @@ internal class LiveState(
 
     /** The deepest block containing [offset] and its shift; null between top-level blocks. */
     fun blockAt(offset: Int): Pair<Node, Int>? {
-        for (entry in entries) {
-            val node = entry.node
-            if (node is Footnotes) continue
-            val raw = offset - entry.shift
-            val from = startOf(node) ?: continue
-            val to = endOf(node) ?: continue
-            if (raw !in from..to) continue
-            // In an HTML table, the block of it that holds the offset.
-            var deepest: Node = (node as? HtmlTable)?.members?.firstOrNull { raw in (startOf(it) ?: -1)..(endOf(it) ?: -2) } ?: node
-            while (true) {
-                var child = deepest.firstChild
-                var inner: Node? = null
-                while (child != null) {
-                    if (child is Block) {
-                        val s = startOf(child)
-                        val e = endOf(child)
-                        if (s != null && e != null && raw in s..e) {
-                            inner = child
-                            break
-                        }
+        val count = orderedCount(entries)
+        val i = firstEndingAtOrAfter(entries, offset)
+        if (i >= count) return null
+        val entry = entries[i]
+        val node = entry.node
+        if (node is Footnotes) return null
+        val raw = offset - entry.shift
+        val from = entry.from ?: return null
+        val to = entry.to ?: return null
+        if (raw !in from..to) return null
+        // In an HTML table, the block of it that holds the offset.
+        var deepest: Node = (node as? HtmlTable)?.members?.firstOrNull { raw in (startOf(it) ?: -1)..(endOf(it) ?: -2) } ?: node
+        while (true) {
+            var child = deepest.firstChild
+            var inner: Node? = null
+            while (child != null) {
+                if (child is Block) {
+                    val s = startOf(child)
+                    val e = endOf(child)
+                    if (s != null && e != null && raw in s..e) {
+                        inner = child
+                        break
                     }
-                    child = child.next
                 }
-                deepest = inner ?: break
+                child = child.next
             }
-            return deepest to entry.shift
+            deepest = inner ?: break
         }
-        return null
+        return deepest to entry.shift
     }
 
     /** The block ending last before [offset] where [holder] holds it, a section or (null, the document) the top level, and its shift. */
@@ -1937,10 +1986,17 @@ internal class LiveState(
         else entryAfter(offset)?.let { it.node to it.shift }
 
     /** The last top-level entry ending before [offset]. */
-    fun entryBefore(offset: Int): TopEntry? = entries.lastOrNull { entry -> entry.node !is Footnotes && ((entry.to ?: Int.MAX_VALUE) + entry.shift) < offset }
+    fun entryBefore(offset: Int): TopEntry? {
+        val i = firstEndingAtOrAfter(entries, offset)
+        return if (i > 0) entries[i - 1] else null
+    }
 
     /** The first top-level entry starting after [offset]. */
-    fun entryAfter(offset: Int): TopEntry? = entries.firstOrNull { entry -> entry.node !is Footnotes && ((entry.from ?: -1) + entry.shift) > offset }
+    fun entryAfter(offset: Int): TopEntry? {
+        val count = orderedCount(entries)
+        val i = firstStartingAfter(entries, offset)
+        return if (i < count) entries[i] else null
+    }
 
     internal companion object {
         const val GAP_ID = Long.MIN_VALUE
