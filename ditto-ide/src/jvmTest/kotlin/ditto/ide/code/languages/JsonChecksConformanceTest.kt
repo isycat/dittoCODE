@@ -85,6 +85,27 @@ class JsonChecksConformanceTest {
     }
 
     @Test
+    fun largeAndNestedObjectsDetectDuplicatesAcrossTablePromotion() {
+        val entries = (1..100).map { "\"k$it\": {\"inner\": $it, \"other\": $it}" }.toMutableList()
+        entries += "\"k\\u00342\": 999" // escaped "k42"
+        entries += "\"k42\": 1000"
+        entries += "\"//\": 1"
+        entries += "\"//\": 2"
+        entries += "\"nested\": {" + (1..40).joinToString(", ") { "\"n$it\": $it" } + ", \"n10\": 0}"
+        val text = "{" + entries.joinToString(", ") + "}"
+        val problems = JsonChecks.problems(text)
+        assertEquals(
+            listOf(
+                "Duplicate object key", "Duplicate object key", "Duplicate object key",
+                "Duplicate object key", "Duplicate object key",
+            ),
+            problems.map { it.message },
+            "expected 3 marks for k42 + 2 marks for nested n10: $problems",
+        )
+        assertTrue(problems.all { !it.error })
+    }
+
+    @Test
     fun deepNestingStopsReadingInsteadOfOverflowing() {
         val text = "[".repeat(100_000)
         assertTrue(JsonChecks.problems(text).isEmpty())
